@@ -74,7 +74,7 @@ fn the_item_event_names_the_host_player_on_its_own_click() {
             game.options.dedicated = Some(Vec::new());
             let mut player = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 3.5));
             player.entity_id = 77;
-            game.pl.player = Some(player);
+            game.pl.player = Some(Box::new(player));
             game.level.player_uuid = Some([1, 2, 3, 4]);
             game.set_mode_id(1);
             game.lv

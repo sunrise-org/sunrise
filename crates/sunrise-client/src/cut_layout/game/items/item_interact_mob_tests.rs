@@ -161,7 +161,10 @@ fn actual_item_interact_mob_fallback_priority_and_filters_isolated() {
             .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+        game.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(0.5, 64.0, 0.5),
+        )));
         game.pl.yaw = 0.0;
         game.pl.pitch = 0.0;
         game.pl.selected = 0;

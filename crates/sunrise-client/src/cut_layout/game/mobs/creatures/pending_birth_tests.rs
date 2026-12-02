@@ -1354,10 +1354,10 @@ fn fox_breeding_rejects_non_fox_and_trusts_breeders_on_replaced_fox() {
             Flow::Continue
         },
         |game| {
-            game.common.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::ZERO,
-            ));
+            )));
             use sunrise_sim::advancements::{Advancement, Criterion, Rewards, Tree};
             let mut tree = Tree::default();
             tree.list.push(Advancement {

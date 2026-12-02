@@ -119,7 +119,10 @@ fn game<'a>(
         .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
-    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+    game.pl.player = Some(Box::new(PlayerMotion::new(
+        game.motion,
+        Vec3::new(0.5, 64.0, 0.5),
+    )));
     game.pl.selected = 0;
     game.set_mode_id(0);
     game
@@ -172,7 +175,10 @@ fn client_game<'a>(
         .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+    game.pl.player = Some(Box::new(PlayerMotion::new(
+        game.motion,
+        Vec3::new(0.5, 64.0, 0.5),
+    )));
     game.client.screen = Screen::Playing;
     game.pl.selected = 0;
     game

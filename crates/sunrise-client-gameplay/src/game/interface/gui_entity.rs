@@ -725,10 +725,10 @@ mod tests {
     fn the_local_player_on_a_screen_wears_and_holds_its_equipment() {
         use sunrise_items::items::ItemStack;
         crate::game::native_entity_refs::tests::with_client_game(|game| {
-            game.common.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.common.motion,
                 Position::ZERO,
-            ));
+            )));
             game.ensure_player_model();
             let drawn = |game: &crate::game::ClientGame<'_>, mob: &Mob| {
                 let mut out = Vec::new();
@@ -950,10 +950,10 @@ mod tests {
             remote.logged_in = true;
             remote.entity_id = 7;
             remote.profile = 42;
-            game.common.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.common.motion,
                 Position::ZERO,
-            ));
+            )));
             game.spawn_entity(15, DRAGON, [0.0; 3], [0.0; 3]);
             let tracked = game.entity(15).expect("tracked dragon handle");
             let part = game.entity(16).expect("dragon part handle");

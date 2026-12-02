@@ -76,7 +76,10 @@ fn game<'a>(
     // passes `isHarderThan(random * 3)` and the seed decides only the spawn.
     game.lv.world.inhabited.insert((0, 0), 3_600_000);
     game.lv.world.day_time = 18000;
-    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 99.0, 2.5)));
+    game.pl.player = Some(Box::new(PlayerMotion::new(
+        game.motion,
+        Vec3::new(2.5, 99.0, 2.5),
+    )));
     game.pl.stats.custom("time_since_rest", i32::MAX);
     game.lv.world.random.set_seed(0x5EED);
     game

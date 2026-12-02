@@ -48,7 +48,10 @@ fn game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+    game.pl.player = Some(Box::new(PlayerMotion::new(
+        game.motion,
+        Vec3::new(0.5, 64.0, 0.5),
+    )));
     game.pl.creative = creative;
     game.pl.mode = if creative {
         sunrise_command::args::GameMode::Creative

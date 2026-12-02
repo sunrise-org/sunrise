@@ -15,7 +15,10 @@ fn an_active_vault_ends_a_held_item_s_click_on_the_client() {
         peer.set_read_timeout(Some(std::time::Duration::from_millis(50)))
             .unwrap();
         game.set_local_mode(sunrise_command::args::GameMode::Survival);
-        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 3.5)));
+        game.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(0.5, 64.0, 3.5),
+        )));
         game.lv
             .world
             .chunks

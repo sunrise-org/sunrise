@@ -94,7 +94,7 @@ mod tests {
         with_game(|game| {
             fixture_resident_column(&mut game.lv.world, (0, 0));
             game.options.dedicated = Some(Vec::new());
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
             game.lv.world.health_rules.difficulty = sunrise_world::food::Difficulty::Easy;
             let boat_id = game.take_entity_id();
             game.lv
@@ -314,7 +314,7 @@ mod tests {
 
     /// A player entity for the tests: the host's player standing in for a guest.
     fn player(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> EntityRef {
-        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+        game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
         sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
         game.entity(20).unwrap()
     }

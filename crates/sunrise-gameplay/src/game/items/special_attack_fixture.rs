@@ -43,7 +43,7 @@ impl crate::game::ServerGame<'_> {
                 .map_err(|error| format!("attack damage update: {error:?}"))?;
         }
         player.set_sprinting(op["sprint"].as_bool().unwrap_or(false))?;
-        self.common.pl.player = Some(player);
+        self.common.pl.player = Some(Box::new(player));
         self.common.pl.mode = if creative {
             sunrise_command::args::GameMode::Creative
         } else {

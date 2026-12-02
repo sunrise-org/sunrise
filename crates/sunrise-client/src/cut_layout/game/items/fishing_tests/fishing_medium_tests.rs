@@ -86,10 +86,10 @@ fn caster(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
         .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-    game.pl.player = Some(PlayerMotion::new(
+    game.pl.player = Some(Box::new(PlayerMotion::new(
         game.motion,
         Vec3::new(FEET[0], FEET[1], FEET[2]),
-    ));
+    )));
     game.common.pl.inventory[game.common.pl.selected] =
         Some(ItemStack::new("minecraft:fishing_rod", 1));
     game.server.pl.lan_acting_uuid = Some(7);

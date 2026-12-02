@@ -32,7 +32,7 @@ mod tests {
                 game.lv.world.set(x, 64, z, stone).unwrap();
             }
         }
-        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+        game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
         bind_local_player(game, 20, 123);
     }
 

@@ -318,7 +318,7 @@ fn health_extraction_runs_only_in_the_vanilla_layer_body() {
         // At 181/300, Hud.extractAirBubbles has six full bubbles and one popping.
         // Above water the same depleted air instead resets the pop latch, with no sound.
         player.air = 181;
-        game.pl.player = Some(player);
+        game.pl.player = Some(Box::new(player));
         for (under_water, creative, hidden) in [
             (false, false, false),
             (true, false, false),
@@ -915,10 +915,10 @@ fn a_gui_wrapper_panic_is_contained_but_delegated_engine_paint_is_fatal() {
 fn enter_test_world(game: &mut sunrise_client_gameplay::game::ClientGame<'_>) {
     game.client.title.0 = None;
     game.set_screen(Screen::Playing);
-    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
-    ));
+    )));
 }
 
 #[test]

@@ -49,7 +49,10 @@ pub(crate) fn game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+    game.pl.player = Some(Box::new(PlayerMotion::new(
+        game.motion,
+        Vec3::new(0.5, 64.0, 0.5),
+    )));
     game.build_registries();
     game.set_allow_commands(true);
     game.lv

@@ -22,7 +22,7 @@ mod tests {
     }
 
     fn acting_player(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+        game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
         sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 7, 7);
     }
 

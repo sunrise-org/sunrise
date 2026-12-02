@@ -540,7 +540,10 @@ fn a_players_last_hurt_mob_resolves_the_mob_lent_to_its_tick() {
             .world
             .chunks
             .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
-        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 80.0, 0.5)));
+        game.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(0.5, 80.0, 0.5),
+        )));
         bind_local_player(game, 20, 123);
         let kind = game
             .res

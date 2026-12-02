@@ -622,7 +622,7 @@ impl crate::game::ClientGame<'_> {
                 self.take_carried_attributes(&mut player)?;
                 self.common.pl.hook.discard();
                 self.common.pl.player_attachments.retire();
-                self.common.pl.player = Some(player);
+                self.common.pl.player = Some(Box::new(player));
                 self.bind_local_player_residency();
                 self.client.sway = Default::default();
                 self.common.pl.eye = 1.62;

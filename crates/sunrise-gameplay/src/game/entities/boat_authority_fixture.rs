@@ -59,7 +59,7 @@ impl ServerGame<'_> {
                 attack.player_velocity[2],
             );
             player.set_sprinting(attack.sprint)?;
-            self.common.pl.player = Some(player);
+            self.common.pl.player = Some(Box::new(player));
             self.common.pl.inventory.fill(None);
             self.common.pl.selected = 0;
             if attack.knockback > 0 {

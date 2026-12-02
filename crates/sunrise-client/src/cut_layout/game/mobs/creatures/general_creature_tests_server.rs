@@ -92,7 +92,7 @@ fn ender_pearl_clears_impulse_before_next_fall() {
         .impulse
         .set_ignore_fall_damage(true, Some(player.position));
     player.fall_distance = 4.0;
-    game.pl.player = Some(player);
+    game.pl.player = Some(Box::new(player));
     let destination = Vec3::new(0.0, 80.0, 0.0);
     let mut pearl = Projectile::new(ProjectileKind::EnderPearl, destination, Some(Who::Player));
     pearl.previous = destination;

@@ -50,7 +50,7 @@ fn arms(mob: &Mob, models: &sunrise_client::mobs_render::ClientMobModels) -> [[f
 #[ignore = "daily"]
 fn registered_angles_reach_local_remote_and_humanoid_before_species_animation() {
     with_client_game(|game| {
-        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+        game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
         game.common.pl.inventory[game.common.pl.selected] =
             Some(ItemStack::new("minecraft:stick", 1));
         game.tick_player_model();
@@ -186,7 +186,7 @@ fn suppressed_custom_offhand_never_calls_its_transformer() {
         }
     }
     with_client_game(|game| {
-        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+        game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
         game.common.pl.inventory[game.common.pl.selected] =
             Some(ItemStack::new("minecraft:stick", 1));
         game.pl.offhand = Some(ItemStack::new("minecraft:stick", 1));
@@ -238,7 +238,7 @@ fn held_arm_pose_reads_the_active_swing_on_every_draw() {
         }
     }
     with_client_game(|game| {
-        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+        game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
         game.common.pl.inventory[game.common.pl.selected] =
             Some(ItemStack::new("minecraft:stick", 1));
         game.pl.offhand = Some(ItemStack::new("minecraft:stick", 1));

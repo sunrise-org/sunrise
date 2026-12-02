@@ -286,7 +286,7 @@ impl crate::game::ServerGame<'_> {
                 None => original_lend
                     .and_then(|id| {
                         HitLend::attacking_player(
-                            self.common.pl.player.as_mut(),
+                            self.common.pl.player.as_deref_mut(),
                             id,
                             &self.common.pl.potion_effects,
                             acting_equipment!(self.common.pl),

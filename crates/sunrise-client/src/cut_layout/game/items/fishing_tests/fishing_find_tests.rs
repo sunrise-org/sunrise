@@ -25,7 +25,10 @@ fn a_cast_bobber_is_found_by_selectors_and_entities_in() {
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+            game.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(0.5, 64.0, 0.5),
+            )));
             game.common.pl.inventory[game.common.pl.selected] =
                 Some(ItemStack::new("minecraft:fishing_rod", 1));
             bind_local_player(game, 20, 7);

@@ -18,10 +18,10 @@ fn cauldron_game<'a>(
     let mut fixture = server_game(resources);
     let game = fixture.game_mut();
     game.pl.creative = false;
-    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         sunrise_core::geometry::Vec3::new(2.5, 4.0, 2.5),
-    ));
+    )));
     let block = game
         .pack
         .assets

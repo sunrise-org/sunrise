@@ -18,7 +18,7 @@ use {
 };
 
 pub(crate) fn fresh_player(game: &mut sunrise_gameplay::game::ServerGame<'_>, mode: GameMode) {
-    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+    game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
     bind_local_player(game, 7, 7);
     game.server.pl.lan_acting_name = Some("attempts".into());
     game.server.pl.lan_acting_permission = Some(4);

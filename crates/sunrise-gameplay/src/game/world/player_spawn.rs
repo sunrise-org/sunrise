@@ -99,7 +99,7 @@ impl crate::game::ServerGame<'_> {
         self.common.pl.hook.discard();
         self.common.pl.player_attachments.retire();
         self.common.resident_entities.local_player.renew();
-        self.common.pl.player = Some(player);
+        self.common.pl.player = Some(Box::new(player));
         self.bind_local_player_residency();
         self.apply_equipment();
         self.common.pl.eye = 1.62;

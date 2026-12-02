@@ -54,7 +54,7 @@ fn a_ground_jump_awards_the_jump_statistic() {
     }
     assert!(player.velocity.y > 0.0, "the jump pushed the player up");
     let events = std::mem::take(&mut player.events);
-    game.pl.player = Some(player);
+    game.pl.player = Some(Box::new(player));
     // The player's turn on the server reads the tick's events (`guest_server_tick`).
     game.record_combat(&events);
     assert_eq!(game.pl.stats.get("custom", "minecraft:jump"), 1);
@@ -68,7 +68,10 @@ fn a_worn_out_helmet_awards_the_broken_statistic() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
     let game = fixture.game_mut();
-    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 64.0, 2.5)));
+    game.pl.player = Some(Box::new(PlayerMotion::new(
+        game.motion,
+        Vec3::new(2.5, 64.0, 2.5),
+    )));
     let mut helmet = ItemStack::new("minecraft:leather_helmet", 1);
     helmet.damage = 54;
     game.pl.armor[0] = Some(helmet);
@@ -122,7 +125,10 @@ fn sleeping_in_a_straw_bed_awards_its_own_statistic() {
     // `Level.isDarkOutside`: midnight, so a bed may be slept in.
     game.lv.world.day_time = 18000;
     let straw = place_bed(game, 2, "minecraft:straw_bed");
-    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 64.0, 3.5)));
+    game.pl.player = Some(Box::new(PlayerMotion::new(
+        game.motion,
+        Vec3::new(2.5, 64.0, 3.5),
+    )));
     game.try_sleep(straw);
     assert_eq!(
         game.pl.sleeping,

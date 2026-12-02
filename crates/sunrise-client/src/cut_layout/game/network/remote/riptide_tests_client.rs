@@ -56,7 +56,7 @@ fn riptide_ground_release_keeps_launch_velocity() {
                         let mut body = PlayerMotion::new(client.motion, start);
                         body.entity_id = OWNER as i32;
                         body.ground.on_ground = grounded;
-                        client.pl.player = Some(body);
+                        client.pl.player = Some(Box::new(body));
                         client.bind_local_player_residency();
                         *client.held_mut() = Some(stack.clone());
                         assert!(

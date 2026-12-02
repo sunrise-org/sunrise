@@ -215,7 +215,10 @@ fn owner_gets_release_or_reset_with_live_typed_stack() {
         });
 
         with_game(|game| {
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 65.0, 0.5)));
+            game.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(0.5, 65.0, 0.5),
+            )));
             game.common.pl.inventory[game.common.pl.selected] =
                 Some(marked(SHIELD, 1, Tag::Byte(23)));
             assert!(game.use_hand(None).unwrap());

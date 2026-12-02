@@ -392,7 +392,10 @@ pub(crate) mod attribute_modifier_command_tests {
     #[ignore = "daily"]
     fn a_command_modifier_is_saved_with_the_player() {
         with_game(|game| {
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+            game.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(0.5, 64.0, 0.5),
+            )));
             game.reset_entity_residency();
             game.native_lifecycle
                 .begin_open(Some(mod_api::Authority::IntegratedServer));

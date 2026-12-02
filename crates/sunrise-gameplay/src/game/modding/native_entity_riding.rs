@@ -1379,7 +1379,7 @@ pub mod tests {
         };
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_resident_game(|game| {
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
             game.pl.yaw = 10.0;
             game.lv
                 .entities

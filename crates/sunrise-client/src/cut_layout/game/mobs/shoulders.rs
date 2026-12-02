@@ -25,7 +25,7 @@ mod mod_parrot_tests {
             game.level.player_uuid = Some(owner);
             let mut player = PlayerMotion::new(game.motion, Vec3::new(0.5, 100.0, 0.5));
             player.ground.on_ground = true;
-            game.pl.player = Some(player);
+            game.pl.player = Some(Box::new(player));
             let parrot = game
                 .res
                 .mob_types()

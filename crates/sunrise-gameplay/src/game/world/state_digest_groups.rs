@@ -1584,19 +1584,35 @@ fn hash_guest(
         .and_then(|host| host.play.get(&p.conn));
     row.value("guest_play", play.is_some());
     if let Some(play) = play {
-        row.value("item_use", (play.using, play.use_duration, play.use_delay));
+        row.value(
+            "item_use",
+            (
+                play.common.using,
+                play.common.use_duration,
+                play.common.use_delay,
+            ),
+        );
         row.value(
             "attack_shield_xp_delay",
-            (play.attack_ticks, play.shield_cooldown, play.xp_delay),
+            (
+                play.server.attack_ticks,
+                play.server.shield_cooldown,
+                play.server.xp_delay,
+            ),
         );
         row.value(
             "digging",
-            (play.digging, play.dig_start, play.destroy_pos, play.delayed),
+            (
+                play.server.digging,
+                play.server.dig_start,
+                play.server.destroy_pos,
+                play.server.delayed,
+            ),
         );
-        row.component("cooldowns", |h| cooldowns(h, &play.cooldowns));
-        row.statistics(&play.stats.values);
+        row.component("cooldowns", |h| cooldowns(h, &play.common.cooldowns));
+        row.statistics(&play.common.stats.values);
         row.component("guest_play_craft_grid", |h| {
-            bodies::slots(h, play.craft_grid.iter(), items)
+            bodies::slots(h, play.common.craft_grid.iter(), items)
         });
     }
     row.component("shared", |h| {
@@ -1612,7 +1628,9 @@ fn hash_guest(
                 air: motion
                     .map(|m| m.air)
                     .or_else(|| p.loaded_body.map(|b| b.air)),
-                active_portal: Some(play.map_or_else(PortalState::default, |play| play.portal)),
+                active_portal: Some(
+                    play.map_or_else(PortalState::default, |play| play.common.portal_player),
+                ),
                 invulnerable_time: motion.map(|m| m.health.invulnerable_time),
                 ticks_frozen: motion.map(|m| m.ticks_frozen),
                 size: motion.and_then(|m| m.size_answer),

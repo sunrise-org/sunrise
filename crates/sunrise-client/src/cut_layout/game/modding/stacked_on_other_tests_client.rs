@@ -39,7 +39,7 @@ pub(crate) mod item_part_tests {
                     sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
                 );
                 body.entity_id = 7;
-                game.pl.player = Some(body);
+                game.pl.player = Some(Box::new(body));
                 reader
                     .set_read_timeout(Some(std::time::Duration::from_millis(200)))
                     .unwrap();
@@ -368,7 +368,7 @@ pub(crate) mod item_part_tests {
                     sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
                 );
                 body.entity_id = 7;
-                game.pl.player = Some(body);
+                game.pl.player = Some(Box::new(body));
                 game.pl.creative = false;
                 game.client.screen = Screen::Inventory;
                 game.pl.armor = Default::default();
@@ -438,7 +438,7 @@ pub(crate) mod item_part_tests {
             sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
         );
         body.entity_id = 7;
-        game.pl.player = Some(body);
+        game.pl.player = Some(Box::new(body));
         game.pl.creative = false;
         game.client.screen = sunrise_gameplay_common::game::Screen::Inventory;
         game.pl.armor = Default::default();

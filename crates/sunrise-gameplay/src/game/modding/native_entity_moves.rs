@@ -733,7 +733,9 @@ impl crate::game::ServerGame<'_> {
         }?;
         let host = self.server.lan.as_mut()?;
         let motion = if target == Target::Player {
-            host.hub.guest(conn).and(self.common.pl.player.as_mut())
+            host.hub
+                .guest(conn)
+                .and(self.common.pl.player.as_deref_mut())
         } else {
             host.hub.guests.motion_mut(conn)
         }?;

@@ -47,7 +47,10 @@ fn empty_tag_selectors_follow_actual_tag_edits() {
     ));
     std::fs::create_dir_all(&scratch).unwrap();
     game.server.world_root = scratch.clone();
-    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(10.5, 64.0, 0.5)));
+    game.pl.player = Some(Box::new(PlayerMotion::new(
+        game.motion,
+        Vec3::new(10.5, 64.0, 0.5),
+    )));
 
     game.build_registries();
     game.set_allow_commands(true);

@@ -1718,7 +1718,7 @@ pub struct CommonGame<'a> {
 }
 /// The state of the acting player: what a player's turn exchanges as a whole.
 pub struct CommonPlayer {
-    pub player: Option<PlayerMotion>,
+    pub player: Option<Box<PlayerMotion>>,
     pub spawn: Option<Vec3>,
     pub eye: f32,
     pub yaw: f32,

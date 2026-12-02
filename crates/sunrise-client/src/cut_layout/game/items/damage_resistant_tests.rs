@@ -43,7 +43,10 @@ fn prepare(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
         .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 70.0, 8.5)));
+    game.pl.player = Some(Box::new(PlayerMotion::new(
+        game.motion,
+        Vec3::new(8.5, 70.0, 8.5),
+    )));
     game.update_chunk_tickets();
     assert!(game.entity_ticking_area()(4, 4));
 }

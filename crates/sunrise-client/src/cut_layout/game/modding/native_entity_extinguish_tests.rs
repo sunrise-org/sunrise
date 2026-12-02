@@ -75,7 +75,7 @@ fn extinguish_fire_preserves_player_guest_stand_and_item_sound_routes() {
         let at = Vec3::new(3.0, 64.0, 5.0);
         let mut body = PlayerMotion::new(game.motion, at);
         body.entity_id = 7;
-        game.pl.player = Some(body);
+        game.pl.player = Some(Box::new(body));
         game.bind_local_player_residency();
         // The joined-guest fixture starts before its lazy motion body exists.
         game.for_player(

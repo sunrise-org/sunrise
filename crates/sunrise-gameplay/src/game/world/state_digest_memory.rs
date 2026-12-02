@@ -380,23 +380,23 @@ fn player_transit(game: &ServerGame<'_>, items: &Items) -> Group {
     for player in displaced {
         let h = group.row(player.record_conn, JoinSeq::UNJOINED);
         (
-            &player.name,
-            player.uuid,
-            player.fake,
-            std::mem::discriminant(&player.mode),
+            &player.boxes.server.lan_acting_name,
+            player.boxes.server.lan_acting_uuid,
+            player.boxes.server.lan_acting_fake,
+            std::mem::discriminant(&player.boxes.common.mode),
             player.dimension.id(),
             player.input_sneak,
-            player.selected,
-            player.riding,
-            rotation([player.yaw, player.pitch]),
-            player.experience.level,
-            player.experience.progress.to_bits(),
-            player.experience.total,
+            player.boxes.common.selected,
+            player.boxes.common.riding,
+            rotation([player.boxes.common.yaw, player.boxes.common.pitch]),
+            player.boxes.common.experience.level,
+            player.boxes.common.experience.progress.to_bits(),
+            player.boxes.common.experience.total,
         )
             .hash(h);
-        player.stats.values.hash(h);
-        player.body.is_some().hash(h);
-        if let Some(body) = &player.body {
+        player.boxes.common.stats.values.hash(h);
+        player.boxes.common.player.is_some().hash(h);
+        if let Some(body) = &player.boxes.common.player {
             (
                 body.entity_id,
                 body.health.health().to_bits(),

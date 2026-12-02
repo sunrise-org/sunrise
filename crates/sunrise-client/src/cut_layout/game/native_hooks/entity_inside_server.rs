@@ -1370,7 +1370,7 @@ pub(crate) mod sweep_tests {
                         to: sunrise_core::geometry::Vec3::new(1.5, 100.0, 0.5),
                         original: None,
                     });
-                game.pl.player = Some(player);
+                game.pl.player = Some(Box::new(player));
                 sweep_game_player_live(
                     game,
                     sunrise_core::geometry::Vec3::new(1.2, 100.0, 0.5),
@@ -1400,7 +1400,7 @@ pub(crate) mod sweep_tests {
                         to: sunrise_core::geometry::Vec3::new(1.5, 100.0, 0.5),
                         original: None,
                     });
-                game.pl.player = Some(player);
+                game.pl.player = Some(Box::new(player));
                 sweep_game_player_live(
                     game,
                     sunrise_core::geometry::Vec3::new(1.2, 100.0, 0.5),
@@ -1426,7 +1426,7 @@ pub(crate) mod sweep_tests {
                         to: sunrise_core::geometry::Vec3::new(1.5, 100.0, 0.5),
                         original: None,
                     });
-                game.pl.player = Some(player);
+                game.pl.player = Some(Box::new(player));
                 sweep_game_player_live(
                     game,
                     sunrise_core::geometry::Vec3::new(1.2, 100.0, 0.5),

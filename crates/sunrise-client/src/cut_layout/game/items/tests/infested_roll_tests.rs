@@ -87,7 +87,7 @@ fn game_with_player<'a>(
     game.pl.creative = false;
     game.server.pl.lan_acting = Some(7);
     let at = Vec3::new(8.5, 4.0, 8.5);
-    game.pl.player = Some(PlayerMotion::new(game.motion, at));
+    game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, at)));
     game
 }
 

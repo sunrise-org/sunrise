@@ -38,10 +38,10 @@ fn game<'a>(
                 .unwrap();
         }
     }
-    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         Vec3::new(8.5, 64.0, 8.5),
-    ));
+    )));
     for command in [
         "forceload add 0 0",
         "fill 0 63 0 15 63 15 stone",

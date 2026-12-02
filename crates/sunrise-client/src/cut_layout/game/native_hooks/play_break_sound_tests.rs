@@ -52,10 +52,10 @@ fn a_cancelling_part_silences_level_event_2001_and_keeps_the_debris() {
     mod_platform::testing::with_mods(mods.into(), || {
         with_client_game(|game| {
             let _server = logged_client(game);
-            game.pl.player = Some(PlayerMotion::new(
+            game.pl.player = Some(Box::new(PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::new(4.5, 63.0, 4.5),
-            ));
+            )));
             game.lv
                 .world
                 .chunks

@@ -58,7 +58,10 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
             .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
-        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 200.0, 8.5)));
+        game.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(8.5, 200.0, 8.5),
+        )));
         game.build_registries();
         game.set_allow_commands(true);
         game.set_mode_id(1);
@@ -117,7 +120,10 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
             "no body raw retention",
             &mut failures,
         );
-        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 200.0, 8.5)));
+        game.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(8.5, 200.0, 8.5),
+        )));
         assert_eq!(game.pl.player.as_ref().unwrap().impulse.reset_grace_time, 0);
         assert!(
             !game

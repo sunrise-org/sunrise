@@ -55,7 +55,10 @@ fn a_mod_takes_the_weather_effects_over() {
                         .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
                 }
             }
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 65.0, 8.5)));
+            game.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(8.5, 65.0, 8.5),
+            )));
             let stone = game
                 .pack
                 .assets

@@ -107,7 +107,7 @@ fn local_swim_eligibility_replaces_entry_and_the_shallow_sprint_query() {
                     water_column(game);
                     let mut player = PlayerMotion::new(game.motion, Vec3::new(4.5, 64.5, 4.5));
                     player.entity_id = 42;
-                    game.pl.player = Some(player);
+                    game.pl.player = Some(Box::new(player));
                     game.bind_local_player_residency();
                     let tick = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>| {
                         game.tick_local_player(Vec::new(), 7, None).unwrap();

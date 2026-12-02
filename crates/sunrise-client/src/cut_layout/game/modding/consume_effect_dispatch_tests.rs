@@ -133,7 +133,7 @@ fn consuming_player_is_supplied_outside_a_guest_action() {
                 let mut body =
                     sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.0, 65.0, 0.0));
                 body.entity_id = 7;
-                game.pl.player = Some(body);
+                game.pl.player = Some(Box::new(body));
                 game.bind_local_player_residency();
                 assert!(game.native_acting_player().is_none());
                 let user = game.entity(7).unwrap();
@@ -178,7 +178,7 @@ fn replacing_the_consumed_hand_keeps_the_new_item_and_emits_no_remainder() {
             let mut body =
                 sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.0, 65.0, 0.0));
             body.entity_id = 7;
-            game.pl.player = Some(body);
+            game.pl.player = Some(Box::new(body));
             game.bind_local_player_residency();
             game.pl.creative = false;
             game.pl.inventory.fill(None);
@@ -245,7 +245,7 @@ fn potion_finishes_with_its_patched_effects_after_potion_contents() {
             let mut body =
                 sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.0, 65.0, 0.0));
             body.entity_id = 7;
-            game.pl.player = Some(body);
+            game.pl.player = Some(Box::new(body));
             game.bind_local_player_residency();
             game.pl.creative = false;
             game.pl.player.as_mut().unwrap().random.set_seed(41);
@@ -316,7 +316,7 @@ fn a_consume_callback_panic_leaves_later_effects_and_other_callbacks_running() {
             let mut body =
                 sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.0, 65.0, 0.0));
             body.entity_id = 7;
-            game.pl.player = Some(body);
+            game.pl.player = Some(Box::new(body));
             game.bind_local_player_residency();
             game.pl.creative = false;
             let stack = ItemStack::new("minecraft:apple", 1);

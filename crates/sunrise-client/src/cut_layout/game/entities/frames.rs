@@ -174,7 +174,10 @@ pub(crate) mod game_event_tests {
         // A player looking straight at the frame's centre from two blocks away
         // (eye height 1.62 above the feet).
         let feet = Vec3::new(0.5, 64.5 - 1.62, -1.0);
-        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(game.motion, feet));
+        game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+            game.motion,
+            feet,
+        )));
         game.pl.yaw = 0.0;
         game.pl.pitch = 0.0;
 

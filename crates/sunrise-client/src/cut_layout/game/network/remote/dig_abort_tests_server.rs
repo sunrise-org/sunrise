@@ -35,7 +35,10 @@ fn stopping_a_retained_client_dig_aborts_only_once() {
             game.connect_local(client, "MiningTest").unwrap();
             let pos = [0, 64, 0];
             game.set_local_mode(sunrise_command::args::GameMode::Survival);
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 3.5)));
+            game.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(0.5, 64.0, 3.5),
+            )));
             game.lv
                 .world
                 .chunks

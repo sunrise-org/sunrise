@@ -303,7 +303,7 @@ mod tests {
             |game, hits, reads, cancel| {
                 let mut player = PlayerMotion::new(game.motion, Vec3::new(0.0, 64.0, 0.0));
                 player.ground.on_ground = true;
-                game.pl.player = Some(player);
+                game.pl.player = Some(Box::new(player));
                 bind_local_player(game, 7, 1);
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 game.lv.entities.mobs.push(Mob::new(
@@ -500,7 +500,7 @@ mod tests {
                     let mut player = PlayerMotion::new(game.motion, Vec3::new(0.0, 64.0, 0.0));
                     player.entity_id = 7;
                     player.ground.on_ground = true;
-                    game.pl.player = Some(player);
+                    game.pl.player = Some(Box::new(player));
                     crate::game::native_entity_refs::tests::bind_local_player(game, 7, 1);
                     game.server.pl.lan_acting_uuid = Some(1);
                     game.server.pl.lan_acting_entity = Some(7);

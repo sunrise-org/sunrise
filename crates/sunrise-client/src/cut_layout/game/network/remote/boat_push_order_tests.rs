@@ -12,7 +12,7 @@ fn a_boat_pushes_the_player_in_the_level_tick_order() {
         let (_peer, _writer) = super::tests::connect_menu_test(game);
         let mut player = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 3.7));
         player.client_side = true;
-        game.pl.player = Some(player);
+        game.pl.player = Some(Box::new(player));
         game.lv.entities.mobs.clear();
         let boat = sunrise_gameplay_common::game::boats_common::Boat::new(
             9,

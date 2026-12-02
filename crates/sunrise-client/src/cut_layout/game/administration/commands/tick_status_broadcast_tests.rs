@@ -65,7 +65,10 @@ fn lan_game<'a>(
     let game = fixture.game_mut();
     game.build_registries();
     game.set_allow_commands(true);
-    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 66.0, 0.5)));
+    game.pl.player = Some(Box::new(PlayerMotion::new(
+        game.motion,
+        Vec3::new(0.5, 66.0, 0.5),
+    )));
     game.lan_host(
         sunrise_gameplay::game::lan::LanSettings {
             port: 0,

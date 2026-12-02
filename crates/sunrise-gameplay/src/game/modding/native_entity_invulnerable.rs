@@ -65,7 +65,7 @@ impl crate::game::ServerGame<'_> {
         t: Target,
     ) -> Option<&sunrise_sim::motion::PlayerMotion> {
         match t {
-            Target::Player => self.common.pl.player.as_ref(),
+            Target::Player => self.common.pl.player.as_deref(),
             Target::Guest(conn) => self.server.lan.as_ref()?.hub.guest(conn)?.motion.as_deref(),
             _ => None,
         }
@@ -75,7 +75,7 @@ impl crate::game::ServerGame<'_> {
         t: Target,
     ) -> Option<&mut sunrise_sim::motion::PlayerMotion> {
         match t {
-            Target::Player => self.common.pl.player.as_mut(),
+            Target::Player => self.common.pl.player.as_deref_mut(),
             Target::Guest(conn) => self.server.lan.as_mut()?.hub.guests.motion_mut(conn),
             _ => None,
         }

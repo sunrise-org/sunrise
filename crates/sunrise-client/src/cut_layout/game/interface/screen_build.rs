@@ -551,10 +551,10 @@ pub(crate) mod tests {
                 // in-memory connection supplies the client registry holder for creative tabs.
                 let _server = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game);
                 game.native_lifecycle.begin_open(None);
-                game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+                game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     sunrise_core::geometry::Vec3::ZERO,
-                ));
+                )));
                 game.client.title.0 = None;
                 game.pl.container = None;
                 game.pl.craft_size = 2;

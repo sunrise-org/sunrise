@@ -1013,7 +1013,7 @@ mod tests {
 
             let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
             player.entity_id = 511;
-            game.common.pl.player = Some(player);
+            game.common.pl.player = Some(Box::new(player));
             game.server.pl.lan_acting = None;
             game.server.pl.lan_acting_entity = None;
             game.server.pl.lan_acting_uuid = None;
@@ -1234,10 +1234,10 @@ mod tests {
             .unwrap();
 
             // Local player admitted via residency, riding `vehicle`.
-            game.common.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::ZERO,
-            ));
+            )));
             crate::game::native_entity_refs::tests::bind_local_player(game, 810, 0x810);
             game.server.pl.lan_acting = None;
             game.server.pl.lan_acting_entity = None;

@@ -39,7 +39,7 @@ mod tests {
                     true,
                 )
                 .unwrap();
-            game.pl.player = Some(player);
+            game.pl.player = Some(Box::new(player));
             bind_local_player(game, 20, 123);
             let living = game.living(game.entity(20).unwrap()).unwrap();
             assert_eq!(living.absorption(game), Some(0.0));
@@ -126,7 +126,7 @@ mod tests {
                     true,
                 )
                 .unwrap();
-            game.pl.player = Some(player);
+            game.pl.player = Some(Box::new(player));
             bind_local_player(game, 20, 123);
             let zombie = absorbing_zombie(game);
             game.lv.entities.mobs.push(zombie);

@@ -91,7 +91,10 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                 game.server.world_root = scratch.clone();
                 game.enter_level(dimension).unwrap();
                 loaded += 1;
-                game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(1.5, 64.0, 1.5)));
+                game.pl.player = Some(Box::new(PlayerMotion::new(
+                    game.motion,
+                    Vec3::new(1.5, 64.0, 1.5),
+                )));
                 game.pl
                     .inventory
                     .fill(Some(ItemStack::new("minecraft:stone", 64)));
@@ -266,7 +269,7 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                 for mode in 0..3 {
                     game.pl.player = match mode {
                         0 => None,
-                        _ => Some(PlayerMotion::new(game.motion, Vec3::ZERO)),
+                        _ => Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO))),
                     };
                     if mode == 1 {
                         game.pl

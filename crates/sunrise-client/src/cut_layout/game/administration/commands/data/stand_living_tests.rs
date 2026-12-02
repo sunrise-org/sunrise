@@ -77,7 +77,7 @@ pub(crate) fn run_an_armor_stand_ticks_its_living_counters() {
     assert_eq!(witness.minecraft, "26.3");
     assert!(!witness.cases.is_empty());
     with_game(|game| {
-        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+        game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
         game.lv
             .world
             .chunks

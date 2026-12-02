@@ -132,7 +132,7 @@ impl crate::game::ServerGame<'_> {
                 .using
                 .and_then(|(slot, _)| self.common.stack_in(slot));
             self.set_bot_item_use(&mut body, using);
-            return Some((body, None));
+            return Some((*body, None));
         }
         if self.server.pl.lan_acting.is_some() {
             return None;

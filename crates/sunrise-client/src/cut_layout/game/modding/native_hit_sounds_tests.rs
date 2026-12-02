@@ -140,7 +140,7 @@ fn check(
                 },
             )
             .unwrap();
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
             bind_local_player(game, 7, 7);
             game.set_game_mode(GameMode::Survival);
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();

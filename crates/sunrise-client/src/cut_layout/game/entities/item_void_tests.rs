@@ -17,7 +17,10 @@ fn items_fall_to_each_dimensions_own_void_floor() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
     let game = fixture.game_mut();
-    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 70.0, 8.5)));
+    game.pl.player = Some(Box::new(PlayerMotion::new(
+        game.motion,
+        Vec3::new(8.5, 70.0, 8.5),
+    )));
     for x in -2..=2 {
         for z in -2..=2 {
             game.lv

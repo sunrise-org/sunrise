@@ -150,10 +150,10 @@ fn issue_6828_host_menus_close_on_live_range_decrease() {
     let mut resources = None;
     let mut fixture = crate::game::game_tests::tests::server_game(&mut resources);
     let game = fixture.game_mut();
-    game.common.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
         game.common.motion,
         Vec3::new(0.5, 64.0, 0.5),
-    ));
+    )));
     let chest = [10, 65, 0];
     let table = [0, 65, 10];
     for ([x, y, z], block) in [

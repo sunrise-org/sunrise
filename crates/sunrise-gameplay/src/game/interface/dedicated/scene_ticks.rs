@@ -67,6 +67,7 @@ impl SceneTicks {
                         .play
                         .get(&guest.conn)
                         .ok_or("scene-expect: no player state")?
+                        .common
                         .stats
                         .get("custom", "minecraft:play_time");
                     let ticks = host.hub.ticks - guest.placed_at + 1;

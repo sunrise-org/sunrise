@@ -177,7 +177,7 @@ impl ServerGame<'_> {
                 .pl
                 .player
                 .as_ref()
-                .is_some_and(sunrise_sim::motion::PlayerMotion::is_on_fire);
+                .is_some_and(|p| sunrise_sim::motion::PlayerMotion::is_on_fire(p));
         }
         let luck = if player.is_some() {
             self.common

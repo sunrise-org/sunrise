@@ -71,7 +71,7 @@ class WorldInputCaptureTests(unittest.TestCase):
         # client loading completion (singleplayer integrated server and multiplayer) captures
         # the pointer in tick_client_load below.
         spawn = method(game, "spawn_player")
-        self.assertIn("self.common.pl.player = Some(player)", spawn)
+        self.assertIn("self.common.pl.player = Some(Box::new(player))", spawn)
         self.assertNotIn("self.capture_loaded_world()", spawn)
         # ClientPacketListener.tick: the level load tracker ends the loading screen,
         # the server hears PlayerLoaded, the mouse is captured, then the player moves.

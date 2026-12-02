@@ -665,7 +665,7 @@ impl crate::game::ServerGame<'_> {
         // A creative player is invulnerable (`GameType.updatePlayerAbilities`): the
         // arrow's hurt is refused before the shield is reached.
         player.invulnerable = self.common.pl.creative;
-        self.common.pl.player = Some(player);
+        self.common.pl.player = Some(Box::new(player));
         self.common.pl.yaw = 0.0;
         self.common.pl.armor = Default::default();
         self.common.pl.offhand = Some(stack);
@@ -817,7 +817,7 @@ impl crate::game::ServerGame<'_> {
             });
         }
         player.health.food.food = op["food"].as_i64().unwrap_or(20) as i32;
-        self.common.pl.player = Some(player);
+        self.common.pl.player = Some(Box::new(player));
         self.common.pl.yaw = op["yaw"].as_f64().unwrap_or(0.0) as f32;
         self.common.pl.pitch = 90.0;
         self.server_clear_acting_input();
@@ -961,10 +961,10 @@ impl crate::game::ServerGame<'_> {
         self.common.pl.using = None;
         self.server.pl.shield_cooldown = 0;
         self.common.pl.yaw = 0.0;
-        self.common.pl.player = Some(PlayerMotion::new(
+        self.common.pl.player = Some(Box::new(PlayerMotion::new(
             self.common.motion,
             sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
-        ));
+        )));
         if !self.raise_shield(self.common.pl.selected) || self.common.pl.using.is_none() {
             return Err("could not raise blocking stack".into());
         }
@@ -1028,7 +1028,7 @@ impl crate::game::ServerGame<'_> {
             player.impulse.impact_position = Some(v3(&op["impact"]));
         }
         let feet = [player.position.x, player.position.y, player.position.z];
-        self.common.pl.player = Some(player);
+        self.common.pl.player = Some(Box::new(player));
         self.common.pl.inventory[self.common.pl.selected] = stack.clone();
         let used_before = stack
             .as_ref()
@@ -1379,14 +1379,14 @@ impl crate::game::ServerGame<'_> {
             GameMode::Survival
         };
         self.common.pl.creative = self.common.pl.mode == GameMode::Creative;
-        self.common.pl.player = Some(PlayerMotion::new(
+        self.common.pl.player = Some(Box::new(PlayerMotion::new(
             self.common.motion,
             sunrise_core::geometry::Vec3::new(
                 f64::from(pos.x) + 0.5,
                 f64::from(pos.y) + 1.0,
                 f64::from(pos.z) + 3.5,
             ),
-        ));
+        )));
         self.common.pl.yaw = 0.0;
         self.common.pl.pitch = 90.0;
         self.server_clear_acting_input();

@@ -19,10 +19,10 @@ fn game_with_player(
     let game = fixture.game_mut();
     game.build_registries();
     game.set_allow_commands(true);
-    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         Vec3::new(8.5, 64.0, 8.5),
-    ));
+    )));
     fixture
 }
 

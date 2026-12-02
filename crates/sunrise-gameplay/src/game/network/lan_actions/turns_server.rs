@@ -156,7 +156,7 @@ impl crate::game::ServerGame<'_> {
                         && !self.common.spectator()
                         && !p.health.dead_or_dying()
                 })
-                .map(PlayerMotion::bounds),
+                .map(|p| PlayerMotion::bounds(p)),
             borrowed: true,
         };
         let input_sneak = self.server_acting_sneak();
@@ -280,7 +280,7 @@ impl crate::game::ServerGame<'_> {
             }
             None => self.common.resident_entities.local_player.extract(),
         }
-        self.common.pl.player = Some(*motion);
+        self.common.pl.player = Some(motion);
         self.common.pl.eye = g.eye_height() as f32;
         self.common.pl.yaw = g.yaw;
         self.common.pl.pitch = g.pitch;
@@ -805,7 +805,7 @@ impl crate::game::ServerGame<'_> {
                 let teleported_delta = m.teleported_delta;
                 m.teleported_delta = [false; 3];
                 let moved: f64 = (0..3).map(|k| (at[k] - g.position[k]).powi(2)).sum();
-                g.motion = Some(Box::new(m));
+                g.motion = Some(m);
                 // The pearl and the bed took the rider out of its vehicle at their
                 // source (`stop_riding`), so `left_vehicle` already says so.
                 // ServerPlayer.dismountTo: the client hears it is out of the

@@ -28,7 +28,10 @@ fn armor_stands_in_a_nether_portal_go_through_and_cool_down() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
     let game = fixture.game_mut();
-    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 65.0, 8.5)));
+    game.pl.player = Some(Box::new(PlayerMotion::new(
+        game.motion,
+        Vec3::new(8.5, 65.0, 8.5),
+    )));
     game.load_ticking_neighbourhood(0, 0);
     // A stand standing in the portal at (4, 64..65, 4); a marker whose 0 by 0
     // box sweeps no block in the one at (8, 64..65, 8); and a `NoGravity` stand

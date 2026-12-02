@@ -21,7 +21,10 @@ pub(crate) fn standing_game<'a>(
     let mut fixture = server_game(resources);
     let game = fixture.game_mut();
     let feet = Vec3::new(8.5, 70.0, 8.5);
-    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(game.motion, feet));
+    game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+        game.motion,
+        feet,
+    )));
     game.lv
         .world
         .chunks

@@ -1815,7 +1815,7 @@ fn all_bound_families_and_actors_match_raw_storage_oracle() {
         );
 
         let pos = Vec3::new(1.5, 64.0, 1.5);
-        game.common.pl.player = Some(PlayerMotion::new(game.common.motion, pos));
+        game.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, pos)));
         bind_local_player(game, 1, 0x101);
 
         let local_hook_id = game.take_entity_id();
@@ -2551,7 +2551,7 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
             .push(provisional_stand_id);
 
         // Local player + all guest states: placed network, placed fake, unplaced, held, respawning, released.
-        game.common.pl.player = Some(PlayerMotion::new(game.common.motion, pos));
+        game.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, pos)));
         let local_id = game.take_entity_id();
         bind_local_player(game, local_id, 0xA01);
         start_test_lan_host(game);
@@ -2652,7 +2652,7 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
     });
     with_resident_game(|game| {
         let pos = Vec3::new(0.5, 64.0, 0.5);
-        game.common.pl.player = Some(PlayerMotion::new(game.common.motion, pos));
+        game.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, pos)));
         let local_id = game.take_entity_id();
         bind_local_player(game, local_id, 0xC01);
         let local_hook = game.take_entity_id();
@@ -3498,7 +3498,7 @@ fn recorded_ticks_of_small_scene_match_oracle_every_tick() {
             .chunks
             .insert((32, 32), Arc::new(Chunk::empty(32, 32)));
 
-        game.common.pl.player = Some(PlayerMotion::new(game.common.motion, pos));
+        game.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, pos)));
         bind_local_player(game, 1, 0xF01);
         let hook_id = game.take_entity_id();
         game.install_fishing_hook(Hook::remote(hook_id, pos, [60, 61, 62, 63]));

@@ -278,10 +278,10 @@ pub(crate) mod tests {
         }
         with_game(|game| {
             fixture_resident_column(&mut game.lv.world, (0, 0));
-            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::new(AT[0], AT[1], AT[2]),
-            ));
+            )));
             bind_local_player(game, 77, 0x6772);
             load_pig_on(game, 77);
             let tag = game.command_target_nbt(Target::Player).unwrap();

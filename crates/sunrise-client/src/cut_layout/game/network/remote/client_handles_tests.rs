@@ -223,7 +223,10 @@ fn client_handle_reads_answer_from_the_clients_copy() {
         remote.logged_in = true;
         remote.entity_id = 7;
         remote.profile = 42;
-        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(1.5, 65.0, -2.5)));
+        game.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(1.5, 65.0, -2.5),
+        )));
         game.pl.yaw = 90.0;
         game.pl.pitch = 10.0;
 

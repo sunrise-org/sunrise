@@ -41,7 +41,7 @@ impl crate::game::ServerGame<'_> {
 
     fn waypoint_player(&self, g: &sunrise_sim::lan::guest::Guest) -> waypoints::Player {
         let body = if self.server.pl.lan_acting == Some(g.conn) {
-            self.common.pl.player.as_ref()
+            self.common.pl.player.as_deref()
         } else {
             g.motion.as_deref()
         };

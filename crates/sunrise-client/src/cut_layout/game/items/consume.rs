@@ -40,7 +40,7 @@ pub(crate) mod teleport_hook_tests {
         mod_api::testing::engine_platform::with_mods(mods, || {
             with_game(|game| {
                 let at = Vec3::new(0.0, 65.0, 0.0);
-                game.pl.player = Some(PlayerMotion::new(game.motion, at));
+                game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, at)));
                 // This body belongs to the guest record installed below, never
                 // to a separately admitted local player with the same runtime ID.
                 game.pl.player.as_mut().unwrap().entity_id = 2;

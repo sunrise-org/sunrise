@@ -47,7 +47,10 @@ pub(crate) mod tests {
         super::super::native_entity_refs::tests::with_game(|game| {
             game.adv.tree = Arc::new(Tree::load(&scratch.join("data")));
             let origin = sunrise_core::geometry::Vec3::ZERO;
-            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(game.motion, origin));
+            game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                origin,
+            )));
             let mut helmet = ItemStack::new("minecraft:iron_helmet", 1);
             helmet.damage = 164;
             game.pl.armor[0] = Some(helmet);

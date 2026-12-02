@@ -59,7 +59,7 @@ mod tests {
             sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
         );
         player.entity_id = remote.entity_id;
-        game.pl.player = Some(player);
+        game.pl.player = Some(Box::new(player));
         game.client.streaming.insert_remote(
             &mut game.common.lv.world,
             sunrise_level::chunk::Chunk::empty(0, 0),
@@ -739,7 +739,7 @@ mod tests {
             sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
         );
         player.entity_id = remote.entity_id;
-        game.pl.player = Some(player);
+        game.pl.player = Some(Box::new(player));
         game.client.streaming.insert_remote(
             &mut game.common.lv.world,
             sunrise_level::chunk::Chunk::empty(0, 0),
@@ -841,7 +841,10 @@ mod tests {
             check(game);
         });
         with_game(|game| {
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+            game.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(0.5, 64.0, 0.5),
+            )));
             bind_local_player(game, 42, 456);
             game.server
                 .lv

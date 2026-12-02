@@ -175,10 +175,10 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
                 .mobs
                 .push(Mob::new(fox_base + 2, fox, Vec3::new(1.0, 64.0, 0.0), 0.0));
             game.native_joins_skip();
-            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::ZERO,
-            ));
+            )));
             let feeder = sunrise_sim::lan::playerdata::uuid_ints(game.native_acting_id());
             game.server.love_cause.insert(fox_base + 1, None);
             let fox_child = game.breed(

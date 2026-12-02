@@ -39,7 +39,7 @@ pub(crate) fn reset_player(game: &mut sunrise_client_gameplay::game::ClientGame<
     player.client_side = true;
     player.health.food.food = food;
     player.ground.on_ground = true;
-    game.pl.player = Some(player);
+    game.pl.player = Some(Box::new(player));
     game.clear_device_keys();
     game.pl.using = None;
     let remote = game.client.remote.as_mut().unwrap();

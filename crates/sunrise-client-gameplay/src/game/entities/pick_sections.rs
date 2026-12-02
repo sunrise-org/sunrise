@@ -624,6 +624,7 @@ impl crate::game::ClientGame<'_> {
             .player
             .as_ref()
             .filter(|p| p.entity_id == remote.entity_id)
+            .map(|v| &**v)
     }
 
     /// Files or replaces entity `id` at its current section in entry order.

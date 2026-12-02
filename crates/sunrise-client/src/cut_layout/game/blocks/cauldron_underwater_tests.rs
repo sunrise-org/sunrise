@@ -26,7 +26,10 @@ fn game<'a>(
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     assert!(game.run_command("forceload add 0 0"));
-    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 101.0, 8.5)));
+    game.pl.player = Some(Box::new(PlayerMotion::new(
+        game.motion,
+        Vec3::new(8.5, 101.0, 8.5),
+    )));
     game.pl.selected = 0;
     game.set_mode_id(0);
     fixture

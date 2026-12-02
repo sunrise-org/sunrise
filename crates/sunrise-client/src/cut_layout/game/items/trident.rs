@@ -54,7 +54,10 @@ pub(crate) mod tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 200.0, 4.5)));
+        game.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(4.5, 200.0, 4.5),
+        )));
         let mut stack = ItemStack::new("minecraft:trident", 1);
         stack.damage = 8;
         stack
@@ -156,7 +159,7 @@ pub(crate) mod tests {
         game.lv.world.set(4, 200, 4, water).unwrap();
         let mut player = PlayerMotion::new(game.motion, Vec3::new(4.5, 200.0, 4.5));
         player.velocity = Vec3::new(0.1, 0.2, 0.3);
-        game.pl.player = Some(player);
+        game.pl.player = Some(Box::new(player));
         game.pl.yaw = 30.0;
         game.pl.pitch = 20.0;
         let mut stack = ItemStack::new("minecraft:trident", 1);
@@ -193,7 +196,7 @@ pub(crate) mod tests {
             game.lv.world.set(0, 64, 0, water).unwrap();
             let mut player = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
             player.ground.on_ground = true;
-            game.pl.player = Some(player);
+            game.pl.player = Some(Box::new(player));
             let mut stack = ItemStack::new("minecraft:trident", 1);
             stack.enchant("minecraft:riptide", 3);
             *game.held_mut() = Some(stack.clone());

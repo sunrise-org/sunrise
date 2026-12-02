@@ -64,7 +64,7 @@ pub(crate) mod tests {
             let living = game.living(game.entity(13).unwrap()).unwrap();
             assert!(!game.living_start_gliding(living));
             // The player in place and a guest start their own body's flag.
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 20);
             let player = game.living(game.entity(20).unwrap()).unwrap();
             assert!(game.living_start_gliding(player));

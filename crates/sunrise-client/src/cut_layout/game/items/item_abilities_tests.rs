@@ -344,7 +344,7 @@ fn grounded(game: &mut sunrise_gameplay_common::game::CommonGame<'_>) {
     let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, start);
     player.ground.on_ground = true;
     player.speed = 0.1;
-    game.pl.player = Some(player);
+    game.pl.player = Some(Box::new(player));
 }
 
 #[cfg(feature = "client")]

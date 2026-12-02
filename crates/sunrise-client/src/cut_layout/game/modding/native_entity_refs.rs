@@ -434,7 +434,10 @@ pub(crate) mod tests {
             ));
             std::fs::create_dir_all(&scratch).unwrap();
             game.server.world_root = scratch.clone();
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 62.0, 4.5)));
+            game.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(4.5, 62.0, 4.5),
+            )));
             game.pl.player.as_mut().unwrap().ground.on_ground = true;
             game.pl.creative = false;
             game.build_registries();
@@ -5208,7 +5211,7 @@ pub(crate) mod tests {
             remote.profile = 42;
             let mut local = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
             local.entity_id = 7;
-            game.pl.player = Some(local);
+            game.pl.player = Some(Box::new(local));
             game.spawn_entity(15, "minecraft:pig", [2.0, 0.0, 0.0], [0.0; 3]);
             game.pick_section_sync_id(15);
             game.spawn_entity(16, "minecraft:pig", [40.0, 0.0, 0.0], [0.0; 3]);
@@ -5293,7 +5296,7 @@ pub(crate) mod tests {
                 .unwrap();
             let mut local = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
             local.entity_id = 7;
-            game.pl.player = Some(local);
+            game.pl.player = Some(Box::new(local));
             game.spawn_entity(15, "minecraft:pig", [2.0, 0.0, 0.0], [0.0; 3]);
             game.pick_section_sync_id(15);
             let add_player =
@@ -5380,7 +5383,7 @@ pub(crate) mod tests {
             remote.profile = 42;
             let mut local = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
             local.entity_id = 7;
-            game.pl.player = Some(local);
+            game.pl.player = Some(Box::new(local));
             game.spawn_entity(15, "minecraft:pig", [2.0, 0.0, 0.0], [0.0; 3]);
             game.pick_section_sync_id(15);
             game.bind_local_player_residency();

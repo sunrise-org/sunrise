@@ -2414,10 +2414,10 @@ pub(in crate::game) mod tests {
                 let _server =
                     crate::game::client_side::native_client_session::tests::logged_client(game);
                 game.client.settings.extras.dynamic_lights = true;
-                game.common.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+                game.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                     game.common.motion,
                     Vec3::new(4.5, 64.0, 4.5),
-                ));
+                )));
 
                 // Put feet (y=63, section 7) in sky=0/block=3 and eye (y=64, section 8) in
                 // sky=11/block=3 so model and flame sky-light probes visibly diverge if misaligned.

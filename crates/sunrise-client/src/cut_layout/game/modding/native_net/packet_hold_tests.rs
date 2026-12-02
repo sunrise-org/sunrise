@@ -368,7 +368,7 @@ fn held_pressure_refuses_send_play_and_cross_passage_without_moving() {
         let prev = sunrise_core::geometry::Vec3::new(0.5, 65.0, 8.0);
         let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, start);
         player.velocity = velocity;
-        game.pl.player = Some(player);
+        game.pl.player = Some(Box::new(player));
         game.previous_position = prev;
         game.pl.yaw = 0.0;
         game.passages.held.insert(

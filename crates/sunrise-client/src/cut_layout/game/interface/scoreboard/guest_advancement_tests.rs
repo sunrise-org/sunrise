@@ -22,7 +22,10 @@ fn selector_reads_independent_host_and_guest_progress() {
         ));
         std::fs::create_dir_all(&scratch).unwrap();
         game.server.world_root = scratch.clone();
-        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(10.5, 64.0, 0.5)));
+        game.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(10.5, 64.0, 0.5),
+        )));
         let net = NetConfig {
             announce: false,
             ..NetConfig::lan(0, "selector-test".into(), 2)

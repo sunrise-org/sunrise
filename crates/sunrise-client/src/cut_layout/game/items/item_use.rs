@@ -346,10 +346,10 @@ pub(crate) mod interact_vibration_tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::new(10.5, 64.0, -3.25),
-        ));
+        )));
         game.reset_entity_residency();
         game.native_lifecycle
             .begin_open(Some(mod_api::Authority::IntegratedServer));
@@ -510,7 +510,7 @@ pub(crate) mod interact_vibration_tests {
                 );
                 player.entity_id = 41;
                 player.health.food.food = 10;
-                game.pl.player = Some(player);
+                game.pl.player = Some(Box::new(player));
                 game.pl.creative = false;
                 *game.held_mut() = Some(ItemStack::new("minecraft:rotten_flesh", 1));
                 game.lv
@@ -617,7 +617,7 @@ pub(crate) mod interact_vibration_tests {
                 player.entity_id = 55;
                 player.health.food.food = 20;
                 player.health.food.saturation = 2.5;
-                game.pl.player = Some(player);
+                game.pl.player = Some(Box::new(player));
                 assert!(
                     game.can_eat(Some(&food), false),
                     "the listener lets a full player eat"

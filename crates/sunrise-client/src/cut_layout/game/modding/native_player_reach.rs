@@ -200,7 +200,7 @@ mod tests {
 
         with_client_game(|game| {
             let _server = logged_client(game);
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
             let player = game.local_player().unwrap();
             let me = player.entity();
             let eye_height = f64::from(game.pl.player.as_ref().unwrap().dimensions.eye_height);

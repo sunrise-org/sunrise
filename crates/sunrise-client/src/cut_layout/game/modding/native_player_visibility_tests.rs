@@ -410,7 +410,7 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
         let player = game.local_player().unwrap();
         let mut body = PlayerMotion::new(game.motion, Vec3::ZERO);
         body.entity_id = player.entity().id() as i32;
-        game.pl.player = Some(body);
+        game.pl.player = Some(Box::new(body));
         game.client
             .streaming
             .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));

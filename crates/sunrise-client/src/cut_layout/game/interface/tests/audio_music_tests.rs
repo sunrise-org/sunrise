@@ -187,7 +187,10 @@ fn music_selection_and_gain_follow_the_camera_across_a_biome_boundary() {
             with_client_game(|game| {
                 game.client.title.0 = None;
                 game.lv.dim = Dim::Overworld;
-                game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(-20.0, 64.0, 0.0)));
+                game.pl.player = Some(Box::new(PlayerMotion::new(
+                    game.motion,
+                    Vec3::new(-20.0, 64.0, 0.0),
+                )));
 
                 let biome = |sound, volume, min, max, replace| {
                     json!({"attributes": {

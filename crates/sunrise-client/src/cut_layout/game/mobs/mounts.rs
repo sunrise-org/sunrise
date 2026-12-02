@@ -30,7 +30,7 @@ pub(crate) mod tests {
         use sunrise_sim::mobs::Mob;
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             game.lv
                 .entities

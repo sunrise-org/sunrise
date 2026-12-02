@@ -180,10 +180,10 @@ fn death_weapon_dispenser_arrow_without_recorded_weapon_is_none() {
 }
 
 pub(crate) fn player(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         Vec3::ZERO,
-    ));
+    )));
     sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 11, 123);
 }
 #[test]

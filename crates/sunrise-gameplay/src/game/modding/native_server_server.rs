@@ -2107,7 +2107,7 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(PlayerRead::Acting {
                 mode: Some(self.common.mode_id()),
-                body: self.common.pl.player.as_ref(),
+                body: self.common.pl.player.as_deref(),
                 abilities: sunrise_gameplay_common::game::Side::acting_abilities(&self.server),
                 last_death: self.common.level.last_death.as_ref(),
             });
@@ -2137,7 +2137,7 @@ impl crate::game::ServerGame<'_> {
             return Some((
                 PlayerRead::Acting {
                     mode: Some(self.common.mode_id()),
-                    body: self.common.pl.player.as_ref(),
+                    body: self.common.pl.player.as_deref(),
                     abilities: sunrise_gameplay_common::game::Side::acting_abilities(&self.server),
                     last_death: self.common.level.last_death.as_ref(),
                 },

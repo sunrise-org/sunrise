@@ -17,10 +17,10 @@ fn game_with_player<'a>(
 ) -> crate::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = crate::game::game_tests::tests::server_game(resources);
     let game = fixture.game_mut();
-    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         Vec3::new(4.5, 200.0, 4.5),
-    ));
+    )));
     game.build_registries();
     game.set_allow_commands(true);
     assert!(game.run_command("forceload add 0 0"));

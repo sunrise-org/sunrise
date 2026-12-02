@@ -40,7 +40,7 @@ impl SideOps for crate::game::client_side::ClientState {
         target: Target,
     ) -> Option<&'a PlayerMotion> {
         match target {
-            Target::Player => game.common.pl.player.as_ref(),
+            Target::Player => game.common.pl.player.as_deref(),
             _ => None,
         }
     }

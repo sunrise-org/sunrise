@@ -382,7 +382,7 @@ mod tests {
             let registry = game.pack.assets.registry;
             let lime = registry.default_state("minecraft:lime_wool").unwrap();
             let level = game.level_ref(game.native_lifecycle.epoch().unwrap(), game.lv.dim.key());
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
             super::super::native_entity_refs::tests::bind_local_player(game, 100, 100);
             let player = game.entity(100).unwrap();
             calls.store(0, Ordering::SeqCst);

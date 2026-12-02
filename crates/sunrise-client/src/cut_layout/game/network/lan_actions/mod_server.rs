@@ -897,10 +897,10 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn fake_body_does_not_count_toward_sleep() {
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::ZERO,
-            ));
+            )));
             game.server.pl.lan_acting_fake = false;
             let real = game.sleep_counts();
             assert_eq!(real.0, 1);

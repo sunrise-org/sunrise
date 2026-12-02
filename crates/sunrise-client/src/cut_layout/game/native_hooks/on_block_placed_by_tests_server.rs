@@ -64,7 +64,10 @@ fn block_items_notify_after_setup_and_before_consumption() {
                 game.lv.world.set(x, 63, z, stone).unwrap();
             }
         }
-        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(12.5, 64.0, 12.5)));
+        game.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(12.5, 64.0, 12.5),
+        )));
         bind_local_player(game, 20, 123);
         game.server.pl.lan_acting_name = Some("Placer".into());
         game.server.pl.lan_acting_permission = Some(0);

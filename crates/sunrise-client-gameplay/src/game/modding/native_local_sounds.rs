@@ -484,10 +484,10 @@ mod tests {
             assert!(!called, "declined before login without running draw");
 
             let _server = super::super::native_client_session::tests::logged_client(game);
-            game.common.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.common.motion,
                 sunrise_core::geometry::Vec3::new(1.0, 64.0, 1.0),
-            ));
+            )));
             let level = game.native_client_level().expect("logged-in client level");
 
             // Register a multi-variant bundle insert event so we can verify vanilla's
@@ -687,10 +687,10 @@ mod tests {
 
         super::super::native_entity_refs::tests::with_client_game(|game| {
             let _server = super::super::native_client_session::tests::logged_client(game);
-            game.common.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.common.motion,
                 Vec3::new(1.0, 64.0, 1.0),
-            ));
+            )));
 
             *game.client.particles.0.level_random() = LegacyRandom::new(0x1111_2222);
             *game.client.audio.0.sound_seed_random() = LegacyRandom::new(0x3333_4444);

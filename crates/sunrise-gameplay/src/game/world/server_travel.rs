@@ -960,7 +960,11 @@ impl crate::game::ServerGame<'_> {
         };
         if target != self.common.lv.dim {
             #[cfg(feature = "state-digest")]
-            if let Some(hook) = host.play.get(&conn).and_then(|play| play.hook.as_ref()) {
+            if let Some(hook) = host
+                .play
+                .get(&conn)
+                .and_then(|play| play.common.hook.as_ref())
+            {
                 crate::game::record_departure!(
                     self.common.lv.dim,
                     hook.id,

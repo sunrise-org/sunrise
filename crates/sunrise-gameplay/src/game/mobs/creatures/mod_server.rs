@@ -1133,7 +1133,7 @@ impl crate::game::ServerGame<'_> {
                     &mut self.common.lv.entities.mobs[index],
                     paused.lent_attacker.and_then(|id| {
                         HitLend::attacking_player(
-                            self.common.pl.player.as_mut(),
+                            self.common.pl.player.as_deref_mut(),
                             id,
                             &self.common.pl.potion_effects,
                             acting_equipment!(self.common.pl),
@@ -5182,7 +5182,7 @@ impl crate::game::ServerGame<'_> {
                     listened
                         .then(|| {
                             sunrise_sim::health::HitLend::attacking_player(
-                                self.common.pl.player.as_mut(),
+                                self.common.pl.player.as_deref_mut(),
                                 attack.attacker,
                                 &self.common.pl.potion_effects,
                                 acting_equipment!(self.common.pl),

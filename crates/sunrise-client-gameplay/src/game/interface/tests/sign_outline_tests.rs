@@ -139,7 +139,7 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>) {
         ];
         for cached in [true, false] {
             for (name, camera_type, scoping, subject, visual, expected) in cases {
-                game.pl.player = Some(player());
+                game.pl.player = Some(Box::new(player()));
                 game.client.camera_type = camera_type;
                 game.pl.using = None;
                 game.pl.inventory[0] = Some(ItemStack::new("minecraft:spyglass", 1));
@@ -200,7 +200,7 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>) {
         }
         // Without the distance or scope predicate, black glowing still has its eight
         // outline copies. Plain text never has them, even nearby.
-        game.pl.player = Some(player());
+        game.pl.player = Some(Box::new(player()));
         game.pl.using = None;
         for (name, color, glowing, at, expected) in [
             ("black_glowing_far", 15, true, FAR, 9),
@@ -239,7 +239,7 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>) {
             }),
         );
         game.client.camera_type = CameraType::FirstPerson;
-        game.pl.player = Some(player());
+        game.pl.player = Some(Box::new(player()));
         let cart_kind = game
             .client
             .remote

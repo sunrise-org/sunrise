@@ -195,7 +195,8 @@ mod tests {
                 game.connect_local(client, "CartCameraTest").unwrap();
                 game.client.remote.as_mut().unwrap().features =
                     Arc::from(["minecraft:minecart_improvements".to_owned()]);
-                game.common.pl.player = Some(PlayerMotion::new(game.common.motion, Vec3::ZERO));
+                game.common.pl.player =
+                    Some(Box::new(PlayerMotion::new(game.common.motion, Vec3::ZERO)));
                 game.client.title.0 = None;
                 game.client.screen = Screen::Playing;
                 game.client.camera_type = sunrise_level::camera_math::CameraType::FirstPerson;

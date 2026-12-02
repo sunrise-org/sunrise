@@ -79,7 +79,7 @@ pub(crate) mod tests {
         use sunrise_core::random::RandomSource;
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_resident_game(|game| {
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let living = game.living(game.entity(20).unwrap()).unwrap();
             let mut stack = ItemStack::new("minecraft:diamond_sword", 1);
@@ -192,7 +192,7 @@ pub(crate) mod tests {
         use sunrise_core::random::RandomSource;
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
             let source = sunrise_sim::health::NO_ATTACK.player_source("minecraft:generic", 0);
             let mut armor: [Option<ItemStack>; 4] = std::array::from_fn(|_| None);
             for (i, name) in ["minecraft:diamond_helmet", "minecraft:diamond_chestplate"]
@@ -268,7 +268,7 @@ pub(crate) mod tests {
         use sunrise_sim::motion::PlayerMotion;
         use sunrise_world::attributes::{Modifier, Operation};
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let living = game.living(game.entity(20).unwrap()).unwrap();
             let attributes = &mut game.pl.player.as_mut().unwrap().attributes;
@@ -480,7 +480,7 @@ pub(crate) mod tests {
             assert!(armor.iter().any(|m| m.1 == 3.0), "{armor:?}");
 
             // A player's own map answers the same read.
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let player = game.living(game.entity(20).unwrap()).unwrap();
             let health = "minecraft:max_health";
@@ -544,7 +544,7 @@ pub(crate) mod tests {
             // The eight dragon parts must not overlap the player at ID 20.
             dragon.id = 40;
             game.lv.entities.dragon.replace(dragon);
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             // The vanilla attribute defaults: a player and a zombie 20, an
             // armor stand the 20 the game seeds it with, the dragon its 200.
@@ -829,7 +829,7 @@ pub(crate) mod tests {
                 .entities
                 .mobs
                 .push(Mob::new(15, zombie, Vec3::ZERO, 0.0));
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
             game.pl.player.as_mut().unwrap().entity_id = 20;
             // The host's own turn: the uuid is acting, no guest connection.
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
@@ -892,7 +892,7 @@ pub(crate) mod tests {
                 .mobs
                 .push(Mob::new(12, zombie, Vec3::ZERO, 0.0));
             game.lv.entities.mobs[0].needs_sync = false;
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
             game.pl.player.as_mut().unwrap().entity_id = 20;
             super::super::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let player = game.living(game.entity(20).unwrap()).unwrap();
@@ -1094,7 +1094,7 @@ pub(crate) mod tests {
                 .push(Mob::new(12, pig, Vec3::ZERO, 0.0));
             // Dying, mid death animation: not removed, but not alive.
             game.lv.entities.mobs[0].health = 0.0;
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
             game.pl.player.as_mut().unwrap().entity_id = 20;
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let mob_living = game.living(game.entity(12).unwrap()).unwrap();
@@ -1126,7 +1126,7 @@ pub(crate) mod tests {
         use sunrise_sim::mobs::Mob;
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_resident_game(|game| {
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             game.pl.selected = 3;
             let player = game.living(game.entity(20).unwrap()).unwrap();
@@ -1473,10 +1473,10 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn player_mod_drop_and_drop_key_have_equivalent_motion() {
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::ZERO,
-            ));
+            )));
             game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
@@ -1536,10 +1536,10 @@ pub(crate) mod tests {
             };
             mod_platform::testing::with_mods(mods, || {
                 super::super::native_entity_refs::tests::with_game(|game| {
-                    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+                    game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                         game.motion,
                         Vec3::ZERO,
-                    ));
+                    )));
                     super::super::native_entity_refs::tests::bind_local_player(game, 42, 123);
                     game.pl.yaw = 0.0;
                     game.pl.pitch = 0.0;
@@ -1721,7 +1721,7 @@ pub(crate) mod tests {
             }
 
             // A player's own answers: alive and awake, freezable, drowning.
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let player = game.living(game.entity(20).unwrap()).unwrap();
             {
@@ -1842,10 +1842,10 @@ pub(crate) mod tests {
             let host: &dyn Host = game;
             assert_eq!(sleeper.bed_orientation(host), None);
             // A player asleep in the same bed answers the same facing.
-            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::ZERO,
-            ));
+            )));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             game.pl.sleeping = Some([2, 63, 2]);
             let player = game.living(game.entity(20).unwrap()).unwrap();
@@ -2102,10 +2102,10 @@ pub(crate) mod tests {
             body.damage = 4;
             body.data_mut().custom_name = Some(sunrise_core::nbt::Tag::String("armor".into()));
             let saddle = ItemStack::new("minecraft:saddle", 1);
-            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::ZERO,
-            ));
+            )));
             game.start_audio_capture();
             for (name, stack) in [("armor.body", &body), ("saddle", &saddle)] {
                 let slots = game.slots_named(&owner, name);

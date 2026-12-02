@@ -79,7 +79,7 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .and_then(|host| host.hub.guests.get(gi));
         let body = if self.server.pl.lan_acting == Some(conn) {
-            self.common.pl.player.as_ref()
+            self.common.pl.player.as_deref()
         } else {
             guest.and_then(|guest| guest.motion.as_deref())
         };

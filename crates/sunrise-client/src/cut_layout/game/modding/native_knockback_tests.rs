@@ -256,7 +256,7 @@ fn thorns_name_the_wearer_not_the_incoming_attacker() {
     let heard = heard(|game, _| {
         let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
         player.entity_id = 7;
-        game.pl.player = Some(player);
+        game.pl.player = Some(Box::new(player));
         let mut chest = ItemStack::new("minecraft:diamond_chestplate", 1);
         chest.data_mut().enchantments = vec![("minecraft:thorns".into(), 255)];
         game.pl.armor[1] = Some(chest);
@@ -285,7 +285,7 @@ fn player_with_sword(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     use sunrise_sim::motion::PlayerMotion;
     let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
     player.entity_id = 7;
-    game.pl.player = Some(player);
+    game.pl.player = Some(Box::new(player));
     game.common.pl.inventory[game.common.pl.selected] =
         Some(ItemStack::new("minecraft:iron_sword", 1));
 }

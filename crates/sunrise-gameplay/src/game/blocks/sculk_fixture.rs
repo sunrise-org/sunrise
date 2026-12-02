@@ -453,7 +453,7 @@ impl crate::game::ServerGame<'_> {
         self.common.pl.creative = self.common.pl.mode == GameMode::Creative;
         let mut player = PlayerMotion::new(self.common.motion, Vec3::new(at[0], at[1], at[2]));
         player.spectator = self.common.pl.mode == GameMode::Spectator;
-        self.common.pl.player = Some(player);
+        self.common.pl.player = Some(Box::new(player));
         if s.trace_events {
             self.common.previous_position = Vec3::new(at[0], at[1], at[2]);
         }

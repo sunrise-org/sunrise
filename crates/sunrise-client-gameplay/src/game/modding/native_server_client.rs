@@ -173,7 +173,7 @@ impl crate::game::ClientGame<'_> {
             mode: self
                 .player_info_game_mode()
                 .map(sunrise_command::args::GameMode::id),
-            body: self.common.pl.player.as_ref(),
+            body: self.common.pl.player.as_deref(),
             abilities: self.client_abilities(),
             last_death: self.common.level.last_death.as_ref(),
         })

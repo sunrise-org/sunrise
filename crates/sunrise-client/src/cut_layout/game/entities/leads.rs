@@ -42,10 +42,10 @@ pub(crate) mod attach_tests {
         )
         .unwrap();
         game.pl.creative = false;
-        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             Vec3::new(0.5, 64.0, 0.5),
-        ));
+        )));
         game
     }
 

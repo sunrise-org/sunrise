@@ -99,7 +99,10 @@ fn every_accepted_hurt_counts_for_its_own_attacker() {
         }
         game.lv.persist.uuids.insert(92, [0, 0, 0, 4]);
         game.admit_new_mobs(0);
-        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(game.motion, at));
+        game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+            game.motion,
+            at,
+        )));
         let player_hit = |game: &mut sunrise_gameplay::game::ServerGame<'_>, uuid, amount| {
             bind_local_player(game, 300, uuid);
             game.mob_hits_mob(91, amount, Damage::player([at.x, at.y, at.z]))
@@ -212,7 +215,10 @@ fn hurt_gossip_belongs_to_the_hits_own_player() {
         let at = Vec3::new(1.0, 100.0, 1.0);
         game.lv.entities.mobs.push(Mob::new(91, kind, at, 0.0));
         game.admit_new_mobs(0);
-        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(game.motion, at));
+        game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+            game.motion,
+            at,
+        )));
         bind_local_player(game, 301, 9);
         game.server.pl.lan_acting = Some(7);
         game.server.pl.lan_acting_name = Some("Cloud owner".into());

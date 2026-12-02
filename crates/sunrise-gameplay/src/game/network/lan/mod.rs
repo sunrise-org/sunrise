@@ -6093,10 +6093,10 @@ pub(in crate::game) mod merchant_packet_tests {
             rx.try_iter().for_each(drop);
 
             let at = [0.5, 4.0, 0.5];
-            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::new(at[0], at[1], at[2]),
-            ));
+            )));
             bind_local_player(game, 300, 3);
             game.lv.entities.mobs[0].ambient_timer = 0;
             game.lv.entities.mobs[0].random = LegacyRandom::new(42);

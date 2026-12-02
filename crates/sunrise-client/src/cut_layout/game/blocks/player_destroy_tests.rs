@@ -25,7 +25,10 @@ fn breaking_player(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> PathBuf
     ));
     std::fs::create_dir_all(&scratch).unwrap();
     game.server.world_root = scratch.clone();
-    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 62.0, 4.5)));
+    game.pl.player = Some(Box::new(PlayerMotion::new(
+        game.motion,
+        Vec3::new(4.5, 62.0, 4.5),
+    )));
     game.pl.player.as_mut().unwrap().ground.on_ground = true;
     game.pl.creative = false;
     game.build_registries();

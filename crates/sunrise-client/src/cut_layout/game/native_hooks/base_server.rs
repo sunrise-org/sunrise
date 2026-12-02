@@ -46,7 +46,10 @@ pub(crate) mod held_break_slot_tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.0, 70.0, 0.0)));
+        game.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(0.0, 70.0, 0.0),
+        )));
         game.set_mode_id(0);
         // Stage an acting guest: break events are queued instead of rendering local crumbs.
         game.server.pl.lan_acting = Some(1);

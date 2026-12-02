@@ -41,7 +41,10 @@ fn game<'a>(resources: &'a mut Option<Arc<Resources>>) -> sunrise_gameplay::game
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+    game.pl.player = Some(Box::new(PlayerMotion::new(
+        game.motion,
+        Vec3::new(0.5, 64.0, 0.5),
+    )));
     // Facing the goat, which stands to the south.
     game.pl.yaw = 0.0;
     game.build_registries();

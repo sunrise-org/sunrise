@@ -70,7 +70,10 @@ fn game_with_open_donkey<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5)));
+    game.pl.player = Some(Box::new(PlayerMotion::new(
+        game.motion,
+        Vec3::new(8.5, 64.0, 8.5),
+    )));
     let kind = game
         .res
         .mob_types()

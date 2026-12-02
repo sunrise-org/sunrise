@@ -24,7 +24,10 @@ fn game<'a>(
     let game = fixture.game_mut();
     game.build_registries();
     game.set_allow_commands(true);
-    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+    game.pl.player = Some(Box::new(PlayerMotion::new(
+        game.motion,
+        Vec3::new(0.5, 64.0, 0.5),
+    )));
     assert!(game.run_command("team add red"));
     assert!(game.run_command("team modify red prefix \"[R] \""));
     assert!(game.run_command("team join red @s"));

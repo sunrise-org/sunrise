@@ -1448,7 +1448,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
                     && game.server.pl.lan_acting != Some(g.conn)
                     && !game.server.lan_guest_swaps.contains(&g.conn)
             })
-            .filter_map(|g| host.play.get(&g.conn)?.hook.as_ref())
+            .filter_map(|g| host.play.get(&g.conn)?.common.hook.as_ref())
     });
     for e in own_hook.chain(guest_hooks) {
         if removals.contains(&Target::Hook(e.id)) || !in_ticking(e.position) {

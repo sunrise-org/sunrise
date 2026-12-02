@@ -1785,7 +1785,7 @@ macro_rules! victim_and_causer {
                 &mut $game.common.lv.entities.mobs[index],
                 if listened {
                     sunrise_sim::health::HitLend::attacking_player(
-                        $game.common.pl.player.as_mut(),
+                        $game.common.pl.player.as_deref_mut(),
                         causing,
                         &$game.common.pl.potion_effects,
                         acting_equipment!($game.common.pl),

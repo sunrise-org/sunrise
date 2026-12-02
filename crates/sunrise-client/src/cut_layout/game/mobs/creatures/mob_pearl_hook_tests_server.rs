@@ -23,7 +23,7 @@ pub(crate) fn run_player_pearl_keeps_acting_context_cancellation_and_mutable_dam
     mod_api::testing::engine_platform::with_mods(mods, || {
         with_game(|game| {
             let from = Vec3::new(0.0, 65.0, 0.0);
-            game.pl.player = Some(PlayerMotion::new(game.motion, from));
+            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, from)));
             game.server.pl.lan_acting = Some(12);
             game.server.pl.lan_acting_uuid = Some(7);
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 2, 7);

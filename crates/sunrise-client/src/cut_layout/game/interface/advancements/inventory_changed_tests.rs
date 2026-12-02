@@ -56,7 +56,10 @@ fn a_changed_inventory_is_heard_once_with_its_41_slots_isolated() {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+                game.pl.player = Some(Box::new(PlayerMotion::new(
+                    game.motion,
+                    Vec3::new(0.5, 64.0, 0.5),
+                )));
                 let me = game.native_acting_id();
                 let heard = || std::mem::take(&mut *heard_values.lock().unwrap());
 

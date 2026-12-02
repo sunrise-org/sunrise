@@ -102,10 +102,10 @@ pub(crate) mod tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             Vec3::new(10.5, 64.0, -3.25),
-        ));
+        )));
         let feet = {
             let p = game.pl.player.as_ref().expect("a player").position;
             [p.x, p.y, p.z]

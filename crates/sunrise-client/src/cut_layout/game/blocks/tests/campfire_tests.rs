@@ -54,7 +54,7 @@ fn campfire_game<'a>(
     );
     // `Player.canEat`: hungry, so the beef's own use can start.
     player.health.food.food = 6;
-    game.pl.player = Some(player);
+    game.pl.player = Some(Box::new(player));
     game.pl.creative = false;
     *game.held_mut() = Some(ItemStack::new("minecraft:beef", 4));
     game.server.forced_hit = Some(Hit {

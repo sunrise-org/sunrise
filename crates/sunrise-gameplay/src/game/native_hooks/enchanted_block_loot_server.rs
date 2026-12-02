@@ -75,7 +75,7 @@ pub(in crate::game) mod tests {
             let origin = sunrise_core::geometry::Vec3::ZERO;
             let mut host = sunrise_sim::motion::PlayerMotion::new(game.motion, origin);
             host.entity_id = 7;
-            game.pl.player = Some(host);
+            game.pl.player = Some(Box::new(host));
             with_mods(mods(None), || {
                 game.block_loot_at(POS, gravel, None);
             });

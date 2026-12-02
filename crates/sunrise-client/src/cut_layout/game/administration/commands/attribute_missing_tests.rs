@@ -19,7 +19,10 @@ pub(crate) fn game<'a>(
         .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 100.0, 0.5)));
+    game.pl.player = Some(Box::new(PlayerMotion::new(
+        game.motion,
+        Vec3::new(0.5, 100.0, 0.5),
+    )));
     game.reset_entity_residency();
     sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 1, 1);
     fixture

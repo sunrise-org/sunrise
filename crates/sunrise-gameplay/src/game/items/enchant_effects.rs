@@ -360,7 +360,7 @@ impl ServerGame<'_> {
         }
         if let Some(player) = self.combat_player(id as u32) {
             let motion = match player {
-                CombatPlayer::InPlace => self.common.pl.player.as_ref(),
+                CombatPlayer::InPlace => self.common.pl.player.as_deref(),
                 CombatPlayer::Displaced(_, body) => Some(body),
                 CombatPlayer::Parked(guest) => guest.motion.as_deref(),
             };

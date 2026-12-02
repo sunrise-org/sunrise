@@ -22,7 +22,7 @@ pub(crate) mod allay_owner_damage_tests {
             let other = [10, 20, 30, 40];
             let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
             player.entity_id = 7;
-            game.pl.player = Some(player);
+            game.pl.player = Some(Box::new(player));
             game.level.player_uuid = Some(actual);
             assert_eq!(game.attack_of(7).player_uuid, Some(actual));
             game.server.pl.lan_acting = Some(12);
@@ -232,7 +232,10 @@ pub(crate) mod vehicle_damage_command_tests {
         use sunrise_gameplay_common::game::commands_common::Target;
         use sunrise_sim::motion::PlayerMotion;
         with_game(|game| {
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 100.0, 4.5)));
+            game.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(4.5, 100.0, 4.5),
+            )));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 1, 99);
             game.pl.creative = true;
             assert!(game.run_command("fill 0 99 0 15 99 15 stone"));
@@ -367,7 +370,10 @@ pub(crate) mod vehicle_damage_command_tests {
         use sunrise_core::geometry::Vec3;
         use sunrise_sim::motion::PlayerMotion;
         with_game(|game| {
-            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 200.0, 4.5)));
+            game.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(4.5, 200.0, 4.5),
+            )));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 1, 99);
             assert!(
                 game.run_command("summon pig 6.5 200 4.5 {UUID:[I;82,0,0,1],NoAI:1b,NoGravity:1b}")

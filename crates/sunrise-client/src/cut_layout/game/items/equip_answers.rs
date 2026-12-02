@@ -89,7 +89,7 @@ mod tests {
                 let at = sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5);
                 let mut body = sunrise_sim::motion::PlayerMotion::new(game.motion, at);
                 body.entity_id = 7;
-                game.pl.player = Some(body);
+                game.pl.player = Some(Box::new(body));
                 game.bind_local_player_residency();
                 test(game, asked)
             });

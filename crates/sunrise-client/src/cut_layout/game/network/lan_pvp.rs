@@ -376,7 +376,7 @@ mod tests {
                 fixture_resident_column(&mut game.lv.world, (0, 0));
                 ready_victim(game, false);
                 let start = Vec3::new(1.0, 65.0, 5.0);
-                game.pl.player = Some(PlayerMotion::new(game.motion, start));
+                game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, start)));
                 bind_local_player(game, 77, 77);
                 game.set_mode(GameMode::Survival);
                 let before = game.pl.player.as_ref().unwrap().health.health();

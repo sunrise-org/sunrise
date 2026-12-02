@@ -915,10 +915,10 @@ pub(crate) mod tests {
         // A player's place: one of three buckets in the hand is exchanged for a filled one; the
         // hand keeps two and the filled one goes to the inventory, and what doesn't fit would be
         // thrown. Aborted, the hand and the inventory are as they were, and nothing was thrown.
-        game.pl.player = Some(super::super::PlayerMotion::new(
+        game.pl.player = Some(Box::new(super::super::PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::new(0.5, 65.0, 3.5),
-        ));
+        )));
         let bucket = |item: &str, count| ItemStack::new(item, count);
         game.pl
             .inventory
@@ -1446,10 +1446,10 @@ pub(crate) mod mod_capability_tests {
                 .default_state("minecraft:cauldron")
                 .unwrap();
             game.lv.world.set(pos[0], pos[1], pos[2], empty).unwrap();
-            game.pl.player = Some(super::super::PlayerMotion::new(
+            game.pl.player = Some(Box::new(super::super::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::new(0.5, 65.0, 3.5),
-            ));
+            )));
             game.pl.selected = 0;
             game.pl.creative = false;
             game.pl.inventory[0] = Some(sunrise_items::items::ItemStack::new(

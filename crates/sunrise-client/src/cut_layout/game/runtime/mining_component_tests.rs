@@ -47,7 +47,10 @@ fn mining_uses_admitted_stack_tools_and_actual_eye_immersion() {
     ));
     std::fs::create_dir_all(&scratch).unwrap();
     game.server.world_root = scratch.clone();
-    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 62.0, 4.5)));
+    game.pl.player = Some(Box::new(PlayerMotion::new(
+        game.motion,
+        Vec3::new(4.5, 62.0, 4.5),
+    )));
     game.pl.player.as_mut().unwrap().ground.on_ground = true;
     game.pl.creative = false;
     game.build_registries();
@@ -179,7 +182,10 @@ fn with_survival_game(f: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 62.0, 4.5)));
+    game.pl.player = Some(Box::new(PlayerMotion::new(
+        game.motion,
+        Vec3::new(4.5, 62.0, 4.5),
+    )));
     game.pl.player.as_mut().unwrap().ground.on_ground = true;
     game.pl.creative = false;
     game.build_registries();

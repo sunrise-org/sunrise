@@ -1104,9 +1104,12 @@ impl crate::game::ClientGame<'_> {
             .particles
             .0
             .sample_tracking_bodies(|target| match target {
-                TrackingTarget::LocalPlayer => {
-                    self.common.pl.player.as_ref().map(player_tracking_body)
-                }
+                TrackingTarget::LocalPlayer => self
+                    .common
+                    .pl
+                    .player
+                    .as_ref()
+                    .map(|p| player_tracking_body(p)),
                 TrackingTarget::Entity(id) => {
                     if self.client.remote.is_some() {
                         return self.remote_entity_tracking_body(id);
@@ -1492,7 +1495,7 @@ mod tests {
             let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
             player.position = Vec3::new(0.5, 64.0, 0.5);
             player.fire_ticks = 100;
-            game.pl.player = Some(player);
+            game.pl.player = Some(Box::new(player));
             let effects = |game: &mut crate::game::ClientGame<'_>, block| {
                 game.lv.world.set(0, 65, 0, block).unwrap();
                 let p = game.pl.player.as_ref().unwrap();
