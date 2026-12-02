@@ -99,7 +99,7 @@ impl ServerGame<'_> {
     /// stale handle is an absent entity (`causing` falls back to `direct`, as in
     /// `EntityRef::hurt`); an entity in another level than the one in place refuses the read.
     pub(in crate::game) fn item_resource_modify_knockback(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         victim: mod_api::EntityRef,
         damage_type: &str,

@@ -189,12 +189,12 @@ impl crate::game::ServerGame<'_> {
                 let _ = reply.send(out);
             }
             ControlRequest::StationEffect { effect, reply } => {
-                let out = self.in_owner_guest_turn(|g, lp| match effect {
+                let out = self.in_owner_guest_turn(lp, |g, lp| match effect {
                     None => {
-                        let _ = g.remove_player_effects(None);
+                        let _ = g.remove_player_effects(lp, None);
                     }
                     Some(inst) => {
-                        let _ = g.apply_player_effect(inst);
+                        let _ = g.apply_player_effect(lp, inst);
                     }
                 });
                 if out.is_ok()

@@ -548,7 +548,7 @@ impl ServerGame<'_> {
                     #[cfg(feature = "state-digest")]
                     let mut entity_ticking = false;
                     let state = self.harness_owner(lp, |g, lp| {
-                        let resident = g.lv.world.chunks.contains_key(&(x, z));
+                        let resident = lp.common.lv.world.chunks.contains_key(&(x, z));
                         #[cfg(feature = "state-digest")]
                         if check_entity_ticking {
                             entity_ticking = resident
@@ -561,10 +561,9 @@ impl ServerGame<'_> {
                         }
                         Ok([
                             resident,
-                            g.server.lv.streaming.is_lit(x, z),
+                            lp.lv.streaming.is_lit(x, z),
                             resident
-                                && !g
-                                    .lv
+                                && !lp.common.lv
                                     .world
                                     .loaded_entities
                                     .iter()
@@ -605,26 +604,25 @@ impl ServerGame<'_> {
                             )
                         })
                         .collect();
-                    self.harness_owner(|g, lp| {
+                    self.harness_owner(lp, |g, lp| {
                         loop {
-                            g.server_update_world();
+                            g.server_update_world(lp);
                             // The oracle's `wait_chunks` ticks the chunk source (even while
                             // frozen, running `DistanceManager.runAllUpdates`); this poll runs
                             // no level tick, and `/execute if loaded` reads the refreshed levels.
-                            g.update_chunk_tickets();
-                            g.spawn_loaded_entities();
+                            g.update_chunk_tickets(lp);
+                            g.spawn_loaded_entities(lp);
                             if targets.iter().all(|&(x, z)| {
-                                g.lv.world.chunks.contains_key(&(x, z))
-                                    && g.server.lv.streaming.is_lit(x, z)
-                                    && !g
-                                        .lv
+                                lp.common.lv.world.chunks.contains_key(&(x, z))
+                                    && lp.lv.streaming.is_lit(x, z)
+                                    && !lp.common.lv
                                         .world
                                         .loaded_entities
                                         .iter()
                                         .any(|(key, _)| *key == (x, z))
                             }) {
                                 // The oracle waits for `areEntitiesLoaded` too.
-                                g.lv.world.entities_pending.clear();
+                                lp.common.lv.world.entities_pending.clear();
                                 break;
                             }
                             if Instant::now() > deadline {
@@ -637,8 +635,8 @@ impl ServerGame<'_> {
                 }
                 "weather_state" => {
                     // Saved state guards, separate from effective-weather predicates.
-                    let state = self.harness_owner(|g, lp| {
-                        let w = g.lv.world.weather;
+                    let state = self.harness_owner(lp, |g, lp| {
+                        let w = lp.common.lv.world.weather;
                         Ok([
                             i32::from(w.raining),
                             i32::from(w.thundering),
@@ -657,7 +655,7 @@ impl ServerGame<'_> {
                 }
                 "mobs" => {
                     // Observe authoritative AI state without a control-socket race.
-                    let record = self.harness_owner(|g, lp| Ok(g.control_mobs(128.0)))?;
+                    let record = self.harness_owner(lp, |g, lp| Ok(g.control_mobs(&lp.common, 128.0)))?;
                     out.push_str(&record.to_string());
                     out.push('\n');
                 }
