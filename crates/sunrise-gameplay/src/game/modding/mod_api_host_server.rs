@@ -134,7 +134,7 @@ impl ServerGame<'_> {
     /// `attachment_map` without recording the holder for the sync. Inside a transaction, the
     /// map is kept as it was on its first access, so an abort puts it back.
     pub fn attachment_map_quiet<'a>(
-        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         holder: mod_api::Holder,
         access: AttachmentAccess,
     ) -> Result<&'a mut mod_api::Attachments, mod_api::AttachmentError> {

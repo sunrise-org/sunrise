@@ -784,12 +784,12 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
                 }
             }
             Action::FireHurt(_) => {
-                self.builtin_hurt(&mut *self.lp, "minecraft:in_fire");
+                self.builtin_hurt("minecraft:in_fire");
             }
             Action::LavaHurt => {
                 // Entity.lavaHurt: the burn plays when `hurtServer` returned true,
                 // which only a shulker bullet's does (unless silent).
-                if self.builtin_hurt(&mut *self.lp, "minecraft:lava")
+                if self.builtin_hurt("minecraft:lava")
                     && !self.game.entity_silent(&*self.lp, self.shot.core.id)
                 {
                     let pitch = 2.0 + self.shot.random.0.next_float() * 0.4;
@@ -814,7 +814,8 @@ impl ProjectileInsideAccess<'_, '_> {
     /// crits and destroys it (true); `AbstractHurtingProjectile`'s does nothing;
     /// `Projectile`'s marks the thrown kinds hurt, whatever the damage. Only
     /// the bullet's is true.
-    fn builtin_hurt(&mut self, lp: &mut crate::game::server_side::ServerTurn, damage_type: &str) -> bool {
+    fn builtin_hurt(&mut self, damage_type: &str) -> bool {
+        let lp = &mut *self.lp;
         match self.shot.kind {
             ProjectileKind::ShulkerBullet { .. } => {
                 if self.shot.destroyed {
@@ -847,7 +848,7 @@ impl ProjectileInsideAccess<'_, '_> {
             }
             _ => self
                 .game
-                .hurt_lent_projectile(&mut *self.lp, self.shot, damage_type, None, None, None),
+                .hurt_lent_projectile(lp, self.shot, damage_type, None, None, None),
         }
     }
 }

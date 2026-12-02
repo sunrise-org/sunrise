@@ -310,7 +310,8 @@ impl crate::game::ServerGame<'_> {
                     }
                     SplashTarget::Mob(id) => {
                         let hit = {
-                            let world = self.mob_world_base(lp, &[]);
+                            let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+                            let world = mob_at.mob_world_base(&[]);
                             lp.common.lv
                                 .entities
                                 .mobs
@@ -370,7 +371,8 @@ impl crate::game::ServerGame<'_> {
                     }
                     SplashTarget::Stand(id) => {
                         let sees = {
-                            let world = self.mob_world_base(lp, &[]);
+                            let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+                            let world = mob_at.mob_world_base(&[]);
                             lp.common.lv
                                 .entities
                                 .armor_stands
@@ -481,7 +483,8 @@ impl crate::game::ServerGame<'_> {
         }
         let height = f64::from(p.dimensions.height);
         let sees = {
-            let world = self.mob_world_base(lp, &[]);
+            let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+            let world = mob_at.mob_world_base(&[]);
             (0..2).any(|step| {
                 let to = Vec3::new(feet.x, feet.y + height * 0.5 * f64::from(step), feet.z);
                 world.clear_between(from, to, false)
@@ -746,7 +749,8 @@ impl crate::game::ServerGame<'_> {
             include_guests: true,
             ..Default::default()
         };
-        let live = self.live_proj_world(lp, query, &[]);
+        let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+        let live = view.live_proj_world(query, &[]);
         let block = live.clip(from, to);
         let entity_end = block.map_or(to, |(at, ..)| at);
         let search_area = r

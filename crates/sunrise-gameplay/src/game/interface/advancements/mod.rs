@@ -139,7 +139,8 @@ impl adv::World for View<'_, '_> {
     /// `Level.canSeeSky`: sky light 15 at the position, whatever stands
     /// above it, as `MobWorld` reads it for the spawn rules.
     fn can_see_sky(&self, p: [i32; 3]) -> bool {
-        self.0.mob_world_base(self.1, &[]).can_see_sky(p[0], p[1], p[2])
+        let view = crate::game::server_side::ServerAtRef { g: self.0, lp: self.1 };
+        view.mob_world_base(&[]).can_see_sky(p[0], p[1], p[2])
     }
     fn light(&self, p: [i32; 3]) -> i32 {
         let l = self.1.common.lv.world.light(p[0], p[1], p[2]);
@@ -147,7 +148,8 @@ impl adv::World for View<'_, '_> {
     }
     /// `CampfireBlock.isSmokeyPos`: share the beehive smoke test.
     fn smokey(&self, p: [i32; 3]) -> bool {
-        sunrise_sim::beehive::smokey(&self.0.mob_world_base(self.1, &[]), p)
+        let view = crate::game::server_side::ServerAtRef { g: self.0, lp: self.1 };
+        sunrise_sim::beehive::smokey(&view.mob_world_base(&[]), p)
     }
     /// The same `saveWithFullMetadata` a loot roll's `match_block` reads: the live block
     /// entity over the NBT it was loaded from, else its saved row.
@@ -609,7 +611,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// The player as predicates see it, with what it looks at when `looking`.
-    pub(in crate::game::server_side) fn player_entity_looking(&self, lp: &mut crate::game::server_side::ServerTurn, looking: bool) -> EntityView {
+    pub(in crate::game::server_side) fn player_entity_looking(&self, lp: &crate::game::server_side::ServerTurn, looking: bool) -> EntityView {
         let Some(body) = lp.common.pl.player.as_ref() else {
             return EntityView::default();
         };
@@ -627,7 +629,7 @@ impl crate::game::ServerGame<'_> {
         })
     }
     pub(in crate::game::server_side) fn player_entity_from(
-        &self, lp: &mut crate::game::server_side::ServerTurn,
+        &self, lp: &crate::game::server_side::ServerTurn,
         state: PlayerEntityState<'_>,
     ) -> EntityView {
         let p = state.body;
@@ -1873,7 +1875,7 @@ impl crate::game::ServerGame<'_> {
     /// in the way (`ProjectileUtil.getEntityHitResult` over every entity but
     /// the player that is not a spectator, then `hasLineOfSight`).
     pub(in crate::game::server_side) fn looking_at_entity(
-        &self, lp: &mut crate::game::server_side::ServerTurn,
+        &self, lp: &crate::game::server_side::ServerTurn,
         eye: [f64; 3],
         dir: [f64; 3],
     ) -> Option<EntityView> {
@@ -1915,7 +1917,8 @@ impl crate::game::ServerGame<'_> {
         let at = self.target_position(lp, t)?;
         let from = Vec3::new(eye[0], eye[1], eye[2]);
         let to = Vec3::new(at[0], at[1] + self.server_target_eye_height(lp, t), at[2]);
-        let world = self.mob_world_base(lp, &[]);
+        let sight = crate::game::server_side::ServerAtRef { g: self, lp };
+        let world = sight.mob_world_base(&[]);
         let clear = to.distance(from) <= 128.0 && world.clear_between(from, to, false);
         if !clear {
             return None;

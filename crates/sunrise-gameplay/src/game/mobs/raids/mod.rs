@@ -135,7 +135,8 @@ impl RaidLevel for Lvl<'_, '_> {
     }
     fn ravager_can_spawn(&self, [x, y, z]: [i32; 3]) -> bool {
         let g = self.game;
-        let w = g.mob_world_base(self.lp, &[]);
+        let view = crate::game::server_side::ServerAtRef { g, lp: self.lp };
+        let w = view.mob_world_base(&[]);
         spawn_rules::is_spawn_position_ok("minecraft:ravager", Species::Ravager, &w, x, y, z)
             || w.block_name(x, y - 1, z) == "minecraft:snow"
                 && g.res.facts().is_air(self.lp.common.lv.world.block(x, y, z))
@@ -1497,7 +1498,8 @@ impl crate::game::ServerGame<'_> {
     /// bed or bell a villager has taken): `PoiManager.isVillageCenter`.
     pub fn village_centers(&self, lp: &crate::game::server_side::ServerTurn) -> HashSet<(i32, i32, i32)> {
         let mut out = HashSet::new();
-        let world = self.mob_world_base(lp, &[]);
+        let view = crate::game::server_side::ServerAtRef { g: self, lp };
+        let world = view.mob_world_base(&[]);
         for m in &lp.common.lv.entities.mobs {
             if m.species() != Species::Villager || !m.alive() {
                 continue;
@@ -1563,8 +1565,9 @@ impl crate::game::ServerGame<'_> {
         let mut members: Vec<Member> = Vec::new();
         let mut spawner = std::mem::take(&mut self.server.raiding.0.patrol);
         {
+            let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
             let level = PatrolCx {
-                level: self.natural_level(lp),
+                level: view.natural_level(),
                 centers: self.village_centers(lp),
                 can_spawn: &biome_ok, lp: &*lp
             };
@@ -1623,7 +1626,9 @@ impl SiegeLevel for crate::game::server_side::ServerAt<'_, '_> {
         crate::game::ServerGame::surface_height(self.g,&*self.lp,  x, z)
     }
     fn biome_tag(&self, tag: &str, pos: [i32; 3]) -> bool {
-        self.g.natural_level(&*self.lp).biome_tag(tag, pos[0], pos[1], pos[2])
+        crate::game::server_side::ServerAtRef { g: &*self.g, lp: &*self.lp }
+            .natural_level()
+            .biome_tag(tag, pos[0], pos[1], pos[2])
     }
     fn check_zombie_spawn_rules(&mut self, [x, y, z]: [i32; 3]) -> bool {
         let mut random = std::mem::replace(
@@ -1633,7 +1638,7 @@ impl SiegeLevel for crate::game::server_side::ServerAt<'_, '_> {
         let lent = crate::game::server_side::native_level_spawning::LevelRandomLent::start();
         let ok = spawn_rules::monster_rules(
             Species::Zombie,
-            &self.g.mob_world_base(&mut *self.lp, &[]),
+            &crate::game::server_side::ServerAtRef { g: &*self.g, lp: &*self.lp }.mob_world_base(&[]),
             spawn_rules::Reason::Event,
             &mut random,
             x,
@@ -1755,7 +1760,8 @@ impl crate::game::ServerGame<'_> {
             std::array::from_fn(|i| op["poi"][i].as_i64().unwrap_or(i64::MIN) as i32);
         let loaded = lp.common.lv.world.loaded(pos[0], pos[2]);
         let live_poi = if loaded {
-            let w = self.mob_world_base(lp, &[]);
+            let view = crate::game::server_side::ServerAtRef { g: self, lp };
+            let w = view.mob_world_base(&[]);
             sunrise_sim::mobs::villager_brain::poi_at(&w, pos[0], pos[1], pos[2])
                 .and_then(|poi| w.professions.pois.name(poi))
         } else {

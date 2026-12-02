@@ -2946,7 +2946,7 @@ impl crate::game::ServerGame<'_> {
 /// The mob layer's [`sunrise_client::mobs::WhoLookup`]: a warden's anger keeps
 /// the suspects that left by UUID, and resolves the ones that are back through
 /// the same map a save writes them from (`mob_to_nbt`'s `uuid_of`).
-impl sunrise_sim::mobs::WhoLookup for crate::game::server_side::ServerAt<'_, '_> {
+impl sunrise_sim::mobs::WhoLookup for crate::game::server_side::ServerAtRef<'_, '_> {
     fn who_by_uuid(&self, uuid: [i32; 4]) -> Option<Who> {
         crate::game::ServerGame::who_by_uuid(self.g,&*self.lp,  uuid)
     }

@@ -95,22 +95,28 @@ impl ArrowTargets for LiveProjWorld<'_, '_> {
     }
 }
 
-impl<'r> crate::game::ServerGame<'r> {
+impl<'x, 'r> crate::game::server_side::ServerAtRef<'x, 'r> {
     /// Construct a live zero-allocation world view for projectile sweeps.
     pub(in crate::game) fn live_proj_world<'a>(
-        &'a self, lp: &'a crate::game::server_side::ServerTurn,
+        &'a self,
         query: TargetQuery,
         extra_projectiles: &'a [TargetCandidate],
-    ) -> LiveProjWorld<'a, 'r> {
+    ) -> LiveProjWorld<'a, 'r>
+    where
+        'x: 'a,
+    {
         LiveProjWorld {
-            game: self,
-            w: self.mob_world_base(lp, &[]),
-            border: Some(lp.common.lv.border.bounds()),
+            game: self.g,
+            w: self.mob_world_base(&[]),
+            border: Some(self.lp.common.lv.border.bounds()),
             query,
             extra_projectiles,
-            lp,
+            lp: self.lp,
         }
     }
+}
+
+impl<'r> crate::game::ServerGame<'r> {
 
     /// Resolve a LAN guest connection id from their entity id.
     pub(in crate::game) fn lan_guest_conn_by_id(&self, id: u32) -> Option<u32> {

@@ -89,7 +89,8 @@ impl ServerGame<'_> {
             // `hitByShulkerBullet` draws its crowding check from the level's random.
             let mut level_random = lp.common.lv.world.random.clone();
             {
-                let world = self.mob_world_base(lp, &others);
+                let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+                let world = mob_at.mob_world_base(&others);
                 if shulker {
                     sunrise_sim::mobs::shulker::run_pending_teleports(
                         &mut mob,

@@ -59,7 +59,7 @@ impl crate::game::ServerGame<'_> {
         Ok(super::raids::members(mobs, raid.id()))
     }
     /// The raid a handle names now, or None for a stale or foreign one.
-    fn native_raid_data<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<&'a Raid> {
+    fn native_raid_data<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<&'a Raid> {
         self.native_raid_collections(lp, raid)
             .ok()
             .map(|(raid, _)| raid)

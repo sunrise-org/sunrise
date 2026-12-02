@@ -117,6 +117,8 @@ thread_local! {
     static LP_METHODS: std::cell::RefCell<Option<std::collections::HashMap<String, bool>>> = const { std::cell::RefCell::new(None) };
 }
 
+const LP_SOURCE_CRATES: [&str; 3] = ["sunrise-gameplay", "sunrise-gameplay-common", "sunrise-client-gameplay"];
+
 /// Whether a game method takes the turn as `lp`, and whether it takes it mutably: read from the source of the
 /// gameplay crates, since the catalog's signature is the mod API's and says nothing of it.
 pub(crate) fn takes_lp(method: &str) -> Option<bool> {
@@ -124,7 +126,7 @@ pub(crate) fn takes_lp(method: &str) -> Option<bool> {
         if cell.borrow().is_none() {
             let mut found = std::collections::HashMap::new();
             if let Some(root) = FORWARD_ROOT.with(|r| r.borrow().clone()) {
-                for krate in ["sunrise-gameplay", "sunrise-gameplay-common", "sunrise-client-gameplay"] {
+                for krate in LP_SOURCE_CRATES {
                     let mut stack = vec![root.join("crates").join(krate).join("src")];
                     while let Some(dir) = stack.pop() {
                         let Ok(entries) = std::fs::read_dir(&dir) else { continue };
@@ -428,6 +430,9 @@ pub(crate) fn generate_tracked(
     inputs: &mut crate::Inputs,
 ) -> Result<Vec<(&'static str, String)>, String> {
     set_forward_root(root);
+    for krate in LP_SOURCE_CRATES {
+        inputs.record_existing(root.join("crates").join(krate).join("src"));
+    }
     let routing = Routing::load_tracked(root, inputs)?;
     let catalog = routing.catalog_tracked(root, inputs)?;
     let areas = crate::host::load_tracked(root, inputs)?;

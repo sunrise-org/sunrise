@@ -1753,7 +1753,7 @@ impl crate::game::ServerGame<'_> {
         &self, lp: &mut crate::game::server_side::ServerTurn,
         bounds: sunrise_core::geometry::Aabb,
     ) -> bool {
-        self.mob_world_base(lp, &[])
+        crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp }.mob_world_base(&[])
             .fluids(bounds, bounds.max_position().y)
             .in_water
     }

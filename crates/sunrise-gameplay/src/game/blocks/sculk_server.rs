@@ -2027,7 +2027,8 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let others: Vec<sunrise_sim::mobs::Seen> = Vec::new();
-        let w = self.mob_world_base(lp, &others);
+        let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+        let w = mob_at.mob_world_base(&others);
         let min = bounds.min_position();
         let max = bounds.max_position();
         // Level.containsAnyLiquid: floor(min) up to ceil(max), exclusive.

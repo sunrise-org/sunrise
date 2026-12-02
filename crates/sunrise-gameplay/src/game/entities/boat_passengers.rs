@@ -608,7 +608,7 @@ impl crate::game::ServerGame<'_> {
         &mut self, lp: &mut crate::game::server_side::ServerTurn,
         riding: &sunrise_gameplay_common::game::passengers_common::Riders,
     ) {
-        self.seat_boat_mobs_with_order(lp, riding, |game, id| game.passenger_order(lp, id));
+        self.seat_boat_mobs_with_order(lp, riding, |game, lp, id| game.passenger_order(lp, id));
     }
     /// `Entity.setRemoved` for a killed boat or cart; false on a reentrant
     /// removal of the same object while its dismount callbacks are running.

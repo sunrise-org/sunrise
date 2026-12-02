@@ -467,8 +467,9 @@ impl crate::game::ServerGame<'_> {
                     let ask = TakeAsk {
                         game: self,
                         attempt: &mut attempt,
+                        lp: &*lp,
                     };
-                    !c.can_take(&mut lp.common, &view, slot, &held, face, ask)
+                    !c.can_take(&view, slot, &held, face, ask)
                 })
             {
                 continue;
@@ -527,8 +528,9 @@ impl crate::game::ServerGame<'_> {
                 let ask = TakeAsk {
                     game: self,
                     attempt: &mut TakeAttempt::default(),
+                    lp: &*lp,
                 };
-                !c.can_take(&mut lp.common, &view, slot, &stack, face, ask)
+                !c.can_take(&view, slot, &stack, face, ask)
             })
         {
             return None;

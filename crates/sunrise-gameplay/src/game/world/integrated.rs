@@ -410,7 +410,7 @@ impl crate::game::ServerGame<'_> {
                 log::warn!("{warning}");
             }
             self.server.user_cache = Some(cache);
-            self.native_configs_server_start(&dir.join("saves").join(&launch.folder), false);
+            self.native_configs_server_start(lp, &dir.join("saves").join(&launch.folder), false);
         }
         let prepared = self.prepare_early_game_rules(opening.world?)?;
         self.native_server_about_to_start(lp, false);

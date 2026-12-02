@@ -1073,7 +1073,8 @@ impl crate::game::ServerGame<'_> {
                         let mut lent =
                             sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world);
                         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            let world = game.mob_world_base(lp, &[]);
+                            let mob_at = crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
+                            let world = mob_at.mob_world_base(&[]);
                             let mut level = sunrise_sim::health::DamageLevel::lent(
                                 &lp.common.lv.world,
                                 game.common.pack.assets.registry,

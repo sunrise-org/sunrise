@@ -89,7 +89,7 @@ pub trait PassengersCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn seat_boat_mobs_with_order(
         &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         riding: &Riders,
-        order_of: impl Fn(&Self, u32) -> Vec<u32>,
+        order_of: impl Fn(&Self, &crate::game::Turn<Self::TurnSide>, u32) -> Vec<u32>,
     ) {
         for i in 0..lp.common.lv.entities.boats.len() {
             let id = lp.common.lv.entities.boats[i].core.id;
@@ -103,7 +103,7 @@ pub trait PassengersCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             if mobs.is_empty() {
                 continue;
             }
-            let order = order_of(self, id);
+            let order = order_of(self, lp, id);
             let count = order.len().max(mobs.len());
             let b = &lp.common.lv.entities.boats[i];
             let full = count == b.max_passengers();

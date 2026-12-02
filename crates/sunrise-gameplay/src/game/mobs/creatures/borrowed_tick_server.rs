@@ -520,7 +520,8 @@ impl crate::game::ServerGame<'_> {
                         .map(super::super::boat_leads::boat_state),
                 );
                 self.server.leash_boats = leash_boats;
-                let mut base = self.mob_world_base(lp, &[]);
+                let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+                let mut base = mob_at.mob_world_base(&[]);
                 // Install the shared observer only on the per-mob view below; keeping the
                 // reusable base empty lets its reference fields remain copyable between rows.
                 base.section_writer = None;

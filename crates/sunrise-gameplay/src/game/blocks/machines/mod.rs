@@ -1411,7 +1411,7 @@ impl ServerGame<'_> {
         }
         let mut found: Vec<AutomationEntity> = Vec::new();
         let context = Some(side);
-        let ask = |game: &mut Self, entity: EntityRef, has_game_answer: bool| {
+        let ask = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef, has_game_answer: bool| {
             let providers = mod_api::entity_providers(
                 &ENTITY_AUTOMATION,
                 &crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
@@ -1426,7 +1426,7 @@ impl ServerGame<'_> {
             let max = [at[0] + 0.5, at[1] + 0.5, at[2] + 0.5];
             for entity in self.level_entities_in(lp, level, min, max).unwrap_or_default() {
                 if !vanilla.contains(&entity.id())
-                    && let Some(part) = ask(self, entity, false)
+                    && let Some(part) = ask(self, lp, entity, false)
                 {
                     found.push(AutomationEntity::Part(entity, part));
                 }

@@ -1358,13 +1358,13 @@ impl crate::game::ServerGame<'_> {
         let state = lp.common.lv.world.block(pos.x, pos.y, pos.z);
         let block = self.common.res.facts().get(state).name.clone();
         let item = stack.as_ref().map(|s| s.item.clone());
-        let before = |game: &Self| {
+        let before = |lp: &crate::game::server_side::ServerTurn| {
             let used = item.as_ref().map_or(0, |i| lp.common.pl.stats.get("used", i));
             (used, lp.common.pl.stats.get("mined", &block))
         };
-        let (used, mined) = before(self);
+        let (used, mined) = before(lp);
         self.break_block(lp, [pos.x, pos.y, pos.z])?;
-        let (used_after, mined_after) = before(self);
+        let (used_after, mined_after) = before(lp);
         let mut out = Vec::new();
         if let Some(item) = &item
             && used_after != used
@@ -1411,7 +1411,8 @@ impl crate::game::ServerGame<'_> {
         let mut villager = Mob::new(1, kind, lying, yaw);
         sunrise_sim::mobs::villager::ext_mut(&mut villager).sleeping_pos = Some(bed);
         let mut events = Vec::new();
-        let w = self.mob_world_base(lp, &[]);
+        let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+        let w = mob_at.mob_world_base(&[]);
         sunrise_sim::mobs::villager::stop_sleeping(&mut villager, &w, &mut events);
         let p = villager.core.position;
         Ok(format!(

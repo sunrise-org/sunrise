@@ -138,7 +138,7 @@ impl crate::game::ServerGame<'_> {
                         let mob = mobs.iter_mut().find(|m| m.core.id == decision.mob)?;
                         let mut events = Vec::new();
                         sunrise_sim::mobs::fox::consumed_before_effects(
-                            &game.mob_world_base(lp, &[]),
+                            &crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp }.mob_world_base(&[]),
                             mob,
                             &mut events,
                             &decision.stack,

@@ -405,13 +405,15 @@ impl ServerGame<'_> {
         }
         lp.pl.combat.0.explosion_direct = Some((p.core.id, p.entity_type()));
         let result = self.with_impacting_projectile(lp, p, |g, lp| {
-            g.with_hive_emptying_blast(|g, lp| {
+            g.with_hive_emptying_blast(lp, |g, lp| {
+                let silent = g.entity_silent(lp, p.core.id);
                 g.explode(
+                    lp,
                     Some(p.core.id),
                     at,
                     1.0,
                     super::explosion::ExplosionSource::default()
-                        .with_silence(g.entity_silent(p.core.id))
+                        .with_silence(silent)
                         .with_entity(
                             p.core.id,
                             "minecraft:wither_skull",

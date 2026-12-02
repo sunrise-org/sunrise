@@ -636,7 +636,7 @@ pub trait NativeServerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `player_handle_read` for the reads that work on both sides.
-    fn player_read_both(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<PlayerRead<'_>> {
+    fn player_read_both<'a>(&'a self, lp: &'a crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<PlayerRead<'a>> {
         self.side_player_read_both(lp, player)
     }
 

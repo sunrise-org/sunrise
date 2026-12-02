@@ -26,12 +26,13 @@ impl ServerGame<'_> {
         amount: f32,
     ) -> GeneralHurtAnswer {
         let mut answer = GeneralHurtAnswer::default();
-        let mut access = GeneralTickAccess {
-            game: self,
+        let mut access = GeneralTickAccess::new(
+            lp,
+            self,
             subject,
             kind,
-            kind_key: mod_api::__private::resolved_entity_type_key(kind), lp: &mut *lp
-        };
+            mod_api::__private::resolved_entity_type_key(kind),
+        );
         native_general_entity_hurt(mod_api::__private::GeneralEntityHurtCall {
             kind,
             subject: EntityServerScope::new(&mut access),

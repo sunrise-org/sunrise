@@ -127,16 +127,14 @@ impl crate::game::ServerGame<'_> {
         if lp.pl.lan_acting_fake {
             return;
         }
+        let who = mod_api::__private::listened(mod_api::HookId::PlayerStatAward)
+            .then(|| lp.pl.lan_acting_uuid.zip(lp.pl.lan_acting_name.clone()))
+            .flatten();
         self.award_stat_to(lp, 
             ty,
             key,
             n,
-            |game| {
-                game.server
-                    .pl
-                    .lan_acting_uuid
-                    .zip(game.server.pl.lan_acting_name.clone())
-            },
+            move |_| who,
             |game, lp| &mut lp.common.pl.stats,
         );
     }
@@ -477,7 +475,9 @@ impl crate::game::ServerGame<'_> {
             PhantomSpawnResult::Allow => true,
             PhantomSpawnResult::Default => {
                 pos[1] >= lp.common.lv.dim.sea_level()
-                    && self.mob_world_base(lp, &[]).can_see_sky(pos[0], pos[1], pos[2])
+                    && crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp }
+                        .mob_world_base(&[])
+                        .can_see_sky(pos[0], pos[1], pos[2])
             }
             PhantomSpawnResult::Deny => false,
             _ => unreachable!("PhantomSpawnResult: unhandled variant"),

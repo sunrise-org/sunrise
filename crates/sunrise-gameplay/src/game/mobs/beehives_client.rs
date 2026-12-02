@@ -14,14 +14,15 @@ impl HiveHost for GameHive<'_, '_> {
         if let Some(stay) = self.stay.get() {
             return stay;
         }
-        let stay = bee::bees_stay_in_hive(&self.game.mob_world_base(self.lp, &[]));
+        let view = crate::game::server_side::ServerAtRef { g: &*self.game, lp: &*self.lp };
+        let stay = bee::bees_stay_in_hive(&view.mob_world_base(&[]));
         self.stay.set(Some(stay));
         stay
     }
     fn blocked(&self, at: [i32; 3]) -> bool {
-        !self
-            .game
-            .mob_world_base(self.lp, &[])
+        let view = crate::game::server_side::ServerAtRef { g: &*self.game, lp: &*self.lp };
+        !view
+            .mob_world_base(&[])
             .block_collision_boxes(at[0], at[1], at[2])
             .is_empty()
     }

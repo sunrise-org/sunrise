@@ -522,7 +522,7 @@ impl crate::game::ServerGame<'_> {
         // A living mount on a climbable has no fall, before its move: a move
         // put back below keeps that.
         if let Some(i) = mount
-            && lp.common.lv.entities.mobs[i].on_climbable(&self.mob_world_base(lp, &[]))
+            && lp.common.lv.entities.mobs[i].on_climbable(&crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp }.mob_world_base(&[]))
         {
             lp.common.lv.entities.mobs[i].fall_distance = 0.0;
         }
@@ -661,7 +661,8 @@ impl crate::game::ServerGame<'_> {
                 let mut lent = sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world);
                 let mut paused_hurt = None;
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    let w = self.mob_world_base(lp, &[]);
+                    let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+                    let w = mob_at.mob_world_base(&[]);
                     let mut level = sunrise_sim::health::DamageLevel::lent(
                         &lp.common.lv.world,
                         self.common.pack.assets.registry,

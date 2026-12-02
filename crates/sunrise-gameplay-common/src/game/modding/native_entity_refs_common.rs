@@ -169,7 +169,7 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The world whose chunks, blocks and light `level` reads on this side.
-    fn native_level_view_world<'a>(&self, lp: &'a crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<&'a sunrise_level::world::World> {
+    fn native_level_view_world<'a>(&'a self, lp: &'a crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<&'a sunrise_level::world::World> {
         self.side_level_view_world(lp, level)
     }
 
@@ -521,11 +521,11 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Equipment stack held in `slot` on `living`.
-    fn living_equipment_stack(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+    fn living_equipment_stack<'a>(
+        &'a self, lp: &'a crate::game::Turn<Self::TurnSide>,
         living: mod_api::LivingRef,
         slot: mod_api::EquipmentSlot,
-    ) -> Option<sunrise_sim::mobs::finalize::EquipmentRead<'_>> {
+    ) -> Option<sunrise_sim::mobs::finalize::EquipmentRead<'a>> {
         self.side_living_equipment_stack(lp, living, slot)
     }
 }

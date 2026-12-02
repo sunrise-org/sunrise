@@ -1708,11 +1708,11 @@ impl crate::game::ServerGame<'_> {
 
 impl crate::game::ServerGame<'_> {
     /// The cast hook with an entity id, and who cast it.
-    pub fn fishing_hook_by_id(
-        &self, lp: &crate::game::server_side::ServerTurn,
+    pub fn fishing_hook_by_id<'a>(
+        &'a self, lp: &'a crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<(
-        &Hook,
+        &'a Hook,
         sunrise_gameplay_common::game::commands_common::Target,
     )> {
         use sunrise_sim::join_seq::residency::{

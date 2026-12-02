@@ -325,7 +325,7 @@ impl crate::game::ServerGame<'_> {
                     Err(refused) => return refused,
                 };
                 // ChestMenu and ShulkerBoxMenu own startOpen, including an active ender chest.
-                let partner = game.common.chest_other_half(pos);
+                let partner = game.common.chest_other_half(&lp.common, pos);
                 game.guest_container_opener(lp, conn, pos, partner, true);
                 // The game-event listener can close or replace the installed menu.
                 if game

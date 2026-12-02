@@ -422,6 +422,46 @@ impl SearchPlayers {
     }
 }
 
+impl<'x, 'a> crate::game::server_side::ServerAtRef<'x, 'a> {
+    pub fn natural_level<'g>(&'g self) -> GameLevel<'g, 'a>
+    where
+        'x: 'g,
+    {
+        let mut search = SearchPlayers::default();
+        search.refresh(self.lp, self.g);
+        self.natural_search_level(search, None)
+    }
+    fn natural_search_level<'g>(
+        &'g self,
+        search: SearchPlayers,
+        costed: Option<&'g [String]>,
+    ) -> GameLevel<'g, 'a>
+    where
+        'x: 'g,
+    {
+        GameLevel {
+            game: self.g,
+            w: self.mob_world_base(&[]),
+            search,
+            pending: Default::default(),
+            pending_uuids: Default::default(),
+            spawned: Default::default(),
+            rides: Default::default(),
+            provisional: Default::default(),
+            boxes: Default::default(),
+            box_queries: Default::default(),
+            costed,
+            spawner: None,
+            spawner_active: None,
+            checked: Default::default(),
+            spawner_loaded: Default::default(),
+            spawner_accepted: Default::default(),
+            last_chunk: Default::default(),
+            lp: self.lp,
+        }
+    }
+}
+
 /// The game level as natural spawning reads it.
 pub struct GameLevel<'g, 'a> {
     pub game: &'g crate::game::ServerGame<'a>,
@@ -1513,7 +1553,8 @@ impl<'a> crate::game::ServerGame<'a> {
     ) -> Option<bool> {
         use sunrise_sim::mobs::spawn_rules::{FixedLight, check_spawn_rules};
         let facts = self.res.rest().spawner_types.get(kind).copied()?;
-        let level = self.natural_level(lp);
+        let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+        let level = view.natural_level();
         let mut random: LevelRandom = lp.common.lv.world.random.clone();
         Some(lights.iter().any(|&light| match light {
             None => check_spawn_rules(facts.placement_type(kind), &level, reason, &mut random, at),
@@ -1527,37 +1568,6 @@ impl<'a> crate::game::ServerGame<'a> {
         }))
     }
 
-    pub fn natural_level<'g>(&'g self, lp: &'g crate::game::server_side::ServerTurn) -> GameLevel<'g, 'a> {
-        let mut search = SearchPlayers::default();
-        search.refresh(lp, self);
-        self.natural_search_level(lp, search, None)
-    }
-    fn natural_search_level<'g>(
-        &'g self, lp: &'g crate::game::server_side::ServerTurn,
-        search: SearchPlayers,
-        costed: Option<&'g [String]>,
-    ) -> GameLevel<'g, 'a> {
-        GameLevel {
-            game: self,
-            w: self.mob_world_base(lp, &[]),
-            search,
-            pending: Default::default(),
-            pending_uuids: Default::default(),
-            spawned: Default::default(),
-            rides: Default::default(),
-            provisional: Default::default(),
-            boxes: Default::default(),
-            box_queries: Default::default(),
-            costed,
-            spawner: None,
-            spawner_active: None,
-            checked: Default::default(),
-            spawner_loaded: Default::default(),
-            spawner_accepted: Default::default(),
-            last_chunk: Default::default(),
-            lp,
-        }
-    }
     /// Gives a spawn pass's provisional mobs (the `u32::MAX - n` ids
     /// [`GameLevel`] hands out) their real ids in order, rewrites the mount
     /// and rider links that reference them, and seats chicken jockeys on the
@@ -1638,9 +1648,9 @@ impl<'a> crate::game::ServerGame<'a> {
         self.level_players_iter(lp).collect()
     }
     /// `level_players` one at a time, without collecting them.
-    pub(in crate::game::server_side) fn level_players_iter(
-        &self, lp: &crate::game::server_side::ServerTurn,
-    ) -> impl Iterator<Item = LevelPlayer> {
+    pub(in crate::game::server_side) fn level_players_iter<'b>(
+        &'b self, lp: &'b crate::game::server_side::ServerTurn,
+    ) -> impl Iterator<Item = LevelPlayer> + 'b {
         self.local_level_player(lp)
             .into_iter()
             .chain(self.level_guests(lp).map(|g| LevelPlayer {
@@ -1859,7 +1869,8 @@ impl<'a> crate::game::ServerGame<'a> {
             }
         }
         let (mut state, categories) = {
-            let level = self.natural_search_level(lp, 
+            let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+            let level = view.natural_search_level(
                 std::mem::take(&mut scratch.pass.players),
                 Some(&scratch.pass.costed),
             );
@@ -1957,7 +1968,8 @@ impl<'a> crate::game::ServerGame<'a> {
         let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
         loop {
             let next = {
-                let level = self.natural_search_level(lp, 
+                let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+                let level = view.natural_search_level(
                     std::mem::take(&mut scratch.players),
                     Some(&scratch.costed),
                 );
@@ -2239,7 +2251,8 @@ impl<'a> crate::game::ServerGame<'a> {
         random.set_decoration_seed(self.common.level.seed, cx * 16, cz * 16);
         let mut added = Vec::new();
         let mut group = None;
-        let level = self.natural_level(lp);
+        let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+        let level = view.natural_level();
         let source = [cx * 16, level.max_y(), cz * 16];
         let mut spawn = |l: &GameLevel, r: &SpawnRequest, region: &mut Q| {
             // Each pack starts without group data.

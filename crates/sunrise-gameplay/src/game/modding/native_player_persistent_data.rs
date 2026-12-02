@@ -70,7 +70,7 @@ pub(in crate::game) fn persistent_data_compound(saved: Option<&Tag>) -> Option<&
 impl crate::game::ServerGame<'_> {
     /// The mods' compound on a player: the acting player's saved data is the level's for their
     /// turn, another's is their record's.
-    pub(in crate::game) fn player_persistent_data(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&Compound> {
+    pub(in crate::game) fn player_persistent_data<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&'a Compound> {
         if !self.common.is_logical_server() {
             return None;
         }

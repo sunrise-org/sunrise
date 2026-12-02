@@ -178,11 +178,7 @@ impl crate::game::ServerGame<'_> {
         let item_id = lp.common.lv.entities.dropped[index].stack.item.clone();
         let item_key = mod_api::__private::item_key(&item_id);
         let mut canceled = false;
-        let mut access = ItemEntityTickAccess {
-            game: self,
-            subject,
-            index, lp: &mut *lp
-        };
+        let mut access = ItemEntityTickAccess::new(lp, self, subject, index);
         native_on_entity_item_update(mod_api::__private::OnEntityItemUpdateCall {
             subject: mod_api::ItemEntityServerScope::with_key(&mut access, &item_id, item_key),
             canceled: &mut canceled,

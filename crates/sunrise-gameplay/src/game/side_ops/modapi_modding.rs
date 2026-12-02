@@ -54,7 +54,7 @@ impl SideOps for crate::game::server_side::ServerState {
         self.cmds.0.vanilla_disabled
     }
     fn side_native_player_body<'a>(lp: &'a crate::game::server_side::ServerTurn, 
-        game: &Self::Game<'_>,
+        game: &'a Self::Game<'_>,
         target: Target,
     ) -> Option<&'a PlayerMotion> {
         game.native_player_body(lp, target)
@@ -257,7 +257,7 @@ impl SideOps for crate::game::server_side::ServerState {
         Err(LevelReadError::Unavailable)
     }
     fn side_level_view_world<'__side_g>(lp: &'__side_g crate::game::server_side::ServerTurn, 
-        game: &Self::Game<'_>,
+        game: &'__side_g Self::Game<'_>,
         level: LevelRef,
     ) -> Option<&'__side_g World> {
         game.server_level_view_world(lp, level)
@@ -302,7 +302,7 @@ impl SideOps for crate::game::server_side::ServerState {
     ) -> Option<f64> {
         game.server_living_attribute_value(lp, living, id)
     }
-    fn side_living_equipment_stack<'__side_g>(lp: &crate::game::server_side::ServerTurn, 
+    fn side_living_equipment_stack<'__side_g>(lp: &'__side_g crate::game::server_side::ServerTurn, 
         game: &'__side_g Self::Game<'_>,
         living: LivingRef,
         slot: EquipmentSlot,
@@ -394,7 +394,7 @@ impl SideOps for crate::game::server_side::ServerState {
     ) -> Option<bool> {
         game.server_player_has_correct_tool_for_drops(lp, player, level, pos, state)
     }
-    fn side_player_read_both<'__side_g>(lp: &crate::game::server_side::ServerTurn, 
+    fn side_player_read_both<'__side_g>(lp: &'__side_g crate::game::server_side::ServerTurn, 
         game: &'__side_g Self::Game<'_>,
         player: PlayerRef,
     ) -> Option<PlayerRead<'__side_g>> {

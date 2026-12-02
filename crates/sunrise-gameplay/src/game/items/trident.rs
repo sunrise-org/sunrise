@@ -586,7 +586,7 @@ impl crate::game::ServerGame<'_> {
             // AbstractArrow clears cached water/rain before its stuck branch.
             let in_rain = {
                 let rain = self.arrow_rain(lp);
-                self.arrow_scene(lp, &rain).in_rain(t.core.position)
+                crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp }.arrow_scene(&rain).in_rain(t.core.position)
             };
             if t.was_touching_water || in_rain {
                 t.fire_ticks = t.fire_ticks.min(0);
@@ -613,7 +613,8 @@ impl crate::game::ServerGame<'_> {
                 let mut falls = false;
                 if !t.no_physics {
                     let rain = self.arrow_rain(lp);
-                    let scene = self.arrow_scene(lp, &rain);
+                    let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+                    let scene = view.arrow_scene(&rain);
                     let state = scene.block(BlockPos::containing(t.core.position));
                     falls = t.last_state != Some(state) && t.should_fall(&scene);
                 }
@@ -1114,7 +1115,7 @@ impl crate::game::ServerGame<'_> {
             if !stuck_tick {
                 t.has_been_shot = true;
                 let rain = self.arrow_rain(lp);
-                t.was_touching_water = self.arrow_scene(lp, &rain).in_water(t.core.position);
+                t.was_touching_water = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp }.arrow_scene(&rain).in_water(t.core.position);
                 // Entity.updateInWaterStateAndDoFluidPushing: resetFallDistance in water.
                 if t.was_touching_water {
                     t.fall_distance = 0.0;
@@ -1182,7 +1183,8 @@ impl crate::game::ServerGame<'_> {
             let rain = self.arrow_rain(lp);
             // Block-contact hooks are already delivered by the game's inside pass.
             let (ticks, extinguished) =
-                self.arrow_scene(lp, &rain)
+                crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp }
+                    .arrow_scene(&rain)
                     .apply_block_effects(from, to, t.fire_ticks, |_, _, _| {});
             t.fire_ticks = ticks;
             extinguished

@@ -14,7 +14,7 @@ use sunrise_sim::{
 pub(in crate::game::server_side) fn block_of(p: Vec3) -> [i32; 3] {
     [p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32]
 }
-impl villager_brain::TradingPlayers for crate::game::server_side::ServerAt<'_, '_> {
+impl villager_brain::TradingPlayers for crate::game::server_side::ServerAtRef<'_, '_> {
     fn trading_player(&self, villager: u32) -> Option<villager_brain::TradingPlayer> {
         if let Some(station) = &self.lp.common.pl.station
             && station
@@ -208,7 +208,7 @@ impl ServerGame<'_> {
         let id = candidate_entity_id(self.server.next_entity);
         let mut random = lp.common.lv.world.random.clone();
         let golem = villager::summon_golem(
-            &self.mob_world_base(lp, &[]),
+            &crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp }.mob_world_base(&[]),
             start,
             &mut random,
             |random, at, yaw| {
@@ -344,7 +344,8 @@ impl ServerGame<'_> {
         let mut nearby =
             super::item_areas::ItemAreas::worthwhile(&lp.common.lv.entities.dropped, due.len())
                 .then(super::item_areas::ItemAreas::default);
-        let w = self.mob_world_base(lp, &[]);
+        let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+        let w = mob_at.mob_world_base(&[]);
         let mut found = Vec::new();
         for i in due {
             let m = &lp.common.lv.entities.mobs[i];
@@ -572,7 +573,7 @@ impl ServerGame<'_> {
             .map(|m| m.seen(None, self.items()))
             .collect();
         let witnesses =
-            villager_brain::murder_witnesses(&mut victim.clone(), &self.mob_world_base(lp, &snapshot));
+            villager_brain::murder_witnesses(&mut victim.clone(), &crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp }.mob_world_base(&snapshot));
         for id in witnesses {
             let Some(m) = lp.common.lv
                 .entities

@@ -35,7 +35,7 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_native_player_body<'__side_g>(&self, lp: &'__side_g crate::game::Turn<Self::TurnSide>, target: Target) -> Option<&'__side_g PlayerMotion> {
+    fn side_native_player_body<'__side_g>(&'__side_g self, lp: &'__side_g crate::game::Turn<Self::TurnSide>, target: Target) -> Option<&'__side_g PlayerMotion> {
         <Self::State as SideOps>::side_native_player_body(&*lp, self, target)
     }
 
@@ -272,7 +272,7 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_client_view_world_result(self, level)
     }
 
-    fn side_level_view_world<'__side_g>(&self, lp: &'__side_g crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<&'__side_g World> {
+    fn side_level_view_world<'__side_g>(&'__side_g self, lp: &'__side_g crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<&'__side_g World> {
         <Self::State as SideOps>::side_level_view_world(&*lp, self, level)
     }
 
@@ -314,11 +314,11 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_living_attribute_value(lp, self, living, id)
     }
 
-    fn side_living_equipment_stack(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+    fn side_living_equipment_stack<'__side_g>(
+        &'__side_g self, lp: &'__side_g crate::game::Turn<Self::TurnSide>,
         living: LivingRef,
         slot: EquipmentSlot,
-    ) -> Option<EquipmentRead<'_>> {
+    ) -> Option<EquipmentRead<'__side_g>> {
         <Self::State as SideOps>::side_living_equipment_stack(lp, self, living, slot)
     }
 
@@ -415,7 +415,7 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         )
     }
 
-    fn side_player_read_both(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<PlayerRead<'_>> {
+    fn side_player_read_both<'__side_g>(&'__side_g self, lp: &'__side_g crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<PlayerRead<'__side_g>> {
         <Self::State as SideOps>::side_player_read_both(lp, self, player)
     }
 
@@ -508,7 +508,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     fn side_vanilla_data_disabled(&self) -> bool;
     fn side_allow_custom_components(&self) -> bool;
     fn side_native_player_body<'a>(lp: &'a crate::game::Turn<Self::TurnSide>, 
-        game: &Self::Game<'_>,
+        game: &'a Self::Game<'_>,
         target: Target,
     ) -> Option<&'a PlayerMotion>;
     fn side_native_client_tracked<'g>(
@@ -613,7 +613,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         level: LevelRef,
     ) -> Result<&'a World, LevelReadError>;
     fn side_level_view_world<'__side_g>(lp: &'__side_g crate::game::Turn<Self::TurnSide>, 
-        game: &Self::Game<'_>,
+        game: &'__side_g Self::Game<'_>,
         level: LevelRef,
     ) -> Option<&'__side_g World>;
     fn side_level_visit_entities_in(lp: &crate::game::Turn<Self::TurnSide>, 
@@ -636,7 +636,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         living: LivingRef,
         id: &str,
     ) -> Option<f64>;
-    fn side_living_equipment_stack<'__side_g>(lp: &crate::game::Turn<Self::TurnSide>, 
+    fn side_living_equipment_stack<'__side_g>(lp: &'__side_g crate::game::Turn<Self::TurnSide>, 
         game: &'__side_g Self::Game<'_>,
         living: LivingRef,
         slot: EquipmentSlot,
@@ -682,7 +682,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         pos: [i32; 3],
         state: BlockStateId,
     ) -> Option<bool>;
-    fn side_player_read_both<'__side_g>(lp: &crate::game::Turn<Self::TurnSide>, 
+    fn side_player_read_both<'__side_g>(lp: &'__side_g crate::game::Turn<Self::TurnSide>, 
         game: &'__side_g Self::Game<'_>,
         player: PlayerRef,
     ) -> Option<PlayerRead<'__side_g>>;

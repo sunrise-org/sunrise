@@ -21,7 +21,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn apply_farmland_trample(
         &mut self, lp: &mut crate::game::server_side::ServerTurn,
         trample: FarmlandTrample,
-        still: impl Fn(&Self) -> bool,
+        still: impl Fn(&Self, &crate::game::server_side::ServerTurn) -> bool,
         journalled: bool,
     ) -> bool {
         let FarmlandTrample {
@@ -30,14 +30,14 @@ impl crate::game::ServerGame<'_> {
             base,
             ..
         } = trample;
-        if !still(self) {
+        if !still(self, lp) {
             return false;
         }
         let at = [pos.x, pos.y, pos.z];
         // A section listener during the lift can change the decided cell too.
         // Validate after all such callbacks, with no callback between this check and the write.
         self.push_entities_up(lp, pos, state, base, |game, lp| {
-            still(game)
+            still(game, lp)
                 && if journalled {
                     game.journal_set_block(lp, at, base)
                 } else {

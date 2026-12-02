@@ -173,12 +173,7 @@ impl crate::game::ServerGame<'_> {
         kind_key: Option<mod_api::EntityTypeKey>,
         subject: mod_api::EntityRef,
     ) {
-        let mut access = GeneralTickAccess {
-            game: self,
-            subject,
-            kind,
-            kind_key, lp: &mut *lp
-        };
+        let mut access = GeneralTickAccess::new(lp, self, subject, kind, kind_key);
         native_general_entity_tick(mod_api::__private::GeneralEntityTickCall {
             kind,
             subject: EntityServerScope::new(&mut access),

@@ -53,7 +53,7 @@ impl PickAccumulator {
     }
 
     pub fn consider_box<'g, G: SideGame<'g>>(
-        &mut self, lp: &mut crate::game::Turn<G::TurnSide>,
+        &mut self, lp: &crate::game::Turn<G::TurnSide>,
         game: &G,
         id: u32,
         from: Vec3,
@@ -63,7 +63,7 @@ impl PickAccumulator {
         let Some(candidate) = game.test_pick_box(lp, id, from, to, bb) else {
             return false;
         };
-        self.consider_candidate(&*lp, game, candidate)
+        self.consider_candidate(lp, game, candidate)
     }
 
     pub fn accept(&mut self, candidate: PickCandidate, same_vehicle: bool, allowed: bool) -> bool {

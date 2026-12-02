@@ -1017,7 +1017,7 @@ impl crate::game::ServerGame<'_> {
         let new_world = self.prepare_world_metadata(lp, &world_dir, &props, allow_missing_mods)?;
         let folder = world_dir.to_string_lossy().into_owned();
         // The mods' common and server configs, read before the server starts.
-        self.native_configs_server_start(&world_dir, true);
+        self.native_configs_server_start(lp, &world_dir, true);
         let prepared = self.prepare_world_and_rules(WorldRequest::new(
             &folder,
             Some(&level_name),

@@ -139,7 +139,7 @@ impl crate::game::ServerGame<'_> {
                     self.items(),
                 )];
                 mob.valid_target(
-                    &self.mob_world_base(lp, &seen),
+                    &crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp }.mob_world_base(&seen),
                     &mobs::goals::TargetFacts::Mob {
                         id,
                         species: other.species(),
@@ -160,7 +160,7 @@ impl crate::game::ServerGame<'_> {
                     return false;
                 };
                 mob.valid_target(
-                    &self.mob_world_base(lp, &[]),
+                    &crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp }.mob_world_base(&[]),
                     &mobs::goals::TargetFacts::Player {
                         alive,
                         invulnerable,

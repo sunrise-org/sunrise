@@ -2610,7 +2610,7 @@ impl crate::game::ServerGame<'_> {
                     let eye = Vec3::new(pos.x, pos.y + 6.8, pos.z);
                     let target_eye =
                         tracked.map_or(pp.y + 1.62, |p| p.bounds.max_position().y - 0.18);
-                    self.mob_world_base(lp, &[])
+                    crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp }.mob_world_base(&[])
                         .line_of_sight(eye, Vec3::new(pp.x, target_eye, pp.z))
                 };
                 if sees {
@@ -3557,7 +3557,8 @@ impl crate::game::ServerGame<'_> {
         if d2 > 25.0 || !d.whole_box().intersects(reach) {
             return;
         }
-        let world = self.mob_world_base(lp, &[]);
+        let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+        let world = mob_at.mob_world_base(&[]);
         let sees = (0..2).any(|step| {
             let to = Vec3::new(p.x, p.y + 8.0 * 0.5 * f64::from(step), p.z);
             world.clear_between(from, to, false)

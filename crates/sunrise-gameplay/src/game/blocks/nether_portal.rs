@@ -410,7 +410,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// The loaded level of `dim` as a side of the portal search: the level in place or a
     /// parked one, None for a level that is not open. Reads no saved data.
-    pub fn portal_side(&self, lp: &crate::game::server_side::ServerTurn, dim: Dim) -> Option<PortalSide<'_>> {
+    pub fn portal_side<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, dim: Dim) -> Option<PortalSide<'a>> {
         if dim == lp.common.lv.dim {
             return Some(self.in_place_side(lp));
         }
@@ -1081,7 +1081,8 @@ impl crate::game::ServerGame<'_> {
         // `BlockState.isValidSpawn(level, pos, ZOMBIFIED_PIGLIN)`: the same
         // per-state table the natural spawns read, so glowstone's 15 light and
         // bedrock's `isValidSpawn(never)` both refuse it.
-        let w = self.mob_world_base(lp, &[]);
+        let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+        let w = mob_at.mob_world_base(&[]);
         if !spawn_rules::is_valid_spawn(Species::ZombifiedPiglin, &w, pos[0], y, pos[2]) {
             return;
         }
@@ -2151,7 +2152,7 @@ impl crate::game::ServerGame<'_> {
                 lp.common.lv.entities.tnts[i].used_portal = true;
             }
         } else {
-            self.with_lifted_dropped(|game, lp, items| {
+            self.with_lifted_dropped(lp, |game, lp, items| {
                 let mut arrival = None;
                 let mut removed: Vec<_> = items
                     .iter()

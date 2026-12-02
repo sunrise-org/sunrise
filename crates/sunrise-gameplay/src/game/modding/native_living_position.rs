@@ -28,7 +28,8 @@ impl crate::game::ServerGame<'_> {
         let feet = self.entity_position(lp, living.entity())?;
         let from = self.entity_eye_position(lp, living.entity())?;
         let to = self.entity_eye_position(lp, target)?;
-        let w = self.mob_world_base(lp, &[]);
+        let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+        let w = mob_at.mob_world_base(&[]);
         Some(w.line_of_sight_for(
             Some(feet[1]),
             Vec3::new(from[0], from[1], from[2]),
@@ -83,7 +84,8 @@ impl crate::game::ServerGame<'_> {
                     |game, lp, mobs| {
                         #[cfg(any(test, feature = "test-support"))]
                         crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
-                        let w = game.mob_world_base(lp, &[]);
+                        let mob_at = crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
+                        let w = mob_at.mob_world_base(&[]);
                         let mut events = Vec::new();
                         let mut teleported = None;
                         let moved = mobs.iter_mut().find(|m| m.core.id == id).is_some_and(|m| {

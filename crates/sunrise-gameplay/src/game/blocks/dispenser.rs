@@ -896,7 +896,8 @@ impl crate::game::ServerGame<'_> {
         let (_save_lease, events) = self.with_extracted_mob_global_lease(lp, i, |game, lp, m| {
             let mut events = Vec::new();
             {
-                let w = game.mob_world_base(lp, &[]);
+                let mob_at = crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
+                let w = mob_at.mob_world_base(&[]);
                 sunrise_sim::mobs::ai::ambient_sound(m, &w, &mut events);
             }
             events

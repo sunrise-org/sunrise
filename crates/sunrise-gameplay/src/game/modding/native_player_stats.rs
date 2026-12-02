@@ -383,10 +383,10 @@ impl crate::game::ServerGame<'_> {
 
     /// The guest record `player` reads from outside their turn, or None
     /// when their state is in the game (they act, or they are the host).
-    pub(in crate::game) fn native_player_resting(
-        &self, lp: &crate::game::server_side::ServerTurn,
+    pub(in crate::game) fn native_player_resting<'a>(
+        &'a self, lp: &'a crate::game::server_side::ServerTurn,
         player: PlayerRef,
-    ) -> Option<&sunrise_sim::lan::guest::Guest> {
+    ) -> Option<&'a sunrise_sim::lan::guest::Guest> {
         match self.player_handle_read(lp, player)? {
             PlayerRead::Guest(guest) => Some(guest),
             PlayerRead::Acting { .. } => None,

@@ -574,9 +574,10 @@ impl crate::game::ServerGame<'_> {
             let from = p.core.position;
             {
                 let rain = self.arrow_rain(lp);
+                let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
                 sunrise_sim::entities::arrows::apply_block_contact(
                     &mut p,
-                    &self.arrow_scene(lp, &rain),
+                    &view.arrow_scene(&rain),
                     BlockPos::new(pos[0], pos[1], pos[2]),
                 );
             }
@@ -616,7 +617,8 @@ impl crate::game::ServerGame<'_> {
         let mut p = lp.common.lv.entities.projectiles[i].clone();
         let keep = {
             let rain = self.arrow_rain(lp);
-            sunrise_sim::entities::arrows::finish_block_contact(&mut p, &self.arrow_scene(lp, &rain))
+            let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+            sunrise_sim::entities::arrows::finish_block_contact(&mut p, &view.arrow_scene(&rain))
         };
         let events = p
             .arrow
@@ -658,9 +660,10 @@ impl crate::game::ServerGame<'_> {
         }
         let include_guests = mob_shot || pvp;
         let query = TargetQuery::for_projectile(&p, include_guests);
-        let live = self.live_proj_world(lp, query, &[]);
+        let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+        let live = view.live_proj_world(query, &[]);
         let rain = self.arrow_rain(lp);
-        let scene = self.arrow_scene(lp, &rain);
+        let scene = view.arrow_scene(&rain);
         let (keep, _) = if p.arrow.is_some() {
             let mut scratch = sunrise_sim::entities::arrows::ArrowHitScratch::new();
             sunrise_sim::entities::arrows::tick_through_live(&mut p, &scene, &live, &mut scratch)

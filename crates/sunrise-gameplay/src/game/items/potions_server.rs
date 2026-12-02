@@ -586,7 +586,8 @@ impl crate::game::ServerGame<'_> {
                 };
                 let (block_clip, entity_hit) = {
                     use sunrise_sim::projectiles::{NearestHit, ProjectileWorld, compute_margin};
-                    let live = game.live_proj_world(lp, query, &[]);
+                    let view = crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
+                    let live = view.live_proj_world(query, &[]);
                     let block_clip = live.clip(from, to);
                     let entity_end = block_clip.map_or(to, |(at, ..)| at);
                     let search_area = bounds_at(from)
@@ -2389,7 +2390,7 @@ impl EffectTickHost for crate::game::server_side::ServerAt<'_, '_> {
 }
 
 /// A mob's content mod effects tick in its own tick (`ai::tick_effects_hurting`).
-impl sunrise_sim::mobs::ModEffectTicks for crate::game::server_side::ServerAt<'_, '_> {
+impl sunrise_sim::mobs::ModEffectTicks for crate::game::server_side::ServerAtRef<'_, '_> {
     fn tick_mod_effect(
         &self,
         effect: usize,

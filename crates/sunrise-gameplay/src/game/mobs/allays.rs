@@ -155,7 +155,8 @@ impl AllayLevel for crate::game::server_side::ServerAt<'_, '_> {
         );
     }
     fn with_sight_view<R>(&self, scan: impl FnOnce(SightView<'_>) -> R) -> R {
-        let w = self.g.mob_world_base(&mut *self.lp, &[]);
+        let view = crate::game::server_side::ServerAtRef { g: &*self.g, lp: &*self.lp };
+        let w = view.mob_world_base(&[]);
         scan(SightView {
             mobs: &self.lp.common.lv.entities.mobs,
             dropped: &self.lp.common.lv.entities.dropped,

@@ -299,8 +299,9 @@ impl ServerGame<'_> {
             lp.pl.combat.0.explosion_in_water = in_water;
             lp.pl.combat.0.explosion_direct = Some((id, "minecraft:tnt"));
             self.set_blast_owner(lp, owner, guest);
-            let result = self.with_hive_emptying_blast(|g, lp| {
+            let result = self.with_hive_emptying_blast(lp, |g, lp| {
                 g.server_explode_from(
+                    lp,
                     center,
                     power,
                     interaction,

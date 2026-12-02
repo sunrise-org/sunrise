@@ -983,7 +983,7 @@ impl<'g> ServerGame<'g> {
             return Ok(false);
         };
         if let Some(mut host) = super::journal_level_write::JournalLevelWrite::new(lp, self, level) {
-            return Ok(host.schedule_fluid_kind_tick(lp, pos, kind, delay, priority));
+            return Ok(host.schedule_fluid_kind_tick(pos, kind, delay, priority));
         }
         let time = lp.common.lv.world.game_time;
         Ok(

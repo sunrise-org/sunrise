@@ -82,7 +82,7 @@ impl crate::game::ServerGame<'_> {
             |game, lp, mobs| {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
-                mobs[index].nav_move_to(&game.mob_world_base(lp, &[]), at, speed)
+                mobs[index].nav_move_to(&crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp }.mob_world_base(&[]), at, speed)
             },
         )
     }
@@ -128,7 +128,7 @@ impl crate::game::ServerGame<'_> {
             |game, lp, mobs| {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
-                mobs[index].nav_move_to_supplied(&game.mob_world_base(lp, &[]), &nodes, speed)
+                mobs[index].nav_move_to_supplied(&crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp }.mob_world_base(&[]), &nodes, speed)
             },
         );
         supplied_path_refusal(followed)

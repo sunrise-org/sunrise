@@ -1564,8 +1564,9 @@ impl crate::game::ServerGame<'_> {
             let mut scratch = std::mem::take(&mut self.common.creatures.arrow_hit_scratch);
             let (next_hit, next_rest) = {
                 let rain = self.arrow_rain(lp);
-                let scene = self.arrow_scene(lp, &rain);
-                let live = self.live_proj_world(lp, query, &[]);
+                let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+                let scene = view.arrow_scene(&rain);
+                let live = view.live_proj_world(query, &[]);
                 sunrise_sim::entities::arrows::step_pierce_next_live(
                     &mut arrow,
                     &scene,
@@ -1607,9 +1608,10 @@ impl crate::game::ServerGame<'_> {
                     if hears {
                         {
                             let rain = self.arrow_rain(lp);
+                            let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
                             sunrise_sim::entities::arrows::apply_block_contact(
                                 &mut arrow,
-                                &self.arrow_scene(lp, &rain),
+                                &view.arrow_scene(&rain),
                                 BlockPos::new(pos[0], pos[1], pos[2]),
                             );
                         }
@@ -1628,7 +1630,8 @@ impl crate::game::ServerGame<'_> {
         }
         let keep = {
             let rain = self.arrow_rain(lp);
-            sunrise_sim::entities::arrows::finish_pierce_tick(&mut arrow, &self.arrow_scene(lp, &rain))
+            let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+            sunrise_sim::entities::arrows::finish_pierce_tick(&mut arrow, &view.arrow_scene(&rain))
         };
         self.flush_arrow_events(lp, &mut arrow);
         if keep {
@@ -5905,7 +5908,7 @@ impl crate::game::ServerGame<'_> {
                         {
                             let at = BlockPos::new(fire[0], fire[1], fire[2]);
                             let state = self
-                                .with_level(|b, level, ticks| b.fire_state_for(level, ticks, at));
+                                .with_level(lp, |b, level, ticks| b.fire_state_for(level, ticks, at));
                             self.level_set(lp, fire, state)?;
                         }
                     }
@@ -6836,10 +6839,11 @@ impl crate::game::ServerGame<'_> {
                     }
                     let use_guests = mob_shot || pvp;
                     let query = TargetQuery::for_projectile(p, use_guests);
-                    let live = self.live_proj_world(lp, query, &winds);
+                    let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+                    let live = view.live_proj_world(query, &winds);
                     let (keep, hit) = if p.arrow.is_some() {
                         let rain = self.arrow_rain(lp);
-                        let scene = self.arrow_scene(lp, &rain);
+                        let scene = view.arrow_scene(&rain);
                         sunrise_sim::entities::arrows::tick_to_block_contact_live(
                             p,
                             &scene,
@@ -7164,8 +7168,10 @@ impl crate::game::ServerGame<'_> {
             }
         }
         let hears_impact = !impacts.is_empty();
+        let result = {
         let scope = self.storage_scope_guard(lp, hears_impact);
         let game = &mut *scope.game;
+        let lp = &mut *scope.lp;
         let pending = if hears_impact {
             game.native_settle_impacts(lp, 
                 &mut projectiles,
@@ -7219,6 +7225,8 @@ impl crate::game::ServerGame<'_> {
         section_steps::finish(lp, game, section_steps);
         let result = game.apply_projectile_hits(lp, hits, &mut vehicle_winds, pending, hears_impact);
         scope.close(result.is_ok());
+        result
+        };
         self.common.creatures.bounced_followers.clear();
         result?;
         self.flush_lan_explosions(lp);
@@ -7457,19 +7465,6 @@ impl crate::game::ServerGame<'_> {
             }
             ArrowEvent::ShootEvent | ArrowEvent::Drop => {}
         }
-    }
-
-    /// The level as server arrows see it.
-    pub fn arrow_scene<'s>(
-        &'s self, lp: &'s crate::game::server_side::ServerTurn,
-        rain: &'s dyn Fn(BlockPos) -> bool,
-    ) -> sunrise_sim::entities::arrows::ArrowScene<'s, 's> {
-        self.common.arrow_scene_with(&lp.common, 
-            rain,
-            self.grief_hooked()
-                .then_some(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp } as &dyn sunrise_sim::mobs::MobHooks),
-            &mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp },
-        )
     }
 
     pub(in crate::game) fn server_shulker_lid_push(
@@ -8398,7 +8393,8 @@ impl crate::game::ServerGame<'_> {
             .collect();
         let mut mob = lp.common.lv.entities.mobs.swap_remove(index);
         {
-            let world = self.mob_world_base(lp, &others);
+            let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+            let world = view.mob_world_base(&others);
             warden::handle_hurt(&mut mob, &world, &mut events);
         }
         lp.common.lv.entities.mobs.push(mob);
@@ -8728,10 +8724,11 @@ impl crate::game::ServerGame<'_> {
             let query = TargetQuery::for_projectile(&p, use_guests);
             let mut scratch = std::mem::take(&mut self.common.creatures.arrow_hit_scratch);
             let (keep, hit, snow_contacts, bubble_tops) = {
-                let live = self.live_proj_world(lp, query, &[]);
+                let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+                let live = view.live_proj_world(query, &[]);
                 let (keep, hit) = if p.arrow.is_some() {
                     let rain = self.arrow_rain(lp);
-                    let scene = self.arrow_scene(lp, &rain);
+                    let scene = view.arrow_scene(&rain);
                     sunrise_sim::entities::arrows::tick_to_block_contact_live(
                         &mut p,
                         &scene,
@@ -9360,7 +9357,7 @@ impl crate::game::ServerGame<'_> {
                 let Ok(cracked) = registry.resolve(&pot) else {
                     return;
                 };
-                self.with_level(|b, level, ticks| b.set_block(level, ticks, at, cracked, 260));
+                self.with_level(lp, |b, level, ticks| b.set_block(level, ticks, at, cracked, 260));
             }
             _ => return,
         }
@@ -9392,9 +9389,10 @@ impl crate::game::ServerGame<'_> {
     pub fn finish_arrow_hit(&mut self, lp: &mut crate::game::server_side::ServerTurn, mut arrow: Projectile, outcome: EntityHit) {
         let keep = {
             let rain = self.arrow_rain(lp);
+            let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
             sunrise_sim::entities::arrows::finish_entity_hit(
                 &mut arrow,
-                &self.arrow_scene(lp, &rain),
+                &view.arrow_scene(&rain),
                 outcome,
             )
         };
@@ -9837,7 +9835,27 @@ impl crate::game::ServerGame<'_> {
     }
 }
 
-impl sunrise_sim::entities::arrows::OwnerLookup for crate::game::server_side::ServerAt<'_, '_> {
+impl<'a> crate::game::server_side::ServerAtRef<'a, '_> {
+    /// The level as server arrows see it.
+    pub fn arrow_scene<'s>(
+        &'s self,
+        rain: &'s dyn Fn(BlockPos) -> bool,
+    ) -> sunrise_sim::entities::arrows::ArrowScene<'s, 's>
+    where
+        'a: 's,
+    {
+        self.g.common.arrow_scene_with(
+            &self.lp.common,
+            rain,
+            self.g
+                .grief_hooked()
+                .then_some(self as &dyn sunrise_sim::mobs::MobHooks),
+            self,
+        )
+    }
+}
+
+impl sunrise_sim::entities::arrows::OwnerLookup for crate::game::server_side::ServerAtRef<'_, '_> {
     fn non_player_entity(&self, uuid: [i32; 4]) -> bool {
         let found = self.g.target_by_uuid(&*self.lp, sunrise_sim::lan::playerdata::ints_uuid(uuid));
         !matches!(

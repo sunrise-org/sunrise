@@ -105,8 +105,8 @@ impl crate::game::ServerGame<'_> {
                     // Keep the logical removal visible after the guard is released.
                     lp.common.lv.persist.removals.push(t);
                     lp.common.lv.persist.notified_vehicle_removals.insert(id);
-                    game.score_destroyed_vehicle_once(id);
-                    game.native_entity_left(id);
+                    game.score_destroyed_vehicle_once(lp, id);
+                    game.native_entity_left(lp, id);
                 },
             );
             return;

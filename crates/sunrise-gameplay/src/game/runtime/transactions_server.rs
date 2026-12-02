@@ -1374,7 +1374,7 @@ impl crate::game::ServerGame<'_> {
             viewed.sort_unstable();
             for pos in viewed {
                 let (kept, slots) = (&level.block_entities, &level.slots);
-                self.notify_block_menu_slot_changed(lp, pos, |game| {
+                self.notify_block_menu_slot_changed(lp, pos, |game, lp| {
                     game.committed_block_items_before(lp, kept, slots, pos)
                 });
             }

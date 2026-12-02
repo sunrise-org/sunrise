@@ -31,13 +31,13 @@ impl CustomSpawnerLevel for crate::game::server_side::ServerAt<'_, '_> {
             .collect()
     }
     fn village_centers(&self) -> HashSet<(i32, i32, i32)> {
-        crate::game::ServerGame::village_centers(self.g, &mut *self.lp)
+        crate::game::ServerGame::village_centers(self.g, &*self.lp)
     }
     fn is_spawn_position_ok(&self, kind: &str, species: Species, pos: [i32; 3]) -> bool {
         spawn_rules::is_spawn_position_ok(
             kind,
             species,
-            &self.g.mob_world_base(&mut *self.lp, &[]),
+            &crate::game::server_side::ServerAtRef { g: &*self.g, lp: &*self.lp }.mob_world_base(&[]),
             pos[0],
             pos[1],
             pos[2],

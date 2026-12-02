@@ -286,7 +286,7 @@ impl ServerGame<'_> {
                 use sunrise_gameplay_common::game::transactions::After;
                 use sunrise_world::level::ticks::PlacementEffect;
                 if let Some(mut writer) = JournalLevelWrite::new(lp, self, level) {
-                    writer.write_block(lp, p, air, 2);
+                    writer.write_block(p, air, 2);
                 }
                 self.after_commit(lp, After::PlacementEffect(Box::new(
                     PlacementEffect::LevelEvent(event),

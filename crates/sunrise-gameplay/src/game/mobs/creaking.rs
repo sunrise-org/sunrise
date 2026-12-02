@@ -138,7 +138,8 @@ impl crate::game::ServerGame<'_> {
                 let mut events = Vec::new();
                 let index = std::cell::RefCell::new(std::mem::take(&mut game.common.mob_index));
                 let (added, index) = {
-                    let w = others.then(|| game.mob_world_base(lp, &snapshot));
+                    let view = crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
+                    let w = others.then(|| view.mob_world_base(&snapshot));
                     let mut host = Host {
                         mobs,
                         added: Vec::new(),

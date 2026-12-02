@@ -91,7 +91,7 @@ impl crate::game::ServerGame<'_> {
             game.begin_placement_capture(lp);
             if !JournalLevelWrite::new(lp, game, level)
                 .ok_or(Refusal::StaleLevel)?
-                .write_block(lp, pos, state, flags.bits())
+                .write_block(pos, state, flags.bits())
             {
                 return Err(Refusal::Unchanged);
             }
@@ -187,7 +187,7 @@ impl crate::game::ServerGame<'_> {
                 PlacementOperation::Write(cell, state, flags) => {
                     if !JournalLevelWrite::new(lp, self, level)
                         .ok_or(Refusal::StaleLevel)?
-                        .write_block(lp, [cell.x, cell.y, cell.z], state, flags)
+                        .write_block([cell.x, cell.y, cell.z], state, flags)
                     {
                         return Err(Refusal::PlacementChanged);
                     }

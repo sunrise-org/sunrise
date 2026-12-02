@@ -530,7 +530,8 @@ impl ServerGame<'_> {
             sunrise_core::geometry::Vec3::new(min[0], min[1], min[2]),
             sunrise_core::geometry::Vec3::new(max[0], max[1], max[2]),
         );
-        let w = self.mob_world_base(lp, &[]);
+        let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+        let w = mob_at.mob_world_base(&[]);
         Some(m.melee_reaches(&w, bounds))
     }
 
@@ -547,7 +548,8 @@ impl ServerGame<'_> {
                     .mobs
                     .iter()
                     .find(|m| m.core.id == id && !m.removed)?;
-                let w = self.mob_world_base(lp, &[]);
+                let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+                let w = mob_at.mob_world_base(&[]);
                 Some(sunrise_sim::mobs::ai::can_freeze(m, &w))
             }
             t => Some(self.native_player_body(lp, t)?.can_freeze()),
@@ -582,7 +584,8 @@ impl ServerGame<'_> {
     /// the block is not a bed, or the handle is stale.
     pub(in crate::game) fn living_bed_orientation(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<Direction> {
         let pos = self.living_sleeping_pos(lp, living)?;
-        let w = self.mob_world_base(lp, &[]);
+        let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+        let w = mob_at.mob_world_base(&[]);
         let name = w.block_name(pos[0], pos[1], pos[2]);
         if !w.has_tag("minecraft:beds", name) {
             return None;
@@ -873,7 +876,7 @@ impl ServerGame<'_> {
 
     /// Server arm for resolving one live equipment slot without copying.
     pub(in crate::game) fn server_living_equipment_stack<'a>(
-        &self, lp: &'a crate::game::server_side::ServerTurn,
+        &'a self, lp: &'a crate::game::server_side::ServerTurn,
         living: LivingRef,
         slot: EquipmentSlot,
     ) -> Option<EquipmentRead<'a>> {
@@ -882,7 +885,7 @@ impl ServerGame<'_> {
 
     /// Read one equipment slot of an already resolved target.
     pub(in crate::game) fn equipment_stack_for<'a>(
-        &self, lp: &'a crate::game::server_side::ServerTurn,
+        &'a self, lp: &'a crate::game::server_side::ServerTurn,
         target: Target,
         slot: EquipmentSlot,
     ) -> Option<EquipmentRead<'a>> {

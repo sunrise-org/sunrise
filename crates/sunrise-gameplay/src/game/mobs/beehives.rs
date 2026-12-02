@@ -271,7 +271,10 @@ impl crate::game::ServerGame<'_> {
             Release::Emergency,
             &mut GameHive::new(lp, self),
         );
-        let sedated = beehive::smokey(&self.mob_world_base(lp, &[]), at);
+        let sedated = {
+            let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+            beehive::smokey(&view.mob_world_base(&[]), at)
+        };
         if let Some(p) = self.player_view(lp).map(|p| p.position) {
             let ids: Vec<u32> = lp.common.lv
                 .entities
@@ -367,7 +370,10 @@ impl crate::game::ServerGame<'_> {
             self.post_block_game_event(lp, "minecraft:fluid_pickup", pos, self.sculk_actor(), None);
         }
         self.award_stat(lp, "used", &held.item, 1);
-        let smokey = beehive::smokey(&self.mob_world_base(lp, &[]), pos);
+        let smokey = {
+            let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+            beehive::smokey(&view.mob_world_base(&[]), pos)
+        };
         let key = (pos[0], pos[1], pos[2]);
         if !smokey
             && matches!(lp.common.lv.world.block_entities.get(&key), Some(BlockEntity::Beehive(h)) if !h.bees.is_empty())

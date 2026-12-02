@@ -225,7 +225,8 @@ impl crate::game::ServerGame<'_> {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
                 let mut lent = sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world);
-                let mut w = game.mob_world_base(lp, &snapshot);
+                let mob_at = crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
+                let mut w = mob_at.mob_world_base(&snapshot);
                 let pos = mobs[index].core.position;
                 w.difficulty = game.common.local_difficulty(&lp.common, [pos.x, pos.y, pos.z]);
                 let mut events = Vec::new();

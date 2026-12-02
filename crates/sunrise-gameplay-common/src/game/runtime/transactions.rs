@@ -1479,10 +1479,10 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// commit was refused and rolled back.
     fn storage_transaction_settled<T, E>(
         &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
-        f: impl for<'loan> FnOnce(&'loan mut Self, &'loan TransactionContext) -> Result<T, E>,
+        f: impl for<'loan> FnOnce(&'loan mut Self, &'loan mut crate::game::Turn<Self::TurnSide>, &'loan TransactionContext) -> Result<T, E>,
     ) -> Result<T, mod_api::TransactionError<E>> {
         let (outcome, settled) = self.run_storage_scope(lp, |game, lp, frame| {
-            let outcome = frame.lend(|tx| f(game, tx));
+            let outcome = frame.lend(|tx| f(game, lp, tx));
             let commit = outcome.is_ok();
             (outcome, commit)
         });

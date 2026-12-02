@@ -57,7 +57,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// Borrow the entity's scoreboard tags (`Entity.entityTags()`) without the
     /// lossy conversion used by `/tag <entity> list`.
-    pub(in crate::game) fn entity_tags(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<EntityTags<'_>> {
+    pub(in crate::game) fn entity_tags<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<EntityTags<'a>> {
         if !self.common.is_logical_server() {
             return None;
         }

@@ -314,7 +314,8 @@ impl ServerGame<'_> {
             let pos = m.core.position;
             // NearestItemSensor: the nearest wanted item within 32 that the piglin
             // sees (eye to eye); GoToWantedItem then walks to it within 9 blocks.
-            let w = self.mob_world_base(lp, &[]);
+            let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+            let w = mob_at.mob_world_base(&[]);
             let eye = Vec3::new(pos.x, m.eye_y(), pos.z);
             let nearest = lp.common.lv
                 .entities

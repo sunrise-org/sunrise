@@ -710,7 +710,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn notify_block_menu_slot_changed(
         &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
-        fallback_before: impl FnOnce(&Self) -> Option<Vec<Option<ItemStack>>>,
+        fallback_before: impl FnOnce(&Self, &crate::game::server_side::ServerTurn) -> Option<Vec<Option<ItemStack>>>,
     ) {
         if self
             .server
@@ -738,7 +738,7 @@ impl crate::game::ServerGame<'_> {
         let after = resized_items(&entity.items, rep.layout.slots);
         let before = match &rep.seen {
             Some(seen) => seen.clone(),
-            None => match fallback_before(self) {
+            None => match fallback_before(self, lp) {
                 Some(fallback) => resized_items(&fallback, rep.layout.slots),
                 None if !rep.sent.is_empty() => resized_items(&rep.sent, rep.layout.slots),
                 None => {

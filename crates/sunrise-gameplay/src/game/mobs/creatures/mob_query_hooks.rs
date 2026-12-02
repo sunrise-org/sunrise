@@ -1,5 +1,5 @@
 // Included in creatures/mod_server.rs (server-only MobHooks impl).
-impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAt<'_, '_> {
+impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAtRef<'_, '_> {
     fn block_path_type(
         &self,
         state: sunrise_world::registry::BlockStateId,
@@ -64,7 +64,7 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAt<'_, '_> 
         is_brain: bool,
         target: Option<Who>,
     ) -> sunrise_sim::mobs::TargetChange {
-        self.g.native_mob_change_target_in_tick(&mut *self.lp, mob, world, is_brain, target)
+        self.g.native_mob_change_target_in_tick(&*self.lp, mob, world, is_brain, target)
     }
 
     fn enderman_anger_suppressed(&self, enderman: u32, player: &PlayerView) -> bool {

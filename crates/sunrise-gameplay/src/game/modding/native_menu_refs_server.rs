@@ -633,7 +633,7 @@ impl crate::game::ServerGame<'_> {
     /// Resolve the menu's owner through the shared player boundary. The menu metadata,
     /// crafting grid and native slots stay on the guest during a turn; inventory,
     /// equipment, cursor and ender contents are swapped into Game.
-    pub(in crate::game) fn native_menu_player(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&Guest> {
+    pub(in crate::game) fn native_menu_player<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&'a Guest> {
         match self.player_handle_read(lp, player)? {
             sunrise_gameplay_common::game::native_server::PlayerRead::Guest(guest) => Some(guest),
             sunrise_gameplay_common::game::native_server::PlayerRead::Acting { .. } => self
@@ -668,7 +668,8 @@ impl crate::game::ServerGame<'_> {
             (&guest.inventory, &guest.armor, &guest.offhand)
         };
         let parts = self.menu_can_equip(lp);
-        let env = self.guest_slot_env(lp, guest, &parts);
+        let at = sunrise_gameplay_common::game::SideGame::at_ref(self, lp);
+        let env = self.guest_slot_env(lp, &at, guest, &parts);
         let computed;
         let main_slots;
         let second_slots;
