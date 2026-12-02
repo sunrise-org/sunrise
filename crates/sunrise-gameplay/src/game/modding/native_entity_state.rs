@@ -759,7 +759,7 @@ pub mod tests {
                 game.options.dedicated = Some(Vec::new());
                 lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
                 crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
-                let player = game.entity(lp, lp, 20).unwrap();
+                let player = game.entity(lp, 20).unwrap();
                 test(game, lp, player);
             })
         }));

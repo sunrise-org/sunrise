@@ -133,12 +133,14 @@ fn test_camera(position: [f64; 3]) -> mod_api::Camera {
 /// One frame's camera-relative lines and the IDs of the callbacks that ran.
 fn frame(
     game: &mut crate::game::ClientGame<'_>,
+    lp: &mut crate::game::ClientTurn,
     fixture: &Mutex<Fixture>,
     title: bool,
     draw: &mut WorldGeometry,
 ) -> (Vec<[f32; 6]>, Vec<&'static str>) {
     let frame_camera = (!title).then(|| test_camera(CAMERA));
     game.fill_world_geometry(
+        lp,
         title,
         frame_camera.as_ref(),
         CAMERA,
@@ -198,9 +200,9 @@ fn the_renderer_list_refreshes_with_the_selection_and_leaves_nothing_behind() {
 
         // Off by default. The first view refreshes, as `lastDebugEntriesVersion` starts behind;
         // the next one does not.
-        assert_eq!(frame(game, fixture, false, &mut draw), none);
+        assert_eq!(frame(game, lp, fixture, false, &mut draw), none);
         assert_eq!(refreshes(fixture), 1);
-        assert_eq!(frame(game, fixture, false, &mut draw), none);
+        assert_eq!(frame(game, lp, fixture, false, &mut draw), none);
         assert_eq!(refreshes(fixture), 0);
 
         // Selected: one refresh, and the enabled renderer runs.
@@ -209,10 +211,10 @@ fn the_renderer_list_refreshes_with_the_selection_and_leaves_nothing_behind() {
             .0
             .set_status(SHOWN, Status::AlwaysOn);
         let shown = |y| (vec![[0.25, y, -1.0, 1.0, y, -1.0]], vec![SHOWN]);
-        assert_eq!(frame(game, fixture, false, &mut draw), shown(2.0));
+        assert_eq!(frame(game, lp, fixture, false, &mut draw), shown(2.0));
         assert_eq!(refreshes(fixture), 1);
         // The next frame clears its batch and calls the same installed object.
-        assert_eq!(frame(game, fixture, false, &mut draw), shown(2.0));
+        assert_eq!(frame(game, lp, fixture, false, &mut draw), shown(2.0));
         assert_eq!(refreshes(fixture), 0);
 
         // The overlay changes the selection both ways.
@@ -220,13 +222,13 @@ fn the_renderer_list_refreshes_with_the_selection_and_leaves_nothing_behind() {
             .debug_entries
             .0
             .set_status(SHOWN, Status::InOverlay);
-        assert_eq!(frame(game, fixture, false, &mut draw), none);
+        assert_eq!(frame(game, lp, fixture, false, &mut draw), none);
         assert_eq!(refreshes(fixture), 1);
         toggle_overlay(game, lp);
-        assert_eq!(frame(game, fixture, false, &mut draw), shown(4.0));
+        assert_eq!(frame(game, lp, fixture, false, &mut draw), shown(4.0));
         assert_eq!(refreshes(fixture), 1);
         toggle_overlay(game, lp);
-        assert_eq!(frame(game, fixture, false, &mut draw), none);
+        assert_eq!(frame(game, lp, fixture, false, &mut draw), none);
         assert_eq!(refreshes(fixture), 1);
 
         // Reduced debug info hides default entries, while an entry opted in with
@@ -235,7 +237,7 @@ fn the_renderer_list_refreshes_with_the_selection_and_leaves_nothing_behind() {
             .debug_entries
             .0
             .set_status(SHOWN, Status::AlwaysOn);
-        assert_eq!(frame(game, fixture, false, &mut draw), shown(6.0));
+        assert_eq!(frame(game, lp, fixture, false, &mut draw), shown(6.0));
         assert_eq!(refreshes(fixture), 1);
         push(fixture, &[SHOWN, REDUCED_ALLOWED]);
         game.client
@@ -249,7 +251,7 @@ fn the_renderer_list_refreshes_with_the_selection_and_leaves_nothing_behind() {
         )
         .unwrap();
         assert_eq!(
-            frame(game, fixture, false, &mut draw),
+            frame(game, lp, fixture, false, &mut draw),
             (
                 vec![[0.25, 7.0, -2.0, 1.0, 7.0, -2.0]],
                 vec![REDUCED_ALLOWED]
@@ -267,12 +269,12 @@ fn the_renderer_list_refreshes_with_the_selection_and_leaves_nothing_behind() {
             "options-set reducedDebugInfo false",
         )
         .unwrap();
-        assert_eq!(frame(game, fixture, false, &mut draw), shown(8.0));
+        assert_eq!(frame(game, lp, fixture, false, &mut draw), shown(8.0));
         assert_eq!(refreshes(fixture), 1);
 
         // A built-in profile leaves it out.
         game.client.debug_entries.0.load_profile(Profile::Default);
-        assert_eq!(frame(game, fixture, false, &mut draw), none);
+        assert_eq!(frame(game, lp, fixture, false, &mut draw), none);
         assert_eq!(refreshes(fixture), 1);
 
         // The installed objects keep their captured geometry until refresh, even when the mod
@@ -296,17 +298,17 @@ fn the_renderer_list_refreshes_with_the_selection_and_leaves_nothing_behind() {
             ],
             vec![SHOWN, SHOWN, OTHER, ALWAYS],
         );
-        assert_eq!(frame(game, fixture, false, &mut draw), all_four);
+        assert_eq!(frame(game, lp, fixture, false, &mut draw), all_four);
         assert_eq!(refreshes(fixture), 1);
         push(fixture, &[OTHER]);
-        assert_eq!(frame(game, fixture, false, &mut draw), all_four);
+        assert_eq!(frame(game, lp, fixture, false, &mut draw), all_four);
         assert_eq!(refreshes(fixture), 0);
         game.client
             .debug_entries
             .0
             .set_status(SHOWN, Status::AlwaysOn);
         assert_eq!(
-            frame(game, fixture, false, &mut draw),
+            frame(game, lp, fixture, false, &mut draw),
             (vec![[0.25, 11.0, -1.0, 1.0, 11.0, -1.0]], vec![OTHER])
         );
         assert_eq!(refreshes(fixture), 1);
@@ -315,7 +317,7 @@ fn the_renderer_list_refreshes_with_the_selection_and_leaves_nothing_behind() {
         // Disabled: the marker goes with the next frame.
         game.client.debug_entries.0.set_status(OTHER, Status::Never);
         game.client.debug_entries.0.set_status(SHOWN, Status::Never);
-        assert_eq!(frame(game, fixture, false, &mut draw), none);
+        assert_eq!(frame(game, lp, fixture, false, &mut draw), none);
         assert_eq!(refreshes(fixture), 1);
 
         // Leaving the world with it on: the title frame asks nothing and shows nothing, and
@@ -324,11 +326,11 @@ fn the_renderer_list_refreshes_with_the_selection_and_leaves_nothing_behind() {
             .debug_entries
             .0
             .set_status(SHOWN, Status::AlwaysOn);
-        assert_eq!(frame(game, fixture, false, &mut draw), shown(13.0));
+        assert_eq!(frame(game, lp, fixture, false, &mut draw), shown(13.0));
         assert_eq!(refreshes(fixture), 1);
         game.leave_server(lp, None).unwrap();
         game.client.debug_entries.0.set_status(SHOWN, Status::Never);
-        assert_eq!(frame(game, fixture, true, &mut draw), none);
+        assert_eq!(frame(game, lp, fixture, true, &mut draw), none);
         assert_eq!(refreshes(fixture), 0);
 
         // `handleLogin` refreshes the list, with no change of selection.
@@ -338,6 +340,7 @@ fn the_renderer_list_refreshes_with_the_selection_and_leaves_nothing_behind() {
         assert_eq!(refreshes(fixture), 1);
         let frame_camera = test_camera(CAMERA);
         game.fill_world_geometry(
+            lp,
             false,
             Some(&frame_camera),
             CAMERA,
@@ -412,18 +415,18 @@ fn invalidation_refreshes(
             .set_status(OTHER, Status::AlwaysOn);
         let mut draw = WorldGeometry::default();
         push(fixture, &[SHOWN]);
-        assert_eq!(frame(game, fixture, false, &mut draw).1, [SHOWN]);
+        assert_eq!(frame(game, lp, fixture, false, &mut draw).1, [SHOWN]);
         refreshes(fixture);
         push(fixture, &[OTHER]);
         change(game, lp, fixture);
         assert_eq!(
-            frame(game, fixture, false, &mut draw).1.as_slice(),
+            frame(game, lp, fixture, false, &mut draw).1.as_slice(),
             expected,
             "next world view must replace the stale renderer list"
         );
         assert_eq!(refreshes(fixture), 1);
         assert_eq!(
-            frame(game, fixture, false, &mut draw).1.as_slice(),
+            frame(game, lp, fixture, false, &mut draw).1.as_slice(),
             expected
         );
         assert_eq!(refreshes(fixture), 0, "no work on an unchanged frame");
@@ -451,7 +454,7 @@ fn same_value_event(event: i8, expected: &[&'static str]) {
         game.handle_packet(lp, C::EntityEvent(play::EntityEvent { id: 7, event }))
             .unwrap();
         let mut draw = WorldGeometry::default();
-        frame(game, fixture, false, &mut draw);
+        frame(game, lp, fixture, false, &mut draw);
         assert_eq!(refreshes(fixture), 1);
         push(fixture, &[OTHER]);
         game.handle_packet(lp, C::EntityEvent(play::EntityEvent { id: 7, event }))

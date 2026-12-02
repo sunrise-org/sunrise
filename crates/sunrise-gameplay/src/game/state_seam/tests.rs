@@ -516,7 +516,7 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
                 game.place_portal_ticket(lp, destination, chunk);
                 assert_eq!(game.portal_tickets_in(lp, Dim::Overworld), before);
                 let ticket = game
-                    .portal_tickets_in(Dim::End)
+                    .portal_tickets_in(lp, Dim::End)
                     .iter()
                     .find(|ticket| ticket.chunk == chunk)
                     .unwrap();

@@ -29,7 +29,7 @@ impl crate::game::ServerGame<'_> {
         // blocks within 250 blocks whose test was selected.
         let mut found: Vec<(Pos, String, Rotation)> = Vec::new();
         if !selected.is_empty() {
-            for dim in self.loaded_level_order() {
+            for dim in self.loaded_level_order(lp) {
                 let back = self.enter_command_level(lp, dim);
                 for pos in self.find_test_instance_blocks(lp, center, 250) {
                     let key = self.test_instance_at(lp, pos).and_then(|b| b.data.test.clone());

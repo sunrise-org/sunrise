@@ -1113,7 +1113,7 @@ pub mod tests {
         let window = guest.next_menu_window();
         game.server.lan.as_mut().unwrap().hub.guests.push(guest);
 
-        let villager = spawn(game, 40, "minecraft:villager");
+        let villager = spawn(game, lp, 40, "minecraft:villager");
         lp.common.lv.entities.mobs[0].extra.profession =
             sunrise_sim::mobs::villager::ProfessionState::from_index(5);
         let profession = "minecraft:farmer".to_owned();

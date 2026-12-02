@@ -2638,7 +2638,7 @@ impl crate::game::ServerGame<'_> {
         let Some(uuid) = self.command_guest(conn).map(|guest| guest.uuid) else {
             return;
         };
-        let loaded = self.loaded_level_order();
+        let loaded = self.loaded_level_order(lp);
         let spawn_level = self.world_spawn_level();
         let spawn_level = if loaded.contains(&spawn_level) {
             spawn_level
@@ -6298,7 +6298,7 @@ pub(in crate::game) mod merchant_packet_tests {
                     record().is_empty(),
                     "no hurt or slot packet waited for the effects flush"
                 );
-                game.lan_merchant_tick();
+                game.lan_merchant_tick(lp);
                 let sync = record();
                 assert_eq!(
                     sync,
@@ -6306,7 +6306,7 @@ pub(in crate::game) mod merchant_packet_tests {
                     "the result must reach the client at menu broadcast"
                 );
                 actual.extend(sync);
-                game.lan_merchant_tick();
+                game.lan_merchant_tick(lp);
                 assert!(record().is_empty(), "an unchanged result is not resent");
                 let hub = &game.server.lan.as_ref().unwrap().hub;
                 assert_eq!(hub.guests[0].carried.as_ref().unwrap().count, 3);

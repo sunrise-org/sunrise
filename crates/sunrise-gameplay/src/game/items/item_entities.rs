@@ -966,7 +966,7 @@ impl crate::game::ServerGame<'_> {
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
             |game, lp, orbs| {
                 #[cfg(any(test, feature = "test-support"))]
-                crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
+                crate::game::server_side::entity_server::taken_pass_tests::after_take(game, lp);
                 // ExperienceOrb.playerTouch takes nothing while takeXpDelay runs, and sets it to 2 when
                 // it takes one: at most one orb a tick.
                 bounds

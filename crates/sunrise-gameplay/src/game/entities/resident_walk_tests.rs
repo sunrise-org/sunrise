@@ -1864,7 +1864,7 @@ fn all_bound_families_and_actors_match_raw_storage_oracle() {
 
         let pos = Vec3::new(1.5, 64.0, 1.5);
         lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, pos)));
-        bind_local_player(game, 1, 0x101);
+        bind_local_player(game, lp, 1, 0x101);
 
         let local_hook_id = game.take_entity_id();
         game.install_fishing_hook(lp, Hook::remote(local_hook_id, pos, [10, 11, 12, 13]));
@@ -2110,7 +2110,7 @@ fn assert_recorded_legacy_order(
     expected: &[ExpectedRow],
 ) {
     let mut legacy = Vec::new();
-    let status = entity_lists_of!(&game.common).walk_in_join_order(|handle, join| {
+    let status = entity_lists_of!(&lp.common).walk_in_join_order(|handle, join| {
         let (kind, id) = legacy_kind(game, lp, handle);
         let id = NonZeroU32::new(id);
         if expected.iter().any(|row| {
@@ -2224,7 +2224,7 @@ fn twelve_family_restriction_matches_legacy_join_order_walk_and_survives_spawns_
             .push(Crystal::new(crystal_id, pos, false, 0));
 
         let mut legacy = Vec::new();
-        entity_lists_of!(&game.common)
+        entity_lists_of!(&lp.common)
             .walk_in_join_order(|handle, join| {
                 let (kind, eid) = legacy_kind(game, lp, handle);
                 legacy.push((kind, NonZeroU32::new(eid), join));
@@ -2263,7 +2263,7 @@ fn twelve_family_restriction_matches_legacy_join_order_walk_and_survives_spawns_
         assert!(lp.common.lv.entities.mobs[0].core.join > lp.common.lv.entities.mobs[1].core.join);
 
         let mut prefix = Vec::new();
-        let err = entity_lists_of!(&game.common).walk_in_join_order(|handle, join| {
+        let err = entity_lists_of!(&lp.common).walk_in_join_order(|handle, join| {
             let (kind, eid) = legacy_kind(game, lp, handle);
             prefix.push((kind, NonZeroU32::new(eid), join));
         });
@@ -2629,7 +2629,7 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
         // Local player + all guest states: placed network, placed fake, unplaced, held, respawning, released.
         lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, pos)));
         let local_id = game.take_entity_id();
-        bind_local_player(game, local_id, 0xA01);
+        bind_local_player(game, lp, local_id, 0xA01);
         start_test_lan_host(game, lp);
         let g_placed_id = game.take_entity_id();
         let g_fake_id = game.take_entity_id();
@@ -2732,7 +2732,7 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
         let pos = Vec3::new(0.5, 64.0, 0.5);
         lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, pos)));
         let local_id = game.take_entity_id();
-        bind_local_player(game, local_id, 0xC01);
+        bind_local_player(game, lp, local_id, 0xC01);
         let local_hook = game.take_entity_id();
         game.install_fishing_hook(lp, Hook::remote(local_hook, pos, [1, 2, 3, 4]));
         start_test_lan_host(game, lp);
@@ -3089,7 +3089,7 @@ fn callback_vetoed_admission_and_provisional_probe_inside_callback() {
                 join: queued_join,
             });
             BATCH_JOIN_PROBE.set(Some((queued_id, true)));
-            game.storage_scope(|game, lp, _| {
+            game.storage_scope(lp, |game, lp, _| {
                 assert!(game.native_joins_flush(lp, false, queued_id));
                 assert_eq!(BATCH_JOIN_PROBE.get(), Some((queued_id, true)));
                 let mut scratch = MembershipScratch::default();
@@ -3154,11 +3154,11 @@ fn open_transaction_removal_and_rollback_keep_membership_truthful() {
         assert_oracle_matches(game, lp, Dim::Overworld, &before, "before_transaction");
 
         // Open transaction, discard boat (Removal::Other) and mob (mob.removed), probe inside, then abort.
-        game.storage_scope(|game, lp, _| {
-            let boat_ref = game.entity(boat_id).unwrap();
-            let mob_ref = game.entity(mob_id).unwrap();
-            assert!(game.entity_discard(boat_ref));
-            assert!(game.entity_discard(mob_ref));
+        game.storage_scope(lp, |game, lp, _| {
+            let boat_ref = game.entity(lp, boat_id).unwrap();
+            let mob_ref = game.entity(lp, mob_id).unwrap();
+            assert!(game.entity_discard(lp, boat_ref));
+            assert!(game.entity_discard(lp, mob_ref));
 
             let inside_expected = raw_storage_census(game, lp, Dim::Overworld, &[]);
             assert!(
@@ -3192,9 +3192,9 @@ fn open_transaction_removal_and_rollback_keep_membership_truthful() {
         assert_oracle_matches(game, lp, Dim::Overworld, &after_abort, "after_tx_abort");
 
         // Commit removal of the boat and verify it disappears cleanly.
-        game.storage_scope(|game, lp, _| {
-            let boat_ref = game.entity(boat_id).unwrap();
-            assert!(game.entity_discard(boat_ref));
+        game.storage_scope(lp, |game, lp, _| {
+            let boat_ref = game.entity(lp, boat_id).unwrap();
+            assert!(game.entity_discard(lp, boat_ref));
             let inside_commit = raw_storage_census(game, lp, Dim::Overworld, &[]);
             assert_oracle_matches(
                 game,
@@ -3609,7 +3609,7 @@ fn recorded_ticks_of_small_scene_match_oracle_every_tick() {
             .insert((32, 32), Arc::new(Chunk::empty(32, 32)));
 
         lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, pos)));
-        bind_local_player(game, 1, 0xF01);
+        bind_local_player(game, lp, 1, 0xF01);
         let hook_id = game.take_entity_id();
         game.install_fishing_hook(lp, Hook::remote(hook_id, pos, [60, 61, 62, 63]));
 

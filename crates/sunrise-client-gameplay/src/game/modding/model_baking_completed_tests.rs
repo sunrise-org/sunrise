@@ -131,7 +131,7 @@ fn a_client_mod_hears_model_baking_completed_once_per_load_and_keeps_its_handles
     with_mods(mods, || {
         with_client_game(|game| game.with_here(|game, lp| {
             // The first load, as `run` fires them before `client_setup`.
-            game.publish_initial_client_models(vec![
+            game.publish_initial_client_models(lp, vec![
                 crate::game::client_reload::PreparedClientReload::Vanilla(()),
             ])
             .unwrap();
@@ -203,7 +203,7 @@ fn standalone_bakers_resolve_as_one_model_and_republish_after_resource_reload() 
         );
         let _fixture = sunrise_client::models::StandaloneFixture::from_registrations(staged);
         with_client_game(|game| game.with_here(|game, lp| {
-            game.publish_initial_client_models(vec![
+            game.publish_initial_client_models(lp, vec![
                 crate::game::client_reload::PreparedClientReload::Vanilla(()),
             ])
             .unwrap();
@@ -423,17 +423,18 @@ fn pack_reload_runs_listeners_on_both_sides_of_model_manager() {
                     game.mods.profession_declarations = Default::default();
                     trace.lock().unwrap().clear();
                     let previous = game.client.client_pack.render.clone();
+                    let listeners = game.register_client_reload_listeners(
+                        lp,
+                        &game
+                            .capture_candidate_settings(&game.options.resources)
+                            .unwrap(),
+                    );
                     let staged = stage_pack(
                         &game.vanilla_root(),
                         &[],
                         &[],
                         &game.mods,
-                        game.register_client_reload_listeners(
-                lp,
-                &game
-                                .capture_candidate_settings(&game.options.resources)
-                                .unwrap(),
-                        ),
+                        listeners,
                         &[],
                         &game.pack.assets,
                         &game.res,
@@ -499,17 +500,18 @@ fn a_failed_reload_fires_no_model_baking_completed() {
             game.native_model_baking_completed(lp);
             let first = kept.lock().unwrap().part[0].unwrap();
             kept.lock().unwrap().heard.clear();
+            let listeners = game.register_client_reload_listeners(
+                lp,
+                &game
+                    .capture_candidate_settings(&game.options.resources)
+                    .unwrap(),
+            );
             let mut staged = stage_pack(
                 &game.vanilla_root(),
                 &[],
                 &[],
                 &game.mods,
-                game.register_client_reload_listeners(
-                lp,
-                &game
-                        .capture_candidate_settings(&game.options.resources)
-                        .unwrap(),
-                ),
+                listeners,
                 &[],
                 &game.pack.assets,
                 &game.res,

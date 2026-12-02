@@ -405,7 +405,7 @@ fn datapack_dimensions_open_prepare_save_and_close_in_creation_order() {
 
                         game.enter_level(lp, Dim::Nether).unwrap();
                         let mut visited = Vec::new();
-                        let _ = game.native_visit_levels(&mut |level| {
+                        let _ = game.native_visit_levels(lp, &mut |level| {
                             visited.push(level.dimension_id());
                             std::ops::ControlFlow::Continue(())
                         });

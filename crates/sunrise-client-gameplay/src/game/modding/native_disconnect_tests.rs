@@ -3,7 +3,7 @@ use super::native_entity_refs::tests::with_client_game;
 use mod_api::{ClientHost, DisconnectError, Text};
 use sunrise_client::title::Mode;
 
-fn disconnect(
+fn leave_via_host(
     game: &mut crate::game::ClientGame<'_>,
     lp: &mut crate::game::ClientTurn,
     reason: Option<Text>,
@@ -25,13 +25,13 @@ fn a_client_mod_leaves_at_the_end_of_the_frame_with_its_reason() {
     with_client_game(|game| game.with_here(|game, lp| {
         game.client.title.0 = None;
         assert_eq!(
-            disconnect(game, lp, Some(kicked())),
+            leave_via_host(game, lp, Some(kicked())),
             Err(DisconnectError::Unavailable)
         );
         game.native_leave_if_asked(lp).unwrap();
         let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
         game.connect_local(lp, pipe, "Steve").unwrap();
-        assert_eq!(disconnect(game, lp, Some(kicked())), Ok(()));
+        assert_eq!(leave_via_host(game, lp, Some(kicked())), Ok(()));
         assert!(
             game.client.remote.is_some(),
             "still connected until the frame ends"
@@ -59,7 +59,7 @@ fn a_leave_request_does_not_follow_a_world_switch() {
         game.client.title.0 = None;
         let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
         game.connect_local(lp, pipe, "Steve").unwrap();
-        assert_eq!(disconnect(game, lp, Some(kicked())), Ok(()));
+        assert_eq!(leave_via_host(game, lp, Some(kicked())), Ok(()));
         game.native_lifecycle.begin_open(None);
         game.native_leave_if_asked(lp).unwrap();
         assert!(game.client.remote.is_some(), "the new world is not left");
@@ -95,7 +95,7 @@ fn a_translatable_reason_reads_in_the_players_language() {
                 game.client.title.0 = None;
                 let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
                 game.connect_local(lp, pipe, "Steve").unwrap();
-                assert_eq!(disconnect(game, lp, Some(sent)), Ok(()));
+                assert_eq!(leave_via_host(game, lp, Some(sent)), Ok(()));
                 game.native_leave_if_asked(lp).unwrap();
                 seen = game
                     .client
@@ -131,7 +131,7 @@ fn a_deep_local_disconnect_reason_reaches_the_screen() {
         for _ in 0..mod_api::text::MAX_TEXT_DEPTH {
             deep = Text::literal("").append(deep);
         }
-        disconnect(game, lp, Some(deep)).unwrap();
+        leave_via_host(game, lp, Some(deep)).unwrap();
         assert!(
             game.client.remote.is_some(),
             "the call queues the leave until frame end"

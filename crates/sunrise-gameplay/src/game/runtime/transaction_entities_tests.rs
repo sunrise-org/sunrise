@@ -18,16 +18,12 @@ use sunrise_mod_runtime::attachments::Holder;
 use sunrise_sim::mobs::StoredEffect;
 
 use super::{Dim, commands::Target, lan_entities::ENTITY_ID_HEADROOM};
-use crate::game::server_side::{ServerAt, ServerAtRef, ServerTurn};
+use crate::game::server_side::{ServerAt, ServerTurn};
 
 type Game<'g> = crate::game::ServerGame<'g>;
 
 fn at<'a, 'g>(game: &'a mut Game<'g>, lp: &'a mut ServerTurn) -> ServerAt<'a, 'g> {
     ServerAt { g: game, lp }
-}
-
-fn at_ref<'a, 'g>(game: &'a Game<'g>, lp: &'a ServerTurn) -> ServerAtRef<'a, 'g> {
-    ServerAtRef { g: game, lp }
 }
 
 fn mark_key() -> AttachmentKey<i32> {
@@ -235,7 +231,7 @@ fn a_spawn_then_abort_leaves_no_entity_map_or_hook() {
             let pig = summon(game, lp, "minecraft:pig", "{}").unwrap();
             assert!(game.entity(lp, pig).is_some(), "in the level inside the action");
             assert_eq!(
-                mark_key().get(&at_ref(game, lp), Holder::Entity(pig), Clone::clone),
+                mark_key().get(&mut at(game, lp), Holder::Entity(pig), Clone::clone),
                 Ok(1)
             );
             assert_eq!(heard().constructed, [pig], "constructed at the spawn call");
@@ -311,7 +307,7 @@ fn a_spawn_joins_at_the_root_commit() {
         assert_eq!(heard().joined, [pig]);
         assert!(game.entity(lp, pig).is_some());
         assert_eq!(
-            mark_key().get(&at_ref(game, lp), Holder::Entity(pig), Clone::clone),
+            mark_key().get(&mut at(game, lp), Holder::Entity(pig), Clone::clone),
             Ok(1)
         );
     });
@@ -446,7 +442,7 @@ fn a_removal_then_abort_keeps_the_row_map_and_rider() {
         assert_eq!(game.entity(lp, boat.id()), Some(boat));
         assert_eq!(game.entity(lp, pig.id()), Some(pig));
         assert_eq!(
-            mark_key().get(&at_ref(game, lp), Holder::Entity(boat.id()), Clone::clone),
+            mark_key().get(&mut at(game, lp), Holder::Entity(boat.id()), Clone::clone),
             Ok(7)
         );
         assert_eq!(game.entity_vehicle(lp, cow), Some(boat));
@@ -631,7 +627,7 @@ fn another_writer_sees_the_spawn_and_its_writes_roll_back() {
         assert_eq!(game.entity(lp, pig), None);
         assert!(!game.entity_attachments.contains_key(&pig));
         assert_eq!(
-            mark_key().get(&at_ref(game, lp), Holder::Entity(witness), Clone::clone),
+            mark_key().get(&mut at(game, lp), Holder::Entity(witness), Clone::clone),
             Ok(1)
         );
     });
@@ -1305,7 +1301,7 @@ fn a_parked_levels_pending_removal_is_hidden_from_another_level_until_it_aborts(
         // pending removal or not.
         assert!(
             mark_key()
-                .get(&at_ref(game, lp), Holder::Entity(boat), Clone::clone)
+                .get(&mut at(game, lp), Holder::Entity(boat), Clone::clone)
                 .is_err()
         );
         game.enter_level(lp, Dim::Overworld).unwrap();
@@ -1320,7 +1316,7 @@ fn a_parked_levels_pending_removal_is_hidden_from_another_level_until_it_aborts(
             assert!(!game.resident_source_target_visible(lp, mod_api::DimensionKey::OVERWORLD, target));
             assert!(
                 mark_key()
-                    .get(&at_ref(game, lp), Holder::Entity(boat), Clone::clone)
+                    .get(&mut at(game, lp), Holder::Entity(boat), Clone::clone)
                     .is_err()
             );
             game.enter_level(lp, Dim::Overworld).unwrap();
@@ -1337,12 +1333,12 @@ fn a_parked_levels_pending_removal_is_hidden_from_another_level_until_it_aborts(
         assert!(game.resident_source_target_visible(lp, mod_api::DimensionKey::OVERWORLD, target));
         assert!(
             mark_key()
-                .get(&at_ref(game, lp), Holder::Entity(boat), Clone::clone)
+                .get(&mut at(game, lp), Holder::Entity(boat), Clone::clone)
                 .is_err()
         );
         game.enter_level(lp, Dim::Overworld).unwrap();
         assert_eq!(
-            mark_key().get(&at_ref(game, lp), Holder::Entity(boat), Clone::clone),
+            mark_key().get(&mut at(game, lp), Holder::Entity(boat), Clone::clone),
             Ok(7),
             "kept by the abort"
         );

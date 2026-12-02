@@ -131,7 +131,7 @@ impl ServerGame<'_> {
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
             |game, lp, spawners| {
                 #[cfg(any(test, feature = "test-support"))]
-                crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
+                crate::game::server_side::entity_server::taken_pass_tests::after_take(game, lp);
                 #[cfg(feature = "state-digest")]
                 let dim = lp.common.lv.dim;
                 spawners.retain_mut(|s| {

@@ -555,8 +555,12 @@ impl crate::game::ServerGame<'_> {
     }
 
     #[cfg(feature = "test-support")]
-    pub fn uuid_admission_refused(&self, uuid: Option<[i32; 4]>) -> bool {
-        self.resident_uuid_conflicts(uuid)
+    pub fn uuid_admission_refused(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        uuid: Option<[i32; 4]>,
+    ) -> bool {
+        self.resident_uuid_conflicts(lp, uuid)
     }
 
     /// `PersistentEntitySectionManager.addEntityUuid` refuses a UUID held by another resident object.

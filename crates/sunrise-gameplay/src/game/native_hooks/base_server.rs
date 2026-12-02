@@ -755,7 +755,7 @@ impl crate::game::ServerGame<'_> {
         to: &str,
     ) {
         #[cfg(test)]
-        crate::game::state_seam::tests::record_arrival_ticket(self, true);
+        crate::game::state_seam::tests::record_arrival_ticket(self, lp, true);
         self.fire_player_changed_dimension(lp, player, name, from, to);
     }
     /// A server player finished loading the world around them after joining, respawning or changing
@@ -1306,7 +1306,7 @@ impl crate::game::ServerGame<'_> {
     /// already in the world.
     pub(in crate::game) fn native_portal_create(&mut self, lp: &mut crate::game::server_side::ServerTurn, dimension: &str, pos: [i32; 3]) {
         #[cfg(test)]
-        crate::game::state_seam::tests::record_arrival_ticket(self, false);
+        crate::game::state_seam::tests::record_arrival_ticket(self, lp, false);
         self.fire_portal_create(lp, dimension, pos);
     }
     /// A thrown splash or lingering potion applied its hit effects.

@@ -50,7 +50,7 @@ impl crate::game::ServerGame<'_> {
         let dims = if s.world_limited() {
             vec![source_dim]
         } else {
-            self.loaded_level_order()
+            self.loaded_level_order(lp)
         };
         let mut out: Vec<(Target, f64)> = Vec::new();
         for dim in dims {

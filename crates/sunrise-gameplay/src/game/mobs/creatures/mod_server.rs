@@ -6468,7 +6468,7 @@ impl crate::game::ServerGame<'_> {
             sunrise_sim::join_seq::RestoreOrder::SpawnsFirst,
             |game, lp, mobs| {
                 #[cfg(any(test, feature = "test-support"))]
-                crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
+                crate::game::server_side::entity_server::taken_pass_tests::after_take(game, lp);
                 let mut dead = Vec::new();
                 let mut died = std::mem::take(&mut game.server.died);
                 let mut ticked = std::mem::take(&mut game.common.creatures.ticked);
@@ -7253,7 +7253,7 @@ impl crate::game::ServerGame<'_> {
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
             |game, lp, projectiles| {
                 #[cfg(any(test, feature = "test-support"))]
-                crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
+                crate::game::server_side::entity_server::taken_pass_tests::after_take(game, lp);
                 projectiles.retain(|shot| {
                     let Some(a) = shot.arrow.as_ref().filter(|a| !a.removed) else {
                         return true;

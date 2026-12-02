@@ -759,8 +759,11 @@ pub mod tests {
     use sunrise_sim::lan::{Out, PlayerSender};
 
     /// Guest 1 (UUID 123) on a world open to LAN, and what their client is sent.
-    pub fn watched_guest(game: &mut crate::game::ServerGame<'_>) -> mpsc::Receiver<Out> {
-        open_to_lan(game);
+    pub fn watched_guest(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> mpsc::Receiver<Out> {
+        open_to_lan(game, lp);
         watch_guest_in_hub(game)
     }
 
@@ -797,13 +800,14 @@ pub mod tests {
     /// key of [`MOD_MENU`].
     pub fn mod_menu_guest(
         game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
     ) -> (mpsc::Receiver<Out>, mod_api::MenuKey) {
-        let rx = watched_guest(game);
+        let rx = watched_guest(game, lp);
         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
             g.brand = "sunrise".into();
             g.sender.menu_extra_rev = 1;
         });
-        let key = super::super::native_guest_turn_tests::register_test_menu(game, MOD_MENU);
+        let key = super::super::native_guest_turn_tests::register_test_menu(game, lp, MOD_MENU);
         rx.try_iter().for_each(drop); // Registry setup sent reload packets, not part of these opens.
         (rx, key)
     }

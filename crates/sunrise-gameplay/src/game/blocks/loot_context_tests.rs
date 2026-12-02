@@ -322,14 +322,16 @@ fn weather_check_through_loot_place_at_picks_the_vanilla_drop() {
     mod_platform::__private::test_platform::install();
     let loot = weather_loot_data(TABLE);
     with_game(|game| {
-        lp.common.lv.world.weather.rain_level = (0.2_f32, 0.2_f32);
-        let place = game.common.loot_place_at(&lp.common, [2.5, 100.5, 2.5], None);
-        assert_eq!(place.level.as_ref().map(|level| level.raining), Some(true));
-        let mut random = sunrise_core::random::LegacyRandom::new(1);
-        let drops = sunrise_world::loot::with_native_loot_place(place, || {
-            loot.roll_split("minecraft:weather_check", &mut random)
+        game.with_turn(|game, lp| {
+            lp.common.lv.world.weather.rain_level = (0.2_f32, 0.2_f32);
+            let place = game.common.loot_place_at(&lp.common, [2.5, 100.5, 2.5], None);
+            assert_eq!(place.level.as_ref().map(|level| level.raining), Some(true));
+            let mut random = sunrise_core::random::LegacyRandom::new(1);
+            let drops = sunrise_world::loot::with_native_loot_place(place, || {
+                loot.roll_split("minecraft:weather_check", &mut random)
+            });
+            let names: Vec<&str> = drops.iter().map(|stack| &*stack.item).collect();
+            assert_eq!(names, ["minecraft:diamond"]);
         });
-        let names: Vec<&str> = drops.iter().map(|stack| &*stack.item).collect();
-        assert_eq!(names, ["minecraft:diamond"]);
     });
 }

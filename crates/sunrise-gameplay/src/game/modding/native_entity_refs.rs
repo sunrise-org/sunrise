@@ -611,6 +611,7 @@ impl crate::game::ServerGame<'_> {
     /// Loaded server levels in `MinecraftServer.getAllLevels` dimension order.
     pub(in crate::game) fn native_visit_levels(
         &self,
+        lp: &crate::game::server_side::ServerTurn,
         visit: &mut dyn FnMut(LevelRef) -> ControlFlow<()>,
     ) -> ControlFlow<()> {
         let Some(epoch) = self
@@ -621,7 +622,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return ControlFlow::Continue(());
         };
-        self.loaded_level_order()
+        self.loaded_level_order(lp)
             .into_iter()
             .map(|dim| self.level_ref(epoch, dim.key()))
             .try_for_each(visit)

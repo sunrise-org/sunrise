@@ -17,7 +17,7 @@ fn empty_slot_draws_icon_but_a_filled_slot_does_not() {
             else {
                 panic!("the shield icon must resolve to a real GUI sprite");
             };
-            let generation = seed_native_menu(game, 1, "test:menu");
+            let generation = seed_native_menu(game, lp, 1, "test:menu");
             game.client.screen = Screen::Inventory;
             lp.common.pl.container = Some((1, 2, 3));
             game.client.mod_screen.0 = Some(OpenNativeScreen {
@@ -128,7 +128,7 @@ fn unknown_slot_icon_opens_screen_and_draws_missing_sprite() {
                     root.prepared().to_owned(),
                     sunrise_gameplay_common::game::execution_role::ExecutionRole::Client,
                     |game| game.with_here(|game, lp| {
-                        seed_native_menu(game, 1, ICON_MENU);
+                        seed_native_menu(game, lp, 1, ICON_MENU);
                         let pos = (1, 64, 2);
                         lp.common.lv
                             .world
@@ -147,7 +147,7 @@ fn unknown_slot_icon_opens_screen_and_draws_missing_sprite() {
                             "valid icon must open the screen"
                         );
                         unknown.store(true, Ordering::Relaxed);
-                        seed_native_menu(game, 2, ICON_MENU);
+                        seed_native_menu(game, lp, 2, ICON_MENU);
                         assert!(
                             game.open_native_screen(lp, pos, Some(pos), 9, None),
                             "unknown icon must open and fall back to the missing sprite"

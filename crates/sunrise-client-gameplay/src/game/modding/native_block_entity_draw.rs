@@ -3448,6 +3448,7 @@ fn part_transform(part: &ModelPart) -> Mat4 {
 #[cfg(any(test, feature = "test-support"))]
 pub mod tests {
     use super::*;
+    use sunrise_gameplay_common::game::SideGame;
     use sunrise_level::containers::ModBlockEntity;
     #[cfg(test)]
     use sunrise_level::containers::ModBlockEntityFields;
@@ -4492,7 +4493,7 @@ pub mod tests {
                 ctx.draw_model_instances(model, &[copy]).unwrap();
             }
             let mut entities = Vec::new();
-            game.commit_model_instances(&mut batch, camera, &mut entities);
+            game.commit_model_instances(lp, &mut batch, camera, &mut entities);
             let batch_instance = game.client.prepared_model_draws.borrow()[0].instance;
             let alpha = 0x40 as f32 / 255.0;
             assert!((deferred_instance.tint[3] - alpha).abs() < 1e-6);
@@ -4584,7 +4585,7 @@ pub mod tests {
                 .draw_model_instances(model, &[copy])
                 .unwrap();
                 let mut entities = Vec::new();
-                game.commit_model_instances(&mut draw, camera, &mut entities);
+                game.commit_model_instances(lp, &mut draw, camera, &mut entities);
                 (entities, take_spans(game))
             };
             take_spans(game);
@@ -4639,7 +4640,7 @@ pub mod tests {
                 .draw_model_instances(model, &instances)
                 .unwrap();
                 let mut vertices = Vec::new();
-                game.commit_model_instances(&mut surface, camera, &mut vertices);
+                game.commit_model_instances(lp, &mut surface, camera, &mut vertices);
                 let spans = take_spans(game);
                 assert_eq!(
                     spans.iter().map(|s| s.start as usize).collect::<Vec<_>>(),

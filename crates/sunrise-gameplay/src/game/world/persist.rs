@@ -1167,8 +1167,12 @@ impl crate::game::ServerGame<'_> {
     }
 
     #[cfg(feature = "test-support")]
-    pub fn vehicle_passenger_ids(&self, vehicle: u32) -> Vec<u32> {
-        self.non_player_passenger_ids(vehicle)
+    pub fn vehicle_passenger_ids(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        vehicle: u32,
+    ) -> Vec<u32> {
+        self.non_player_passenger_ids(lp, vehicle)
     }
 
     /// Non-player passengers in `getPassengers` order, shared by NBT and transfer state.

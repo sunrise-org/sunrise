@@ -45,7 +45,7 @@ impl Levels for crate::game::server_side::ServerAt<'_, '_> {
         visit: &mut dyn FnMut(LevelRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, ServerReadError> {
         // The caller's visitor runs inside its own callback scope.
-        Ok(self.g.native_visit_levels(visit))
+        Ok(self.g.native_visit_levels(&*self.lp, visit))
     }
 }
 impl Levels for crate::game::server_side::ServerAtRef<'_, '_> {
@@ -54,7 +54,7 @@ impl Levels for crate::game::server_side::ServerAtRef<'_, '_> {
         visit: &mut dyn FnMut(LevelRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, ServerReadError> {
         // The caller's visitor runs inside its own callback scope.
-        Ok(self.g.native_visit_levels(visit))
+        Ok(self.g.native_visit_levels(&*self.lp, visit))
     }
 }
 impl Messages for crate::game::server_side::ServerAt<'_, '_> {

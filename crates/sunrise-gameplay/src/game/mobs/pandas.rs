@@ -167,7 +167,7 @@ impl ServerGame<'_> {
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
             |game, lp, mobs| {
                 #[cfg(any(test, feature = "test-support"))]
-                crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
+                crate::game::server_side::entity_server::taken_pass_tests::after_take(game, lp);
                 let mob_at = crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
                 let w = mob_at.mob_world_base(&[]);
                 for m in mobs.iter_mut() {

@@ -396,11 +396,13 @@ pub mod fake_action_tests {
                 let (player, ..) = fake(game, lp, None, 0);
                 place(
                     game,
+                    lp,
                     [1, 64, 0],
                     "minecraft:red_bed[facing=north,part=foot]",
                 );
                 place(
                     game,
+                    lp,
                     [1, 64, -1],
                     "minecraft:red_bed[facing=north,part=head]",
                 );

@@ -3169,7 +3169,7 @@ mod tests {
                 let mut state = SpawnState::new(&natural, 289, players, &[], |_, _| true);
                 let mut pending = Vec::new();
                 let mut spawn = |l: &GameLevel, r: &SpawnRequest, rng: &mut LegacyRandom| {
-                    let (mob, _) = l.finalize_spawned(r, rng)?.primary;
+                    let (mob, _) = l.finalize_spawned(&*lp, r, rng)?.primary;
                     l.record_pending(&mob);
                     pending.push(mob);
                     Some(spawn_selection::Spawned { school: true })
@@ -4330,7 +4330,7 @@ mod tests {
                             .next_candidate(&level, &mut random, &mut state, &mut |_| {})
                             .unwrap();
                         let spawn = level
-                            .finalize_spawned(&cluster.request(candidate), &mut random)
+                            .finalize_spawned(&*lp, &cluster.request(candidate), &mut random)
                             .unwrap();
                         (cluster, state, candidate, spawn)
                     };
@@ -4477,7 +4477,7 @@ mod tests {
                     .next_candidate(&level, &mut random, &mut state, &mut |_| {})
                     .unwrap();
                 let mob = level
-                    .finalize_spawned(&cluster.request(candidate), &mut random)
+                    .finalize_spawned(&*lp, &cluster.request(candidate), &mut random)
                     .unwrap();
                 (cluster, state, candidate, mob)
             };

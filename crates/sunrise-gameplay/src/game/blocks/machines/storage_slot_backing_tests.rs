@@ -248,7 +248,7 @@ fn an_open_double_chest_menu_backs_each_slot_as_its_sides_do_until_it_closes() {
     }
     let menu = opened.unwrap();
     // Closed: the handle outlives the menu but reaches nothing it showed.
-    game.guest_close_all(GUEST);
+    game.guest_close_all(lp, GUEST);
     assert!(
         game.server.lan.as_ref().unwrap().hub.guests[0]
             .menu
@@ -341,7 +341,7 @@ fn a_composter_has_no_backing_on_any_face_at_any_level() {
                 None,
                 "level {level} face {face:?}"
             );
-            if let Some(reported) = backing(game, lp, lp, COMPOSTER, face) {
+            if let Some(reported) = backing(game, lp, COMPOSTER, face) {
                 assert!(reported.iter().all(Option::is_none), "level {level}");
             }
         }

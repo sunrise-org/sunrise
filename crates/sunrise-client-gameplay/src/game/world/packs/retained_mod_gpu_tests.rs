@@ -203,7 +203,7 @@ fn retained_mod_gpu_handles_follow_the_device_lifetime() {
             let generation = game.client.client_pack.render.generation;
             write_pack("retained_gpu", INNER);
             game.client.settings.resource_packs = vec!["file/retained_gpu".into()];
-            reload(game);
+            game.with_here(|game, lp| reload(game, lp));
             assert_eq!(game.client.settings.resource_packs, ["file/retained_gpu"]);
             assert_eq!(
                 (

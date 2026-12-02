@@ -266,7 +266,7 @@ impl ServerGame<'_> {
             );
         }
         if dedicated && save_world && save_ok {
-            self.log_saved_levels();
+            self.log_saved_levels(lp);
         }
         result = result.and(saved);
 

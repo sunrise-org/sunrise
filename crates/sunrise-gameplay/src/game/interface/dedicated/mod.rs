@@ -1277,7 +1277,7 @@ impl crate::game::ServerGame<'_> {
         // DedicatedServer.initServer ends with saveEverything(false, true, true)
         // followed by handleServerStarting(this), then runServer fires ServerStartedEvent.
         if self.save_dedicated_checkpoint(lp, "server startup")? == 0 {
-            self.log_saved_levels();
+            self.log_saved_levels(lp);
         }
         if let Some(host) = self.server.lan.as_mut() {
             host.hub.entity_range_percent = props.entity_broadcast_range_percentage;
@@ -2414,8 +2414,8 @@ impl crate::game::ServerGame<'_> {
     /// MinecraftServer.stopServer: players saved and sent away, worlds saved.
     /// MinecraftServer.saveAllChunks, not silent: one line per level, in
     /// the server's level order.
-    pub(in crate::game) fn log_saved_levels(&self) {
-        for dim in self.loaded_level_order() {
+    pub(in crate::game) fn log_saved_levels(&self, lp: &crate::game::server_side::ServerTurn) {
+        for dim in self.loaded_level_order(lp) {
             log(
                 "INFO",
                 &format!(

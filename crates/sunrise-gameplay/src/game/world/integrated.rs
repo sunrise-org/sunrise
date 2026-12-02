@@ -62,9 +62,10 @@ pub use super::owner_link_server::{ClientHandoff, test_owner_request};
 #[cfg(feature = "test-support")]
 pub fn run_test_owner_tasks(
     game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
     handoff: &mut ClientHandoff<'_>,
 ) {
-    game.drain_owner_tasks(|game, lp, request| game.dispatch_owner_request(request, handoff));
+    game.drain_owner_tasks(lp, |game, lp, request| game.dispatch_owner_request(lp, request, handoff));
 }
 
 /// The server thread's side of the window's handle (`Game::serving`).

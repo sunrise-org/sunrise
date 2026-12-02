@@ -2,6 +2,7 @@
 #[ignore = "daily"]
 fn client_host_reads_current_pause_state() {
     use super::super::native_entity_refs::tests::with_client_game;
+    use sunrise_gameplay_common::game::SideGame;
 
     with_client_game(|game| {
         game.with_here(|game, lp| {

@@ -142,7 +142,7 @@ fn markers(out: &[Vertex]) -> usize {
 fn mob_frame(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn) -> Vec<Vertex> {
     game.prepare_entity_culling(lp);
     let mut out = Vec::new();
-    game.mob_geometry(CAMERA, 1.0, &mut out);
+    game.mob_geometry(lp, CAMERA, 1.0, &mut out);
     out
 }
 

@@ -3169,7 +3169,7 @@ mod tests {
                 .unwrap();
             group
                 .write(
-                    game,
+                    &at_ref(game, lp),
                     0,
                     &[ModelInstance::at(
                         [30_000_000.25, 30_000_000.5, 30_000_000.75],

@@ -296,7 +296,7 @@ impl crate::game::ServerGame<'_> {
         let admission = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.construct_joining(lp, id, &kind);
             #[cfg(test)]
-            super::resident_walk_tests::probe_batch_admission(self, id);
+            super::resident_walk_tests::probe_batch_admission(self, lp, id);
             // No lifecycle epoch means no mod is loaded to hear it.
             if let Some(epoch) = self.common.native_lifecycle.epoch() {
                 self.native_entity_join_level(lp, 

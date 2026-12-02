@@ -149,7 +149,15 @@ mod tests {
             game.client.title.0 = None;
             assert!(game.client.remote.is_none());
             let loop_ctl = NoLoop(std::cell::Cell::new(false));
-            game.handle_window_event_inner(&loop_ctl, WindowEvent::RedrawRequested, None, None);
+            game.with_here(|game, lp| {
+                game.handle_window_event_inner(
+                    lp,
+                    &loop_ctl,
+                    WindowEvent::RedrawRequested,
+                    None,
+                    None,
+                )
+            });
             assert!(
                 game.error.is_some(),
                 "client RedrawRequested without title or remote must record an error"

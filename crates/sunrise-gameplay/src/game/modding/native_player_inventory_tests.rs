@@ -19,7 +19,7 @@ fn at_ref<'a, 'g>(game: &'a Game<'g>, lp: &'a Turn) -> ServerAtRef<'a, 'g> {
 }
 
 fn players(game: &Game<'_>, lp: &Turn) -> Vec<PlayerRef> {
-    at_ref(game, lp).players().server_players()
+    mod_api::Players::server_players(&at_ref(game, lp))
 }
 
 fn api_item(game: &Game<'_>, lp: &Turn, snbt: &str) -> Option<ItemStack> {

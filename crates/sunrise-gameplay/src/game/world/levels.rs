@@ -62,13 +62,23 @@ use sunrise_world::level::Ticks;
 
 #[cfg(feature = "test-support")]
 pub trait LevelScopeTestExt {
-    fn with_level_in_place<R>(&mut self, dim: Dim, f: impl FnOnce(&mut Self) -> R) -> Option<R>;
+    fn with_level_in_place<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dim: Dim,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
+    ) -> Option<R>;
 }
 
 #[cfg(feature = "test-support")]
 impl LevelScopeTestExt for crate::game::ServerGame<'_> {
-    fn with_level_in_place<R>(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: Dim, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R) -> Option<R> {
-        crate::game::ServerGame::with_level_in_place(self, dim, f)
+    fn with_level_in_place<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dim: Dim,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
+    ) -> Option<R> {
+        crate::game::ServerGame::with_level_in_place(self, lp, dim, f)
     }
 }
 
@@ -1302,11 +1312,12 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Every loaded server level in `MinecraftServer.levels` creation order.
-    pub(in crate::game) fn loaded_level_order(&self) -> Vec<Dim> {
-        self.level_creation_order().into_owned()
+    pub(in crate::game) fn loaded_level_order(&self, lp: &crate::game::server_side::ServerTurn) -> Vec<Dim> {
+        self.level_creation_order(lp).into_owned()
     }
 
-    fn level_creation_order(&self) -> Cow<'_, [Dim]> {
+    #[cfg_attr(not(any(test, feature = "test-support")), allow(unused_variables))]
+    fn level_creation_order(&self, lp: &crate::game::server_side::ServerTurn) -> Cow<'_, [Dim]> {
         #[cfg(any(test, feature = "test-support"))]
         if self.server.levels.0.order.len()
             != self.server.levels.0.parked.len() + usize::from(!self.server.levels.0.active_closed)
@@ -1314,7 +1325,7 @@ impl crate::game::ServerGame<'_> {
             // Isolated Game fixtures can populate level storage without running createLevels.
             let mut dims = self.server.levels.0.order.clone();
             let mut unannounced: Vec<_> = (!self.server.levels.0.active_closed)
-                .then_some(self.common.lv.dim)
+                .then_some(lp.common.lv.dim)
                 .into_iter()
                 .chain(self.server.levels.0.parked.keys().copied())
                 .filter(|dim| !dims.contains(dim))
@@ -1394,7 +1405,7 @@ impl crate::game::ServerGame<'_> {
             return Ok(());
         }
         let back = lp.common.lv.dim;
-        let dims = self.loaded_level_order();
+        let dims = self.loaded_level_order(lp);
         for &dim in &dims {
             self.enter_level(lp, dim)?;
             Self::load_saved_level_tickets(
@@ -1805,7 +1816,7 @@ impl crate::game::ServerGame<'_> {
         }
         let observe_level = running.is_some()
             && (self.server.serving.is_some() || self.common.options.dedicated.is_some());
-        let dimensions = self.level_creation_order().to_vec();
+        let dimensions = self.level_creation_order(lp).to_vec();
         let mut order = std::mem::take(&mut self.server.levels.0.tick_order);
         self.select_tick_levels(lp, &mut order);
         let n = order.len();
@@ -2147,7 +2158,7 @@ impl crate::game::ServerGame<'_> {
     /// it, forced chunks or a `/pregen` task, or the Overworld while idle.
     fn select_tick_levels(&self, lp: &crate::game::server_side::ServerTurn, dims: &mut Vec<Dim>) {
         dims.clear();
-        let order = self.level_creation_order();
+        let order = self.level_creation_order(lp);
         dims.extend(
             order
                 .iter()
@@ -2449,7 +2460,7 @@ impl crate::game::ServerGame<'_> {
     /// (`MinecraftServer.stopServer`'s `level.close()` loop), in vanilla's
     /// order of its levels: the Overworld, the Nether, the End.
     pub fn close_loaded_levels_for_stop(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let dims = self.loaded_level_order();
+        let dims = self.loaded_level_order(lp);
         for dim in dims {
             if dim == lp.common.lv.dim {
                 if self.server.levels.0.active_closed {
@@ -2507,7 +2518,7 @@ impl crate::game::ServerGame<'_> {
 
     pub fn save_all_levels(&mut self, lp: &mut crate::game::server_side::ServerTurn, wait: bool) -> Result<()> {
         let back = lp.common.lv.dim;
-        let dims = self.loaded_level_order();
+        let dims = self.loaded_level_order(lp);
         let mut saved = Ok(());
         for dim in dims {
             if let Err(error) = self.enter_level(lp, dim).and_then(|()| self.save_level(lp, wait)) {
@@ -2964,7 +2975,7 @@ mod tests {
                             .unwrap();
                         let invalid = (0..=DISK_WRITE_NESTING_GUARD)
                             .fold(Tag::Int(0), |nested, _| Tag::List(vec![nested]));
-                        game.spawn_loaded_entity((0, 0), invalid, None);
+                        game.spawn_loaded_entity(lp, (0, 0), invalid, None);
                         let disk = SaveDir::new(
                             lp.lv.save.0.root.clone(),
                             lp.lv.save.0.shape,
@@ -3552,7 +3563,7 @@ mod tests {
                         parked.server.sculk.known = [(-4, -5)].into_iter().collect();
                     }
 
-                    let check_siblings = |g: &crate::game::ServerGame<'_>| {
+                    let check_siblings = |g: &crate::game::ServerGame<'_>, lp: &crate::game::server_side::ServerTurn| {
                         assert_eq!(g.server.creaking.hearts, vec![false, true, true]);
                         assert_eq!(g.common.end.gateway_cooldown, 19);
                         assert_eq!(g.common.end.gateways.len(), 1);
@@ -3599,7 +3610,7 @@ mod tests {
                         assert_eq!(g.server.sculk.known_revision, Some(99));
                         assert!(g.server.sculk.falling_items.contains(&101));
                         assert_eq!(g.server.sculk.damaged.get(&14), Some(&500));
-                        assert_eq!(g.server.pl.sculk_last_health, Some(18.5));
+                        assert_eq!(lp.pl.sculk_last_health, Some(18.5));
                         assert_eq!(g.server.sculk.actor, Some(Who::Player));
                         assert_eq!(g.server.sculk.ticks, 77);
                         assert!(g.server.sculk.tracker_loaded);
@@ -3609,7 +3620,7 @@ mod tests {
                     // First transition: Nether -> Overworld through production enter_level / swap_level.
                     game.enter_level(lp, Dim::Overworld).unwrap();
                     assert_eq!(lp.common.lv.dim, Dim::Overworld);
-                    check_siblings(game);
+                    check_siblings(game, lp);
 
                     assert_eq!(lp.lv.creaking.scanned.len(), 1);
                     assert!(lp.lv.creaking.scanned.contains(&(-1, -2)));
@@ -3829,7 +3840,7 @@ mod tests {
                     // Return transition: Overworld -> Nether restores both sides completely.
                     game.enter_level(lp, Dim::Nether).unwrap();
                     assert_eq!(lp.common.lv.dim, Dim::Nether);
-                    check_siblings(game);
+                    check_siblings(game, lp);
 
                     assert_eq!(lp.lv.creaking.scanned.len(), 1);
                     assert!(lp.lv.creaking.scanned.contains(&(10, 11)));

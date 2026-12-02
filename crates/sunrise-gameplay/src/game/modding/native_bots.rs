@@ -263,8 +263,8 @@ mod tests {
         };
 
         with_game(|game| {
-            open_to_lan(game);
             game.with_turn(|game, lp| {
+                open_to_lan(game, lp);
                 lp.lv
                     .streaming
                     .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
@@ -362,8 +362,8 @@ mod tests {
             "game::server_side::native_bots::tests::guest_movement_preview_uses_the_guests_damage_immunity",
             || {
                 with_game(|game| {
-                    open_to_lan(game);
                     game.with_turn(|game, lp| {
+                        open_to_lan(game, lp);
                         // The fixture hasn't opened a world to bind its item predicates to the
                         // level's damage types yet.
                         let mut items = world_items!(game).clone();
@@ -451,8 +451,8 @@ mod tests {
         }
 
         with_game(|game| {
-            open_to_lan(game);
             game.with_turn(|game, lp| {
+                open_to_lan(game, lp);
                 lp.lv
                     .streaming
                     .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
