@@ -474,8 +474,8 @@ impl crate::game::ServerGame<'_> {
         Some(stack)
     }
     /// `ItemStack.hurtAndBreak(amount)` without an entity.
-    pub fn hurt_and_break(&mut self, stack: ItemStack, amount: u32) -> Option<ItemStack> {
-        self.damage_stack(&stack, amount.min(i32::MAX as u32) as i32, false)
+    pub fn hurt_and_break(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: ItemStack, amount: u32) -> Option<ItemStack> {
+        self.damage_stack(lp, &stack, amount.min(i32::MAX as u32) as i32, false)
             .0
     }
 
@@ -1398,7 +1398,7 @@ impl crate::game::ServerGame<'_> {
                 let events = std::mem::take(&mut lp.common.lv.entities.mobs[i].outbox);
                 self.handle_mob_events(lp, events)?;
             }
-            return Ok((self.hurt_and_break(stack, 1), CLICK));
+            return Ok((self.hurt_and_break(lp, stack, 1), CLICK));
         }
         // getToolModifiedState(FIRESTARTER_LIGHT) on a hit at the target's centre, from the
         // dispenser's side, with no player, asked only where no fire can be placed.
@@ -1452,7 +1452,7 @@ impl crate::game::ServerGame<'_> {
         }
         let event = if success { CLICK } else { FAIL };
         if success {
-            return Ok((self.hurt_and_break(stack, 1), event));
+            return Ok((self.hurt_and_break(lp, stack, 1), event));
         }
         Ok((Some(stack), event))
     }
@@ -1690,7 +1690,7 @@ impl crate::game::ServerGame<'_> {
         let target = offset(pos, facing);
         let sheared = self.shear_beehive(lp, target, &stack)? || self.shear_entity(lp, target, &stack)?;
         if sheared {
-            return Ok((self.hurt_and_break(stack, 1), CLICK));
+            return Ok((self.hurt_and_break(lp, stack, 1), CLICK));
         }
         Ok((Some(stack), FAIL))
     }
@@ -2001,7 +2001,7 @@ impl crate::game::ServerGame<'_> {
             let who = sunrise_sim::mobs::Who::Mob(lp.common.lv.entities.mobs[i].core.id);
             let ctx = self.who_context(lp, Some(who), None);
             self.post_game_event(lp, "minecraft:entity_interact", [at.x, at.y, at.z], ctx);
-            return (self.hurt_and_break(stack, 16), optional_event("brush"));
+            return (self.hurt_and_break(lp, stack, 16), optional_event("brush"));
         }
         set_success("brush", false);
         (Some(stack), FAIL)

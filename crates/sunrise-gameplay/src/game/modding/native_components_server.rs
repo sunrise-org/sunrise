@@ -60,7 +60,7 @@ impl ServerGame<'_> {
             return Err(Unavailable);
         }
         let (worn, _broken) = match player {
-            None => self.damage_stack_worn(stack, amount, Wearer::Nobody),
+            None => self.damage_stack_worn(lp, stack, amount, Wearer::Nobody),
             Some(player) => {
                 self.player_handle_read(lp, player).ok_or(Unavailable)?;
                 let target = self
@@ -83,7 +83,7 @@ impl ServerGame<'_> {
                     return Err(Unavailable);
                 }
                 self.for_player(lp, target, |game, lp| {
-                    game.damage_stack_worn(stack, amount, Wearer::Player)
+                    game.damage_stack_worn(lp, stack, amount, Wearer::Player)
                 })
                 .ok_or(Unavailable)?
             }

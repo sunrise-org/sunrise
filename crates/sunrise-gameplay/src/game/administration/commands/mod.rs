@@ -49,11 +49,11 @@ pub use sunrise_gameplay_common::game::commands_common::*;
 macro_rules! target_entity_mut {
     ($lp:expr; $game:expr, $target:expr, $e:ident => $body:expr) => {{
         use super::entity::Entity as _;
-        let handle = $game.entity_handles(&mut $lp.common).find(|h| {
-            super::entity::with_entity!($game, *h, entity => entity.selector_target() == Some($target))
+        let handle = $game.entity_handles(&$lp.common).find(|h| {
+            super::entity::with_entity!($lp.common, *h, entity => entity.selector_target() == Some($target))
         });
         if let Some(handle) = handle {
-            super::entity::with_entity_mut!($game, handle, $e => $body);
+            super::entity::with_entity_mut!($lp.common, handle, $e => $body);
         }
     }};
 }

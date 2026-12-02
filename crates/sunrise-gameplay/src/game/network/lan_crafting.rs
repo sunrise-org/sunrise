@@ -511,7 +511,7 @@ impl crate::game::ServerGame<'_> {
         let guest = &host.hub.guests[gi];
         let (uuid, name) = (guest.uuid, guest.name.clone());
         let mut result = menu.slot(0).cloned();
-        self.native_prepare_item_craft(uuid, &name, None, &mut result);
+        self.native_prepare_item_craft(lp, uuid, &name, None, &mut result);
         let __at = sunrise_gameplay_common::game::SideGame::at_ref(&self, lp);
         let env = self.menu_env(lp, &__at);
         menu.set_slot(&env, 0, result);

@@ -7719,7 +7719,7 @@ impl crate::game::ServerGame<'_> {
         if amount == 0 {
             return;
         }
-        let (updated, broken) = self.damage_living_stack(&stack, amount, id);
+        let (updated, broken) = self.damage_living_stack(lp, &stack, amount, id);
         let Some(m) = lp.common.lv
             .entities
             .mobs
@@ -7755,7 +7755,7 @@ impl crate::game::ServerGame<'_> {
         if !sunrise_sim::stations::is_damageable(self.common.res.items(), &stack) {
             return;
         }
-        let (updated, broken) = self.damage_living_stack(&stack, 1, id);
+        let (updated, broken) = self.damage_living_stack(lp, &stack, 1, id);
         let Some(m) = lp.common.lv
             .entities
             .mobs
@@ -7866,7 +7866,7 @@ impl crate::game::ServerGame<'_> {
                 return;
             }
         }
-        let (updated, broken) = self.damage_living_stack(&body, amount, id);
+        let (updated, broken) = self.damage_living_stack(lp, &body, amount, id);
         let Some(m) = lp.common.lv
             .entities
             .mobs

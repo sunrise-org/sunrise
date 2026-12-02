@@ -948,7 +948,7 @@ impl ServerGame<'_> {
             .project()
             .into_owned();
         let wearer = super::durability::Wearer::Living(living.id());
-        let (updated, broken) = self.damage_stack_worn(&stack, amount, wearer);
+        let (updated, broken) = self.damage_stack_worn(lp, &stack, amount, wearer);
         if updated.as_ref() == Some(&stack) {
             return None;
         }
@@ -1013,7 +1013,7 @@ impl ServerGame<'_> {
             slot,
         )?
         .clone();
-        let (updated, broken) = self.damage_stack(&stack, amount, true);
+        let (updated, broken) = self.damage_stack(lp, &stack, amount, true);
         if updated.as_ref() == Some(&stack) {
             return None;
         }

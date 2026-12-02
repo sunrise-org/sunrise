@@ -262,7 +262,7 @@ impl ServerGame<'_> {
                     })
                     .unwrap_or((0, String::new()));
                 let mut result = gs.menu.slot(3).cloned();
-                self.native_prepare_smithing(uuid, &name, gs.pos, &mut result);
+                self.native_prepare_smithing(lp, uuid, &name, gs.pos, &mut result);
                 let __at = sunrise_gameplay_common::game::SideGame::at_ref(&self, lp);
                 let env = self.menu_env(lp, &__at);
                 gs.menu.set_slot(&env, 3, result);

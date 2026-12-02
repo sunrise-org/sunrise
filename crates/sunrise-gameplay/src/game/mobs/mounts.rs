@@ -92,7 +92,7 @@ impl ServerGame<'_> {
         let slot = self.common.held_slot(&lp.common);
         let hand = self.common.hand;
         if let Some(stack) = self.common.stack_in(&lp.common, slot).cloned() {
-            let (updated, broken) = self.damage_stack(&stack, wear, true);
+            let (updated, broken) = self.damage_stack(lp, &stack, wear, true);
             if self.common.stack_in(&lp.common, slot) == Some(&stack) {
                 *self.common.stack_in_mut(&lp.common, slot) = updated;
                 if let Some(broken) = broken {

@@ -232,7 +232,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             let (updated, broken) =
-                self.damage_stack(&before, amounts[index].min(i32::MAX as u32) as i32, true);
+                self.damage_stack(lp, &before, amounts[index].min(i32::MAX as u32) as i32, true);
             if updated.as_ref() != Some(&before)
                 && lp.common.pl.armor[index].as_ref() == Some(&before)
             {
@@ -273,7 +273,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<ItemStack> {
         let slot = self.common.held_slot(&lp.common);
         let stack = self.common.stack_in(&lp.common, slot).cloned()?;
-        let (updated, broken) = self.damage_stack(&stack, amount.min(i32::MAX as u32) as i32, true);
+        let (updated, broken) = self.damage_stack(lp, &stack, amount.min(i32::MAX as u32) as i32, true);
         if self.common.held_slot(&lp.common) != slot || self.common.stack_in(&lp.common, slot) != Some(&stack) {
             return None;
         }

@@ -62,7 +62,7 @@ impl crate::game::ServerGame<'_> {
     /// Compute the server durability update without firing equip effects:
     /// the acting player's stack when `player`, else one nobody holds.
     pub fn damage_stack(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         amount: i32,
         player: bool,
@@ -72,11 +72,11 @@ impl crate::game::ServerGame<'_> {
         } else {
             Wearer::Nobody
         };
-        self.damage_stack_worn(stack, amount, wearer)
+        self.damage_stack_worn(lp, stack, amount, wearer)
     }
     /// `damage_stack` for the stack `wearer` wears or uses.
     pub(in crate::game) fn damage_stack_worn(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         amount: i32,
         wearer: Wearer,

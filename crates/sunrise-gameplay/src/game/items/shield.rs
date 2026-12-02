@@ -152,7 +152,7 @@ impl ServerGame<'_> {
         // override applies only when the hook leaves the hit blocked.
         let item_damage = outcome.shield_damage;
         if item_damage > 0 && !lp.common.pl.creative {
-            let (updated, broken) = self.damage_stack(&stack, item_damage, true);
+            let (updated, broken) = self.damage_stack(lp, &stack, item_damage, true);
             if self.common.stack_in(&lp.common, slot) == Some(&stack) {
                 *self.common.stack_in_mut(&lp.common, slot) = updated;
                 if let Some(broken) = broken {
