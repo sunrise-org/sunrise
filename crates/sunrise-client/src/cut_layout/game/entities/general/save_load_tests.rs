@@ -75,7 +75,7 @@ fn with_types_and(
     let mut mods = vec![mod_api::ModEntry::new("mymod", Box::new(Declare))];
     mods.extend(observer);
     mod_platform::testing::with_mods(mods.into(), || {
-        with_game(|game| game.with_turn(|game, lp| resident_origin(game, lp, test)))
+        with_game(|game| resident_origin(game, test))
     });
 }
 
@@ -83,10 +83,9 @@ fn with_types_and(
 /// accessible section (`LevelEntityGetter`), and these fixtures' entities stand in it.
 fn resident_origin(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
-    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>),
 ) {
-    fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+    game.with_turn(|_, lp| fixture_resident_column(&mut lp.common.lv.world, (0, 0)));
     test(game);
 }
 
@@ -1365,7 +1364,7 @@ fn with_types_and_guests(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGa
     let mods: mod_api::Mods = vec![mod_api::ModEntry::new("mymod", Box::new(Declare))].into();
     mod_platform::testing::with_mods(mods, || {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
-            game.with_turn(|game, lp| resident_origin(game, lp, test))
+            resident_origin(game, test)
         })
     });
 }
