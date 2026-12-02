@@ -619,8 +619,8 @@ impl EmissionWorld for Emitter<'_, '_> {
     type Sound = String;
     type Random = ();
     type Source = EntityRandom;
-    fn random_source<'a>(&mut self, (): ()) -> &'a mut EntityRandom {
-        &mut self.lp.common.pl.player.as_mut().expect("emitting player").random
+    fn random_source(&mut self, (): ()) -> &mut EntityRandom {
+        &mut self.1.common.pl.player.as_mut().expect("emitting player").random
     }
     /// `LivingEntity.spawnItemParticles`.
     fn spawn_item_particles(&mut self, _: ItemStack, count: i32) -> Result<(), Infallible> {
@@ -686,8 +686,8 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
     fn get_random(&mut self) -> Result<(), Infallible> {
         Ok(())
     }
-    fn random_source<'a>(&mut self, (): ()) -> &'a mut EntityRandom {
-        &mut self.lp.common.pl
+    fn random_source(&mut self, (): ()) -> &mut EntityRandom {
+        &mut self.2.common.pl
             .player
             .as_mut()
             .expect("teleporting player")

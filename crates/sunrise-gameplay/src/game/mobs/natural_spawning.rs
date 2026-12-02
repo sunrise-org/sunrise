@@ -1120,7 +1120,7 @@ impl NaturalLevel for GameLevel<'_, '_> {
     }
     #[inline]
     fn structures_at(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
         x: i32,
         y: i32,
         z: i32,
@@ -1133,7 +1133,7 @@ impl NaturalLevel for GameLevel<'_, '_> {
             return Vec::new();
         }
         self.game
-            .structures_reaching_where(&lp.common, [x, y, z], wanted)
+            .structures_reaching_where(&self.lp.common, [x, y, z], wanted)
             .into_iter()
             .map(|(id, in_piece)| StructureAt {
                 id,
