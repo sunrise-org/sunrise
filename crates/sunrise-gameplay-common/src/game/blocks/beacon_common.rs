@@ -106,7 +106,7 @@ impl crate::game::CommonGame<'_> {
 pub trait BeaconCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `IBlockStateExtension.getBeaconColorMultiplier` of `state` at `pos` for `beacon`.
     fn beacon_color(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         state: BlockStateId,
         name: &str,
         pos: [i32; 3],
@@ -122,7 +122,7 @@ pub trait BeaconCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let mut color = own;
         let [x, y, z] = pos;
         let [bx, by, bz] = beacon;
-        self.native_beacon_color_multiplier(
+        self.native_beacon_color_multiplier(lp, 
             state,
             BlockPos::new(x, y, z),
             BlockPos::new(bx, by, bz),
@@ -145,7 +145,7 @@ pub trait BeaconCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         while i < 10 && check <= surface {
             let state = lp.common.lv.world.block(x, check, z);
             let f = self.res.facts().get(state);
-            if let Some(color) = self.beacon_color(state, &f.name, [x, check, z], [x, y, z]) {
+            if let Some(color) = self.beacon_color(lp, state, &f.name, [x, check, z], [x, y, z]) {
                 if b.checking.len() <= 1 {
                     b.checking.push((color, 1));
                 } else if let Some(last) = b.checking.last_mut() {

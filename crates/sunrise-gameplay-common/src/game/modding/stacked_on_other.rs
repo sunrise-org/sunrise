@@ -356,7 +356,7 @@ fn fire<'__sg, __Side: crate::game::SideGame<'__sg>>(
     {
         let mut canceled = false;
         let mut click = click_for(frozen, StackedOnOtherDirection::Event, &mut lent);
-        game.native_item_stacked_on_other(&mut click, &mut canceled);
+        game.native_item_stacked_on_other(lp, &mut click, &mut canceled);
         let handled = click.handled;
         let edited = !lent.since(0).is_empty();
         let took = lent

@@ -170,7 +170,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         };
         let (mut successful, mut canceled) = (false, false);
         let mut snapshot = Some(stack.clone());
-        self.native_bonemeal(crate::game::native_hooks::fire::BonemealCall {
+        self.native_bonemeal(lp, crate::game::native_hooks::fire::BonemealCall {
             dimension: lp.common.lv.dim.level(),
             player,
             player_entity_id,
@@ -225,7 +225,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         };
         let click = self.block_click(lp, hit, hand, snapshot.as_ref());
         let (mut result, mut canceled) = (mod_api::InteractionResult::Pass, false);
-        self.native_right_click_block(
+        self.native_right_click_block(lp, 
             &click,
             &mut use_block,
             &mut use_item,

@@ -4,13 +4,13 @@ use mod_api::BlockEntityDataView;
 use sunrise_level::containers::BlockEntity;
 pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
     fn native_on_chunk_unloaded(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         pos: [i32; 3],
         block_entity: BlockEntityRef,
         entity: BlockEntityDataView<'_>,
     ) {
         crate::game::native_hooks::fire::FireHooks::fire_on_chunk_unloaded(
-            self,
+            self,lp, 
             pos,
             block_entity,
             entity,
@@ -47,7 +47,7 @@ pub trait OnChunkUnloadedGameExt2<'__sg>: crate::game::SideGame<'__sg> {
         for (pos, handle, lease, row) in unloading {
             if let BlockEntity::Mod(entity) = &row {
                 let data = ResidentReadBlockEntity::stored(entity);
-                self.native_on_chunk_unloaded(pos, handle, BlockEntityDataView::new(&data));
+                self.native_on_chunk_unloaded(lp, pos, handle, BlockEntityDataView::new(&data));
             }
             lp.common.lv.world.block_entities.put(lease, row);
         }

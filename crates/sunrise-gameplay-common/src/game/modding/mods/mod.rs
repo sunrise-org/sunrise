@@ -2003,7 +2003,7 @@ impl crate::game::CommonGame<'_> {
 pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Publish the initial generation's captured settings to its loop readers.
     /// An integrated server has a distinct origin and captures its own inputs.
-    fn refresh_loop_context(&mut self) -> sunrise_game_data::Result<()> {
+    fn refresh_loop_context(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) -> sunrise_game_data::Result<()> {
         let role = self.options.execution_role;
         let load = self.res.core.item_data.context();
         let context = if load.origin() == role.data_load_origin() {
@@ -2011,11 +2011,11 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         } else {
             self.prepare_loop_context(&self.options.resources)?
         };
-        self.install_loop_context(context);
+        self.install_loop_context(lp, context);
         Ok(())
     }
 
-    fn install_loop_context(&mut self, context: PreparedLoopContext) {
+    fn install_loop_context(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, context: PreparedLoopContext) {
         self.protect_condition_root();
         self.loop_context = context.game;
         self.refresh_recipe_property_context();
@@ -2023,7 +2023,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if let Some(worldgen) = context.worldgen {
             sunrise_world::native_worldgen_hooks::publish_context(Arc::new(worldgen));
         }
-        self.sync_native_settings_from_loop_context();
+        self.sync_native_settings_from_loop_context(lp);
     }
 
     /// Apply the player's switches at the canonical native dispatch boundary.

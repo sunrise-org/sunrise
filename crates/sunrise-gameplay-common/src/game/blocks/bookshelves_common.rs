@@ -30,15 +30,15 @@ pub trait BookshelvesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     return transmits
                         .then(|| {
                             let state = lp.common.lv.world.block(at.x, at.y, at.z);
-                            self.enchant_power_for_table(level, state, at, table)
+                            self.enchant_power_for_table(lp, level, state, at, table)
                         })
                         .flatten();
                 };
                 let state = lp.common.lv.world.block(at.x, at.y, at.z);
-                let power = self.enchant_power_for_table(hooked, state, at, table);
+                let power = self.enchant_power_for_table(lp, hooked, state, at, table);
                 let mut valid = transmits && power.is_some_and(|power| power != 0.0);
                 let offset = BlockPos::new(o[0], o[1], o[2]);
-                self.native_is_valid_book_shelf(hook_level, table, offset, &mut valid);
+                self.native_is_valid_book_shelf(lp, hook_level, table, offset, &mut valid);
                 valid.then_some(power).flatten()
             })
             .sum();
@@ -54,7 +54,7 @@ pub trait BookshelvesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Raw provider answer. The explicit read returns it as given.
     fn enchant_power(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: Option<LevelRef>,
         state: BlockStateId,
         pos: BlockPos,
@@ -66,7 +66,7 @@ pub trait BookshelvesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return Some(power);
         }
         self.with_block_provider_query(state, BlockProviderQuery::EnchantPower, || {
-            self.native_enchant_power_bonus(level, state, pos, table, &mut power);
+            self.native_enchant_power_bonus(lp, level, state, pos, table, &mut power);
             power
         })
     }
@@ -78,13 +78,13 @@ pub trait BookshelvesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Offers and particles ignore non-finite overrides and keep the tag default.
     fn enchant_power_for_table(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: Option<LevelRef>,
         state: BlockStateId,
         pos: BlockPos,
         table: BlockPos,
     ) -> Option<f32> {
-        self.enchant_power(level, state, pos, table).map(|power| {
+        self.enchant_power(lp, level, state, pos, table).map(|power| {
             if power.is_finite() {
                 power
             } else {

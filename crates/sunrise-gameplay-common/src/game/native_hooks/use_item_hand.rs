@@ -14,7 +14,7 @@ pub trait UseItemHandGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `ItemStack.useOn` after the block and before the item's implementation.
     fn item_on_interaction(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         hit: &crate::game::Hit,
         hand: Hand,
         stack: &ItemStack,
@@ -25,7 +25,7 @@ pub trait UseItemHandGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let snapshot = stack.try_into_api().ok()?;
         let (player, player_entity_id) = self.native_clicker();
         let mut result = None;
-        self.native_use_on(mod_api::__private::UseOnCall {
+        self.native_use_on(lp, mod_api::__private::UseOnCall {
             stack: &snapshot,
             pos: hit.pos,
             face: hit.face,
@@ -44,14 +44,14 @@ pub trait UseItemHandGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Dispatch the item Part and apply the result on this logical side.
-    fn use_item_in_hand(&mut self, stack: &ItemStack) -> Option<bool> {
+    fn use_item_in_hand(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, stack: &ItemStack) -> Option<bool> {
         use mod_api::InteractionResult as Result;
         let mut result = None;
         if mod_api::__private::has_part_hook(mod_api::HookId::UseItem)
             && let Ok(snapshot) = stack.try_into_api()
         {
             let (player, player_entity_id) = self.native_clicker();
-            self.native_use_item(mod_api::__private::UseItemCall {
+            self.native_use_item(lp, mod_api::__private::UseItemCall {
                 stack: &snapshot,
                 hand: self.hand,
                 player,

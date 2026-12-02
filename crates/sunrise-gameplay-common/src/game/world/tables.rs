@@ -445,20 +445,20 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
         })
     }
 
-    fn resolve_parts(&self) -> Result<()> {
+    fn resolve_parts(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Result<()> {
         let prepared = self.prepare_parts(self.items())?;
         if !self.is_logical_server() && self.side_state().side_remote_tags_present() {
             self.bind_parts(prepared);
         } else {
-            self.install_parts(prepared);
+            self.install_parts(lp, prepared);
         }
         self.side_resolve_enchant_particles();
         Ok(())
     }
 
-    fn install_parts(&self, prepared: PreparedParts) {
+    fn install_parts(&self, lp: &crate::game::Turn<Self::TurnSide>, prepared: PreparedParts) {
         self.bind_parts(prepared);
-        self.resolve_primary_items();
+        self.resolve_primary_items(lp);
     }
 
     fn bind_parts(&self, prepared: PreparedParts) {
@@ -481,7 +481,7 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
         self.resolve_piston_reactions();
     }
 
-    fn resolve_primary_items(&self) {
+    fn resolve_primary_items(&self, lp: &crate::game::Turn<Self::TurnSide>) {
         let mut support = sunrise_world::enchantment_answers::Answers::new();
         let enchantments = self.item_enchantments();
         let items = self.items();
@@ -493,7 +493,7 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
                 let stack = ItemStack::new(item, 1);
                 for enchantment in &enchantments.list {
                     let mut answer = None;
-                    self.native_supports_enchantment(&stack, &enchantment.id, &mut answer);
+                    self.native_supports_enchantment(lp, &stack, &enchantment.id, &mut answer);
                     if let Some(supported) = answer {
                         support
                             .entry(item.clone())

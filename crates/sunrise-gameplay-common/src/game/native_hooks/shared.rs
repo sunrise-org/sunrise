@@ -702,7 +702,7 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let snapshot = stack.try_into_api().ok()?;
         let click = self.block_click(lp, hit, hand, snapshot.as_ref());
         let (mut result, mut canceled) = (mod_api::InteractionResult::TryWithEmptyHand, false);
-        self.native_use_item_on_block(&click, phase, &mut result, &mut canceled);
+        self.native_use_item_on_block(lp, &click, phase, &mut result, &mut canceled);
         if !canceled {
             return None;
         }
@@ -742,7 +742,7 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let click = self.block_click(lp, hit, hand, Some(&snapshot));
         self.with_block_click_part(lp, &click, state, Some(stack), |game, lp, answer| {
             crate::game::native_hooks::on_item_use_first::GameHooks::native_on_item_use_first(
-                game, &snapshot, &click, answer,
+                game,lp,  &snapshot, &click, answer,
             );
         })
     }
@@ -769,8 +769,8 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         };
         let click = self.block_click(lp, hit, hand, snapshot.as_ref());
         self.with_block_click_part(lp, &click, state, held, |game, lp, answer| match branch {
-            UseBranch::ItemOn => game.native_use_item_on(state, &click, answer),
-            UseBranch::WithoutItem => game.native_use_without_item(state, &click, answer),
+            UseBranch::ItemOn => game.native_use_item_on(lp, state, &click, answer),
+            UseBranch::WithoutItem => game.native_use_without_item(lp, state, &click, answer),
         })
     }
 
@@ -858,7 +858,7 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 }
                 *blocks.entry(state.name.as_str()).or_insert_with(|| {
                     let mut stateful = false;
-                    self.native_stateful_block_entity(&state.name, &mut stateful);
+                    self.native_stateful_block_entity(lp, &state.name, &mut stateful);
                     stateful
                 })
             })

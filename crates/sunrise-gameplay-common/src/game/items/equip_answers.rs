@@ -68,7 +68,7 @@ pub trait EquipAnswersGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 host: crate::game::SideAtRef::as_host(&self.at_ref(lp)),
             };
             let mut can_equip = data;
-            native.native_can_equip(
+            native.native_can_equip(&lp.common, 
                 stack,
                 slot,
                 mod_api::LivingRef::new(entity),

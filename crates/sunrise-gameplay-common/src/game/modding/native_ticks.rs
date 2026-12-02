@@ -183,7 +183,7 @@ pub trait NativeTicksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return true;
         }
         let mut canceled = false;
-        self.native_entity_tick_pre(lp.common.lv.dim.id(), id, kind, &mut canceled);
+        self.native_entity_tick_pre(lp, lp.common.lv.dim.id(), id, kind, &mut canceled);
         if canceled {
             round.canceled.push(id);
         }
@@ -193,7 +193,7 @@ pub trait NativeTicksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `native_entity_tick_post` for one entity, right after its tick, its move filed and told.
     fn native_tick_post_one(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, round: &TickRound, id: u32, kind: &str) {
         if round.told.post {
-            self.native_entity_tick_post(lp.common.lv.dim.id(), id, kind);
+            self.native_entity_tick_post(lp, lp.common.lv.dim.id(), id, kind);
         }
     }
 }

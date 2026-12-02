@@ -24,7 +24,7 @@ pub trait EntitySizesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Ask `entity_size` for an entity whose vanilla size in `pose` is `vanilla`, unless
     /// `previous` was already asked for both. `None`: nothing to ask, keep `previous`.
     fn ask_entity_size(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         id: u32,
         pose: Pose,
         vanilla: [f32; 3],
@@ -36,7 +36,7 @@ pub trait EntitySizesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let entity = EntityRef::new(self.native_lifecycle.epoch()?, id);
         let old = previous.map_or(vanilla, |answer| answer.effective());
         let mut size = vanilla;
-        self.native_entity_size(entity, pose, old, &mut size);
+        self.native_entity_size(lp, entity, pose, old, &mut size);
         let usable = size
             .iter()
             .all(|v| v.is_finite() && *v >= 0.0 && *v <= 32.0);
@@ -49,7 +49,7 @@ pub trait EntitySizesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// A body's pose or size changed since it was last asked: ask, and size it by the answer.
     fn ask_body_size(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         id: u32,
         body: &sunrise_sim::motion::PlayerMotion,
     ) -> Option<SizeAnswer> {
@@ -59,12 +59,12 @@ pub trait EntitySizesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             .flatten()
             .copied()
             .find(|answer| answer.asked(body.pose.into(), vanilla))
-            .or_else(|| self.ask_entity_size(id, body.pose.into(), vanilla, body.size_answer))
+            .or_else(|| self.ask_entity_size(lp, id, body.pose.into(), vanilla, body.size_answer))
     }
 
     /// Snapshot only the three candidate boxes the shared pose fit test asks about.
     fn body_fit_sizes(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         id: u32,
         body: &sunrise_sim::motion::PlayerMotion,
         previous: Option<SizeAnswer>,
@@ -83,7 +83,7 @@ pub trait EntitySizesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         ]
         .map(|pose| {
             let vanilla = pose.dimensions(scale as f32).to_array();
-            self.ask_entity_size(id, pose.into(), vanilla, previous)
+            self.ask_entity_size(lp, id, pose.into(), vanilla, previous)
                 .or_else(|| previous.filter(|answer| answer.asked(pose.into(), vanilla)))
         })
     }

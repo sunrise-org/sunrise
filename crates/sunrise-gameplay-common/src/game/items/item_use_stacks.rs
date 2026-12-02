@@ -17,7 +17,7 @@ impl crate::game::CommonGame<'_> {
 
 pub trait ItemUseStacksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Report an applied destruction, not a hand edit made by a listener.
-    fn player_item_destroyed(&mut self, original: &ItemStack, hand: Option<Hand>) {
+    fn player_item_destroyed(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, original: &ItemStack, hand: Option<Hand>) {
         if original.count == 0
             || &*original.item == "minecraft:air"
             || !mod_api::__private::listened(mod_api::HookId::PlayerDestroyItem)
@@ -25,7 +25,7 @@ pub trait ItemUseStacksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return;
         }
         let (player, player_entity_id) = self.native_clicker();
-        self.native_player_destroy_item(player, player_entity_id, original, hand);
+        self.native_player_destroy_item(lp, player, player_entity_id, original, hand);
     }
 
     /// Consume from a player slot after the caller's creative-mode gate.
@@ -51,7 +51,7 @@ pub trait ItemUseStacksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if self.stack_in(&lp.common, slot).is_none_or(|stack| stack.count == 0)
             && let Some(original) = original
         {
-            self.player_item_destroyed(&original, hand);
+            self.player_item_destroyed(lp, &original, hand);
         }
     }
 

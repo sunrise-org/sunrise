@@ -2952,7 +2952,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return false;
         };
         let mut result = None;
-        self.native_item_interact_mob(self.hand, entity, &kind, &stack, &mut result);
+        self.native_item_interact_mob(lp, self.hand, entity, &kind, &stack, &mut result);
         result.is_some_and(|answer| self.interaction_consumed(answer))
     }
     /// Landing rules (farmland trampling, turtle eggs) wrote or removed the block
@@ -3123,7 +3123,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let vanilla = p.is_sweep_attack(scale, crit, sword);
         let (mut sweeping, mut canceled) = (vanilla, false);
         // `setCanceled` skips later mods and keeps the current `sweeping`.
-        self.native_sweep_attack(target, vanilla, &mut sweeping, &mut canceled);
+        self.native_sweep_attack(lp, target, vanilla, &mut sweeping, &mut canceled);
         sweeping
     }
     /// Voxel traversal that also stops at fluid source blocks (bucket pick).
@@ -3397,7 +3397,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 ability,
                 simulated,
             });
-            self.mod_tool_modification(stack, block, &tool, &mut state, &mut cancel);
+            self.mod_tool_modification(lp, stack, block, &tool, &mut state, &mut cancel);
             if cancel {
                 return None;
             }

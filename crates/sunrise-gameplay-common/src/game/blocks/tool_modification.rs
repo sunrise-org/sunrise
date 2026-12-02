@@ -41,7 +41,7 @@ pub trait ToolModificationGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         });
         let mut state = state;
         let mut cancel = false;
-        self.mod_tool_modification(stack, block, &tool, &mut state, &mut cancel);
+        self.mod_tool_modification(lp, stack, block, &tool, &mut state, &mut cancel);
         if cancel { None } else { state }
     }
 
@@ -82,7 +82,7 @@ pub trait ToolModificationGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `IBlockExtension.getToolModifiedState`), and `block_tool_modification` hears their result
     /// unless they cancelled the action.
     fn mod_tool_modification(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         stack: &ItemStack,
         block: BlockStateId,
         tool: &mod_api::ToolUse,
@@ -91,12 +91,12 @@ pub trait ToolModificationGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     ) {
         let template = *state;
         let mut inert = false;
-        self.native_tool_modified_state(block, stack, tool, state, cancel, &mut inert);
+        self.native_tool_modified_state(lp, block, stack, tool, state, cancel, &mut inert);
         if *cancel {
             return;
         }
         let part_state = *state;
-        self.native_block_tool_modification(stack, tool, state, cancel);
+        self.native_block_tool_modification(lp, stack, tool, state, cancel);
         // Suppress only an unchanged template answer. Leaving no result (rather than
         // cancelling) lets the tool try its next ability and notify listeners of it.
         if inert && part_state == template && *state == part_state {

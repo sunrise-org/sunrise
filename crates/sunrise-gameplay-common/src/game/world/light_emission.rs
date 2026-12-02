@@ -76,7 +76,7 @@ pub trait LightEmissionGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
         let mut answers = FxHashMap::default();
         for (cell, [x, y, z], state) in cells {
-            if let Some(emission) = self.ask_light_emission(dimension, x, y, z, state) {
+            if let Some(emission) = self.ask_light_emission(lp, dimension, x, y, z, state) {
                 answers.insert(cell, emission);
             }
         }
@@ -96,7 +96,7 @@ pub trait LightEmissionGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             if !self.pack.chunk_context.light.is_dynamic(state) {
                 continue;
             }
-            let emission = self.ask_light_emission(dimension, x, y, z, state);
+            let emission = self.ask_light_emission(lp, dimension, x, y, z, state);
             let key = (x >> 4, z >> 4);
             if let Some(cell) = lp.common.lv
                 .world
@@ -117,14 +117,14 @@ pub trait LightEmissionGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Query one cell's dynamic light emission, clamped to 15.
     fn ask_light_emission(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         dimension: LevelDimension,
         x: i32,
         y: i32,
         z: i32,
         state: u32,
     ) -> Option<u8> {
-        self.query_dynamic_light_emission(BlockPos::new(x, y, z), BlockStateId(state), || dimension)
+        self.query_dynamic_light_emission(lp, BlockPos::new(x, y, z), BlockStateId(state), || dimension)
             .flatten()
             .map(|emission| emission.min(15))
     }

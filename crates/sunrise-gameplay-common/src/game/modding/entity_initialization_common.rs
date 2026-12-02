@@ -61,14 +61,14 @@ impl crate::game::CommonGame<'_> {
 
 pub trait EntityInitializationCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Tell the listeners about a new entity of type `kind`, unless it was already told.
-    fn initialize_entity(&mut self, holder: Holder, kind: &str) {
+    fn initialize_entity(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, holder: Holder, kind: &str) {
         if matches!(holder, Holder::Entity(_) | Holder::Player(_)) {
-            self.initialize_construction(Construction::Holder(holder), kind);
+            self.initialize_construction(lp, Construction::Holder(holder), kind);
         }
     }
 
     /// Mark before dispatch so a listener's attachment access doesn't tell the same object again.
-    fn initialize_construction(&mut self, object: Construction, kind: &str) {
+    fn initialize_construction(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, object: Construction, kind: &str) {
         let holder = object.holder();
         if !mod_api::__private::listened(mod_api::HookId::EntityConstructing)
             || !self.entity_initialization.initialized.insert(holder)
@@ -77,7 +77,7 @@ pub trait EntityInitializationCommonGameExt1<'__sg>: crate::game::SideGame<'__sg
         }
         let previous = self.entity_initialization.active.replace(object);
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.native_entity_constructing(holder, kind);
+            self.native_entity_constructing(lp, holder, kind);
             if let Holder::Entity(id) = holder {
                 self.side_after_entity_constructing_fault(id);
             }
@@ -104,9 +104,9 @@ pub trait EntityInitializationCommonGameExt1<'__sg>: crate::game::SideGame<'__sg
                 }) else {
                     return;
                 };
-                self.initialize_entity(holder, &kind);
+                self.initialize_entity(lp, holder, &kind);
             }
-            Holder::Player(_) => self.initialize_entity(holder, "minecraft:player"),
+            Holder::Player(_) => self.initialize_entity(lp, holder, "minecraft:player"),
             _ => {}
         }
     }

@@ -371,7 +371,7 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let light = &self.pack.chunk_context.light;
         if light.is_dynamic(state.0)
             && let Some(answer) = self
-                .query_dynamic_light_emission(block_pos(pos), state, || {
+                .query_dynamic_light_emission(lp, block_pos(pos), state, || {
                     crate::game::light_emission::light_emission_dimension(level)
                 })
                 .ok_or(LevelReadError::Unavailable)?

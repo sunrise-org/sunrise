@@ -6,14 +6,14 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
     /// This runs synchronously after the position write and section filing, before that write
     /// returns. A listener should defer moving or removing the entity until the write completes.
     fn native_entity_entering_section(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         entity: EntityRef,
         old_section: [i32; 3],
         new_section: [i32; 3],
         chunk_changed: bool,
     ) {
         crate::game::native_hooks::fire::FireHooks::fire_entity_entering_section(
-            self,
+            self,lp, 
             entity,
             old_section,
             new_section,

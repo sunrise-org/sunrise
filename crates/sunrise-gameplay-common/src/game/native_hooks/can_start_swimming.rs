@@ -11,14 +11,14 @@ impl crate::game::CommonGame<'_> {
 pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
     /// The first answer replaces the shared player swim predicate at this call site.
     fn native_can_start_swimming(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         player: PlayerRef,
         side: LogicalSide,
         check: mod_api::SwimmingCheck,
         can_start_swimming: &mut Option<bool>,
     ) {
         crate::game::native_hooks::fire::FireHooks::fire_can_start_swimming(
-            self,
+            self,lp, 
             player,
             side,
             check,

@@ -6,14 +6,14 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
     /// about to swing `stack` in `hand`, where `LivingEntity.swing` starts.
     /// Set `canceled` and no swing starts: no animation, no packet.
     fn native_on_entity_swing(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         stack: mod_api::ItemStackView<'_>,
         entity: Option<i32>,
         hand: Hand,
         canceled: &mut bool,
     ) {
         crate::game::native_hooks::fire::FireHooks::fire_on_entity_swing(
-            self, stack, entity, hand, canceled,
+            self,lp,  stack, entity, hand, canceled,
         );
     }
 }
@@ -42,7 +42,7 @@ pub trait ItemAttackGameExt2<'__sg>: crate::game::SideGame<'__sg> {
         let mut canceled = false;
         with_stack_view(Some(&stack), |view| {
             if let Some(view) = view {
-                self.native_on_entity_swing(view, entity, hand, &mut canceled);
+                self.native_on_entity_swing(lp, view, entity, hand, &mut canceled);
             }
         });
         canceled

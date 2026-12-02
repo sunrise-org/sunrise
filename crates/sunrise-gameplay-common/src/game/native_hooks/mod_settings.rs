@@ -339,19 +339,19 @@ pub trait ModSettingsGameExt<'__sg>: crate::game::SideGame<'__sg> {
     /// to disk, updating live state and any open Options > Mods row, and
     /// notifying the owning mod synchronously on change.
     fn set_setting(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         key: SettingKey,
         value: SettingValue,
     ) -> Result<bool, SettingAccessError> {
         let (owner, spec) =
             mod_api::__private::setting_entry(key).ok_or(SettingAccessError::UnknownKey)?;
         let root = self.native_settings_root();
-        self.apply_native_setting_write(&root, owner, spec, value)
+        self.apply_native_setting_write(lp, &root, owner, spec, value)
     }
 
     /// Shared commit path for typed writes and Options > Mods.
     fn apply_native_setting_write(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         root: &Path,
         owner: &'static str,
         spec: &'static SettingSpec,
@@ -360,14 +360,14 @@ pub trait ModSettingsGameExt<'__sg>: crate::game::SideGame<'__sg> {
         let changed = self.settings_store().commit(root, owner, spec, value)?;
         if changed {
             self.side_sync_native_setting_ui_row(owner, spec, value);
-            self.native_setting_changed(owner, spec.key.as_str(), value);
+            self.native_setting_changed(lp, owner, spec.key.as_str(), value);
         }
         Ok(changed)
     }
 
     /// Synchronize the live settings store from the active `LoopContext` snapshot
     /// and notify owners of every value that changed on reload.
-    fn sync_native_settings_from_loop_context(&mut self) {
+    fn sync_native_settings_from_loop_context(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
         let server_owners: Option<std::collections::BTreeSet<String>> =
             self.options.execution_role.is_logical_server().then(|| {
                 sunrise_mod_package::enabled::EnabledMods::read(&self.options.resources)
@@ -389,23 +389,23 @@ pub trait ModSettingsGameExt<'__sg>: crate::game::SideGame<'__sg> {
             let value = self.live_setting(owner, spec);
             self.side_sync_native_setting_ui_row(owner, spec, value);
         }
-        self.publish_reloaded_settings(reload_revision, changed);
+        self.publish_reloaded_settings(lp, reload_revision, changed);
     }
 
     /// Refresh one mod's live settings from disk and notify on external changes.
-    fn refresh_native_settings_owner(&mut self, root: &Path, owner: &str) {
+    fn refresh_native_settings_owner(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, root: &Path, owner: &str) {
         if !self.options.execution_role.is_client() {
             return;
         }
         let (refresh_revision, changed) =
             self.settings_store().refresh_owner_from_disk(root, owner);
-        self.publish_reloaded_settings(refresh_revision, changed);
+        self.publish_reloaded_settings(lp, refresh_revision, changed);
     }
 
     /// Sync UI rows for every reloaded key before callbacks run, then deliver
     /// `setting_changed` only for keys not superseded by a synchronous write.
     fn publish_reloaded_settings(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         batch_revision: u64,
         changed: Vec<(&'static str, &'static str)>,
     ) {
@@ -421,7 +421,7 @@ pub trait ModSettingsGameExt<'__sg>: crate::game::SideGame<'__sg> {
                 && let Some(spec) = mod_api::__private::setting(owner, key)
             {
                 let value = self.live_setting(owner, spec);
-                self.native_setting_changed(owner, key, value);
+                self.native_setting_changed(lp, owner, key, value);
             }
         }
     }

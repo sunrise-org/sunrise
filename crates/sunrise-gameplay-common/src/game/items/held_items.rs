@@ -703,16 +703,16 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `IBlockExtension.canHarvestBlock` followed by `PlayerEvent.HarvestCheck`.
     fn mod_harvest_check(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         pos: [i32; 3],
         state: sunrise_world::registry::BlockStateId,
         harvest: &mut bool,
     ) {
         let player = self.own_entity_id() as u32;
         let _dispatching = HarvestDispatch::enter();
-        self.native_can_harvest_block(player, pos, state, harvest);
+        self.native_can_harvest_block(lp, player, pos, state, harvest);
         if mod_api::__private::listened(mod_api::HookId::PlayerHarvestCheck) {
-            self.native_player_harvest_check(player, pos, state.0, harvest);
+            self.native_player_harvest_check(lp, player, pos, state.0, harvest);
         }
     }
 
@@ -725,7 +725,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let facts = self.res.facts().get(state);
         let tool = self.stack_in(&lp.common, lp.common.pl.selected);
         let mut harvest = !facts.requires_tool || self.items().correct_for_drops(tool, &facts.name);
-        self.mod_harvest_check(pos, state, &mut harvest);
+        self.mod_harvest_check(lp, pos, state, &mut harvest);
         harvest
     }
 
@@ -755,7 +755,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         {
             let mut answer = None;
             let _dispatching = DestroyProgressDispatch::enter();
-            self.native_destroy_progress(player, pos, state, &mut answer);
+            self.native_destroy_progress(lp, player, pos, state, &mut answer);
             if let Some(progress) = answer {
                 return progress;
             }
@@ -786,7 +786,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let mut canceled = false;
         if mod_api::__private::listened(mod_api::HookId::PlayerBreakSpeed) {
             let _dispatching = BreakSpeedDispatch::enter();
-            self.native_player_break_speed(
+            self.native_player_break_speed(lp, 
                 self.own_entity_id() as u32,
                 pos,
                 state.0,
@@ -820,21 +820,21 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Resolve an item's animation once for the caller's rendering decision.
-    fn item_use_animation(&self, stack: &ItemStack) -> sunrise_core::use_animation::UseAnimation {
-        self.item_use_state(stack).animation()
+    fn item_use_animation(&self, lp: &crate::game::Turn<Self::TurnSide>, stack: &ItemStack) -> sunrise_core::use_animation::UseAnimation {
+        self.item_use_state(lp, stack).animation()
     }
 
     /// `ItemStack::use_animation`: the renderer's own read, none for an unknown item.
     fn item_stack_use_animation(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         stack: &ItemStack,
     ) -> Option<sunrise_core::use_animation::UseAnimation> {
         self.items().get(&stack.item)?;
-        Some(self.item_use_animation(stack))
+        Some(self.item_use_animation(lp, stack))
     }
 
     /// Select the animation and its already decoded spear timing together.
-    fn item_use_state(&self, stack: &ItemStack) -> super::item_use_common::ItemUseState {
+    fn item_use_state(&self, lp: &crate::game::Turn<Self::TurnSide>, stack: &ItemStack) -> super::item_use_common::ItemUseState {
         use super::item_use_common::{ASKING_USE_ANIMATION, AskingUseAnimation, ItemUseState};
         use sunrise_core::use_animation::UseAnimation;
         let info = self.items().get(&stack.item);
@@ -871,7 +871,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if !ASKING_USE_ANIMATION.with_borrow(|asking| asking.contains(&stack.item)) {
             ASKING_USE_ANIMATION.with_borrow_mut(|asking| asking.push(stack.item.clone()));
             let _asking = AskingUseAnimation;
-            self.native_use_animation(stack, &mut animation);
+            self.native_use_animation(lp, stack, &mut animation);
         }
         if animation == UseAnimation::Spear {
             return kinetic.map_or(ItemUseState::Other(UseAnimation::None), ItemUseState::Spear);
@@ -884,10 +884,10 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let Some(stack) = self.held(&lp.common).cloned().filter(|_| lp.common.pl.using.is_none()) else {
             return false;
         };
-        let own = self.use_duration(&stack);
+        let own = self.use_duration(lp, &stack);
         let (mut duration, mut canceled) = (own, false);
         let hand = self.hand;
-        self.native_living_entity_use_item_start(
+        self.native_living_entity_use_item_start(lp, 
             &stack,
             Some(self.own_entity_id()),
             hand,
@@ -908,7 +908,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `ItemStack.getUseDuration`.
-    fn use_duration(&self, stack: &ItemStack) -> i32 {
+    fn use_duration(&self, lp: &crate::game::Turn<Self::TurnSide>, stack: &ItemStack) -> i32 {
         let info = self.items().get(&stack.item);
         let (patched_ticks, patched_blocks) = sunrise_sim::item_sync::patched_use(stack);
         let mut duration = match &*stack.item {
@@ -933,24 +933,24 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 }
             }
         };
-        self.native_use_duration(stack, &mut duration);
+        self.native_use_duration(lp, stack, &mut duration);
         duration
     }
 
     /// Whether `stack` is a mod's item that only a mod uses over time.
-    fn mod_use(&self, stack: &ItemStack) -> bool {
+    fn mod_use(&self, lp: &crate::game::Turn<Self::TurnSide>, stack: &ItemStack) -> bool {
         let info = self.items().get(&stack.item);
         mod_api::__private::is_content_item(&stack.item)
             && info.is_some()
             && self.consumable(stack).is_none()
             && !self.stack_carries_blocks_attacks(stack, info)
             && !stack.carries_component(info, "minecraft:kinetic_weapon")
-            && self.use_duration(stack) > 0
+            && self.use_duration(lp, stack) > 0
     }
 
     /// A right click with a `mod_use` item: `startUsingItem` (CONSUME).
     fn start_mod_use(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, stack: &ItemStack) -> bool {
-        if !self.mod_use(stack) {
+        if !self.mod_use(lp, stack) {
             return false;
         }
         self.start_using_item(lp);
@@ -962,7 +962,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let before = super::item_use_common::ticks_left(lp.common.pl.use_duration, ticks);
         let (mut remaining, mut canceled) = (before, false);
         let hand = self.used_hand(&lp.common).unwrap_or(self.hand);
-        self.native_living_entity_use_item_tick(
+        self.native_living_entity_use_item_tick(lp, 
             stack,
             Some(self.own_entity_id()),
             hand,
@@ -985,7 +985,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let using = lp.common.pl.using;
         let remaining = super::item_use_common::ticks_left(lp.common.pl.use_duration, ticks);
         if remaining > 0 {
-            self.native_on_use_tick(stack, Some(self.own_entity_id()), remaining);
+            self.native_on_use_tick(lp, stack, Some(self.own_entity_id()), remaining);
         }
         lp.common.pl.using == using
     }
@@ -993,7 +993,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// How long `stack`, used `ticks`, counts as held.
     fn ticks_held(&self, lp: &crate::game::Turn<Self::TurnSide>, stack: &ItemStack, ticks: u32) -> u32 {
         super::item_use_common::held(
-            self.use_duration(stack),
+            self.use_duration(lp, stack),
             super::item_use_common::ticks_left(lp.common.pl.use_duration, ticks),
         )
     }
@@ -1003,7 +1003,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let mut canceled = false;
         let remaining = super::item_use_common::ticks_left(lp.common.pl.use_duration, ticks);
         let hand = self.hand;
-        self.native_living_entity_use_item_stop(
+        self.native_living_entity_use_item_stop(lp, 
             stack,
             Some(self.own_entity_id()),
             hand,
@@ -1017,7 +1017,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn mod_release_using(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, stack: &ItemStack, ticks: u32) {
         let mut used = false;
         let remaining = super::item_use_common::ticks_left(lp.common.pl.use_duration, ticks);
-        self.native_release_using(stack, Some(self.own_entity_id()), remaining, &mut used);
+        self.native_release_using(lp, stack, Some(self.own_entity_id()), remaining, &mut used);
         if used {
             self.side_apply_use_cooldown(stack);
         }
@@ -1038,7 +1038,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return vanilla;
         };
         let mut answer = None;
-        self.native_can_eat(player, stack, vanilla, &mut answer);
+        self.native_can_eat(lp, player, stack, vanilla, &mut answer);
         answer.unwrap_or(vanilla)
     }
 
@@ -1063,7 +1063,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let mut projectile = vanilla.clone();
         let player = self.side_projectile_player_uuid();
         let name = self.own_profile_name();
-        self.native_living_get_projectile(
+        self.native_living_get_projectile(lp, 
             player,
             &name,
             None,
@@ -1203,7 +1203,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// The fishing medium a mod says the hook `id` at `position` floats in.
     fn hook_medium(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         id: u32,
         position: Vec3,
         owner: Option<Vec3>,
@@ -1221,7 +1221,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             None
         };
         let mut medium = None;
-        self.native_fishing_medium(
+        self.native_fishing_medium(lp, 
             level,
             mod_api::EntityRef::new(epoch, id),
             [position.x, position.y, position.z],
@@ -1267,7 +1267,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let surface = if liquid > 0.0 || matches!(state, State::Hooked(_)) {
             None
         } else {
-            self.hook_medium(id, position, owner, own)
+            self.hook_medium(lp, id, position, owner, own)
                 .map(|m| m.answer.surface)
         };
         let in_water = liquid > 0.0 || surface.is_some();

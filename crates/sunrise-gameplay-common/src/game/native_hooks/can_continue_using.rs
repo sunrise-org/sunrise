@@ -8,7 +8,7 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
     /// `stack`'s item may set it either way. Both sides.
     #[inline(never)]
     fn native_can_continue_using(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         stack: &ItemStack,
         held: &ItemStack,
         entity: Option<i32>,
@@ -16,7 +16,7 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
         can_continue: &mut bool,
     ) {
         crate::game::native_hooks::fire::FireHooks::fire_can_continue_using(
-            self,
+            self,lp, 
             stack,
             held,
             entity,

@@ -381,7 +381,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             // A step that crosses a section is filed where it happens, not folded into
             // the end-of-tick scan with the boat's own move.
             if from != b.core.position {
-                self.entity_section_step(
+                self.entity_section_step(lp, 
                     b.core.id,
                     [from.x, from.y, from.z],
                     [b.core.position.x, b.core.position.y, b.core.position.z],

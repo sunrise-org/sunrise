@@ -515,7 +515,7 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Entity `id` was put from `from` (when known) at `to`; tell it immediately after filing.
-    fn entity_section_moved(&mut self, id: u32, from: Option<[f64; 3]>, to: [f64; 3]) {
+    fn entity_section_moved(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, id: u32, from: Option<[f64; 3]>, to: [f64; 3]) {
         self.side_pick_section_move(id, to);
         if let Some(from) = from {
             self.entity_section_entered(id, from, to);
@@ -524,12 +524,12 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             self.native_lifecycle
                 .entity_sections
                 .moved(scope, id, from, to);
-            self.tell_entity_sections();
+            self.tell_entity_sections(lp);
         }
     }
 
     /// Entity `id`'s position was written: it is wherever it is now (any kind, either side).
-    fn entity_section_moved_id(&mut self, id: u32) {
+    fn entity_section_moved_id(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, id: u32) {
         self.side_pick_section_sync_moved_id(id);
         let Some(scope) = self.entity_section_scope() else {
             return;
@@ -538,7 +538,7 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             self.native_lifecycle
                 .entity_sections
                 .moved(scope, id, None, at);
-            self.tell_entity_sections();
+            self.tell_entity_sections(lp);
         }
     }
 
@@ -610,7 +610,7 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     .update(index, |mob| mob.core.position = write.to);
             }
             let staged_stamp = lp.common.lv.entities.mobs.stamp();
-            self.tell_entity_sections();
+            self.tell_entity_sections(lp);
             written |= lp.common.lv.entities.mobs.stamp() != staged_stamp;
             if staged {
                 let restore = if lp.common.lv
@@ -641,7 +641,7 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Entity `id`'s position was written from `from` to `to` (`setPosRaw`) inside a family tick
     /// or while a rider is carried by a vehicle teleport. File and tell it at this write.
-    fn entity_section_step(&mut self, id: u32, from: [f64; 3], to: [f64; 3]) {
+    fn entity_section_step(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, id: u32, from: [f64; 3], to: [f64; 3]) {
         if crossed(from, to) {
             self.side_pick_section_move(id, to);
         }
@@ -652,17 +652,17 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             self.native_lifecycle
                 .entity_sections
                 .moved(scope, id, Some(from), to);
-            self.tell_entity_sections();
+            self.tell_entity_sections(lp);
         }
     }
 
     /// Tell a write whose row is temporarily lent to a family pass. The callback sees the
     /// committed position without removing and reinserting the surrounding list tail.
-    fn entity_section_step_visible(&mut self, id: u32, from: [f64; 3], to: [f64; 3]) -> bool {
+    fn entity_section_step_visible(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, id: u32, from: [f64; 3], to: [f64; 3]) -> bool {
         let scope = self.entity_section_scope();
         self.native_lifecycle.entity_sections.write_position = Some((id, to));
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.entity_section_step(id, from, to);
+            self.entity_section_step(lp, id, from, to);
         }));
         self.native_lifecycle.entity_sections.write_position = None;
         if let Err(payload) = result {
@@ -690,7 +690,7 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Deliver all crossings while their owning rows are available. A nested write only
     /// enqueues; this dispatch picks it up after the current callback, with the full Host.
-    fn tell_entity_sections(&mut self) {
+    fn tell_entity_sections(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
         if !self.native_lifecycle.entity_sections.begin_telling() {
             return;
         }
@@ -704,7 +704,7 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     .entity_sections
                     .write_position
                     .replace((c.id, c.at));
-                self.native_entity_entering_section(
+                self.native_entity_entering_section(lp, 
                     EntityRef::new(epoch, c.id),
                     c.old,
                     c.new,

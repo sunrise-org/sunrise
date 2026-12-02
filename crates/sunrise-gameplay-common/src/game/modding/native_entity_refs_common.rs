@@ -242,7 +242,7 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn level_get_enchant_power_bonus(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         pos: [i32; 3],
         state: sunrise_world::registry::BlockStateId,
@@ -257,7 +257,7 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 LevelReadError::Stale
             });
         }
-        self.enchant_power(
+        self.enchant_power(lp, 
             Some(level),
             state,
             BlockPos::new(pos[0], pos[1], pos[2]),
