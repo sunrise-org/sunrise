@@ -44,9 +44,20 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<&mut Stuck> {
         match self.native_living_target(living)? {
             Target::Player => Some(&mut self.server.pl.combat.0.stuck),
-            Target::Guest(conn) => {
-                Some(&mut self.server.guest_combat.0.entry(conn).or_default().stuck)
-            }
+            Target::Guest(conn) => Some(
+                &mut self
+                    .server
+                    .lan
+                    .as_mut()?
+                    .play
+                    .entry(conn)
+                    .or_default()
+                    .server
+                    .combat
+                    .0
+                    .start()
+                    .stuck,
+            ),
             Target::Mob(id) => self
                 .common
                 .lv

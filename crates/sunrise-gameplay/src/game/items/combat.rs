@@ -63,6 +63,41 @@ impl CombatTracker {
         self.last_hurt_by_player = Some((credit, now));
     }
 }
+/// A player's combat record. A guest has none until its first turn makes one, so a resting box draws nothing.
+#[derive(Default)]
+pub struct PlayerCombat(Option<CombatTracker>);
+
+impl PlayerCombat {
+    pub fn new() -> Self {
+        Self(Some(CombatTracker::default()))
+    }
+    pub fn record(&self) -> Option<&CombatTracker> {
+        self.0.as_ref()
+    }
+    pub fn record_mut(&mut self) -> Option<&mut CombatTracker> {
+        self.0.as_mut()
+    }
+    pub(in crate::game) fn start(&mut self) -> &mut CombatTracker {
+        self.0.get_or_insert_with(Default::default)
+    }
+    pub(in crate::game) fn start_over(&mut self) {
+        self.0 = Some(CombatTracker::default());
+    }
+}
+
+impl std::ops::Deref for PlayerCombat {
+    type Target = CombatTracker;
+    fn deref(&self) -> &CombatTracker {
+        self.0.as_ref().expect("a turn gives its guest a record")
+    }
+}
+
+impl std::ops::DerefMut for PlayerCombat {
+    fn deref_mut(&mut self) -> &mut CombatTracker {
+        self.0.as_mut().expect("a turn gives its guest a record")
+    }
+}
+
 #[derive(Default)]
 pub struct CombatTracker {
     /// The arrows and bee stingers stuck in the body.
@@ -931,9 +966,9 @@ impl crate::game::ServerGame<'_> {
             last_hurt_by: credit.map(|c| (c, now)),
             ..CombatTracker::default()
         };
-        std::mem::swap(&mut self.server.pl.combat.0, &mut tracker);
+        std::mem::swap(&mut *self.server.pl.combat.0, &mut tracker);
         let text = self.combat_death_message_for(me);
-        std::mem::swap(&mut self.server.pl.combat.0, &mut tracker);
+        std::mem::swap(&mut *self.server.pl.combat.0, &mut tracker);
         text
     }
 }

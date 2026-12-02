@@ -1185,7 +1185,19 @@ fn check_parked_guest_view(game: &mut ServerGame<'_>) {
         motion.health.invulnerable_time = 11;
         motion.health.last_hurt_mob = Some((1234, 15));
     });
-    game.server.guest_combat.0.get_mut(&1).unwrap().last_hurt_by = Some((
+    game.server
+        .lan
+        .as_mut()
+        .unwrap()
+        .play
+        .get_mut(&1)
+        .unwrap()
+        .server
+        .combat
+        .0
+        .record_mut()
+        .unwrap()
+        .last_hurt_by = Some((
         (1235, sunrise_game_data::text::Text::literal("zombie")),
         game.common.lv.world.game_time,
     ));
@@ -2760,7 +2772,7 @@ fn assert_guest_resume_pair(case: &str, expected_loans: usize, edit: impl Fn(&mu
                 hooks,
                 (
                     host.play.contains_key(&1),
-                    game.server.guest_combat.0.contains_key(&1),
+                    host.play[&1].server.combat.0.record().is_some(),
                     game.server.menu_publications.contains_key(&1),
                     game.server.teleport_notes.len(),
                 ),
@@ -3005,7 +3017,16 @@ fn parked_guest_fallback_edits_match_full_turns() {
                     g.server.lan.as_mut().unwrap().play.remove(&1);
                 }),
                 ("missing combat", |g| {
-                    g.server.guest_combat.0.remove(&1);
+                    g.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .play
+                        .get_mut(&1)
+                        .unwrap()
+                        .server
+                        .combat
+                        .0 = Default::default();
                 }),
                 ("invalid craft size", |g| {
                     g.server
@@ -3167,7 +3188,19 @@ fn parked_guest_view_fields_match_full_turns() {
                     });
                 }),
                 ("expired attacker", |game| {
-                    game.server.guest_combat.0.get_mut(&1).unwrap().last_hurt_by = Some((
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .play
+                        .get_mut(&1)
+                        .unwrap()
+                        .server
+                        .combat
+                        .0
+                        .record_mut()
+                        .unwrap()
+                        .last_hurt_by = Some((
                         (1234, sunrise_game_data::text::Text::literal("zombie")),
                         game.lv.world.game_time - 101,
                     ));

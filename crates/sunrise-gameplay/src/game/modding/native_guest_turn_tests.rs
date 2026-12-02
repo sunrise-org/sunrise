@@ -286,3 +286,51 @@ fn a_guests_first_and_respawned_turns_start_from_fresh_values() {
         .unwrap();
     });
 }
+
+/// A guest's combat record is in its boxes: absent before its first turn, kept between turns,
+/// absent for the outer guest of a nested turn, cleared by a new body.
+#[test]
+#[ignore = "daily"]
+fn a_guests_combat_record_lives_in_its_boxes() {
+    with_guests(|game| {
+        let at = game.common.lv.world.game_time;
+        assert!(game.guest_combat_record(12).is_none());
+        game.as_guest(12, |game| {
+            assert!(game.guest_combat_record(12).is_some());
+            game.server.pl.combat.0.note_hurt_by_player(
+                sunrise_gameplay_common::game::combat_common::PlayerCredit(7),
+                at,
+            );
+        })
+        .unwrap();
+        let credit = |game: &crate::game::ServerGame<'_>| {
+            game.guest_combat_record(12)
+                .and_then(|c| c.player_credit(at).map(|c| c.0))
+        };
+        assert_eq!(credit(game), Some(7));
+        game.as_guest(12, |game| {
+            assert!(game.guest_combat_record(13).is_none(), "13 has not acted");
+            game.as_guest(13, |game| {
+                assert!(game.guest_combat_record(13).is_some());
+                assert!(
+                    game.guest_combat_record(12).is_none(),
+                    "12 is the outer player"
+                );
+                assert!(game.server.pl.combat.0.player_credit(at).is_none());
+            })
+            .unwrap();
+            assert_eq!(
+                game.server.pl.combat.0.player_credit(at).map(|c| c.0),
+                Some(7)
+            );
+        })
+        .unwrap();
+        assert_eq!(credit(game), Some(7));
+        game.install_guest_body(12, |g| g.motion = None).unwrap();
+        assert!(game.guest_combat_record(12).is_none());
+        game.as_guest(12, |game| {
+            assert!(game.server.pl.combat.0.player_credit(at).is_none())
+        })
+        .unwrap();
+    });
+}

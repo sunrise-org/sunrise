@@ -228,11 +228,11 @@ impl crate::game::ServerGame<'_> {
         );
         // The guest's own CombatTracker: damage to them is not the host's.
         // A new body starts with no record of the last one.
-        self.server.pl.combat.0 = if fresh {
-            Default::default()
+        if fresh {
+            self.server.pl.combat.0.start_over();
         } else {
-            self.server.guest_combat.0.remove(&conn).unwrap_or_default()
-        };
+            self.server.pl.combat.0.start();
+        }
         host.hub.guests.update(i, |g| {
             rotate_in(
                 &mut self.common.pl.potion_effects,
@@ -557,9 +557,6 @@ impl crate::game::ServerGame<'_> {
                 &mut self.server.pl.sculk_mount,
             );
         }
-        // The guest's damage record back into their slot.
-        let guest_combat = std::mem::take(&mut self.server.pl.combat.0);
-        self.server.guest_combat.0.insert(conn, guest_combat);
         // The guest's swings are theirs: the outer player's own count stays theirs.
         self.server.pl.swings += self.common.pl.swings_started.wrapping_sub(swings);
         let outgoing = std::mem::take(&mut self.server.pl.guest_packets);

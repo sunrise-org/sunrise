@@ -175,7 +175,11 @@ impl crate::game::ServerGame<'_> {
         }
         host.hub.guests.update_all(|g| {
             g.shoulders = crate::game::shoulders::shoulder_variants(g.saved.as_ref());
-            g.stuck = match self.server.guest_combat.0.get_mut(&g.conn) {
+            g.stuck = match host
+                .play
+                .get_mut(&g.conn)
+                .and_then(|p| p.server.combat.0.record_mut())
+            {
                 Some(combat) => {
                     if !paused {
                         combat.stuck.tick();

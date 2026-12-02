@@ -168,12 +168,7 @@ impl ServerGame<'_> {
         }
         let p = g.motion.as_deref().ok_or(ViewLoan::Other)?;
         let play = host.play.get(&conn).ok_or(ViewLoan::Other)?;
-        let combat = self
-            .server
-            .guest_combat
-            .0
-            .get(&conn)
-            .ok_or(ViewLoan::Other)?;
+        let combat = play.server.combat.0.record().ok_or(ViewLoan::Other)?;
         let member = g.residency.identity().ok_or(ViewLoan::Other)?;
         let owner = g.residency.location().ok_or(ViewLoan::Other)?.owner;
         let border = p.border.as_ref().ok_or(ViewLoan::Border)?;

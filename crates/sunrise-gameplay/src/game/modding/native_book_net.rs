@@ -58,7 +58,6 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn clear_guest_book_connection(&mut self, conn: u32) {
-        self.server.guest_combat.0.remove(&conn);
         self.common.native_net.book_connections.remove(&conn);
         self.common.native_net.placement.servers.remove(&conn);
     }

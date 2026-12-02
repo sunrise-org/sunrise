@@ -163,7 +163,11 @@ impl crate::game::ServerGame<'_> {
         if self.server.pl.lan_acting == Some(conn) {
             Some(&self.server.pl.combat.0)
         } else {
-            self.server.guest_combat.0.get(&conn)
+            self.server
+                .lan
+                .as_ref()
+                .and_then(|host| host.play.get(&conn))
+                .and_then(|p| p.server.combat.0.record())
         }
     }
     /// The scalar death-tail/death-message source. `living_death` uses the
@@ -188,7 +192,7 @@ impl crate::game::ServerGame<'_> {
         (damage_type.to_owned(), attacker)
     }
     /// `ServerPlayer.die`'s message from a guest's own `CombatTracker`, which
-    /// sits in `guest_combat` between turns.
+    /// sits in the guest's boxes between turns.
     pub(in crate::game::server_side) fn guest_death_message(
         &mut self,
         conn: u32,
@@ -197,11 +201,25 @@ impl crate::game::ServerGame<'_> {
         if self.server.pl.lan_acting == Some(conn) {
             return self.combat_death_message_for(me);
         }
-        let mut tracker = self.server.guest_combat.0.remove(&conn).unwrap_or_default();
+        let mut tracker = match self.server.lan.as_mut() {
+            Some(host) => {
+                let play = host.play.entry(conn).or_default();
+                play.server.combat.0.start();
+                std::mem::take(&mut play.server.combat.0)
+            }
+            None => crate::game::combat::PlayerCombat::new(),
+        };
         std::mem::swap(&mut self.server.pl.combat.0, &mut tracker);
         let text = self.combat_death_message_for(me);
         std::mem::swap(&mut self.server.pl.combat.0, &mut tracker);
-        self.server.guest_combat.0.insert(conn, tracker);
+        if let Some(play) = self
+            .server
+            .lan
+            .as_mut()
+            .and_then(|host| host.play.get_mut(&conn))
+        {
+            play.server.combat.0 = tracker;
+        }
         text
     }
     /// Use the killed player's random when computing their experience reward.
@@ -435,9 +453,10 @@ impl crate::game::ServerGame<'_> {
                         self.server.pl.combat.0.take_hurt_by_player(now)
                     } else {
                         self.server
-                            .guest_combat
-                            .0
-                            .get_mut(&conn)
+                            .lan
+                            .as_mut()
+                            .and_then(|host| host.play.get_mut(&conn))
+                            .and_then(|p| p.server.combat.0.record_mut())
                             .and_then(|c| c.take_hurt_by_player(now))
                     };
                     credit.and_then(|c| self.resolve_player_credit(c).map(|_| c.0))

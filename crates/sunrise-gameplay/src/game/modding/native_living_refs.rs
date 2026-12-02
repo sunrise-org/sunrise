@@ -732,9 +732,10 @@ impl ServerGame<'_> {
                 .player_credit(self.common.lv.world.game_time),
             Target::Guest(conn) => self
                 .server
-                .guest_combat
-                .0
-                .get(&conn)
+                .lan
+                .as_ref()
+                .and_then(|host| host.play.get(&conn))
+                .and_then(|p| p.server.combat.0.record())
                 .and_then(|combat| combat.player_credit(self.common.lv.world.game_time)),
             Target::Mob(id) => self.server.last_hurt_by_player.get(&id).copied(),
             _ => None,
@@ -766,9 +767,14 @@ impl ServerGame<'_> {
                 .and_then(|id| self.credited_entity(id)),
             Target::Guest(conn) => self
                 .server
-                .guest_combat
-                .0
+                .lan
+                .as_ref()?
+                .play
                 .get(&conn)?
+                .server
+                .combat
+                .0
+                .record()?
                 .kill_credit(self.common.lv.world.game_time)
                 .and_then(|id| self.credited_entity(id)),
             Target::Mob(id) => {

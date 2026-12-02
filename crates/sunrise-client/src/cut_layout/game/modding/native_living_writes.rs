@@ -339,7 +339,13 @@ pub(crate) mod tests {
             assert!(game.living_set_stinger_count(player, 2));
             assert!(game.living_set_arrow_removal_ticks(player, 7));
             assert!(game.living_set_stinger_removal_ticks(player, 9));
-            let stuck = &game.server.guest_combat.0[&12].stuck;
+            let stuck = &game.server.lan.as_ref().unwrap().play[&12]
+                .server
+                .combat
+                .0
+                .record()
+                .unwrap()
+                .stuck;
             assert_eq!((stuck.arrows, stuck.stingers), (4, 2));
             assert_eq!((stuck.remove_arrow_time, stuck.remove_stinger_time), (7, 9));
             assert_eq!(game.living_arrow_count(player), Some(4));

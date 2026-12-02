@@ -1287,7 +1287,6 @@ pub struct ServerState {
     /// The retained server reload listeners of the last successful reload.
     pub(in crate::game::server_side) reload_resources: ServerOnly<mod_api::RetainedListeners>,
     /// Each guest's own `CombatTracker`, out of `combat` between turns.
-    pub guest_combat: ServerOnly<std::collections::HashMap<u32, combat::CombatTracker>>,
     pub fns: ServerOnly<functions::FnState>,
     pub exec: ServerOnly<commands::execute::ExecState>,
     pub(in crate::game::server_side) profile_resolver:
@@ -1363,7 +1362,7 @@ pub struct ServerPlayer {
     pub(in crate::game::server_side) pending_guest_ui: acting_state::ServerPendingGuestUi,
     /// Other players in the current guest turn, including borrowed ancestor bodies.
     pub lan_building_boxes: ServerOnly<building_players::BuildingPlayers>,
-    pub combat: ServerOnly<combat::CombatTracker>,
+    pub combat: ServerOnly<combat::PlayerCombat>,
     /// The active player's movement-emission state (mobs keep their own).
     pub(in crate::game) sculk_steps: Option<sunrise_sim::mobs::MovementEmission>,
     pub(in crate::game) sculk_last_health: Option<f32>,
@@ -1731,7 +1730,6 @@ impl ServerState {
             user_cache: None,
             cmds: ws.cmds,
             reload_resources: ws.reload_resources,
-            guest_combat: ws.guest_combat,
             fns: ws.fns,
             exec: ws.exec,
             profile_resolver,

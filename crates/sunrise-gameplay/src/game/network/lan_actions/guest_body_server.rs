@@ -21,7 +21,7 @@ impl crate::game::ServerGame<'_> {
         play.server.sculk_last_health = Default::default();
         play.server.sculk_mount = Default::default();
         play.server.score_recorded = Default::default();
-        self.server.guest_combat.0.remove(&conn);
+        play.server.combat.0 = Default::default();
         Some(())
     }
 

@@ -766,8 +766,7 @@ pub(in crate::game) struct WrappedServerInit {
         server_side::ServerOnly<Option<std::sync::Arc<std::sync::Mutex<dedicated::Lists>>>>,
     cmds: server_side::ServerOnly<commands::extra::CommandExtras>,
     reload_resources: server_side::ServerOnly<mod_api::RetainedListeners>,
-    combat: server_side::ServerOnly<combat::CombatTracker>,
-    guest_combat: server_side::ServerOnly<std::collections::HashMap<u32, combat::CombatTracker>>,
+    combat: server_side::ServerOnly<combat::PlayerCombat>,
     fns: server_side::ServerOnly<functions::FnState>,
     exec: server_side::ServerOnly<commands::execute::ExecState>,
 }
@@ -807,8 +806,7 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             server_lists: server_side::ServerOnly::new(None),
             cmds: server_side::ServerOnly::new(Default::default()),
             reload_resources: server_side::ServerOnly::new(Default::default()),
-            combat: server_side::ServerOnly::new(Default::default()),
-            guest_combat: server_side::ServerOnly::new(Default::default()),
+            combat: server_side::ServerOnly::new(combat::PlayerCombat::new()),
             fns: server_side::ServerOnly::new(Default::default()),
             exec: server_side::ServerOnly::new(Default::default()),
         })
