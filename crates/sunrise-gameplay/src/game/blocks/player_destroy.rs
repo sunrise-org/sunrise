@@ -60,7 +60,7 @@ impl crate::game::ServerGame<'_> {
             state,
         ) {
             let player = self.native_acting_id(lp);
-            self.native_on_destroyed_by_player(
+            self.native_on_destroyed_by_player(lp, 
                 player,
                 pos,
                 state,

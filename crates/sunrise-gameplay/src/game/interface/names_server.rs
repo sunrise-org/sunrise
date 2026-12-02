@@ -41,7 +41,7 @@ impl ServerGame<'_> {
             lp.pl.lan_acting_uuid,
             lp.pl.lan_acting_name.clone(),
         ) {
-            self.native_player_name_entity(player, &player_name, entity_id, &entity_name);
+            self.native_player_name_entity(lp, player, &player_name, entity_id, &entity_name);
         }
         true
     }

@@ -13,7 +13,7 @@ impl crate::game::ServerGame<'_> {
     /// Canceling keeps the sculk sensors, wardens and allays from hearing it.
     /// Server-side.
     pub(in crate::game) fn native_vanilla_game_event(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         event: &str,
         pos: [f64; 3],
@@ -21,6 +21,6 @@ impl crate::game::ServerGame<'_> {
         affected_state: Option<BlockStateId>,
         cancel: &mut bool,
     ) {
-        self.fire_vanilla_game_event(dimension, event, pos, cause, affected_state, cancel);
+        self.fire_vanilla_game_event(lp, dimension, event, pos, cause, affected_state, cancel);
     }
 }

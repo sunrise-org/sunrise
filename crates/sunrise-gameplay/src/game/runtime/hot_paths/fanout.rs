@@ -91,7 +91,7 @@ impl crate::game::ServerGame<'_> {
             // notification to measure dispatch, not the cost of opening a world.
             measure(recorder, &server_started, || {
                 for _ in 0..CALLS {
-                    self.native_server_started(true);
+                    self.native_server_started(lp, true);
                 }
             })?;
         }

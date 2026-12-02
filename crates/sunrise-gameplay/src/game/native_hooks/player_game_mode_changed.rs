@@ -17,13 +17,13 @@ impl crate::game::ServerGame<'_> {
     /// a player's turn their state is swapped in; for the hardcore respawn
     /// it is not.
     pub(in crate::game) fn native_player_game_mode_changed(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         from: GameMode,
         to: &mut GameMode,
         cancel: &mut bool,
     ) {
-        self.fire_player_game_mode_changed(player, name, from, to, cancel);
+        self.fire_player_game_mode_changed(lp, player, name, from, to, cancel);
     }
 }

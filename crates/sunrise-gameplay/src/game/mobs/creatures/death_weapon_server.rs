@@ -172,7 +172,7 @@ impl crate::game::ServerGame<'_> {
         let reward = experience.filter(|_| !consumed)?;
         let reward = self.mob_kill_experience(lp, m, reward);
         let kind = sunrise_gameplay_common::game::native_hooks::mob_kind(m);
-        Some(self.living_experience_drop(m.core.id, &kind, player_uuid, reward))
+        Some(self.living_experience_drop(lp, m.core.id, &kind, player_uuid, reward))
     }
     /// Hurt and settle a living target before the projectile resumes its on-hit work.
     /// The weapon is committed only when hurtServer accepts this projectile's source.
@@ -368,7 +368,7 @@ impl crate::game::ServerGame<'_> {
                 let Ok(stack) = stack.try_into_api() else {
                     return chance;
                 };
-                self.native_get_equipment_drop_chance(
+                self.native_get_equipment_drop_chance(lp, 
                     mod_api::__private::GetEquipmentDropChanceCall {
                         entity: id,
                         kind: &kind,
@@ -430,7 +430,7 @@ impl crate::game::ServerGame<'_> {
             explosion: None,
             used: false,
         });
-        self.native_loot_drops(&context, &mut stacks);
+        self.native_loot_drops(lp, &context, &mut stacks);
 
         // Stack-only modifiers may replace or reorder table results. Custom
         // item-entity state stays on complete records outside that list.

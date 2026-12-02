@@ -186,7 +186,7 @@ impl ServerGame<'_> {
         }
         let kind = lp.common.lv.entities.carts[i].kind.id();
         let mut cancel = false;
-        self.native_vehicle_damage(kind, &mut damage, &mut cancel);
+        self.native_vehicle_damage(lp, kind, &mut damage, &mut cancel);
         if cancel {
             return false;
         }
@@ -230,7 +230,7 @@ impl ServerGame<'_> {
             } else {
                 let join = lp.common.lv.entities.carts[i].core.join;
                 let at = lp.common.lv.entities.carts[i].core.position.components();
-                self.native_vehicle_destroy(lp.common.lv.entities.carts[i].kind.id(), at);
+                self.native_vehicle_destroy(lp, lp.common.lv.entities.carts[i].kind.id(), at);
                 if !lp.common.lv.entities.carts.iter().any(|c| {
                     c.core.id == id
                         && c.core.join == join

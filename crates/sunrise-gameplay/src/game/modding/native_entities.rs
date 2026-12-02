@@ -299,7 +299,7 @@ impl crate::game::ServerGame<'_> {
             super::resident_walk_tests::probe_batch_admission(self, id);
             // No lifecycle epoch means no mod is loaded to hear it.
             if let Some(epoch) = self.common.native_lifecycle.epoch() {
-                self.native_entity_join_level(
+                self.native_entity_join_level(lp, 
                     dimension,
                     &kind,
                     [at.x, at.y, at.z],
@@ -340,7 +340,7 @@ impl crate::game::ServerGame<'_> {
             // A teleported candidate already went through admission in its destination.
             self.file_admitted_join(lp, id, kind, at);
             if let Some((id, item, count, position)) = spawn {
-                self.native_item_spawn(id, &item, count, position);
+                self.native_item_spawn(lp, id, &item, count, position);
             }
         }
         true

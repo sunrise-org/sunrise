@@ -23,7 +23,7 @@ impl crate::game::ServerGame<'_> {
         let mut canceled = false;
         with_stack_view(Some(&stack), |view| {
             if let Some(view) = view {
-                self.native_on_left_click_entity(player, view, entity, kind, &mut canceled);
+                self.native_on_left_click_entity(lp, player, view, entity, kind, &mut canceled);
             }
         });
         canceled
@@ -38,13 +38,13 @@ impl crate::game::ServerGame<'_> {
     /// before any damage, `hurt_enemy` or wear. Set `canceled` and the attack
     /// ends there.
     pub(in crate::game) fn native_on_left_click_entity(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         stack: mod_api::ItemStackView<'_>,
         entity: i32,
         kind: &str,
         canceled: &mut bool,
     ) {
-        self.fire_on_left_click_entity(player, stack, entity, kind, canceled);
+        self.fire_on_left_click_entity(lp, player, stack, entity, kind, canceled);
     }
 }

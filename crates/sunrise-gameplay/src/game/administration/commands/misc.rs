@@ -80,7 +80,7 @@ impl crate::game::ServerGame<'_> {
                     Some(Arg::Float(v)) => *v,
                     _ => 20.0,
                 };
-                self.set_tick_rate(rate);
+                self.set_tick_rate(lp, rate);
                 self.feedback(lp, t(
                     "commands.tick.rate.success",
                     &[lit(format_fixed(f64::from(rate), 1))],
@@ -146,7 +146,7 @@ impl crate::game::ServerGame<'_> {
                     return Err(err("commands.tick.sprint.stop.fail", &[]));
                 };
                 self.sprint_report(lp, &report);
-                self.on_tick_rate_changed();
+                self.on_tick_rate_changed(lp);
                 self.feedback(lp, t("commands.tick.sprint.stop.success", &[]));
                 Ok(1)
             }
@@ -155,7 +155,7 @@ impl crate::game::ServerGame<'_> {
                 if freeze {
                     if let Some(report) = self.common.clock.stop_sprint() {
                         self.sprint_report(lp, &report);
-                        self.on_tick_rate_changed();
+                        self.on_tick_rate_changed(lp);
                     }
                     self.common.clock.stop_step();
                 }

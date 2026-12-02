@@ -29,8 +29,8 @@ pub trait NativeLifecycleCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.side_lifecycle_open_at(lp, epoch);
     }
 
-    fn native_lifecycle_world_ready(&mut self) {
-        self.side_lifecycle_world_ready();
+    fn native_lifecycle_world_ready(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        self.side_lifecycle_world_ready(lp);
     }
 
     fn native_lifecycle_world_closed(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {

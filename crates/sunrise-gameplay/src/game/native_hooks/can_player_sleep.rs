@@ -11,12 +11,12 @@ impl crate::game::ServerGame<'_> {
     /// `native_player_bed_enter` still fires and may cancel. Server-side.
     /// API 393.
     pub(in crate::game) fn native_can_player_sleep(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         pos: [i32; 3],
         problem: &mut Option<String>,
     ) {
-        self.fire_can_player_sleep(player, name, pos, problem);
+        self.fire_can_player_sleep(lp, player, name, pos, problem);
     }
 }

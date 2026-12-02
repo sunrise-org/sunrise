@@ -41,7 +41,7 @@ impl ServerGame<'_> {
         let orb = mod_api::EntityRef::new(epoch, id);
         let found = nearest.and_then(|c| c.2).and_then(|uuid| self.player(lp, uuid));
         let mut following = found;
-        self.native_xp_orb_targeting(orb, SCAN_DISTANCE, &mut following);
+        self.native_xp_orb_targeting(lp, orb, SCAN_DISTANCE, &mut following);
         let i = lp.common.lv.entities.orbs.locate(join)?;
         if following == found {
             return nearest.map(|c| c.1);

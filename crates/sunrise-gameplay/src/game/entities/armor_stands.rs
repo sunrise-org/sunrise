@@ -301,7 +301,7 @@ impl crate::game::ServerGame<'_> {
                     lp.pl.lan_acting_name.clone(),
                     name,
                 ) {
-                    self.native_player_name_entity(player, &player_name, id, &name);
+                    self.native_player_name_entity(lp, player, &player_name, id, &name);
                 }
             }
             // `Player.interactOn`: the tag consumed the use, so the stand
@@ -377,7 +377,7 @@ impl crate::game::ServerGame<'_> {
             let stand = lp.common.lv.entities.armor_stands[i].core.id as i32;
             let slot_name = ["mainhand", "offhand", "feet", "legs", "chest", "head"][slot];
             let mut cancel = false;
-            self.native_armor_stand_manipulate(player, &name, stand, slot_name, &mut cancel);
+            self.native_armor_stand_manipulate(lp, player, &name, stand, slot_name, &mut cancel);
             if cancel {
                 return true;
             }

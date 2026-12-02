@@ -63,7 +63,7 @@ impl ServerGame<'_> {
         self.native_lifecycle.begin_close();
         if orderly {
             if let Err(payload) =
-                catch_unwind(AssertUnwindSafe(|| self.native_server_stopping(dedicated)))
+                catch_unwind(AssertUnwindSafe(|| self.native_server_stopping(lp, dedicated)))
             {
                 remember_shutdown(&mut failure, shutdown_panic(payload.as_ref()).into());
             }
@@ -86,7 +86,7 @@ impl ServerGame<'_> {
             }
         }
         if let Err(payload) =
-            catch_unwind(AssertUnwindSafe(|| self.native_server_stopped(dedicated)))
+            catch_unwind(AssertUnwindSafe(|| self.native_server_stopped(lp, dedicated)))
         {
             remember_shutdown(&mut failure, shutdown_panic(payload.as_ref()).into());
         }
@@ -176,7 +176,7 @@ impl ServerGame<'_> {
             crate::game::server_side::dedicated::log("INFO", "Saving players");
         }
         self.exclude_interrupted_players(lp, crashed, |m| log::warn!("{m}"));
-        if let Err(payload) = catch_unwind(AssertUnwindSafe(|| self.native_players_leaving()))
+        if let Err(payload) = catch_unwind(AssertUnwindSafe(|| self.native_players_leaving(lp)))
             && result.is_ok()
         {
             result = Err(shutdown_panic(payload.as_ref()).into());
@@ -184,7 +184,7 @@ impl ServerGame<'_> {
         self.exclude_interrupted_players(lp, crashed, |m| log::warn!("{m}"));
         if !crashed
             && !dedicated
-            && let Err(payload) = catch_unwind(AssertUnwindSafe(|| self.award_leave_game_to_all()))
+            && let Err(payload) = catch_unwind(AssertUnwindSafe(|| self.award_leave_game_to_all(lp)))
             && result.is_ok()
         {
             result = Err(shutdown_panic(payload.as_ref()).into());

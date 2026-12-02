@@ -144,7 +144,7 @@ impl crate::game::ServerGame<'_> {
                 lp.pl.lan_acting_uuid,
                 lp.pl.lan_acting_name.clone(),
             ) {
-                self.native_player_riptide(player, &name);
+                self.native_player_riptide(lp, player, &name);
             }
             return;
         }

@@ -553,7 +553,7 @@ impl ServerGame<'_> {
             if let Some(from) = from
                 && game.options.dedicated.is_some()
             {
-                game.native_entity_teleport(lp.common.lv.dim.id(), root, from, at);
+                game.native_entity_teleport(lp, lp.common.lv.dim.id(), root, from, at);
             }
             match kept {
                 Some(kept) => game.restore_transition_motion(lp, target, kept),

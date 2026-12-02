@@ -502,14 +502,14 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         self.notify_knot_leashee_removed(lp, holder, id);
-        self.native_entity_unleash(id, &kind);
+        self.native_entity_unleash(lp, id, &kind);
         if used
             && let (Some(player), Some(name)) = (
                 lp.pl.lan_acting_uuid,
                 lp.pl.lan_acting_name.clone(),
             )
         {
-            self.native_player_unleash_entity(player, &name, id);
+            self.native_player_unleash_entity(lp, player, &name, id);
         }
         if sound {
             self.lead_sound("break", at);
@@ -542,7 +542,7 @@ impl crate::game::ServerGame<'_> {
             explosion: None,
             used,
         });
-        self.native_loot_drops(&context, &mut drops);
+        self.native_loot_drops(lp, &context, &mut drops);
         for stack in drops {
             if stack.count > 0 && &*stack.item != "minecraft:air" {
                 self.spawn_item_own(lp, stack, at, 10);

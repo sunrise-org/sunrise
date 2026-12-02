@@ -2,13 +2,13 @@
 use crate::game::ServerGame;
 
 impl ServerGame<'_> {
-    pub fn prepare_recipe_join(&mut self, conn: u32) {
-        self.ask_recipe_for_conn(conn);
+    pub fn prepare_recipe_join(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
+        self.ask_recipe_for_conn(lp, conn);
     }
 
     /// Ask once per online player before rebuilding their recipe payloads.
     /// No online players means no calls.
-    pub fn sync_recipe_content(&mut self) {
+    pub fn sync_recipe_content(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let connections: Vec<_> = self
             .server
             .lan
@@ -23,20 +23,20 @@ impl ServerGame<'_> {
             })
             .unwrap_or_default();
         for conn in connections {
-            self.ask_recipe_for_conn(conn);
+            self.ask_recipe_for_conn(lp, conn);
         }
     }
 
-    fn ask_for(&mut self, player: mod_api::PlayerRef) -> Vec<String> {
+    fn ask_for(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: mod_api::PlayerRef) -> Vec<String> {
         let mut recipe_types = Vec::new();
-        self.native_datapack_sync(mod_api::__private::DatapackSyncCall {
+        self.native_datapack_sync(lp, mod_api::__private::DatapackSyncCall {
             player,
             recipe_types: &mut recipe_types,
         });
         recipe_types
     }
 
-    fn ask_recipe_for_conn(&mut self, conn: u32) {
+    fn ask_recipe_for_conn(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
         let (Some(epoch), Some(host)) = (
             self.common.native_lifecycle.epoch(),
             self.server.lan.as_ref(),
@@ -51,7 +51,7 @@ impl ServerGame<'_> {
             mod_api::EntityRef::new(epoch, g.entity_id as u32),
             g.uuid,
         );
-        let requested = self.ask_for(player);
+        let requested = self.ask_for(lp, player);
         let types = sunrise_sim::crafting::mod_kinds::sync_recipe_types(&requested);
         // Use the published generation: a failed reload must not leak candidate files.
         let sources = if sunrise {

@@ -597,7 +597,7 @@ impl crate::game::ServerGame<'_> {
                 && let Some((uuid, name, from, saturation)) = food
             {
                 let (mut to, mut cancel) = (now, false);
-                self.native_food_level_changed(uuid, &name, from, &mut to, &mut cancel);
+                self.native_food_level_changed(lp, uuid, &name, from, &mut to, &mut cancel);
                 if let Some(p) = lp.common.pl.player.as_mut() {
                     if cancel {
                         p.health.food.food = from;

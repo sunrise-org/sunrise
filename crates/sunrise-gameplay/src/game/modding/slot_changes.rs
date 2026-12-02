@@ -448,7 +448,7 @@ impl crate::game::ServerGame<'_> {
         let mut outputs = Vec::new();
         let failures = mod_api::runtime::isolated_failures();
         context.with_context(|context| {
-            self.native_menu_slot_changed(mod_api::__private::MenuSlotChangedCall {
+            self.native_menu_slot_changed(lp, mod_api::__private::MenuSlotChangedCall {
                 menu: menu_id,
                 changed,
                 context,

@@ -632,7 +632,7 @@ impl crate::game::ServerGame<'_> {
                 .and_then(|host| host.menus.get(&conn))
                 .and_then(|p| p.merchant.as_ref())
                 .and_then(|m| m.merchant.mob);
-            self.native_trade_select(uuid, &name, villager, index);
+            self.native_trade_select(lp, uuid, &name, villager, index);
         }
     }
     /// The guest closed the trading window (or it is closed for them): MerchantMenu.removed restores the villager's state.

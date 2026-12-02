@@ -109,7 +109,7 @@ impl crate::game::ServerGame<'_> {
             host.hub.finish_captured_sounds();
         }
         // A stop whose removal waited for these sounds follows that removal (#4522).
-        self.run_tracking_after_sounds();
+        self.run_tracking_after_sounds(lp);
     }
     #[allow(dead_code)]
     #[inline(always)]

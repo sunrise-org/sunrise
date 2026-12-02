@@ -272,7 +272,7 @@ impl crate::game::ServerGame<'_> {
                 game.transactions
                     .push_retained_original(Arc::clone(&original.attachments.slot));
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    game.native_player_clone(
+                    game.native_player_clone(lp, 
                         uuid,
                         &name,
                         was_death,

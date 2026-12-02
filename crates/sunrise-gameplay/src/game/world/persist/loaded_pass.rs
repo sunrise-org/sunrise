@@ -52,7 +52,7 @@ impl crate::game::ServerGame<'_> {
             command,
         );
         if command {
-            self.native_entities_load(lp.common.lv.dim.id(), [key.0, key.1], 1);
+            self.native_entities_load(lp, lp.common.lv.dim.id(), [key.0, key.1], 1);
         }
         waiting.append(&mut lp.common.lv.world.loaded_entities);
         lp.common.lv.world.loaded_entities = waiting;
@@ -79,7 +79,7 @@ impl crate::game::ServerGame<'_> {
                 self.spawn_loaded_entity_reason(lp, key, tag, None, reason);
             }
             if skipped == 0 || skipped < count {
-                self.native_entities_load(lp.common.lv.dim.id(), [key.0, key.1], count - skipped);
+                self.native_entities_load(lp, lp.common.lv.dim.id(), [key.0, key.1], count - skipped);
             }
         }
     }

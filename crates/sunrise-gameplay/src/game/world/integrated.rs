@@ -225,9 +225,9 @@ impl crate::game::ServerGame<'_> {
         let world_name = self.integrated_open(lp, &launch, &flags, tasks, opening)?;
         // IntegratedServer.initServer ends with `ServerStartingEvent`, right before
         // `MinecraftServer.runServer` fires `ServerStartedEvent`.
-        self.native_server_starting(false);
+        self.native_server_starting(lp, false);
         // The server thread's `server_started` site, before the tick loop.
-        self.native_lifecycle_world_ready();
+        self.native_lifecycle_world_ready(lp);
         // `Minecraft.doWorldLoad` waits for the server before `startMemoryChannel` and
         // `connectToLocalServer`: the memory connection (and its login timeout) starts only
         // now, so a slow `server_starting` listener cannot run the owner's login out. A failed
@@ -413,7 +413,7 @@ impl crate::game::ServerGame<'_> {
             self.native_configs_server_start(&dir.join("saves").join(&launch.folder), false);
         }
         let prepared = self.prepare_early_game_rules(opening.world?)?;
-        self.native_server_about_to_start(false);
+        self.native_server_about_to_start(lp, false);
         self.native_lifecycle_open_started(lp);
         // `load_world`, with the world `serve` started preparing.
         startup::time("server.wait_rest", || self.common.join_world_rest())?;

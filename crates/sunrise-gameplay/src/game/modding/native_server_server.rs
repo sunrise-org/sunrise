@@ -443,7 +443,7 @@ impl crate::game::ServerGame<'_> {
                         );
                     }
                 };
-                game.native_player_commands_sent(mod_api::__private::PlayerCommandsSentCall {
+                game.native_player_commands_sent(lp, mod_api::__private::PlayerCommandsSentCall {
                     player,
                     tree: mod_api::__private::command_tree_filter(roots.len(), &name_at, &send),
                     answers: &mut answers,
@@ -998,7 +998,7 @@ impl crate::game::ServerGame<'_> {
         };
         for change in changes {
             let chunk = mod_api::ChunkRef::new(level, [change.chunk.0, change.chunk.1]);
-            self.native_chunk_ticket_level_updated(chunk, told(change.old), told(change.new));
+            self.native_chunk_ticket_level_updated(lp, chunk, told(change.old), told(change.new));
         }
     }
     /// The chunks players started and stopped watching that the hub
@@ -1031,12 +1031,12 @@ impl crate::game::ServerGame<'_> {
                 );
                 let chunk = mod_api::ChunkRef::new(level, watch.chunk);
                 match watch.kind {
-                    ChunkWatchKind::Watch => self.native_chunk_watch(player, chunk),
+                    ChunkWatchKind::Watch => self.native_chunk_watch(lp, player, chunk),
                     ChunkWatchKind::Sent => {
-                        self.native_chunk_sent(player, chunk);
+                        self.native_chunk_sent(lp, player, chunk);
                         self.send_chunk_passages(level, watch.uuid, watch.chunk);
                     }
-                    ChunkWatchKind::Unwatch => self.native_chunk_unwatch(player, chunk),
+                    ChunkWatchKind::Unwatch => self.native_chunk_unwatch(lp, player, chunk),
                 }
             }
         }
@@ -1501,9 +1501,9 @@ impl crate::game::ServerGame<'_> {
         true
     }
 
-    pub fn native_broadcast(&self, mut line: Text) {
+    pub fn native_broadcast(&self, lp: &crate::game::server_side::ServerTurn, mut line: Text) {
         let mut cancel = false;
-        self.native_broadcast_message(&mut line, &mut cancel);
+        self.native_broadcast_message(lp, &mut line, &mut cancel);
         if cancel {
             return;
         }
@@ -1971,13 +1971,13 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_crafting_remainder_hook(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         remainder: &mut Option<ItemStack>,
     ) {
         sunrise_gameplay_common::game::api_values::with_stack_view(Some(stack), |view| {
             if let Some(view) = view {
-                self.native_crafting_remainder(view, remainder);
+                self.native_crafting_remainder(lp, view, remainder);
             }
         });
     }

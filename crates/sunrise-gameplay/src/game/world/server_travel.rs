@@ -670,7 +670,7 @@ impl crate::game::ServerGame<'_> {
             ControlFlow::Continue(())
         });
         let mut cancel = false;
-        self.native_entity_travel_to_dimension(
+        self.native_entity_travel_to_dimension(lp, 
             mod_api::EntityRef::new(epoch, id),
             to.id(),
             cause.id(),
@@ -809,7 +809,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 let (id, name) = (player.uuid, player.name.clone());
                 let mut cancel = false;
-                self.native_player_teleport_end_gateway(id, &name, g, &mut cancel);
+                self.native_player_teleport_end_gateway(lp, id, &name, g, &mut cancel);
                 if cancel {
                     return;
                 }
@@ -1723,10 +1723,10 @@ impl crate::game::ServerGame<'_> {
             } = note;
             // In place when it is their turn already (as_guest finds them swapped in).
             if lp.pl.lan_acting == Some(conn) {
-                self.native_player_teleported(uuid, &name, from, to, &dimension);
+                self.native_player_teleported(lp, uuid, &name, from, to, &dimension);
             } else {
                 self.as_guest(lp, conn, |g, lp| {
-                    g.native_player_teleported(uuid, &name, from, to, &dimension);
+                    g.native_player_teleported(lp, uuid, &name, from, to, &dimension);
                 });
             }
         }
@@ -1854,7 +1854,7 @@ impl crate::game::ServerGame<'_> {
                     let (uuid, name) = (player.uuid, player.name.clone());
                     self.as_guest(lp, t.conn, |g, lp| {
                         g.trigger_dimension(lp, source, t.dim, origin);
-                        g.native_player_teleported(uuid, &name, origin, t.at, t.dim.id());
+                        g.native_player_teleported(lp, uuid, &name, origin, t.at, t.dim.id());
                     });
                 }
                 // `ServerPlayer.teleport` has already placed the player in `t.dim`;
@@ -1919,7 +1919,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         self.as_guest(lp, conn, |g, lp| {
-            g.native_player_changed_dimension(uuid, &name, from.id(), to.id());
+            g.native_player_changed_dimension(lp, uuid, &name, from.id(), to.id());
         });
     }
 

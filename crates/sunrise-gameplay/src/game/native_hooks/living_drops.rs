@@ -25,10 +25,10 @@ impl crate::game::ServerGame<'_> {
     /// and starting `age` (`ItemDrop::UNLIMITED_LIFETIME` never despawns); a
     /// drop left as it was spawns as before. Server-side.
     pub(in crate::game) fn native_living_drops(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         call: mod_api::__private::LivingDropsCall<'_>,
     ) {
-        self.fire_living_drops(call);
+        self.fire_living_drops(lp, call);
     }
     /// A dying mob `entity` of `kind` is about to roll its drop chance for
     /// the item `stack` in `slot` (`Mob.dropCustomDeathLoot`, NeoForge's
@@ -45,9 +45,9 @@ impl crate::game::ServerGame<'_> {
     /// `source` and `recently_hit` are as in `native_living_drops`.
     /// Server-side.
     pub(in crate::game) fn native_get_equipment_drop_chance(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         call: mod_api::__private::GetEquipmentDropChanceCall<'_>,
     ) {
-        self.fire_get_equipment_drop_chance(call);
+        self.fire_get_equipment_drop_chance(lp, call);
     }
 }

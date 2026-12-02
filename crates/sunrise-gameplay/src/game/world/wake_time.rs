@@ -58,7 +58,7 @@ impl crate::game::ServerGame<'_> {
         let dimension = lp.common.lv.dim.id();
         // `new_time` is the morning, or the time now when no morning fits.
         let shown = morning.unwrap_or(current);
-        self.native_sleep_finished_time(dimension, current, shown, &mut adjustment, &mut cancel);
+        self.native_sleep_finished_time(lp, dimension, current, shown, &mut adjustment, &mut cancel);
         if cancel {
             return None;
         }

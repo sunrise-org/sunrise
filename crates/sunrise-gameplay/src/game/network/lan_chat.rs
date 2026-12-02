@@ -195,7 +195,7 @@ impl crate::game::ServerGame<'_> {
     /// receiver (`shown` is what players read), the line goes to everyone it keeps nobody from,
     /// and the log keeps it.
     pub fn lan_broadcast_chat(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         (sender, name): (u128, &str),
         shown: &str,
         line: Text,
@@ -230,7 +230,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         self.server.chat_broadcasts.active = Some(vec![key]);
-        self.deliver_chat_broadcast((sender, name), shown, line, bound, delivery);
+        self.deliver_chat_broadcast(lp, (sender, name), shown, line, bound, delivery);
         while let Some(next) = self.server.chat_broadcasts.queue.pop_front() {
             let QueuedBroadcast {
                 sender,
@@ -246,13 +246,13 @@ impl crate::game::ServerGame<'_> {
                 QueuedDelivery::Player(message) => ChatDelivery::Player(message),
                 QueuedDelivery::Disguised(content) => ChatDelivery::Disguised(content),
             };
-            self.deliver_chat_broadcast((sender, &name), &shown, line, &bound, delivery);
+            self.deliver_chat_broadcast(lp, (sender, &name), &shown, line, &bound, delivery);
         }
         self.server.chat_broadcasts.active = None;
     }
 
     fn deliver_chat_broadcast(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         (sender, name): (u128, &str),
         shown: &str,
         line: Text,
@@ -284,7 +284,7 @@ impl crate::game::ServerGame<'_> {
             };
             if listened {
                 let mut hidden = false;
-                self.native_chat_recipient(sender, name, shown, recipient, &mut hidden);
+                self.native_chat_recipient(lp, sender, name, shown, recipient, &mut hidden);
                 if hidden {
                     continue;
                 }
@@ -309,7 +309,7 @@ impl crate::game::ServerGame<'_> {
     /// False, with nothing sent, when the registry lacks the chat type: `ChatType.bind`
     /// throws and the command fails (`Commands.performCommand`).
     pub(in crate::game::server_side) fn lan_broadcast_command_chat(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         sender: u128,
         name: &Text,
         id: &str,
@@ -344,7 +344,7 @@ impl crate::game::ServerGame<'_> {
             }
             None => ChatDelivery::Disguised(&content),
         };
-        self.lan_broadcast_chat(
+        self.lan_broadcast_chat(lp, 
             (sender, &name.plain()),
             &message.plain(),
             line,
@@ -421,7 +421,7 @@ impl crate::game::ServerGame<'_> {
             if let Some(text) =
                 self.for_player(lp, Target::Guest(conn), |game, lp| game.resolve_chat_message(lp, text))
             {
-                if !self.lan_broadcast_command_chat(sender, &name, id, &text, message) {
+                if !self.lan_broadcast_command_chat(lp, sender, &name, id, &text, message) {
                     self.guest_command_failed(i);
                 }
             } else {

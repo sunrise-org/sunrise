@@ -168,13 +168,13 @@ impl SideOps for crate::game::server_side::ServerState {
     ) -> Option<(&'__side_g World, bool)> {
         game.server_collision_scan_world(lp, level)
     }
-    fn side_crafting_remainder_hook(
+    fn side_crafting_remainder_hook(lp: &crate::game::server_side::ServerTurn, 
         game: &Self::Game<'_>,
         stack: &ItemStack,
         remainder: &mut Option<ItemStack>,
     ) {
         {
-            game.server_crafting_remainder_hook(stack, remainder);
+            game.server_crafting_remainder_hook(lp, stack, remainder);
         }
     }
     fn side_server_target_position(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>, target: Target) -> Option<[f64; 3]> {
@@ -284,9 +284,9 @@ impl SideOps for crate::game::server_side::ServerState {
             game.server_lifecycle_world_closed(lp);
         }
     }
-    fn side_lifecycle_world_ready(game: &mut Self::Game<'_>) {
+    fn side_lifecycle_world_ready(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>) {
         {
-            game.server_lifecycle_world_ready();
+            game.server_lifecycle_world_ready(lp);
         }
     }
     fn side_list_native_mods(game: &mut Self::Game<'_>) {

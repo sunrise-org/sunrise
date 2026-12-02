@@ -6,12 +6,12 @@ impl crate::game::ServerGame<'_> {
     /// level and before the old mob is removed, for the conversions
     /// `native_living_conversion_pre` tells. API 390.
     pub(in crate::game) fn native_living_conversion_post(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: u32,
         kind: &str,
         converted: u32,
         converted_kind: &str,
     ) {
-        self.fire_living_conversion_post(entity, kind, converted, converted_kind);
+        self.fire_living_conversion_post(lp, entity, kind, converted, converted_kind);
     }
 }

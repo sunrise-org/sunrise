@@ -36,11 +36,11 @@ impl crate::game::ServerGame<'_> {
         self.common.native_lifecycle.begin_open_at(authority, epoch);
     }
 
-    pub(in crate::game) fn server_lifecycle_world_ready(&mut self) {
+    pub(in crate::game) fn server_lifecycle_world_ready(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         // The saved scoreboard is there for the server-started hooks, before any tick.
         self.load_scoreboard();
         if let Some(context) = self.common.native_lifecycle.world_open_ready() {
-            self.native_server_started(context.authority == Authority::DedicatedServer);
+            self.native_server_started(lp, context.authority == Authority::DedicatedServer);
         }
     }
 
@@ -97,8 +97,8 @@ impl crate::game::ServerGame<'_> {
             .native_lifecycle
             .server_tick_start(world_running)
         {
-            self.native_console_lines();
-            self.native_server_tick(&context, phase);
+            self.native_console_lines(lp);
+            self.native_server_tick(lp, &context, phase);
             // Tasks come due after the start phase. Only unattributed engine panics unwind.
             if let Some(payload) = self.drain_due_tasks(lp) {
                 std::panic::resume_unwind(payload);
@@ -139,7 +139,7 @@ impl crate::game::ServerGame<'_> {
     /// An errored tick returned at `result?` before this site.
     pub fn native_lifecycle_server_tick_end(&mut self, lp: &mut crate::game::server_side::ServerTurn, paused: bool) {
         if let Some((context, phase)) = self.common.native_lifecycle.server_tick_end(paused) {
-            self.native_server_tick(&context, phase);
+            self.native_server_tick(lp, &context, phase);
             // Drain tasks due this tick, including delay 0 scheduled during the tick body or end hook.
             if let Some(payload) = self.drain_due_tasks(lp) {
                 std::panic::resume_unwind(payload);

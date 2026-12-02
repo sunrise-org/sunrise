@@ -186,8 +186,8 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_collision_scan_world(&*lp, self, level)
     }
 
-    fn side_crafting_remainder_hook(&self, stack: &ItemStack, remainder: &mut Option<ItemStack>) {
-        <Self::State as SideOps>::side_crafting_remainder_hook(self, stack, remainder)
+    fn side_crafting_remainder_hook(&self, lp: &crate::game::Turn<Self::TurnSide>, stack: &ItemStack, remainder: &mut Option<ItemStack>) {
+        <Self::State as SideOps>::side_crafting_remainder_hook(lp, self, stack, remainder)
     }
 
     fn side_server_target_position(&self, lp: &crate::game::Turn<Self::TurnSide>, target: Target) -> Option<[f64; 3]> {
@@ -298,8 +298,8 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_lifecycle_world_closed(lp, self)
     }
 
-    fn side_lifecycle_world_ready(&mut self) {
-        <Self::State as SideOps>::side_lifecycle_world_ready(self)
+    fn side_lifecycle_world_ready(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        <Self::State as SideOps>::side_lifecycle_world_ready(lp, self)
     }
 
     fn side_list_native_mods(&mut self) {
@@ -566,7 +566,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         game: &Self::Game<'_>,
         level: LevelRef,
     ) -> Option<(&'__side_g World, bool)>;
-    fn side_crafting_remainder_hook(
+    fn side_crafting_remainder_hook(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
         stack: &ItemStack,
         remainder: &mut Option<ItemStack>,
@@ -628,7 +628,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     ) -> Option<&'__side_g HashMap<(i32, i32, i32), i32>>;
     fn side_lifecycle_open_at(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, epoch: WorldEpoch);
     fn side_lifecycle_world_closed(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
-    fn side_lifecycle_world_ready(game: &mut Self::Game<'_>);
+    fn side_lifecycle_world_ready(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
     fn side_list_native_mods(game: &mut Self::Game<'_>);
     fn side_living_absorption(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, living: LivingRef) -> Option<f32>;
     fn side_living_attribute_value(lp: &crate::game::Turn<Self::TurnSide>, 

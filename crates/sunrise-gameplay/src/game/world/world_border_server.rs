@@ -88,7 +88,7 @@ impl ServerGame<'_> {
         let [x, z] = border.border.center();
         border.broadcast(&C::SetBorderCenter(play::SetBorderCenter { x, z }));
         if let Some(level) = self.border_level_ref(lp, target) {
-            self.native_world_border_center_changed(level);
+            self.native_world_border_center_changed(lp, level);
         }
         Ok(())
     }
@@ -119,7 +119,7 @@ impl ServerGame<'_> {
             None
         };
         if let Some(level) = self.border_level_ref(lp, target) {
-            self.native_world_border_bounds_changed(level, lerp_ticks);
+            self.native_world_border_bounds_changed(lp, level, lerp_ticks);
         }
         Ok(())
     }
@@ -171,7 +171,7 @@ impl ServerGame<'_> {
             && let Some(epoch) = self.common.native_lifecycle.epoch()
         {
             let level = self.level_ref(epoch, dim.key());
-            self.native_world_border_bounds_change_finish(level);
+            self.native_world_border_bounds_change_finish(lp, level);
         }
     }
     /// Apply border damage to the active player body.

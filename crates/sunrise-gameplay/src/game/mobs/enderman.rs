@@ -228,7 +228,7 @@ impl ServerGame<'_> {
         }
         self.server_process_level_events(lp)?;
         if changed {
-            self.native_entity_change_block(mob, &kind, pos, &from, &to);
+            self.native_entity_change_block(lp, mob, &kind, pos, &from, &to);
         }
         Ok(())
     }

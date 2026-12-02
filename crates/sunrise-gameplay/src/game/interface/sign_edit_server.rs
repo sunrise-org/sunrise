@@ -402,7 +402,7 @@ impl crate::game::ServerGame<'_> {
             let mut lines = p.lines.to_vec();
             let mut cancel = false;
             self.as_guest_messaged(lp, conn, |game, lp| {
-                game.native_sign_changed(mod_api::__private::SignChangedCall {
+                game.native_sign_changed(lp, mod_api::__private::SignChangedCall {
                     player: uuid,
                     name: &name,
                     dimension: &dimension,
@@ -469,7 +469,7 @@ impl crate::game::ServerGame<'_> {
             lp.pl.lan_acting_uuid,
             lp.pl.lan_acting_name.clone(),
         ) {
-            self.native_player_open_sign(player, &name, [pos.0, pos.1, pos.2], front);
+            self.native_player_open_sign(lp, player, &name, [pos.0, pos.1, pos.2], front);
         }
     }
     /// `SignBlock.otherPlayerIsEditingSign`: the sign at `key` belongs to

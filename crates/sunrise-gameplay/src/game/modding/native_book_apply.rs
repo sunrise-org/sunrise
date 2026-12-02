@@ -105,7 +105,7 @@ impl ServerGame<'_> {
             return Err(R::Denied);
         }
         let name = guest.name.clone();
-        self.native_player_recipe_book_click(opening.uuid, &name, recipe, use_max);
+        self.native_player_recipe_book_click(lp, opening.uuid, &name, recipe, use_max);
         self.apply_mod_book_plan(lp, conn, catalog, display, &plan, use_max)
     }
 
@@ -405,7 +405,7 @@ impl ServerGame<'_> {
             self.container_changed(lp, bpos);
         }
         let effects = GuestMenuEffects::take(&mut menu);
-        self.lan_mod_craft_settle_at(opening.gi, Some(pos), &mut menu);
+        self.lan_mod_craft_settle_at(lp, opening.gi, Some(pos), &mut menu);
         if let Some(host) = self.server.lan.as_mut() {
             *host.menus.entry(conn).or_default().crafting.machine = Some((opening.window, menu));
         }
@@ -482,7 +482,7 @@ impl ServerGame<'_> {
             });
         }
         let effects = GuestMenuEffects::take(&mut menu);
-        self.lan_mod_craft_settle_at(opening.gi, None, &mut menu);
+        self.lan_mod_craft_settle_at(lp, opening.gi, None, &mut menu);
         if let Some(host) = self.server.lan.as_mut() {
             host.menus.entry(conn).or_default().owned_menu = Some((opening.instance, menu));
         }
@@ -680,7 +680,7 @@ impl ServerGame<'_> {
             }
         };
         let effects = GuestMenuEffects::take(&mut menu);
-        self.lan_mod_craft_settle_at(opening.gi, None, &mut menu);
+        self.lan_mod_craft_settle_at(lp, opening.gi, None, &mut menu);
         if let Some(host) = self.server.lan.as_mut() {
             *host.menus.entry(conn).or_default().crafting.machine = Some((opening.window, menu));
         }

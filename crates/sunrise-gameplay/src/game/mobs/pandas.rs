@@ -39,7 +39,7 @@ impl ServerGame<'_> {
             };
             // Mob.aiStep: the items within the box grown by (1, 0, 1).
             if m.can_pick_up_loot()
-                && self.entity_grief(m.core.id, griefing)
+                && self.entity_grief(lp, m.core.id, griefing)
                 && m.extra.main_hand_id().is_none()
             {
                 let reach = m.bounds().inflate(Vec3::new(1.0, 0.0, 1.0));
@@ -142,7 +142,7 @@ impl ServerGame<'_> {
                 .find(|m| m.core.id == id)
                 .map(sunrise_gameplay_common::game::native_hooks::mob_kind)
                 .unwrap_or_default();
-            self.native_entity_enter_love_mode(id, &kind, lp.pl.lan_acting_uuid);
+            self.native_entity_enter_love_mode(lp, id, &kind, lp.pl.lan_acting_uuid);
             // Animal.setInLove: entity event 18, the love hearts.
             self.mob_event_particles(lp, id, 18);
         }

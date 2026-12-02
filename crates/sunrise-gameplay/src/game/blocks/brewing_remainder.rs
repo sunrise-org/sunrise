@@ -32,7 +32,7 @@ impl crate::game::ServerGame<'_> {
                         )
                         && sunrise_level::brewing::brewing_fuel(world_items!(self), s).is_some()
                 })
-                .map(|s| self.crafting_remainder(s)),
+                .map(|s| self.crafting_remainder(lp, s)),
             _ => None,
         };
         BrewingRemainder(answer)

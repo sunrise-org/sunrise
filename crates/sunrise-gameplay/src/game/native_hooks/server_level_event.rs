@@ -4,7 +4,7 @@ use crate::game::ServerGame;
 impl ServerGame<'_> {
     /// `ServerLevel.levelEvent` or `globalLevelEvent` (`global`) is about to send event `id`.
     pub(in crate::game) fn native_server_level_event(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         id: i32,
         pos: [i32; 3],
@@ -12,7 +12,7 @@ impl ServerGame<'_> {
         global: bool,
         canceled: &mut bool,
     ) {
-        self.fire_server_level_event(dimension, id, pos, data, global, canceled);
+        self.fire_server_level_event(lp, dimension, id, pos, data, global, canceled);
     }
 
     /// Whether a mod's `server_level_event` cancels this event. False, asking nobody, off the.
@@ -30,7 +30,7 @@ impl ServerGame<'_> {
         }
         let mut canceled = false;
         let dimension = lp.common.lv.dim.id();
-        self.native_server_level_event(dimension, id, pos, data, global, &mut canceled);
+        self.native_server_level_event(lp, dimension, id, pos, data, global, &mut canceled);
         canceled
     }
 }

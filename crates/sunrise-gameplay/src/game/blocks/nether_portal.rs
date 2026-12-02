@@ -687,7 +687,7 @@ impl crate::game::ServerGame<'_> {
                 "minecraft:overworld"
             };
             let corner = exit.min_corner;
-            self.native_portal_create(dim, [corner.x, corner.y, corner.z]);
+            self.native_portal_create(lp, dim, [corner.x, corner.y, corner.z]);
         }
         created
     }
@@ -1974,7 +1974,7 @@ impl crate::game::ServerGame<'_> {
             {
                 c.insert("PortalCooldown".into(), Tag::Int(cooldown));
             }
-            self.native_entity_portal(lp.common.lv.dim.id(), id, [entry.x, entry.y, entry.z]);
+            self.native_entity_portal(lp, lp.common.lv.dim.id(), id, [entry.x, entry.y, entry.z]);
         }
     }
 
@@ -2071,7 +2071,7 @@ impl crate::game::ServerGame<'_> {
                 let key = Self::chunk_of(at);
                 if self.restore_vehicle_tree_state(lp, tag, state).is_some() {
                     self.native_joins_flush(lp, false, 0);
-                    self.native_entities_load(lp.common.lv.dim.id(), [key.0, key.1], 1);
+                    self.native_entities_load(lp, lp.common.lv.dim.id(), [key.0, key.1], 1);
                 }
                 continue;
             }
@@ -2088,12 +2088,12 @@ impl crate::game::ServerGame<'_> {
             let key = ((at.x.floor() as i32) >> 4, (at.z.floor() as i32) >> 4);
             if let Some(TransferredArrivalState::Entity(state)) = transferred {
                 self.spawn_teleported_entity(lp, key, tag, Some(state));
-                self.native_entities_load(lp.common.lv.dim.id(), [key.0, key.1], 1);
+                self.native_entities_load(lp, lp.common.lv.dim.id(), [key.0, key.1], 1);
                 continue;
             }
             if immediate {
                 self.spawn_teleported_entity(lp, key, tag, None);
-                self.native_entities_load(lp.common.lv.dim.id(), [key.0, key.1], 1);
+                self.native_entities_load(lp, lp.common.lv.dim.id(), [key.0, key.1], 1);
                 continue;
             }
             match lp.common.lv

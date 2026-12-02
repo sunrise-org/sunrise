@@ -649,7 +649,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        self.native_entity_breed(parent, partner, child);
+        self.native_entity_breed(lp, parent, partner, child);
     }
 
     pub fn breed(
@@ -1146,7 +1146,7 @@ impl crate::game::ServerGame<'_> {
             || mod_api::__private::listened(mod_api::HookId::LivingConversionPost))
         .then(|| sunrise_gameplay_common::game::native_hooks::mob_kind(from));
         if !pre_checked && let Some(from_kind) = &from_kind {
-            self.native_living_conversion_pre(from.core.id, from_kind, kind, &mut cancel);
+            self.native_living_conversion_pre(lp, from.core.id, from_kind, kind, &mut cancel);
         }
         if cancel {
             return None;
@@ -1229,7 +1229,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         if let (Some(from_kind), Some(transformed_kind)) = (from_kind, transformed_kind) {
-            self.native_living_conversion_post(from.core.id, &from_kind, id, &transformed_kind);
+            self.native_living_conversion_post(lp, from.core.id, &from_kind, id, &transformed_kind);
         }
         if let Some(old) = lp.common.lv
             .entities
@@ -2649,7 +2649,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 MobEvent::DropStack { mob, stack, at } => {
-                    self.native_entity_drop_item(mob, &stack.item, stack.count as i32, at);
+                    self.native_entity_drop_item(lp, mob, &stack.item, stack.count as i32, at);
                     self.spawn_item_own(lp, stack, at, 10);
                 }
                 MobEvent::DropInventory { mob, at } => {
@@ -2661,7 +2661,7 @@ impl crate::game::ServerGame<'_> {
                         .map(|m| std::mem::take(&mut m.extra.inventory))
                         .unwrap_or_default();
                     for stack in stacks.into_iter().filter(|stack| stack.count > 0) {
-                        self.native_entity_drop_item(mob, &stack.item, stack.count as i32, at);
+                        self.native_entity_drop_item(lp, mob, &stack.item, stack.count as i32, at);
                         self.spawn_item_own(lp, stack, at, 10);
                     }
                 }
@@ -2671,7 +2671,7 @@ impl crate::game::ServerGame<'_> {
                     count,
                     at,
                 } => {
-                    self.native_entity_drop_item(mob, &item, count as i32, at);
+                    self.native_entity_drop_item(lp, mob, &item, count as i32, at);
                     // The ItemEntity constructor's motion, from the entity's
                     // own random (not the level's), so spawnAtLocation drops
                     // (a fox's berries, a panda's held food, a goat's horn)
@@ -2821,7 +2821,7 @@ impl crate::game::ServerGame<'_> {
                     self.server_level_event_at(lp, 1021, pos, 0);
                     let left = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
                     self.server_level_event_at(lp, 2001, pos, left.0 as i32);
-                    self.native_entity_break_door(mob, &kind, pos);
+                    self.native_entity_break_door(lp, mob, &kind, pos);
                 }
                 MobEvent::DestroyProgress { mob, pos, progress } => {
                     self.server_destroy_block_progress(mob as i32, pos, progress);
@@ -2866,7 +2866,7 @@ impl crate::game::ServerGame<'_> {
                                 .map(|m| m.kind.id.clone())
                         {
                             let from = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
-                            self.native_entity_change_block_pre(
+                            self.native_entity_change_block_pre(lp, 
                                 crate::game::native_hooks::fire::EntityChangeBlockPreCall {
                                     player: None,
                                     entity: Some(mob),
@@ -2888,7 +2888,7 @@ impl crate::game::ServerGame<'_> {
                                     .find(|m| m.core.id == mob)
                             {
                                 let kind = m.kind.id.clone();
-                                self.native_entity_change_block(mob, &kind, pos, &old_name, name);
+                                self.native_entity_change_block(lp, mob, &kind, pos, &old_name, name);
                             }
                         }
                     }
@@ -3697,7 +3697,7 @@ impl crate::game::ServerGame<'_> {
                 lp.pl.lan_acting_uuid,
                 lp.pl.lan_acting_name.clone(),
             ) {
-                self.native_player_bucket_entity(player, &name, id, &species);
+                self.native_player_bucket_entity(lp, player, &name, id, &species);
             }
             self.swing_arm(lp);
             return Ok(true);
@@ -3713,7 +3713,7 @@ impl crate::game::ServerGame<'_> {
                 lp.pl.lan_acting_uuid,
                 lp.pl.lan_acting_name.clone(),
             ) {
-                self.native_player_toggle_entity_age_lock(
+                self.native_player_toggle_entity_age_lock(lp, 
                     player,
                     &name,
                     entity_id,
@@ -4431,7 +4431,7 @@ impl crate::game::ServerGame<'_> {
                             let id = lp.common.lv.entities.mobs[index].core.id;
                             self.server.love_cause.insert(id, lp.pl.lan_acting);
                             let kind = lp.common.lv.entities.mobs[index].kind.id.clone();
-                            self.native_entity_enter_love_mode(
+                            self.native_entity_enter_love_mode(lp, 
                                 id,
                                 &kind,
                                 lp.pl.lan_acting_uuid,
@@ -4453,7 +4453,7 @@ impl crate::game::ServerGame<'_> {
             self.set_event_ai_target(lp, mob.0, None, lp.pl.lan_acting);
         }
         if ignited_creeper {
-            self.native_creeper_ignite(
+            self.native_creeper_ignite(lp, 
                 lp.common.lv.entities.mobs[index].core.id,
                 sunrise_sim::lan::playerdata::ints_uuid(acting),
                 &item,
@@ -5893,7 +5893,7 @@ impl crate::game::ServerGame<'_> {
                         // SmallFireball.onHitBlock: ignite the empty adjacent block.
                         let fire = [pos[0] + face[0], pos[1] + face[1], pos[2] + face[2]];
                         let may = match p.owner {
-                            Some(Who::Mob(owner)) => self.can_entity_grief(Some(owner)),
+                            Some(Who::Mob(owner)) => self.can_entity_grief(lp, Some(owner)),
                             _ => true,
                         };
                         if may
@@ -6021,7 +6021,7 @@ impl crate::game::ServerGame<'_> {
                     p.core.velocity,
                 );
                 if stack.item.as_ref() != "minecraft:experience_bottle" {
-                    self.native_potion_splash(&item, [at.x, at.y, at.z]);
+                    self.native_potion_splash(lp, &item, [at.x, at.y, at.z]);
                 }
             }
             // LlamaSpit.onHitEntity hurts only when the resolved owner is a live LivingEntity.
@@ -6342,7 +6342,7 @@ impl crate::game::ServerGame<'_> {
                 lp.pl.lan_acting_name.clone(),
             )
         {
-            self.native_player_egg_throw(player, &name);
+            self.native_player_egg_throw(lp, player, &name);
         }
         Ok(true)
     }
@@ -7845,7 +7845,7 @@ impl crate::game::ServerGame<'_> {
                 new_damage: sunrise_gameplay_common::game::durability_damage(damage),
             }];
             let mut cancel = false;
-            self.native_armor_hurt(None, id, &kind, source, &mut entries, &mut cancel);
+            self.native_armor_hurt(lp, None, id, &kind, source, &mut entries, &mut cancel);
             if cancel {
                 return;
             }
@@ -7999,7 +7999,7 @@ impl crate::game::ServerGame<'_> {
 
     /// Query the composed cluster size after the mob joins.
     pub(in crate::game) fn spawn_cluster_size(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         mob: mod_api::MobRef,
         kind: &str,
         vanilla: i32,
@@ -8014,7 +8014,7 @@ impl crate::game::ServerGame<'_> {
             return vanilla;
         }
         let mut size = vanilla;
-        self.native_spawn_cluster_size(
+        self.native_spawn_cluster_size(lp, 
             mod_api::__private::SpawnClusterSizeCall {
                 mob,
                 vanilla,
@@ -8070,7 +8070,7 @@ impl crate::game::ServerGame<'_> {
         });
         let mut native_group = given.clone();
         let mut borrowed = self.borrowed_unspawned_mob_mut(kind, at, mob);
-        self.native_finalize_spawn(mod_api::__private::FinalizeSpawnCall {
+        self.native_finalize_spawn(lp, mod_api::__private::FinalizeSpawnCall {
             dimension: lp.common.lv.dim.id(),
             kind,
             reason,
@@ -8273,14 +8273,14 @@ impl crate::game::ServerGame<'_> {
     /// `LivingEntity.dropExperience`: the experience a dying mob or player is worth once
     /// the mods have had their say; 0 when they cancel it.
     pub(in crate::game) fn living_experience_drop(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: u32,
         kind: &str,
         attacker: Option<u128>,
         original: i32,
     ) -> i32 {
         let (mut amount, mut cancel) = (original, false);
-        self.native_living_experience_drop(
+        self.native_living_experience_drop(lp, 
             entity,
             kind,
             attacker,
@@ -8341,7 +8341,7 @@ impl crate::game::ServerGame<'_> {
         if mod_api::__private::listened(mod_api::HookId::LivingDrops)
             && let Ok(mut snapshots) = drops.try_into_api()
         {
-            self.native_living_drops(mod_api::__private::LivingDropsCall {
+            self.native_living_drops(lp, mod_api::__private::LivingDropsCall {
                 entity: dying.entity,
                 kind: dying.kind,
                 player: dying.player,
@@ -9792,20 +9792,20 @@ impl crate::game::ServerGame<'_> {
     /// `EventHooks.canEntityGrief(level, entity)`: the `mob_griefing` rule,
     /// which a mod may change for `entity` (`EntityMobGriefingEvent`). No
     /// entity: the rule alone, as NeoForge.
-    pub fn can_entity_grief(&self, entity: Option<u32>) -> bool {
+    pub fn can_entity_grief(&self, lp: &crate::game::server_side::ServerTurn, entity: Option<u32>) -> bool {
         let rule = self
             .common
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING);
-        entity.map_or(rule, |entity| self.entity_grief(entity, rule))
+        entity.map_or(rule, |entity| self.entity_grief(lp, entity, rule))
     }
     /// Whether a large fireball's blast lights fire (`LargeFireball.onHit`):
     /// [`Self::can_entity_grief`] for its owner, as `getOwner()` gives it. That
     /// is the mob that shot it, or the player who owns it (the guest on `guest`,
     /// else the player in place). An owner that is gone, or none, reads the rule.
     pub fn large_fireball_fire(&self, lp: &crate::game::server_side::ServerTurn, owner: Option<Who>, guest: Option<u32>) -> bool {
-        self.can_entity_grief(match owner {
+        self.can_entity_grief(lp, match owner {
             Some(Who::Mob(id)) => Some(id),
             Some(Who::Player) => self
                 .player_entity_id_by_connection(lp, guest)
@@ -9821,7 +9821,7 @@ impl crate::game::ServerGame<'_> {
             && mod_api::__private::listened(mod_api::HookId::EntityMobGriefing)
     }
     /// [`Self::can_entity_grief`] for `entity`, with the rule already read.
-    pub(in crate::game) fn entity_grief(&self, entity: u32, rule: bool) -> bool {
+    pub(in crate::game) fn entity_grief(&self, lp: &crate::game::server_side::ServerTurn, entity: u32, rule: bool) -> bool {
         if !self.grief_hooked() {
             return rule;
         }
@@ -9829,7 +9829,7 @@ impl crate::game::ServerGame<'_> {
             return rule;
         };
         let mut can_grief = rule;
-        self.native_entity_mob_griefing(mod_api::EntityRef::new(epoch, entity), &mut can_grief);
+        self.native_entity_mob_griefing(lp, mod_api::EntityRef::new(epoch, entity), &mut can_grief);
         can_grief
     }
 }

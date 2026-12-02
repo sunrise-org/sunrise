@@ -116,7 +116,7 @@ impl ServerGame<'_> {
         } else if previous > 0 && count == 0 {
             self.post_block_game_event(lp, "minecraft:container_close", at, source, None);
         }
-        self.native_mod_container_viewers(lp.common.lv.dim.id(), at, count, previous);
+        self.native_mod_container_viewers(lp, lp.common.lv.dim.id(), at, count, previous);
     }
 
     /// Scheduled rechecks only: no player or mob walk without an open container.

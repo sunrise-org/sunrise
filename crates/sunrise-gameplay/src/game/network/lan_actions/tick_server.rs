@@ -190,7 +190,7 @@ impl crate::game::ServerGame<'_> {
         play.decay_recipe_checks();
         // commandSuggestionsProvider.tick: one answer a tick, to the latest request.
         play.server.suggestion_budget = true;
-        self.guest_try_suggestions(conn);
+        self.guest_try_suggestions(lp, conn);
         // ServerPlayer.doTick runs the body (`super.tick()`: Player.tick,
         // where NeoForge posts PlayerTickEvent.Pre/Post) unless the player
         // is a spectator touching an unloaded chunk. Decided once, before
@@ -456,7 +456,7 @@ impl crate::game::ServerGame<'_> {
                 (from, to)
             };
             if let Some(living) = living {
-                self.dispatch_living_equipment_change(living, slot, from.as_ref(), to.as_ref());
+                self.dispatch_living_equipment_change(lp, living, slot, from.as_ref(), to.as_ref());
                 if let Some(host) = self.server.lan.as_mut()
                     && let Some(play) = host.play.get_mut(&conn)
                 {

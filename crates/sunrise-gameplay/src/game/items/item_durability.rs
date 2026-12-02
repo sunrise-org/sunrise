@@ -208,7 +208,7 @@ impl crate::game::ServerGame<'_> {
                 })
                 .collect();
             let mut cancel = false;
-            self.native_armor_hurt(
+            self.native_armor_hurt(lp, 
                 Some(uuid),
                 player,
                 "minecraft:player",

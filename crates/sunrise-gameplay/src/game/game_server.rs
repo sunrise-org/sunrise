@@ -80,7 +80,7 @@ impl crate::game::ServerGame<'_> {
             lp.pl.lan_acting_uuid,
             lp.pl.lan_acting_name.clone(),
         ) {
-            self.native_player_item_cooldown(
+            self.native_player_item_cooldown(lp, 
                 player,
                 &name,
                 &stack.item,
@@ -532,7 +532,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.announce_data_bound(lp, mod_api::TagsUpdateCause::ServerDataLoad { reload: false });
         self.announce_data_maps_updated(lp, mod_api::DataMapsUpdateCause::ServerReload);
-        self.sync_recipe_content();
+        self.sync_recipe_content(lp);
         self.server.restore_player_state = true;
         self.server.rand_sequences = rand_sequences;
         // ServerLevel.getWorldBorder: the level in place reads its own saved
@@ -1821,7 +1821,7 @@ impl crate::game::ServerGame<'_> {
             lp.pl.lan_acting_uuid,
             lp.pl.lan_acting_name.clone(),
         ) {
-            self.native_can_player_sleep(player, &name, head, &mut problem);
+            self.native_can_player_sleep(lp, player, &name, head, &mut problem);
         }
         if let Some(problem) = problem {
             match problem.as_str() {
@@ -1869,7 +1869,7 @@ impl crate::game::ServerGame<'_> {
             lp.pl.lan_acting_name.clone(),
         ) {
             let mut cancel = false;
-            self.native_player_bed_enter(player, &name, head, &mut cancel);
+            self.native_player_bed_enter(lp, player, &name, head, &mut cancel);
             if cancel {
                 return;
             }
@@ -1992,7 +1992,7 @@ impl crate::game::ServerGame<'_> {
                 return Ok(UseResult::Fail);
             }
             let mut canceled = false;
-            self.native_fill_bucket(stack, hit.pos, &mut canceled);
+            self.native_fill_bucket(lp, stack, hit.pos, &mut canceled);
             if canceled {
                 return Ok(UseResult::Fail);
             }

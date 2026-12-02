@@ -23,7 +23,7 @@ impl ServerGame<'_> {
             return own;
         }
         let mut color = own;
-        self.native_map_color(lp.common.lv.dim.level(), pos, state, &mut color);
+        self.native_map_color(lp, lp.common.lv.dim.level(), pos, state, &mut color);
         if color > LAST_MAP_COLOR {
             static REFUSED: OnceLock<Mutex<HashSet<Arc<str>>>> = OnceLock::new();
             let first = REFUSED

@@ -232,7 +232,7 @@ impl crate::game::ServerGame<'_> {
                 .name
                 .clone();
             self.remove_mob_now(lp, mob, false);
-            self.native_entity_enter_block(mob, &kind, at, &block);
+            self.native_entity_enter_block(lp, mob, &kind, at, &block);
         }
     }
     /// `BeehiveBlockEntity.emptyAllLivingFromHive` with no player about.

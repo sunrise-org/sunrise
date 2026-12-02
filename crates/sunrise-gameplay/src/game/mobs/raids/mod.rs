@@ -539,7 +539,7 @@ impl crate::game::ServerGame<'_> {
             self.award_custom_stat(lp, "raid_trigger", 1);
             self.trigger_player(lp, "minecraft:voluntary_exile");
             if let Some(level) = self.level(lp, lp.common.lv.dim.id()) {
-                self.native_raid_state_change(
+                self.native_raid_state_change(lp, 
                     mod_api::RaidRef::new(level, id),
                     center,
                     "triggered",
@@ -572,7 +572,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(center) = lp.lv.raiding.raids.stop(id)
             && let Some(level) = self.level(lp, lp.common.lv.dim.id())
         {
-            self.native_raid_state_change(mod_api::RaidRef::new(level, id), center, "stopped");
+            self.native_raid_state_change(lp, mod_api::RaidRef::new(level, id), center, "stopped");
         }
     }
     pub(in crate::game::server_side) fn raid_set_omen(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: i32, level: i32) -> i32 {
@@ -769,7 +769,7 @@ impl crate::game::ServerGame<'_> {
                 && r.status != old
                 && let Some(level) = self.level(lp, lp.common.lv.dim.id())
             {
-                self.native_raid_state_change(
+                self.native_raid_state_change(lp, 
                     mod_api::RaidRef::new(level, id),
                     r.center,
                     r.status.name(),
@@ -929,7 +929,7 @@ impl crate::game::ServerGame<'_> {
                 self.mount_mob(lp, rider, id);
             }
         }
-        self.native_raid_spawn_wave(raid_id, pos, wave, spawns.len());
+        self.native_raid_spawn_wave(lp, raid_id, pos, wave, spawns.len());
     }
     /// `Raid.joinRaid` for a new raider: placed at the block's centre one
     /// above, finalized for an event, its raid buffs applied.
@@ -1646,7 +1646,7 @@ impl SiegeLevel for crate::game::server_side::ServerAt<'_, '_> {
     }
     fn village_siege_cancelled(&mut self, player: u128, attempted: [f64; 3]) -> bool {
         let mut canceled = false;
-        self.g.native_village_siege(self.lp.common.lv.dim.id(), player, attempted, &mut canceled);
+        self.g.native_village_siege(&mut *self.lp, self.lp.common.lv.dim.id(), player, attempted, &mut canceled);
         canceled
     }
 }

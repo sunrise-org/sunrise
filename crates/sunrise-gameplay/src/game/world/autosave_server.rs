@@ -6,12 +6,12 @@ pub fn autosave_interval(rate: f32) -> i64 {
 }
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn finish_player_autosaves(&mut self, wait: bool) -> Result<bool> {
+    pub(in crate::game) fn finish_player_autosaves(&mut self, lp: &mut crate::game::server_side::ServerTurn, wait: bool) -> Result<bool> {
         let saved = self.server.player_autosaves.0.completed(wait);
         if !saved.is_empty() {
             let directory = sunrise_sim::lan::playerdata::directory(&self.server.world_root);
             for player in saved {
-                self.native_player_save_to_file(player.uuid, &player.name, &directory);
+                self.native_player_save_to_file(lp, player.uuid, &player.name, &directory);
             }
         }
         self.server.player_autosaves.0.writes_finished()
@@ -30,7 +30,7 @@ impl crate::game::ServerGame<'_> {
 
     /// `ServerTickRateManager.setTickRate`: set the rate, run the hook and autosave
     /// adjustment, then send the current ticking state to clients.
-    pub(in crate::game) fn set_tick_rate(&mut self, rate: f32) -> bool {
+    pub(in crate::game) fn set_tick_rate(&mut self, lp: &mut crate::game::server_side::ServerTurn, rate: f32) -> bool {
         if !self.is_logical_server() || !rate.is_finite() {
             let mod_id = mod_api::content::crash::current_native_mod().unwrap_or("unknown");
             log::warn!(
@@ -39,7 +39,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         self.common.clock.set_rate(rate);
-        self.on_tick_rate_changed();
+        self.on_tick_rate_changed(lp);
         // A listener can retune the clock, so send its state after the notification.
         if let Some(host) = &mut self.server.lan {
             host.hub
@@ -50,9 +50,9 @@ impl crate::game::ServerGame<'_> {
 
     /// `MinecraftServer.onTickRateChanged`: mods hear of it, then a rate that
     /// asks for a shorter wait than the one already running shortens it.
-    pub(in crate::game) fn on_tick_rate_changed(&mut self) {
+    pub(in crate::game) fn on_tick_rate_changed(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         if self.is_logical_server() {
-            self.native_server_tick_rate_changed();
+            self.native_server_tick_rate_changed(lp);
         }
         let interval = self.next_autosave_interval();
         if interval < self.server.ticks_until_autosave {
@@ -82,7 +82,7 @@ impl crate::game::ServerGame<'_> {
                     self.sync_level(lp);
                 }
 
-                let _ = self.finish_player_autosaves(true);
+                let _ = self.finish_player_autosaves(lp, true);
                 match self
                     .common
                     .level
@@ -95,7 +95,7 @@ impl crate::game::ServerGame<'_> {
                         if let Some((uuid, name)) = stored_owner {
                             let directory =
                                 sunrise_sim::lan::playerdata::directory(&self.server.world_root);
-                            self.native_player_save_to_file(uuid, &name, &directory);
+                            self.native_player_save_to_file(lp, uuid, &name, &directory);
                         }
                     }
                     Err(error) => {
@@ -147,7 +147,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
 
-        let _ = self.finish_player_autosaves(true);
+        let _ = self.finish_player_autosaves(lp, true);
         owner_saved
     }
 

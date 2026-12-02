@@ -103,14 +103,14 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_section_mesh_pending_in(game: &Self::Game<'_>, section: (i32, i32, i32)) -> bool {
         game.server_section_mesh_pending_in(section)
     }
-    fn side_landing_change_cancelled(
+    fn side_landing_change_cancelled(lp: &mut crate::game::server_side::ServerTurn, 
         game: &mut Self::Game<'_>,
         player: Option<u128>,
         position: BlockPos,
         from: BlockStateId,
         to: BlockStateId,
     ) -> bool {
-        game.server_landing_change_cancelled(player, position, from, to)
+        game.server_landing_change_cancelled(lp, player, position, from, to)
     }
     fn side_tick(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>) -> Result<()> {
         game.server_tick(lp)

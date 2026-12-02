@@ -25,7 +25,7 @@ impl crate::game::ServerGame<'_> {
         }
         let mut placement = RecipeBookPlacement::Nothing;
         let ran = self.native_as_player(lp, uuid, |game, lp| {
-            game.native_recipe_book_place(mod_api::__private::RecipeBookPlaceCall {
+            game.native_recipe_book_place(lp, mod_api::__private::RecipeBookPlaceCall {
                 menu: menu_id,
                 recipe,
                 use_max_items,

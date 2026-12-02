@@ -40,7 +40,7 @@ impl ServerGame<'_> {
         entities.retain(|entity| Some(entity.id()) != source);
         self.append_blast_specials(lp, &mut entities, source, min, max);
         let dimension = lp.common.lv.dim.id();
-        self.native_explosion_detonate(dimension, center, blocks, &mut entities);
+        self.native_explosion_detonate(lp, dimension, center, blocks, &mut entities);
         entities.retain(|entity| self.native_entity_target(lp, *entity).is_some());
         lp.pl.combat.0.blast_hit_ids = entities.iter().map(|entity| entity.id()).collect();
         lp.pl.combat.0.blast_hit_list =

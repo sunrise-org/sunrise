@@ -937,7 +937,7 @@ impl crate::game::ServerGame<'_> {
             lp.pl.lan_acting_name.clone(),
         ) {
             let progress = progress_snapshot(advancement, &lp.common.pl.adv_progress);
-            self.native_player_advancement_progress(
+            self.native_player_advancement_progress(lp, 
                 mod_api::__private::PlayerAdvancementProgressCall {
                     player: uuid,
                     player_entity_id: entity_id as i32,
@@ -1004,7 +1004,7 @@ impl crate::game::ServerGame<'_> {
                         })
                         .flatten()
                         .expect("granted task's progress");
-                    self.native_player_advancement_progress(
+                    self.native_player_advancement_progress(lp, 
                         mod_api::__private::PlayerAdvancementProgressCall {
                             player: task.player,
                             player_entity_id: task.entity_id,
@@ -1077,7 +1077,7 @@ impl crate::game::ServerGame<'_> {
         ) {
             for recipe in unlocked {
                 let mut cancel = false;
-                self.native_player_recipe_discovered(player, &name, recipe, &mut cancel);
+                self.native_player_recipe_discovered(lp, player, &name, recipe, &mut cancel);
                 if cancel {
                     refused.push(recipe.clone());
                 } else {
@@ -1184,7 +1184,7 @@ impl crate::game::ServerGame<'_> {
             lp.pl.lan_acting_uuid,
             lp.pl.lan_acting_name.clone(),
         ) {
-            self.native_player_advancement_done(player, &name, &a.id);
+            self.native_player_advancement_done(lp, player, &name, &a.id);
         }
         if self.defer_merchant_reward(lp, a) {
             return;
@@ -1364,7 +1364,7 @@ impl crate::game::ServerGame<'_> {
                 &lp.common.pl.offhand,
             );
             let player = self.native_acting_id(lp);
-            self.native_player_inventory_changed(player, &stacks);
+            self.native_player_inventory_changed(lp, player, &stacks);
         }
         let stacks: Vec<ItemView> = lp.common.pl
             .inventory

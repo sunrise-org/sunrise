@@ -66,7 +66,7 @@ impl ServerGame<'_> {
                 };
                 let remainders = recipes
                     .remainders_rect(&self.common.loop_context, id, &grid, w, w, h, &|s| {
-                        self.crafting_remainder(s)
+                        self.crafting_remainder(lp, s)
                     })
                     .into_iter()
                     .map(|stack| stack.try_into_api().map_err(|_| InvalidItem))

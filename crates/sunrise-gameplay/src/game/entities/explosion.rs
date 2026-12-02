@@ -922,7 +922,7 @@ impl crate::game::ServerGame<'_> {
         }
         if !spectator {
             let mut push = [dir[0] * power, dir[1] * power, dir[2] * power];
-            self.native_explosion_knockback(
+            self.native_explosion_knockback(lp, 
                 lp.common.lv.dim.id(),
                 center,
                 blocks,
@@ -1238,8 +1238,8 @@ impl crate::game::ServerGame<'_> {
                     position: Some(center),
                     direct_type: None,
                 };
-                let creative = self.creative_damage_source_id(source.causing);
-                let vanilla = self.saved_refuses_damage($id as u32, damage_type, creative);
+                let creative = self.creative_damage_source_id(lp, source.causing);
+                let vanilla = self.saved_refuses_damage(lp, $id as u32, damage_type, creative);
                 crate::game::entity_server::damage_level_of!(lp; 
                     self,
                     lp.pl.combat.0.attack(),
@@ -1559,7 +1559,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 let k = f64::from(knockback);
                 let mut velocity = [push.x * k, push.y * k, push.z * k];
-                self.native_explosion_knockback(
+                self.native_explosion_knockback(lp, 
                     lp.common.lv.dim.id(),
                     center,
                     blocks,
@@ -1723,7 +1723,7 @@ impl crate::game::ServerGame<'_> {
     /// `ServerExplosion.shouldAffectBlocklikeEntities`'s griefing read:
     /// `canEntityGrief` for the exploding entity (`this.source`), the rule without one.
     fn blast_griefs(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
-        self.can_entity_grief(lp.pl.combat.0.explosion_source)
+        self.can_entity_grief(lp, lp.pl.combat.0.explosion_source)
     }
     /// A mob causes the blast (`source.getEntity() instanceof Mob`) and
     /// `canEntityGrief` refuses it: decorations take no harm.
@@ -1746,7 +1746,7 @@ impl crate::game::ServerGame<'_> {
                 .map(|c| c.entity.0),
             None => self.blast_attacker(lp).map(|(id, _)| id),
         };
-        mob.is_some_and(|id| !self.can_entity_grief(Some(id)))
+        mob.is_some_and(|id| !self.can_entity_grief(lp, Some(id)))
     }
     /// `Entity.isInWater` for an entity box: `updateFluidInteraction` over the box.
     pub(in crate::game::server_side) fn bounds_in_water(
@@ -1855,14 +1855,14 @@ impl crate::game::ServerGame<'_> {
     /// `ExplosionEvent.Start` for the explosion `start`: true when a mod
     /// cancels it, and nothing of it happens.
     pub(in crate::game::server_side) fn explosion_start_cancelled(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         start: &ExplosionStart<'_>,
     ) -> bool {
         if !mod_api::__private::listened(mod_api::HookId::ExplosionStart) {
             return false;
         }
         let mut cancel = false;
-        self.native_explosion_start(start, &mut cancel);
+        self.native_explosion_start(lp, start, &mut cancel);
         cancel
     }
     /// Paintings and cushions in reach (`BlockAttachedEntity.hurtServer`).
@@ -2054,10 +2054,10 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<()> {
         let start = self.explosion_start(lp, center, radius, interaction, fire, damage_type);
         if self.common.is_logical_server() {
-            if self.explosion_start_cancelled(&start) {
+            if self.explosion_start_cancelled(lp, &start) {
                 return Ok(());
             }
-            self.native_explosion_prime(center, radius);
+            self.native_explosion_prime(lp, center, radius);
         }
         // Explosion.explode: the blast is heard.
         let ctx = sunrise_level::sculk::Context::default();
@@ -2380,7 +2380,7 @@ impl crate::game::ServerGame<'_> {
         radius: f32,
         blast: ExplosionSource,
     ) -> Result<()> {
-        let interaction = if !self.can_entity_grief(source) {
+        let interaction = if !self.can_entity_grief(lp, source) {
             BlockInteraction::Keep
         } else {
             self.destroy_type(sunrise_game_data::gamerules::vanilla::TNT_EXPLOSION_DROP_DECAY)

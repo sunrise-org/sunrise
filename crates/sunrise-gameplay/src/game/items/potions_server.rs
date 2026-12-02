@@ -210,7 +210,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(living) = self.effect_living_ref(lp, entity)
             && let Some(key) = key
         {
-            self.native_mob_effect_applicable(living, key, &mut answered);
+            self.native_mob_effect_applicable(lp, living, key, &mut answered);
         }
         match answered {
             Some(EffectApplicable::Allow) => true,
@@ -268,7 +268,7 @@ impl crate::game::ServerGame<'_> {
                 effect.visible,
                 effect.show_icon,
             );
-            self.native_mob_effect_added(living, old.as_ref(), &incoming, source);
+            self.native_mob_effect_added(lp, living, old.as_ref(), &incoming, source);
         }
         let new = lp.common.pl.potion_effects.get(id).is_none();
         let changed = self.apply_player_effect(lp, effect);
@@ -286,7 +286,7 @@ impl crate::game::ServerGame<'_> {
                 && let Some(key) = key
                 && let Some(living) = self.effect_living_ref(lp, None)
             {
-                self.native_on_effect_added(key, living, amp);
+                self.native_on_effect_added(lp, key, living, amp);
             }
         }
         if id == "absorption"
@@ -360,7 +360,7 @@ impl crate::game::ServerGame<'_> {
                 instance.visible,
                 instance.show_icon,
             );
-            self.native_mob_effect_added(living, old.as_ref(), &incoming, source);
+            self.native_mob_effect_added(lp, living, old.as_ref(), &incoming, source);
         }
         let Some((new, changed)) = self.mutate_mob_effects(lp, id, Some(name), |mob| {
             let new = !mob.has_effect(name);
@@ -384,7 +384,7 @@ impl crate::game::ServerGame<'_> {
                 && let Some(key) = key
                 && let Some(living) = self.effect_living_ref(lp, Some(id as i32))
             {
-                self.native_on_effect_added(key, living, amplifier);
+                self.native_on_effect_added(lp, key, living, amplifier);
             }
         }
         changed
@@ -420,7 +420,7 @@ impl crate::game::ServerGame<'_> {
             // next one is asked with this one still in place, as in vanilla.
             let mut cancel = false;
             if let Some(living) = self.effect_living_ref(lp, None) {
-                self.native_mob_effect_remove(
+                self.native_mob_effect_remove(lp, 
                     living,
                     mod_api::__private::effect_key_by_index(
                         current
@@ -692,7 +692,7 @@ impl crate::game::ServerGame<'_> {
                     );
                     game.projectile_landed_event(lp, t.id, thrower, [hit_at.x, hit_at.y, hit_at.z]);
                     if item != "minecraft:experience_bottle" {
-                        game.native_potion_splash(&item, [hit_at.x, hit_at.y, hit_at.z]);
+                        game.native_potion_splash(lp, &item, [hit_at.x, hit_at.y, hit_at.z]);
                     }
                     continue;
                 }
@@ -724,7 +724,7 @@ impl crate::game::ServerGame<'_> {
                     );
                     game.projectile_block_landed_event(lp, t.id, thrower, pos);
                     if item != "minecraft:experience_bottle" {
-                        game.native_potion_splash(&item, [hit_at.x, hit_at.y, hit_at.z]);
+                        game.native_potion_splash(lp, &item, [hit_at.x, hit_at.y, hit_at.z]);
                     }
                     crate::game::record_departure!(
                         game.common.lv.dim,
@@ -1321,7 +1321,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         // `WeavingMobEffect.onMobRemoved`: `canEntityGrief` for the dying mob.
-        if effects.contains(&"weaving") && (player || self.can_entity_grief(bearer)) {
+        if effects.contains(&"weaving") && (player || self.can_entity_grief(lp, bearer)) {
             self.spawn_cobwebs_around(lp, 
                 [
                     feet.x.floor() as i32,
@@ -1594,7 +1594,7 @@ impl crate::game::ServerGame<'_> {
                 None => [-motion.x, -motion.y, -motion.z],
             };
             self.spawn_orbs_toward(lp, [at.x, at.y, at.z], roughly, value as u32);
-            self.native_exp_bottle([at.x, at.y, at.z], value as u32);
+            self.native_exp_bottle(lp, [at.x, at.y, at.z], value as u32);
             return;
         }
         // Projectile.onHit calls onHitBlock first, then the potion's
@@ -2378,7 +2378,7 @@ impl EffectTickHost for crate::game::server_side::ServerAt<'_, '_> {
         };
         let index = effect.registry_index.expect("active effect registry index");
         let mut cancel = false;
-        self.g.native_mob_effect_expired(
+        self.g.native_mob_effect_expired(&*self.lp, 
             player,
             mod_api::__private::effect_key_by_index(index).expect("effects resolved at load"),
             effect.amplifier,
@@ -2438,7 +2438,7 @@ impl sunrise_sim::mobs::ModEffectTicks for crate::game::server_side::ServerAt<'_
         if let Some(living) = self.g.effect_living_ref(&*self.lp, Some(mob as i32))
             && let Some(effect) = mod_api::__private::effect_key_by_index(effect)
         {
-            self.g.native_mob_effect_expired(living, effect, amplifier, cancel);
+            self.g.native_mob_effect_expired(&*self.lp, living, effect, amplifier, cancel);
         }
     }
 }

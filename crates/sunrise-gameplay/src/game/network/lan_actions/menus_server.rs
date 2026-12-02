@@ -161,7 +161,7 @@ impl crate::game::ServerGame<'_> {
         let (uuid, name) = (guest.uuid, guest.name.clone());
         let hook = |game: &mut Self| {
             let mut cancel = false;
-            game.native_container_opened(uuid, &name, kind, pos, &mut cancel);
+            game.native_container_opened(lp, uuid, &name, kind, pos, &mut cancel);
             !cancel
         };
         // The guest whose turn it is is in place already.

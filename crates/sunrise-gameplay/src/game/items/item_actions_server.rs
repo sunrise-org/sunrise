@@ -23,7 +23,7 @@ impl crate::game::ServerGame<'_> {
             _ => mod_fluid.map_or("minecraft:water", |fluid| fluid.get().id.as_str()),
         };
         let mut cancel = false;
-        self.native_bucket_empty(uuid, &name, pos, fluid, &mut cancel);
+        self.native_bucket_empty(lp, uuid, &name, pos, fluid, &mut cancel);
         cancel
     }
     /// `Player.interactOn` with the acting hand: whether it took the click. A
@@ -66,7 +66,7 @@ impl crate::game::ServerGame<'_> {
             let stack = self.common.held(&lp.common).cloned();
             let mut claimed = false;
             if let Some(location) = location {
-                self.native_entity_interact_specific(
+                self.native_entity_interact_specific(lp, 
                     id,
                     &kind,
                     stack.as_ref(),

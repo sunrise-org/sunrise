@@ -10,7 +10,7 @@ impl crate::game::ServerGame<'_> {
     /// the spread's other entities, its random draws and its feedback are
     /// unchanged.
     pub(in crate::game) fn native_spread_players_teleport(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         entity: u32,
         player: Option<u128>,
@@ -18,6 +18,6 @@ impl crate::game::ServerGame<'_> {
         target: &mut [f64; 3],
         cancel: &mut bool,
     ) {
-        self.fire_spread_players_teleport(dimension, entity, player, from, target, cancel);
+        self.fire_spread_players_teleport(lp, dimension, entity, player, from, target, cancel);
     }
 }

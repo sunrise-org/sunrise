@@ -496,7 +496,7 @@ impl ServerGame<'_> {
         if loved {
             self.server.love_cause.insert(id, lp.pl.lan_acting);
             let kind = lp.common.lv.entities.mobs[index].kind.id.clone();
-            self.native_entity_enter_love_mode(id, &kind, lp.pl.lan_acting_uuid);
+            self.native_entity_enter_love_mode(lp, id, &kind, lp.pl.lan_acting_uuid);
             self.mob_event_particles(lp, id, 18);
         }
         self.consume_held(lp);
@@ -789,7 +789,7 @@ impl ServerGame<'_> {
             .map(|m| m.kind.id.clone())
         {
             let owner = sunrise_sim::lan::playerdata::ints_uuid(owner);
-            self.native_entity_tame(mob, &kind, Some(owner));
+            self.native_entity_tame(lp, mob, &kind, Some(owner));
         }
     }
     pub(in crate::game::server_side) fn mount_event(&mut self, lp: &mut crate::game::server_side::ServerTurn, e: &MobEvent) {

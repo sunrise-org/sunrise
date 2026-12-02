@@ -312,7 +312,7 @@ impl crate::game::ServerGame<'_> {
                         lp.pl.lan_acting_uuid,
                         lp.pl.lan_acting_name.clone(),
                     ) {
-                        self.native_player_flower_pot_manipulate(
+                        self.native_player_flower_pot_manipulate(lp, 
                             player, &name, hit.pos, &used.item,
                         );
                     }
@@ -591,7 +591,7 @@ impl crate::game::ServerGame<'_> {
             let player = sunrise_sim::lan::playerdata::ints_uuid(self.acting_player_uuid(lp));
             let name = self.acting_player_name(lp).to_owned();
             let (hand, mut cancel) = (self.common.hand, false);
-            self.native_arrow_nock(player, &name, &stack, hand, has_ammo, &mut cancel);
+            self.native_arrow_nock(lp, player, &name, &stack, hand, has_ammo, &mut cancel);
             if has_ammo && !cancel {
                 self.start_using_item(lp);
             }
@@ -840,7 +840,7 @@ impl crate::game::ServerGame<'_> {
         };
         let mut charge = i32::try_from(ticks).unwrap_or(i32::MAX);
         let mut canceled = false;
-        self.native_arrow_loose(stack, true, &mut charge, &mut canceled);
+        self.native_arrow_loose(lp, stack, true, &mut charge, &mut canceled);
         let Some(power) = item_use::bow_release_power(true, charge, canceled) else {
             return;
         };

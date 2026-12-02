@@ -395,7 +395,7 @@ impl crate::game::ServerGame<'_> {
         if !brewed.is_empty() || !brewed_potion_takes.is_empty() {
             self.as_guest(lp, conn, |g, lp| {
                 for stack in &brewed_potion_takes {
-                    g.native_player_brewed_potion(uuid, entity_id, stack);
+                    g.native_player_brewed_potion(lp, uuid, entity_id, stack);
                 }
                 for stack in &brewed {
                     g.trigger_brewed_potion(lp, stack);
@@ -409,7 +409,7 @@ impl crate::game::ServerGame<'_> {
             self.as_guest(lp, conn, |g, lp| {
                 let player = g.native_acting_id(lp);
                 for (recipe, stack, inputs) in &item_crafted {
-                    g.native_item_crafted(player, recipe, stack, inputs);
+                    g.native_item_crafted(lp, player, recipe, stack, inputs);
                 }
             });
         }
@@ -443,7 +443,7 @@ impl crate::game::ServerGame<'_> {
             .map(|(_, stack)| stack);
         if mod_api::__private::listened(mod_api::HookId::PrepareItemCraft) {
             let name = g.name.clone();
-            self.native_prepare_item_craft(uuid, &name, None, &mut result);
+            self.native_prepare_item_craft(lp, uuid, &name, None, &mut result);
         }
         let Some(host) = self.server.lan.as_mut() else {
             return;
@@ -838,7 +838,7 @@ impl crate::game::ServerGame<'_> {
             let needs_preview = shown.is_none();
             menu.load_container(&env, &items, shown);
             if needs_preview && let Some(craft) = menu.mod_crafting() {
-                self.lan_mod_craft_settle(gi, pos, &mut menu);
+                self.lan_mod_craft_settle(lp, gi, pos, &mut menu);
                 refreshed_result = Some(craft.result);
             }
         }
@@ -1164,7 +1164,7 @@ impl crate::game::ServerGame<'_> {
                 })
                 .is_ok();
             if applied && refresh(self, &mut menu) {
-                self.lan_mod_craft_settle(gi, pos, &mut menu);
+                self.lan_mod_craft_settle(lp, gi, pos, &mut menu);
             }
             if !applied {
                 menu.restore(original);
@@ -1246,7 +1246,7 @@ impl crate::game::ServerGame<'_> {
                 .is_some_and(live)
             {
                 for slot in self
-                    .lan_mod_craft_settle(gi, pos, &mut menu)
+                    .lan_mod_craft_settle(lp, gi, pos, &mut menu)
                     .into_iter()
                     .chain(refreshed_result)
                 {
@@ -1442,7 +1442,7 @@ impl crate::game::ServerGame<'_> {
                 }
             },
             RecipePlacementIntent::Vanilla { display, .. } => {
-                self.native_player_recipe_book_click(player, &name, &id, use_max);
+                self.native_player_recipe_book_click(lp, player, &name, &id, use_max);
                 // The writable listener may have replaced the menu, moved the player or changed
                 // their mode: place only into the menu the click named, with the live mode.
                 let Some((gi, creative)) =
@@ -1597,7 +1597,7 @@ impl crate::game::ServerGame<'_> {
     /// do and which cells are missing or craftable, `menu_transfer_answer`). None when no part
     /// answers, the window isn't the guest's mod menu, or no mod listens.
     fn guest_menu_transfer(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         container: i32,
         recipe: &str,
@@ -1617,7 +1617,7 @@ impl crate::game::ServerGame<'_> {
         }
         let (player, menu_id) = (g.uuid, menu.registry_id.to_string());
         let pos = menu.pos.map(|(x, y, z)| [x, y, z]);
-        self.menu_transfer_answer(player, &menu_id, pos, recipe, max, dry_run)
+        self.menu_transfer_answer(lp, player, &menu_id, pos, recipe, max, dry_run)
     }
 
     pub fn guest_recipe_transfer(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, data: &[u8]) {
@@ -1638,7 +1638,7 @@ impl crate::game::ServerGame<'_> {
         };
         let blocked = container == 0 && (g.menu.is_some() || g.creative());
         // A mod menu's part moves the ingredients itself; without one the grid transfer runs.
-        let answered = self.guest_menu_transfer(gi, container, &id, all, false);
+        let answered = self.guest_menu_transfer(lp, gi, container, &id, all, false);
         let result = if let Some(answer) = answered {
             recipes::transfer_outcome(answer.result)
         } else if blocked {
@@ -1697,7 +1697,7 @@ impl crate::game::ServerGame<'_> {
         play.server.recipe_checks += RECIPE_CHECK_COST;
         // A mod menu's part answers with its own cells; the grid's check names the
         // missing ones with `Missing` and never craftable ones.
-        let answered = self.guest_menu_transfer(gi, container, &id, false, true);
+        let answered = self.guest_menu_transfer(lp, gi, container, &id, false, true);
         let check = answered.unwrap_or_else(|| {
             let check = if container == 0 && unavailable {
                 None
@@ -1931,7 +1931,7 @@ impl crate::game::ServerGame<'_> {
             let (uuid, name) = (guest.uuid, guest.name.clone());
             let mut result = menu.slot(0).cloned();
             let vanilla = result.clone();
-            self.native_prepare_item_craft(uuid, &name, Some(pos), &mut result);
+            self.native_prepare_item_craft(lp, uuid, &name, Some(pos), &mut result);
             if result != vanilla && !changed.contains(&0) {
                 changed.push(0);
             }
@@ -2074,7 +2074,7 @@ impl crate::game::ServerGame<'_> {
             }
             self.container_changed(lp, pos);
         }
-        self.lan_mod_craft_settle(gi, pos, &mut menu);
+        self.lan_mod_craft_settle(lp, gi, pos, &mut menu);
         *self
             .server
             .lan
@@ -2105,7 +2105,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return Vec::new();
         };
-        self.native_recipe_sources(uuid, t.id, [pos.0, pos.1, pos.2], &mut asked);
+        self.native_recipe_sources(lp, uuid, t.id, [pos.0, pos.1, pos.2], &mut asked);
         let mut sources = Vec::new();
         let mut seen = std::collections::HashSet::new();
         for [x, y, z] in asked {
@@ -2174,7 +2174,7 @@ impl crate::game::ServerGame<'_> {
         );
         let mut scratch = std::mem::take(&mut self.server.link_scratch);
         scratch.asked.clear();
-        self.native_menu_links(uuid, t.id, [pos.0, pos.1, pos.2], &mut scratch.asked);
+        self.native_menu_links(lp, uuid, t.id, [pos.0, pos.1, pos.2], &mut scratch.asked);
         scratch.links.clear();
         scratch.seen.clear();
         for &at in &scratch.asked {
@@ -2250,16 +2250,16 @@ impl crate::game::ServerGame<'_> {
     /// as on a crafting table's), which goes into `menu` and is what the guest
     /// is shown from now on. The result's slot when the mods changed it.
     fn lan_mod_craft_settle(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         pos: (i32, i32, i32),
         menu: &mut Menu,
     ) -> Option<usize> {
-        self.lan_mod_craft_settle_at(gi, Some(pos), menu)
+        self.lan_mod_craft_settle_at(lp, gi, Some(pos), menu)
     }
 
     pub(in crate::game) fn lan_mod_craft_settle_at(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         pos: Option<(i32, i32, i32)>,
         menu: &mut Menu,
@@ -2281,7 +2281,7 @@ impl crate::game::ServerGame<'_> {
         // preview over what the click left unless the inputs changed.
         if !same_grid {
             let (uuid, name) = (guest.uuid, guest.name.clone());
-            self.native_prepare_item_craft(
+            self.native_prepare_item_craft(lp, 
                 uuid,
                 &name,
                 pos.map(|(x, y, z)| [x, y, z]),
@@ -2357,7 +2357,7 @@ impl crate::game::ServerGame<'_> {
         self.guest_menu_op(lp, gi, &mut menu, |menu, env| {
             menu.load_container(env, &items, None);
         });
-        self.lan_mod_craft_settle(gi, pos, &mut menu);
+        self.lan_mod_craft_settle(lp, gi, pos, &mut menu);
     }
 
     /// `CraftingMenu.slotsChanged` for the guests' mod crafting menus: the

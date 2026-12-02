@@ -88,7 +88,7 @@ impl ServerGame<'_> {
             lp.common.lv.world.random = random;
             let step = if needs_part {
                 let mut furnace = furnace.clone();
-                let step = plan.apply(&mut furnace, &mut drops, |s| self.crafting_remainder(s));
+                let step = plan.apply(&mut furnace, &mut drops, |s| self.crafting_remainder(lp, s));
                 lp.common.lv
                     .world
                     .block_entities
@@ -126,13 +126,13 @@ impl ServerGame<'_> {
             self.container_changed(lp, pos);
         }
         if let Some(item) = smelting {
-            self.native_furnace_start_smelt([pos.0, pos.1, pos.2], &item);
+            self.native_furnace_start_smelt(lp, [pos.0, pos.1, pos.2], &item);
         }
         if let Some(fuel) = burning {
-            self.native_furnace_burn([pos.0, pos.1, pos.2], &fuel);
+            self.native_furnace_burn(lp, [pos.0, pos.1, pos.2], &fuel);
         }
         if let Some((Some(item), result)) = smelted {
-            self.native_furnace_smelt([pos.0, pos.1, pos.2], &item, &result);
+            self.native_furnace_smelt(lp, [pos.0, pos.1, pos.2], &item, &result);
         }
         for stack in drops {
             self.campfire_drop(lp, pos, stack);

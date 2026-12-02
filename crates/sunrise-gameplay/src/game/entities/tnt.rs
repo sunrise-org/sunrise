@@ -22,7 +22,7 @@ impl ServerGame<'_> {
     /// (`native_tnt_primed`); the acting guest, if any, is its player.
     pub(in crate::game) fn tnt_prime_allowed(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: BlockPos) -> bool {
         let mut cancel = false;
-        self.native_tnt_primed(
+        self.native_tnt_primed(lp, 
             lp.pl.lan_acting_uuid,
             [pos.x, pos.y, pos.z],
             &mut cancel,

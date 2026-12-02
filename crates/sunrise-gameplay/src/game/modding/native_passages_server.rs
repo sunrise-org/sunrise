@@ -217,7 +217,7 @@ impl crate::game::ServerGame<'_> {
         );
         let mut cancel = false;
         let at = Vec3::new(from[0], from[1], from[2]);
-        self.native_player_passage_cross(player, id, at, &mut cancel);
+        self.native_player_passage_cross(lp, player, id, at, &mut cancel);
         if cancel {
             return Err(Refusal::Vetoed);
         }

@@ -112,7 +112,7 @@ impl ServerGame<'_> {
             let mut position = self.common.level.world_spawn.unwrap_or([0, 0, 0]);
             let mut rotation = self.common.level.world_spawn_angle;
             let mut cancel = false;
-            self.native_create_spawn_position(&mut position, &mut rotation, &mut cancel);
+            self.native_create_spawn_position(lp, &mut position, &mut rotation, &mut cancel);
             if cancel {
                 self.server.spawn_hook_cancelled = true;
                 self.common.level.world_spawn = Some(position);

@@ -87,7 +87,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let mut cancel = false;
-        self.native_hanging_place(uuid, &name, kind, pos, &mut cancel);
+        self.native_hanging_place(lp, uuid, &name, kind, pos, &mut cancel);
         cancel
     }
     /// Asks the mods whether a hanging entity of type `kind` at `pos` may
@@ -109,7 +109,7 @@ impl crate::game::ServerGame<'_> {
             None
         };
         let mut cancel = false;
-        self.native_hanging_break(player, kind, pos, &mut cancel);
+        self.native_hanging_break(lp, player, kind, pos, &mut cancel);
         cancel
     }
     /// `ItemFrameItem.useOn`.
@@ -272,7 +272,7 @@ impl crate::game::ServerGame<'_> {
                 .and_then(|f| f.item.as_ref())
                 .map_or_else(String::new, |s| s.item.to_string());
             let rotation = frame.map_or(0, |f| f.rotation);
-            self.native_player_item_frame_change(
+            self.native_player_item_frame_change(lp, 
                 player,
                 &name,
                 entity_id,
@@ -469,7 +469,7 @@ impl crate::game::ServerGame<'_> {
                 lp.pl.lan_acting_name.clone(),
             )
         {
-            self.native_player_item_frame_change(
+            self.native_player_item_frame_change(lp, 
                 player,
                 &name,
                 entity_id,

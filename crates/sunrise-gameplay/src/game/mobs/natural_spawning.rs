@@ -881,7 +881,7 @@ impl SpawnLevel for GameLevel<'_, '_> {
             return default_result;
         }
         let mut result = SpawnCheck::Default;
-        self.game.native_mob_spawn_placement_check(
+        self.game.native_mob_spawn_placement_check(&*self.lp, 
             mod_api::__private::MobSpawnPlacementCheckCall {
                 dimension: self.lp.common.lv.dim.id(),
                 kind: entity,
@@ -1049,7 +1049,7 @@ impl NaturalLevel for GameLevel<'_, '_> {
         ];
         let borrowed = self.game.borrowed_unspawned_mob(entity, at, Some(mob));
         self.game
-            .native_mob_spawn_position_check(mod_api::__private::MobSpawnPositionCheckCall {
+            .native_mob_spawn_position_check(&*self.lp, mod_api::__private::MobSpawnPositionCheckCall {
                 dimension: self.lp.common.lv.dim.id(),
                 kind: entity,
                 reason,
@@ -1071,7 +1071,7 @@ impl NaturalLevel for GameLevel<'_, '_> {
     #[inline]
     fn potential_spawns(&self, category: Category, pos: [i32; 3], entries: &mut Vec<SpawnEntry>) {
         let mut canceled = false;
-        self.game.native_potential_spawns(
+        self.game.native_potential_spawns(&*self.lp, 
             self.lp.common.lv.dim.id(),
             category.name(),
             pos,
@@ -2178,7 +2178,7 @@ impl<'a> crate::game::ServerGame<'a> {
                     self.lend_epoch(),
                     mob_id.unwrap_or(id),
                 ));
-                let limit = self.spawn_cluster_size(mob_ref, &kind, vanilla);
+                let limit = self.spawn_cluster_size(lp, mob_ref, &kind, vanilla);
                 cluster.check_limit(candidate, limit, true);
             } else {
                 log::error!("natural spawn admission lost candidate {id}");

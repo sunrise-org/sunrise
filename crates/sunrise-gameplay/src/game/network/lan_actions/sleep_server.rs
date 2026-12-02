@@ -53,7 +53,7 @@ impl crate::game::ServerGame<'_> {
         if mod_api::__private::listened(mod_api::HookId::SleepStatusAnnounce) {
             let mut canceled = false;
             let dimension = lp.common.lv.dim.id();
-            self.native_sleep_status_announce(
+            self.native_sleep_status_announce(lp, 
                 dimension,
                 sleeping,
                 active,
@@ -99,7 +99,7 @@ impl crate::game::ServerGame<'_> {
             .int_at(sunrise_game_data::gamerules::vanilla::PLAYERS_SLEEPING_PERCENTAGE);
         let mut canceled = false;
         let dimension = lp.common.lv.dim.id();
-        self.native_sleep_skip_night(dimension, percentage, sleeping, active, &mut canceled);
+        self.native_sleep_skip_night(lp, dimension, percentage, sleeping, active, &mut canceled);
         // The listener's writes (`PlayerRef::set_sleep_timer`, a teleport) can leave too
         // few sleepers; the night is then not skipped, as the counts it answered are gone.
         !canceled && self.enough_slept(lp)
@@ -155,7 +155,7 @@ impl crate::game::ServerGame<'_> {
                 let problem = self.sleep_problem(lp, true, true);
                 let mut may_continue = None;
                 if let Some(name) = name.as_deref() {
-                    self.native_can_continue_sleeping(
+                    self.native_can_continue_sleeping(lp, 
                         uuid,
                         name,
                         "minecraft:player",
@@ -170,7 +170,7 @@ impl crate::game::ServerGame<'_> {
                 let problem = self.sleep_problem(lp, bed_exists, false);
                 let mut may_continue = None;
                 if let Some(name) = name.as_deref() {
-                    self.native_can_continue_sleeping(
+                    self.native_can_continue_sleeping(lp, 
                         uuid,
                         name,
                         "minecraft:player",
@@ -195,7 +195,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         if let Some((player, name)) = identity {
-            self.native_player_deep_sleep(player, &name);
+            self.native_player_deep_sleep(lp, player, &name);
         }
     }
     /// `SleepStatus.update`'s counts over the host's player and the guests:
@@ -243,7 +243,7 @@ impl crate::game::ServerGame<'_> {
             .int_at(sunrise_game_data::gamerules::vanilla::PLAYERS_SLEEPING_PERCENTAGE);
         let mut needed = ((active * i64::from(percentage.max(0)) + 99) / 100).max(1);
         if percentage <= 100 && mod_api::__private::listened(mod_api::HookId::SleepersNeeded) {
-            self.native_sleepers_needed(lp.common.lv.dim.id(), percentage, active, &mut needed);
+            self.native_sleepers_needed(lp, lp.common.lv.dim.id(), percentage, active, &mut needed);
             needed = needed.max(1);
         }
         needed
@@ -266,7 +266,7 @@ impl crate::game::ServerGame<'_> {
             && mod_api::__private::listened(mod_api::HookId::PlayerBedLeave)
         {
             let name = g.name.clone();
-            self.native_player_bed_leave(player, &name, head, wake_immediately, update_level);
+            self.native_player_bed_leave(lp, player, &name, head, wake_immediately, update_level);
         }
         // The list may have changed, and a reconnect can share the departing guest's UUID.
         // Find the same connection; `wake` does nothing if the listener already woke it.

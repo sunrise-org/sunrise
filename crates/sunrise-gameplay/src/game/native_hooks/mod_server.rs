@@ -112,7 +112,7 @@ impl crate::game::ServerGame<'_> {
         let m = &lp.common.lv.entities.mobs[index];
         let (entity, kind) = (m.core.id, mob_kind(m));
         let mut cancel = false;
-        self.native_animal_tame(tamer, tamer_entity_id, entity, &kind, &mut cancel);
+        self.native_animal_tame(lp, tamer, tamer_entity_id, entity, &kind, &mut cancel);
         cancel
     }
     /// The [`Attack`] of `attacker` (an entity id, 0 for none) for the level a hit lands in
@@ -334,7 +334,7 @@ impl crate::game::ServerGame<'_> {
         let to = facts.get(state).name.clone();
         self.level_set(lp, pos, state)?;
         if let Some(kind) = kind {
-            self.native_entity_change_block(mob, &kind, pos, &from, &to);
+            self.native_entity_change_block(lp, mob, &kind, pos, &from, &to);
         }
         Ok(())
     }
@@ -416,7 +416,7 @@ impl crate::game::ServerGame<'_> {
         let loaded = std::mem::take(&mut lp.common.lv.world.loaded_chunks);
         let dimension = lp.common.lv.dim.id();
         for (x, z, new) in loaded {
-            self.native_chunk_load(dimension, [x, z], new);
+            self.native_chunk_load(lp, dimension, [x, z], new);
         }
     }
     pub(in crate::game) fn server_chunks_unloaded(
@@ -486,7 +486,7 @@ impl crate::game::ServerGame<'_> {
                         .ok()
                         .and_then(|id| self.entity(lp, id))
                     {
-                        self.native_minecart_pass(state, pos, entity);
+                        self.native_minecart_pass(lp, state, pos, entity);
                     }
                 }
                 Pending::Landed(landed) => {
@@ -512,7 +512,7 @@ impl crate::game::ServerGame<'_> {
         self.native_joins_flush(lp, false, 0);
     }
     pub(in crate::game) fn placement_canceled(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         placer: Option<EntityRef>,
         pos: BlockPos,
         state: BlockStateId,
@@ -534,7 +534,7 @@ impl crate::game::ServerGame<'_> {
             Placement::Single
         };
         let mut canceled = false;
-        self.native_entity_place(placer, pos, state, placed_against, placement, &mut canceled);
+        self.native_entity_place(lp, placer, pos, state, placed_against, placement, &mut canceled);
         canceled
     }
     /// Let `entity_place` veto exactly the decision the world will apply. If the
@@ -599,7 +599,7 @@ impl crate::game::ServerGame<'_> {
                 lp.common.lv.world.revision,
                 self.common.transactions.writes(),
             );
-            if self.placement_canceled(placer, preview.pos, preview.state, against, extra)
+            if self.placement_canceled(lp, placer, preview.pos, preview.state, against, extra)
                 || level
                     != (
                         lp.common.lv.dim,
@@ -648,12 +648,12 @@ impl crate::game::ServerGame<'_> {
             self.update_mob_spawning_flags(lp);
         }
         if mod_api::__private::listened(mod_api::HookId::GameRuleChanged) {
-            self.native_game_rule_changed(name, value, actor);
+            self.native_game_rule_changed(lp, name, value, actor);
         }
     }
     /// The players still here leave with the server (`PlayerList.removeAll`):
     /// the mods hear it once, whichever path closes it.
-    pub fn native_players_leaving(&mut self) {
+    pub fn native_players_leaving(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -668,7 +668,7 @@ impl crate::game::ServerGame<'_> {
             .map(|g| (g.uuid, g.name.clone()))
             .collect();
         for (player, name) in players {
-            self.native_player_logged_out(player, &name);
+            self.native_player_logged_out(lp, player, &name);
         }
     }
     /// The containers of the mod blocks' block entities, by block state
@@ -760,7 +760,7 @@ impl crate::game::ServerGame<'_> {
         let kind = mob.kind.clone();
         sunrise_gameplay_common::game::api_values::with_stack_view(Some(stack), |view| {
             if let Some(view) = view {
-                self.native_hurt_enemy(view, entity, &kind.id);
+                self.native_hurt_enemy(lp, view, entity, &kind.id);
             }
         });
     }
@@ -793,7 +793,7 @@ impl crate::game::ServerGame<'_> {
                 player: self.native_acting_id(lp),
                 slot,
             };
-            self.native_inventory_tick(item, &place, slot, selected);
+            self.native_inventory_tick(lp, item, &place, slot, selected);
         }
         if let Some(stack) = self.native_carried_slot(lp, slot)
             && stack.as_ref().is_some_and(|s| s.count == 0)
@@ -806,7 +806,7 @@ impl crate::game::ServerGame<'_> {
         let m = &lp.common.lv.entities.mobs[index];
         let (entity, kind) = (m.core.id, mob_kind(m));
         let owner = m.extra.owner.map(sunrise_sim::lan::playerdata::ints_uuid);
-        self.native_entity_tame(entity, &kind, owner);
+        self.native_entity_tame(lp, entity, &kind, owner);
     }
     /// Whether a mod canceled `placer` writing `state` at `pos` (`entity_place`):
     /// `placer` is an entity id, `placed_against` the block it goes against and
@@ -822,7 +822,7 @@ impl crate::game::ServerGame<'_> {
         if !mod_api::__private::listened(mod_api::HookId::EntityPlace) {
             return false;
         }
-        self.placement_canceled(self.entity(lp, placer), pos, state, placed_against, companion)
+        self.placement_canceled(lp, self.entity(lp, placer), pos, state, placed_against, companion)
     }
 }
 

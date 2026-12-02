@@ -128,7 +128,7 @@ impl crate::game::ServerGame<'_> {
     /// `PlayerList.remove`: `player.awardStat(Stats.LEAVE_GAME)` before the
     /// player is saved, heard by native mods first. Once per guest, however
     /// often they are saved.
-    pub fn award_leave_game(&mut self, conn: u32, player: u128, name: &str) {
+    pub fn award_leave_game(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, player: u128, name: &str) {
         let Some(play) = self
             .server
             .lan
@@ -141,7 +141,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let award = if mod_api::__private::listened(mod_api::HookId::PlayerStatAward) {
-            self.edited_stat_award(player, name, "minecraft:custom", "minecraft:leave_game", 1)
+            self.edited_stat_award(lp, player, name, "minecraft:custom", "minecraft:leave_game", 1)
         } else {
             play.common.stats.custom("leave_game", 1);
             return;
@@ -160,7 +160,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `PlayerList.removeAll`: every player who joined leaves with the world.
-    pub fn award_leave_game_to_all(&mut self) {
+    pub fn award_leave_game_to_all(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
@@ -172,7 +172,7 @@ impl crate::game::ServerGame<'_> {
             .map(|g| (g.conn, g.uuid, g.name.clone()))
             .collect();
         for (conn, player, name) in players {
-            self.award_leave_game(conn, player, &name);
+            self.award_leave_game(lp, conn, player, &name);
         }
     }
 }
@@ -564,7 +564,7 @@ impl crate::game::ServerGame<'_> {
         // A proxy released this record to another server, which now owns saving it.
         let saved =
             if guest.joined() && !guest.released && !self.server.crash_save.excludes(guest.conn) {
-                let _ = self.finish_player_autosaves(true);
+                let _ = self.finish_player_autosaves(lp, true);
                 let encode_context = self.attachment_codec_context(lp);
                 if self
                     .server
@@ -593,7 +593,7 @@ impl crate::game::ServerGame<'_> {
             };
         if saved {
             let directory = playerdata::directory(&self.server.world_root);
-            self.native_player_save_to_file(guest.uuid, &guest.name, &directory);
+            self.native_player_save_to_file(lp, guest.uuid, &guest.name, &directory);
         }
         if let Some(host) = self.server.lan.as_ref() {
             self.save_guest_records(host, guest);
@@ -1200,7 +1200,7 @@ impl crate::game::ServerGame<'_> {
             if m.removed {
                 continue;
             }
-            if let Some(update) = self.modified_effect_particles(
+            if let Some(update) = self.modified_effect_particles(lp, 
                 &host.hub,
                 m.core.id,
                 m.extra.modified_effect_particles.as_ref(),
@@ -1220,7 +1220,7 @@ impl crate::game::ServerGame<'_> {
             if !hub.here(g) {
                 continue;
             }
-            if let Some(update) = self.modified_effect_particles(
+            if let Some(update) = self.modified_effect_particles(lp, 
                 hub,
                 g.entity_id as u32,
                 g.modified_effect_particles.as_ref(),
@@ -1243,7 +1243,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn modified_effect_particles<
         I: Iterator<Item = ShownEffect>,
     >(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         hub: &Hub,
         entity: u32,
         kept: Option<&ModifiedEffectParticles>,
@@ -1266,7 +1266,7 @@ impl crate::game::ServerGame<'_> {
                 let mut visible = e.visible;
                 // An effect with no particle has no registry entry to name it by.
                 if let (Some(living), Some(original)) = (living, &original) {
-                    self.native_effect_particle_modification(
+                    self.native_effect_particle_modification(lp, 
                         living,
                         &active(i),
                         original,
@@ -1378,7 +1378,7 @@ impl crate::game::ServerGame<'_> {
                         guest.uuid,
                     );
                     let name = guest.name.clone();
-                    self.native_player_pong(crate::game::native_hooks::fire::PlayerPongCall {
+                    self.native_player_pong(lp, crate::game::native_hooks::fire::PlayerPongCall {
                         player,
                         name: &name,
                         id,
@@ -1414,7 +1414,7 @@ impl crate::game::ServerGame<'_> {
                     if mod_api::__private::listened(mod_api::HookId::ServerChat)
                         && let Ok(mut api_text) = text.try_into_api()
                     {
-                        self.native_server_chat(mod_api::__private::ServerChatCall {
+                        self.native_server_chat(lp, mod_api::__private::ServerChatCall {
                             player_id: id,
                             player: sender,
                             username: &name,
@@ -1474,7 +1474,7 @@ impl crate::game::ServerGame<'_> {
                         &sunrise_game_data::scoreboard::tag_to_json(&bound.name),
                     );
                     let line = Text::translate("chat.type.text", &[shown_name, text.clone()]);
-                    self.lan_broadcast_chat(
+                    self.lan_broadcast_chat(lp, 
                         (sender, &name),
                         &text.plain(),
                         line,
@@ -1543,7 +1543,7 @@ impl crate::game::ServerGame<'_> {
                     {
                         let mut cancel = false;
                         let mut reason = None;
-                        self.native_player_login(uuid, &name, &mut cancel, &mut reason);
+                        self.native_player_login(lp, uuid, &name, &mut cancel, &mut reason);
                         if cancel {
                             let reason = match reason {
                                 Some(text) => {
@@ -1642,7 +1642,7 @@ impl crate::game::ServerGame<'_> {
                         .filter(|g| g.placed)
                         .map(|g| (g.uuid, g.name.clone()))
                     {
-                        self.announce_login(uuid, &name);
+                        self.announce_login(lp, uuid, &name);
                     }
                 }
                 HostEvent::Left(mut guest) => {
@@ -1651,7 +1651,7 @@ impl crate::game::ServerGame<'_> {
                         self.cleanup_fake_player(&mut host, &guest);
                         self.server.lan = Some(host);
                         if self.announce_guest_left(&guest) {
-                            self.native_player_logged_out(guest.uuid, &guest.name);
+                            self.native_player_logged_out(lp, guest.uuid, &guest.name);
                         }
                         continue;
                     }
@@ -1716,7 +1716,7 @@ impl crate::game::ServerGame<'_> {
                                 self.wake_guest(lp, gi, true, false);
                             }
                             if tell_logout {
-                                self.native_player_logged_out(uuid, &name);
+                                self.native_player_logged_out(lp, uuid, &name);
                             }
                             self.guest_disconnected(lp, conn);
                             let Some(host) = self.server.lan.as_mut() else {
@@ -1743,7 +1743,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     self.lan_crafting_left(lp, &mut guest);
                     if guest.joined() {
-                        self.award_leave_game(guest.conn, guest.uuid, &guest.name);
+                        self.award_leave_game(lp, guest.conn, guest.uuid, &guest.name);
                     }
                     // PlayerList.remove: the vehicle it alone rides goes too.
                     self.take_parent_vehicle(lp, &mut guest);
@@ -1754,7 +1754,7 @@ impl crate::game::ServerGame<'_> {
                     self.clear_guest_book_connection(guest.conn);
                     // PlayerList.remove after the logout: what it tracked stops (removePairing).
                     for e in guest.tracker.take_events() {
-                        self.tell_tracking(guest.uuid, &guest.name, &e);
+                        self.tell_tracking(lp, guest.uuid, &guest.name, &e);
                     }
                     self.server
                         .lan
@@ -1786,7 +1786,7 @@ impl crate::game::ServerGame<'_> {
                     {
                         let (uuid, name) = (g.uuid, g.name.clone());
                         self.as_guest(lp, conn, |game, lp| {
-                            game.native_player_toggle_sneak(uuid, &name, sneaking);
+                            game.native_player_toggle_sneak(lp, uuid, &name, sneaking);
                         });
                     }
                 }
@@ -1808,10 +1808,10 @@ impl crate::game::ServerGame<'_> {
                         .is_some_and(|host| host.hub.guest(conn).is_some())
                     {
                         self.as_guest(lp, conn, |game, lp| {
-                            game.native_player_kicked(player, &name, &reason);
+                            game.native_player_kicked(lp, player, &name, &reason);
                         });
                     } else {
-                        self.native_player_kicked(player, &name, &reason);
+                        self.native_player_kicked(lp, player, &name, &reason);
                     }
                 }
                 HostEvent::PlayerMove(conn) => self.lan_player_move(lp, conn),
@@ -1827,7 +1827,7 @@ impl crate::game::ServerGame<'_> {
                     {
                         let (uuid, name) = (g.uuid, g.name.clone());
                         self.as_guest(lp, conn, |game, lp| {
-                            game.native_player_input(uuid, &name, flags);
+                            game.native_player_input(lp, uuid, &name, flags);
                         });
                     }
                 }
@@ -1842,7 +1842,7 @@ impl crate::game::ServerGame<'_> {
                         // The packet's raw ids become the enums once, here.
                         let old = client_info(&old);
                         let new = client_info(&new);
-                        self.native_client_information_updated(uuid, entity_id, &name, &old, &new);
+                        self.native_client_information_updated(lp, uuid, entity_id, &name, &old, &new);
                     }
                 }
                 HostEvent::PlayerLoaded(conn) => {
@@ -1853,7 +1853,7 @@ impl crate::game::ServerGame<'_> {
                         .and_then(|host| host.hub.guest(conn))
                     {
                         let (uuid, name) = (g.uuid, g.name.clone());
-                        self.native_player_client_loaded_world(uuid, &name);
+                        self.native_player_client_loaded_world(lp, uuid, &name);
                     }
                 }
                 HostEvent::RecipeBookSettings {
@@ -1869,7 +1869,7 @@ impl crate::game::ServerGame<'_> {
                         .and_then(|host| host.hub.guest(conn))
                     {
                         let (uuid, name) = (g.uuid, g.name.clone());
-                        self.notify_vanilla_book_settings(uuid, &name, book, open, filtering);
+                        self.notify_vanilla_book_settings(lp, uuid, &name, book, open, filtering);
                     }
                 }
                 HostEvent::Packet(conn, packet) => {
@@ -2033,7 +2033,7 @@ impl crate::game::ServerGame<'_> {
             self.tick_lan_player_handshakes(lp, handoffs);
         }
         for request in login_profiles.into_iter().flatten() {
-            self.answer_login_profile(request);
+            self.answer_login_profile(lp, request);
         }
         if let Some(requests) = configuration_requests {
             sunrise_level::spans::time("lan_configuration_tasks", || {
@@ -2044,7 +2044,7 @@ impl crate::game::ServerGame<'_> {
 
     /// `player_login_profile` for one admitted login: the mods' list when the packet can carry
     /// it, else the login's own, sent back to its connection.
-    pub fn answer_login_profile(&mut self, request: lan::login_profile::LoginProfileRequest) {
+    pub fn answer_login_profile(&mut self, lp: &mut crate::game::server_side::ServerTurn, request: lan::login_profile::LoginProfileRequest) {
         use sunrise_core::profile::AccountProperty;
         let lan::login_profile::LoginProfileRequest {
             uuid,
@@ -2060,7 +2060,7 @@ impl crate::game::ServerGame<'_> {
                 signature: property.signature.clone(),
             })
             .collect();
-        self.native_player_login_profile(uuid, &name, &mut edited);
+        self.native_player_login_profile(lp, uuid, &name, &mut edited);
         let edited: Vec<_> = edited
             .into_iter()
             .map(|property| AccountProperty {
@@ -2210,7 +2210,7 @@ impl crate::game::ServerGame<'_> {
             if host.hub.native_tracking.is_empty() {
                 return;
             }
-            self.run_native_tracking();
+            self.run_native_tracking(lp);
         }
     }
 
@@ -2530,7 +2530,7 @@ impl crate::game::ServerGame<'_> {
             };
             // The mods hear the pass's starts and stops of tracking at each one's packet, before
             // the players' own state and the end of the tick (#4522).
-            self.run_native_tracking();
+            self.run_native_tracking(lp);
             if let Some(host) = self.server.lan.as_mut() {
                 host.hub.finish_tracking_pass();
                 if last {
@@ -2590,7 +2590,7 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .is_some_and(|host| !host.hub.native_tracking.is_empty())
         {
-            self.run_native_tracking();
+            self.run_native_tracking(lp);
         }
         sunrise_level::spans::time("lan_post_sync", || {
             self.flush_guest_connection_effects(lp);
@@ -2598,7 +2598,7 @@ impl crate::game::ServerGame<'_> {
             self.tick_server_travel(lp);
             self.lan_swings();
             self.lan_update_streaming(lp);
-            self.lan_guest_poses();
+            self.lan_guest_poses(lp);
             self.lan_update_waypoints(lp);
             self.lan_sync_scoreboard();
         });
@@ -2722,7 +2722,7 @@ impl crate::game::ServerGame<'_> {
             .portal_player
             .cooldown = cooldown;
         self.refresh_parked_guest_protection(conn);
-        self.native_player_load_from_file(uuid, &name, &playerdata::directory(&root));
+        self.native_player_load_from_file(lp, uuid, &name, &playerdata::directory(&root));
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -2781,7 +2781,7 @@ impl crate::game::ServerGame<'_> {
         };
         self.load_guest_records(conn);
         // Collect the recipient's recipe types and filter their command tree.
-        self.prepare_recipe_join(conn);
+        self.prepare_recipe_join(lp, conn);
         // A level that will not open, its generator gone with a mod, is one the
         // world no longer has: left in it, the player would fail the next tick.
         // It goes to the world spawn's, as one missing from the world does.
@@ -3190,7 +3190,7 @@ impl crate::game::ServerGame<'_> {
     /// `villager::sleep_pose`): its `facing`.
     /// `Entity.setPose` for the server's players: the mods hear each placed
     /// guest's change of pose. Nothing is kept while no mod listens.
-    pub(in crate::game::server_side) fn lan_guest_poses(&mut self) {
+    pub(in crate::game::server_side) fn lan_guest_poses(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -3209,7 +3209,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         for (uuid, name, from, to) in changed {
-            self.native_entity_pose_change(uuid, &name, from.name(), to.name());
+            self.native_entity_pose_change(lp, uuid, &name, from.name(), to.name());
         }
     }
 }

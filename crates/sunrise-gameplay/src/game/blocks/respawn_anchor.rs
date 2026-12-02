@@ -182,7 +182,7 @@ impl crate::game::ServerGame<'_> {
         };
         let mut cancel = false;
         let id = self.own_entity_id(lp);
-        self.native_player_set_spawn(mod_api::__private::PlayerSetSpawnCall {
+        self.native_player_set_spawn(lp, mod_api::__private::PlayerSetSpawnCall {
             player,
             player_entity_id: id,
             name: &name,
@@ -426,9 +426,9 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Block.isPossibleToRespawnInThis`: neither solid nor liquid; banners,
     /// signs and pressure plates override it to always.
-    pub fn possible_to_respawn_in(&self, state: BlockStateId) -> bool {
+    pub fn possible_to_respawn_in(&self, lp: &crate::game::server_side::ServerTurn, state: BlockStateId) -> bool {
         let mut answer = None;
-        self.native_is_possible_to_respawn_in(state, &mut answer);
+        self.native_is_possible_to_respawn_in(lp, state, &mut answer);
         if let Some(answer) = answer {
             return answer;
         }
@@ -523,22 +523,22 @@ impl crate::game::ServerGame<'_> {
                 let facing = self.common.bed_forward(state);
                 let stand = self.bed_stand_up(lp, c.pos, facing, c.yaw);
                 let found = stand.map(|p| (p, look_at_yaw(p, c.pos), 0.0));
-                return Ok(self.part_respawn_position(state, c, found));
+                return Ok(self.part_respawn_position(lp, state, c, found));
             }
             let [x, y, z] = c.pos;
             let free = if c.forced {
-                let bottom = self.possible_to_respawn_in(state);
-                let top = self.possible_to_respawn_in(lp.common.lv.world.block(x, y + 1, z));
+                let bottom = self.possible_to_respawn_in(lp, state);
+                let top = self.possible_to_respawn_in(lp, lp.common.lv.world.block(x, y + 1, z));
                 bottom && top
             } else {
                 false
             };
             let at = Vec3::new(f64::from(x) + 0.5, f64::from(y) + 0.1, f64::from(z) + 0.5);
-            return Ok(self.part_respawn_position(state, c, free.then_some((at, c.yaw, c.pitch))));
+            return Ok(self.part_respawn_position(lp, state, c, free.then_some((at, c.yaw, c.pitch))));
         }
         let stand = self.anchor_stand_up(lp, c.pos);
         let stand =
-            self.part_respawn_position(state, c, stand.map(|p| (p, look_at_yaw(p, c.pos), 0.0)));
+            self.part_respawn_position(lp, state, c, stand.map(|p| (p, look_at_yaw(p, c.pos), 0.0)));
         if !c.forced
             && consume
             && stand.is_some()
@@ -553,7 +553,7 @@ impl crate::game::ServerGame<'_> {
     /// (position, yaw, pitch), unless a part of the state answers; an answer with a non-finite
     /// value keeps `found`.
     pub(in crate::game::server_side) fn part_respawn_position(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         state: BlockStateId,
         c: RespawnConfig,
         found: Option<(Vec3, f32, f32)>,
@@ -566,7 +566,7 @@ impl crate::game::ServerGame<'_> {
         }
         let mut position = found.map(|(p, yaw, pitch)| ([p.x, p.y, p.z], yaw, pitch));
         let [x, y, z] = c.pos;
-        self.native_respawn_position(
+        self.native_respawn_position(lp, 
             state,
             BlockPos::new(x, y, z),
             "minecraft:player",

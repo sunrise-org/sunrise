@@ -6,7 +6,7 @@ impl crate::game::ServerGame<'_> {
     /// `canceled` and nobody gets it.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game) fn native_sleep_status_announce(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         sleeping: i64,
         active: i64,
@@ -16,7 +16,7 @@ impl crate::game::ServerGame<'_> {
         line: &mut Text,
         canceled: &mut bool,
     ) {
-        self.fire_sleep_status_announce(
+        self.fire_sleep_status_announce(lp, 
             dimension,
             sleeping,
             active,

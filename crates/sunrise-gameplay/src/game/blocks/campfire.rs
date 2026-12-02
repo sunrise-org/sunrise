@@ -64,7 +64,7 @@ impl ServerGame<'_> {
             _ => false,
         };
         if placed {
-            self.native_campfire_start(pos, &held.item);
+            self.native_campfire_start(lp, pos, &held.item);
             // ItemStack.consumeAndReturn: creative keeps the item.
             self.consume_held(lp);
             self.award_custom_stat(lp, "interact_with_campfire", 1);
@@ -130,7 +130,7 @@ impl ServerGame<'_> {
             let result = world_recipes!(self)
                 .cook(&self.common.loop_context, KIND, &item)
                 .map_or_else(|| item.clone(), |r| r.result.clone());
-            self.native_block_cook([pos.0, pos.1, pos.2], &item.item, &result.item);
+            self.native_block_cook(lp, [pos.0, pos.1, pos.2], &item.item, &result.item);
             self.campfire_drop(lp, pos, result);
             self.mark_block_entity_updated(lp, pos);
             self.post_block_game_event(lp, 

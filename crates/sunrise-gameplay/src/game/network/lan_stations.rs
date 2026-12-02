@@ -280,7 +280,7 @@ impl ServerGame<'_> {
                 .map(|host| (host.hub.guests[gi].uuid, host.hub.guests[gi].entity_id))
             {
                 for (inputs, result) in &smithed {
-                    self.native_player_item_smithed(uuid, entity_id, inputs, result);
+                    self.native_player_item_smithed(lp, uuid, entity_id, inputs, result);
                 }
             }
             if gs.kind == StationKind::Smithing && std::mem::take(&mut gs.menu.combined) {
@@ -508,7 +508,7 @@ impl ServerGame<'_> {
                 .map(|g| (g.uuid, g.name.clone()));
             if pre && let (Some((uuid, name)), Some(inputs)) = (&player, &inputs) {
                 let mut cancel = false;
-                self.native_anvil_craft_pre(*uuid, name, pos, inputs, &mut cancel);
+                self.native_anvil_craft_pre(lp, *uuid, name, pos, inputs, &mut cancel);
                 if cancel {
                     return;
                 }
@@ -525,7 +525,7 @@ impl ServerGame<'_> {
             menu.combined = false;
             self.anvil_used(lp, pos, menu.creative);
             if post && let (Some((uuid, name)), Some(inputs)) = (player, inputs) {
-                self.native_anvil_craft_post(uuid, &name, pos, &inputs);
+                self.native_anvil_craft_post(lp, uuid, &name, pos, &inputs);
             }
         }
         if let Some(take) = menu.grind_take.take() {
@@ -625,7 +625,7 @@ impl ServerGame<'_> {
                             item: &item,
                             original_level,
                         };
-                        self.native_enchantment_level_set(gs.pos, &offer, &mut levels[row]);
+                        self.native_enchantment_level_set(lp, gs.pos, &offer, &mut levels[row]);
                     }
                 }
             }
@@ -639,7 +639,7 @@ impl ServerGame<'_> {
             )
         };
         let mut costs = offers.costs;
-        self.native_prepare_item_enchant(guest_uuid, &guest_name, gs.pos, &mut costs);
+        self.native_prepare_item_enchant(lp, guest_uuid, &guest_name, gs.pos, &mut costs);
         let mut clues = offers.clues;
         for i in 0..3 {
             // A cost a mod changed shows the clue of the list it will give.
@@ -699,7 +699,7 @@ impl ServerGame<'_> {
         else {
             return;
         };
-        let Some(enchanted) = self.table_enchant(seed, button, gs.menu.data[button], &item) else {
+        let Some(enchanted) = self.table_enchant(lp, seed, button, gs.menu.data[button], &item) else {
             return;
         };
         let enchanted_for_hook = enchanted.clone();
@@ -727,7 +727,7 @@ impl ServerGame<'_> {
             }
             game.award_custom_stat(lp, "enchant_item", 1);
             if let Some(given) = &given {
-                game.native_player_enchant_item(uuid, entity_id, &enchanted, given);
+                game.native_player_enchant_item(lp, uuid, entity_id, &enchanted, given);
             }
             // CriteriaTriggers.ENCHANTED_ITEM, with the levels it cost.
             game.trigger_enchanted_item(lp, &enchanted, need);
@@ -753,7 +753,7 @@ impl ServerGame<'_> {
         let pitch = lp.common.lv.world.random.next_float() * 0.1 + 0.9;
         let at = gs.pos.map(|v| f64::from(v) + 0.5);
         self.server_play_sound("minecraft:block.enchantment_table.use", at, 1.0, pitch);
-        self.native_enchant_item(uuid, &name, gs.pos, &enchanted_for_hook, need);
+        self.native_enchant_item(lp, uuid, &name, gs.pos, &enchanted_for_hook, need);
     }
 
     /// `ServerGamePacketListenerImpl.handleRenameItem`: the guest's anvil
@@ -838,7 +838,7 @@ impl ServerGame<'_> {
                     backing.filter(|&pos| self.common.mod_menu_at(&lp.common, pos) == Some(menu.as_ref()));
                 let block = backing.map(|(x, y, z)| self.common.data_block_name(&lp.common, [x, y, z]));
                 let mut accepted = false;
-                self.native_menu_button_valid(&menu, block.as_deref(), id, &mut accepted);
+                self.native_menu_button_valid(lp, &menu, block.as_deref(), id, &mut accepted);
                 if !accepted {
                     return;
                 }
@@ -912,10 +912,10 @@ impl ServerGame<'_> {
         if selected && let Some((player, name)) = identity {
             match kind {
                 Some(StationKind::Loom) => {
-                    self.native_player_loom_pattern_select(player, &name, id);
+                    self.native_player_loom_pattern_select(lp, player, &name, id);
                 }
                 Some(StationKind::Stonecutter) => {
-                    self.native_player_stonecutter_recipe_select(player, &name, id);
+                    self.native_player_stonecutter_recipe_select(lp, player, &name, id);
                 }
                 _ => {}
             }
@@ -1155,7 +1155,7 @@ impl ServerGame<'_> {
             b.secondary = secondary.clone();
             select_sound = !b.sections.is_empty();
         }
-        self.native_player_change_beacon_effect(player, &name, pos, primary_key, secondary_key);
+        self.native_player_change_beacon_effect(lp, player, &name, pos, primary_key, secondary_key);
         if select_sound {
             self.beacon_sound(pos, "minecraft:block.beacon.power_select");
         }

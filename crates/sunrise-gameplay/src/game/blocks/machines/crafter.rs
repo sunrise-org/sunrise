@@ -131,7 +131,7 @@ impl crate::game::ServerGame<'_> {
         let remainders =
             self.recipes()
                 .remainders(&self.common.loop_context, &recipe, &grid, 3, &|s| {
-                    self.crafting_remainder(s)
+                    self.crafting_remainder(lp, s)
                 });
         self.crafter_eject(lp, key, facing, result, &recipe);
         for rest in remainders.into_iter().flatten() {
@@ -155,7 +155,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         self.container_changed(lp, key);
-        self.native_crafter_craft([key.0, key.1, key.2], &recipe);
+        self.native_crafter_craft(lp, [key.0, key.1, key.2], &recipe);
         Ok(())
     }
     /// `CrafterBlock.dispenseItem`: into the container in front, else out as an item.

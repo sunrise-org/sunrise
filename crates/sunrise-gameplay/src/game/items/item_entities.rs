@@ -370,7 +370,7 @@ impl crate::game::ServerGame<'_> {
                                     let item = mod_api::ItemEntityRef::new(
                                         mod_api::EntityRef::new(epoch, id),
                                     );
-                                    game.native_item_expire(item, &mut extra_life);
+                                    game.native_item_expire(lp, item, &mut extra_life);
                                 }
                                 if tell_post {
                                     game.native_item_removals_flush(lp, |_| {});
@@ -744,7 +744,7 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         let dimension = lp.common.lv.dim.id();
         let mut can_merge = vanilla;
-        self.native_experience_orb_can_merge(
+        self.native_experience_orb_can_merge(lp, 
             dimension,
             into,
             from,
@@ -756,7 +756,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let mut canceled = false;
-        self.native_experience_orb_merge(mod_api::__private::ExperienceOrbMergeCall {
+        self.native_experience_orb_merge(lp, mod_api::__private::ExperienceOrbMergeCall {
             dimension,
             into,
             from,
@@ -1010,7 +1010,7 @@ impl crate::game::ServerGame<'_> {
             let mut canceled = false;
             let player = self.native_acting_id(lp);
             let dimension = lp.common.lv.dim.id();
-            self.native_pickup_xp(player, dimension, orb, &mut canceled);
+            self.native_pickup_xp(lp, player, dimension, orb, &mut canceled);
             if canceled {
                 return false;
             }
@@ -1141,7 +1141,7 @@ impl crate::game::ServerGame<'_> {
                 self.native_joins_flush(lp, false, id)
             }
         } else if self.native_joins_flush(lp, false, id) {
-            self.native_item_spawn(id, &item, count, position);
+            self.native_item_spawn(lp, id, &item, count, position);
             true
         } else {
             false

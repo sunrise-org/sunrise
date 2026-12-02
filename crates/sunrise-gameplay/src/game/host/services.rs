@@ -60,14 +60,14 @@ impl Levels for crate::game::server_side::ServerAtRef<'_, '_> {
 impl Messages for crate::game::server_side::ServerAt<'_, '_> {
     fn broadcast(&self, line: Text) -> Result<(), mod_api::text::TextFormError> {
         let line = sunrise_sim::api_text::to_serialized_engine(&line)?;
-        CallbackOwner::call_host(|| self.g.native_broadcast(line));
+        CallbackOwner::call_host(|| self.g.native_broadcast(&*self.lp, line));
         Ok(())
     }
 }
 impl Messages for crate::game::server_side::ServerAtRef<'_, '_> {
     fn broadcast(&self, line: Text) -> Result<(), mod_api::text::TextFormError> {
         let line = sunrise_sim::api_text::to_serialized_engine(&line)?;
-        CallbackOwner::call_host(|| self.g.native_broadcast(line));
+        CallbackOwner::call_host(|| self.g.native_broadcast(&*self.lp, line));
         Ok(())
     }
 }

@@ -246,7 +246,7 @@ impl ServerGame<'_> {
     /// tracking pass kept back (`TrackingBatch::held`) is sent up to each
     /// start's bundle or stop's removal before the mods hear it, so what a
     /// listener sends the player follows that packet; the rest after the last.
-    pub(in crate::game::server_side) fn run_native_tracking(&mut self) {
+    pub(in crate::game::server_side) fn run_native_tracking(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let batches = match self.server.lan.as_mut() {
             Some(host) => std::mem::take(&mut host.hub.native_tracking),
             None => return,
@@ -271,7 +271,7 @@ impl ServerGame<'_> {
                     e.at = None;
                     after_sounds.push(e);
                 } else if tell {
-                    self.tell_tracking(batch.player, &batch.name, &e);
+                    self.tell_tracking(lp, batch.player, &batch.name, &e);
                 }
             }
             let _ = self.send_tracking_out(batch.conn, held.collect());
@@ -291,7 +291,7 @@ impl ServerGame<'_> {
 
     /// The stops whose removal waited for a captured sound, told once `finish_captured_sounds`
     /// has sent that removal.
-    pub(in crate::game::server_side) fn run_tracking_after_sounds(&mut self) {
+    pub(in crate::game::server_side) fn run_tracking_after_sounds(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -300,7 +300,7 @@ impl ServerGame<'_> {
         }
         let later = std::mem::take(&mut host.hub.tracking_after_sounds);
         host.hub.native_tracking.extend(later);
-        self.run_native_tracking();
+        self.run_native_tracking(lp);
     }
 
     fn send_tracking_out(&self, conn: u32, part: Vec<sunrise_sim::lan::Body>) -> Vec<i32> {
@@ -312,16 +312,16 @@ impl ServerGame<'_> {
 
     /// One start or stop of tracking, told to the mods.
     pub(in crate::game::server_side) fn tell_tracking(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         e: &sunrise_sim::lan::entity::TrackEvent,
     ) {
         let (id, kind) = (e.entity as u32, &*e.tracked.kind);
         if e.start {
-            self.native_player_start_tracking(player, name, id, e.tracked.uuid, kind);
+            self.native_player_start_tracking(lp, player, name, id, e.tracked.uuid, kind);
         } else {
-            self.native_player_stop_tracking(player, name, id, e.tracked.uuid, kind);
+            self.native_player_stop_tracking(lp, player, name, id, e.tracked.uuid, kind);
         }
     }
 

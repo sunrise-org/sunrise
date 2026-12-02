@@ -1776,7 +1776,7 @@ impl crate::game::ServerGame<'_> {
                 self.send_admin_feedback();
                 self.server.admin_feedback.clear();
                 // Then onTickRateChanged, its mods outside the server's broadcast.
-                self.on_tick_rate_changed();
+                self.on_tick_rate_changed(lp);
             }
             Some(self.common.clock.tick_world_runs())
         } else {
@@ -2411,8 +2411,8 @@ impl crate::game::ServerGame<'_> {
         let levels = &mut self.server.levels.0;
         levels.order.push(dim);
         levels.open_incarnation(dim);
-        self.init_custom_spawners(dim);
-        self.native_level_load(dim.id());
+        self.init_custom_spawners(lp, dim);
+        self.native_level_load(lp, dim.id());
     }
 
     /// The mods hear `dim`'s level close (`LevelEvent.Unload`), once for
@@ -2427,7 +2427,7 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .position(|&level| level == dim)
         {
-            self.native_level_unload(dim.id());
+            self.native_level_unload(lp, dim.id());
             self.server.levels.0.order.remove(index);
         }
         self.server.levels.0.close_incarnation(dim);
@@ -2628,7 +2628,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         for (x, z, new) in loaded {
-            self.native_chunk_load(id, [x, z], new);
+            self.native_chunk_load(lp, id, [x, z], new);
         }
     }
 }
@@ -2721,7 +2721,7 @@ impl crate::game::ServerGame<'_> {
         }
         // ClientLevel.tick: the sky flash fades in a frozen level too.
         self.tick_weather_effects();
-        let _ = span("player_autosaves", || self.finish_player_autosaves(false));
+        let _ = span("player_autosaves", || self.finish_player_autosaves(lp, false));
         // MinecraftServer.tickServer's countdown, then autoSave: three
         // hundred seconds of ticks at the rate the server runs at now.
         self.server.ticks_until_autosave -= 1;

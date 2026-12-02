@@ -1115,7 +1115,7 @@ impl ServerGame<'_> {
             CombatPlayer::Parked(guest) => Some((Some(guest.conn), guest.uuid)),
             CombatPlayer::Spare(_) => None,
         });
-        if self.lightning_strike_allowed(
+        if self.lightning_strike_allowed(lp, 
             player.map(|(_, uuid)| uuid),
             at.map(|v| v.floor() as i32),
             "trident",
@@ -1352,7 +1352,7 @@ impl ServerGame<'_> {
                 amount,
                 &mut lp.common.lv.world.random,
             );
-            let to_repair_xp = self.xp_repair(player, &stack, amount.max(0) as u32, vanilla_repair);
+            let to_repair_xp = self.xp_repair(lp, player, &stack, amount.max(0) as u32, vanilla_repair);
             // No re-check that the slot still holds the picked stack, eligible
             // and damaged: nothing between the pick and here can change it. The
             // `xp_repair_ratio` parts are asked through `&self` with a read-only
@@ -1383,7 +1383,7 @@ impl ServerGame<'_> {
             *self.player_slot_mut(lp, slot) = Some(stack);
 
             if let Some((player, name, item)) = notice {
-                self.native_player_item_mend(player, &name, &item, repaired, amount.max(0) as u32);
+                self.native_player_item_mend(lp, player, &name, &item, repaired, amount.max(0) as u32);
             }
             if remaining == 0 {
                 return 0;
@@ -1398,7 +1398,7 @@ impl ServerGame<'_> {
     /// one that isn't finite is refused for it. `player` is the acting player,
     /// `None` when no server runs (no part is asked then).
     pub(in crate::game::server_side) fn xp_repair(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: Option<u128>,
         stack: &ItemStack,
         experience: u32,
@@ -1416,7 +1416,7 @@ impl ServerGame<'_> {
         }
         let arrived = vanilla as f32 / experience as f32;
         let mut ratio = arrived;
-        self.native_xp_repair_ratio(player, stack, experience, &mut ratio);
+        self.native_xp_repair_ratio(lp, player, stack, experience, &mut ratio);
         if ratio.to_bits() == arrived.to_bits() {
             return vanilla;
         }
@@ -1903,7 +1903,7 @@ impl ServerGame<'_> {
                         continue;
                     }
                     let from = stand.enchantment_equipment[i].take();
-                    self.dispatch_living_equipment_change(living, slot, from.as_ref(), to.as_ref());
+                    self.dispatch_living_equipment_change(lp, living, slot, from.as_ref(), to.as_ref());
                     // A listener can discard the stand while its row waits for the sweep: the
                     // authoritative residency decides, and a stand that left gets no history
                     // write, later notification or location effect.

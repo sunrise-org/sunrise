@@ -18,7 +18,7 @@ impl crate::game::ServerGame<'_> {
         };
         let mut points = loss.min(i32::MAX as u32) as i32;
         let (mut canceled, mut break_now) = (false, false);
-        self.native_damage_item(stack, entity, &mut points, &mut canceled, &mut break_now);
+        self.native_damage_item(lp, stack, entity, &mut points, &mut canceled, &mut break_now);
         if break_now {
             let max = stack.max_damage(self.items().get(&stack.item));
             let damage = stack.damage.min(i32::MAX as u32) as i32;

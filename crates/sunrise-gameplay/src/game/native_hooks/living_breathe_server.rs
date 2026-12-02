@@ -16,7 +16,7 @@ impl crate::game::ServerGame<'_> {
         let mut breath = vanilla;
         let failures = mod_api::runtime::isolated_failures();
         let answered: Result<(), ()> = self.storage_transaction(lp, |game, lp, _| {
-            game.native_living_breathe(
+            game.native_living_breathe(lp, 
                 living,
                 &mut breath.can_breathe,
                 &mut breath.consume,

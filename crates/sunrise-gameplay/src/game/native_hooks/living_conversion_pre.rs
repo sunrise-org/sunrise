@@ -9,12 +9,12 @@ impl crate::game::ServerGame<'_> {
     /// mooshroom a player shears, a zombie villager's cure, a villager turned
     /// by a zombie. API 391.
     pub(in crate::game) fn native_living_conversion_pre(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: u32,
         kind: &str,
         outcome: &str,
         cancel: &mut bool,
     ) {
-        self.fire_living_conversion_pre(entity, kind, outcome, cancel);
+        self.fire_living_conversion_pre(lp, entity, kind, outcome, cancel);
     }
 }

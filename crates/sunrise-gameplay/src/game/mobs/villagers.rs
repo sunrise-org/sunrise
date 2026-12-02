@@ -429,7 +429,7 @@ impl ServerGame<'_> {
             if m.species() != Species::Villager
                 || !m.alive()
                 || !self.common.creatures.ticked.contains(&m.core.id)
-                || !self.entity_grief(m.core.id, griefing)
+                || !self.entity_grief(lp, m.core.id, griefing)
             {
                 continue;
             }
@@ -715,7 +715,7 @@ impl ServerGame<'_> {
         let bed_exists = self.common.res.facts().get(bed).name.ends_with("_bed");
         let problem = self.sleep_problem(lp, bed_exists, false);
         let mut may_continue = None;
-        self.native_can_continue_sleeping(uuid, "", &kind, pos, problem, &mut may_continue);
+        self.native_can_continue_sleeping(lp, uuid, "", &kind, pos, problem, &mut may_continue);
         villager::ext_mut(&mut lp.common.lv.entities.mobs[index]).may_continue_sleeping =
             Some(may_continue.unwrap_or(problem.is_none()));
     }

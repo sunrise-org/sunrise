@@ -332,7 +332,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
             }
-            self.native_portal_create("minecraft:the_end", origin);
+            self.native_portal_create(lp, "minecraft:the_end", origin);
             // Direction.WEST.toYRot(); the pitch is relative (Relative.X_ROT).
             return Ok(Some((target, [Some(90.0), None])));
         }

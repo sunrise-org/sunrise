@@ -154,7 +154,7 @@ impl crate::game::ServerGame<'_> {
             });
         }
         if let Some((uuid, name, gliding)) = changed {
-            self.native_entity_toggle_glide(uuid, &name, gliding);
+            self.native_entity_toggle_glide(lp, uuid, &name, gliding);
         }
     }
     /// ServerGamePacketListenerImpl.handlePlayerCommand START_RIDING_JUMP: the

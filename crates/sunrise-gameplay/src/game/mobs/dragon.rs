@@ -1213,11 +1213,11 @@ impl crate::game::ServerGame<'_> {
         if mod_api::__private::listened(mod_api::HookId::DragonFightTick) {
             let handle = self.level_ref(self.lend_epoch(), level.key());
             if level == lp.common.lv.dim {
-                self.native_dragon_fight_tick(handle, &mut canceled);
+                self.native_dragon_fight_tick(lp, handle, &mut canceled);
             } else {
                 // The hook's writes need the fight's level in place.
                 self.with_level_in_place(lp, level, |game, lp| {
-                    game.native_dragon_fight_tick(handle, &mut canceled)
+                    game.native_dragon_fight_tick(lp, handle, &mut canceled)
                 });
             }
         }
@@ -1522,7 +1522,7 @@ impl crate::game::ServerGame<'_> {
         if mod_api::__private::listened(mod_api::HookId::EndCrystalDestroyed) {
             let p = c.position;
             let pos = BlockPos::new(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
-            self.native_end_crystal_destroyed(self.fight_level(lp), pos, respawn_crystal);
+            self.native_end_crystal_destroyed(lp, self.fight_level(lp), pos, respawn_crystal);
         }
     }
     /// Whether `id` is a dragon part (`SPECIAL..SPECIAL + 8`) or a live End crystal.
@@ -2185,7 +2185,7 @@ impl crate::game::ServerGame<'_> {
                 let credited = if death_listened {
                     self.storage_scope(lp, |game, lp, _| {
                         let credited =
-                            if game.dragon_death_canceled(id, &hook_source, weapon.as_ref()) {
+                            if game.dragon_death_canceled(lp, id, &hook_source, weapon.as_ref()) {
                                 if same_dragon(game)
                                     && let Some(d) = lp.common.lv.entities.dragon.as_mut()
                                 {
@@ -2212,7 +2212,7 @@ impl crate::game::ServerGame<'_> {
                     } else {
                         u32::try_from(hook_source.causing).unwrap_or(0)
                     };
-                    self.native_living_death_post(mod_api::__private::LivingDeathPostCall {
+                    self.native_living_death_post(lp, mod_api::__private::LivingDeathPostCall {
                         entity: id,
                         kind: "minecraft:ender_dragon",
                         damage_type: hook_source.damage_type,
@@ -3228,7 +3228,7 @@ impl crate::game::ServerGame<'_> {
         let mut place_egg = None;
         if mod_api::__private::listened(mod_api::HookId::DragonFightWon) {
             let pos = BlockPos::new(0, y, 0);
-            self.native_dragon_fight_won(self.fight_level(lp), pos, previously_won, &mut place_egg);
+            self.native_dragon_fight_won(lp, self.fight_level(lp), pos, previously_won, &mut place_egg);
         }
         if place_egg.unwrap_or(!previously_won)
             && let Some(egg) = self
@@ -3724,7 +3724,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        self.native_explosion_knockback(
+        self.native_explosion_knockback(lp, 
             lp.common.lv.dim.id(),
             center,
             blocks,
@@ -4018,7 +4018,7 @@ impl crate::game::ServerGame<'_> {
         self.server.fight.respawn = Some((Respawn::Start, 0));
         self.server.fight.respawn_crystals = found;
         self.server.fight.dirty = true;
-        self.native_dragon_respawn_stage(self.fight_level(lp), DragonRespawnStage::Start);
+        self.native_dragon_respawn_stage(lp, self.fight_level(lp), DragonRespawnStage::Start);
         true
     }
     pub(in crate::game::server_side) fn block_name_at(&self, lp: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> std::sync::Arc<str> {
@@ -4040,7 +4040,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn set_respawn(&mut self, lp: &mut crate::game::server_side::ServerTurn, stage: Respawn) {
         self.server.fight.respawn = Some((stage, 0));
         self.server.fight.dirty = true;
-        self.native_dragon_respawn_stage(self.fight_level(lp), stage.api());
+        self.native_dragon_respawn_stage(lp, self.fight_level(lp), stage.api());
     }
     /// `EnderDragonFight.tick` with a respawn in progress.
     pub(in crate::game::server_side) fn tick_respawn(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
@@ -4402,7 +4402,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.server.fight.dirty = true;
         self.count_crystals(lp);
-        self.native_dragon_respawn_stage(self.fight_level(lp), DragonRespawnStage::End);
+        self.native_dragon_respawn_stage(lp, self.fight_level(lp), DragonRespawnStage::End);
     }
     /// `abortRespawnSequence`.
     pub(in crate::game::server_side) fn abort_respawn(&mut self, lp: &mut crate::game::server_side::ServerTurn) {

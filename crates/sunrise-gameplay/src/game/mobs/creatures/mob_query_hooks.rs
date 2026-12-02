@@ -45,7 +45,7 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAt<'_, '_> 
         }
         let mut answer = None;
         if let Err(error) = sunrise_level::crash::contain(|| {
-            self.g.native_adjacent_block_path_type(
+            self.g.native_adjacent_block_path_type(&*self.lp, 
                 sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
                 state,
                 path_type,
@@ -79,7 +79,7 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAt<'_, '_> 
             return false;
         };
         let mut cancel = false;
-        self.g.native_enderman_anger(
+        self.g.native_enderman_anger(&*self.lp, 
             mod_api::EntityRef::new(epoch, enderman),
             player,
             &mut cancel,
@@ -99,7 +99,7 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAt<'_, '_> 
             return disguised;
         };
         let mut disguised = disguised;
-        self.g.native_gaze_disguise(
+        self.g.native_gaze_disguise(&*self.lp, 
             mod_api::EntityRef::new(epoch, observer),
             player,
             &mut disguised,
@@ -107,7 +107,7 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAt<'_, '_> 
         disguised
     }
     fn can_grief(&self, mob: u32, rule: bool) -> bool {
-        self.g.entity_grief(mob, rule)
+        self.g.entity_grief(&*self.lp, mob, rule)
     }
     fn grief_hooked(&self) -> bool {
         crate::game::ServerGame::grief_hooked(self.g)
@@ -118,12 +118,12 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAt<'_, '_> 
     fn living_visibility(&self, player: &PlayerView, looking: u32, visibility: f64) -> f64 {
         let uuid = sunrise_sim::lan::playerdata::ints_uuid(player.uuid);
         match self.g.player(&*self.lp, uuid) {
-            Some(player) => self.g.scaled_visibility(|_| player.entity(), looking, visibility),
+            Some(player) => self.g.scaled_visibility(&*self.lp, |_| player.entity(), looking, visibility),
             None => visibility,
         }
     }
     fn living_visibility_mob(&self, target: u32, looking: u32, visibility: f64) -> f64 {
-        self.g.scaled_visibility(
+        self.g.scaled_visibility(&*self.lp, 
             |epoch| mod_api::EntityRef::new(epoch, target),
             looking,
             visibility,

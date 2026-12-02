@@ -12,7 +12,7 @@ impl crate::game::ServerGame<'_> {
         let Some(d) = lp.common.lv.entities.dragon.as_ref() else {
             return;
         };
-        let griefing = self.can_entity_grief(Some(d.id));
+        let griefing = self.can_entity_grief(lp, Some(d.id));
         let boxes = [d.part_box(0), d.part_box(1), d.part_box(2)];
         let dragon_id = d.id;
         let tags = &self.items().block_tags;

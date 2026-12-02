@@ -68,7 +68,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_landing_change_cancelled(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: Option<u128>,
         position: BlockPos,
         from: BlockStateId,
@@ -78,7 +78,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let mut cancel = false;
-        self.native_entity_change_block_pre(fire::EntityChangeBlockPreCall {
+        self.native_entity_change_block_pre(lp, fire::EntityChangeBlockPreCall {
             player,
             entity: None,
             kind: "minecraft:player",
@@ -295,7 +295,7 @@ impl crate::game::ServerGame<'_> {
         fire: bool,
         blast: explosion::ExplosionSource,
     ) -> Result<()> {
-        let interaction = if !self.can_entity_grief(source) {
+        let interaction = if !self.can_entity_grief(lp, source) {
             explosion::BlockInteraction::Keep
         } else {
             self.destroy_type(sunrise_game_data::gamerules::vanilla::MOB_EXPLOSION_DROP_DECAY)
@@ -547,7 +547,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.server.world_save_starting = true;
         let guard = Guard(self);
-        guard.0.native_world_save_start(wait);
+        guard.0.native_world_save_start(lp, wait);
         Ok(())
     }
 
@@ -578,7 +578,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.save_all_levels(lp, wait)?;
         self.save_world_metadata(lp, owner_saved)?;
-        self.native_world_saved(wait);
+        self.native_world_saved(lp, wait);
         if dedicated {
             dedicated::events::record_server("saved", serde_json::json!({}));
         }

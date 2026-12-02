@@ -126,7 +126,7 @@ impl crate::game::ServerGame<'_> {
             return true;
         }
         let mut cancel = false;
-        self.native_time_skip(level.dimension_id(), total, time, "mod", &mut cancel);
+        self.native_time_skip(lp, level.dimension_id(), total, time, "mod", &mut cancel);
         if cancel {
             return false;
         }

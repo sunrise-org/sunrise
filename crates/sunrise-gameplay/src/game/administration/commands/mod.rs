@@ -422,7 +422,7 @@ impl crate::game::ServerGame<'_> {
         if let (Some(entity), Some(to)) = (self.network_entity_id(lp, t), self.target_position(lp, t))
             && let (true, Some(from)) = (self.common.options.dedicated.is_some(), from)
         {
-            self.native_entity_teleport(lp.common.lv.dim.id(), entity as u32, from, to);
+            self.native_entity_teleport(lp, lp.common.lv.dim.id(), entity as u32, from, to);
         }
     }
 
@@ -885,7 +885,7 @@ impl crate::game::ServerGame<'_> {
         }
         let mut to = pos;
         let mut cancel = false;
-        self.native_teleport_command(level.id(), entity as u32, from, &mut to, &mut cancel);
+        self.native_teleport_command(lp, level.id(), entity as u32, from, &mut to, &mut cancel);
         if cancel {
             return None;
         }
@@ -924,7 +924,7 @@ impl crate::game::ServerGame<'_> {
                     return Err(err("commands.time.set.already_at_time", &[&clock, &t]));
                 }
                 let mut cancel = false;
-                self.native_time_skip(lp.common.lv.dim.id(), total, t, "command", &mut cancel);
+                self.native_time_skip(lp, lp.common.lv.dim.id(), total, t, "command", &mut cancel);
                 if !cancel {
                     self.common.set_command_clock_time(&mut lp.common, &clock, t);
                     self.common.command_clock_state(&clock).partial = 0.0;
@@ -955,7 +955,7 @@ impl crate::game::ServerGame<'_> {
                     ));
                 }
                 let mut cancel = false;
-                self.native_time_skip(
+                self.native_time_skip(lp, 
                     lp.common.lv.dim.id(),
                     total,
                     target,
@@ -976,7 +976,7 @@ impl crate::game::ServerGame<'_> {
                 let t = i64::from(Self::int(ctx, "time").unwrap_or(0));
                 let target = (total + t).max(0);
                 let mut cancel = false;
-                self.native_time_skip(
+                self.native_time_skip(lp, 
                     lp.common.lv.dim.id(),
                     total,
                     target,
@@ -1828,7 +1828,7 @@ impl crate::game::ServerGame<'_> {
         {
             self.lan_broadcast_world_spawn();
         }
-        self.native_spawn_change(dimension.id(), pos, rot);
+        self.native_spawn_change(lp, dimension.id(), pos, rot);
         // A player whose fallback is the world spawn (no spawnpoint of its
         // own; a bed or an anchor that is gone falls back to it) respawns at
         // the new one.

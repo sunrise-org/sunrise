@@ -1235,7 +1235,7 @@ impl crate::game::ServerGame<'_> {
         self.apply_item_stack_config(lp, super::commands::Target::Cart(id), kind.id(), stack, true);
         if self.server.serving.is_some() || self.common.options.dedicated.is_some() {
             let cart = lp.common.lv.entities.carts.last().unwrap();
-            self.native_vehicle_create(
+            self.native_vehicle_create(lp, 
                 cart.kind.id(),
                 [
                     cart.core.position.x,

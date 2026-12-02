@@ -65,7 +65,7 @@ impl crate::game::ServerGame<'_> {
             {
                 let mut canceled = false;
                 self.common.native_lifecycle.held_joins.push(id);
-                self.native_item_toss(uuid, item, &mut canceled);
+                self.native_item_toss(lp, uuid, item, &mut canceled);
                 self.common.native_lifecycle.held_joins.pop();
                 if canceled {
                     if let Some(at) = lp.common.lv
@@ -254,7 +254,7 @@ impl crate::game::ServerGame<'_> {
         if let Some((kind, at)) = aimed
             && self.as_guest_at(lp, gi, conn, |g, lp| {
                 let mut canceled = false;
-                g.native_attack_entity(id, &kind, at, &mut canceled);
+                g.native_attack_entity(lp, id, &kind, at, &mut canceled);
                 canceled || g.native_left_click_entity_event(lp, id, &kind)
             }) == Ok(true)
         {

@@ -46,7 +46,7 @@ impl ServerGame<'_> {
         if mod_api::__private::listened(mod_api::HookId::PlayerRecipeBookSettingsChange)
             && let Some(name) = self.player_name(lp, player).map(str::to_owned)
         {
-            self.native_player_recipe_book_settings_change(
+            self.native_player_recipe_book_settings_change(lp, 
                 player.uuid(),
                 &name,
                 mod_api::RecipeBookIdentity::Custom(book),

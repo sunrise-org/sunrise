@@ -458,7 +458,7 @@ impl crate::game::ServerGame<'_> {
                     credit.and_then(|c| self.resolve_player_credit(lp, c).map(|_| c.0))
                 };
                 let reward = self.guest_kill_experience(lp, conn, killing_entity, reward as i32);
-                self.living_experience_drop(id as u32, "minecraft:player", attacker, reward)
+                self.living_experience_drop(lp, id as u32, "minecraft:player", attacker, reward)
             });
             // ServerPlayer.die: the drops, the deathCount objectives, the
             // experience (`dropAllDeathLoot`), then a kill credit's `killed_by`,
@@ -493,7 +493,7 @@ impl crate::game::ServerGame<'_> {
             if let Some(fatal) = &fatal
                 && mod_api::__private::listened(mod_api::HookId::LivingDeathPost)
             {
-                self.native_living_death_post(mod_api::__private::LivingDeathPostCall {
+                self.native_living_death_post(lp, mod_api::__private::LivingDeathPostCall {
                     entity: id as u32,
                     kind: "minecraft:player",
                     damage_type: &fatal.damage_type,
@@ -764,7 +764,7 @@ impl crate::game::ServerGame<'_> {
             && let Some(guest) = self.command_guest(conn)
         {
             let (uuid, name) = (guest.uuid, guest.name.clone());
-            self.as_guest(lp, conn, |g, lp| g.native_player_respawned(uuid, &name, !was_death));
+            self.as_guest(lp, conn, |g, lp| g.native_player_respawned(lp, uuid, &name, !was_death));
         }
         self.adopt_respawned_body(conn);
         if !was_death {
@@ -833,7 +833,7 @@ impl crate::game::ServerGame<'_> {
             }
             let (uuid, name) = (guest.uuid, guest.name.clone());
             let (mut cancel, mut to) = (false, GameMode::Spectator);
-            self.native_player_game_mode_changed(uuid, &name, from, &mut to, &mut cancel);
+            self.native_player_game_mode_changed(lp, uuid, &name, from, &mut to, &mut cancel);
             if !cancel
                 && to != from
                 && let Some(host) = self.server.lan.as_mut()

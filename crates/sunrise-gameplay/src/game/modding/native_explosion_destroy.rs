@@ -39,7 +39,7 @@ impl ServerGame<'_> {
             None => None,
         };
         let id = source.map(|(id, _)| id);
-        let interaction = self.native_blast_interaction(interaction, id);
+        let interaction = self.native_blast_interaction(lp, interaction, id);
         // The blast's source and cause, as `native_explode` sets them, and the enclosing
         // blast's put back after.
         let outer = self.take_blast_state(lp);
@@ -66,7 +66,7 @@ impl ServerGame<'_> {
             self.blast_attacker(lp).is_some(),
         );
         let start = self.explosion_start(lp, center, radius, interaction, fire, damage_type);
-        if self.explosion_start_cancelled(&start) {
+        if self.explosion_start_cancelled(lp, &start) {
             return 0;
         }
         // The positions in the order given, a repeated one once.
@@ -82,7 +82,7 @@ impl ServerGame<'_> {
             // This block-only phase has no entity victims; listeners may remove, add or reorder
             // block positions (`ExplosionEvent.Detonate`), and the resulting list is kept in
             // order with multiplicity intact for `interactWithBlocks` and `createFire`.
-            self.native_explosion_detonate(
+            self.native_explosion_detonate(lp, 
                 lp.common.lv.dim.id(),
                 center,
                 &mut targets,

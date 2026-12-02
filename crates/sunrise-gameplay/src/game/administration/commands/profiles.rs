@@ -117,7 +117,7 @@ impl crate::game::ServerGame<'_> {
                         let l = lists.lock().unwrap();
                         (l.ops.contains(player), l.op_level)
                     };
-                    if !known && self.permission_change(&lists, player, level) {
+                    if !known && self.permission_change(lp, &lists, player, level) {
                         continue;
                     }
                     let added = {
@@ -143,7 +143,7 @@ impl crate::game::ServerGame<'_> {
             "deop" => {
                 for player in &players {
                     let known = lists.lock().unwrap().ops.contains(player);
-                    if known && self.permission_change(&lists, player, 0) {
+                    if known && self.permission_change(lp, &lists, player, 0) {
                         continue;
                     }
                     let removed = {
@@ -402,7 +402,7 @@ impl crate::game::ServerGame<'_> {
                 if lists.lock().unwrap().use_whitelist {
                     return Err(err("commands.whitelist.alreadyOn", &[]));
                 }
-                self.set_using_whitelist(&lists, true);
+                self.set_using_whitelist(lp, &lists, true);
                 self.feedback(lp, Text::translate("commands.whitelist.enabled", &[]));
                 self.kick_unlisted_players(&lists);
                 Ok(1)
@@ -411,7 +411,7 @@ impl crate::game::ServerGame<'_> {
                 if !lists.lock().unwrap().use_whitelist {
                     return Err(err("commands.whitelist.alreadyOff", &[]));
                 }
-                self.set_using_whitelist(&lists, false);
+                self.set_using_whitelist(lp, &lists, false);
                 self.feedback(lp, Text::translate("commands.whitelist.disabled", &[]));
                 Ok(1)
             }

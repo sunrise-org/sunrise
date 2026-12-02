@@ -9,12 +9,12 @@ impl crate::game::ServerGame<'_> {
     /// accepts it. `applicable` starts unanswered: leave it and the vanilla
     /// tag check decides; `Allow` or `Deny` overrides it. Server-side.
     pub(in crate::game) fn native_mob_effect_applicable(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: LivingRef,
         effect: EffectKey,
         applicable: &mut Option<mod_api::EffectApplicable>,
     ) {
-        self.fire_mob_effect_applicable(entity, effect, applicable);
+        self.fire_mob_effect_applicable(lp, entity, effect, applicable);
     }
 
     /// NeoForge's `MobEffectEvent.Added`, vanilla's `LivingEntity.addEffect`:
@@ -22,25 +22,25 @@ impl crate::game::ServerGame<'_> {
     /// with the previous active instance if any, the incoming instance, and
     /// the causing entity when known. Server-side.
     pub(in crate::game) fn native_mob_effect_added(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: LivingRef,
         old_effect: Option<&ActiveEffect>,
         new_effect: &ActiveEffect,
         source: Option<EntityRef>,
     ) {
-        self.fire_mob_effect_added(entity, old_effect, new_effect, source);
+        self.fire_mob_effect_added(lp, entity, old_effect, new_effect, source);
     }
 
     /// `MobEffect.onEffectAdded`: called on the `MobEffectPart`s attached to
     /// `effect` after `LivingEntity.addEffect` newly inserts `effect` onto
     /// `entity`. Server-side.
     pub(in crate::game) fn native_on_effect_added(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         effect: EffectKey,
         entity: LivingRef,
         amplifier: i32,
     ) {
-        self.fire_on_effect_added(effect, entity, amplifier);
+        self.fire_on_effect_added(lp, effect, entity, amplifier);
     }
     /// `LivingEntity.hurtServer`, past its guards (invulnerable, dead, fire
     /// with fire resistance), is about to hurt entity `entity` of type `kind`
@@ -90,13 +90,13 @@ impl crate::game::ServerGame<'_> {
     /// expiry runs. It runs inside the entity's tick, so the game is
     /// read-only there. Server-side.
     pub(in crate::game) fn native_mob_effect_expired(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: LivingRef,
         effect: EffectKey,
         amplifier: i32,
         cancel: &mut bool,
     ) {
-        self.fire_mob_effect_expired(entity, effect, amplifier, cancel);
+        self.fire_mob_effect_expired(lp, entity, effect, amplifier, cancel);
     }
     /// NeoForge's `MobEffectEvent.Remove`, vanilla `LivingEntity.removeEffect`:
     /// the effect `effect` on the living entity `entity` is about to be
@@ -104,12 +104,12 @@ impl crate::game::ServerGame<'_> {
     /// for the player, a cure for a zombie villager, a mod's removal
     /// helper. Cancel and the effect stays. Server-side.
     pub(in crate::game) fn native_mob_effect_remove(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: LivingRef,
         effect: EffectKey,
         amplifier: i32,
         cancel: &mut bool,
     ) {
-        self.fire_mob_effect_remove(entity, effect, amplifier, cancel);
+        self.fire_mob_effect_remove(lp, entity, effect, amplifier, cancel);
     }
 }

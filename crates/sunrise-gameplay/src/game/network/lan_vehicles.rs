@@ -136,10 +136,10 @@ impl crate::game::ServerGame<'_> {
         // them; a vehicle nobody rides is told of with nobody swapped in.
         for (rider, kind, from, to) in moved {
             let Some((conn, uuid)) = rider else {
-                self.native_vehicle_moved(None, &kind, from, to);
+                self.native_vehicle_moved(lp, None, &kind, from, to);
                 continue;
             };
-            let hook = |game: &mut Self| game.native_vehicle_moved(Some(uuid), &kind, from, to);
+            let hook = |game: &mut Self| game.native_vehicle_moved(lp, Some(uuid), &kind, from, to);
             if lp.pl.lan_acting == Some(conn) {
                 hook(self);
             } else {

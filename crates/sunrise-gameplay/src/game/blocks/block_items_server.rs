@@ -73,7 +73,7 @@ impl ServerGame<'_> {
         };
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let mut replacement = None;
-        self.native_clone_item_stack(
+        self.native_clone_item_stack(lp, 
             lp.common.lv.dim.level(),
             sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
             state,
@@ -105,7 +105,7 @@ impl ServerGame<'_> {
         let stack = self.clone_stack(lp, pos, include_data);
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let mut replacement = None;
-        self.native_clone_item_stack(
+        self.native_clone_item_stack(lp, 
             lp.common.lv.dim.level(),
             sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
             state,

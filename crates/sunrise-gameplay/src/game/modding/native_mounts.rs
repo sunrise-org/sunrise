@@ -187,7 +187,7 @@ impl crate::game::ServerGame<'_> {
         };
         let vehicle_kind = self.native_vehicle_kind(lp, vehicle);
         let mut canceled = false;
-        self.native_entity_mount(mod_api::__private::EntityMountCall {
+        self.native_entity_mount(lp, mod_api::__private::EntityMountCall {
             dimension: lp.common.lv.dim.id(),
             entity,
             kind: &kind,

@@ -446,7 +446,7 @@ impl crate::game::ServerGame<'_> {
                 Some(_) => 3,
             };
             let mut cancel = false;
-            self.native_player_fish(uuid, &name, state, &mut cancel);
+            self.native_player_fish(lp, uuid, &name, state, &mut cancel);
             if cancel {
                 return true;
             }
@@ -771,7 +771,7 @@ impl crate::game::ServerGame<'_> {
                 });
                 let mut cancel = false;
                 let entity_id = self.own_entity_id(lp);
-                self.native_item_fished(
+                self.native_item_fished(lp, 
                     player,
                     entity_id,
                     &fished,
@@ -933,7 +933,7 @@ impl crate::game::ServerGame<'_> {
                     lp.pl.lan_acting_name.clone(),
                 ) {
                     let mut cancel = false;
-                    self.native_player_fish(uuid, &name, 1, &mut cancel);
+                    self.native_player_fish(lp, uuid, &name, 1, &mut cancel);
                     if cancel {
                         h.time_until_lured = 0;
                         h.time_until_hooked = 0;

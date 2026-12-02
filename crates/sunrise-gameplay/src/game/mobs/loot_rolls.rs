@@ -56,7 +56,7 @@ impl DeathRolls for ListenedRolls<'_, '_, '_> {
             return level;
         };
         let mut asked = level.max(0) as u32;
-        self.game.native_enchanted_entity_loot(
+        self.game.native_enchanted_entity_loot(&mut *self.lp, 
             self.entity,
             self.source,
             self.attacker,

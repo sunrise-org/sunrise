@@ -7,13 +7,13 @@ impl crate::game::ServerGame<'_> {
     /// attempt to fail instead, as a failed roll does: smoke for a pet, and
     /// a horse bucks its rider off. Before `entity_tame`. Server-side.
     pub fn native_animal_tame(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         tamer: u128,
         tamer_entity_id: i32,
         entity: u32,
         kind: &str,
         cancel: &mut bool,
     ) {
-        self.fire_animal_tame(tamer, tamer_entity_id, entity, kind, cancel);
+        self.fire_animal_tame(lp, tamer, tamer_entity_id, entity, kind, cancel);
     }
 }

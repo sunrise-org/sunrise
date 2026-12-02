@@ -117,7 +117,7 @@ impl crate::game::ServerGame<'_> {
             None => None,
         };
         let id = source.map(|(id, _)| id);
-        let interaction = self.native_blast_interaction(blast.interaction, id);
+        let interaction = self.native_blast_interaction(lp, blast.interaction, id);
         let outer = self.take_blast_state(lp);
         if let Some((id, target)) = source {
             self.attribute_native_blast(lp, id, target);

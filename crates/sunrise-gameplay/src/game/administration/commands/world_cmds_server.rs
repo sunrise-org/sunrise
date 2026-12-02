@@ -523,7 +523,7 @@ impl crate::game::ServerGame<'_> {
                     Target::Guest(conn) => self.command_guest(conn).map(|g| g.uuid),
                     _ => None,
                 };
-                self.native_spread_players_teleport(
+                self.native_spread_players_teleport(lp, 
                     lp.common.lv.dim.id(),
                     entity as u32,
                     uuid,

@@ -26,7 +26,7 @@ impl crate::game::ServerGame<'_> {
         };
         let tx_depth = self.common.transactions.len();
         let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.native_grindstone_place(player, entity, pos, &inputs, &mut edits, cancel);
+            self.native_grindstone_place(lp, player, entity, pos, &inputs, &mut edits, cancel);
         }))
         .is_err();
         self.abort_abandoned_transactions(lp, tx_depth);
@@ -82,7 +82,7 @@ impl crate::game::ServerGame<'_> {
         };
         let tx_depth = self.common.transactions.len();
         let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.native_grindstone_take(player, entity, pos, &inputs, &mut edits, cancel);
+            self.native_grindstone_take(lp, player, entity, pos, &inputs, &mut edits, cancel);
         }))
         .is_err();
         self.abort_abandoned_transactions(lp, tx_depth);

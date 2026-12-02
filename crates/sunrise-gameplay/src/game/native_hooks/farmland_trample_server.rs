@@ -31,7 +31,7 @@ impl crate::game::ServerGame<'_> {
             };
             self.storage_transaction_settled(lp, |game, _| {
                 let mut cancel = false;
-                game.native_farmland_trample(living, pos, state, distance, &mut cancel);
+                game.native_farmland_trample(lp, living, pos, state, distance, &mut cancel);
                 if cancel {
                     return Ok::<bool, ()>(false);
                 }

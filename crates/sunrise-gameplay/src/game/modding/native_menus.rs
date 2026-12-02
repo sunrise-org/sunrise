@@ -639,11 +639,11 @@ impl crate::game::ServerGame<'_> {
                     Some(closing)
                 });
                 if let Some(name) = name {
-                    g.native_player_container_open(
+                    g.native_player_container_open(lp, 
                         uuid, &name, dimension, &menu.menu, menu.pos, handle,
                     );
                 } else if !open && let Some(player) = player {
-                    g.native_player_container_close(player, &menu.menu, menu.pos, handle);
+                    g.native_player_container_close(lp, player, &menu.menu, menu.pos, handle);
                 }
             }
         });
@@ -689,7 +689,7 @@ impl crate::game::ServerGame<'_> {
                 .map(|slot| slot.as_ref().and_then(|stack| stack.try_into_api().ok()))
                 .collect();
             let player = self.player(lp, uuid);
-            self.native_menu_removed(mod_api::__private::MenuRemovedCall {
+            self.native_menu_removed(lp, mod_api::__private::MenuRemovedCall {
                 menu: &menu,
                 block: block.as_deref(),
                 player,

@@ -7,9 +7,9 @@ impl crate::game::ServerGame<'_> {
     /// the scoped [`mod_api::UnspawnedMobEditor`] for the mob, and `group` the
     /// pack's group data finalization reads. Server-side.
     pub(in crate::game) fn native_finalize_spawn(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         call: mod_api::__private::FinalizeSpawnCall<'_>,
     ) {
-        self.fire_finalize_spawn(call);
+        self.fire_finalize_spawn(lp, call);
     }
 }

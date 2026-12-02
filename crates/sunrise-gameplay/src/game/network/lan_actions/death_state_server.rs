@@ -35,7 +35,7 @@ impl crate::game::ServerGame<'_> {
         let source = fatal.source();
         let weapon = fatal.weapon().and_then(|stack| stack.try_into_api().ok());
         let mut cancel = false;
-        self.native_living_death(
+        self.native_living_death(lp, 
             entity,
             "minecraft:player",
             &source,

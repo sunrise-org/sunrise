@@ -85,7 +85,7 @@ impl crate::game::ServerGame<'_> {
         self.install_parts(lp, parts);
         self.common.damage_tag_generation = self.common.damage_tag_generation.wrapping_add(1);
         // Before the players are sent the reloaded data below.
-        self.sync_recipe_content();
+        self.sync_recipe_content(lp);
         // PlayerList.reloadResources: the tags and recipes go to the players
         // and their advancements reload. The synchronized registries (the
         // dialogs, and the commands' ids of them) stay the hub's.
@@ -399,7 +399,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_clear_random_tick_sections(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         lp.lv.chunk_ticking.random_tick_sections.clear();
     }
-    pub(in crate::game) fn server_resolve_block_paths(&self) {
+    pub(in crate::game) fn server_resolve_block_paths(&self, lp: &crate::game::server_side::ServerTurn) {
         use mod_api::{HookId, PathComputationType};
         use sunrise_sim::mobs::data::PartAnswers;
         let data = self.common.res.mob_data();
@@ -409,7 +409,7 @@ impl crate::game::ServerGame<'_> {
                     .into_iter()
                     .filter(|&kind| {
                         let mut pathfindable = data.block_pathfindable(state, kind);
-                        self.native_is_pathfindable(state, kind, &mut pathfindable);
+                        self.native_is_pathfindable(lp, state, kind, &mut pathfindable);
                         pathfindable
                     })
                     .fold(0, |bits, kind| bits | PartAnswers::pathfindable_bit(kind))
@@ -441,7 +441,7 @@ impl crate::game::ServerGame<'_> {
         // The ask of this load, both here and on `/reload`: a native mod
         // recomputes the pack files it contributes every time.
         let mut contributed = Vec::new();
-        self.native_data_pack_files(&mut contributed);
+        self.native_data_pack_files(lp, &mut contributed);
         let modifier_files = global_loot_modifiers::contributed(&contributed);
         let data = Arc::new(
             stack.data_packs(
@@ -1047,7 +1047,7 @@ impl crate::game::ServerGame<'_> {
             tables
         } else {
             let mut functions = mod_api::GameTestFunctions::default();
-            self.native_register_game_tests(&mut functions);
+            self.native_register_game_tests(lp, &mut functions);
             sunrise_gameplay_common::game::test_registry_tables::build_game_test_tables(
                 &packed_registry_definitions,
                 &functions,

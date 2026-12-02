@@ -109,7 +109,7 @@ impl ServerGame<'_> {
             && let Some(key) = mod_api::__private::effect_key_by_index(def.index)
         {
             let mut cancel = false;
-            self.native_mob_effect_remove(living, key, amplifier, &mut cancel);
+            self.native_mob_effect_remove(lp, living, key, amplifier, &mut cancel);
             if cancel {
                 return false;
             }
@@ -165,7 +165,7 @@ impl ServerGame<'_> {
                     .filter(|(name, amplifier)| {
                         let mut cancel = false;
                         if let Some(key) = mod_api::__private::effect_key_by_index(*name) {
-                            self.native_mob_effect_remove(living, key, *amplifier, &mut cancel);
+                            self.native_mob_effect_remove(lp, living, key, *amplifier, &mut cancel);
                         }
                         cancel
                     })

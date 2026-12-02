@@ -28,7 +28,7 @@ impl crate::game::ServerGame<'_> {
             && let Some(item) = self.native_item_handle(item)
         {
             let player = self.native_acting_id(lp);
-            self.native_item_picked_up(player, item, &mut can_pickup);
+            self.native_item_picked_up(lp, player, item, &mut can_pickup);
         }
         can_pickup
     }
@@ -83,7 +83,7 @@ impl crate::game::ServerGame<'_> {
             && let Some(item) = self.native_item_handle(item)
         {
             let player = self.native_acting_id(lp);
-            self.native_item_picked_up_post(player, item, original, &mut remaining);
+            self.native_item_picked_up_post(lp, player, item, original, &mut remaining);
         }
         remaining
     }

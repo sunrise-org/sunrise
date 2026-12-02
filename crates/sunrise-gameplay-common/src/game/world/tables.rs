@@ -448,7 +448,7 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
     fn resolve_parts(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Result<()> {
         let prepared = self.prepare_parts(self.items())?;
         if !self.is_logical_server() && self.side_state().side_remote_tags_present() {
-            self.bind_parts(prepared);
+            self.bind_parts(lp, prepared);
         } else {
             self.install_parts(lp, prepared);
         }
@@ -457,11 +457,11 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn install_parts(&self, lp: &crate::game::Turn<Self::TurnSide>, prepared: PreparedParts) {
-        self.bind_parts(prepared);
+        self.bind_parts(lp, prepared);
         self.resolve_primary_items(lp);
     }
 
-    fn bind_parts(&self, prepared: PreparedParts) {
+    fn bind_parts(&self, lp: &crate::game::Turn<Self::TurnSide>, prepared: PreparedParts) {
         if self.is_logical_server() {
             self.side_state()
                 .side_publish_cauldron_registrations(&prepared.cauldrons);
@@ -477,7 +477,7 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
         api_values::install_block_states(&self.tick, prepared.block_states);
         api_values::install_resolved_parts(&self.tick, prepared.parts);
         self.mark_collision_shape_states();
-        self.side_resolve_block_paths();
+        self.side_resolve_block_paths(lp);
         self.resolve_piston_reactions();
     }
 
@@ -506,7 +506,7 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
         for table in self.enchantment_snapshots() {
             table.support_answers().install(support.clone());
         }
-        self.side_resolve_primary_items_server(support);
+        self.side_resolve_primary_items_server(lp, support);
     }
 
     fn clear_world_parts(&self) {

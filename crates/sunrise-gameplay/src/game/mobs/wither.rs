@@ -61,7 +61,7 @@ impl ServerGame<'_> {
         let registry = self.common.pack.assets.registry;
         let rose = registry.default_state("minecraft:wither_rose");
         // NeoForge: `canEntityGrief` for the wither.
-        if self.can_entity_grief(Some(wither))
+        if self.can_entity_grief(lp, Some(wither))
             && let Some(rose) = rose
             && self
                 .common

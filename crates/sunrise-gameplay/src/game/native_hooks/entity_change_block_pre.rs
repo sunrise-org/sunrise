@@ -8,9 +8,9 @@ impl crate::game::ServerGame<'_> {
     /// and the block stays as it was and nothing the change would have caused
     /// happens, as Bukkit's `EntityChangeBlockEvent` (@API:entity_change_block_pre@).
     pub(in crate::game) fn native_entity_change_block_pre(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         call: super::fire::EntityChangeBlockPreCall<'_>,
     ) {
-        self.fire_entity_change_block_pre(call);
+        self.fire_entity_change_block_pre(lp, call);
     }
 }

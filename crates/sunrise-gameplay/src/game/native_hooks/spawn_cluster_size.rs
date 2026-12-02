@@ -4,10 +4,10 @@ use super::*;
 impl crate::game::ServerGame<'_> {
     /// `Mob.getMaxSpawnClusterSize` as the mob's entity parts answer it. Server-side.
     pub(in crate::game) fn native_spawn_cluster_size(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         call: mod_api::__private::SpawnClusterSizeCall<'_>,
         entity_kind: &str,
     ) {
-        self.fire_spawn_cluster_size(call, entity_kind);
+        self.fire_spawn_cluster_size(lp, call, entity_kind);
     }
 }

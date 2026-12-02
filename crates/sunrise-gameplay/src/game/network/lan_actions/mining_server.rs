@@ -89,7 +89,7 @@ impl crate::game::ServerGame<'_> {
                     return;
                 };
                 let (uuid, name) = (guest.uuid, guest.name.clone());
-                self.native_block_break_progress_update(uuid, &name, pos, progress);
+                self.native_block_break_progress_update(lp, uuid, &name, pos, progress);
             }
             self.guest_crack_progress(conn, pos, progress);
         }

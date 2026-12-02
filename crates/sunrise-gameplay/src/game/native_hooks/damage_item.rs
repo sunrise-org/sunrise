@@ -15,7 +15,7 @@ impl crate::game::ServerGame<'_> {
     /// set `canceled` for no wear, or set `break_now` to break the item.
     /// Server-side.
     pub(in crate::game) fn native_damage_item(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         entity: Option<LivingRef>,
         amount: &mut i32,
@@ -24,6 +24,6 @@ impl crate::game::ServerGame<'_> {
     ) {
         #[cfg(any(test, feature = "test-support"))]
         DISPATCHES.with(|count| count.set(count.get() + 1));
-        self.fire_damage_item(stack, entity, amount, canceled, break_now);
+        self.fire_damage_item(lp, stack, entity, amount, canceled, break_now);
     }
 }

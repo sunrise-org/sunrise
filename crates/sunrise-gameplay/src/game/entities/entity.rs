@@ -503,7 +503,7 @@ impl mod_api::InsideEntityAccess for ItemInsideAccess<'_, '_> {
         match action {
             Action::PowderSnowMelt(pos) => {
                 if self.is_on_fire()
-                    && self.game.can_entity_grief(Some(self.item.core.id))
+                    && self.game.can_entity_grief(&*self.lp, Some(self.item.core.id))
                     && let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id())
                 {
                     self.game
@@ -763,7 +763,7 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
             // is no player) and the projectile's `mayInteract`.
             Action::PowderSnowMelt([x, y, z]) => {
                 if self.shot.burning()
-                    && self.game.can_entity_grief(None)
+                    && self.game.can_entity_grief(&*self.lp, None)
                     && self
                         .game
                         .projectile_may_interact(lp, self.shot, BlockPos::new(x, y, z))
@@ -1353,7 +1353,7 @@ impl crate::game::ServerGame<'_> {
             Some(sunrise_sim::mobs::Who::Player) => shot.guest,
             Some(sunrise_sim::mobs::Who::Mob(id)) => match self.lan_guest_conn_by_id(id) {
                 Some(conn) => Some(conn),
-                None => return self.can_entity_grief(Some(id)),
+                None => return self.can_entity_grief(lp, Some(id)),
             },
         };
         let protection = guest
@@ -1907,7 +1907,7 @@ macro_rules! save_lists {
         $(for i in 0..$lp.common$(.$list)+.len() {
             let id = $lp.common$(.$list)+[i].id();
             if ($include_transient || !$lp.common.lv.persist.transient.contains(&id)) {
-                if let Some((key, mut tag)) = <$ty as $crate::game::entity_server::ServerEntity>::save_nbt($game, i, $keys) {
+                if let Some((key, mut tag)) = <$ty as $crate::game::entity_server::ServerEntity>::save_nbt($lp, $game, i, $keys) {
                     if !<$ty as $crate::game::entity_server::ServerEntity>::SERIALIZES_ATTACHMENTS {
                         $game.write_entity_attachments($lp, &mut tag, id);
                     }

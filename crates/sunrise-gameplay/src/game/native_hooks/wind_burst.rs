@@ -6,11 +6,11 @@ impl crate::game::ServerGame<'_> {
     /// Not called when mob griefing prevents a breeze from interacting with
     /// blocks.
     pub(in crate::game) fn native_wind_burst(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         center: [f64; 3],
         blocks: &mut Vec<[i32; 3]>,
     ) {
-        self.fire_wind_burst(dimension, center, blocks);
+        self.fire_wind_burst(lp, dimension, center, blocks);
     }
 }

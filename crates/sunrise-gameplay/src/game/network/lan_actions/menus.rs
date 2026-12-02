@@ -155,7 +155,7 @@ impl crate::game::ServerGame<'_> {
         let mut locked = false;
         for key in halves.iter().flatten().copied() {
             let mut check = self.container_locked_for(lp, key, spectator, hand.as_ref());
-            self.native_block_lock_check(uuid, &name, [key.0, key.1, key.2], &mut check);
+            self.native_block_lock_check(lp, uuid, &name, [key.0, key.1, key.2], &mut check);
             locked |= check;
         }
         if locked {
@@ -223,7 +223,7 @@ impl crate::game::ServerGame<'_> {
             None => return MenuOpen::Refused,
         }
         let mut cancel = false;
-        self.native_inventory_block_start(uuid, &name, [pos.0, pos.1, pos.2], &mut cancel);
+        self.native_inventory_block_start(lp, uuid, &name, [pos.0, pos.1, pos.2], &mut cancel);
         if cancel {
             return MenuOpen::Refused;
         }
@@ -268,7 +268,7 @@ impl crate::game::ServerGame<'_> {
                 let extra = match slots {
                     Slots::Block(k) if game.common.mod_menu_at(&lp.common, k).is_some() => {
                         let mut data = None;
-                        game.native_menu_extra_data(uuid, menu, &block, [k.0, k.1, k.2], &mut data);
+                        game.native_menu_extra_data(lp, uuid, menu, &block, [k.0, k.1, k.2], &mut data);
                         Some(data.unwrap_or_default())
                     }
                     _ => None,

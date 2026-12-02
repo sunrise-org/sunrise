@@ -25,7 +25,7 @@ impl crate::game::ServerGame<'_> {
         let at = sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]);
         let entity = mod_api::EntityRef::new(epoch, entity);
         if let Err(error) = sunrise_level::crash::contain(|| {
-            self.native_can_entity_destroy(at, state, entity, &mut may_destroy);
+            self.native_can_entity_destroy(lp, at, state, entity, &mut may_destroy);
         }) {
             log::warn!("can_entity_destroy callback failed: {error}");
             return vanilla;
@@ -53,7 +53,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn may_destroy(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, kind: &str, pos: [i32; 3]) -> bool {
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let mut cancel = false;
-        self.native_living_destroy_block(id, kind, pos, state, &mut cancel);
+        self.native_living_destroy_block(lp, id, kind, pos, state, &mut cancel);
         !cancel
     }
 }

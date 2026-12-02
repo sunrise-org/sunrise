@@ -27,7 +27,7 @@ impl ServerGame<'_> {
             .block_entities
             .put(lease, BlockEntity::Beacon(b));
         if (previous == 0) != (current == 0) {
-            self.native_beacon_state_change(
+            self.native_beacon_state_change(lp, 
                 lp.common.lv.dim.id(),
                 [key.0, key.1, key.2],
                 current > 0,

@@ -246,9 +246,9 @@ impl crate::game::ServerGame<'_> {
                 c.teleports = teleports;
             }
             if let Some(entity_id) = camera {
-                self.native_player_start_spectating_entity(uuid, &name, entity_id);
+                self.native_player_start_spectating_entity(lp, uuid, &name, entity_id);
             } else if let Some(entity_id) = previous {
-                self.native_player_stop_spectating_entity(uuid, &name, entity_id);
+                self.native_player_stop_spectating_entity(lp, uuid, &name, entity_id);
             }
         }
         if level != back

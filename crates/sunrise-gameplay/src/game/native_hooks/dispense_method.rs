@@ -17,7 +17,7 @@ impl crate::game::ServerGame<'_> {
     /// or 0 for nothing at all. Leave answer None and `dispense_item` decides,
     /// as it did before.
     pub(in crate::game) fn native_dispense_method(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         pos: [i32; 3],
         facing: Direction,
@@ -26,6 +26,6 @@ impl crate::game::ServerGame<'_> {
         answer: &mut Option<mod_api::Dispensed>,
         inert: &mut bool,
     ) {
-        self.fire_dispense_method(dimension, pos, facing, state, stack, answer, inert);
+        self.fire_dispense_method(lp, dimension, pos, facing, state, stack, answer, inert);
     }
 }

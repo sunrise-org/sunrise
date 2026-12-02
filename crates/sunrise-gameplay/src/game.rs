@@ -940,7 +940,7 @@ impl sunrise_sim::crafting::CraftingRemainder for crate::game::server_side::Serv
         &self,
         stack: &sunrise_items::items::ItemStack,
     ) -> Option<sunrise_items::items::ItemStack> {
-        sunrise_gameplay_common::game::native_block_states::NativeBlockStatesGameExt1::crafting_remainder(self, stack)
+        sunrise_gameplay_common::game::native_block_states::NativeBlockStatesGameExt1::crafting_remainder(self,&*self.lp,  stack)
     }
 }
 impl sunrise_sim::crafting::CraftingRemainder for crate::game::server_side::ServerAtRef<'_, '_> {
@@ -948,7 +948,7 @@ impl sunrise_sim::crafting::CraftingRemainder for crate::game::server_side::Serv
         &self,
         stack: &sunrise_items::items::ItemStack,
     ) -> Option<sunrise_items::items::ItemStack> {
-        sunrise_gameplay_common::game::native_block_states::NativeBlockStatesGameExt1::crafting_remainder(self, stack)
+        sunrise_gameplay_common::game::native_block_states::NativeBlockStatesGameExt1::crafting_remainder(self,&*self.lp,  stack)
     }
 }
 

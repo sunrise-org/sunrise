@@ -306,7 +306,7 @@ impl crate::game::ServerGame<'_> {
                         .map(|g| (g.uuid, g.entity_id, g.name.clone()))
                     {
                         self.as_guest(lp, conn, |game, lp| {
-                            game.native_player_flyable_fall(uuid, id, &name, distance, multiplier);
+                            game.native_player_flyable_fall(lp, uuid, id, &name, distance, multiplier);
                         });
                     }
                 }
@@ -769,7 +769,7 @@ impl crate::game::ServerGame<'_> {
                     .and_then(|host| host.hub.guest(conn))
                     .map(|g| (g.uuid, g.name.clone()))
             {
-                self.native_player_velocity(uuid, &name, [v.x, v.y, v.z]);
+                self.native_player_velocity(lp, uuid, &name, [v.x, v.y, v.z]);
             }
             if let Some(g) = self
                 .server

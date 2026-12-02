@@ -134,7 +134,7 @@ impl ServerGame<'_> {
             if let Some(epoch) = self.living_equipment_notify_epoch() {
                 let previous = change.previous.cloned();
                 let living = mod_api::LivingRef::new(mod_api::EntityRef::new(epoch, id));
-                self.dispatch_living_equipment_change(
+                self.dispatch_living_equipment_change(lp, 
                     living,
                     slot,
                     previous.as_ref(),

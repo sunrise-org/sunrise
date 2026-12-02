@@ -126,7 +126,7 @@ impl crate::game::ServerGame<'_> {
                 self.remove_unloading_entities(lp, &removed_entities);
                 for &(chunk, count) in counts {
                     if removed_entities.contains(&chunk) {
-                        self.native_entities_unload(dim.id(), [chunk.0, chunk.1], count);
+                        self.native_entities_unload(lp, dim.id(), [chunk.0, chunk.1], count);
                     }
                 }
             }

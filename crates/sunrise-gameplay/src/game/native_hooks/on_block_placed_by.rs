@@ -6,10 +6,10 @@ impl crate::game::ServerGame<'_> {
     /// `BlockItemExtension.onBlockPlacedBy`: once the block's final state,
     /// stack data and `Block.setPlacedBy` companions exist, before consumption.
     pub(in crate::game) fn native_on_block_placed_by(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         call: super::fire::OnBlockPlacedByCall<'_>,
     ) {
-        self.fire_on_block_placed_by(call);
+        self.fire_on_block_placed_by(lp, call);
     }
 
     /// Dispatch only for this stack's subscribers, without converting an
@@ -37,7 +37,7 @@ impl crate::game::ServerGame<'_> {
             Direction::West => mod_api::BlockFace::West,
             Direction::East => mod_api::BlockFace::East,
         };
-        self.native_on_block_placed_by(super::fire::OnBlockPlacedByCall {
+        self.native_on_block_placed_by(lp, super::fire::OnBlockPlacedByCall {
             stack,
             placer,
             level,

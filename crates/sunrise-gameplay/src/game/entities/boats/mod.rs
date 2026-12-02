@@ -721,7 +721,7 @@ impl crate::game::ServerGame<'_> {
         // BoatItem.use: setYRot(player.getYRot()) after the stack's config.
         self.set_boat_yaw(lp, id, yaw);
         if self.server.serving.is_some() || self.common.options.dedicated.is_some() {
-            self.native_vehicle_create(
+            self.native_vehicle_create(lp, 
                 lp.common.lv
                     .entities
                     .boats
@@ -1010,7 +1010,7 @@ impl crate::game::ServerGame<'_> {
             return Some(true);
         }
         let mut cancel = false;
-        self.native_vehicle_damage("boat", &mut damage, &mut cancel);
+        self.native_vehicle_damage(lp, "boat", &mut damage, &mut cancel);
         if cancel {
             return None;
         }
@@ -1033,7 +1033,7 @@ impl crate::game::ServerGame<'_> {
             )
         });
         if destroyed {
-            self.native_vehicle_destroy("boat", at);
+            self.native_vehicle_destroy(lp, "boat", at);
             let Some(b) = lp.common.lv
                 .entities
                 .boats

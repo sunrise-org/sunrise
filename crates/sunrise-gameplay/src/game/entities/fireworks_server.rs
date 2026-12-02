@@ -187,7 +187,7 @@ impl crate::game::ServerGame<'_> {
             lp.pl.lan_acting_uuid,
             lp.pl.lan_acting_name.clone(),
         ) {
-            self.native_player_elytra_boost(player, &name);
+            self.native_player_elytra_boost(lp, player, &name);
         }
         true
     }
@@ -408,7 +408,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        self.native_firework_explode(r.core.id, at, r.explosions.len());
+        self.native_firework_explode(lp, r.core.id, at, r.explosions.len());
     }
     /// A rocket shot at an angle (`DATA_SHOT_AT_ANGLE`): out of a dispenser
     /// (`FireworkRocketItem.asProjectile`) or a crossbow.

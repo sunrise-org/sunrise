@@ -502,7 +502,7 @@ impl ServerGame<'_> {
                     "Update using allowlist from {} to {}",
                     current, use_allowlist
                 ));
-                self.set_using_whitelist(&lists, use_allowlist);
+                self.set_using_whitelist(lp, &lists, use_allowlist);
                 self.kick_unlisted_players(&lists);
                 return json!({
                     "value": lists.lock().unwrap().use_whitelist
@@ -705,7 +705,7 @@ impl ServerGame<'_> {
                 for user in users {
                     rpc(format!("Deop '{}'", shown(&user)));
                     let known = lists.lock().unwrap().ops.contains(&user);
-                    if known && self.permission_change(&lists, &user, 0) {
+                    if known && self.permission_change(lp, &lists, &user, 0) {
                         continue;
                     }
                     lists.lock().unwrap().ops.remove(&user);
@@ -731,7 +731,7 @@ impl ServerGame<'_> {
                     .collect();
                 for op in current.iter().filter(|o| !wanted.contains(o)) {
                     rpc(format!("Deop '{}'", shown(&op.user)));
-                    if self.permission_change(&lists, &op.user, 0) {
+                    if self.permission_change(lp, &lists, &op.user, 0) {
                         continue;
                     }
                     lists.lock().unwrap().ops.remove(&op.user);
@@ -783,7 +783,7 @@ impl ServerGame<'_> {
         let level = op
             .level
             .unwrap_or_else(|| state.lists.lock().unwrap().op_level);
-        if self.permission_change(&state.lists, &op.user, level) {
+        if self.permission_change(lp, &state.lists, &op.user, level) {
             return;
         }
         let mut lists = state.lists.lock().unwrap();

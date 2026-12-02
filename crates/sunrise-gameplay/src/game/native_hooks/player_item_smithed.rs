@@ -10,12 +10,12 @@ impl crate::game::ServerGame<'_> {
     /// menu already holds the used inputs, but before the table sounds.
     /// Server-side.
     pub(in crate::game) fn native_player_item_smithed(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         player_entity_id: i32,
         inputs: &[Option<ItemStack>; 3],
         result: &ItemStack,
     ) {
-        self.fire_player_item_smithed(player, player_entity_id, inputs, result);
+        self.fire_player_item_smithed(lp, player, player_entity_id, inputs, result);
     }
 }

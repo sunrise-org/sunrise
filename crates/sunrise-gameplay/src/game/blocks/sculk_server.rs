@@ -413,7 +413,7 @@ impl crate::game::ServerGame<'_> {
             let ctx = make_ctx(self, lp);
             let cause = event_cause(ctx.source, lp.pl.lan_acting_entity);
             let mut cancel = false;
-            self.native_vanilla_game_event(
+            self.native_vanilla_game_event(lp, 
                 lp.common.lv.dim.id(),
                 event,
                 pos,
@@ -1708,7 +1708,7 @@ impl crate::game::ServerGame<'_> {
             SculkKind::Catalyst => "minecraft:sculk_catalyst",
         };
         let mut cancel = false;
-        self.native_block_receive_game(
+        self.native_block_receive_game(lp, 
             lp.common.lv.dim.id(),
             [key.0, key.1, key.2],
             block,
@@ -2124,7 +2124,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn catalyst_bloom(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: (i32, i32, i32)) {
         let pos = BlockPos::new(key.0, key.1, key.2);
         self.with_level(lp, |b, level, ticks| b.sculk_catalyst_bloom(level, ticks, pos));
-        self.native_sculk_bloom(lp.common.lv.dim.id(), [key.0, key.1, key.2]);
+        self.native_sculk_bloom(lp, lp.common.lv.dim.id(), [key.0, key.1, key.2]);
         let _ = self.server_process_level_events(lp);
         let c = center(key);
         self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {

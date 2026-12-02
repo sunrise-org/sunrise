@@ -9,7 +9,7 @@ impl crate::game::ServerGame<'_> {
     /// (`server_stopping` / `server_stopped`) tell.
     /// Server-side.
     pub fn native_chunk_unload(&mut self, lp: &mut crate::game::server_side::ServerTurn, dimension: &str, chunk: [i32; 2]) {
-        self.fire_chunk_unload(dimension, chunk);
+        self.fire_chunk_unload(lp, dimension, chunk);
         if let Some(level) = self.level(lp, dimension) {
             self.forget_composter_chunk(level.dimension(), chunk);
             self.unload_water_tickets_chunk(lp, level, chunk);

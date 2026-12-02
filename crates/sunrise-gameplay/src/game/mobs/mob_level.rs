@@ -41,7 +41,7 @@ impl MobLevel for crate::game::server_side::ServerAt<'_, '_> {
             .bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING)
     }
     fn entity_grief(&self, entity: u32, rule: bool) -> bool {
-        crate::game::ServerGame::entity_grief(self.g, entity, rule)
+        crate::game::ServerGame::entity_grief(self.g,&*self.lp,  entity, rule)
     }
     fn spawn_item_own(
         &mut self,

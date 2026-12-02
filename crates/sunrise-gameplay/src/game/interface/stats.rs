@@ -22,7 +22,7 @@ impl crate::game::ServerGame<'_> {
     /// Resolve a hook's complete award before any statistic, scoreboard or packet is changed.
     /// Only listener calls allocate; ordinary per-tick awards keep their borrowed identifiers.
     pub(in crate::game::server_side) fn edited_stat_award(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         ty: &str,
@@ -33,7 +33,7 @@ impl crate::game::ServerGame<'_> {
         let mut new_key = key.to_owned();
         let mut amount = n;
         let mut cancel = false;
-        self.native_player_stat_award(
+        self.native_player_stat_award(lp, 
             player,
             name,
             &mut new_ty,
@@ -160,7 +160,7 @@ impl crate::game::ServerGame<'_> {
             && let Some((player, name)) = identity(self)
         {
             if let Some((ty, key, amount)) = namespaced(ty, |stat_type| {
-                self.edited_stat_award(player, &name, stat_type, key, n)
+                self.edited_stat_award(lp, player, &name, stat_type, key, n)
             }) {
                 stats(self, lp).add(ty.strip_prefix("minecraft:").unwrap_or(&ty), &key, amount);
             }
@@ -471,7 +471,7 @@ impl crate::game::ServerGame<'_> {
                 &mut lp.common.lv.world.random,
                 difficulty_id,
             ));
-            self.native_player_spawn_phantoms(player, &name, pos, &mut result, &mut phantoms);
+            self.native_player_spawn_phantoms(lp, player, &name, pos, &mut result, &mut phantoms);
         }
         let attempt = match result.unwrap_or(PhantomSpawnResult::Default) {
             PhantomSpawnResult::Allow => true,

@@ -109,7 +109,7 @@ impl crate::game::ServerGame<'_> {
         }
         if level < 7 {
             self.composter_add(lp, pos, &layers, Some(Target::Player));
-            self.native_compost_item(pos, &stack.item);
+            self.native_compost_item(lp, pos, &stack.item);
             self.award_stat(lp, "used", &stack.item, 1);
             self.consume_held(lp);
         }

@@ -78,7 +78,7 @@ impl crate::game::ServerGame<'_> {
         );
         for shot in picked {
             if let Some(arrow) = shot.arrow.as_ref() {
-                self.native_player_pickup_arrow(
+                self.native_player_pickup_arrow(lp, 
                     player,
                     &name,
                     shot.core.id,
@@ -109,7 +109,7 @@ impl crate::game::ServerGame<'_> {
             None
         };
         if let Some(cooldown) = cooldown {
-            self.native_player_exp_cooldown_change(player, &name, cooldown);
+            self.native_player_exp_cooldown_change(lp, player, &name, cooldown);
         }
         let delayed = self.server.lan.as_ref().is_none_or(|host| {
             host.play
@@ -185,7 +185,7 @@ impl crate::game::ServerGame<'_> {
             let dimension = lp.common.lv.dim.id();
             let called = self.as_guest_here(lp, conn, |game, lp| {
                 let player = game.native_acting_id(lp);
-                game.native_pickup_xp(player, dimension, orb, &mut canceled);
+                game.native_pickup_xp(lp, player, dimension, orb, &mut canceled);
             });
             if called.is_none() || canceled {
                 return false;
@@ -217,7 +217,7 @@ impl crate::game::ServerGame<'_> {
         } else if let Some(host) = self.server.lan.as_mut() {
             host.play.entry(conn).or_default().server.xp_delay = 2;
         }
-        self.native_player_exp_cooldown_change(player, name, 2);
+        self.native_player_exp_cooldown_change(lp, player, name, 2);
         if let Some(host) = self.server.lan.as_ref() {
             host.hub.take_item(orb_id as i32, id, 1, at);
         }

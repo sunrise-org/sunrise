@@ -137,7 +137,7 @@ impl crate::game::ServerGame<'_> {
             .and_then(|id| self.entity(lp, id))
             .and_then(|entity| self.entity_kind(lp, entity)?.id(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }));
         let mut canceled = false;
-        self.native_projectile_impact(mod_api::__private::ProjectileImpactCall {
+        self.native_projectile_impact(lp, mod_api::__private::ProjectileImpactCall {
             dimension: lp.common.lv.dim.id(),
             projectile,
             kind,
@@ -219,7 +219,7 @@ impl crate::game::ServerGame<'_> {
         };
         let dimension = lp.common.lv.dim.id();
         let mut canceled = false;
-        self.native_projectile_impact(mod_api::__private::ProjectileImpactCall {
+        self.native_projectile_impact(lp, mod_api::__private::ProjectileImpactCall {
             dimension,
             projectile: trident,
             kind: "minecraft:trident",
@@ -282,7 +282,7 @@ impl crate::game::ServerGame<'_> {
             return (target, damage, cancel);
         }
         let (hit_entity, hit_block, hit_face, hit_at) = self.pearl_hit(lp, hit);
-        self.native_ender_pearl_teleport(mod_api::__private::EnderPearlTeleportCall {
+        self.native_ender_pearl_teleport(lp, mod_api::__private::EnderPearlTeleportCall {
             owner,
             pearl,
             from: [from.x, from.y, from.z],
@@ -346,7 +346,7 @@ impl crate::game::ServerGame<'_> {
             Hit::None => return false,
         };
         let mut canceled = false;
-        self.native_projectile_impact(mod_api::__private::ProjectileImpactCall {
+        self.native_projectile_impact(lp, mod_api::__private::ProjectileImpactCall {
             dimension: lp.common.lv.dim.id(),
             projectile: p.core.id,
             kind: projectile_type(p),

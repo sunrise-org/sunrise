@@ -7,7 +7,7 @@ impl crate::game::ServerGame<'_> {
     /// sculk catalyst that takes the experience does not call this.
     /// Server-side.
     pub(in crate::game) fn native_living_experience_drop(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: u32,
         kind: &str,
         attacking_player: Option<u128>,
@@ -15,6 +15,6 @@ impl crate::game::ServerGame<'_> {
         amount: &mut i32,
         cancel: &mut bool,
     ) {
-        self.fire_living_experience_drop(entity, kind, attacking_player, original, amount, cancel);
+        self.fire_living_experience_drop(lp, entity, kind, attacking_player, original, amount, cancel);
     }
 }

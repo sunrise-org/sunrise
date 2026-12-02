@@ -346,7 +346,7 @@ impl crate::game::ServerGame<'_> {
             .imported_arrival(uuid, id)?;
         // An autosave of this player still in flight must not land after this write.
         // Its completion fires save hooks, so the Host must still see the server.
-        let _ = self.finish_player_autosaves(true);
+        let _ = self.finish_player_autosaves(lp, true);
         let encode_context = self.attachment_codec_context(lp);
         let host = self.server.lan.as_mut().expect("server host is present");
         let i = host.hub.imported_arrival(uuid, id)?;
@@ -369,20 +369,20 @@ impl crate::game::ServerGame<'_> {
         written?;
         let announced = host.hub.confirm_arrival(uuid, id)?;
         let directory = sunrise_sim::lan::playerdata::directory(&self.server.world_root);
-        self.native_player_save_to_file(uuid, &name, &directory);
-        self.arrival_placed(uuid, &name, announced);
+        self.native_player_save_to_file(lp, uuid, &name, &directory);
+        self.arrival_placed(lp, uuid, &name, announced);
         Ok(true)
     }
 
     /// What the game does once a held player is placed: the log's lines, and the mods' "logged
     /// in" (`native_player_logged_in`), which a held login did not send, so a placed arrival
     /// is heard of as any login and its leaving later is not the mods' first word of it.
-    fn arrival_placed(&mut self, uuid: u128, name: &str, announced: bool) {
+    fn arrival_placed(&mut self, lp: &mut crate::game::server_side::ServerTurn, uuid: u128, name: &str, announced: bool) {
         super::log("INFO", &arrivals::placed_line(name));
         if announced {
             super::log("INFO", &format!("System chat: {name} joined the game"));
         }
-        self.announce_login(uuid, name);
+        self.announce_login(lp, uuid, name);
     }
 
     fn export_from(&mut self, lp: &mut crate::game::server_side::ServerTurn, uuid: u128, freeze: bool) -> Value {

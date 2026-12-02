@@ -38,7 +38,7 @@ impl crate::game::ServerGame<'_> {
             explosion,
             used: false,
         });
-        self.native_loot_drops(&context, drops);
+        self.native_loot_drops(lp, &context, drops);
         drops.retain(|stack| stack.count > 0 && &*stack.item != "minecraft:air");
     }
 
@@ -80,7 +80,7 @@ impl crate::game::ServerGame<'_> {
             explosion: None,
             used: true,
         });
-        self.native_loot_drops(&context, drops);
+        self.native_loot_drops(lp, &context, drops);
         drops.retain(|stack| stack.count > 0 && &*stack.item != "minecraft:air");
     }
 }

@@ -32,7 +32,7 @@ impl crate::game::ServerGame<'_> {
                     lp.pl.lan_acting_name.clone(),
                 )
             {
-                g.native_player_edit_book(
+                g.native_player_edit_book(lp, 
                     player,
                     &name,
                     p.pages.len() as i32,
@@ -76,7 +76,7 @@ impl crate::game::ServerGame<'_> {
                 lp.pl.lan_acting_uuid,
                 lp.pl.lan_acting_name.clone(),
             ) {
-                self.native_player_take_lectern_book(
+                self.native_player_take_lectern_book(lp, 
                     player,
                     &name,
                     [key.0, key.1, key.2],
@@ -92,7 +92,7 @@ impl crate::game::ServerGame<'_> {
                 lp.pl.lan_acting_uuid,
                 lp.pl.lan_acting_name.clone(),
             ) {
-                self.native_player_lectern_page_change(
+                self.native_player_lectern_page_change(lp, 
                     player,
                     &name,
                     [key.0, key.1, key.2],
@@ -201,7 +201,7 @@ impl crate::game::ServerGame<'_> {
             lp.pl.lan_acting_uuid,
             lp.pl.lan_acting_name.clone(),
         ) {
-            self.native_player_insert_lectern_book(player, &name, pos, &book.item);
+            self.native_player_insert_lectern_book(lp, player, &name, pos, &book.item);
         }
         true
     }

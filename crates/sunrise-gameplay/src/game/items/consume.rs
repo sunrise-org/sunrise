@@ -720,7 +720,7 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
         let dimension = self.lp.common.lv.dim;
         let mut to = [target.x, target.y, target.z];
         let mut cancel = false;
-        self.0.native_item_consumption_teleport(
+        self.0.native_item_consumption_teleport(self.lp, 
             mod_api::LivingRef::new(player.entity()),
             consumed,
             [from.x, from.y, from.z],
@@ -891,7 +891,7 @@ impl TeleportConsumeWorld for MobTeleporter<'_, '_> {
         let mut to = [target.x, target.y, target.z];
         let mut cancel = false;
         if let Some(consumed) = self.consumed {
-            self.game.native_item_consumption_teleport(
+            self.game.native_item_consumption_teleport(&mut *self.lp, 
                 self.consumer,
                 consumed,
                 [from.x, from.y, from.z],

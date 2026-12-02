@@ -25,7 +25,7 @@ impl crate::game::ServerGame<'_> {
     /// nothing. A result whose count isn't the input's is refused for vanilla's. An item with
     /// no such part costs one table lookup.
     pub fn table_enchant(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         seed: i32,
         row: usize,
         cost: i32,
@@ -39,7 +39,7 @@ impl crate::game::ServerGame<'_> {
         let list = stations::enchantment_list(enchantments, self.items(), seed, row, cost, input);
         let vanilla = stations::apply_enchantment_list(input, list.clone())?;
         let mut result = vanilla.clone();
-        self.native_apply_enchantments(input, &list, &mut result);
+        self.native_apply_enchantments(lp, input, &list, &mut result);
         if result.count != input.count {
             refuse_table_count(&input.item, input.count, result.count);
             return Some(vanilla);

@@ -290,7 +290,7 @@ impl ServerGame<'_> {
         for component in &mut push {
             *component *= f64::from(multiplier);
         }
-        self.native_explosion_knockback(
+        self.native_explosion_knockback(lp, 
             lp.common.lv.dim.id(),
             center,
             blocks,
@@ -748,7 +748,7 @@ impl ServerGame<'_> {
             let power = (1.0 - dist) * f64::from(exposure) * multiplier;
             let dir = direction([feet[0], feet[1] + eye_h, feet[2]]);
             let mut push = [dir[0] * power, dir[1] * power, dir[2] * power];
-            self.native_explosion_knockback(
+            self.native_explosion_knockback(lp, 
                 lp.common.lv.dim.id(),
                 center,
                 blocks,
@@ -838,7 +838,7 @@ impl ServerGame<'_> {
         } else {
             eye.map(|d| d / l * power)
         };
-        self.native_explosion_knockback(lp.common.lv.dim.id(), center, blocks, None, &mut push);
+        self.native_explosion_knockback(lp, lp.common.lv.dim.id(), center, blocks, None, &mut push);
         let p = lp.common.pl.player.as_mut()?;
         p.velocity = Vec3::new(
             p.velocity.x + push[0],
@@ -909,7 +909,7 @@ impl ServerGame<'_> {
                 source: cause.source.and_then(entity),
                 owner: cause.owner.and_then(entity),
             });
-            if self.explosion_start_cancelled(&start) {
+            if self.explosion_start_cancelled(lp, &start) {
                 return Ok(());
             }
         }
@@ -962,7 +962,7 @@ impl ServerGame<'_> {
                 targets.swap(i - 1, swap);
             }
             let dimension = lp.common.lv.dim.id();
-            self.native_wind_burst(dimension, center, &mut targets);
+            self.native_wind_burst(lp, dimension, center, &mut targets);
             for pos in targets {
                 self.wind_trigger_block(lp, pos)?;
             }

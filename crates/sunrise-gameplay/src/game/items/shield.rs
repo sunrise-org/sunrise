@@ -281,7 +281,7 @@ impl ServerGame<'_> {
                 lp.pl.lan_acting_uuid,
                 lp.pl.lan_acting_name.clone(),
             ) {
-                self.native_player_shield_disable(player, &name, ticks);
+                self.native_player_shield_disable(lp, player, &name, ticks);
             }
             let used = lp.common.pl
                 .using
@@ -294,7 +294,7 @@ impl ServerGame<'_> {
                 lp.pl.lan_acting_name.clone(),
                 item,
             ) {
-                self.native_player_item_cooldown(player, &name, &item, ticks as i32, &mut cancel);
+                self.native_player_item_cooldown(lp, player, &name, &item, ticks as i32, &mut cancel);
             }
             if !cancel {
                 lp.pl.shield_cooldown = ticks;

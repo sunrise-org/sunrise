@@ -104,7 +104,7 @@ impl ServerGame<'_> {
             match &*name {
                 "minecraft:anvil" => {
                     let _ = self.set_state_named(lp, pos, "minecraft:chipped_anvil", &["facing"]);
-                    self.native_anvil_damaged(
+                    self.native_anvil_damaged(lp, 
                         lp.common.lv.dim.id(),
                         pos,
                         &name,
@@ -113,7 +113,7 @@ impl ServerGame<'_> {
                 }
                 "minecraft:chipped_anvil" => {
                     let _ = self.set_state_named(lp, pos, "minecraft:damaged_anvil", &["facing"]);
-                    self.native_anvil_damaged(
+                    self.native_anvil_damaged(lp, 
                         lp.common.lv.dim.id(),
                         pos,
                         &name,
@@ -129,7 +129,7 @@ impl ServerGame<'_> {
                         .world
                         .modified
                         .insert((pos[0] >> 4, pos[2] >> 4));
-                    self.native_anvil_damaged(lp.common.lv.dim.id(), pos, &name, "minecraft:air");
+                    self.native_anvil_damaged(lp, lp.common.lv.dim.id(), pos, &name, "minecraft:air");
                     self.server_level_event_at(lp, 1029, pos, 0);
                     return true;
                 }
@@ -187,7 +187,7 @@ impl ServerGame<'_> {
             )
         {
             let mut cancel = false;
-            self.native_player_xp_level_change(player, &name, &mut levels, &mut cancel);
+            self.native_player_xp_level_change(lp, player, &name, &mut levels, &mut cancel);
             if cancel {
                 return;
             }
@@ -330,7 +330,7 @@ impl ServerGame<'_> {
                 .then(|| b.items.clone());
             let replacement = pre.and_then(|mut stacks| {
                 let mut cancel = false;
-                self.native_potion_brew_pre(at, &mut stacks, &mut cancel);
+                self.native_potion_brew_pre(lp, at, &mut stacks, &mut cancel);
                 cancel.then_some(stacks)
             });
             let Some(BlockEntity::Brewing(b)) = lp.common.lv.world.block_entities.get_mut(&pos)
@@ -351,7 +351,7 @@ impl ServerGame<'_> {
             };
             if post && mod_api::__private::listened(mod_api::HookId::PotionBrewPost) {
                 let mut stacks = b.items.clone();
-                self.native_potion_brew_post(at, &mut stacks);
+                self.native_potion_brew_post(lp, at, &mut stacks);
                 if let Some(BlockEntity::Brewing(b)) =
                     lp.common.lv.world.block_entities.get_mut(&pos)
                 {
@@ -359,7 +359,7 @@ impl ServerGame<'_> {
                 }
             }
             if let Some(ingredient) = ingredient {
-                let rest = self.crafting_remainder(&ingredient);
+                let rest = self.crafting_remainder(lp, &ingredient);
                 if let Some(BlockEntity::Brewing(b)) =
                     lp.common.lv.world.block_entities.get_mut(&pos)
                 {
@@ -374,10 +374,10 @@ impl ServerGame<'_> {
         if out.fuel_taken
             && let Some(item) = fuel_item
         {
-            self.native_brewing_fuel(at, &item);
+            self.native_brewing_fuel(lp, at, &item);
         }
         if let Some(ingredient) = ingredient {
-            self.native_brewing_start(at, &ingredient);
+            self.native_brewing_start(lp, at, &ingredient);
         }
         if !was_idle || started || out != brewing::BrewTick::default() {
             self.container_changed(lp, pos);

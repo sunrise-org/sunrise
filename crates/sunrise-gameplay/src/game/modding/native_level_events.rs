@@ -192,7 +192,7 @@ impl ServerGame<'_> {
             at[1].floor() as i32,
             at[2].floor() as i32,
         ];
-        if !self.lightning_strike_allowed(None, block, "mod") {
+        if !self.lightning_strike_allowed(lp, None, block, "mod") {
             return false;
         }
         self.spawn_bolt(lp, at, visual_only);

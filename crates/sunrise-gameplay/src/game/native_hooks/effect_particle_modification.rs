@@ -12,14 +12,14 @@ impl crate::game::ServerGame<'_> {
     /// change, only while a mod listens; the answers are sent until the next
     /// change. Server-side.
     pub(in crate::game) fn native_effect_particle_modification(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: LivingRef,
         effect: &ActiveEffect,
         original_particle: &ParticleOptions,
         particle: &mut Option<ParticleOptions>,
         visible: &mut bool,
     ) {
-        self.fire_effect_particle_modification(
+        self.fire_effect_particle_modification(lp, 
             entity,
             effect,
             original_particle,

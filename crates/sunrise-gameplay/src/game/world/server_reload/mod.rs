@@ -92,7 +92,7 @@ impl ServerGame<'_> {
         })
     }
     pub(in crate::game::server_side) fn apply_server_reload(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         prepared: PreparedServerReload,
         enabled_features: &[String],
     ) {
@@ -101,7 +101,7 @@ impl ServerGame<'_> {
             HookId::AddServerReloadListeners,
             "server_reload_apply",
             |store| {
-                self.build_native_commands(enabled_features);
+                self.build_native_commands(lp, enabled_features);
                 self.admit_store(*store);
                 Ok::<_, std::convert::Infallible>(())
             },

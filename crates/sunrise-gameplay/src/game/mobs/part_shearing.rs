@@ -156,7 +156,7 @@ impl crate::game::ServerGame<'_> {
         {
             let mut cancel = false;
             let off_hand = self.common.hand == Hand::Off;
-            self.native_player_shear_entity(uuid, &name, id as i32, off_hand, &mut cancel);
+            self.native_player_shear_entity(lp, uuid, &name, id as i32, off_hand, &mut cancel);
             if cancel {
                 return Some(true);
             }

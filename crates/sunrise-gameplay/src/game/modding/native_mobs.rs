@@ -89,7 +89,7 @@ impl ServerGame<'_> {
     /// Lend `from` and `to` lazily to `living_equipment_change` without eagerly
     /// cloning stacks or encoding component patches.
     pub(in crate::game) fn dispatch_living_equipment_change(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: LivingRef,
         slot: EquipmentSlot,
         from: Option<&ItemStack>,
@@ -102,7 +102,7 @@ impl ServerGame<'_> {
         let from_view =
             from_metadata.map(|metadata| ItemStackView::resident(metadata, &project_from));
         let to_view = to_metadata.map(|metadata| ItemStackView::resident(metadata, &project_to));
-        self.native_living_equipment_change(mod_api::__private::LivingEquipmentChangeCall {
+        self.native_living_equipment_change(lp, mod_api::__private::LivingEquipmentChangeCall {
             entity,
             slot,
             from: from_view,

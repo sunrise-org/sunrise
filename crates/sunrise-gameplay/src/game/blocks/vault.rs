@@ -248,7 +248,7 @@ impl ServerGame<'_> {
             .insert("vault_state".into(), state.name().into());
         let id = self.common.pack.assets.registry.resolve(&block)?;
         self.level_set(lp, [key.0, key.1, key.2], id)?;
-        self.native_vault_change_state(
+        self.native_vault_change_state(lp, 
             lp.common.lv.dim.id(),
             [key.0, key.1, key.2],
             state.name(),
@@ -275,7 +275,7 @@ impl ServerGame<'_> {
                 }
                 // Vec3.atBottomCenterOf(pos).relative(UP, 1.2), lowered by spawnItem.
                 VaultEvent::Eject(stack, v) => {
-                    self.native_vault_loot(pos, &stack.item);
+                    self.native_vault_loot(lp, pos, &stack.item);
                     self.spawn_item_thrown(lp, 
                         stack,
                         [center[0], center[1] + 0.7 - 0.125, center[2]],

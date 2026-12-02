@@ -369,7 +369,7 @@ impl crate::game::ServerGame<'_> {
                 .map_err(|error| ReloadStageError::DataSource(error.to_string()))?;
             super::lan::sync::install_world_sync_data(wire);
         }
-        self.apply_server_reload(prepared, enabled_features);
+        self.apply_server_reload(lp, prepared, enabled_features);
         self.run_native_advancement_grants(lp);
         // The schedule is the world's live `TimerQueue` `SavedData`, not pack
         // content: firing an event (`TimerQueue.tick`) and `/schedule clear`
@@ -1603,7 +1603,7 @@ impl crate::game::ServerGame<'_> {
         self.save_datapack_settings();
         self.server.fns.0.load_pending = true;
         self.install_world_tables(lp, world);
-        self.apply_server_reload(prepared, &self.common.level.enabled_features.clone());
+        self.apply_server_reload(lp, prepared, &self.common.level.enabled_features.clone());
         self.run_native_advancement_grants(lp);
         Ok(())
     }

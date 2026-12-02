@@ -64,16 +64,16 @@ pub trait TablesSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_resolve_block_paths(&self) {
-        <Self::State as SideOps>::side_resolve_block_paths(self)
+    fn side_resolve_block_paths(&self, lp: &crate::game::Turn<Self::TurnSide>) {
+        <Self::State as SideOps>::side_resolve_block_paths(lp, self)
     }
 
     #[inline(always)]
     fn side_resolve_primary_items_server(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         support: sunrise_world::enchantment_answers::Answers,
     ) {
-        <Self::State as SideOps>::side_resolve_primary_items_server(self, support)
+        <Self::State as SideOps>::side_resolve_primary_items_server(lp, self, support)
     }
 
     #[inline(always)]
@@ -127,8 +127,8 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     fn side_acting_player_uuid(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<u128>;
     fn side_tags_ready(game: &Self::Game<'_>) -> bool;
     fn side_resolve_enchant_particles(game: &Self::Game<'_>);
-    fn side_resolve_block_paths(game: &Self::Game<'_>);
-    fn side_resolve_primary_items_server(
+    fn side_resolve_block_paths(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>);
+    fn side_resolve_primary_items_server(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
         support: sunrise_world::enchantment_answers::Answers,
     );

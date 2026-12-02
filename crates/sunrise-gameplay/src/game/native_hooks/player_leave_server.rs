@@ -55,7 +55,7 @@ impl ServerGame<'_> {
         guest: Box<Guest>,
     ) -> Box<Guest> {
         let (uuid, name) = (guest.uuid, guest.name.clone());
-        self.with_relisted_departing_guest(lp, guest, |game, lp| game.native_player_logged_out(uuid, &name))
+        self.with_relisted_departing_guest(lp, guest, |game, lp| game.native_player_logged_out(lp, uuid, &name))
     }
 
     /// `PlayerContainerEvent.Close` for the menu a departing guest held when their level could

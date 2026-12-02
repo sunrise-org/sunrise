@@ -379,7 +379,7 @@ impl ServerGame<'_> {
             lp.pl.lan_acting_uuid,
             lp.pl.lan_acting_name.clone(),
         ) {
-            self.native_player_map_filled(player, &name, id);
+            self.native_player_map_filled(lp, player, &name, id);
         }
         self.server_play_player_bound_sound(lp, 
             "minecraft:ui.cartography_table.take_result",

@@ -78,7 +78,7 @@ impl crate::game::ServerGame<'_> {
         }
         let settings = self.native_blast_settings(settings)?;
         let id = source.map(|(id, _)| id);
-        let interaction = self.native_blast_interaction(interaction, id);
+        let interaction = self.native_blast_interaction(lp, interaction, id);
         // Called from inside another blast (`native_explosion_detonate`), it
         // neither takes that blast's source, cause or flags nor leaves its own
         // behind: that blast gets them back after.
@@ -233,14 +233,14 @@ impl crate::game::ServerGame<'_> {
     /// `ServerLevel.explode`'s `ExplosionInteraction` to the blast's, for a
     /// blast whose source is `id`.
     pub(in crate::game::server_side) fn native_blast_interaction(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         interaction: ExplosionInteraction,
         id: Option<u32>,
     ) -> BlockInteraction {
         match interaction {
             ExplosionInteraction::None => BlockInteraction::Keep,
             ExplosionInteraction::Block => self.destroy_type(vanilla::BLOCK_EXPLOSION_DROP_DECAY),
-            ExplosionInteraction::Mob if self.can_entity_grief(id) => {
+            ExplosionInteraction::Mob if self.can_entity_grief(lp, id) => {
                 self.destroy_type(vanilla::MOB_EXPLOSION_DROP_DECAY)
             }
             ExplosionInteraction::Mob => BlockInteraction::Keep,

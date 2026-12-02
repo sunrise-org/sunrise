@@ -24,7 +24,7 @@ impl crate::game::ServerGame<'_> {
             let player = self.native_acting_id(lp);
             let mut canceled = false;
             self.common.native_lifecycle.held_joins.push(id);
-            self.native_item_toss(player, item, &mut canceled);
+            self.native_item_toss(lp, player, item, &mut canceled);
             self.common.native_lifecycle.held_joins.pop();
             if canceled {
                 // A canceled toss never enters the world; what was thrown is gone.

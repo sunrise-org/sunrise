@@ -210,7 +210,7 @@ impl ServerGame<'_> {
                 attributes,
                 dimension,
             };
-            self.native_mob_split(mod_api::__private::MobSplitCall {
+            self.native_mob_split(lp, mod_api::__private::MobSplitCall {
                 dimension: dimension.id(),
                 parent,
                 kind,
@@ -276,7 +276,7 @@ impl ServerGame<'_> {
                 dimension,
                 constraint,
             };
-            self.native_baby_entity_spawn(mod_api::__private::BabyEntitySpawnCall {
+            self.native_baby_entity_spawn(lp, mod_api::__private::BabyEntitySpawnCall {
                 dimension: dimension.id(),
                 parent,
                 partner,

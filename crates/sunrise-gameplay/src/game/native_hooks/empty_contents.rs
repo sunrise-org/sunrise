@@ -10,14 +10,14 @@ impl crate::game::ServerGame<'_> {
     /// dispenser (both `None`). `None` keeps vanilla's emptying; `Some(true)`
     /// the part placed the contents, `Some(false)` it failed.
     pub(in crate::game) fn native_empty_contents(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: Option<PlayerRef>,
         pos: BlockPos,
         hit: Option<(BlockPos, Direction)>,
         stack: &ItemStack,
         answer: &mut Option<bool>,
     ) {
-        self.fire_empty_contents(player, pos, hit, stack, answer);
+        self.fire_empty_contents(lp, player, pos, hit, stack, answer);
     }
 }
 
@@ -41,7 +41,7 @@ impl crate::game::ServerGame<'_> {
         }
         let player = hit.and_then(|_| self.native_acting_player(lp));
         let mut answer = None;
-        self.native_empty_contents(player, pos, hit, stack, &mut answer);
+        self.native_empty_contents(lp, player, pos, hit, stack, &mut answer);
         answer
     }
 }

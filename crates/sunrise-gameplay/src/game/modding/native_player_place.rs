@@ -109,7 +109,7 @@ impl crate::game::ServerGame<'_> {
             let (at, placed) = writes[0];
             let [dx, dy, dz] = block_face_direction(face).opposite().normal();
             let against = lp.common.lv.world.block(x + dx, y + dy, z + dz);
-            if game.placement_canceled(
+            if game.placement_canceled(lp, 
                 Some(player.entity()),
                 at,
                 placed,
@@ -338,7 +338,7 @@ impl crate::game::ServerGame<'_> {
             && block_listens(HookId::SetPlacedBy, placed)
             && let Some(level) = self.level(lp, lp.common.lv.dim.id())
         {
-            self.native_set_placed_by(level, pos, placed, placer.map(PlayerRef::entity), stack);
+            self.native_set_placed_by(lp, level, pos, placed, placer.map(PlayerRef::entity), stack);
         }
         Ok(())
     }

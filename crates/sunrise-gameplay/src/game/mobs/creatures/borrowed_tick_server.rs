@@ -2344,7 +2344,7 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
         match action {
             mod_api::__private::BuiltinInsideAction::PowderSnowMelt(pos) => {
                 if self.mob(lp).is_some_and(Mob::is_on_fire)
-                    && self.game.can_entity_grief(Some(self.mob_id))
+                    && self.game.can_entity_grief(&*self.lp, Some(self.mob_id))
                     && let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id())
                 {
                     let _ = self

@@ -150,7 +150,7 @@ impl ServerGame<'_> {
             lp.pl.lan_acting_uuid,
             lp.pl.lan_acting_name.clone(),
         ) {
-            self.native_player_bucket_entity(player, &name, id as i32, "minecraft:sulfur_cube");
+            self.native_player_bucket_entity(lp, player, &name, id as i32, "minecraft:sulfur_cube");
         }
     }
     /// The resident sulfur cubes whose adopted body (`adopted_body`, the

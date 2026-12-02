@@ -47,7 +47,7 @@ impl ServerGame<'_> {
                 lp.common.lv.entities.falling[i].core.position,
             );
             let pos = BlockPos::new(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
-            self.native_falling_tick(state, pos, mod_api::EntityRef::new(epoch, id));
+            self.native_falling_tick(lp, state, pos, mod_api::EntityRef::new(epoch, id));
         }
         self.server.ordered.falling_ticked = ticked;
     }

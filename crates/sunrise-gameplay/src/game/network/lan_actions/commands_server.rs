@@ -20,7 +20,7 @@ impl crate::game::ServerGame<'_> {
             .and_then(|host| host.hub.guest(conn))
             .map(|g| (g.uuid, g.name.clone()))
         {
-            self.native_player_command(uuid, &name, command, &mut canceled, &mut replies);
+            self.native_player_command(lp, uuid, &name, command, &mut canceled, &mut replies);
         }
         let Some(host) = self.server.lan.as_ref() else {
             return;
@@ -103,7 +103,7 @@ impl crate::game::ServerGame<'_> {
             quiet: false,
         });
     }
-    pub fn guest_suggestions(&mut self, conn: u32, payload: &[u8]) {
+    pub fn guest_suggestions(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, payload: &[u8]) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
@@ -177,7 +177,7 @@ impl crate::game::ServerGame<'_> {
         // is not offered either (Bukkit hides it; brigadier alone lists every child).
         let ((start, end), mut suggestions) =
             d.client_suggestions(&parse, command.len(), &self.common.ui.registries);
-        self.native_tab_complete(
+        self.native_tab_complete(lp, 
             player_uuid,
             &player_name,
             command,
@@ -224,7 +224,7 @@ impl crate::game::ServerGame<'_> {
     /// the nodes the tree marks `ask_server`.
     /// ServerCommandSuggestionsProvider.tryProcessRequest: answer the latest request if this
     /// tick's answer is free. One client asking a hundred times a tick costs one parse.
-    pub(in crate::game::server_side) fn guest_try_suggestions(&mut self, conn: u32) {
+    pub(in crate::game::server_side) fn guest_try_suggestions(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -236,7 +236,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         play.server.suggestion_budget = false;
-        self.guest_suggestions(conn, &payload);
+        self.guest_suggestions(lp, conn, &payload);
     }
     /// One guest's command as that guest, its feedback sent to them; false
     /// when it failed (or the guest is gone).

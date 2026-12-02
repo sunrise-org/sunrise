@@ -7,13 +7,13 @@ impl crate::game::ServerGame<'_> {
     /// `drops` starts with any vanilla container spills and returns the validated stacks to spawn.
     #[inline(never)]
     pub(in crate::game) fn native_item_destroyed(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         item: ItemEntityRef,
         damage_type: &str,
         drops: &mut Vec<ItemStack>,
     ) {
-        self.fire_item_destroyed(stack, item, damage_type, drops);
+        self.fire_item_destroyed(lp, stack, item, damage_type, drops);
         drops.retain(|stack| stack.count > 0);
     }
 
@@ -56,7 +56,7 @@ impl crate::game::ServerGame<'_> {
         // vanilla's container spill is dropped instead.
         let failures = mod_api::runtime::isolated_failures();
         let settled = self.storage_transaction_settled(lp, |game, _| {
-            game.native_item_destroyed(&stack, handle, damage_type, &mut drops);
+            game.native_item_destroyed(lp, &stack, handle, damage_type, &mut drops);
             if mod_api::runtime::isolated_failures() == failures {
                 Ok(())
             } else {

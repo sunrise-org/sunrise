@@ -597,7 +597,7 @@ impl crate::game::ServerGame<'_> {
     /// Add the adopted packs' English at the dedicated server-starting notice.
     /// World and registry-load listeners still see only the built-in language.
     pub fn start_loaded_dedicated_world(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         packs: &sunrise_gameplay_common::game::function_pack_stack::PackStack,
     ) {
         use sunrise_game_data::lang::{self, Language, ResourceSource};
@@ -617,7 +617,7 @@ impl crate::game::ServerGame<'_> {
             sunrise_sim::text_grammar::build(value, &self.common.ui.registries, false)
         });
         lang::set(language);
-        self.native_server_starting(true);
+        self.native_server_starting(lp, true);
     }
 
     /// `LevelStorageAccess.hasWorldData`: a backup alone still belongs to an
@@ -1026,7 +1026,7 @@ impl crate::game::ServerGame<'_> {
             None,
             Arc::new(sunrise_gameplay_common::game::api_values::game_rule_registry()),
         )?)?;
-        self.native_server_about_to_start(true);
+        self.native_server_about_to_start(lp, true);
         self.native_lifecycle_open_started(lp);
         // The registries the server sends are read while the world prepares.
         let sync = super::lan::sync::preload_sync_data(
@@ -1282,9 +1282,9 @@ impl crate::game::ServerGame<'_> {
         if let Some(host) = self.server.lan.as_mut() {
             host.hub.entity_range_percent = props.entity_broadcast_range_percentage;
         }
-        self.start_loaded_dedicated_world(&opened_packs);
+        self.start_loaded_dedicated_world(lp, &opened_packs);
         // The dedicated server's open is complete before its first tick.
-        self.native_lifecycle_world_ready();
+        self.native_lifecycle_world_ready(lp);
         let mut state = ServerState {
             lists,
             console,
@@ -1669,7 +1669,7 @@ impl crate::game::ServerGame<'_> {
     /// The mods' say on `user` getting the permission level `new` (0 for `deop`) in the
     /// operator list: true when one canceled it. The old level is the entry's, else 0.
     pub(in crate::game) fn permission_change(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         lists: &Arc<Mutex<Lists>>,
         user: &NameAndId,
         new: i32,
@@ -1687,7 +1687,7 @@ impl crate::game::ServerGame<'_> {
             })
             .map(|g| g.entity_id);
         let mut cancel = false;
-        self.native_permissions_changed(
+        self.native_permissions_changed(lp, 
             user.id,
             entity,
             &user.name,
@@ -1964,9 +1964,9 @@ impl crate::game::ServerGame<'_> {
                 let level = state.op_level;
                 let known = state.lists.lock().unwrap().ops.contains(&user);
                 let canceled = if command == "op" {
-                    !known && self.permission_change(&state.lists, &user, level)
+                    !known && self.permission_change(lp, &state.lists, &user, level)
                 } else {
-                    known && self.permission_change(&state.lists, &user, 0)
+                    known && self.permission_change(lp, &state.lists, &user, 0)
                 };
                 let changed = !canceled && {
                     let mut l = state.lists.lock().unwrap();
@@ -2205,7 +2205,7 @@ impl crate::game::ServerGame<'_> {
                     (false, true) => "commands.whitelist.disabled",
                 };
                 drop(l);
-                self.set_using_whitelist(&state.lists, on);
+                self.set_using_whitelist(lp, &state.lists, on);
                 self.console_reply(lp, Text::translate(key, &[]));
                 if turned_on {
                     let lists = state.lists.clone();
@@ -2272,7 +2272,7 @@ impl crate::game::ServerGame<'_> {
 
     /// `DedicatedServer.setUsingWhitelist`: the flag, and `white-list` in
     /// server.properties.
-    pub(in crate::game) fn set_using_whitelist(&mut self, lists: &Arc<Mutex<Lists>>, on: bool) {
+    pub(in crate::game) fn set_using_whitelist(&mut self, lp: &mut crate::game::server_side::ServerTurn, lists: &Arc<Mutex<Lists>>, on: bool) {
         let changed = {
             let mut lists = lists.lock().unwrap();
             let changed = lists.use_whitelist != on;
@@ -2281,7 +2281,7 @@ impl crate::game::ServerGame<'_> {
         };
         self.store_property("white-list", on.to_string());
         if changed {
-            self.native_whitelist_state_update(on);
+            self.native_whitelist_state_update(lp, on);
         }
     }
 

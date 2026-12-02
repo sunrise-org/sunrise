@@ -7,13 +7,13 @@ impl crate::game::ServerGame<'_> {
     /// `stack` (`all`: the whole stack, else one item), before anything
     /// leaves the slot. Set `canceled` and the stack stays where it is.
     pub(in crate::game) fn native_on_dropped_by_player(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         stack: &ItemStack,
         all: bool,
         canceled: &mut bool,
     ) {
-        self.fire_on_dropped_by_player(player, stack, all, canceled);
+        self.fire_on_dropped_by_player(lp, player, stack, all, canceled);
     }
 }
 
@@ -39,7 +39,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let mut canceled = false;
-        self.native_on_dropped_by_player(player, &stack, all, &mut canceled);
+        self.native_on_dropped_by_player(lp, player, &stack, all, &mut canceled);
         canceled
     }
 }

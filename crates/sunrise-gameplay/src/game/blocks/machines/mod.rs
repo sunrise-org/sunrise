@@ -153,7 +153,7 @@ impl TakeAttempt {
             return Some(false);
         };
         let mut allowed = None;
-        game.native_can_take_item_through_face(
+        game.native_can_take_item_through_face(lp, 
             snapshot,
             mod_api::BlockPos::new(x, y, z),
             state,
@@ -692,7 +692,7 @@ impl ServerGame<'_> {
         {
             return false;
         }
-        self.native_prepare_hopper_transfer([pos.0, pos.1, pos.2]);
+        self.native_prepare_hopper_transfer(lp, [pos.0, pos.1, pos.2]);
         self.unpack_loot(lp, 
             sunrise_gameplay_common::game::container_loot_level::LootTarget::Block(pos),
             None,
@@ -965,13 +965,13 @@ impl ServerGame<'_> {
     /// `InventoryMoveItemEvent` for `item` going from `source` to `destination`, where one end
     /// is a capability part: whether a mod canceled the move.
     pub(in crate::game::server_side) fn part_move_canceled(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         source: [i32; 3],
         destination: [i32; 3],
         item: &str,
     ) -> bool {
         let mut cancel = false;
-        self.native_inventory_move_item(source, destination, item, &mut cancel);
+        self.native_inventory_move_item(lp, source, destination, item, &mut cancel);
         cancel
     }
     /// `HopperBlockEntity.ejectItems`: one root attempt across source slots, restoring each
@@ -998,7 +998,7 @@ impl ServerGame<'_> {
                 };
                 let resource = ItemResource::of(&snapshot);
                 let item = mod_api::__private::item_key_id(snapshot.item()).unwrap();
-                if game.part_move_canceled(from, at, item) {
+                if game.part_move_canceled(lp, from, at, item) {
                     continue;
                 }
                 let (source, index) = hopper.locate(slot).ok_or(())?;
@@ -1037,7 +1037,7 @@ impl ServerGame<'_> {
             let Ok(one) = resource.as_stack().try_into_engine(self.items()) else {
                 continue;
             };
-            if part.amount(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, slot) == 0 || self.part_move_canceled(at, into, &one.item) {
+            if part.amount(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, slot) == 0 || self.part_move_canceled(lp, at, into, &one.item) {
                 continue;
             }
             let moved = self.storage_transaction(lp, |game, lp, tx| {
@@ -1082,11 +1082,11 @@ impl ServerGame<'_> {
         let face = facing.opposite();
         if let Some(part) = self.item_part_at(lp, front, face) {
             let at = [front.0, front.1, front.2];
-            self.native_hopper_inventory_search([pos.0, pos.1, pos.2], Some(at), None);
+            self.native_hopper_inventory_search(lp, [pos.0, pos.1, pos.2], Some(at), None);
             return self.eject_into_part(lp, hopper, &part, at);
         }
         if let Some(target) = self.containers(lp).hopper_insertion_view(front) {
-            self.native_hopper_inventory_search(
+            self.native_hopper_inventory_search(lp, 
                 [pos.0, pos.1, pos.2],
                 Some([front.0, front.1, front.2]),
                 None,
@@ -1105,12 +1105,12 @@ impl ServerGame<'_> {
         };
         match found {
             AutomationEntity::Container(id) => {
-                self.native_hopper_inventory_search([pos.0, pos.1, pos.2], None, Some(id));
+                self.native_hopper_inventory_search(lp, [pos.0, pos.1, pos.2], None, Some(id));
                 self.with_entity_container(lp, id, |g, lp, target| g.eject_into(lp, pos, hopper, target, face))
                     .unwrap_or(false)
             }
             AutomationEntity::Part(entity, part) => {
-                self.native_hopper_inventory_search([pos.0, pos.1, pos.2], None, Some(entity.id()));
+                self.native_hopper_inventory_search(lp, [pos.0, pos.1, pos.2], None, Some(entity.id()));
                 self.eject_into_part(lp, hopper, &part, [front.0, front.1, front.2])
             }
         }
@@ -1158,7 +1158,7 @@ impl ServerGame<'_> {
             return false;
         };
         let mut cancel = false;
-        self.native_inventory_move_item(
+        self.native_inventory_move_item(lp, 
             self.container_world_pos(lp, source),
             self.container_world_pos(lp, destination),
             &stack.item,
@@ -1243,7 +1243,7 @@ impl ServerGame<'_> {
         let (x, y, z) = hopper.first.0;
         if let Some(part) = self.item_part_at(lp, above, Direction::Down) {
             let above = [above.0, above.1, above.2];
-            self.native_hopper_inventory_search([x, y, z], Some(above), None);
+            self.native_hopper_inventory_search(lp, [x, y, z], Some(above), None);
             return Some(self.suck_from_part(lp, &part, above, hopper));
         }
         let c = self.containers(lp);
@@ -1251,18 +1251,18 @@ impl ServerGame<'_> {
             let found = self.automation_entity_at(lp, at, Direction::Down)?;
             return match found {
                 AutomationEntity::Container(id) => {
-                    self.native_hopper_inventory_search([x, y, z], None, Some(id));
+                    self.native_hopper_inventory_search(lp, [x, y, z], None, Some(id));
                     self.with_entity_container(lp, id, |g, lp, source| {
                         g.suck_from_slots(lp, None, source, hopper)
                     })
                 }
                 AutomationEntity::Part(entity, part) => {
-                    self.native_hopper_inventory_search([x, y, z], None, Some(entity.id()));
+                    self.native_hopper_inventory_search(lp, [x, y, z], None, Some(entity.id()));
                     Some(self.suck_from_part(lp, &part, [above.0, above.1, above.2], hopper))
                 }
             };
         };
-        self.native_hopper_inventory_search([x, y, z], Some([above.0, above.1, above.2]), None);
+        self.native_hopper_inventory_search(lp, [x, y, z], Some([above.0, above.1, above.2]), None);
         if let Kind::Composter(level) = source.kind {
             if level != 8 {
                 return Some(false);
@@ -1275,7 +1275,7 @@ impl ServerGame<'_> {
             let bone_meal = bone_meal_stack().clone();
             if mod_api::__private::listened(mod_api::HookId::InventoryMoveItem) {
                 let mut cancel = false;
-                self.native_inventory_move_item(
+                self.native_inventory_move_item(lp, 
                     [above.0, above.1, above.2],
                     self.container_world_pos(lp, hopper),
                     &bone_meal.item,

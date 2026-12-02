@@ -47,7 +47,7 @@ impl crate::game::ServerGame<'_> {
         }
         if from != i {
             let (from, to) = difficulty_names(from, i);
-            self.native_difficulty_changed(from, to);
+            self.native_difficulty_changed(lp, from, to);
         }
     }
 }

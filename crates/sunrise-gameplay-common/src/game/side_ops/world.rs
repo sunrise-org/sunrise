@@ -72,13 +72,13 @@ pub trait WorldSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
 
     #[inline(always)]
     fn side_landing_change_cancelled(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         player: Option<u128>,
         position: BlockPos,
         from: BlockStateId,
         to: BlockStateId,
     ) -> bool {
-        <Self::State as SideOps>::side_landing_change_cancelled(self, player, position, from, to)
+        <Self::State as SideOps>::side_landing_change_cancelled(lp, self, player, position, from, to)
     }
 
     #[inline(always)]
@@ -192,7 +192,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     ) -> bool;
     fn side_update_chunk_tickets(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
     fn side_section_mesh_pending_in(game: &Self::Game<'_>, section: (i32, i32, i32)) -> bool;
-    fn side_landing_change_cancelled(
+    fn side_landing_change_cancelled(lp: &mut crate::game::Turn<Self::TurnSide>, 
         game: &mut Self::Game<'_>,
         player: Option<u128>,
         position: BlockPos,

@@ -41,16 +41,16 @@ impl ConsoleOutput {
 impl ServerGame<'_> {
     /// `console_line` for each line logged since the last server tick, while
     /// an enabled mod listens; the lines its listeners log are not kept.
-    pub(in crate::game::server_side) fn native_console_lines(&mut self) {
+    pub(in crate::game::server_side) fn native_console_lines(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let listened = mod_api::__private::enabled_listened(mod_api::HookId::ConsoleLine);
-        self.dispatch_console_lines(logging::take_tapped(listened));
+        self.dispatch_console_lines(lp, logging::take_tapped(listened));
     }
 
-    pub fn dispatch_console_lines(&mut self, lines: Vec<logging::TappedLine>) {
+    pub fn dispatch_console_lines(&mut self, lp: &mut crate::game::server_side::ServerTurn, lines: Vec<logging::TappedLine>) {
         for line in lines {
             let level = line.level.as_str();
             logging::untapped(|| {
-                self.native_console_line(level, &line.thread, &line.message, line.dropped);
+                self.native_console_line(lp, level, &line.thread, &line.message, line.dropped);
             });
         }
     }

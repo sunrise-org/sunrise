@@ -606,7 +606,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     _ => 0,
                 };
-                if !self.lan_broadcast_command_chat(sender, &name, id, &message, None) {
+                if !self.lan_broadcast_command_chat(lp, sender, &name, id, &message, None) {
                     return Err(err("command.failed", &[]));
                 }
                 Ok(1)
@@ -1818,7 +1818,7 @@ impl crate::game::ServerGame<'_> {
                 lp.pl.lan_acting_name.clone(),
             )
         {
-            self.native_player_level_change(player, &name, from, to);
+            self.native_player_level_change(lp, player, &name, from, to);
         }
     }
     /// `ServerPlayer.lookAt`: besides turning the player, tell their client
@@ -1993,7 +1993,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(uuid) = lp.pl.lan_acting_uuid {
             let name = self.acting_player_name(lp).to_owned();
             let mut cancel = false;
-            self.native_player_game_mode_changed(
+            self.native_player_game_mode_changed(lp, 
                 uuid,
                 &name,
                 lp.common.pl.mode,
@@ -2252,7 +2252,7 @@ impl crate::game::ServerGame<'_> {
         let player_entity_id = lp.pl
             .lan_acting_entity
             .map_or_else(|| self.own_entity_id(lp), |id| id as i32);
-        self.native_player_xp_change(player, player_entity_id, &name, &mut amount, &mut cancel);
+        self.native_player_xp_change(lp, player, player_entity_id, &name, &mut amount, &mut cancel);
         (!cancel).then_some(amount)
     }
 }

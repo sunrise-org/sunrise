@@ -161,13 +161,13 @@ impl crate::game::ServerGame<'_> {
         lp.common.lv.entities.bolts.push(bolt);
     }
     pub(in crate::game) fn lightning_strike_allowed(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: Option<u128>,
         pos: [i32; 3],
         cause: &str,
     ) -> bool {
         let mut cancel = false;
-        self.native_lightning_strike(player, pos, cause, &mut cancel);
+        self.native_lightning_strike(lp, player, pos, cause, &mut cancel);
         !cancel
     }
     /// Remove a live bolt and release its UUID and scoreboard membership.
@@ -660,7 +660,7 @@ impl crate::game::ServerGame<'_> {
     /// `EntityStruckByLightningEvent`, before `thunderHit` on entity `entity`
     /// from bolt `bolt`: false when a mod cancelled the hit. The entity still
     /// counts as struck (`hitEntities`).
-    pub(in crate::game) fn lightning_may_strike(&mut self, entity: u32, bolt: u32) -> bool {
+    pub(in crate::game) fn lightning_may_strike(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: u32, bolt: u32) -> bool {
         if !self.native_authoritative()
             || !mod_api::__private::listened(mod_api::HookId::EntityStruckByLightning)
         {
@@ -670,7 +670,7 @@ impl crate::game::ServerGame<'_> {
             return true;
         };
         let mut cancel = false;
-        self.native_entity_struck_by_lightning(
+        self.native_entity_struck_by_lightning(lp, 
             mod_api::EntityRef::new(epoch, entity),
             mod_api::EntityRef::new(epoch, bolt),
             &mut cancel,
@@ -692,7 +692,7 @@ impl crate::game::ServerGame<'_> {
         ];
         if from_command {
             let block = at.map(|v| v.floor() as i32);
-            if !self.lightning_strike_allowed(lp.pl.lan_acting_uuid, block, "command") {
+            if !self.lightning_strike_allowed(lp, lp.pl.lan_acting_uuid, block, "command") {
                 return None;
             }
         }
@@ -775,7 +775,7 @@ impl crate::game::ServerGame<'_> {
                 _ => None,
             };
             state.hit.push(lp.common.lv.entities.mobs[i].core.id);
-            if !self.lightning_may_strike(lp.common.lv.entities.mobs[i].core.id, bolt) {
+            if !self.lightning_may_strike(lp, lp.common.lv.entities.mobs[i].core.id, bolt) {
                 continue;
             }
             if let Some(outcome) = outcome {
@@ -855,7 +855,7 @@ impl crate::game::ServerGame<'_> {
             self.finish_mob_damage_at(lp, i);
         }
         for entity in powered {
-            self.native_creeper_power(entity, [at[0], at[1], at[2]]);
+            self.native_creeper_power(lp, entity, [at[0], at[1], at[2]]);
         }
         // Cushion.thunderHit: a cushion whose box meets the strike box breaks and drops its item
         // (the bolt is no player, so no creative spare). Last first, since
@@ -865,7 +865,7 @@ impl crate::game::ServerGame<'_> {
             if strike.intersects(Aabb::new(
                 Vec3::new(lo[0], lo[1], lo[2]),
                 Vec3::new(hi[0], hi[1], hi[2]),
-            )) && self.lightning_may_strike(lp.common.lv.entities.cushions[i].id, bolt)
+            )) && self.lightning_may_strike(lp, lp.common.lv.entities.cushions[i].id, bolt)
             {
                 let before = lp.common.lv.entities.dropped.len();
                 self.break_cushion(lp, i, false);
@@ -892,7 +892,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             left -= 1;
-            if !self.lightning_may_strike(with_entity!(lp.common, h, e => e.id()), bolt) {
+            if !self.lightning_may_strike(lp, with_entity!(lp.common, h, e => e.id()), bolt) {
                 continue;
             }
             match h {
@@ -962,7 +962,7 @@ impl crate::game::ServerGame<'_> {
         let strike_players = move |g: &mut Self| {
             if let Some(p) = lp.common.pl.player.as_ref().map(|p| p.position)
                 && meets([p.x, p.y, p.z], 0.3, 1.8)
-                && g.lightning_may_strike(g.own_entity_id(lp) as u32, bolt)
+                && g.lightning_may_strike(lp, g.own_entity_id(lp) as u32, bolt)
             {
                 if let Some(p) = lp.common.pl.player.as_mut()
                     && !p.mod_fire_immune
@@ -992,7 +992,7 @@ impl crate::game::ServerGame<'_> {
             left -= 1;
             let e = &lp.common.lv.entities.dropped[i];
             state.hit_items.push(e.core.id);
-            if !self.lightning_may_strike(e.core.id, bolt) {
+            if !self.lightning_may_strike(lp, e.core.id, bolt) {
                 continue;
             }
             let e = &mut lp.common.lv.entities.dropped[i];
@@ -1075,7 +1075,7 @@ impl crate::game::ServerGame<'_> {
                 .bool_at(sunrise_game_data::gamerules::vanilla::SPAWN_MOBS)
                 && lp.common.lv.world.random.next_double() < difficulty * 0.01
                 && !below.ends_with("lightning_rod");
-            if !self.lightning_strike_allowed(None, pos, "weather") {
+            if !self.lightning_strike_allowed(lp, None, pos, "weather") {
                 continue;
             }
             if trap {

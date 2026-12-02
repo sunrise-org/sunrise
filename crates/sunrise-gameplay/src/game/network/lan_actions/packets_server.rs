@@ -77,7 +77,7 @@ impl crate::game::ServerGame<'_> {
         let (item, count) = stack.map_or(("minecraft:air", 0), |s| (&*s.item, s.count as i32));
         let mut cancel = false;
         let mut hook = |game: &mut Self| {
-            game.native_creative_slot(uuid, &name, slot, item, count, &mut cancel)
+            game.native_creative_slot(lp, uuid, &name, slot, item, count, &mut cancel)
         };
         // The guest whose turn it is is in place already.
         if lp.pl.lan_acting == Some(conn) {
@@ -111,7 +111,7 @@ impl crate::game::ServerGame<'_> {
             let stack = stack(g, lp)?;
             let infinite = lp.common.pl.creative;
             let mut cancel = false;
-            g.native_player_pick_item(uuid, &name, from_entity, pos, entity_id, &mut cancel);
+            g.native_player_pick_item(lp, uuid, &name, from_entity, pos, entity_id, &mut cancel);
             if cancel {
                 return None;
             }
@@ -229,7 +229,7 @@ impl crate::game::ServerGame<'_> {
         let (uuid, generation) = (guest.uuid, guest.menu_generation);
         let menu = open.registry_id.clone();
         let mut skip_default = false;
-        self.native_menu_clicked(mod_api::__private::MenuClickedCall {
+        self.native_menu_clicked(lp, mod_api::__private::MenuClickedCall {
             menu: &menu,
             uuid,
             window: click.container,
@@ -302,7 +302,7 @@ impl crate::game::ServerGame<'_> {
         }
         let (uuid, generation) = (guest.uuid, guest.menu_generation);
         let mut skip_default = false;
-        self.native_menu_clicked(mod_api::__private::MenuClickedCall {
+        self.native_menu_clicked(lp, mod_api::__private::MenuClickedCall {
             menu: INVENTORY_MENU,
             uuid,
             window: 0,
@@ -454,7 +454,7 @@ impl crate::game::ServerGame<'_> {
         let mut cancel = false;
         // With the guest's state swapped in, so that the helpers reach them.
         self.as_guest(lp, conn, |g, lp| {
-            g.native_player_toggle_flight(uuid, &name, flying, &mut cancel);
+            g.native_player_toggle_flight(lp, uuid, &name, flying, &mut cancel);
         });
         if !cancel {
             return;
@@ -635,7 +635,7 @@ impl crate::game::ServerGame<'_> {
                     let canceled = self.as_guest(lp, conn, |g, lp| {
                         let state = lp.common.lv.world.block(a.pos[0], a.pos[1], a.pos[2]);
                         let mut canceled = false;
-                        g.native_left_click_block(a.pos, face, state, &mut canceled);
+                        g.native_left_click_block(lp, a.pos, face, state, &mut canceled);
                         canceled
                     });
                     if canceled == Some(true) {
@@ -785,7 +785,7 @@ impl crate::game::ServerGame<'_> {
                     if mod_api::__private::listened(mod_api::HookId::BlockDamageAbort) {
                         let guest = &host.hub.guests[gi];
                         let (uuid, name) = (guest.uuid, guest.name.clone());
-                        self.native_block_damage_abort(uuid, &name, a.pos);
+                        self.native_block_damage_abort(lp, uuid, &name, a.pos);
                     }
                 }
                 4 | 5 => {
@@ -823,7 +823,7 @@ impl crate::game::ServerGame<'_> {
                         Some((to_main, to_off)) => self
                             .as_guest(lp, conn, |g, lp| {
                                 let mut cancel = false;
-                                g.native_player_swap_hands(
+                                g.native_player_swap_hands(lp, 
                                     uuid,
                                     &name,
                                     to_main,
@@ -886,7 +886,7 @@ impl crate::game::ServerGame<'_> {
                         };
                         let guest = &host.hub.guests[gi];
                         let (uuid, name) = (guest.uuid, guest.name.clone());
-                        self.native_player_swap_with_equipment_slot(uuid, &name, "offhand");
+                        self.native_player_swap_with_equipment_slot(lp, uuid, &name, "offhand");
                     }
                 }
                 // STAB: `PiercingWeapon.attack` of a left click with a spear.
@@ -915,7 +915,7 @@ impl crate::game::ServerGame<'_> {
                 let changed = old_slot != p.slot as usize;
                 if changed {
                     let mut cancel = false;
-                    self.native_player_switch_hotbar_slot_pre(
+                    self.native_player_switch_hotbar_slot_pre(lp, 
                         uuid,
                         entity_id,
                         old_slot as i32,
@@ -952,7 +952,7 @@ impl crate::game::ServerGame<'_> {
                     host.hub.guests.update(gi, |guest| guest.selected = value);
                 }
                 if changed {
-                    self.native_player_switch_hotbar_slot_post(
+                    self.native_player_switch_hotbar_slot_post(lp, 
                         uuid,
                         entity_id,
                         old_slot as i32,
@@ -976,8 +976,8 @@ impl crate::game::ServerGame<'_> {
                     g.swing_hand(lp, Hand::Main, SwingAnimation::DEFAULT);
                     g.reset_attack_strength(lp);
                 });
-                self.native_player_attack_cooldown_reset(player, &name);
-                self.native_player_arm_swing(player, &name, "mainhand");
+                self.native_player_attack_cooldown_reset(lp, player, &name);
+                self.native_player_arm_swing(lp, player, &name, "mainhand");
             }
             S::UseItemOn(p) => {
                 let Some(host) = self.server.lan.as_mut() else {
@@ -1136,7 +1136,7 @@ impl crate::game::ServerGame<'_> {
                 let guest = &host.hub.guests[gi];
                 let (uuid, name) = (guest.uuid, guest.name.clone());
                 self.as_guest(lp, conn, |g, lp| {
-                    g.native_resource_pack_status(uuid, &name, r.action);
+                    g.native_resource_pack_status(lp, uuid, &name, r.action);
                 });
             }
             // START_SPRINTING and STOP_SPRINTING: the hub has set the sprint
@@ -1148,7 +1148,7 @@ impl crate::game::ServerGame<'_> {
                 let guest = &host.hub.guests[gi];
                 let (uuid, name) = (guest.uuid, guest.name.clone());
                 self.as_guest(lp, conn, |g, lp| {
-                    g.native_player_sprint(uuid, &name, p.action == 1);
+                    g.native_player_sprint(lp, uuid, &name, p.action == 1);
                 });
             }
             S::ContainerButtonClick(p) => {
@@ -1195,7 +1195,7 @@ impl crate::game::ServerGame<'_> {
                         };
                         let guest = &host.hub.guests[gi];
                         let (uuid, name) = (guest.uuid, guest.name.clone());
-                        self.native_player_bundle_item_select(uuid, &name, p.slot, p.index);
+                        self.native_player_bundle_item_select(lp, uuid, &name, p.slot, p.index);
                     }
                 }
             }
@@ -1235,7 +1235,7 @@ impl crate::game::ServerGame<'_> {
                 let g = &host.hub.guests[gi];
                 let (uuid, entity_id, name) = (g.uuid, g.entity_id, g.name.clone());
                 let mut cancel = false;
-                self.native_custom_click_action(
+                self.native_custom_click_action(lp, 
                     uuid,
                     entity_id,
                     &name,
@@ -1446,7 +1446,7 @@ impl crate::game::ServerGame<'_> {
                     return;
                 };
                 host.play.entry(conn).or_default().server.suggestion = Some(payload);
-                self.guest_try_suggestions(conn);
+                self.guest_try_suggestions(lp, conn);
             }
             S::PlaceRecipe(p) => self.lan_place_recipe(lp, conn, &p),
             // handleClientCommand: PERFORM_RESPAWN after the poem or on death.

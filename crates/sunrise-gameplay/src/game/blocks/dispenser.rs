@@ -512,7 +512,7 @@ impl crate::game::ServerGame<'_> {
             // item's own part (`dispense_item`); the first answer wins.
             let front = self.block_at(lp, offset(pos, facing));
             let mut inert = false;
-            self.native_dispense_method(
+            self.native_dispense_method(lp, 
                 lp.common.lv.dim.id(),
                 [pos.0, pos.1, pos.2],
                 facing,
@@ -525,7 +525,7 @@ impl crate::game::ServerGame<'_> {
                 return Ok(ControlFlow::Break(()));
             }
             if answer.is_none() {
-                self.native_dispense_item(
+                self.native_dispense_item(lp, 
                     lp.common.lv.dim.id(),
                     [pos.0, pos.1, pos.2],
                     facing,
@@ -548,7 +548,7 @@ impl crate::game::ServerGame<'_> {
                 }
             };
             if event == FAIL {
-                self.native_block_failed_dispense(
+                self.native_block_failed_dispense(lp, 
                     lp.common.lv.dim.id(),
                     [pos.0, pos.1, pos.2],
                     &stack.item,
@@ -631,7 +631,7 @@ impl crate::game::ServerGame<'_> {
             _ => self.dispense_default_method(lp, pos, facing, stack)?,
         };
         if event == FAIL {
-            self.native_block_failed_dispense(
+            self.native_block_failed_dispense(lp, 
                 lp.common.lv.dim.id(),
                 [pos.0, pos.1, pos.2],
                 &item,
@@ -1256,7 +1256,7 @@ impl crate::game::ServerGame<'_> {
         self.set_boat_yaw(lp, id, yaw);
         if self.server.serving.is_some() || self.common.options.dedicated.is_some() {
             let boat = lp.common.lv.entities.boats.last().unwrap();
-            self.native_vehicle_create(
+            self.native_vehicle_create(lp, 
                 boat.entity_type().as_str(),
                 [
                     boat.core.position.x,
@@ -1317,7 +1317,7 @@ impl crate::game::ServerGame<'_> {
         self.apply_item_stack_config(lp, super::commands::Target::Cart(id), kind.id(), &stack, false);
         if self.server.serving.is_some() || self.common.options.dedicated.is_some() {
             let cart = lp.common.lv.entities.carts.last().unwrap();
-            self.native_vehicle_create(
+            self.native_vehicle_create(lp, 
                 cart.kind.id(),
                 [
                     cart.core.position.x,
@@ -2100,7 +2100,7 @@ impl crate::game::ServerGame<'_> {
                     stack.count += 1;
                     return false;
                 }
-                self.native_block_dispense_armor(
+                self.native_block_dispense_armor(lp, 
                     lp.common.lv.dim.id(),
                     [pos.0, pos.1, pos.2],
                     &stack.item,
@@ -2110,7 +2110,7 @@ impl crate::game::ServerGame<'_> {
             }
             Target::Player => {
                 self.put_on_player(lp, slot, &one);
-                self.native_block_dispense_armor(
+                self.native_block_dispense_armor(lp, 
                     lp.common.lv.dim.id(),
                     [pos.0, pos.1, pos.2],
                     &stack.item,
@@ -2151,7 +2151,7 @@ impl crate::game::ServerGame<'_> {
             let ctx = self.who_context(lp, who, None);
             self.post_game_event(lp, "minecraft:equip", [at.x, at.y, at.z], ctx);
         }
-        self.native_block_dispense_armor(
+        self.native_block_dispense_armor(lp, 
             lp.common.lv.dim.id(),
             [pos.0, pos.1, pos.2],
             &stack.item,
@@ -2500,7 +2500,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 _ => continue,
             }
-            self.native_block_shear_entity(
+            self.native_block_shear_entity(lp, 
                 lp.common.lv.dim.id(),
                 [target.0, target.1, target.2],
                 entity_id,

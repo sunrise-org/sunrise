@@ -239,7 +239,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return false;
         };
-        self.native_raid_state_change(raid, center, "stopped");
+        self.native_raid_state_change(lp, raid, center, "stopped");
         true
     }
 }

@@ -282,7 +282,7 @@ impl crate::game::ServerGame<'_> {
         // NeoForge runs this for players before removing the charged projectiles.
         let mut charge = 1;
         let mut canceled = false;
-        self.native_arrow_loose(&loaded, true, &mut charge, &mut canceled);
+        self.native_arrow_loose(lp, &loaded, true, &mut charge, &mut canceled);
         if canceled || charge < 0 {
             return;
         }

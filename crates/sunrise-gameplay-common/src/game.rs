@@ -3036,7 +3036,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             }
             _ => return None,
         };
-        if self.landing_change_cancelled(player, position, from, to) {
+        if self.landing_change_cancelled(lp, player, position, from, to) {
             lp.common.lv
                 .world
                 .set(position.x, position.y, position.z, from)
@@ -3068,13 +3068,13 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// (`native_entity_change_block_pre`): asked with the two blocks' names and
     /// the player whose landing it was (`None` when no player did it).
     fn landing_change_cancelled(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         player: Option<u128>,
         position: BlockPos,
         from: BlockStateId,
         to: BlockStateId,
     ) -> bool {
-        self.side_landing_change_cancelled(player, position, from, to)
+        self.side_landing_change_cancelled(lp, player, position, from, to)
     }
     fn tick(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Result<()> {
         self.side_tick(lp)

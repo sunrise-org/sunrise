@@ -44,7 +44,7 @@ impl crate::game::ServerGame<'_> {
         thundering: bool,
     ) -> bool {
         let mut cancel = false;
-        self.native_weather_change(
+        self.native_weather_change(lp, 
             origin_dimension,
             clear_ticks,
             weather_ticks,

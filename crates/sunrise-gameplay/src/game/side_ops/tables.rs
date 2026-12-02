@@ -78,17 +78,17 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_resolve_enchant_particles(game: &Self::Game<'_>) {
         {}
     }
-    fn side_resolve_block_paths(game: &Self::Game<'_>) {
+    fn side_resolve_block_paths(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>) {
         {
-            game.server_resolve_block_paths();
+            game.server_resolve_block_paths(lp);
         }
     }
-    fn side_resolve_primary_items_server(
+    fn side_resolve_primary_items_server(lp: &crate::game::server_side::ServerTurn, 
         game: &Self::Game<'_>,
         support: sunrise_world::enchantment_answers::Answers,
     ) {
         {
-            game.server_resolve_primary_items_server(support);
+            game.server_resolve_primary_items_server(lp, support);
         }
     }
     fn side_clear_loot_enchantment_answers(game: &Self::Game<'_>) {

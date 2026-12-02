@@ -264,7 +264,7 @@ impl ServerGame<'_> {
             {
                 let wearer =
                     mod_api::LivingRef::new(mod_api::EntityRef::new(epoch, p.entity_id as u32));
-                self.native_makes_piglins_neutral(s, wearer, &mut neutral);
+                self.native_makes_piglins_neutral(lp, s, wearer, &mut neutral);
             }
             neutral
         })
@@ -308,7 +308,7 @@ impl ServerGame<'_> {
                 continue;
             }
             // `Piglin.wantsToPickUp`: NeoForge's `canEntityGrief` for the piglin.
-            if !self.entity_grief(m.core.id, griefing) {
+            if !self.entity_grief(lp, m.core.id, griefing) {
                 continue;
             }
             let pos = m.core.position;

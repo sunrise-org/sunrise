@@ -65,7 +65,7 @@ impl crate::game::ServerGame<'_> {
             let mut registration = ConfigurationTaskRegistration::default();
             if !mod_api::__private::listened(mod_api::HookId::RegisterConfigurationTasks)
                 || self.configuration_callback(lp, &request.session, |game, lp| {
-                    game.native_register_configuration_tasks(
+                    game.native_register_configuration_tasks(lp, 
                         request.connection,
                         request.player,
                         &request.name,

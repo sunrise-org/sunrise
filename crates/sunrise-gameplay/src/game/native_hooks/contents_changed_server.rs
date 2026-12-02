@@ -48,7 +48,7 @@ impl crate::game::ServerGame<'_> {
         let notice = ContentsChangedGuard { game: self };
         notice
             .game
-            .fire_contents_changed(level, pos, state, observer);
+            .fire_contents_changed(lp, level, pos, state, observer);
         for observer in observers.iter() {
             let Some(entity) = notice.game.block_entity_identity(lp, level, observer.position) else {
                 continue;
@@ -56,7 +56,7 @@ impl crate::game::ServerGame<'_> {
             if entity.fields().generation == observer.generation {
                 notice
                     .game
-                    .fire_contents_changed(level, pos, state, Some(entity));
+                    .fire_contents_changed(lp, level, pos, state, Some(entity));
             }
         }
     }
