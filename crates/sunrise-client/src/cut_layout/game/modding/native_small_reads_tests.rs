@@ -584,7 +584,7 @@ fn client_player_state_reads_its_own_copy_only() {
                 {
                     let level = game.native_client_level();
                     let remote = game.client.remote.as_ref().unwrap();
-                    let side = sunrise_gameplay_common::game_side!(
+                    let side = sunrise_gameplay_common::game_side!(lp.common; 
                         game.common,
                         (None, level, false),
                         &remote.features,

@@ -86,7 +86,13 @@ pub fn with_resident_game_with_registration(
     test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>),
 ) {
     with_game_with_registration(prepare_game_boot, |game| {
-        prepare_entity_ticking_neighborhood(game, sunrise_core::position::ChunkPos::new(0, 0));
+        game.with_turn(|game, lp| {
+            prepare_entity_ticking_neighborhood(
+                game,
+                lp,
+                sunrise_core::position::ChunkPos::new(0, 0),
+            );
+        });
         test(game);
     });
 }
@@ -230,20 +236,22 @@ fn with_game_role_and_facts_with(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.reset_entity_residency();
-    game.native_lifecycle.begin_open(role.native_authority());
+    game.with_turn(|game, lp| {
+        game.reset_entity_residency(lp);
+        game.native_lifecycle.begin_open(role.native_authority());
 
-    // A game that opened its world resolves its parts; the harness stops
-    // short of the open, so do it here for the by-state part table.
-    resolve_parts(&game).unwrap();
-    game.install_root_block_transformers();
-    // The title's save folder is under the working directory: give each test its own, so a
-    // test that saves leaves the checkout clean and parallel tests don't share files.
-    game.server.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
-        saves.path().to_path_buf(),
-        sunrise_sim::save::LevelShape::OVERWORLD,
-        Some(Default::default()),
-    ));
+        // A game that opened its world resolves its parts; the harness stops
+        // short of the open, so do it here for the by-state part table.
+        resolve_parts(game, lp).unwrap();
+        game.install_root_block_transformers();
+        // The title's save folder is under the working directory: give each test its own, so a
+        // test that saves leaves the checkout clean and parallel tests don't share files.
+        lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
+            saves.path().to_path_buf(),
+            sunrise_sim::save::LevelShape::OVERWORLD,
+            Some(Default::default()),
+        ));
+    });
     test(&mut game);
 }
 
@@ -327,12 +335,14 @@ fn with_game_role_and_facts_with_client(
     )
     .unwrap();
 
-    game.native_lifecycle
-        .begin_open(Some(Authority::IntegratedServer));
+    game.with_here(|game, lp| {
+        game.native_lifecycle
+            .begin_open(Some(Authority::IntegratedServer));
 
-    // A game that opened its world resolves its parts; the harness stops
-    // short of the open, so do it here for the by-state part table.
-    resolve_parts(&game).unwrap();
+        // A game that opened its world resolves its parts; the harness stops
+        // short of the open, so do it here for the by-state part table.
+        resolve_parts(game, lp).unwrap();
+    });
     // The title's save folder is under the working directory: give each test its own, so a
     // test that saves leaves the checkout clean and parallel tests don't share files.
 

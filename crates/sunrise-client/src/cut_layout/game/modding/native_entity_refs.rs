@@ -1257,7 +1257,7 @@ pub(crate) mod tests {
                         world: &game.lv.world,
                         registry,
                         context: &context,
-                        side: &game_side!(game),
+                        side: &game_side!(lp.common; game),
                         coefficient: &|id| {
                             game.res
                                 .facts()
@@ -3099,7 +3099,7 @@ pub(crate) mod tests {
                 let views = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
                     let level = game
                         .with_level(|_, level, _| read(mod_api::LevelHost::block_states(&*level)));
-                    let side = game_side!(game);
+                    let side = game_side!(lp.common; game);
                     let side = read(sunrise_sim::motion::SideLevel::block_states(&side).unwrap());
                     [level, side]
                 };

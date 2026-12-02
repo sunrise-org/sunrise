@@ -134,7 +134,7 @@ mod tests {
                 assert!(!host.is_raining_at(unloaded));
             });
             // The side a motion tick is lent answers the same, so a friction part sees it.
-            let side = game_side!(game);
+            let side = game_side!(lp.common; game);
             for (pos, rains) in [
                 (plains, true),
                 (roofed, false),

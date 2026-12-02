@@ -218,7 +218,7 @@ fn a_landing_posts_the_block_game_event_its_rule_posts() {
         {
             let (player_uuid, level, session_lock) =
                 sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(game);
-            let side = game_side!(
+            let side = game_side!(lp.common; 
                 game.common,
                 (player_uuid, level, session_lock),
                 game.common.level.enabled_features.as_arc(),

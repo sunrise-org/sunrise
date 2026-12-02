@@ -105,7 +105,7 @@ pub(crate) mod tests {
                             guest.fall_distance = 0.125;
                             let (player_uuid, level, session_lock) =
                                 sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(game);
-                            let side = game_side!(
+                            let side = game_side!(lp.common; 
                                 game.common,
                                 (player_uuid, level, session_lock),
                                 game.common.level.enabled_features.as_arc(),

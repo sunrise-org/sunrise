@@ -48,7 +48,7 @@ pub(crate) mod player_status_tests {
                 .unwrap();
             assert!(game.lv.world.set_stored(0, 64, 0, lava));
             let meta = sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(&*game);
-            let side = game_side!(
+            let side = game_side!(lp.common; 
                 game.common,
                 meta,
                 sunrise_gameplay_common::game::side_ops::tables::SideOps::side_level_features(

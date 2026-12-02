@@ -66,7 +66,7 @@ pub(crate) fn burn_in(game: &mut sunrise_gameplay::game::ServerGame<'_>, pos: [i
                 sunrise_gameplay_common::game::Side::levels_generation(state, id),
             ))
         });
-        let side = sunrise_gameplay_common::game_side!(
+        let side = sunrise_gameplay_common::game_side!(lp.common; 
             common,
             (
                 sunrise_gameplay_common::game::Side::lan_acting_uuid(state),

@@ -60,7 +60,7 @@ fn native_movement_input_keys_axes_and_sprint() {
                     game.client.remote.as_ref().unwrap().last_input,
                 );
                 let meta = sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(&*game);
-                let side = game_side!(
+                let side = game_side!(lp.common; 
                     game.common,
                     meta,
                     sunrise_gameplay_common::game::side_ops::tables::SideOps::side_level_features(
