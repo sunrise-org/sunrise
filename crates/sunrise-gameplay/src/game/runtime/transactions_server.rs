@@ -120,9 +120,9 @@ impl crate::game::ServerGame<'_> {
         }
         if commit && guard.game.common.transactions.is_empty() {
             fn coordinator<'a>(
-                game: &'a mut crate::game::ServerGame<'_>,
+                at: &'a mut crate::game::server_side::ServerAt<'_, '_>,
             ) -> &'a mut mod_api::__private::SnapshotJournalCoordinator {
-                &mut game.common.transactions.snapshot_journals
+                &mut at.g.common.transactions.snapshot_journals
             }
             mod_api::__private::drain_root_commits(&mut crate::game::server_side::ServerAt { g: &mut *guard.game, lp: &mut *lp }, coordinator);
         }
@@ -2280,7 +2280,7 @@ impl crate::game::ServerGame<'_> {
         let frame = self.common.transactions.committing.len();
         self.common.transactions.committing.push(commit);
         let telling = Telling { game: self, frame };
-        effects(telling.game);
+        effects(telling.game, lp);
         telling.game.tell_commit(lp, frame);
     }
 

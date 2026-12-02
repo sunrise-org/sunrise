@@ -330,6 +330,7 @@ impl crate::game::ServerGame<'_> {
                         .and_then(|host| host.hub.guest(conn))
                         .map(|g| (g.entity_id as u32, "minecraft:player"));
                     let sound = self.selected_block_sound(
+                        lp,
                         [position.x, position.y, position.z],
                         state,
                         entity,
@@ -1002,7 +1003,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
         };
         let subject_id = p.entity_id as u32;
         let subject_pos = [p.position.x, p.position.y, p.position.z];
-        let Some((direct, causing, from)) = self.game.resolve_inside_damage_sources(lp, 
+        let Some((direct, causing, from)) = self.game.resolve_inside_damage_sources(&mut *self.lp, 
             subject_id,
             crate::game::commands::Target::Player,
             subject_pos,
@@ -1012,7 +1013,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
         ) else {
             return false;
         };
-        self.game.hurt_target(lp, 
+        self.game.hurt_target(&mut *self.lp, 
             crate::game::commands::Target::Player,
             amount,
             damage_type,
@@ -1043,7 +1044,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
             return false;
         };
         self.game
-            .level_destroy_block(lp, level, pos, drop, None, None, false)
+            .level_destroy_block(&mut *self.lp, level, pos, drop, None, None, false)
             .is_some()
     }
 
@@ -1095,7 +1096,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
                     .is_some_and(|p| p.is_on_fire() && !p.spectator)
                 {
                     self.game
-                        .powder_snow_melt(lp, sunrise_core::position::BlockPos::new(
+                        .powder_snow_melt(&mut *self.lp, sunrise_core::position::BlockPos::new(
                             pos[0], pos[1], pos[2],
                         ));
                 }
@@ -1107,10 +1108,10 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
                     .player
                     .as_ref()
                     .is_some_and(|p| p.is_on_fire())
-                    && self.game.may_interact_at(lp, pos)
+                    && self.game.may_interact_at(&mut *self.lp, pos)
                 {
                     self.game
-                        .cauldron_extinguish_at(lp, pos, sunrise_world::registry::BlockStateId(state));
+                        .cauldron_extinguish_at(&mut *self.lp, pos, sunrise_world::registry::BlockStateId(state));
                 }
             }
             mod_api::__private::BuiltinInsideAction::FireHurt(damage) => {

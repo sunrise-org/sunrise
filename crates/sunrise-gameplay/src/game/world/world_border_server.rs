@@ -30,9 +30,9 @@ impl LevelBorderMut<'_> {
 
 impl ServerGame<'_> {
     pub(in crate::game) fn border_mut<'a>(
-        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         target: BorderTarget,
-    ) -> Result<LevelBorderMut<'_>> {
+    ) -> Result<LevelBorderMut<'a>> {
         let (dimension, border) = match target {
             BorderTarget::InPlace => (lp.common.lv.dim.id(), &mut lp.common.lv.border),
             BorderTarget::Handle(level) => {

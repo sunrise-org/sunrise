@@ -379,7 +379,7 @@ impl crate::game::ServerGame<'_> {
     // ---- respawning -------------------------------------------------------
 
     /// This level as the stand-up search reads it (`crate::stand_up`).
-    pub(in crate::game::server_side) fn stand_up_level<'a>(&self, lp: &'a crate::game::server_side::ServerTurn) -> StandUpLevel<'_, '_> {
+    pub(in crate::game::server_side) fn stand_up_level<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn) -> StandUpLevel<'a, 'a> {
         StandUpLevel {
             world: &lp.common.lv.world,
             registry: self.common.pack.assets.registry,

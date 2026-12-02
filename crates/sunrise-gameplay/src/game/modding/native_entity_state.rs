@@ -55,7 +55,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// The player's body or the mob a handle names, or its target.
-    fn native_entity_body<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<Body<'_>> {
+    fn native_entity_body<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<Body<'a>> {
         self.native_target_body(lp, self.native_entity_target(lp, entity)?)
     }
 

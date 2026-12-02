@@ -391,7 +391,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         let mut lifted = Menu::new(sunrise_sim::menu::Kind::Mod(layout));
-        let __at = sunrise_gameplay_common::game::SideGame::at_ref(&self, lp);
+        let __at = sunrise_gameplay_common::game::SideGame::at_ref(self, lp);
         let mut env = self.menu_env(lp, &__at);
         env.loop_context = &self.common.loop_context;
         if let Some(host) = self.server.lan.as_ref()
@@ -416,7 +416,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.server.slot_changed_active.push(target);
         let guard = SlotChangedGuard { game: self };
-        Some(f(guard.game))
+        Some(f(guard.game, lp))
     }
 
     /// Invoke `menu_slot_changed` as `menu`'s guest and return the validated writes, or `None`

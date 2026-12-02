@@ -63,21 +63,21 @@ pub(in crate::game) struct PlayerEntityState<'a> {
 pub struct View<'a, 'g>(pub &'a crate::game::ServerGame<'g>, pub &'a crate::game::server_side::ServerTurn,);
 impl adv::World for View<'_, '_> {
     fn is_loaded(&self, [x, y, z]: [i32; 3]) -> bool {
-        self.lp.common.lv.world.is_loaded_at(x, y, z)
+        self.1.common.lv.world.is_loaded_at(x, y, z)
     }
     fn predicate(&self, id: &str) -> Option<&Value> {
         self.0.server.fns.0.store.predicates.get(id)
     }
     fn dimension(&self) -> &str {
-        self.lp.common.lv.dim.id()
+        self.1.common.lv.dim.id()
     }
     /// `WeatherCheck.test`'s level queries, using dimension-aware effective levels.
     fn weather(&self) -> (bool, bool) {
-        let (rain, thunder) = self.0.weather_levels(self.lp, 1.0);
+        let (rain, thunder) = self.0.weather_levels(self.1, 1.0);
         (f64::from(rain) > 0.2, f64::from(thunder) > 0.9)
     }
     fn biome(&self, p: [i32; 3]) -> String {
-        self.lp.common.lv
+        self.1.common.lv
             .world
             .chunks
             .get(&(p[0] >> 4, p[2] >> 4))
@@ -92,17 +92,17 @@ impl adv::World for View<'_, '_> {
             .unwrap_or_default()
     }
     fn structures(&self, p: [i32; 3]) -> Vec<String> {
-        self.0.structures_at(&self.lp.common, p)
+        self.0.structures_at(&self.1.common, p)
     }
     fn block_state(&self, p: [i32; 3]) -> Option<&sunrise_world::chunk::BlockState> {
         self.0
             .pack
             .assets
             .registry
-            .state(self.lp.common.lv.world.block(p[0], p[1], p[2]))
+            .state(self.1.common.lv.world.block(p[0], p[1], p[2]))
     }
     fn block(&self, p: [i32; 3]) -> (String, BTreeMap<String, String>) {
-        let state = self.lp.common.lv.world.block(p[0], p[1], p[2]);
+        let state = self.1.common.lv.world.block(p[0], p[1], p[2]);
         let name = self.0.res.facts().get(state).name.to_string();
         let props = self
             .0
@@ -128,7 +128,7 @@ impl adv::World for View<'_, '_> {
             .0
             .res
             .facts()
-            .get(self.lp.common.lv.world.block(p[0], p[1], p[2]))
+            .get(self.1.common.lv.world.block(p[0], p[1], p[2]))
             .fluid
         {
             sunrise_items::blocks::Fluid::Water => Some("minecraft:water".into()),
@@ -139,21 +139,21 @@ impl adv::World for View<'_, '_> {
     /// `Level.canSeeSky`: sky light 15 at the position, whatever stands
     /// above it, as `MobWorld` reads it for the spawn rules.
     fn can_see_sky(&self, p: [i32; 3]) -> bool {
-        self.0.mob_world_base(self.lp, &[]).can_see_sky(p[0], p[1], p[2])
+        self.0.mob_world_base(self.1, &[]).can_see_sky(p[0], p[1], p[2])
     }
     fn light(&self, p: [i32; 3]) -> i32 {
-        let l = self.lp.common.lv.world.light(p[0], p[1], p[2]);
+        let l = self.1.common.lv.world.light(p[0], p[1], p[2]);
         i32::from((l >> 4).max(l & 15))
     }
     /// `CampfireBlock.isSmokeyPos`: share the beehive smoke test.
     fn smokey(&self, p: [i32; 3]) -> bool {
-        sunrise_sim::beehive::smokey(&self.0.mob_world_base(self.lp, &[]), p)
+        sunrise_sim::beehive::smokey(&self.0.mob_world_base(self.1, &[]), p)
     }
     /// The same `saveWithFullMetadata` a loot roll's `match_block` reads: the live block
     /// entity over the NBT it was loaded from, else its saved row.
     fn block_entity_nbt(&self, p: [i32; 3]) -> Option<sunrise_core::nbt::Tag> {
-        self.0.block_entity_nbt(self.lp, p).or_else(|| {
-            sunrise_gameplay_common::game::spill_common::saved_full_metadata(&self.lp.common.lv.world, p)
+        self.0.block_entity_nbt(self.1, p).or_else(|| {
+            sunrise_gameplay_common::game::spill_common::saved_full_metadata(&self.1.common.lv.world, p)
         })
     }
     fn in_tag(&self, registry: &str, tag: &str, id: &str) -> bool {
@@ -1147,7 +1147,7 @@ impl crate::game::ServerGame<'_> {
             .is_none()
             .then(|| self.common.stack_in(&lp.common, slot).cloned())
             .flatten();
-        *self.common.stack_in_mut(&lp.common, slot) = hand;
+        *self.common.stack_in_mut(&mut lp.common, slot) = hand;
         if let Some(original) = depleted {
             self.player_item_destroyed(lp, &original, self.common.item_slot_hand(&lp.common, slot));
         }

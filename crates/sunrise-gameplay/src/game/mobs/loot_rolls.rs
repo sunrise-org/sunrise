@@ -23,7 +23,7 @@ pub(in crate::game) struct ListenedRolls<'g, 'a, 'h> {
 
 impl<'g, 'a, 'h> ListenedRolls<'g, 'a, 'h> {
     /// A death's rolls: its attacker is the blow's causing entity.
-    pub(in crate::game::server_side) fn new(lp: &mut 'g crate::game::server_side::ServerTurn, 
+    pub(in crate::game::server_side) fn new(lp: &'g mut crate::game::server_side::ServerTurn,
         game: &'g mut crate::game::ServerGame<'a>,
         entity: LivingRef,
         source: &'h HurtSource<'h>,
@@ -45,7 +45,7 @@ impl DeathRolls for ListenedRolls<'_, '_, '_> {
     fn sequences(&mut self) -> &mut RandomSequences {
         &mut self.game.server.rand_sequences
     }
-    fn level_random<'a>(&mut self) -> &'a mut LegacyRandom {
+    fn level_random(&mut self) -> &mut LegacyRandom {
         &mut self.lp.common.lv.world.random
     }
     fn asks_enchanted_level(&self) -> bool {

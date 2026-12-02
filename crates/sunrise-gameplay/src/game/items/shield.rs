@@ -154,7 +154,7 @@ impl ServerGame<'_> {
         if item_damage > 0 && !lp.common.pl.creative {
             let (updated, broken) = self.damage_stack(lp, &stack, item_damage, true);
             if self.common.stack_in(&lp.common, slot) == Some(&stack) {
-                *self.common.stack_in_mut(&lp.common, slot) = updated;
+                *self.common.stack_in_mut(&mut lp.common, slot) = updated;
                 if let Some(broken) = broken {
                     lp.common.pl.using = None;
                     // ItemStack.hurtAndBreak: onEquippedItemBroken for the hand it was used from.

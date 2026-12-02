@@ -56,10 +56,10 @@ impl PlayerTurn {
     pub(in crate::game) fn run<'a, R>(
         self, lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'a>,
-        f: impl FnOnce(&mut crate::game::ServerGame<'a>) -> R,
+        f: impl FnOnce(&mut crate::game::ServerGame<'a>, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
         match self {
-            Self::Acting => Some(f(game)),
+            Self::Acting => Some(f(game, lp)),
             Self::Parked(conn) => game.as_guest(lp, conn, f),
         }
     }
@@ -427,7 +427,7 @@ impl crate::game::ServerGame<'_> {
                 mod_api::EntityRef::new(epoch, guest.entity_id as u32),
                 guest.uuid,
             );
-            let mut dispatch = |game: &Self| {
+            let mut dispatch = |game: &Self, lp: &crate::game::server_side::ServerTurn| {
                 let roots = graph.roots();
                 let send = Arc::new(());
                 let name_at = |index: usize| roots.clone().nth(index).expect("indexed usable root");
@@ -451,13 +451,13 @@ impl crate::game::ServerGame<'_> {
             };
             if !guest.placed && lp.pl.lan_acting != Some(conn) {
                 // The joining body exists but is not in the online player list yet.
-                if let Err(error) = self.as_guest_at(lp, i, conn, |game, lp| dispatch(game)) {
+                if let Err(error) = self.as_guest_at(lp, i, conn, |game, lp| dispatch(game, lp)) {
                     log::error!(
                         "player_commands_sent: cannot lend the joining player for connection {conn}: {error:?}"
                     );
                 }
             } else {
-                dispatch(self);
+                dispatch(self, &*lp);
             }
         }
         // A joining turn may have moved hub rows while settling callbacks.
@@ -471,9 +471,9 @@ impl crate::game::ServerGame<'_> {
     /// Resolve a UUID-based item place in the acting state or a parked guest's own record.
     /// Unlike a write, a read never initializes a body or the level owner's UUID.
     pub(in crate::game::server_side) fn native_item_place_player<'a>(
-        &self, lp: &'a crate::game::server_side::ServerTurn,
+        &'a self, lp: &'a crate::game::server_side::ServerTurn,
         uuid: u128,
-    ) -> Option<PlayerRead<'_>> {
+    ) -> Option<PlayerRead<'a>> {
         if lp.pl.lan_acting_uuid != Some(uuid) {
             if let Some(guest) = self.native_player_holder(lp, uuid) {
                 return (!guest.dead && !self.server.lan_guest_swaps.contains(&guest.conn))
@@ -622,10 +622,10 @@ impl crate::game::ServerGame<'_> {
             uuid,
         ))
     }
-    pub(in crate::game) fn server_player_read_both(
-        &self, lp: &crate::game::server_side::ServerTurn,
+    pub(in crate::game) fn server_player_read_both<'a>(
+        &'a self, lp: &'a crate::game::server_side::ServerTurn,
         player: PlayerRef,
-    ) -> Option<PlayerRead<'_>> {
+    ) -> Option<PlayerRead<'a>> {
         self.player_handle_read(lp, player)
     }
     pub(in crate::game) fn server_player_client_brand(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&str> {
@@ -723,7 +723,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// The stable name of a connected or acting player. None for a stale or
     /// unavailable player; displaced online players retain their identity.
-    pub(in crate::game) fn player_name<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&'a str> {
+    pub(in crate::game) fn player_name<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&'a str> {
         if self.native_acting_player(lp) == Some(player) {
             return lp.pl.lan_acting_name.as_deref();
         }
@@ -1532,7 +1532,7 @@ impl crate::game::ServerGame<'_> {
 
     /// Resolves `entity` to a live experience orb in the active or any parked server level.
     pub(in crate::game) fn native_orb_ref<'a>(
-        &self, lp: &'a crate::game::server_side::ServerTurn,
+        &'a self, lp: &'a crate::game::server_side::ServerTurn,
         entity: EntityRef,
     ) -> Result<&'a sunrise_sim::entities::ExperienceOrb, LevelReadError> {
         if !self.common.is_logical_server() {
@@ -1571,7 +1571,7 @@ impl crate::game::ServerGame<'_> {
 
     /// Resolves `entity` to a mutable live experience orb in the active or any parked server level.
     pub(in crate::game) fn native_orb_mut<'a>(
-        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
     ) -> Result<&'a mut sunrise_sim::entities::ExperienceOrb, ExperienceOrbWriteError> {
         if !self.common.is_logical_server() {
@@ -2006,7 +2006,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn signal_level_mobs<'a>(
-        &self, lp: &'a crate::game::server_side::ServerTurn,
+        &'a self, lp: &'a crate::game::server_side::ServerTurn,
         level: LevelRef,
     ) -> Option<&'a [sunrise_sim::mobs::Mob]> {
         let dimension = level.dimension();
@@ -2090,7 +2090,7 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    pub(in crate::game) fn player_handle_read<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<PlayerRead<'_>> {
+    pub(in crate::game) fn player_handle_read<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<PlayerRead<'a>> {
         (self.common.native_lifecycle.epoch()? == player.fields().entity.epoch()).then_some(())?;
         if sunrise_gameplay_common::game::Side::lan_acting_fake(&self.server, lp)
             && sunrise_gameplay_common::game::Side::lan_acting_uuid(&self.server, lp)
@@ -2123,7 +2123,7 @@ impl crate::game::ServerGame<'_> {
         Some(PlayerRead::Guest(guest))
     }
 
-    pub(in crate::game) fn player_lookup<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, uuid: u128) -> Option<(PlayerRead<'_>, u32)> {
+    pub(in crate::game) fn player_lookup<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, uuid: u128) -> Option<(PlayerRead<'a>, u32)> {
         if sunrise_gameplay_common::game::Side::lan_acting_uuid(&self.server, lp) == Some(uuid)
             && !sunrise_gameplay_common::game::Side::lan_acting_fake(&self.server, lp)
         {

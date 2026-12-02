@@ -99,7 +99,7 @@ impl ServerGame<'_> {
     /// stale handle is an absent entity (`causing` falls back to `direct`, as in
     /// `EntityRef::hurt`); an entity in another level than the one in place refuses the read.
     pub(in crate::game) fn item_resource_modify_knockback(
-        &self, lp: &mut crate::game::server_side::ServerTurn,
+        &self, lp: & crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         victim: mod_api::EntityRef,
         damage_type: &str,
@@ -131,9 +131,10 @@ impl ServerGame<'_> {
         let causing = resolve(causing)?.or(direct);
         // `DamageSource.isDirect`: the direct entity is the causing one.
         let is_direct = direct.map(|e| e.id()) == causing.map(|e| e.id());
-        let this = self.entity_kind(lp, victim)?.id(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp })?;
+        let at = sunrise_gameplay_common::game::SideGame::at_ref(self, &*lp);
+        let this = self.entity_kind(lp, victim)?.id(&at)?;
         let kind =
-            |entity: Option<mod_api::EntityRef>| entity.and_then(|e| self.entity_kind(lp, e)?.id(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }));
+            |entity: Option<mod_api::EntityRef>| entity.and_then(|e| self.entity_kind(lp, e)?.id(&at));
         let direct_kind = kind(direct);
         let causing_kind = kind(causing);
         let motion = |entity: Option<mod_api::EntityRef>| {

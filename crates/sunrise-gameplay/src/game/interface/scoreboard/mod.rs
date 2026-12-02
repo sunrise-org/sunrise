@@ -232,7 +232,7 @@ impl crate::game::ServerGame<'_> {
         self.target_with_uuid(lp, uuid)
     }
     /// The saved compound read by commands and native entity handles.
-    pub(in crate::game) fn saved_entity_compound<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, t: Target) -> Option<&'a Tag> {
+    pub(in crate::game) fn saved_entity_compound<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, t: Target) -> Option<&'a Tag> {
         match t {
             Target::Mob(id)
             | Target::Item(id)
@@ -277,7 +277,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The saved `Tags` list read by commands and native entity handles.
-    pub(in crate::game::server_side) fn saved_entity_tags<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, t: Target) -> EntityTags<'_> {
+    pub(in crate::game::server_side) fn saved_entity_tags<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, t: Target) -> EntityTags<'a> {
         let raw = self.saved_entity_compound(lp, t);
         let tags = match raw.and_then(|r| r.get("Tags")) {
             Some(Tag::List(tags)) => tags.as_slice(),
@@ -916,11 +916,11 @@ impl Env for GameEnv<'_, '_> {
         if name.eq_ignore_ascii_case(self.g.acting_player_name(&*self.lp)) && self.lp.common.pl.player.is_some() {
             return self
                 .g
-                .holder_for(lp, Target::Player)
+                .holder_for(self.lp, Target::Player)
                 .unwrap_or_else(|| Holder::named(name));
         }
-        match self.g.target_of_holder(lp, name) {
-            Some(t) => self.g.holder_for(lp, t).unwrap_or_else(|| Holder::named(name)),
+        match self.g.target_of_holder(self.lp, name) {
+            Some(t) => self.g.holder_for(self.lp, t).unwrap_or_else(|| Holder::named(name)),
             None => Holder::named(name),
         }
     }
@@ -931,7 +931,7 @@ impl Env for GameEnv<'_, '_> {
         }?;
         let name = match entity {
             Target::Player => self.g.acting_player_name(&*self.lp).to_owned(),
-            Target::Mob(id) | Target::Item(id) => uuid_text(self.g.uuid_for(lp, id)),
+            Target::Mob(id) | Target::Item(id) => uuid_text(self.g.uuid_for(self.lp, id)),
             _ => return None,
         };
         let text = feedback_name(self.g.target_name(self.lp, entity), &name);

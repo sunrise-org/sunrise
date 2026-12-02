@@ -119,7 +119,7 @@ impl crate::game::ServerGame<'_> {
     /// `Mob.asValidTarget` and the modeled `canAttack` overrides: the game's
     /// own state as the target's facts, through the one rule set
     /// [`Mob::valid_target`] (#1175) a goal tick's view shares.
-    pub fn native_mob_valid_target(&self, lp: &mut crate::game::server_side::ServerTurn, mob: &Mob, target: Target) -> bool {
+    pub fn native_mob_valid_target(&self, lp: &crate::game::server_side::ServerTurn, mob: &Mob, target: Target) -> bool {
         if mob.species() == Species::Warden {
             return self.warden_valid_target(lp, self.mob_team_of(lp, mob), target);
         }
@@ -304,7 +304,7 @@ impl crate::game::ServerGame<'_> {
     /// unavailable mob or player binding, or a target without a living handle
     /// read as None. The dragon reads what a mod set, while it stays a valid
     /// target (`EnderDragon.canAttack`); its flight never sets one.
-    pub fn mob_target(&self, lp: &mut crate::game::server_side::ServerTurn, mob: MobRef) -> Option<LivingRef> {
+    pub fn mob_target(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<LivingRef> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return self.native_dragon_target(lp, mob.entity());
         };
@@ -405,7 +405,7 @@ impl crate::game::ServerGame<'_> {
 
     /// Dispatch a mod-initiated change while the mob remains in the game.
     pub(in crate::game) fn native_mob_target_event(
-        &self, lp: &mut crate::game::server_side::ServerTurn,
+        &self, lp: &crate::game::server_side::ServerTurn,
         mob: MobRef,
         original_target: Option<LivingRef>,
         is_brain: bool,
@@ -415,7 +415,8 @@ impl crate::game::ServerGame<'_> {
         }
         let mut new_target = original_target;
         let mut cancel = false;
-        sunrise_gameplay_common::game::native_hooks::NativeHookHost { host: &mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp } }
+        let at = crate::game::server_side::ServerAtRef { g: self, lp };
+        sunrise_gameplay_common::game::native_hooks::NativeHookHost { host: &at }
             .native_living_change_target(mod_api::__private::LivingChangeTargetCall {
                 mob,
                 original_target,

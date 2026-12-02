@@ -433,7 +433,7 @@ impl ServerGame<'_> {
             return (true, true, u32::MAX);
         };
         apply_menu_slot_rules(
-            Some(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }),
+            Some(&crate::game::server_side::ServerAtRef { g: self, lp }),
             &open.registry_id,
             native_menu_inventory_slot(size, slot as i32).unwrap_or(slot),
             &stack,
@@ -492,7 +492,7 @@ impl ServerGame<'_> {
             true
         } else if inventory.is_none() || inventory != locked {
             let accepts =
-                |game: &crate::game::ServerGame<'_>, slot, resource: &ItemResource, amount| {
+                |game: &crate::game::ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, slot, resource: &ItemResource, amount| {
                     game.place_menu_rules(lp, conn, size, locked, slot, resource, amount)
                 };
             if pickup {
@@ -540,7 +540,7 @@ fn click_pickup(lp: &mut crate::game::server_side::ServerTurn,
     menu: MenuRef,
     slot: usize,
     right: bool,
-    accepts: impl Fn(&crate::game::ServerGame<'_>, usize, &ItemResource, u32) -> (bool, bool, u32),
+    accepts: impl Fn(&crate::game::ServerGame<'_>, &crate::game::server_side::ServerTurn, usize, &ItemResource, u32) -> (bool, bool, u32),
 ) -> bool {
     let cursor = menu.cursor();
     let at = ItemPlace::MenuSlot { menu, slot };
@@ -548,7 +548,7 @@ fn click_pickup(lp: &mut crate::game::server_side::ServerTurn,
         let here = at.resource(&mut crate::game::server_side::ServerAt { g: &mut *host, lp: &mut *lp });
         let have = at.amount(&mut crate::game::server_side::ServerAt { g: &mut *host, lp: &mut *lp });
         if let Some(here) = &here
-            && !accepts(host, slot, here, have).1
+            && !accepts(host, lp, slot, here, have).1
         {
             return Ok(());
         }
@@ -564,7 +564,7 @@ fn click_pickup(lp: &mut crate::game::server_side::ServerTurn,
             };
         };
         let carried = cursor.amount(&mut crate::game::server_side::ServerAt { g: &mut *host, lp: &mut *lp });
-        let (place, _, max) = accepts(host, slot, &held, carried);
+        let (place, _, max) = accepts(host, lp, slot, &held, carried);
         if !place {
             return Ok(());
         }
@@ -609,14 +609,14 @@ fn click_quick_move(lp: &mut crate::game::server_side::ServerTurn,
     size: usize,
     player_slots: usize,
     count: usize,
-    accepts: impl Fn(&crate::game::ServerGame<'_>, usize, &ItemResource, u32) -> (bool, bool, u32),
+    accepts: impl Fn(&crate::game::ServerGame<'_>, &crate::game::server_side::ServerTurn, usize, &ItemResource, u32) -> (bool, bool, u32),
 ) -> bool {
     let from = ItemPlace::MenuSlot { menu, slot: at };
     let Some(resource) = from.resource(&mut crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }) else {
         return true;
     };
     let amount = from.amount(&mut crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp });
-    if !accepts(game, at, &resource, amount).1 {
+    if !accepts(game, lp, at, &resource, amount).1 {
         return true;
     }
     let (first, len, reverse) = match at < size {
@@ -641,7 +641,7 @@ fn click_quick_move(lp: &mut crate::game::server_side::ServerTurn,
                     None if !merge => {}
                     _ => continue,
                 }
-                let (place, _, max) = accepts(host, slot, &resource, left);
+                let (place, _, max) = accepts(host, lp, slot, &resource, left);
                 if !place {
                     continue;
                 }
@@ -661,6 +661,8 @@ fn click_quick_move(lp: &mut crate::game::server_side::ServerTurn,
     })
     .is_ok()
 }
+
+use sunrise_gameplay_common::game::slot_rules::GameSlotRules as _;
 
 use sunrise_gameplay_common::game::tables::GameItems as _;
 

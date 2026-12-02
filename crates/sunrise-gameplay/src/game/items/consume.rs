@@ -87,7 +87,7 @@ impl crate::game::ServerGame<'_> {
             sunrise_sim::item_sync::use_remainder(used, self.items().get(&used.item))
         {
             if self.common.held(&lp.common).is_none() {
-                *self.common.held_mut(&lp.common) = Some(remainder);
+                *self.common.held_mut(&mut lp.common) = Some(remainder);
             } else if let Some(rest) = self.add_stack_to_inventory(lp, remainder) {
                 self.player_drop(lp, rest);
             }
@@ -624,11 +624,11 @@ impl EmissionWorld for Emitter<'_, '_> {
     }
     /// `LivingEntity.spawnItemParticles`.
     fn spawn_item_particles(&mut self, _: ItemStack, count: i32) -> Result<(), Infallible> {
-        let Some(position) = self.lp.common.pl.player.as_ref().map(|player| player.position) else {
+        let Some(position) = self.1.common.pl.player.as_ref().map(|player| player.position) else {
             return Ok(());
         };
-        let eye_y = self.0.eye_position(&self.lp.common).map_or(position.y, |eye| eye[1]);
-        let (pitch, yaw) = (self.lp.common.pl.pitch, self.lp.common.pl.yaw);
+        let eye_y = self.0.eye_position(&self.1.common).map_or(position.y, |eye| eye[1]);
+        let (pitch, yaw) = (self.1.common.pl.pitch, self.1.common.pl.yaw);
         // The headless server still advances the player's random source for each crumb.
         sunrise_level::particle_options::item_use_particles(
             self.random_source(()),
@@ -651,11 +651,11 @@ impl EmissionWorld for Emitter<'_, '_> {
     /// player, whose own client plays it (`level.playSound(player, ...)`):
     /// a guest's server turn leaves the guest out.
     fn play_sound(&mut self, sound: String, volume: f32, pitch: f32) -> Result<(), Infallible> {
-        let Some(at) = self.0.feet(self.lp) else {
+        let Some(at) = self.0.feet(self.1) else {
             return Ok(());
         };
-        if self.lp.pl.lan_acting.is_some() {
-            self.lp.pl
+        if self.1.pl.lan_acting.is_some() {
+            self.1.pl
                 .guest_player_sounds
                 .push((sound, at, volume, pitch));
         } else {
@@ -681,7 +681,7 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
     type Random = ();
     type Source = EntityRandom;
     fn position_field(&self) -> Vec3 {
-        self.at(self.lp)
+        self.at(self.2)
     }
     fn get_random(&mut self) -> Result<(), Infallible> {
         Ok(())
@@ -700,41 +700,41 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
         Ok(self.0.server.level_shapes.get(level.id()).logical_height)
     }
     fn is_passenger(&mut self) -> Result<bool, Infallible> {
-        Ok(self.lp.common.pl.riding.is_some())
+        Ok(self.2.common.pl.riding.is_some())
     }
     fn stop_riding(&mut self) -> Result<(), Infallible> {
-        self.0.stop_riding(self.lp);
+        self.0.stop_riding(self.2);
         Ok(())
     }
     fn position(&mut self) -> Result<Vec3, Infallible> {
-        Ok(self.at(self.lp))
+        Ok(self.at(self.2))
     }
     fn teleport_allowed(&mut self, target: &mut Vec3) -> Result<bool, Infallible> {
         let Some(consumed) = self.1 else {
             return Ok(true);
         };
-        let Some(player) = self.0.native_acting_player(self.lp) else {
+        let Some(player) = self.0.native_acting_player(self.2) else {
             return Ok(true);
         };
-        let from = self.at(self.lp);
-        let dimension = self.lp.common.lv.dim;
+        let from = self.at(self.2);
+        let dimension = self.2.common.lv.dim;
         let mut to = [target.x, target.y, target.z];
         let mut cancel = false;
-        self.0.native_item_consumption_teleport(self.lp, 
+        self.0.native_item_consumption_teleport(self.2, 
             mod_api::LivingRef::new(player.entity()),
             consumed,
             [from.x, from.y, from.z],
             &mut to,
             &mut cancel,
         );
-        if self.lp.common.lv.dim != dimension
-            || self.lp.common.pl
+        if self.2.common.lv.dim != dimension
+            || self.2.common.pl
                 .player
                 .as_ref()
                 .is_none_or(|p| p.position != from || p.health.dead_or_dying())
-            || self.lp.common.pl.sleeping.is_some()
-            || self.lp.common.pl.riding.is_some()
-            || self.0.native_acting_player(self.lp) != Some(player)
+            || self.2.common.pl.sleeping.is_some()
+            || self.2.common.pl.riding.is_some()
+            || self.0.native_acting_player(self.2) != Some(player)
         {
             return Ok(false);
         }
@@ -742,7 +742,7 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
         // huge y would walk down a long way); one that is not a number keeps
         // the draw.
         if to.iter().all(|v| v.is_finite()) {
-            let shape = self.0.server.level_shapes.get(self.lp.common.lv.dim.id());
+            let shape = self.0.server.level_shapes.get(self.2.common.lv.dim.id());
             let high = shape.min_y + shape.logical_height - 1;
             let y = to[1].clamp(f64::from(shape.min_y), f64::from(high));
             *target = Vec3::new(to[0], y, to[2]);
@@ -752,12 +752,12 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
     fn random_teleport(&mut self, target: Vec3) -> Result<bool, Infallible> {
         Ok(self
             .0
-            .random_teleport(self.lp, target, Some("minecraft:consumable_does_not_teleport_to")))
+            .random_teleport(self.2, target, Some("minecraft:consumable_does_not_teleport_to")))
     }
     fn teleport_event(&mut self, _: Dim, old: Vec3) -> Result<(), Infallible> {
-        let ctx = self.0.who_context(self.lp, Some(Who::Player), None);
+        let ctx = self.0.who_context(self.2, Some(Who::Player), None);
         self.0
-            .post_game_event(self.lp, "minecraft:teleport", [old.x, old.y, old.z], ctx);
+            .post_game_event(self.2, "minecraft:teleport", [old.x, old.y, old.z], ctx);
         Ok(())
     }
     fn is_fox(&self) -> bool {
@@ -773,7 +773,7 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
         Ok(())
     }
     fn block_position(&mut self) -> Result<BlockPos, Infallible> {
-        Ok(BlockPos::containing(self.at(self.lp)))
+        Ok(BlockPos::containing(self.at(self.2)))
     }
     fn directional_particles(
         &mut self,
@@ -782,17 +782,17 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
         offset: i32,
     ) -> Result<(), Infallible> {
         self.0
-            .server_level_event_at(self.lp, 2017, [origin.x, origin.y, origin.z], offset);
+            .server_level_event_at(self.2, 2017, [origin.x, origin.y, origin.z], offset);
         Ok(())
     }
     fn reset_fall_distance(&mut self) -> Result<(), Infallible> {
-        if let Some(p) = self.lp.common.pl.player.as_mut() {
+        if let Some(p) = self.2.common.pl.player.as_mut() {
             p.fall_distance = 0.0;
         }
         Ok(())
     }
     fn reset_impulse(&mut self) -> Result<(), Infallible> {
-        if let Some(p) = self.lp.common.pl.player.as_mut() {
+        if let Some(p) = self.2.common.pl.player.as_mut() {
             p.impulse.reset();
         }
         Ok(())
@@ -855,7 +855,7 @@ impl TeleportConsumeWorld for MobTeleporter<'_, '_> {
         self.at(self.lp)?;
         Ok(self.id)
     }
-    fn random_source<'a>(&mut self, id: u32) -> &'a mut LegacyRandom {
+    fn random_source(&mut self, id: u32) -> &mut LegacyRandom {
         &mut self.lp.common.lv
             .entities
             .mobs
@@ -887,7 +887,7 @@ impl TeleportConsumeWorld for MobTeleporter<'_, '_> {
         self.at(self.lp)
     }
     fn teleport_allowed(&mut self, target: &mut Vec3) -> Result<bool, ()> {
-        let from = self.at(lp)?;
+        let from = self.at(self.lp)?;
         let mut to = [target.x, target.y, target.z];
         let mut cancel = false;
         if let Some(consumed) = self.consumed {
@@ -900,7 +900,7 @@ impl TeleportConsumeWorld for MobTeleporter<'_, '_> {
             );
         }
         if self.lp.common.lv.dim != self.dim
-            || !matches!(self.game.native_living_target(lp, self.consumer),
+            || !matches!(self.game.native_living_target(self.lp, self.consumer),
                 Some(super::commands_common::Target::Mob(id)) if id == self.id)
             || !self.lp.common.lv
                 .entities

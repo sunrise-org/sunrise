@@ -41,7 +41,8 @@ impl ServerGame<'_> {
         let (from, to) = super::pick_ray::pick_ray_segment(eye, dir, reach);
         let mut pick = super::pick_ray::PickAccumulator::new(reach * reach);
         let mut best = None;
-        for (i, p) in lp.common.lv.entities.projectiles.iter().enumerate() {
+        for i in 0..lp.common.lv.entities.projectiles.len() {
+            let p = &lp.common.lv.entities.projectiles[i];
             if !self.projectile_is_pickable(p) {
                 continue;
             }
@@ -51,7 +52,8 @@ impl ServerGame<'_> {
             } else {
                 p.bounds().inflate(Vec3::new(radius, radius, radius))
             };
-            if pick.consider_box(lp, self, p.core.id, from, to, bb) {
+            let id = p.core.id;
+            if pick.consider_box(lp, self, id, from, to, bb) {
                 best = Some((i, pick.hovered.unwrap().distance_sq.sqrt()));
             }
         }

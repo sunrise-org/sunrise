@@ -79,7 +79,7 @@ impl crate::game::ServerGame<'_> {
     /// `HorseInventoryMenu` over mount `index`, with the player's inventory
     /// loaded by the caller.
     pub fn mount_engine_menu(&self, lp: &crate::game::server_side::ServerTurn, index: usize, columns: usize) -> Menu {
-        let __at = sunrise_gameplay_common::game::SideGame::at_ref(&self, lp);
+        let __at = sunrise_gameplay_common::game::SideGame::at_ref(self, lp);
         let env = self.menu_env(lp, &__at);
         let mut menu = Menu::new(Kind::Mount(columns));
         menu.set_registry_id(Some("sunrise:mount_inventory"));
@@ -179,7 +179,7 @@ impl crate::game::ServerGame<'_> {
             menu.set_quick_craft_state(open.drag.clone());
             let click = super::lan_pickup::click_of(p);
             let _ =
-                self.guest_menu_action(lp, gi, &mut menu, Some(click), None, |game, menu, stacked| {
+                self.guest_menu_action(lp, gi, &mut menu, Some(click), None, |game, lp, menu, stacked| {
                     let refuse = || {
                         if let Some(answer) = stacked {
                             answer.refused.set(true);

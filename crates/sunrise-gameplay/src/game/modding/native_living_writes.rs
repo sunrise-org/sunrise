@@ -39,7 +39,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// What is stuck in the player or the mob a handle names.
     pub(in crate::game::server_side) fn native_living_stuck<'a>(
-        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         living: LivingRef,
     ) -> Option<&'a mut Stuck> {
         match self.native_living_target(lp, living)? {

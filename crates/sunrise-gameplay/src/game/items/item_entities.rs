@@ -454,7 +454,7 @@ impl crate::game::ServerGame<'_> {
                 let mut drops = Vec::new();
                 let given = self.give_items_back(lp, items, &mut pass, i, round, |game, lp, round| {
                     drops = if let Some(k) =
-                        native_ticks::place(&lp.common.lv.entities.dropped, i, |item, lp| {
+                        native_ticks::place(&lp.common.lv.entities.dropped, i, |item| {
                             item.core.id == id
                         }) {
                         game.destroy_item_entity_drops(lp, k, &damage_type)
@@ -568,7 +568,7 @@ impl crate::game::ServerGame<'_> {
         work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut JoinList<ExperienceOrb>) -> R,
     ) -> R {
         let mut orbs = lp.common.lv.entities.orbs.lift();
-        let result = work(self, &mut orbs);
+        let result = work(self, lp, &mut orbs);
         lp.common.lv.entities.orbs.restore(orbs, order);
         result
     }
@@ -612,7 +612,7 @@ impl crate::game::ServerGame<'_> {
             left.clear();
         }
         pass.pending_left = left;
-        call(self, round);
+        call(self, lp, round);
         self.native_item_removals_flush(lp, |_| {});
         let unchanged =
             same_rows && !compacted && lp.common.lv.entities.dropped.stamp() == restored;
@@ -1016,14 +1016,14 @@ impl crate::game::ServerGame<'_> {
             }
         }
         // A callback may have committed a discard: the row stays until removals flush.
-        let live = |game: &Self| {
+        let live = |game: &Self, lp: &crate::game::server_side::ServerTurn| {
             !game.server.held_out.contains(&orb_id)
                 && game.resident_source_target_visible(lp, 
                     lp.common.lv.dim.key(),
                     crate::game::commands::Target::Orb(orb_id),
                 )
         };
-        if !live(self) {
+        if !live(self, lp) {
             return false;
         }
         let Some(index) = lp.common.lv.entities.orbs.locate(join) else {
@@ -1043,7 +1043,7 @@ impl crate::game::ServerGame<'_> {
         if rest > 0 {
             self.give_experience_points(lp, rest);
         }
-        if !live(self) {
+        if !live(self, lp) {
             return false;
         }
         // A merged orb gives its value once per count and goes at zero.

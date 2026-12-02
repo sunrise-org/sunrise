@@ -87,7 +87,7 @@ impl crate::game::ServerGame<'_> {
             &mut result,
         );
         if result != before {
-            *self.common.held_mut(&lp.common) = result.filter(|s| s.count > 0);
+            *self.common.held_mut(&mut lp.common) = result.filter(|s| s.count > 0);
         }
     }
     /// Whether a use in `slot` lost its item: switching hotbar slots only ends

@@ -94,7 +94,7 @@ impl ServerGame<'_> {
             if lp.common.pl.creative {
                 held.count = stack.count;
             }
-            *self.common.held_mut(&lp.common) = (held.count > 0).then(|| held.clone());
+            *self.common.held_mut(&mut lp.common) = (held.count > 0).then(|| held.clone());
         }
         let used = self.with_level(|b, level, ticks| {
             b.use_bone_meal(level, ticks, pos, face, ask.crop, ask.check)

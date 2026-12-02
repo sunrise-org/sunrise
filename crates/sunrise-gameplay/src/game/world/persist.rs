@@ -1143,12 +1143,15 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         transferring: bool,
     ) {
+        let lp = std::cell::RefCell::new(lp);
         entity_nbt::write_passenger_tree(
             self,
             tag,
             id,
-            |game, vehicle| game.vehicle_passenger_ids(lp, vehicle),
+            |game, vehicle| game.vehicle_passenger_ids(&**lp.borrow(), vehicle),
             |game, rider| {
+                let mut lp = lp.borrow_mut();
+                let lp = &mut **lp;
                 if let Some(object) = game.mob_object_slot(lp, rider) {
                     Some(game.mob_object_nbt(lp, object))
                 } else {

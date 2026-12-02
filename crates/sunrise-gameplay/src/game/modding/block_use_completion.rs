@@ -33,7 +33,7 @@ impl crate::game::ServerGame<'_> {
 
     /// Apply an engine in-place edit to the acting hand and its operation original.
     pub(in crate::game) fn edit_block_use_stack(&mut self, lp: &mut crate::game::server_side::ServerTurn, edit: impl Fn(&mut Option<ItemStack>)) {
-        edit(self.common.held_mut(&lp.common));
+        edit(self.common.held_mut(&mut lp.common));
         if let Some((hand, original)) = self.server.block_use_original.last_mut()
             && *hand == self.common.hand
         {

@@ -192,14 +192,14 @@ impl crate::game::ServerGame<'_> {
             }
         }
         // A callback may have committed a discard: the row stays until removals flush.
-        let live = |game: &Self| {
+        let live = |game: &Self, lp: &crate::game::server_side::ServerTurn| {
             !game.server.held_out.contains(&orb_id)
                 && game.resident_source_target_visible(lp, 
                     lp.common.lv.dim.key(),
                     crate::game::commands::Target::Orb(orb_id),
                 )
         };
-        if !live(self) {
+        if !live(self, lp) {
             return false;
         }
         let Some(index) = lp.common.lv.entities.orbs.locate(join) else {
@@ -235,7 +235,7 @@ impl crate::game::ServerGame<'_> {
                 game.give_experience_points(lp, rest);
             }
         });
-        if !live(self) {
+        if !live(self, lp) {
             return false;
         }
         if let Some(index) = lp.common.lv.entities.orbs.locate(join) {

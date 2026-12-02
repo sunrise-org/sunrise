@@ -516,8 +516,9 @@ impl ServerGame<'_> {
         if !self.common.is_logical_server() {
             return self.raining_at(lp, p) || self.raining_at(lp, up);
         }
-        self.is_raining_at(&lp.common.lv.world, p)
-            || self.is_raining_at(&lp.common.lv.world, up)
+        use sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt as _;
+        let side = sunrise_gameplay_common::game_side!(lp.common; self, self.side_game_side_meta(lp));
+        side.is_raining_at(&lp.common.lv.world, p) || side.is_raining_at(&lp.common.lv.world, up)
     }
     /// `ConduitBlockEntity.updateAndAttackTarget`: while the conduit hunts
     /// (42 frame blocks) its target stays until it dies or leaves the 8

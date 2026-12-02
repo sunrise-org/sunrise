@@ -32,7 +32,7 @@ impl TrialSpawnerLevel for GameLevel<'_, '_> {
             .bool_at(sunrise_game_data::gamerules::vanilla::SPAWN_MOBS)
     }
     fn players(&self) -> Vec<TrialPlayer> {
-        let guests = self.game.lan_present(lp).into_iter().map(|g| TrialPlayer {
+        let guests = self.game.lan_present(&*self.lp).into_iter().map(|g| TrialPlayer {
             uuid: g.uuid,
             block: g.position.map(|v| v.floor() as i32),
             eye: g.eye,
@@ -47,7 +47,7 @@ impl TrialSpawnerLevel for GameLevel<'_, '_> {
             return guests.collect();
         };
         let host = TrialPlayer {
-            uuid: self.game.acting_uuid(lp),
+            uuid: self.game.acting_uuid(&*self.lp),
             block: [p.position.x, p.position.y, p.position.z].map(|v| v.floor() as i32),
             eye: view.eye,
             creative: self.lp.common.pl.creative,

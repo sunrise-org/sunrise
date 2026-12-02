@@ -152,7 +152,7 @@ impl crate::game::ServerGame<'_> {
         self.hurt_held_without_breaking(lp, 1);
         let thrown = self.common.held(&lp.common).cloned().unwrap_or(stack);
         if !lp.common.pl.creative {
-            *self.common.held_mut(&lp.common) = None;
+            *self.common.held_mut(&mut lp.common) = None;
         }
         let start = Vec3::new(eye[0], eye[1] - 0.1, eye[2]);
         let mut projectile = sunrise_sim::projectiles::Projectile::new(
@@ -800,7 +800,7 @@ impl crate::game::ServerGame<'_> {
                                         ))
                                     .then_some(&attack),
                                 );
-                                let hurt = |game: &mut Self| {
+                                let hurt = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
                                     game.hit_special_full(lp, 
                                         id,
                                         damage,
@@ -816,7 +816,7 @@ impl crate::game::ServerGame<'_> {
                                     // deflects. Keep the in-flight owner in the explosion's level walk.
                                     let join = t.core.join;
                                     lp.common.lv.entities.tridents.put_back(i, t);
-                                    hurt(self);
+                                    hurt(self, lp);
                                     let Some(index) = lp.common.lv
                                         .entities
                                         .tridents
@@ -835,7 +835,7 @@ impl crate::game::ServerGame<'_> {
                                         lp.common.lv.entities.tridents.remove(i)
                                     };
                                 } else {
-                                    hurt(self);
+                                    hurt(self, lp);
                                 }
                             }
                             Who::Mob(id) => {

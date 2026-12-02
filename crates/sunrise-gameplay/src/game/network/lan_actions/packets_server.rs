@@ -76,12 +76,12 @@ impl crate::game::ServerGame<'_> {
         };
         let (item, count) = stack.map_or(("minecraft:air", 0), |s| (&*s.item, s.count as i32));
         let mut cancel = false;
-        let mut hook = |game: &mut Self| {
+        let mut hook = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
             game.native_creative_slot(lp, uuid, &name, slot, item, count, &mut cancel)
         };
         // The guest whose turn it is is in place already.
         if lp.pl.lan_acting == Some(conn) {
-            hook(self);
+            hook(self, lp);
         } else {
             self.as_guest(lp, conn, hook);
         }

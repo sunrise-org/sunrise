@@ -215,7 +215,7 @@ impl crate::game::ServerGame<'_> {
             source,
             held: clicked,
         } = quick_move;
-        let live = |game: &Self| {
+        let live = |game: &Self, lp: &crate::game::server_side::ServerTurn| {
             let Some(open) = admitted.menu(lp, game) else {
                 return false;
             };
@@ -238,7 +238,7 @@ impl crate::game::ServerGame<'_> {
                 _ => true,
             }
         };
-        if !live(self) {
+        if !live(self, &*lp) {
             return QuickMoveOutcome::Rejected;
         }
         let mut held = match Some(clicked.clone()).try_into_api() {
@@ -279,7 +279,7 @@ impl crate::game::ServerGame<'_> {
                 // The destination edits are provisional until the original route and clicked
                 // stack still admit the move. Vanilla's moveItemStackTo shrinks the actual
                 // source while filling the destination; our hook proposes that shrink separately.
-                if !live(game) {
+                if !live(game, &*lp) {
                     return Err(QuickMoveOutcome::Rejected);
                 }
                 let source_stack = match source {

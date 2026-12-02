@@ -34,7 +34,7 @@ pub(in crate::game) struct ItemTables<'a> {
 }
 
 impl<'w> crate::game::ServerGame<'w> {
-    pub(in crate::game::server_side) fn item_tables<'a>(&self, lp: &'a crate::game::server_side::ServerTurn) -> ItemTables<'_> {
+    pub(in crate::game::server_side) fn item_tables<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn) -> ItemTables<'a> {
         ItemTables {
             world: &lp.common.lv.world,
             facts: self.common.res.facts(),

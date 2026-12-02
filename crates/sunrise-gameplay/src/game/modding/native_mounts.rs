@@ -62,7 +62,7 @@ impl crate::game::ServerGame<'_> {
         &mut self, lp: &mut crate::game::server_side::ServerTurn,
         target: Target,
         effects: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
-        remove: impl FnOnce(&mut Self) -> R,
+        remove: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
         self.with_removal_preparation(lp, target, effects)?;
         self.with_destroying_vehicle(lp, target, remove)

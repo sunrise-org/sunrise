@@ -15,10 +15,11 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<(Vec<ItemStack>, Vec<usize>)> {
         let mut click = prepared.take()?;
         self.with_lan_lifted(lp, |game, lp, host| {
+            let at = crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
             let rules = ItemRules(
                 game.items(),
                 &game.stations().enchantments,
-                Some(&*game),
+                Some(&at),
                 answer,
                 click.container_insert_rules().to_vec(),
             );
@@ -75,19 +76,20 @@ impl crate::game::ServerGame<'_> {
                             .lan
                             .as_ref()?
                             .hub
-                            .click_stacks(conn, slot, &game.lv.world)?;
+                            .click_stacks(conn, slot, &lp.common.lv.world)?;
                     (carried == stacks.carried && clicked == stacks.clicked).then(|| stacks.clone())
                 },
                 |game, lp, carried, clicked| {
-                    game.with_lan_lifted(|game, lp, host| {
+                    game.with_lan_lifted(lp, |game, lp, host| {
                         let mut prepared = prepared.borrow_mut();
                         let Some(prepared) = prepared.as_mut() else {
                             return false;
                         };
+                        let at = crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
                         let rules = ItemRules(
                             game.items(),
                             &game.stations().enchantments,
-                            Some(&*game),
+                            Some(&at),
                             None,
                             prepared.container_insert_rules().to_vec(),
                         );
@@ -100,11 +102,11 @@ impl crate::game::ServerGame<'_> {
                 move |game, lp, answer| {
                     // What the click writes belongs to the action: the guest's inventory and
                     // cursor, and the container's block entities.
-                    game.journal_guest_click(conn);
+                    game.journal_guest_click(lp, conn);
                     for key in blocks {
-                        game.journal_block_entity(key);
+                        game.journal_block_entity(lp, key);
                     }
-                    *outcome_ref.borrow_mut() = game.hub_click_run(p, shared, answer);
+                    *outcome_ref.borrow_mut() = game.hub_click_run(lp, p, shared, answer);
                 },
             );
             if matches!(picked, Pickup::Refused) {
@@ -136,7 +138,7 @@ impl crate::game::ServerGame<'_> {
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut LanHost) -> R,
     ) -> Option<R> {
         let mut host = self.server.lan.take()?;
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, &mut host)));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, lp, &mut host)));
         debug_assert!(self.server.lan.is_none(), "a lifted LAN host was replaced");
         self.server.lan = Some(host);
         match result {

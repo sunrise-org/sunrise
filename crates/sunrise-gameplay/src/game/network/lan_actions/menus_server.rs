@@ -123,7 +123,7 @@ impl crate::game::ServerGame<'_> {
         } else {
             "minecraft:container_close"
         };
-        let post = |game: &mut Self| {
+        let post = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
             game.post_block_game_event(lp, 
                 event,
                 [pos.0, pos.1, pos.2],
@@ -132,7 +132,7 @@ impl crate::game::ServerGame<'_> {
             );
         };
         if acting {
-            post(self);
+            post(self, lp);
         } else {
             self.as_guest(lp, conn, post);
         }
@@ -159,14 +159,14 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         let (uuid, name) = (guest.uuid, guest.name.clone());
-        let hook = |game: &mut Self| {
+        let hook = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
             let mut cancel = false;
             game.native_container_opened(lp, uuid, &name, kind, pos, &mut cancel);
             !cancel
         };
         // The guest whose turn it is is in place already.
         if lp.pl.lan_acting == Some(conn) {
-            Some(hook(self))
+            Some(hook(self, lp))
         } else {
             self.as_guest(lp, conn, hook)
         }

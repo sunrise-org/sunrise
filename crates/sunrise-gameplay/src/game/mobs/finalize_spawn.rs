@@ -235,11 +235,10 @@ impl ServerGame<'_> {
         finalize::finalize(&mut cx, mob, reason, group);
         let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
         let created = std::mem::take(&mut cx.created);
-        let game = level.game;
         lp.common.lv.world.random = random;
         for m in created {
             lp.common.lv.entities.mobs.push(m);
-            game.admit_new_mobs(lp, lp.common.lv.entities.mobs.len() - 1);
+            self.admit_new_mobs(lp, lp.common.lv.entities.mobs.len() - 1);
         }
     }
 }

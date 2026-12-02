@@ -210,7 +210,7 @@ impl ServerGame<'_> {
             self.post_landing_event(lp, position, bounds, false);
         }
         let Some(i) =
-            super::native_ticks::place(&lp.common.lv.entities.tnts, i, |t, lp| t.core.id == id)
+            super::native_ticks::place(&lp.common.lv.entities.tnts, i, |t| t.core.id == id)
         else {
             return Ok(());
         };
@@ -218,7 +218,7 @@ impl ServerGame<'_> {
             .move_restitution(self.common.body_motion(&lp.common, &game_side!(lp; self)), movement);
         let mut velocity = self.finish_body_restitution(lp, (id, "minecraft:tnt"), position, response);
         let Some(i) =
-            super::native_ticks::place(&lp.common.lv.entities.tnts, i, |t, lp| t.core.id == id)
+            super::native_ticks::place(&lp.common.lv.entities.tnts, i, |t| t.core.id == id)
         else {
             return Ok(());
         };
@@ -264,7 +264,7 @@ impl ServerGame<'_> {
             self.bubble_column_particles(lp, pos);
         }
         let Some(i) =
-            super::native_ticks::place(&lp.common.lv.entities.tnts, i, |t, lp| t.core.id == id)
+            super::native_ticks::place(&lp.common.lv.entities.tnts, i, |t| t.core.id == id)
         else {
             return Ok(());
         };

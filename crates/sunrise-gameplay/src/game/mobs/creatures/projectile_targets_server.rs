@@ -98,7 +98,7 @@ impl ArrowTargets for LiveProjWorld<'_, '_> {
 impl<'r> crate::game::ServerGame<'r> {
     /// Construct a live zero-allocation world view for projectile sweeps.
     pub(in crate::game) fn live_proj_world<'a>(
-        &'a self, lp: &mut 'a crate::game::server_side::ServerTurn,
+        &'a self, lp: &'a crate::game::server_side::ServerTurn,
         query: TargetQuery,
         extra_projectiles: &'a [TargetCandidate],
     ) -> LiveProjWorld<'a, 'r> {
@@ -107,7 +107,8 @@ impl<'r> crate::game::ServerGame<'r> {
             w: self.mob_world_base(lp, &[]),
             border: Some(lp.common.lv.border.bounds()),
             query,
-            extra_projectiles, lp: &*lp
+            extra_projectiles,
+            lp,
         }
     }
 

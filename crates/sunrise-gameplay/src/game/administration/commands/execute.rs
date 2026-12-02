@@ -221,7 +221,7 @@ impl crate::game::ServerGame<'_> {
 
     /// The sources one modifier produces from `s`.
     pub(in crate::game) fn modify(&mut self, lp: &mut crate::game::server_side::ServerTurn, word: &str, c: &Context, s: Source) -> R<Vec<Source>> {
-        let targets = |g: &mut Self| -> R<Vec<Target>> {
+        let mut targets = |g: &mut Self| -> R<Vec<Target>> {
             // An empty selection forks to nothing rather than failing.
             match c.get("targets") {
                 Some(Arg::Entity(sel)) => {

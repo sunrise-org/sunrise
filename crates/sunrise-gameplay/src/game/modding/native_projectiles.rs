@@ -163,7 +163,7 @@ impl crate::game::ServerGame<'_> {
             game: self,
             pass: Some(pass.take_owned_pass()), lp: &mut *lp
         };
-        fire(&mut *guard.game);
+        fire(&mut *guard.game, &mut *guard.lp);
         *pass = guard.pass.take().unwrap();
     }
 

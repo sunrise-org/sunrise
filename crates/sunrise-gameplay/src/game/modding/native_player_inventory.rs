@@ -50,7 +50,7 @@ impl crate::game::ServerGame<'_> {
             slot,
             last: SLOTS - 1,
         })?;
-        let set = turn.run(lp, self, |game| {
+        let set = turn.run(lp, self, |game, lp| {
             let set = game.slot_set(lp, &target, stack.filter(|s| s.count > 0));
             if set && lp.common.pl.player.is_some() {
                 game.after_commit(lp, 

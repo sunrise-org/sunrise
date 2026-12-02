@@ -808,7 +808,7 @@ impl crate::game::ServerGame<'_> {
             }
             let logged = lp.common.lv.world.block_log.as_ref().map_or(0, Vec::len);
             let heard = self.server.pending_sounds.len();
-            let action = |g: &mut Self| {
+            let action = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
                 let attempt = g.was_block_placement_attempt(lp, hand);
                 let saved = (g.server.forced_hit, g.server.guest_use);
                 g.server.forced_hit = Some(hit);

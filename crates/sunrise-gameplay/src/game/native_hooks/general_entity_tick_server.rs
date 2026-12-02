@@ -18,11 +18,22 @@ pub(in crate::game) struct ResidentGeneralRow<'a> {
 }
 
 pub struct GeneralTickAccess<'g, 'w, 'k> {
-    pub game: &'g mut crate::game::ServerGame<'w>,
+    pub at: crate::game::server_side::ServerAt<'g, 'w>,
     pub subject: EntityRef,
     pub kind: &'k str,
     pub kind_key: Option<mod_api::EntityTypeKey>,
-    pub lp: &'g mut crate::game::server_side::ServerTurn,
+}
+
+impl<'g, 'w, 'k> GeneralTickAccess<'g, 'w, 'k> {
+    pub fn new(
+        lp: &'g mut crate::game::server_side::ServerTurn,
+        game: &'g mut crate::game::ServerGame<'w>,
+        subject: EntityRef,
+        kind: &'k str,
+        kind_key: Option<mod_api::EntityTypeKey>,
+    ) -> Self {
+        Self { at: crate::game::server_side::ServerAt { g: game, lp }, subject, kind, kind_key }
+    }
 }
 
 /// The authoritative tick of one general entity row of type `kind`
@@ -42,17 +53,17 @@ impl EntityServerAccess for GeneralTickAccess<'_, '_, '_> {
     }
 
     fn with_view(&mut self, call: &mut dyn FnMut(EntitySubjectView<'_>)) {
-        if !self.game.is_logical_server()
-            || self.game.native_lifecycle.epoch() != Some(self.subject.epoch())
-            || self.lp.common.lv
+        if !self.at.g.is_logical_server()
+            || self.at.g.native_lifecycle.epoch() != Some(self.subject.epoch())
+            || self.at.lp.common.lv
                 .persist
                 .removals
                 .contains(&Target::General(self.subject.id()))
         {
             return;
         }
-        let common = &mut self.game.common;
-        let Some(row) = self.lp.common.lv.entities.general.row_mut(self.subject.id()) else {
+        let common = &mut self.at.g.common;
+        let Some(row) = self.at.lp.common.lv.entities.general.row_mut(self.subject.id()) else {
             return;
         };
         let mut data = ResidentGeneralRow {
@@ -63,8 +74,8 @@ impl EntityServerAccess for GeneralTickAccess<'_, '_, '_> {
         call(EntitySubjectView::new(self.subject, &mut data));
     }
 
-    fn host<'a>(&mut self) -> &'a mut dyn ServerHost {
-        &mut crate::game::server_side::ServerAt { g: &mut *self.game, lp: &mut *self.lp }
+    fn host(&mut self) -> &mut dyn ServerHost {
+        &mut self.at
     }
 
     fn with_current_transaction_scope(
@@ -75,7 +86,8 @@ impl EntityServerAccess for GeneralTickAccess<'_, '_, '_> {
         ),
     ) -> Result<(), mod_api::TransactionUnavailable> {
         let frame = self
-            .game
+            .at
+            .g
             .current_storage_frame()
             .ok_or(mod_api::TransactionUnavailable)?;
         frame.lend(|tx| callback(self, tx));
@@ -90,14 +102,10 @@ impl EntityServerAccess for GeneralTickAccess<'_, '_, '_> {
         ) -> bool,
     ) -> Result<bool, mod_api::TransactionScopeError> {
         let (subject, kind, kind_key) = (self.subject, self.kind, self.kind_key);
-        self.game
-            .scoped_storage(self.lp, |game, self.lp, tx| {
-                let mut child = GeneralTickAccess {
-                    game,
-                    subject,
-                    kind,
-                    kind_key, lp: &mut *self.lp
-                };
+        self.at
+            .g
+            .scoped_storage(&mut *self.at.lp, |game, lp, tx| {
+                let mut child = GeneralTickAccess::new(lp, game, subject, kind, kind_key);
                 callback(&mut child, tx).then_some(())
             })
             .map(|settled| settled.is_some())

@@ -711,7 +711,7 @@ impl crate::game::ServerGame<'_> {
             None => return,
         };
         for request in requests {
-            dispatch(self, request);
+            dispatch(self, lp, request);
             self.apply_publish(lp);
         }
     }
@@ -1009,7 +1009,7 @@ pub(in crate::game) struct Opening {
     pub(in crate::game) sync: Option<SyncPreload>,
 }
 
-pub fn run_component_harness_on_server(lp: &mut crate::game::server_side::ServerTurn, 
+pub fn run_component_harness_on_server(
     res: Arc<Resources>,
     pack: PackResources,
     mut options: Options,
@@ -1025,14 +1025,14 @@ pub fn run_component_harness_on_server(lp: &mut crate::game::server_side::Server
         .spawn(move || {
             let run = || -> Result<()> {
                 let mut server = server_game(&res, pack, options, settings, profile_resolver)?;
-                match fixture {
+                server.with_turn(|server, lp| match fixture {
                     ComponentHarness::Dispenser(spec) => server.dispense_fixture(lp, &spec),
                     ComponentHarness::Sculk(spec) => server.sculk_fixture(lp, &spec),
                     ComponentHarness::HotPaths(output) => server.hot_paths(lp, &output),
                     ComponentHarness::BoatAuthorityAttacks(dir, out) => {
                         server.run_boat_authority_attacks(lp, &dir, &out)
                     }
-                }
+                })
             };
             run().map_err(|e| e.to_string())
         })?

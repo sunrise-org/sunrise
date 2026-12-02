@@ -214,7 +214,7 @@ impl crate::game::ServerGame<'_> {
                 if self.stacked_pickup(lp, 
                     route,
                     frozen,
-                    |game, lp| {
+                    |game| {
                         let host = game.server.lan.as_ref()?;
                         let guest = host.hub.guest(conn)?;
                         let gm = host.menus.get(&conn)?.merchant.as_ref()?;
@@ -246,7 +246,7 @@ impl crate::game::ServerGame<'_> {
                         );
                         took
                     },
-                    |_, lp, answer| stacked = answer.cloned(),
+                    |_, _, answer| stacked = answer.cloned(),
                 ) == Pickup::Refused
                 {
                     return false;

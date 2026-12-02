@@ -18,7 +18,7 @@ impl crate::game::ServerGame<'_> {
             .ok_or(PickupError::Stale)?;
         let id = item.entity().id();
         let mut taken = 0;
-        turn.run(lp, self, |game| taken = game.native_touch_item_now(lp, id))
+        turn.run(lp, self, |game, lp| taken = game.native_touch_item_now(lp, id))
             .ok_or(PickupError::Stale)?;
         Ok(taken)
     }
@@ -35,7 +35,7 @@ impl crate::game::ServerGame<'_> {
             .map_err(|_| PickupError::Stale)?;
         let id = orb.entity().id();
         let mut taken = false;
-        turn.run(lp, self, |game| taken = game.native_touch_orb_now(lp, id))
+        turn.run(lp, self, |game, lp| taken = game.native_touch_orb_now(lp, id))
             .ok_or(PickupError::Stale)?;
         Ok(taken)
     }

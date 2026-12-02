@@ -40,7 +40,7 @@ impl ServerGame<'_> {
     /// Resolve an open server level, its streaming scheduler, and its server's hub, without
     /// switching levels.
     fn resolve_chunk_level_mut<'a>(
-        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         level: mod_api::LevelRef,
     ) -> Result<(&'a mut World, &'a mut ChunkStreamer, Option<&'a Hub>), mod_api::ChunkRefusal> {
         use mod_api::ChunkRefusal;

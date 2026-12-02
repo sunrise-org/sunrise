@@ -1200,7 +1200,7 @@ impl crate::game::ServerGame<'_> {
             }
             _ => {}
         }
-        after(self, &mut mob);
+        after(self, lp, &mut mob);
         let id = mob.core.id;
         lp.common.lv.entities.mobs.push(mob);
         // ConversionType.SINGLE: `to.startRiding(vehicle, false, false)`.
@@ -1669,7 +1669,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let join = mob.core.join;
-        let same_mob = |game: &mut Self| {
+        let same_mob = |game: &mut Self, lp: &crate::game::server_side::ServerTurn| {
             game.common
                 .mob_index
                 .find(&lp.common.lv.entities.mobs, id)
@@ -1679,7 +1679,7 @@ impl crate::game::ServerGame<'_> {
                 })
         };
         self.apply_mob_death_protection_effects(lp, id, &hit.stack, &hit.effects);
-        let Some(i) = same_mob(self) else {
+        let Some(i) = same_mob(self, lp) else {
             return;
         };
         let at = lp.common.lv.entities.mobs[i].core.position.components();
@@ -1690,7 +1690,7 @@ impl crate::game::ServerGame<'_> {
             let kind = lp.common.lv.entities.mobs[i].kind.clone();
             self.finish_damage_post(lp, id as i32, &kind.id, post);
         }
-        if let Some(i) = same_mob(self) {
+        if let Some(i) = same_mob(self, lp) {
             hit.after_post(&mut lp.common.lv.entities.mobs[i]);
         }
     }
@@ -3691,7 +3691,7 @@ impl crate::game::ServerGame<'_> {
                     );
                 }
             } else {
-                *self.common.held_mut(&lp.common) = Some(filled);
+                *self.common.held_mut(&mut lp.common) = Some(filled);
             }
             if let (Some(player), Some(name)) = (
                 lp.pl.lan_acting_uuid,
@@ -4556,7 +4556,7 @@ impl crate::game::ServerGame<'_> {
                 stack.data_mut().stew_effects = effects;
             }
             if self.common.stack_in(&lp.common, selected).is_none() {
-                *self.common.stack_in_mut(&lp.common, selected) = Some(stack);
+                *self.common.stack_in_mut(&mut lp.common, selected) = Some(stack);
             } else if let Some(rest) = self.add_stack_to_inventory(lp, stack) {
                 let at = self.common.eye_position(&lp.common).unwrap_or(center);
                 self.spawn_item(lp, rest, at, [0.0, 0.0, 0.0], 40);
@@ -4872,7 +4872,7 @@ impl crate::game::ServerGame<'_> {
             ),
             Who::Mob(id) => self.mob_hits_mob(lp, id, amount, source),
         };
-        let push = |game: &mut Self, power: f32, apply_blocking| {
+        let push = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn, power: f32, apply_blocking| {
             if power > 0.0 {
                 game.mob_event_knockback(lp, 
                     target,
@@ -4897,7 +4897,7 @@ impl crate::game::ServerGame<'_> {
             }
         );
         if stab_push {
-            push(self, 0.4, None);
+            push(self, lp, 0.4, None);
         }
         if stab_push || (hurt && matches!(action, WeaponAttack::Melee { .. })) {
             let power = self.evaluate_weapon_value(lp, 
@@ -4907,7 +4907,7 @@ impl crate::game::ServerGame<'_> {
                 ctx,
                 knockback,
             ) / 2.0;
-            push(self, power, stab_push.then_some(amount));
+            push(self, lp, power, stab_push.then_some(amount));
         }
         if matches!(
             action,
@@ -5428,8 +5428,8 @@ impl crate::game::ServerGame<'_> {
                 }
                 _ => sunrise_sim::mobs::DamageKind::Thrown,
             };
-            let hit_special = |game: &mut Self| {
-                game.hit_special_full(lp, 
+            let hit_special = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
+                game.hit_special_full(lp,
                     id,
                     amount,
                     resolved_owner,
@@ -5446,7 +5446,7 @@ impl crate::game::ServerGame<'_> {
                 let attack = self.projectile_attack(lp, p);
                 self.with_attack(lp, attack, hit_special);
             } else {
-                hit_special(self);
+                hit_special(self, lp);
             }
             if !matches!(
                 p.kind,
@@ -6693,7 +6693,7 @@ impl crate::game::ServerGame<'_> {
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::ENDER_PEARLS_VANISH_ON_DEATH);
         if !hear && !told {
-            return self.tick_projectiles_live(through, ticking, vanish);
+            return self.tick_projectiles_live(lp, through, ticking, vanish);
         }
         let mut projectiles = lp.common.lv.entities.projectiles.lift();
         let mut ticked = sunrise_level::fast_hash::FxHashSet::default();
@@ -7461,7 +7461,7 @@ impl crate::game::ServerGame<'_> {
 
     /// The level as server arrows see it.
     pub fn arrow_scene<'s>(
-        &'s self, lp: &mut 's crate::game::server_side::ServerTurn,
+        &'s self, lp: &'s crate::game::server_side::ServerTurn,
         rain: &'s dyn Fn(BlockPos) -> bool,
     ) -> sunrise_sim::entities::arrows::ArrowScene<'s, 's> {
         self.common.arrow_scene_with(&lp.common, 
@@ -9311,7 +9311,10 @@ impl crate::game::ServerGame<'_> {
                                 && self.adventure_predicate_at(lp, predicate, pos)
                         })
             }
-            None => !p.owner_uuid.is_some_and(|u| self.non_player_entity(u)),
+            None => {
+                let at = sunrise_gameplay_common::game::SideGame::at(self, lp);
+                !p.owner_uuid.is_some_and(|u| at.non_player_entity(u))
+            }
         };
         if !impact
             || !shooter_may_break
@@ -9448,8 +9451,8 @@ impl crate::game::ServerGame<'_> {
             let index = bounced_place(projectiles, followers);
             projectiles.put_back(index, contact);
         }
-        let hit = |game: &mut Self| {
-            game.hit_special_full(lp, 
+        let hit = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
+            game.hit_special_full(lp,
                 id,
                 amount,
                 owner,
@@ -9467,7 +9470,7 @@ impl crate::game::ServerGame<'_> {
             let attack = self.projectile_attack(lp, arrow);
             self.with_attack(lp, attack, hit)
         } else {
-            hit(self)
+            hit(self, lp)
         };
         if crystal {
             if !self.projectile_removal_pending(lp, arrow.core.id)

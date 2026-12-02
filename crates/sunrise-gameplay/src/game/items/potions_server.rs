@@ -454,7 +454,7 @@ impl crate::game::ServerGame<'_> {
     /// `shouldApplyEffectTickThisTick`, then its `applyEffectTick`, which
     /// may end it. Whether it stays.
     pub(in crate::game::server_side) fn mod_effect_tick(
-        &self, lp: &mut crate::game::server_side::ServerTurn,
+        &self, lp: &crate::game::server_side::ServerTurn,
         index: Option<usize>,
         entity: Option<i32>,
         tick_count: i32,
@@ -480,7 +480,7 @@ impl crate::game::ServerGame<'_> {
         let keys = std::cell::OnceCell::new();
         let (keep_out, changes_out) = (&mut keep, &mut changes);
         mod_api::__private::dispatch_mob_effect_tick(
-            &mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp },
+            &crate::game::server_side::ServerAtRef { g: self, lp },
             tick_count,
             effect,
             amplifier,
@@ -760,7 +760,7 @@ impl crate::game::ServerGame<'_> {
         ),
     ) -> R {
         let thrown = std::mem::take(&mut self.common.potions.thrown);
-        let (kept, result) = work(self, thrown);
+        let (kept, result) = work(self, lp, thrown);
         self.common.potions.thrown.splice(0..0, kept);
         result
     }
@@ -1362,7 +1362,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.consume_held(lp);
         if self.common.held(&lp.common).is_none() {
-            *self.common.held_mut(&lp.common) = Some(filled);
+            *self.common.held_mut(&mut lp.common) = Some(filled);
         } else if let Some(rest) = self.add_stack_to_inventory(lp, filled)
             && let Some(eye) = self.common.eye_position(&lp.common)
         {
@@ -1417,7 +1417,7 @@ impl crate::game::ServerGame<'_> {
             if !ominous {
                 let bottle = ItemStack::new("minecraft:glass_bottle", 1);
                 if self.common.stack_in(&lp.common, slot).is_none() {
-                    *self.common.stack_in_mut(&lp.common, slot) = Some(bottle);
+                    *self.common.stack_in_mut(&mut lp.common, slot) = Some(bottle);
                 } else if let Some(rest) = self.add_stack_to_inventory(lp, bottle) {
                     self.spawn_item(lp, rest, eye, [0.0, 0.1, 0.0], 40);
                 }
@@ -2298,7 +2298,7 @@ impl EffectTickHost for crate::game::server_side::ServerAt<'_, '_> {
                 };
                 if let Some(epoch) = self.g.common.native_lifecycle.epoch() {
                     let holder = LivingRef::new(EntityRef::new(epoch, holder_id));
-                    let (keep, changes) = self.g.mod_effect_tick(&mut *self.lp, 
+                    let (keep, changes) = self.g.mod_effect_tick(&*self.lp, 
                         e.registry_index,
                         None,
                         t,
@@ -2404,7 +2404,7 @@ impl sunrise_sim::mobs::ModEffectTicks for crate::game::server_side::ServerAt<'_
             };
         };
         let holder = LivingRef::new(EntityRef::new(epoch, mob.core.id));
-        let (keep, changes) = self.g.mod_effect_tick(&mut *self.lp, 
+        let (keep, changes) = self.g.mod_effect_tick(&*self.lp, 
             Some(effect),
             Some(mob.core.id as i32),
             tick_count,
@@ -2425,7 +2425,7 @@ impl sunrise_sim::mobs::ModEffectTicks for crate::game::server_side::ServerAt<'_
                 EffectTickChange::Heal(amount) => Some(MobEffectAction::Heal(amount)),
                 // An unregistered damage type hurts nothing.
                 EffectTickChange::Hurt(source, amount) => {
-                    Self::registered_damage_kind(registry, &source)
+                    crate::game::ServerGame::registered_damage_kind(registry, &source)
                         .map(|kind| MobEffectAction::Hurt(kind, amount))
                 }
                 // Mobs have no FoodData.

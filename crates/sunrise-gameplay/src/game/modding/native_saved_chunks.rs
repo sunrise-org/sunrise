@@ -108,7 +108,7 @@ impl SavedChunkReaderBackend for EngineSavedChunkReader {
 }
 
 impl ServerGame<'_> {
-    fn level_save_dir<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, dim: Dim) -> Option<&'a Arc<SaveDir>> {
+    fn level_save_dir<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, dim: Dim) -> Option<&'a Arc<SaveDir>> {
         let save = if dim == lp.common.lv.dim {
             &lp.lv.save.0
         } else {

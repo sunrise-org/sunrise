@@ -7,7 +7,7 @@ use sunrise_sim::{
 };
 
 impl HiveHost for GameHive<'_, '_> {
-    fn random<'a>(&mut self) -> &'a mut LegacyRandom {
+    fn random(&mut self) -> &mut LegacyRandom {
         &mut self.lp.common.lv.world.random
     }
     fn bees_stay_in_hive(&self, _at: [i32; 3]) -> bool {

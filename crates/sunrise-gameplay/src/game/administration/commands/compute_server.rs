@@ -66,7 +66,7 @@ impl crate::game::ServerGame<'_> {
                 // Scores are read from the holder's board only where
                 // an `entity_scores` leaf may ask.
                 let scored = adv::asks_scores(cond);
-                let view = |game: &Self, t| {
+                let mut view = |game: &Self, t| {
                     if scored {
                         game.entity_view_scored(lp, t, cond)
                     } else {

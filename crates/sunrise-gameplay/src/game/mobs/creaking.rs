@@ -200,10 +200,10 @@ impl crate::game::ServerGame<'_> {
         let key = (x, y, z);
         // Hearts can keep a row for their removal tick. The replaced block
         // no longer supplies a protector to Creaking.hurtServer.
-        let live_heart = |game: &Self| {
+        let live_heart = |game: &Self, lp: &crate::game::server_side::ServerTurn| {
             &*game.res.facts().get(lp.common.lv.world.block(x, y, z)).name == "minecraft:creaking_heart"
         };
-        if !live_heart(self) {
+        if !live_heart(self, lp) {
             return;
         }
         let Some((lease, entity)) = lp.common.lv.world.block_entities.take(&key) else {
@@ -227,7 +227,7 @@ impl crate::game::ServerGame<'_> {
             .put(lease, BlockEntity::CreakingHeart(heart));
         if protects
             && restored
-            && live_heart(self)
+            && live_heart(self, lp)
             && let Some(mob) = lp.common.lv
                 .entities
                 .mobs
@@ -498,7 +498,7 @@ impl crate::game::ServerGame<'_> {
     /// `Creaking.tearDown`: the crumble particles.
     pub(in crate::game) fn creaking_tear_down(&mut self, lp: &mut crate::game::server_side::ServerTurn, center: [f64; 3], spread: [f64; 3]) {
         let registry = self.common.pack.assets.registry;
-        let crumble = |this: &mut Self, name: &str, props: &[(&str, &str)], count: i32| {
+        let mut crumble = |this: &mut Self, name: &str, props: &[(&str, &str)], count: i32| {
             let Some(mut state) = registry
                 .default_state(name)
                 .and_then(|s| registry.state(s).cloned())

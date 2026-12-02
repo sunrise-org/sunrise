@@ -66,7 +66,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    fn light_edit_world<'a>(&mut self, lp: &'a mut crate::game::server_side::ServerTurn, dim: Dim) -> Option<&'a mut World> {
+    fn light_edit_world<'a>(&'a mut self, lp: &'a mut crate::game::server_side::ServerTurn, dim: Dim) -> Option<&'a mut World> {
         if dim == lp.common.lv.dim {
             Some(&mut lp.common.lv.world)
         } else {

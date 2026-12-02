@@ -44,7 +44,7 @@ impl ServerGame<'_> {
         work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut sunrise_sim::join_seq::ResidentList<Fangs>) -> R,
     ) -> R {
         let mut list = lp.common.lv.entities.fangs.list.lift();
-        let result = work(self, &mut list);
+        let result = work(self, lp, &mut list);
         lp.common.lv.entities.fangs.list.restore(list, order);
         result
     }
@@ -138,7 +138,7 @@ impl ServerGame<'_> {
             .iter()
             .any(|m| m.core.id == f.owner && m.alive())
             .then_some(f.owner);
-        let bite = move |g: &mut Self| {
+        let bite = move |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
             if let Some(p) = g.player_view(lp)
                 && p.alive
                 && p.bounds.intersects(b)
@@ -150,7 +150,7 @@ impl ServerGame<'_> {
                 g.mob_hits_player_caused(lp, 6.0, pos, kind, owner);
             }
         };
-        bite(self);
+        bite(self, lp);
         self.each_guest_hit(lp, bite);
         // `Entity.isAlliedTo`: the owner's or the target's
         // `considersEntityAsAlly`, teams included.

@@ -415,14 +415,14 @@ impl crate::game::ServerGame<'_> {
                     count: 1,
                     ..h.clone()
                 });
-                *self.common.held_mut(&lp.common) = Some(ItemStack {
+                *self.common.held_mut(&mut lp.common) = Some(ItemStack {
                     count: h.count - 1,
                     ..h
                 });
             }
             h => {
                 lp.common.lv.entities.armor_stands[i].equipment[slot] = h;
-                *self.common.held_mut(&lp.common) = current;
+                *self.common.held_mut(&mut lp.common) = current;
             }
         }
         let p = lp.common.lv.entities.armor_stands[i].core.position;
@@ -499,7 +499,7 @@ impl crate::game::ServerGame<'_> {
         );
         let hurt = self.punch_armor_stand(lp, i);
         if hurt {
-            before_weapon(self, area, id);
+            before_weapon(self, lp, area, id);
             self.weapon_hit_stand(lp, id, center, on_ground);
         }
         hurt
@@ -1713,7 +1713,7 @@ impl crate::game::ServerGame<'_> {
         let swap = swap_with_equipment_slot(stack, current, lp.common.pl.creative);
         lp.common.pl.armor[index] = Some(swap.worn.clone());
         self.player_equipped(lp, slot, Some(&swap.worn));
-        *self.common.held_mut(&lp.common) = swap.hand;
+        *self.common.held_mut(&mut lp.common) = swap.hand;
         if let Some(old) = swap.to_inventory
             && let Some(rest) = self.add_stack_to_inventory(lp, old)
             && !lp.common.pl.creative

@@ -238,7 +238,7 @@ impl crate::game::ServerGame<'_> {
                 // `createMenu` of an admitted open: `unpackLootTable(player)` with the opener's own
                 // state (their luck, `THIS_ENTITY` and advancements), then the menu reads the slots.
                 if loot {
-                    let roll = |game: &mut Self| {
+                    let roll = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
                         let player = game.native_acting_player(lp);
                         game.unpack_loot(lp, 
                             sunrise_gameplay_common::game::container_loot_level::LootTarget::Block(
@@ -248,7 +248,7 @@ impl crate::game::ServerGame<'_> {
                         );
                     };
                     if lp.pl.lan_acting == Some(conn) {
-                        roll(game);
+                        roll(game, lp);
                     } else if game.as_guest(lp, conn, roll).is_none() {
                         return Err(MenuOpen::Refused);
                     }
@@ -326,7 +326,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 // ChestMenu and ShulkerBoxMenu own startOpen, including an active ender chest.
                 let partner = game.common.chest_other_half(pos);
-                game.guest_container_opener(conn, pos, partner, true);
+                game.guest_container_opener(lp, conn, pos, partner, true);
                 // The game-event listener can close or replace the installed menu.
                 if game
                     .server
@@ -337,7 +337,7 @@ impl crate::game::ServerGame<'_> {
                         guest.menu.is_some() && guest.menu_generation == menu_generation
                     })
                 {
-                    game.player_menu_opening(conn);
+                    game.player_menu_opening(lp, conn);
                 }
                 MenuOpen::Opened
             },
@@ -576,14 +576,14 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         tell: bool,
         install: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
-        notify: impl FnOnce(&mut Self, T) -> R,
+        notify: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, T) -> R,
     ) -> R {
         self.journal_merchant_replacement(conn);
         let hold = self.hold_menu_opens(conn);
         self.guest_remove_menus(lp, conn, MenuRemoval::Live, tell);
         let installed = install(self, lp);
         let hold = self.release_empty_menu_open_hold(lp, hold);
-        let result = notify(self, installed);
+        let result = notify(self, lp, installed);
         if let Some(hold) = hold {
             self.resume_menu_opens(lp, hold);
         }

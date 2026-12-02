@@ -48,7 +48,7 @@ impl ServerGame<'_> {
                                 source.value.1 = at.owner.kind == Kind::Hook;
                                 source
                             }),
-                        _ => self.locate_resident_attachment_owner(at, lp),
+                        _ => self.locate_resident_attachment_owner(lp, at),
                     }
                 }),
             EntityLookup::Found {
@@ -225,7 +225,7 @@ impl crate::game::ServerGame<'_> {
     /// Where `holder`'s attachment map lives now: an entity's by its object ID, a player's where
     /// their state is (swapped in for a guest's turn, or kept beside), the world's others.
     pub fn attachment_slot<'a>(
-        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         holder: mod_api::Holder,
         access: AttachmentAccess,
     ) -> Result<&'a mut mod_api::Attachments, mod_api::AttachmentError> {

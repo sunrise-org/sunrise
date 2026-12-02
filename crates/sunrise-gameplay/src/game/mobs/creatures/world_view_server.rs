@@ -12,16 +12,16 @@ use sunrise_world::registry::BlockRegistry;
 /// The game's own side, for a tick that only reads it: each query builds the borrowed tables.
 impl SideLevel for crate::game::server_side::ServerAt<'_, '_> {
     fn is_raining_at(&self, world: &World, pos: BlockPos) -> bool {
-        sunrise_gameplay_common::game_side!(lp.common; self.g, self.g.side_game_side_meta(&*self.lp))
+        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(&*self.lp))
             .is_raining_at(world, pos)
     }
 
     fn enabled_features(&self) -> &std::sync::Arc<[String]> {
-        sunrise_gameplay_common::game_side!(lp.common; self.g, self.g.side_game_side_meta(&*self.lp)).features
+        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(&*self.lp)).features
     }
 
     fn tag_items(&self) -> Option<&Items> {
-        sunrise_gameplay_common::game_side!(lp.common; self.g, self.g.side_game_side_meta(&*self.lp)).tag_items
+        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(&*self.lp)).tag_items
     }
 
     fn player_equipment(&self) -> sunrise_sim::health::PlayerEquipment<'_> {
@@ -33,7 +33,7 @@ impl SideLevel for crate::game::server_side::ServerAt<'_, '_> {
     }
 
     fn hit_reads(&self) -> Option<sunrise_sim::health::HitReads<'_>> {
-        crate::game::entity_server::hit_reads_of!(lp; self.g)
+        crate::game::entity_server::hit_reads_of!(self.lp; self.g)
     }
 
     fn damage_types(&self) -> &sunrise_world::damage_source::Catalog {
@@ -41,7 +41,7 @@ impl SideLevel for crate::game::server_side::ServerAt<'_, '_> {
     }
 
     fn block_entity(&self, world: &World, pos: BlockPos) -> Option<BlockEntityRef> {
-        sunrise_gameplay_common::game_side!(lp.common; self.g, self.g.side_game_side_meta(&*self.lp))
+        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(&*self.lp))
             .block_entity(world, pos)
     }
 
@@ -51,7 +51,7 @@ impl SideLevel for crate::game::server_side::ServerAt<'_, '_> {
         registry: &BlockRegistry,
         entity: BlockEntityRef,
     ) -> Option<Compound> {
-        sunrise_gameplay_common::game_side!(lp.common; self.g, self.g.side_game_side_meta(&*self.lp))
+        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(&*self.lp))
             .block_entity_data(world, registry, entity)
     }
 
@@ -65,7 +65,7 @@ impl SideLevel for crate::game::server_side::ServerAt<'_, '_> {
 }
 
 impl crate::game::ServerGame<'_> {
-    pub fn mob_world_base<'s>(&'s self, lp: &mut 's crate::game::server_side::ServerTurn, others: &'s [Seen]) -> MobWorld<'s> {
+    pub fn mob_world_base<'s>(&'s self, lp: &'s mut crate::game::server_side::ServerTurn, others: &'s [Seen]) -> MobWorld<'s> {
         lp.common.lv.world.enable_path_type_cache();
         self.mob_world_base_with(lp, 
             others,

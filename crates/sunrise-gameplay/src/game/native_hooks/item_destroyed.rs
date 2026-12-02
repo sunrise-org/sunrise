@@ -55,7 +55,7 @@ impl crate::game::ServerGame<'_> {
         // Whenever the writes roll back, the listeners' drops are discarded with them and
         // vanilla's container spill is dropped instead.
         let failures = mod_api::runtime::isolated_failures();
-        let settled = self.storage_transaction_settled(lp, |game, _| {
+        let settled = self.storage_transaction_settled(lp, |game, lp, _| {
             game.native_item_destroyed(lp, &stack, handle, damage_type, &mut drops);
             if mod_api::runtime::isolated_failures() == failures {
                 Ok(())

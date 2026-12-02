@@ -243,7 +243,7 @@ impl crate::game::ServerGame<'_> {
             }
             let Some(bow) = self
                 .common
-                .stack_in_mut(&lp.common, slot)
+                .stack_in_mut(&mut lp.common, slot)
                 .as_mut()
                 .filter(|bow| &**bow == stack)
             else {
@@ -288,7 +288,7 @@ impl crate::game::ServerGame<'_> {
         }
         let Some(bow) = self
             .common
-            .stack_in_mut(&lp.common, slot)
+            .stack_in_mut(&mut lp.common, slot)
             .as_mut()
             .filter(|bow| **bow == loaded)
         else {

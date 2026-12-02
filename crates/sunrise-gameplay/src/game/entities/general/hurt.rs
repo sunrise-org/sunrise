@@ -67,7 +67,7 @@ impl ServerGame<'_> {
             return false;
         };
         let failures = mod_api::runtime::isolated_failures();
-        let Ok(answer) = self.storage_transaction_settled(lp, |game, _| {
+        let Ok(answer) = self.storage_transaction_settled(lp, |game, lp, _| {
             let answer =
                 game.hurt_general_row_scoped(lp, kind, EntityRef::new(epoch, id), &source, amount);
             if mod_api::runtime::isolated_failures() == failures {

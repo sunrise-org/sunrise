@@ -406,7 +406,7 @@ struct SearchPlayers {
 }
 
 impl SearchPlayers {
-    fn refresh(&mut self, lp: &mut crate::game::server_side::ServerTurn, game: &crate::game::ServerGame<'_>) {
+    fn refresh(&mut self, lp: &crate::game::server_side::ServerTurn, game: &crate::game::ServerGame<'_>) {
         self.players.clear();
         self.players.extend(game.level_players_iter(lp));
         let positions = self
@@ -888,7 +888,7 @@ impl SpawnLevel for GameLevel<'_, '_> {
                 reason,
                 pos: BlockPos::new(at[0], at[1], at[2]),
                 default_result,
-                level: self.level_ref(lp),
+                level: self.level_ref(self.lp),
                 random,
                 result: &mut result,
             },
@@ -1041,7 +1041,7 @@ impl NaturalLevel for GameLevel<'_, '_> {
                 None => return SpawnCheck::Fail,
             },
         };
-        let level = self.level_ref(lp);
+        let level = self.level_ref(self.lp);
         let at = [
             mob.core.position.x,
             mob.core.position.y,
@@ -1217,7 +1217,7 @@ impl NaturalLevel for GameLevel<'_, '_> {
                 .borrow()
                 .iter()
                 .any(|mob| obstructs(mob.bounds))
-            && !self.mobs_near(lp, query).any(|(_, b, _)| obstructs(b))
+            && !self.mobs_near(self.lp, query).any(|(_, b, _)| obstructs(b))
             // The parent is a LivingEntity; its separate parts do not block building.
             && !self.lp.common.lv.entities.dragon.as_ref().is_some_and(|dragon| obstructs(dragon.body_bounds()))
             && !entities
@@ -1293,7 +1293,7 @@ impl sunrise_sim::mobs::spawner::SpawnerLevel for GameLevel<'_, '_> {
     #[inline]
     fn count_entities(&self, id: &str, bounds: Aabb) -> usize {
         let mobs = self
-            .mobs_near(lp, bounds)
+            .mobs_near(self.lp, bounds)
             .filter(|&(i, b, ..)| {
                 self.lp.common.lv.entities.mobs[i].kind.id == id && b.intersects(bounds)
             })
@@ -1329,14 +1329,14 @@ impl sunrise_sim::mobs::spawner::SpawnerLevel for GameLevel<'_, '_> {
         use sunrise_sim::mobs::spawner::spawner_class;
         let class = spawner_class(id);
         let game = self.game;
-        game.level_candidates(lp, false)
+        game.level_candidates(self.lp, false)
             .into_iter()
             .filter(|t| !matches!(t, Target::Mob(_) | Target::Player | Target::Guest(_)))
             .filter(|&t| {
                 let kind = game.target_type(self.lp, t);
                 spawner_class(&kind) == class
                     && game
-                        .spawner_count_box(lp, t, &kind)
+                        .spawner_count_box(self.lp, t, &kind)
                         .is_some_and(|b| b.intersects(bounds))
             })
             .count()
@@ -1527,13 +1527,13 @@ impl<'a> crate::game::ServerGame<'a> {
         }))
     }
 
-    pub fn natural_level(&self, lp: &mut crate::game::server_side::ServerTurn) -> GameLevel<'_, 'a> {
+    pub fn natural_level<'g>(&'g self, lp: &'g crate::game::server_side::ServerTurn) -> GameLevel<'g, 'a> {
         let mut search = SearchPlayers::default();
         search.refresh(lp, self);
         self.natural_search_level(lp, search, None)
     }
     fn natural_search_level<'g>(
-        &'g self, lp: &mut crate::game::server_side::ServerTurn,
+        &'g self, lp: &'g crate::game::server_side::ServerTurn,
         search: SearchPlayers,
         costed: Option<&'g [String]>,
     ) -> GameLevel<'g, 'a> {
@@ -1555,6 +1555,7 @@ impl<'a> crate::game::ServerGame<'a> {
             spawner_loaded: Default::default(),
             spawner_accepted: Default::default(),
             last_chunk: Default::default(),
+            lp,
         }
     }
     /// Gives a spawn pass's provisional mobs (the `u32::MAX - n` ids
@@ -1639,7 +1640,7 @@ impl<'a> crate::game::ServerGame<'a> {
     /// `level_players` one at a time, without collecting them.
     pub(in crate::game::server_side) fn level_players_iter(
         &self, lp: &crate::game::server_side::ServerTurn,
-    ) -> impl Iterator<Item = LevelPlayer> + '_ {
+    ) -> impl Iterator<Item = LevelPlayer> {
         self.local_level_player(lp)
             .into_iter()
             .chain(self.level_guests(lp).map(|g| LevelPlayer {
@@ -1687,11 +1688,11 @@ impl<'a> crate::game::ServerGame<'a> {
     }
     /// The guests in the level in place, past the acting one: `player_view`
     /// already reads that guest's live body, and its record lags behind it.
-    fn level_guests<'b>(&self, lp: &'b crate::game::server_side::ServerTurn) -> impl Iterator<Item = &'b sunrise_sim::lan::guest::Guest> + '_ {
+    fn level_guests<'b>(&'b self, lp: &'b crate::game::server_side::ServerTurn) -> impl Iterator<Item = &'b sunrise_sim::lan::guest::Guest> + 'b {
         self.server
             .lan
             .iter()
-            .flat_map(|h| self.guests_placed_in(lp, &h.hub.config.dimension))
+            .flat_map(move |h| self.guests_placed_in(lp, &h.hub.config.dimension))
     }
     /// The guests placed in level `dimension`, past the acting one.
     fn guests_placed_in<'s>(

@@ -44,7 +44,7 @@ impl crate::game::ServerGame<'_> {
         op: impl FnOnce(&mut Menu, &Env) -> R,
         write_back: impl FnOnce(&mut crate::game::ServerGame<'_>, &mut Menu, &R),
     ) -> Option<R> {
-        self.guest_menu_action(lp, gi, menu, click, prepare, |game, menu, stacked| {
+        self.guest_menu_action(lp, gi, menu, click, prepare, |game, lp, menu, stacked| {
             let ran = game.guest_menu_op_with(lp, gi, menu, stacked, op)?;
             write_back(game, menu, &ran);
             Some(ran)
@@ -61,6 +61,7 @@ impl crate::game::ServerGame<'_> {
         prepare: Option<&dyn Fn(&mut Menu, &Env)>,
         action: impl FnOnce(
             &mut crate::game::ServerGame<'_>,
+            &mut crate::game::server_side::ServerTurn,
             &mut Menu,
             Option<&sunrise_sim::menu::StackedOutcome>,
         ) -> Option<R>,
@@ -68,10 +69,10 @@ impl crate::game::ServerGame<'_> {
         let Some((slot, button, mode)) =
             click.filter(|c| matches!(c.2, Input::Pickup | Input::QuickCraft))
         else {
-            return action(self, menu, None);
+            return action(self, lp, menu, None);
         };
         if !sunrise_gameplay_common::game::stacked_listened() {
-            return action(self, menu, None);
+            return action(self, lp, menu, None);
         }
         let mut found = None;
         let mut copy = menu.clone();
@@ -85,7 +86,7 @@ impl crate::game::ServerGame<'_> {
             found.filter(sunrise_gameplay_common::game::stacked_listens_for),
             planned,
         ) else {
-            return action(self, menu, None);
+            return action(self, lp, menu, None);
         };
         let conn = self.server.lan.as_ref()?.hub.guests[gi].conn;
         let route = self
@@ -108,7 +109,7 @@ impl crate::game::ServerGame<'_> {
         let pickup = self.stacked_pickup(lp, 
             route,
             frozen,
-            move |game, lp| {
+            move |game| {
                 let now = game
                     .server
                     .lan
@@ -133,8 +134,8 @@ impl crate::game::ServerGame<'_> {
                 .unwrap_or(false)
             },
             |game, lp, answer| {
-                game.journal_guest_click(conn);
-                ran = action(game, menu, answer);
+                game.journal_guest_click(lp, conn);
+                ran = action(game, lp, menu, answer);
             },
         );
         match pickup {

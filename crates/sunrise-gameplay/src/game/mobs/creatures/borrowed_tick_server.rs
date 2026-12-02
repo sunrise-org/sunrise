@@ -1695,7 +1695,7 @@ impl crate::game::ServerGame<'_> {
                                 // cube splitting and the killed effects also precede setRemoved.
                                 let animation = gone.pop_if(|death| death.0 == id);
                                 let killed_effects = removal.is_some();
-                                let animate = |game: &mut Self| {
+                                let animate = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
                                     if let Some((id, at, width, height)) = animation {
                                         game.emit_death_poofs(lp, [(id, at, width, height)]);
                                     }
@@ -1710,7 +1710,7 @@ impl crate::game::ServerGame<'_> {
                                     }
                                 };
                                 if game.common.mob_object(&lp.common, id).is_some_and(|mob| mob.removed) {
-                                    animate(game);
+                                    animate(game, lp);
                                     game.finish_mob_removal(lp, id);
                                 } else {
                                     game.remove_mob_after(lp, id, killed_effects, animate);
@@ -1753,7 +1753,7 @@ impl crate::game::ServerGame<'_> {
                                 && let Some(i) = super::super::native_ticks::place(
                                     &lp.common.lv.entities.mobs,
                                     *at,
-                                    |m, lp| m.core.id == *id,
+                                    |m| m.core.id == *id,
                                 )
                             {
                                 game.sync_sleeping_mob(lp, i);
@@ -2014,7 +2014,7 @@ impl crate::game::ServerGame<'_> {
             observer.resume_after(before_restore, pre_callback_stamp, 0);
         }
         let mut restored = Some(pre_callback_stamp);
-        let result = run(self, restored_offset, &mut restored);
+        let result = run(self, lp, restored_offset, &mut restored);
         let before_lift = lp.common.lv.entities.mobs.stamp();
         if let Some(observer) = observer {
             observer.pause(before_lift);
@@ -2104,19 +2104,19 @@ struct GameMobInsideAccess<'a, 'g> {
 }
 
 impl GameMobInsideAccess<'_, '_> {
-    fn slot(&self, lp: &crate::game::server_side::ServerTurn) -> Option<usize> {
-        native_ticks::place(&lp.common.lv.entities.mobs, self.slot, |m, lp| {
+    fn slot(&self) -> Option<usize> {
+        native_ticks::place(&self.lp.common.lv.entities.mobs, self.slot, |m| {
             m.core.id == self.mob_id && m.core.join == self.join && !m.removed
         })
     }
 
-    fn mob<'a>(&self, lp: &'a crate::game::server_side::ServerTurn) -> Option<&'a Mob> {
-        Some(&lp.common.lv.entities.mobs[self.slot(lp)?])
+    fn mob(&self) -> Option<&Mob> {
+        Some(&self.lp.common.lv.entities.mobs[self.slot()?])
     }
 
-    fn mob_mut<'a>(&mut self, lp: &'a mut crate::game::server_side::ServerTurn) -> Option<&'a mut Mob> {
-        self.slot = self.slot(lp)?;
-        Some(&mut lp.common.lv.entities.mobs[self.slot])
+    fn mob_mut(&mut self) -> Option<&mut Mob> {
+        self.slot = self.slot()?;
+        Some(&mut self.lp.common.lv.entities.mobs[self.slot])
     }
 }
 
@@ -2128,41 +2128,41 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
 
     #[inline]
     fn kind(&self) -> &str {
-        self.mob(self.lp).map_or("", |m| m.kind.id.as_str())
+        self.mob().map_or("", |m| m.kind.id.as_str())
     }
 
     #[inline]
     fn is_alive(&self) -> bool {
-        self.mob(self.lp).is_some_and(Mob::alive)
+        self.mob().is_some_and(Mob::alive)
     }
 
     #[inline]
     fn position(&self) -> [f64; 3] {
-        self.mob(self.lp).map_or([0.0; 3], |m| {
+        self.mob().map_or([0.0; 3], |m| {
             [m.core.position.x, m.core.position.y, m.core.position.z]
         })
     }
 
     #[inline]
     fn delta_movement(&self) -> [f64; 3] {
-        self.mob(self.lp).map_or([0.0; 3], |m| {
+        self.mob().map_or([0.0; 3], |m| {
             [m.core.velocity.x, m.core.velocity.y, m.core.velocity.z]
         })
     }
 
     #[inline]
     fn fire_ticks(&self) -> i32 {
-        self.mob(self.lp).map_or(0, |m| m.fire_ticks)
+        self.mob().map_or(0, |m| m.fire_ticks)
     }
 
     #[inline]
     fn is_on_fire(&self) -> bool {
-        self.mob(self.lp).is_some_and(Mob::is_on_fire)
+        self.mob().is_some_and(Mob::is_on_fire)
     }
 
     #[inline]
     fn fall_distance(&self) -> f64 {
-        self.mob(self.lp).map_or(0.0, |m| m.fall_distance)
+        self.mob().map_or(0.0, |m| m.fall_distance)
     }
 
     #[inline]
@@ -2179,7 +2179,7 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
         if !delta.iter().all(|v| v.is_finite()) {
             return false;
         }
-        let Some(m) = self.mob_mut(self.lp) else {
+        let Some(m) = self.mob_mut() else {
             return false;
         };
         m.core.velocity = m
@@ -2194,7 +2194,7 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
         if !velocity.iter().all(|v| v.is_finite()) {
             return false;
         }
-        let Some(m) = self.mob_mut(self.lp) else {
+        let Some(m) = self.mob_mut() else {
             return false;
         };
         m.core.velocity = Vec3::new(velocity[0], velocity[1], velocity[2]);
@@ -2206,7 +2206,7 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
         if !speed_multiplier.iter().all(|v| v.is_finite()) {
             return false;
         }
-        let Some(m) = self.mob_mut(self.lp) else {
+        let Some(m) = self.mob_mut() else {
             return false;
         };
         m.fall_distance = 0.0;
@@ -2220,14 +2220,14 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
 
     #[inline]
     fn reset_fall_distance(&mut self) {
-        if let Some(m) = self.mob_mut(self.lp) {
+        if let Some(m) = self.mob_mut() {
             m.fall_distance = 0.0;
         }
     }
 
     #[inline]
     fn set_remaining_fire_ticks(&mut self, ticks: i32) {
-        if let Some(m) = self.mob_mut(self.lp) {
+        if let Some(m) = self.mob_mut() {
             m.fire_ticks = ticks;
         }
     }
@@ -2252,7 +2252,7 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
         direct: Option<mod_api::EntityRef>,
         causing: Option<mod_api::EntityRef>,
     ) -> bool {
-        let Some(m) = self.mob(self.lp) else {
+        let Some(m) = self.mob() else {
             return false;
         };
         let subject_pos = [m.core.position.x, m.core.position.y, m.core.position.z];
@@ -2297,7 +2297,7 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
             return false;
         };
         self.game
-            .level_destroy_block(lp, level, pos, drop, None, None, false)
+            .level_destroy_block(self.lp, level, pos, drop, None, None, false)
             .is_some()
     }
 
@@ -2305,8 +2305,8 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
     fn apply_effect(&mut self, effect: mod_api::InsideEffect) {
         match effect {
             mod_api::InsideEffect::Freeze => {
-                let can_freeze = self.mob(self.lp).is_some_and(|m| self.game.mob_can_freeze(m));
-                if let Some(m) = self.mob_mut(self.lp) {
+                let can_freeze = self.mob().is_some_and(|m| self.game.mob_can_freeze(m));
+                if let Some(m) = self.mob_mut() {
                     m.in_powder_snow = true;
                     if can_freeze {
                         m.ticks_frozen = (m.ticks_frozen + 1)
@@ -2315,24 +2315,24 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
                 }
             }
             mod_api::InsideEffect::ClearFreeze => {
-                if let Some(m) = self.mob_mut(self.lp) {
+                if let Some(m) = self.mob_mut() {
                     m.ticks_frozen = 0;
                 }
             }
             mod_api::InsideEffect::FireIgnite => {
-                if let Some(m) = self.mob_mut(self.lp) {
+                if let Some(m) = self.mob_mut() {
                     m.fire_ignite_contact();
                 }
             }
             mod_api::InsideEffect::LavaIgnite => {
-                if let Some(m) = self.mob_mut(self.lp)
+                if let Some(m) = self.mob_mut()
                     && !m.fire_immune()
                 {
                     m.ignite_for_ticks(300);
                 }
             }
             mod_api::InsideEffect::Extinguish => {
-                if let Some(m) = self.mob_mut(self.lp) {
+                if let Some(m) = self.mob_mut() {
                     m.fire_ticks = m.fire_ticks.min(0);
                 }
             }
@@ -2343,19 +2343,19 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
     fn apply_builtin(&mut self, action: mod_api::__private::BuiltinInsideAction) {
         match action {
             mod_api::__private::BuiltinInsideAction::PowderSnowMelt(pos) => {
-                if self.mob(lp).is_some_and(Mob::is_on_fire)
+                if self.mob().is_some_and(Mob::is_on_fire)
                     && self.game.can_entity_grief(&*self.lp, Some(self.mob_id))
                     && let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id())
                 {
                     let _ = self
                         .game
-                        .level_destroy_block(lp, level, pos, false, None, None, false);
+                        .level_destroy_block(self.lp, level, pos, false, None, None, false);
                 }
             }
             mod_api::__private::BuiltinInsideAction::LayeredCauldronExtinguish { pos, state } => {
-                if self.mob(lp).is_some_and(Mob::is_on_fire) {
+                if self.mob().is_some_and(Mob::is_on_fire) {
                     let [x, y, z] = pos;
-                    self.game.cauldron_extinguish_at(lp, 
+                    self.game.cauldron_extinguish_at(self.lp,
                         sunrise_core::position::BlockPos::new(x, y, z),
                         sunrise_world::registry::BlockStateId(state),
                     );
@@ -2365,9 +2365,9 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
                 self.hurt_with_source("minecraft:in_fire", damage, None, None);
             }
             mod_api::__private::BuiltinInsideAction::LavaHurt => {
-                if self.mob(lp).is_some_and(|m| !m.fire_immune())
+                if self.mob().is_some_and(|m| !m.fire_immune())
                     && self.hurt_with_source("minecraft:lava", 4.0, None, None)
-                    && let Some(m) = self.mob_mut(lp).filter(|m| !m.silent)
+                    && let Some(m) = self.mob_mut().filter(|m| !m.silent)
                 {
                     let at = m.core.position.components();
                     let pitch = 2.0 + m.random.next_float() * 0.4;

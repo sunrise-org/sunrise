@@ -184,7 +184,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    fn active_perf_view<'a>(&self, lp: &'a crate::game::server_side::ServerTurn) -> super::super::levels::EntityCountView<'_> {
+    fn active_perf_view<'a>(&self, lp: &'a crate::game::server_side::ServerTurn) -> super::super::levels::EntityCountView<'a> {
         super::super::levels::entity_count_view!(lp.common.lv.entities, &lp.lv.others.0)
     }
 

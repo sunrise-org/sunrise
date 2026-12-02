@@ -1001,7 +1001,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<R> {
         let hook = lp.common.pl.hook.extract()?;
         let (id, join) = (hook.id, hook.join);
-        match work(self, hook) {
+        match work(self, lp, hook) {
             Some((hook, result)) => {
                 lp.common.pl.hook.put_back(hook);
                 Some(result)
@@ -1581,7 +1581,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn flush_hook_pulls(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let pulls = std::mem::take(&mut self.server.hook_pulls);
         for (id, delta) in pulls {
-            let push = |g: &mut Self| {
+            let push = |_g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
                 if let Some(p) = lp.common.pl.player.as_mut() {
                     p.velocity = p.velocity.add_vector(delta);
                 }
@@ -1604,7 +1604,7 @@ impl crate::game::ServerGame<'_> {
     /// place, then the guests here. A guest suspended by a nested turn has its hook on loan
     /// while its turn is open, so theirs is left out.
     pub(in crate::game::server_side) fn fishing_hooks_here<'a>(
-        &self, lp: &'a crate::game::server_side::ServerTurn,
+        &'a self, lp: &'a crate::game::server_side::ServerTurn,
     ) -> impl Iterator<
         Item = (
             &'a Hook,
@@ -1632,7 +1632,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// The cast hook of the acting player or a guest.
     pub(in crate::game) fn caster_hook_mut<'a>(
-        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         caster: sunrise_gameplay_common::game::commands_common::Target,
     ) -> Option<&'a mut Hook> {
         use sunrise_gameplay_common::game::commands_common::Target;

@@ -49,7 +49,7 @@ pub(in crate::game) type Arith = String;
 pub(in crate::game) struct ComputeCondition<'g, 'res> {
     pub(in crate::game) game: &'g crate::game::ServerGame<'res>,
     pub(in crate::game) context: &'g ComputeContext,
-    pub lp: &'g crate::game::server_side::ServerTurn,
+    pub lp: &'g mut crate::game::server_side::ServerTurn,
 }
 
 impl<'v> ConditionContext<'v> for ComputeCondition<'_, '_> {
@@ -75,7 +75,7 @@ impl<'v> ConditionContext<'v> for ComputeCondition<'_, '_> {
     }
 
     fn leaf(&mut self, condition: &Value) -> bool {
-        self.game.compute_leaf(self.lp, condition, self.context)
+        self.game.compute_leaf(&mut *self.lp, condition, self.context)
     }
 }
 
@@ -203,7 +203,7 @@ impl crate::game::ServerGame<'_> {
             v,
             &mut ComputeCondition {
                 game: self,
-                context: c, lp: &*lp
+                context: c, lp: &mut *lp
             },
         );
         lp.common.lv.world.random = random;
@@ -217,7 +217,7 @@ impl crate::game::ServerGame<'_> {
             v,
             &mut ComputeCondition {
                 game: self,
-                context: c, lp: &*lp
+                context: c, lp: &mut *lp
             },
         );
         lp.common.lv.world.random = random;

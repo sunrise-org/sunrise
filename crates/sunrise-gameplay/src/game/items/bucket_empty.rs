@@ -45,7 +45,7 @@ impl crate::game::ServerGame<'_> {
             game.trigger_block(lp, "minecraft:placed_block", target, stack);
             // `BucketItem.getEmptySuccessItem`: the empty bucket, kept full in creative.
             if !lp.common.pl.creative {
-                *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:bucket", 1));
+                *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:bucket", 1));
             }
             Ok(Some(UseResult::Success { swing: true }))
         });

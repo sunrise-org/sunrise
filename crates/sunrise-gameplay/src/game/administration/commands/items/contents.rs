@@ -113,7 +113,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             };
             let next =
-                modifier(self, current).filter(|s| s.count > 0 && &*s.item != "minecraft:air");
+                modifier(self, lp, current).filter(|s| s.count > 0 && &*s.item != "minecraft:air");
             if self.contents_accepts(component, &slots, i, next.as_ref()) {
                 slots[i] = next;
                 changed += 1;

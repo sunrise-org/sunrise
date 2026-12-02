@@ -144,7 +144,7 @@ impl ServerGame<'_> {
     ) -> (sunrise_sim::join_seq::visibility::PassLease, R) {
         let lease = sunrise_sim::join_seq::visibility::PassLease::enter();
         let mut eyes = std::mem::take(&mut self.common.end.eyes);
-        let result = work(self, &mut eyes);
+        let result = work(self, lp, &mut eyes);
         self.common.end.eyes = eyes;
         (lease, result)
     }

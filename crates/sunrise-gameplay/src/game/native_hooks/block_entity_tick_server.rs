@@ -39,24 +39,23 @@ pub enum Loan {
 }
 
 pub struct ResidentBlockEntityAccess<'g, 'w> {
-    pub game: &'g mut crate::game::ServerGame<'w>,
+    pub at: crate::game::server_side::ServerAt<'g, 'w>,
     pub(in crate::game) subject: Option<BlockEntityRef>,
     pub(in crate::game) loan: Loan,
     pub(in crate::game) items_changed: bool,
-    pub lp: &'g mut crate::game::server_side::ServerTurn,
 }
 
 impl<'g, 'w> ResidentBlockEntityAccess<'g, 'w> {
-    pub fn new(lp: &mut 'g crate::game::server_side::ServerTurn, 
+    pub fn new(lp: &'g mut crate::game::server_side::ServerTurn, 
         game: &'g mut crate::game::ServerGame<'w>,
         subject: Option<BlockEntityRef>,
         loan: Loan,
     ) -> Self {
         Self {
-            game,
+            at: crate::game::server_side::ServerAt { g: game, lp },
             subject,
             loan,
-            items_changed: false, lp: &mut *lp
+            items_changed: false,
         }
     }
 
@@ -250,24 +249,24 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
         let Some(subject) = self.subject else { return };
         let target = subject.fields();
         let [x, y, z] = target.position;
-        if !self.game.level_in_place(self.lp, target.level) || !self.lp.common.lv.world.loaded(x, z) {
+        if !self.at.g.level_in_place(self.at.lp, target.level) || !self.at.lp.common.lv.world.loaded(x, z) {
             return;
         }
-        let live_state = self.lp.common.lv.world.block(x, y, z);
+        let live_state = self.at.lp.common.lv.world.block(x, y, z);
         if matches!(self.loan, Loan::Menu(admitted) if admitted != live_state) {
             return;
         }
         let Ok(state) = live_state.try_into_api() else {
             return;
         };
-        let slot_count = self.lp.common.lv
+        let slot_count = self.at.lp.common.lv
             .world
             .block_entities
             .mod_container(live_state.0)
             .map_or(0, |c| c.slots);
         let pos = (x, y, z);
-        let common = &mut self.game.common;
-        let Some(loan) = self.lp.common.lv
+        let common = &mut self.at.g.common;
+        let Some(loan) = self.at.lp.common.lv
             .world
             .block_entities
             .loan_mod_entity(pos, target.generation)
@@ -283,24 +282,24 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
             *checked = Some(live_state);
         }
         let mut data = ServerBlockEntityData {
-            dim: self.lp.common.lv.dim,
+            dim: self.at.lp.common.lv.dim,
             pos,
             loan,
             slot_count,
             items: common.res.items(),
             journal: &mut common.transactions,
-            chunks: &self.lp.common.lv.world.chunks,
-            names: &self.lp.common.lv.world.block_names,
-            hoppers: &self.lp.lv.hoppers,
+            chunks: &self.at.lp.common.lv.world.chunks,
+            names: &self.at.lp.common.lv.world.block_names,
+            hoppers: &self.at.lp.lv.hoppers,
             menu: matches!(self.loan, Loan::Menu(_))
-                .then_some((&mut self.lp.common.lv.world.modified, &mut self.items_changed)),
+                .then_some((&mut self.at.lp.common.lv.world.modified, &mut self.items_changed)),
             dirty: false,
         };
         call(BlockEntityView::new(subject, state, &mut data));
     }
 
-    fn host<'a>(&mut self) -> &'a mut dyn ServerHost {
-        &mut crate::game::server_side::ServerAt { g: &mut *self.game, lp: &mut *self.lp }
+    fn host(&mut self) -> &mut dyn ServerHost {
+        &mut self.at
     }
 
     fn with_current_transaction_scope(
@@ -311,7 +310,8 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
         ),
     ) -> Result<(), TransactionUnavailable> {
         let frame = self
-            .game
+            .at
+            .g
             .current_storage_frame()
             .ok_or(TransactionUnavailable)?;
         frame.lend(|tx| callback(self, tx));
@@ -326,8 +326,8 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
         ) -> bool,
     ) -> Result<bool, TransactionScopeError> {
         let (subject, loan) = (self.subject, self.loan);
-        let committed = self.game.scoped_storage(self.lp, |game, self.lp, tx| {
-            let mut child = ResidentBlockEntityAccess::new(&mut *self.lp, game, subject, loan);
+        let committed = self.at.g.scoped_storage(&mut *self.at.lp, |game, lp, tx| {
+            let mut child = ResidentBlockEntityAccess::new(lp, game, subject, loan);
             call(&mut child, tx).then_some(child.items_changed)
         })?;
         if let Some(changed) = committed {

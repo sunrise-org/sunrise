@@ -1109,7 +1109,7 @@ impl crate::game::ServerGame<'_> {
         let host = self.server.lan.as_ref()?;
         let conn = host.hub.guests[gi].conn;
         let acting = self.server.lan_guest_swaps.last() == Some(&conn);
-        let swap_inventory = |game: &mut Self| {
+        let swap_inventory = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
             if !acting {
                 return;
             }
@@ -1129,13 +1129,13 @@ impl crate::game::ServerGame<'_> {
                 std::mem::swap(&mut lp.pl.ender_items, &mut g.ender_items);
             });
         };
-        swap_inventory(self);
+        swap_inventory(self, lp);
         let result = f(
             self.server.lan.as_mut()?,
             server_world_items!(self),
             &lp.common.lv.world,
         );
-        swap_inventory(self);
+        swap_inventory(self, lp);
         result
     }
 

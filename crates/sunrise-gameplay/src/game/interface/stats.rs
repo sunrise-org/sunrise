@@ -131,7 +131,7 @@ impl crate::game::ServerGame<'_> {
             ty,
             key,
             n,
-            |game, lp| {
+            |game| {
                 game.server
                     .pl
                     .lan_acting_uuid
@@ -214,7 +214,7 @@ impl crate::game::ServerGame<'_> {
                 "custom",
                 key,
                 n,
-                |game, lp| {
+                |game| {
                     let boxes = game.outer_boxes(depth)?;
                     boxes.server.lan_acting_uuid.map(|uuid| {
                         (

@@ -488,8 +488,9 @@ impl crate::game::ServerGame<'_> {
             };
             // NeoForge ResourceHandlerSlot.mayPickup: simulate extracting one, without
             // publishing any writes or change notices from the handler.
+            let mut at = crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp };
             let result: Result<(), mod_api::TransactionError<bool>> =
-                self.transaction(|game, tx| {
+                at.transaction(|game, tx| {
                     Err(handler.extract_at(game, tx, index, &resource, 1) == Ok(1))
                 });
             let amount = handler.amount(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, index);
@@ -781,7 +782,7 @@ impl crate::game::ServerGame<'_> {
     /// The game's own storage menu slot `slot` shows, for a write: the ender chest's, the
     /// crafting grid's or a mod's chest menu's slot, kept on the guest. None for any other.
     pub fn native_menu_storage<'a>(
-        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         menu: MenuRef,
         slot: usize,
     ) -> Option<&'a mut Option<ItemStack>> {

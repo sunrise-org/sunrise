@@ -17,6 +17,7 @@ pub(in crate::game) enum Wearer {
 
 pub(in crate::game) struct World<'a, 'g> {
     pub(in crate::game) game: &'a mut crate::game::ServerGame<'g>,
+    pub(in crate::game) lp: &'a mut crate::game::server_side::ServerTurn,
     pub(in crate::game) original: &'a ItemStack,
     pub(in crate::game) wearer: Wearer,
     pub(in crate::game) broken: Option<ItemStack>,
@@ -113,6 +114,7 @@ impl crate::game::ServerGame<'_> {
         };
         let mut world = World {
             game: self,
+            lp,
             original: stack,
             wearer,
             broken: None,

@@ -192,13 +192,23 @@ macro_rules! resident_lifetime_slot {
 }
 pub(crate) use resident_lifetime_slot;
 
+macro_rules! resident_path {
+    ($lp:ident; server . $($rest:tt).+) => {
+        $lp.$($rest).+
+    };
+    ($lp:ident; $($field:tt).+) => {
+        $lp.common.$($field).+
+    };
+}
+pub(crate) use resident_path;
+
 macro_rules! define_resident_access {
     (($this:ident) $($kind:ident => $target:ident: $($field:tt).+,)*) => {
         pub(in crate::game::server_side) fn bind_resident_owners(&mut $this, lp: &mut crate::game::server_side::ServerTurn, journal: &Journal, dimension: DimensionKey, track_saved_uuids: bool) {
             if track_saved_uuids {
                 lp.common.lv.persist.uuids.bind(journal, dimension);
             }
-            $(sunrise_gameplay_common::game::resident_state::bind_resident_list!($kind, lp.common$(.$field)+, journal, Owner { dimension, kind: Kind::$kind });)*
+            $(sunrise_gameplay_common::game::resident_state::bind_resident_list!($kind, $crate::game::entity_residency::resident_path!(lp; $($field).+), journal, Owner { dimension, kind: Kind::$kind });)*
             lp.common.lv.entities.projectiles.bind_residency(journal, Owner { dimension, kind: Kind::Projectile }, |entity| (entity.core.id, entity.join_seq()));
             lp.common.lv.entities.dragon.bind_residency_specialized(journal, Owner { dimension, kind: Kind::Dragon }, |entity| (entity.id, entity.join_seq()), sunrise_sim::join_seq::residency::Source::Ordinary, Some((Kind::DragonPart, 8, |dragon, offset| dragon.parts.get(usize::from(offset)).map(|part| part.3))), None);
         }
@@ -210,7 +220,7 @@ macro_rules! define_resident_access {
         ) -> $crate::game::entity_residency::SlotAccess<R> {
             use $crate::game::entity_residency::SlotAccess;
             match at.owner.kind {
-                $(Kind::$kind => $crate::game::entity_residency::resident_lifetime_slot!($kind, lp.common$(.$field)+, at.join, visit),)*
+                $(Kind::$kind => $crate::game::entity_residency::resident_lifetime_slot!($kind, $crate::game::entity_residency::resident_path!(lp; $($field).+), at.join, visit),)*
                 Kind::Projectile => $crate::game::entity_residency::resident_lifetime_slot!(Projectile, lp.common.lv.entities.projectiles, at.join, visit),
                 Kind::Dragon => {
                     lp.common.lv.entities.dragon.locate(at.join).map_or(SlotAccess::Missing, |_| {
@@ -232,8 +242,9 @@ macro_rules! define_resident_access {
         pub(in crate::game::server_side) fn locate_resident_attachment_owner(&$this, lp: &crate::game::server_side::ServerTurn, at: Location) -> Option<SourceEntity<(Target, bool)>> {
             let source = match at.owner.kind {
                 $(Kind::$kind => {
-                    let index = lp.common$(.$field)+.locate(at.join)?;
-                    let entity = &lp.common$(.$field)+[index];
+                    let list = &$crate::game::entity_residency::resident_path!(lp; $($field).+);
+                    let index = list.locate(at.join)?;
+                    let entity = &list[index];
                     let visible = $crate::game::entity_residency::resident_visible!($kind, entity);
                     let id = $crate::game::entity_residency::resident_id!($kind, entity);
                     Some(SourceEntity { id, value: (Target::$target(id), visible) })

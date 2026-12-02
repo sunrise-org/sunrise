@@ -86,7 +86,7 @@ impl crate::game::ServerGame<'_> {
         gi: usize,
         conn: u32,
         hook: mod_api::HookId,
-        fire: fn(&mut Self, mod_api::PlayerRef),
+        fire: fn(&mut Self, &mut crate::game::server_side::ServerTurn, mod_api::PlayerRef),
     ) {
         if !mod_api::__private::listened(hook) {
             return;
@@ -102,7 +102,7 @@ impl crate::game::ServerGame<'_> {
             mod_api::EntityRef::new(epoch, guest.entity_id as u32),
             guest.uuid,
         );
-        let _ = self.as_guest_at(lp, gi, conn, |game, lp| fire(game, player));
+        let _ = self.as_guest_at(lp, gi, conn, |game, lp| fire(game, lp, player));
     }
     /// `LivingEntity.checkAutoSpinAttack` for a server's copy of a Riptide
     /// spinner (it runs before `aiStep`'s countdown clears the damage): the
@@ -205,7 +205,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         if body {
-            self.guest_player_tick(lp, gi, conn, mod_api::HookId::PlayerTickPre, |game, player| {
+            self.guest_player_tick(lp, gi, conn, mod_api::HookId::PlayerTickPre, |game, lp, player| {
                 game.native_player_tick_pre(lp, mod_api::__private::PlayerTickPreCall { player })
             });
         }
@@ -225,10 +225,11 @@ impl crate::game::ServerGame<'_> {
             }
             if body {
                 self.guest_player_tick(
+                    lp,
                     gi,
                     conn,
                     mod_api::HookId::PlayerTickPost,
-                    |game, player| {
+                    |game, lp, player| {
                         game.native_player_tick_post(lp, mod_api::__private::PlayerTickPostCall {
                             player,
                         })
@@ -247,10 +248,11 @@ impl crate::game::ServerGame<'_> {
             }
             if body {
                 self.guest_player_tick(
+                    lp,
                     gi,
                     conn,
                     mod_api::HookId::PlayerTickPost,
-                    |game, player| {
+                    |game, lp, player| {
                         game.native_player_tick_post(lp, mod_api::__private::PlayerTickPostCall {
                             player,
                         })
@@ -385,7 +387,7 @@ impl crate::game::ServerGame<'_> {
             refresh_building_player(host, conn);
         }
         if body {
-            self.guest_player_tick(gi, conn, mod_api::HookId::PlayerTickPost, |game, player| {
+            self.guest_player_tick(lp, gi, conn, mod_api::HookId::PlayerTickPost, |game, lp, player| {
                 game.native_player_tick_post(lp, mod_api::__private::PlayerTickPostCall { player })
             });
         }

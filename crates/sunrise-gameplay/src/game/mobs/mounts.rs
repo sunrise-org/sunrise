@@ -94,7 +94,7 @@ impl ServerGame<'_> {
         if let Some(stack) = self.common.stack_in(&lp.common, slot).cloned() {
             let (updated, broken) = self.damage_stack(lp, &stack, wear, true);
             if self.common.stack_in(&lp.common, slot) == Some(&stack) {
-                *self.common.stack_in_mut(&lp.common, slot) = updated;
+                *self.common.stack_in_mut(&mut lp.common, slot) = updated;
                 if let Some(broken) = broken {
                     use sunrise_core::equipment_slot::EquipmentSlot;
                     let equipment = match hand {
@@ -108,7 +108,7 @@ impl ServerGame<'_> {
                     if self.common.stack_in(&lp.common, slot).is_none() {
                         let mut rod = stack.transmute("minecraft:fishing_rod", 1);
                         rod.damage = 0;
-                        *self.common.stack_in_mut(&lp.common, slot) = Some(rod);
+                        *self.common.stack_in_mut(&mut lp.common, slot) = Some(rod);
                     }
                 }
             }

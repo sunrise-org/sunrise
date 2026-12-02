@@ -229,11 +229,11 @@ impl ServerGame<'_> {
         self.award_stat(lp, "used", "minecraft:wind_charge", 1);
         self.swing_arm(lp);
         if !lp.common.pl.creative
-            && let Some(s) = self.common.held_mut(&lp.common).as_mut()
+            && let Some(s) = self.common.held_mut(&mut lp.common).as_mut()
         {
             s.count -= 1;
             if s.count == 0 {
-                *self.common.held_mut(&lp.common) = None;
+                *self.common.held_mut(&mut lp.common) = None;
             }
         }
         Ok(true)
@@ -433,7 +433,7 @@ impl ServerGame<'_> {
             Who::Mob(id) if id >= sunrise_gameplay_common::game::dragon_common::SPECIAL => {
                 if id < sunrise_gameplay_common::game::dragon_common::SPECIAL + 8 {
                     let owner = self.resolved_projectile_owner(lp, p.owner, p.guest);
-                    let hit = |game: &mut Self| {
+                    let hit = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
                         game.hit_special_full(lp, 
                             id,
                             1.0,
@@ -450,7 +450,7 @@ impl ServerGame<'_> {
                         let attack = self.projectile_attack(lp, p);
                         self.with_attack(lp, attack, hit);
                     } else {
-                        hit(self);
+                        hit(self, lp);
                     }
                 }
             }

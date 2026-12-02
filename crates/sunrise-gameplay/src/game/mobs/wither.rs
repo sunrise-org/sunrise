@@ -272,7 +272,7 @@ impl ServerGame<'_> {
                 } else {
                     "minecraft:magic"
                 };
-                let hit = |game: &mut Self| {
+                let hit = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
                     game.hit_special_full(lp, 
                         id,
                         amount,
@@ -290,7 +290,7 @@ impl ServerGame<'_> {
                     let attack = self.projectile_attack(lp, p);
                     self.with_attack(lp, attack, hit);
                 } else {
-                    hit(self);
+                    hit(self, lp);
                 }
             }
             Some(Who::Mob(id)) => {

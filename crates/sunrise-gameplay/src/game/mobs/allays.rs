@@ -164,8 +164,8 @@ impl AllayLevel for crate::game::server_side::ServerAt<'_, '_> {
     }
     fn trigger_block(&mut self, uuid: [i32; 4], name: &str, pos: [i32; 3], stack: &ItemStack) {
         self.g.for_each_player(&mut *self.lp, |g, lp| {
-            if g.acting_uuid(&*self.lp) == uuid && !g.spectator(&self.lp.common) {
-                g.trigger_block(&mut *self.lp, name, pos, stack);
+            if g.acting_uuid(&*lp) == uuid && !g.spectator(&lp.common) {
+                g.trigger_block(lp, name, pos, stack);
             }
         });
     }

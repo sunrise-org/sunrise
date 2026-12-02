@@ -152,7 +152,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// The combat history follows the body into and out of an acting turn.
     pub(in crate::game) fn guest_combat_record<'a>(
-        &self, lp: &'a crate::game::server_side::ServerTurn,
+        &'a self, lp: &'a crate::game::server_side::ServerTurn,
         conn: u32,
     ) -> Option<&'a crate::game::combat::CombatTracker> {
         if lp.pl.lan_acting == Some(conn) {
@@ -247,7 +247,7 @@ impl crate::game::ServerGame<'_> {
         let guest = &host.hub.guests[gi];
         let id = guest.entity_id;
         let acting = lp.pl.lan_acting == Some(conn);
-        let dying = |game: &Self, guest: &sunrise_sim::lan::guest::Guest| {
+        let dying = |lp: &crate::game::server_side::ServerTurn, guest: &sunrise_sim::lan::guest::Guest| {
             !guest.dead
                 && if acting {
                     lp.common.pl
@@ -258,7 +258,7 @@ impl crate::game::ServerGame<'_> {
                     guest.health <= 0.0
                 }
         };
-        if !dying(self, guest) {
+        if !dying(lp, guest) {
             return;
         }
         // The fatal source, for the death hooks.
@@ -273,7 +273,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let g = &host.hub.guests[gi];
-        if dying(self, g) {
+        if dying(lp, g) {
             let (uuid, name) = (g.uuid, g.name.clone());
             let here = host.hub.here(g);
             let (at, eye, xp, spectator) = if acting {
@@ -608,7 +608,7 @@ impl crate::game::ServerGame<'_> {
             conn,
             to.dim,
             was_death,
-            |g, lp| {
+            |g| {
                 let previous = g.motion.take();
                 let food = (!was_death)
                     .then(|| previous.as_ref().map(|body| body.health.food))

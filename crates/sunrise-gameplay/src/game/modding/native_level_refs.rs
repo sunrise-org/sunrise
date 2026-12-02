@@ -361,7 +361,7 @@ impl<'g> ServerGame<'g> {
                 .unwrap_or(false)
         }
     }
-    fn mod_ticket_streaming_mut<'a>(&mut self, lp: &'a mut crate::game::server_side::ServerTurn, dim: super::Dim) -> Option<&'a mut ChunkStreamer> {
+    fn mod_ticket_streaming_mut<'a>(&'a mut self, lp: &'a mut crate::game::server_side::ServerTurn, dim: super::Dim) -> Option<&'a mut ChunkStreamer> {
         if dim == lp.common.lv.dim {
             Some(&mut lp.lv.streaming)
         } else {
@@ -488,7 +488,7 @@ impl<'g> ServerGame<'g> {
     /// The block state ID at `pos` (`Level.getBlockState`), without formatting a string.
     /// None for a chunk that isn't loaded or a `y` outside the world. On a client, the state
     /// the server sent for a column the client holds, of its own level or a viewed one.
-    pub(in crate::game) fn server_level_view_world<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, level: LevelRef) -> Option<&'a World> {
+    pub(in crate::game) fn server_level_view_world<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, level: LevelRef) -> Option<&'a World> {
         self.native_level_world(lp, level)
     }
 

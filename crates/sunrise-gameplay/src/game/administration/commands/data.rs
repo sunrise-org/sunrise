@@ -181,7 +181,7 @@ impl crate::game::ServerGame<'_> {
         });
         Some(())
     }
-    pub(in crate::game) fn raw_mut<'a>(&mut self, lp: &'a mut crate::game::server_side::ServerTurn, t: Target) -> Option<&'a mut Tag> {
+    pub(in crate::game) fn raw_mut<'a>(&'a mut self, lp: &'a mut crate::game::server_side::ServerTurn, t: Target) -> Option<&'a mut Tag> {
         match t {
             Target::Player => Some(self.common.level.player_extra.get_or_insert_with(empty)),
             Target::Guest(conn) => self
@@ -811,7 +811,7 @@ impl crate::game::ServerGame<'_> {
             _ => String::new(),
         };
         let mut tracker = Tracker::default();
-        let holder = |g: &Self, t: Target| Holder {
+        let holder = |g: &Self, lp: &crate::game::server_side::ServerTurn, t: Target| Holder {
             name: String::new(),
             text: g.target_name(lp, t),
             display: None,
@@ -825,7 +825,7 @@ impl crate::game::ServerGame<'_> {
         let mut all: Vec<String> = Vec::new();
         for &t in &targets {
             let mut tags = self.tags_of(lp, t);
-            let h = holder(self, t);
+            let h = holder(self, lp, t);
             match id {
                 "tag.add" => {
                     let added = tags.len() < 1024 && !tags.contains(&name);

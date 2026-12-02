@@ -14,19 +14,19 @@ impl crate::game::ServerGame<'_> {
             player.y.floor() as i32,
             player.z.floor() as i32,
         ];
-        let fail = |game: &mut Self, message: &str| {
+        let fail = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn, message: &str| {
             game.command_failure(lp, Text::literal(message));
         };
         match id {
             "raid.start" => {
                 if self.raiding_nearby(lp, at).is_some() {
-                    fail(self, "Raid already started close by");
+                    fail(self, lp, "Raid already started close by");
                     return Ok(-1);
                 }
                 let level = Self::int(ctx, "omenlvl").unwrap_or(0);
                 match self.raid_command_create(lp, at, level) {
                     true => self.feedback(lp, Text::literal("Created a raid in your local village")),
-                    false => fail(self, "Failed to create a raid in your local village"),
+                    false => fail(self, lp, "Failed to create a raid in your local village"),
                 }
                 Ok(1)
             }
@@ -37,7 +37,7 @@ impl crate::game::ServerGame<'_> {
                     Ok(1)
                 }
                 None => {
-                    fail(self, "No raid here");
+                    fail(self, lp, "No raid here");
                     Ok(-1)
                 }
             },
@@ -50,7 +50,7 @@ impl crate::game::ServerGame<'_> {
                     Ok(1)
                 }
                 None => {
-                    fail(self, "Found no started raids");
+                    fail(self, lp, "Found no started raids");
                     Ok(0)
                 }
             },
@@ -78,7 +78,7 @@ impl crate::game::ServerGame<'_> {
                         Ok(1)
                     }
                     None => {
-                        fail(self, "Pillager failed to spawn");
+                        fail(self, lp, "Pillager failed to spawn");
                         Ok(0)
                     }
                 }
@@ -86,12 +86,13 @@ impl crate::game::ServerGame<'_> {
             "raid.setomen" => {
                 let level = Self::int(ctx, "level").unwrap_or(0);
                 let Some(raid) = self.raiding_nearby(lp, at) else {
-                    fail(self, "No raid found here");
+                    fail(self, lp, "No raid found here");
                     return Ok(1);
                 };
                 if level > sunrise_sim::raid::MAX_OMEN_LEVEL {
                     fail(
                         self,
+                        lp,
                         &format!(
                             "Sorry, the max raid omen level you can set is {}",
                             sunrise_sim::raid::MAX_OMEN_LEVEL

@@ -1060,7 +1060,7 @@ impl crate::game::ServerGame<'_> {
         // Entity.lookAt: from the source's anchor (the feet, unless `anchored
         // eyes`) on the teleported entity, so the eyes depend on the target.
         let anchored_eyes = self.server.command_source.as_ref().is_some_and(|s| s.eyes);
-        let look_at = |this: &Self, t: Target, at: [f64; 3]| {
+        let look_at = |this: &Self, lp: &crate::game::server_side::ServerTurn, t: Target, at: [f64; 3]| {
             let f = facing?;
             let eye = if anchored_eyes {
                 at[1] + this.server_target_eye_height(lp, t)
@@ -1085,7 +1085,7 @@ impl crate::game::ServerGame<'_> {
             let Some(pos) = self.teleport_command_target(lp, t, source_level, pos) else {
                 continue;
             };
-            let looked = look_at(self, t, pos);
+            let looked = look_at(self, lp, t, pos);
             let turn_riders = looked.is_none();
             let rotation = looked.or_else(|| {
                 let (angles, relative) = rotation?;

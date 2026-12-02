@@ -15,31 +15,32 @@ impl crate::game::ServerGame<'_> {
         } = trample;
         let at = [pos.x, pos.y, pos.z];
         let dimension = lp.common.lv.dim;
-        let still = |game: &Self| {
+        let still = |game: &Self, lp: &crate::game::server_side::ServerTurn| {
             lp.common.lv.dim == dimension
                 && !game.server.world_debug
                 && lp.common.lv.world.is_loaded_at(pos.x, pos.y, pos.z)
                 && !lp.common.lv.world.carrier_fences.locks_cell(&at)
                 && lp.common.lv.world.block(pos.x, pos.y, pos.z) == state
         };
-        if !still(self) {
+        if !still(self, lp) {
             return;
         }
         let applied = if mod_api::__private::listened(mod_api::HookId::FarmlandTrample) {
             let Some(living) = self.entity(lp, entity).and_then(|e| self.living(lp, e)) else {
                 return;
             };
-            self.storage_transaction_settled(lp, |game, _| {
+            self.storage_transaction_settled(lp, |game, lp, _| {
                 let mut cancel = false;
                 game.native_farmland_trample(lp, living, pos, state, distance, &mut cancel);
                 if cancel {
                     return Ok::<bool, ()>(false);
                 }
-                let valid =
-                    |game: &Self| game.entity(lp, entity) == Some(living.entity()) && still(game);
+                let valid = |game: &Self, lp: &crate::game::server_side::ServerTurn| {
+                    game.entity(lp, entity) == Some(living.entity()) && still(game, lp)
+                };
                 let applied = game
                     .storage_transaction(lp, |game, lp, _| {
-                        game.apply_farmland_trample(trample, valid, true)
+                        game.apply_farmland_trample(lp, trample, valid, true)
                             .then_some(())
                             .ok_or(())
                     })
@@ -48,7 +49,7 @@ impl crate::game::ServerGame<'_> {
             })
             .unwrap_or(false)
         } else {
-            self.apply_farmland_trample(trample, still, false)
+            self.apply_farmland_trample(lp, trample, still, false)
         };
         if applied {
             let who = if player {

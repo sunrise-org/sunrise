@@ -81,7 +81,7 @@ impl crate::game::ServerGame<'_> {
             .0
             .get()
             .is_some_and(|data| data.copies_entity_nbt());
-        let own = |g: &mut Self| {
+        let own = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
             let mut e = sunrise_world::loot::LootEntity::new("minecraft:player");
             let slots = [
                 ("mainhand", g.stack_in(&lp.common, lp.common.pl.selected)),
@@ -104,10 +104,10 @@ impl crate::game::ServerGame<'_> {
             e
         };
         if let Some(conn) = guest.filter(|_| lp.pl.lan_acting.is_none())
-            && let Some(entity) = self.as_guest(lp, conn, |g, lp| own(g))
+            && let Some(entity) = self.as_guest(lp, conn, |g, lp| own(g, lp))
         {
             return entity;
         }
-        own(self)
+        own(self, lp)
     }
 }

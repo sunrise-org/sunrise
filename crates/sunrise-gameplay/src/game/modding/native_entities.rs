@@ -488,7 +488,7 @@ impl crate::game::ServerGame<'_> {
         lp.common.lv.persist.live.insert(index, (id, kind, true));
     }
     /// The type id and position a mod is told of.
-    fn slot_kind_and_position<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, slot: Slot) -> (std::borrow::Cow<'_, str>, Vec3) {
+    fn slot_kind_and_position<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, slot: Slot) -> (std::borrow::Cow<'a, str>, Vec3) {
         use super::entity::Entity;
         let block = |p: [i32; 3]| {
             Vec3::new(

@@ -61,7 +61,7 @@ impl ServerGame<'_> {
         self.nonliving_fall_on(lp, id, at, effect);
         let removed = if kind == CartKind::Tnt && distance >= 3.0 {
             let speed = distance / 10.0;
-            explode(self, speed * speed)
+            explode(self, lp, speed * speed)
         } else {
             false
         };

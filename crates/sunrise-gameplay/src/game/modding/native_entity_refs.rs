@@ -455,7 +455,7 @@ impl crate::game::ServerGame<'_> {
             return Ok(false);
         }
         if let Some(mut host) = super::journal_level_write::JournalLevelWrite::new(lp, self, level) {
-            return Ok(host.write_block(lp, pos, state, flags.bits()));
+            return Ok(host.write_block(pos, state, flags.bits()));
         }
         Ok(self.native_set_block(lp, level.dimension_id(), pos, state, flags.bits()))
     }
@@ -654,7 +654,7 @@ impl crate::game::ServerGame<'_> {
         let [x, y, z] = pos;
         let at = sunrise_core::position::BlockPos::new(x, y, z);
         if let Some(mut write) = super::journal_level_write::JournalLevelWrite::new(lp, self, level) {
-            return write.destroy_block(lp, pos, drop, tool, breaker, collect);
+            return write.destroy_block(pos, drop, tool, breaker, collect);
         }
         let (changed, drops) = self.with_level(lp, |b, level, ticks| {
             level.drop_tool = Some(((pos[0], pos[1], pos[2]), tool.cloned()));
@@ -711,7 +711,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         if let Some(mut write) = super::journal_level_write::JournalLevelWrite::new(lp, self, level) {
-            return Some(write.drop_resources(lp, pos, state, tool, breaker, collect));
+            return Some(write.drop_resources(pos, state, tool, breaker, collect));
         }
         let at = sunrise_core::position::BlockPos::new(x, y, z);
         let drops = self.with_level(lp, |b, level, ticks| {

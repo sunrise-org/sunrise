@@ -57,7 +57,7 @@ impl crate::game::ServerGame<'_> {
                 game.close_all_saved_chunk_readers();
                 game.close_all_detached_generators();
             },
-            |game, lp| game.clear_composter_randoms(),
+            |game| game.clear_composter_randoms(),
         );
     }
 

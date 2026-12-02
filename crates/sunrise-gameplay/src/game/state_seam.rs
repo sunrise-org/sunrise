@@ -23,7 +23,7 @@ impl LevelId {
     }
 
     #[inline(always)]
-    pub(super) fn residence(self, lp: &mut crate::game::server_side::ServerTurn, game: &ServerGame<'_>) -> Option<LevelResidence> {
+    pub(super) fn residence(self, lp: &crate::game::server_side::ServerTurn, game: &ServerGame<'_>) -> Option<LevelResidence> {
         game.server.levels.0.locate_exact(
             self,
             game.common.native_lifecycle.epoch(),
@@ -32,17 +32,17 @@ impl LevelId {
     }
 
     #[inline(always)]
-    fn current(self, lp: &mut crate::game::server_side::ServerTurn, game: &ServerGame<'_>) -> bool {
+    fn current(self, lp: &crate::game::server_side::ServerTurn, game: &ServerGame<'_>) -> bool {
         self.residence(lp, game).is_some()
     }
 
     #[inline(always)]
-    pub(super) fn restore_dimension(self, lp: &mut crate::game::server_side::ServerTurn, game: &ServerGame<'_>, legacy: Dim) -> Dim {
+    pub(super) fn restore_dimension(self, lp: &crate::game::server_side::ServerTurn, game: &ServerGame<'_>, legacy: Dim) -> Dim {
         if self.current(lp, game) { self.dim } else { legacy }
     }
 
     #[inline(always)]
-    pub(super) fn view<'a>(self, lp: &'a mut crate::game::server_side::ServerTurn, game: &'a ServerGame<'_>) -> Option<LevelView<'a>> {
+    pub(super) fn view<'a>(self, lp: &'a crate::game::server_side::ServerTurn, game: &'a ServerGame<'_>) -> Option<LevelView<'a>> {
         matches!(self.residence(lp, game), Some(LevelResidence::Installed))
             .then(|| LevelView::active(lp, game))
     }
@@ -105,7 +105,7 @@ pub(super) struct ActorInLevel {
 
 impl ActorInLevel {
     #[inline(always)]
-    fn live_slot(self, lp: &mut crate::game::server_side::ServerTurn, game: &ServerGame<'_>) -> Option<usize> {
+    fn live_slot(self, lp: &crate::game::server_side::ServerTurn, game: &ServerGame<'_>) -> Option<usize> {
         self.level.view(lp, game)?;
         let guests = &game.server.lan.as_ref()?.hub.guests;
         let index = self.player.live_slot(guests)?;
@@ -120,7 +120,7 @@ impl ActorInLevel {
     }
 
     #[inline(always)]
-    pub(super) fn resume_connection(self, lp: &mut crate::game::server_side::ServerTurn, game: &ServerGame<'_>, legacy: u32) -> u32 {
+    pub(super) fn resume_connection(self, lp: &crate::game::server_side::ServerTurn, game: &ServerGame<'_>, legacy: u32) -> u32 {
         let slot = self.live_slot(lp, game);
         #[cfg(test)]
         tests::record_resume(self, slot.is_some());
@@ -132,7 +132,7 @@ impl ActorInLevel {
     }
 
     #[inline(always)]
-    pub(super) fn resume_slot(self, lp: &mut crate::game::server_side::ServerTurn, game: &ServerGame<'_>, legacy: usize) -> usize {
+    pub(super) fn resume_slot(self, lp: &crate::game::server_side::ServerTurn, game: &ServerGame<'_>, legacy: usize) -> usize {
         // A row change still takes the parent adapter's slot and outcome.
         let slot = self.live_slot(lp, game).filter(|&slot| slot == legacy);
         #[cfg(test)]
@@ -142,7 +142,7 @@ impl ActorInLevel {
 
     #[inline(always)]
     pub(super) fn resume_transfer_slot(
-        self, lp: &mut crate::game::server_side::ServerTurn,
+        self, lp: &crate::game::server_side::ServerTurn,
         game: &ServerGame<'_>,
         source: Option<LevelId>,
         legacy: usize,
@@ -157,7 +157,7 @@ impl ActorInLevel {
     }
 
     #[inline(always)]
-    pub(super) fn resume_level<'a>(self, lp: &'a mut crate::game::server_side::ServerTurn, game: &'a ServerGame<'_>) -> LevelView<'a> {
+    pub(super) fn resume_level<'a>(self, lp: &'a crate::game::server_side::ServerTurn, game: &'a ServerGame<'_>) -> LevelView<'a> {
         let slot = self.live_slot(lp, game);
         #[cfg(test)]
         tests::record_resume(self, slot.is_some());
@@ -170,7 +170,7 @@ impl ActorInLevel {
         game: &mut ServerGame<'g>,
         legacy: usize,
         conn: u32,
-        f: impl FnOnce(&mut ServerGame<'g>) -> R,
+        f: impl FnOnce(&mut ServerGame<'g>, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Result<R, TurnRefused> {
         let slot = self.resume_slot(lp, game, legacy);
         game.as_guest_at(lp, slot, conn, f)
@@ -203,7 +203,7 @@ impl<'a> CommandOrigin<'a> {
 }
 
 #[inline(always)]
-pub(super) fn active_views<'a>(lp: &'a mut crate::game::server_side::ServerTurn, 
+pub(super) fn active_views<'a>(lp: &'a crate::game::server_side::ServerTurn, 
     game: &'a ServerGame<'_>,
     level: Option<LevelId>,
     index: usize,
@@ -232,7 +232,7 @@ impl<'a> LevelView<'a> {
     }
 
     #[inline(always)]
-    pub(super) fn resume(lp: &'a mut crate::game::server_side::ServerTurn, game: &'a ServerGame<'_>, level: Option<LevelId>) -> Self {
+    pub(super) fn resume(lp: &'a crate::game::server_side::ServerTurn, game: &'a ServerGame<'_>, level: Option<LevelId>) -> Self {
         level
             .and_then(|id| id.view(lp, game))
             .unwrap_or_else(|| Self::active(lp, game))

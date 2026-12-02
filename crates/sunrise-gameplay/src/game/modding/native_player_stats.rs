@@ -16,7 +16,7 @@ use super::native_namespaced_id::namespaced;
 
 impl crate::game::ServerGame<'_> {
     /// The player's statistics, including the counter lent to a nested turn.
-    fn native_player_stats<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<Option<&'a Stats>> {
+    fn native_player_stats<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<Option<&'a Stats>> {
         match self.player_handle_read(lp, player) {
             Some(PlayerRead::Guest(g)) => Some(
                 self.server
@@ -71,7 +71,7 @@ impl crate::game::ServerGame<'_> {
 
     /// The player's live advancement progress, including one lent to a nested turn.
     /// `None` while the engine has not loaded that player's advancements.
-    fn native_player_advancements<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&'a Progress> {
+    fn native_player_advancements<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&'a Progress> {
         match self.player_handle_read(lp, player) {
             Some(PlayerRead::Guest(g)) => g.advancements_loaded.then_some(&g.advancements),
             Some(PlayerRead::Acting { .. }) => lp.common.pl

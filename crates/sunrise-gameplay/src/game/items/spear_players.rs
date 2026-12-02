@@ -239,7 +239,7 @@ impl crate::game::ServerGame<'_> {
             .guest(attacker)
             .map(|a| (a.entity_id, self.common.player_text(&a.name, a.uuid)))?;
         let attack = self.attack_of(lp, attacker_id);
-        let land = |g: &mut Self| {
+        let land = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
             g.with_attack(lp, attack.clone(), |g, lp| {
                 lp.pl.combat.0.player_attacker = Some((s.from, s.disable_blocking));
                 g.note_player_attacker(lp, 
@@ -248,8 +248,8 @@ impl crate::game::ServerGame<'_> {
                     attacker_name.clone(),
                     s.item.clone(),
                 );
-                let health = |g: &Self| lp.common.pl.player.as_ref().map_or(0.0, |p| p.health.health());
-                let old_health = health(g);
+                let health = |_g: &Self, lp: &crate::game::server_side::ServerTurn| lp.common.pl.player.as_ref().map_or(0.0, |p| p.health.health());
+                let old_health = health(g, lp);
                 let hurt =
                     s.deals_damage && { g.mob_hits_player(lp, s.amount, s.from, "minecraft:spear") };
                 lp.pl.combat.0.player_attacker = None;
@@ -293,7 +293,7 @@ impl crate::game::ServerGame<'_> {
                     hurt,
                     magic: s.magic,
                     affected: hurt || s.deals_knockback || dismounted,
-                    actual: old_health - health(g),
+                    actual: old_health - health(g, lp),
                     id,
                     feet,
                     width,

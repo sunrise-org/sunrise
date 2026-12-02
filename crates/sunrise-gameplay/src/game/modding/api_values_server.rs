@@ -63,7 +63,7 @@ impl crate::game::ServerGame<'_> {
         let initial_xp = if take.xp >= 0 {
             take.xp
         } else {
-            let amount = take.vanilla_amount(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp)));
+            let amount = take.vanilla_amount(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*self, lp)));
             self.journal_level_random(lp);
             sunrise_sim::stations::grindstone_xp_roll(amount, &mut lp.common.lv.world.random)
                 as i32

@@ -129,7 +129,7 @@ impl crate::game::ServerGame<'_> {
             .entities
             .falling
             .extract(join)?;
-        match work(self, owner) {
+        match work(self, lp, owner) {
             Some((kept, result)) => {
                 let falling = &mut EntitiesWrite::resolve(lp, self, level)?.entities.falling;
                 falling.put_back(index.min(falling.len()), kept);

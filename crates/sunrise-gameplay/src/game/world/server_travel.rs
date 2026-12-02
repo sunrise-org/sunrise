@@ -1036,9 +1036,8 @@ impl crate::game::ServerGame<'_> {
             if let Some(hold) = menu_hold {
                 self.resume_menu_opens(lp, hold);
             }
-            if let Err(e) = self.enter_level(lp, 
-                source_level.map_or(source, |level| level.restore_dimension(lp, self, source)),
-            ) {
+            let reopen = source_level.map_or(source, |level| level.restore_dimension(lp, self, source));
+            if let Err(e) = self.enter_level(lp, reopen) {
                 log::error!("could not reopen {}: {e}", source.id());
             }
             return;
@@ -1103,9 +1102,8 @@ impl crate::game::ServerGame<'_> {
             hold: false,
             left: Some(source),
         });
-        if let Err(e) = self
-            .enter_level(lp, source_level.map_or(source, |level| level.restore_dimension(lp, self, source)))
-        {
+        let reopen = source_level.map_or(source, |level| level.restore_dimension(lp, self, source));
+        if let Err(e) = self.enter_level(lp, reopen) {
             log::error!("could not reopen {}: {e}", source.id());
         }
     }

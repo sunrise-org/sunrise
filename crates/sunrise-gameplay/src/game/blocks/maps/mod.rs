@@ -368,7 +368,7 @@ impl ServerGame<'_> {
         if lp.common.pl.creative {
             self.give_or_drop_stack(lp, filled);
         } else if stack.count == 1 {
-            *self.common.held_mut(&lp.common) = Some(filled);
+            *self.common.held_mut(&mut lp.common) = Some(filled);
         } else {
             self.consume_held(lp);
             self.give_or_drop_stack(lp, filled);

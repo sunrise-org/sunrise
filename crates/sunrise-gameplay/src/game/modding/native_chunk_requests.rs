@@ -102,7 +102,7 @@ impl ServerGame<'_> {
         Some(dim_of(level.dimension()))
     }
 
-    fn level_streaming_and_world<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, dim: Dim) -> Option<(&'a ChunkStreamer, &'a World)> {
+    fn level_streaming_and_world<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, dim: Dim) -> Option<(&'a ChunkStreamer, &'a World)> {
         if dim == lp.common.lv.dim {
             Some((&lp.lv.streaming, &lp.common.lv.world))
         } else {
@@ -115,7 +115,7 @@ impl ServerGame<'_> {
         }
     }
 
-    fn level_streaming_mut<'a>(&mut self, lp: &'a mut crate::game::server_side::ServerTurn, dim: Dim) -> Option<&'a mut ChunkStreamer> {
+    fn level_streaming_mut<'a>(&'a mut self, lp: &'a mut crate::game::server_side::ServerTurn, dim: Dim) -> Option<&'a mut ChunkStreamer> {
         if dim == lp.common.lv.dim {
             Some(&mut lp.lv.streaming)
         } else {

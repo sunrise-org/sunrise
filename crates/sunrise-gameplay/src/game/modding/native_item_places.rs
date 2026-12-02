@@ -283,9 +283,9 @@ impl ServerGame<'_> {
     /// vehicle's `EntitySlot` unpacks its pending loot table without a player; equipment
     /// overlays are only applied when the caller projects a complete stack.
     pub(in crate::game::server_side) fn game_stack_source<'a>(
-        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         place: &ItemPlace,
-    ) -> Option<EquipmentRead<'_>> {
+    ) -> Option<EquipmentRead<'a>> {
         if let ItemPlace::Scratch(slot) = place {
             return self.common.scratch_held(*slot).map(EquipmentRead::resident);
         }
@@ -1026,7 +1026,7 @@ impl ServerGame<'_> {
         &self, lp: &'a crate::game::server_side::ServerTurn,
         entity: u32,
         slot: EquipmentSlot,
-    ) -> Option<Option<EquipmentRead<'_>>> {
+    ) -> Option<Option<EquipmentRead<'a>>> {
         if let Some(mob) = lp.common.lv
             .entities
             .mobs

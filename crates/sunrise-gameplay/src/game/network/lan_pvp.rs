@@ -431,7 +431,7 @@ impl crate::game::ServerGame<'_> {
         // attacker), then causeExtraKnockback along the attacker's yaw.
         // Taken here, before the victim is swapped in, so the attacker's hands are found.
         let attack = self.attack_of(lp, attacker_id);
-        let land = |g: &mut Self| {
+        let land = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
             g.with_attack(lp, attack.clone(), |g, lp| {
                 lp.pl.combat.0.player_attacker = Some((s.from, s.disable_blocking));
                 if let Some((id, name)) = attacker_note.clone() {
@@ -700,7 +700,7 @@ impl crate::game::ServerGame<'_> {
         };
         let attacker_id = lp.common.pl.player.as_ref().map_or(0, |p| p.entity_id);
         let attack = self.attack_of(lp, attacker.as_ref().map_or(attacker_id, |(id, _)| *id as i32));
-        let land = |g: &mut Self| {
+        let land = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
             let damage = if let Some(damage) = &sweep.enchanted_damage {
                 let victim = lp.common.pl.player.as_ref().map(|player| player.entity_id as u32);
                 g.weapon_enchanted_damage(lp, 

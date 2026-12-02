@@ -72,7 +72,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 Ok(players)
             }
-            Some(Arg::Str(name)) => lookup(self, name)
+            Some(Arg::Str(name)) => lookup(self, lp, name)
                 .map(|profile| vec![profile])
                 .ok_or_else(|| err("argument.player.unknown", &[])),
             _ => Err(err("argument.player.unknown", &[])),
@@ -86,14 +86,15 @@ impl crate::game::ServerGame<'_> {
         ctx: &Context,
         name: &str,
     ) -> R<Vec<NameAndId>> {
-        self.resolve_profiles(lp, ctx.get(name), Self::resolve_name)
+        self.resolve_profiles(lp, ctx.get(name), |game, _lp, name| game.resolve_name(name))
     }
 
     /// Mods resolve plain names only from server state.
     pub(in crate::game) fn mod_game_profiles(&mut self, lp: &mut crate::game::server_side::ServerTurn, argument: &Arg) -> R<Vec<(u128, String)>> {
         Ok(self
             .resolve_profiles(lp, Some(argument), |game, lp, name| {
-                game.profile_by_name(name).map(|profile| NameAndId {
+                let at = sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp);
+                at.profile_by_name(name).map(|profile| NameAndId {
                     id: profile.uuid,
                     name: profile.name.to_owned(),
                 })

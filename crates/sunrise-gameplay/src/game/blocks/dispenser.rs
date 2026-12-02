@@ -876,7 +876,7 @@ impl crate::game::ServerGame<'_> {
             .mobs
             .extract(lp.common.lv.entities.mobs[index].core.join)
             .unwrap();
-        let result = work(self, &mut mob);
+        let result = work(self, lp, &mut mob);
         lp.common.lv.entities.mobs.put_back(index, mob);
         (lease, result)
     }
@@ -2553,7 +2553,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         // Leashable.dropLeash: a lead item at the leashed entity's feet.
-        let drop = |game: &mut Self, j: usize| {
+        let mut drop = |game: &mut Self, j: usize| {
             if sunrise_sim::mobs::leash::remove(&mut lp.common.lv.entities.mobs[j]).is_some() {
                 let at = lp.common.lv.entities.mobs[j].core.position;
                 game.spawn_at_location(lp, at, 0.0, ItemStack::new("minecraft:lead", 1));

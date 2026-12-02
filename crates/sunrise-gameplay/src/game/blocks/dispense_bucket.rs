@@ -27,17 +27,17 @@ impl ServerGame<'_> {
         stack: ItemStack,
     ) -> Result<Dispensed> {
         let target = offset(pos, facing);
-        let slots = |game: &Self| {
+        let slots = |lp: &crate::game::server_side::ServerTurn| {
             let entity = lp.common.lv.world.block_entities.get(&pos);
             entity.map(|entity| entity.slots().to_vec())
         };
         let answer = match self.empty_contents_listens(&stack.item) {
             true => {
-                let before = slots(self);
+                let before = slots(&*lp);
                 self.storage_transaction(lp, |game, lp, _| {
                     let answer =
                         game.native_empty_contents_event(lp, Self::pos_of(target), None, &stack);
-                    match answer == Some(true) && slots(game) != before {
+                    match answer == Some(true) && slots(&*lp) != before {
                         true => Err(()),
                         false => Ok(answer),
                     }

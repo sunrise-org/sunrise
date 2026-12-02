@@ -254,7 +254,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn specialized_resident_source<'a>(
         &self, lp: &'a crate::game::server_side::ServerTurn,
         at: Location,
-    ) -> Option<SourceEntity<(SpecializedSource<'_>, Target)>> {
+    ) -> Option<SourceEntity<(SpecializedSource<'a>, Target)>> {
         let (source, id, target) = match (at.owner.kind, at.source) {
             (Kind::Player, Source::LocalPlayer) => {
                 if sunrise_gameplay_common::game::Side::lan_acting(&self.server, lp).is_some()

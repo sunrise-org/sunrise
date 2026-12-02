@@ -214,7 +214,7 @@ impl ServerGame<'_> {
                     &mut gs.menu,
                     Some(click),
                     None,
-                    |game, menu, stacked| {
+                    |game, lp, menu, stacked| {
                         let mut rest =
                             game.guest_menu_op_with(lp, gi, menu, stacked, |menu, env| {
                                 menu.track_results(true);
@@ -263,7 +263,7 @@ impl ServerGame<'_> {
                     .unwrap_or((0, String::new()));
                 let mut result = gs.menu.slot(3).cloned();
                 self.native_prepare_smithing(lp, uuid, &name, gs.pos, &mut result);
-                let __at = sunrise_gameplay_common::game::SideGame::at_ref(&self, lp);
+                let __at = sunrise_gameplay_common::game::SideGame::at_ref(self, lp);
                 let env = self.menu_env(lp, &__at);
                 gs.menu.set_slot(&env, 3, result);
             }
@@ -518,9 +518,9 @@ impl ServerGame<'_> {
             if charge != 0 {
                 let _ = self.as_guest_at(lp, gi, conn, |g, lp| g.give_levels(lp, charge));
             }
-            menu.anvil_take_material(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp)));
+            menu.anvil_take_material(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(self, lp)));
             self.lan_station_deliver_result(lp, gi, StationKind::Anvil, pos, menu);
-            menu.anvil_take_input(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp)));
+            menu.anvil_take_input(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(self, lp)));
             self.lan_station_deliver_result(lp, gi, StationKind::Anvil, pos, menu);
             menu.combined = false;
             self.anvil_used(lp, pos, menu.creative);
@@ -547,7 +547,7 @@ impl ServerGame<'_> {
                 let xp = if take.xp >= 0 {
                     take.xp
                 } else {
-                    let amount = take.vanilla_amount(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp)));
+                    let amount = take.vanilla_amount(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(self, lp)));
                     self.journal_level_random(lp);
                     sunrise_sim::stations::grindstone_xp_roll(
                         amount,
@@ -557,11 +557,11 @@ impl ServerGame<'_> {
                 GrindstoneTakeEdits::initial(xp)
             };
             self.grindstone_award(lp, pos, edits.xp.max(0) as u32);
-            menu.set_slot(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp)), 0, edits.new_top);
+            menu.set_slot(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(self, lp)), 0, edits.new_top);
             self.lan_station_deliver_result(lp, gi, StationKind::Grindstone, pos, menu);
-            menu.set_slot(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp)), 1, edits.new_bottom);
+            menu.set_slot(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(self, lp)), 1, edits.new_bottom);
             self.lan_station_deliver_result(lp, gi, StationKind::Grindstone, pos, menu);
-            menu.grindstone_inputs_changed(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp)));
+            menu.grindstone_inputs_changed(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(self, lp)));
             self.lan_station_deliver_result(lp, gi, StationKind::Grindstone, pos, menu);
         }
     }
@@ -738,7 +738,7 @@ impl ServerGame<'_> {
         if entered.is_none() {
             return;
         }
-        let __at = sunrise_gameplay_common::game::SideGame::at_ref(&self, lp);
+        let __at = sunrise_gameplay_common::game::SideGame::at_ref(self, lp);
         let env = self.menu_env(lp, &__at);
         let lapis = gs.menu.slot(1).cloned().filter(|_| !creative).map(|mut l| {
             l.count = l.count.saturating_sub(need as u32);

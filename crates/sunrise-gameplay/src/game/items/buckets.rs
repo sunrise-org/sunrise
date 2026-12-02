@@ -14,7 +14,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn bucket_emptied(&mut self, lp: &mut crate::game::server_side::ServerTurn, item: &str) {
         self.award_stat(lp, "used", item, 1);
         if !lp.common.pl.creative {
-            *self.common.held_mut(&lp.common) = Some(ItemStack::new("minecraft:bucket", 1));
+            *self.common.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:bucket", 1));
         }
     }
 

@@ -690,7 +690,7 @@ impl crate::game::ServerGame<'_> {
 
     /// The body of the acting player or a guest, with its connection, during or outside a turn.
     pub(in crate::game::server_side) fn player_motion_mut<'a>(
-        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         target: Target,
     ) -> Option<(u32, &'a mut sunrise_sim::motion::PlayerMotion)> {
         let conn = match target {

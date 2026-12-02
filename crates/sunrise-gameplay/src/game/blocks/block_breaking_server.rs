@@ -36,7 +36,7 @@ impl crate::game::ServerGame<'_> {
         };
         contents.store(items, &mut bundle);
         let item = Arc::clone(&bundle.item);
-        *self.common.stack_in_mut(&lp.common, slot) = Some(bundle);
+        *self.common.stack_in_mut(&mut lp.common, slot) = Some(bundle);
         let Some(position) = lp.common.pl.player.as_ref().map(|p| p.position) else {
             return;
         };

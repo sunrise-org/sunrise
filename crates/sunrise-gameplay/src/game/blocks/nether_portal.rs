@@ -401,7 +401,7 @@ impl crate::game::ServerGame<'_> {
         PortalSide::bounds_of(border)
     }
     /// The level in place as a side of the portal search.
-    pub(in crate::game::server_side) fn in_place_side<'a>(&self, lp: &'a crate::game::server_side::ServerTurn) -> PortalSide<'_> {
+    pub(in crate::game::server_side) fn in_place_side<'a>(&self, lp: &'a crate::game::server_side::ServerTurn) -> PortalSide<'a> {
         PortalSide {
             dim: lp.common.lv.dim,
             world: &lp.common.lv.world,
@@ -2145,7 +2145,7 @@ impl crate::game::ServerGame<'_> {
                 .resident_entities
                 .table
                 .borrow_mut()
-                .server_admitted_identity(id, |at| self.locate_resident_owner(at, lp))
+                .server_admitted_identity(id, |at| self.locate_resident_owner(lp, at))
                 .map(|(at, _, _)| at);
             if let Some(i) = location.and_then(|at| lp.common.lv.entities.tnts.locate(at.join)) {
                 lp.common.lv.entities.tnts[i].used_portal = true;

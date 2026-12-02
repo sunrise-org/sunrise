@@ -753,7 +753,7 @@ impl ServerGame<'_> {
         builtin: &mut impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn, &Value),
     ) {
         match effect {
-            EntityEffect::Builtin(effect) => builtin(self, effect),
+            EntityEffect::Builtin(effect) => builtin(self, lp, effect),
             EntityEffect::AllOf(effects) => {
                 for effect in effects {
                     self.apply_bound_entity_effect(lp, effect, invocation, builtin);

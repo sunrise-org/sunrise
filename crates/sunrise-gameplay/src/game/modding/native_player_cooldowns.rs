@@ -17,7 +17,7 @@ impl ServerGame<'_> {
     /// The cooldowns of `player`, where they are kept now: a guest's own
     /// outside their turn, the game's while theirs is swapped in (as
     /// `player` finds the player).
-    fn native_cooldowns_of<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&'a Cooldowns> {
+    fn native_cooldowns_of<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&'a Cooldowns> {
         match self.player_handle_read(lp, player)? {
             sunrise_gameplay_common::game::native_server::PlayerRead::Acting { .. } => {
                 Some(&lp.common.pl.cooldowns)

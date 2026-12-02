@@ -19,31 +19,42 @@ pub(in crate::game) struct ResidentDroppedItem<'g, 'w> {
 }
 
 pub struct ItemEntityTickAccess<'g, 'w> {
-    pub game: &'g mut crate::game::ServerGame<'w>,
+    pub at: crate::game::server_side::ServerAt<'g, 'w>,
     pub subject: mod_api::ItemEntityRef,
     pub index: usize,
-    pub lp: &'g mut crate::game::server_side::ServerTurn,
+}
+
+impl<'g, 'w> ItemEntityTickAccess<'g, 'w> {
+    pub fn new(
+        lp: &'g mut crate::game::server_side::ServerTurn,
+        game: &'g mut crate::game::ServerGame<'w>,
+        subject: mod_api::ItemEntityRef,
+        index: usize,
+    ) -> Self {
+        Self { at: crate::game::server_side::ServerAt { g: game, lp }, subject, index }
+    }
 }
 
 impl mod_api::ItemEntityServerAccess for ItemEntityTickAccess<'_, '_> {
     fn with_view(&mut self, call: &mut dyn FnMut(mod_api::ItemEntitySubjectView<'_>)) {
         let Some(index) = self
-            .game
-            .native_item_entity_index(self.lp, self.subject, Some(self.index))
+            .at
+            .g
+            .native_item_entity_index(self.at.lp, self.subject, Some(self.index))
         else {
             return;
         };
         self.index = index;
         let mut data = ResidentDroppedItem {
-            game: self.game,
+            game: &mut *self.at.g,
             subject: self.subject,
-            index, lp: &mut *self.lp
+            index, lp: &mut *self.at.lp
         };
         call(mod_api::ItemEntitySubjectView::new(self.subject, &mut data));
     }
 
-    fn host<'a>(&mut self) -> &'a mut dyn mod_api::ServerHost {
-        &mut crate::game::server_side::ServerAt { g: &mut *self.game, lp: &mut *self.lp }
+    fn host(&mut self) -> &mut dyn mod_api::ServerHost {
+        &mut self.at
     }
 
     fn with_current_transaction_scope(
@@ -54,7 +65,8 @@ impl mod_api::ItemEntityServerAccess for ItemEntityTickAccess<'_, '_> {
         ),
     ) -> Result<(), mod_api::TransactionUnavailable> {
         let frame = self
-            .game
+            .at
+            .g
             .current_storage_frame()
             .ok_or(mod_api::TransactionUnavailable)?;
         frame.lend(|tx| callback(self, tx));
@@ -69,13 +81,10 @@ impl mod_api::ItemEntityServerAccess for ItemEntityTickAccess<'_, '_> {
         ) -> bool,
     ) -> Result<bool, mod_api::TransactionScopeError> {
         let (subject, index) = (self.subject, self.index);
-        self.game
-            .scoped_storage(self.lp, |game, self.lp, tx| {
-                let mut child = ItemEntityTickAccess {
-                    game,
-                    subject,
-                    index, lp: &mut *self.lp
-                };
+        self.at
+            .g
+            .scoped_storage(&mut *self.at.lp, |game, lp, tx| {
+                let mut child = ItemEntityTickAccess::new(lp, game, subject, index);
                 callback(&mut child, tx).then_some(())
             })
             .map(|settled| settled.is_some())

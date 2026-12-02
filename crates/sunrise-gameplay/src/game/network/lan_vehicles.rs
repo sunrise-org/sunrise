@@ -139,9 +139,9 @@ impl crate::game::ServerGame<'_> {
                 self.native_vehicle_moved(lp, None, &kind, from, to);
                 continue;
             };
-            let hook = |game: &mut Self| game.native_vehicle_moved(lp, Some(uuid), &kind, from, to);
+            let hook = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| game.native_vehicle_moved(lp, Some(uuid), &kind, from, to);
             if lp.pl.lan_acting == Some(conn) {
-                hook(self);
+                hook(self, lp);
             } else {
                 self.as_guest(lp, conn, hook);
             }

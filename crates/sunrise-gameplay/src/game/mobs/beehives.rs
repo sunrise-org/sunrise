@@ -24,7 +24,7 @@ pub(in crate::game) struct GameHive<'g, 'a> {
     pub lp: &'g mut crate::game::server_side::ServerTurn,
 }
 impl<'g, 'a> GameHive<'g, 'a> {
-    pub(in crate::game::server_side) fn new(lp: &mut 'g crate::game::server_side::ServerTurn, game: &'g mut crate::game::ServerGame<'a>) -> Self {
+    pub(in crate::game::server_side) fn new(lp: &'g mut crate::game::server_side::ServerTurn, game: &'g mut crate::game::ServerGame<'a>) -> Self {
         Self {
             game,
             stay: Default::default(), lp: &mut *lp
@@ -356,7 +356,7 @@ impl crate::game::ServerGame<'_> {
             self.consume_player_slot(lp, self.common.held_slot(&lp.common), 1);
             let bottle = ItemStack::new("minecraft:honey_bottle", 1);
             if self.common.held(&lp.common).is_none() {
-                *self.common.held_mut(&lp.common) = Some(bottle);
+                *self.common.held_mut(&mut lp.common) = Some(bottle);
             } else if let Some(rest) = self.add_stack_to_inventory(lp, bottle)
                 && let Some(eye) = self.common.eye_position(&lp.common)
             {

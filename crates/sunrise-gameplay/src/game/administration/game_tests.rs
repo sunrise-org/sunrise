@@ -894,18 +894,18 @@ impl crate::game::ServerGame<'_> {
     /// `level.getChunk(pos)` for the chunks of `area`: forced (the test needs
     /// them kept) and waited for, as vanilla loads them synchronously.
     pub(in crate::game) fn load_test_chunks(&mut self, lp: &mut crate::game::server_side::ServerTurn, area: &BoundingBox) {
-        let missing = |g: &Self| -> bool {
+        let missing = |lp: &crate::game::server_side::ServerTurn| -> bool {
             (area.min[0] >> 4..=area.max[0] >> 4).any(|x| {
                 (area.min[2] >> 4..=area.max[2] >> 4)
                     .any(|z| !lp.common.lv.world.chunks.contains_key(&(x, z)))
             })
         };
-        if !missing(self) {
+        if !missing(lp) {
             return;
         }
         self.force_load_test_chunks(lp, area);
         let deadline = Instant::now() + std::time::Duration::from_secs(120);
-        while missing(self) && Instant::now() < deadline {
+        while missing(lp) && Instant::now() < deadline {
             let _ = lp.lv.streaming.update(&mut lp.common.lv.world);
             lp.lv
                 .streaming

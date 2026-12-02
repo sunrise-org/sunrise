@@ -367,7 +367,7 @@ impl crate::game::ServerGame<'_> {
         }
         // SpreadPlayersCommand: one position per entity, or per team (every
         // non-player and team-less player sharing one) with respectTeams.
-        let team_of = |g: &mut Self, t: Target| -> Option<String> {
+        let team_of = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn, t: Target| -> Option<String> {
             if t != Target::Player {
                 return None;
             }
@@ -377,7 +377,7 @@ impl crate::game::ServerGame<'_> {
         let count = if respect {
             let mut seen: Vec<Option<String>> = Vec::new();
             for &t in &targets {
-                let team = team_of(self, t);
+                let team = team_of(self, lp, t);
                 if !seen.contains(&team) {
                     seen.push(team);
                 }
@@ -391,7 +391,7 @@ impl crate::game::ServerGame<'_> {
         let (min_x, max_x) = (cx - range, cx + range);
         let (min_z, max_z) = (cz - range, cz + range);
         // Mth.nextDouble.
-        let next = |g: &mut Self, lo: f64, hi: f64| {
+        let next = |lp: &mut crate::game::server_side::ServerTurn, lo: f64, hi: f64| {
             if lo >= hi {
                 lo
             } else {
@@ -400,8 +400,8 @@ impl crate::game::ServerGame<'_> {
         };
         let mut points: Vec<[f64; 2]> = Vec::with_capacity(count);
         for _ in 0..count {
-            let x = next(self, min_x, max_x);
-            let z = next(self, min_z, max_z);
+            let x = next(lp, min_x, max_x);
+            let z = next(lp, min_z, max_z);
             points.push([x, z]);
         }
         let mut collisions = true;
@@ -434,8 +434,8 @@ impl crate::game::ServerGame<'_> {
                         points[i][0] -= avg[0] / length;
                         points[i][1] -= avg[1] / length;
                     } else {
-                        points[i][0] = next(self, min_x, max_x);
-                        points[i][1] = next(self, min_z, max_z);
+                        points[i][0] = next(lp, min_x, max_x);
+                        points[i][1] = next(lp, min_z, max_z);
                     }
                     collisions = true;
                 }
@@ -462,8 +462,8 @@ impl crate::game::ServerGame<'_> {
             if !collisions {
                 for i in 0..points.len() {
                     if !self.spread_safe(lp, points[i], max_y) {
-                        points[i][0] = next(self, min_x, max_x);
-                        points[i][1] = next(self, min_z, max_z);
+                        points[i][0] = next(lp, min_x, max_x);
+                        points[i][1] = next(lp, min_z, max_z);
                         collisions = true;
                     }
                 }
@@ -496,7 +496,7 @@ impl crate::game::ServerGame<'_> {
         let mut team_points: Vec<(Option<String>, usize)> = Vec::new();
         for &t in &targets {
             let i = if respect {
-                let team = team_of(self, t);
+                let team = team_of(self, lp, t);
                 match team_points.iter().find(|(k, _)| *k == team) {
                     Some((_, i)) => *i,
                     None => {
@@ -778,7 +778,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// Mob attributes share the saved map used by effects, including modifiers restored from disk.
     pub fn generic_attributes<'a>(
-        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         t: Target,
     ) -> Option<&'a mut sunrise_world::attributes::entity::EntityAttributes> {
         if let Target::Mob(id) = t {

@@ -392,7 +392,7 @@ impl crate::game::ServerGame<'_> {
             return self.with_specialized_resident_slot(lp, location, visit);
         }
         if *dimension == lp.common.lv.dim.key() {
-            self.with_resident_owner_slot(location,lp,  visit)
+            self.with_resident_owner_slot(lp, location, visit)
         } else {
             let dim = match *dimension {
                 mod_api::DimensionKey::OVERWORLD => Dim::Overworld,
@@ -406,7 +406,7 @@ impl crate::game::ServerGame<'_> {
                 .parked
                 .get_mut(&dim)
                 .map_or(SlotAccess::Missing, |parked| {
-                    parked.with_resident_owner_slot(location,lp,  visit)
+                    parked.with_resident_owner_slot(lp, location, visit)
                 })
         }
     }
@@ -527,7 +527,8 @@ impl crate::game::ServerGame<'_> {
         table.reset_with_membership(enabled);
         let journal = table.producer();
         self.bind_resident_owners(
-            &journal,lp, 
+            lp,
+            &journal,
             lp.common.lv.dim.key(),
             self.common.is_logical_server(),
         );
@@ -546,7 +547,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         for (dim, parked) in &mut self.server.levels.0.parked {
-            parked.bind_resident_owners(&journal,lp,  dim.key(), true);
+            parked.bind_resident_owners(lp, &journal, dim.key(), true);
             parked
                 .lv
                 .persist
@@ -592,7 +593,7 @@ impl crate::game::ServerGame<'_> {
         }
         if at.owner.dimension == lp.common.lv.dim.key() {
             // An open transaction's removal reads as gone already.
-            return self.locate_resident_owner(at, lp).map(|mut source| {
+            return self.locate_resident_owner(lp, at).map(|mut source| {
                 source.value.1 &= !self.removal_pending(lp, &source.value.0);
                 source
             });
@@ -609,7 +610,7 @@ impl crate::game::ServerGame<'_> {
             .0
             .parked
             .get(&dim)?
-            .locate_resident_owner(at, lp)
+            .locate_resident_owner(lp, at)
             .map(|mut source| {
                 source.value.1 &= !self.removal_pending_in(lp, dim, &source.value.0);
                 source
@@ -1791,7 +1792,7 @@ impl crate::game::ServerGame<'_> {
         // tick's line and `sunrise-report` say when a mod's tick hook took it.
         if server {
             let _span = sunrise_level::spans::guard("mod_configs_poll");
-            self.native_configs_poll();
+            self.native_configs_poll(lp);
         }
         if let Some(running) = running
             && server
@@ -2228,7 +2229,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The portal tickets of `dim`'s level (`placePortalTicket`, or saved).
-    pub(in crate::game) fn portal_tickets_in<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, dim: Dim) -> &'a [PortalTicket] {
+    pub(in crate::game) fn portal_tickets_in<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, dim: Dim) -> &'a [PortalTicket] {
         if dim == lp.common.lv.dim {
             lp.lv.chunk_ticking.tickets.portal_tickets()
         } else {
@@ -2396,12 +2397,12 @@ impl crate::game::ServerGame<'_> {
         }
         let journal = self.common.resident_entities.table.borrow().producer();
         if dim == lp.common.lv.dim {
-            self.bind_resident_owners(&journal,lp,  dim.key(), true);
+            self.bind_resident_owners(lp, &journal, dim.key(), true);
             lp.common.lv
                 .persist
                 .bind_exceptional_membership(&journal, dim.key());
         } else if let Some(parked) = self.server.levels.0.parked.get_mut(&dim) {
-            parked.bind_resident_owners(&journal,lp,  dim.key(), true);
+            parked.bind_resident_owners(lp, &journal, dim.key(), true);
             parked
                 .lv
                 .persist
@@ -2595,7 +2596,7 @@ impl crate::game::ServerGame<'_> {
 
     /// The streaming and world of the level in place, or of the parked level `parked`.
     fn full_load_level<'a>(
-        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         parked: Option<&str>,
     ) -> Option<(&'a mut ChunkStreamer, &'a mut World)> {
         match parked {

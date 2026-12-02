@@ -13,7 +13,7 @@ use {
 
 impl mod_api::PackDiscoveryContext for crate::game::server_side::ServerAt<'_, '_> {
     fn live_host(&mut self) -> Option<mod_api::HostSide<'_>> {
-        Some(mod_api::HostSide::Server(self.g))
+        Some(mod_api::HostSide::Server(self))
     }
 
     fn client_text(&self) -> Option<&dyn mod_api::prelude::ClientTextClientHost> {
@@ -572,11 +572,11 @@ impl crate::game::ServerGame<'_> {
         let veto = mod_api::__private::listened(mod_api::HookId::EntityPlace);
         if veto {
             let against_pos = decision.placed_against_pos();
-            let block = |game: &crate::game::ServerGame<'_>, pos: BlockPos| {
+            let block = |lp: &crate::game::server_side::ServerTurn, pos: BlockPos| {
                 lp.common.lv.world.block(pos.x, pos.y, pos.z)
             };
-            let against = block(self, against_pos);
-            let target_before = block(self, preview.pos);
+            let against = block(lp, against_pos);
+            let target_before = block(lp, preview.pos);
             // One proposed state per affected cell. A companion at the pre-clear
             // position supersedes the intermediate air or water write.
             let extra = preview.companion.into_iter().chain(
@@ -606,8 +606,8 @@ impl crate::game::ServerGame<'_> {
                         lp.common.lv.world.revision,
                         self.common.transactions.writes(),
                     )
-                || block(self, preview.pos) != target_before
-                || block(self, against_pos) != against
+                || block(lp, preview.pos) != target_before
+                || block(lp, against_pos) != against
                 || (by_player && self.common.held(&lp.common) != hand.as_ref())
             {
                 return Ok(None);

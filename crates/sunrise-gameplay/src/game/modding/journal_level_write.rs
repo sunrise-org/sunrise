@@ -22,75 +22,74 @@ use sunrise_world::{
 };
 
 pub struct JournalLevelWrite<'g, 'a> {
-    game: &'g mut crate::game::ServerGame<'a>,
+    at: crate::game::server_side::ServerAt<'g, 'a>,
     level: LevelRef,
-    pub lp: &'g mut crate::game::server_side::ServerTurn,
 }
 
 impl<'g, 'a> JournalLevelWrite<'g, 'a> {
     pub fn new(lp: &'g mut crate::game::server_side::ServerTurn, game: &'g mut crate::game::ServerGame<'a>, level: LevelRef) -> Option<Self> {
-        (game.level_in_place(lp, level) && game.has_level_transaction(lp)).then_some(Self { game, level, lp: &mut *lp })
+        (game.level_in_place(lp, level) && game.has_level_transaction(lp)).then_some(Self { at: crate::game::server_side::ServerAt { g: game, lp: &mut *lp }, level })
     }
 
-    fn read<'b>(&self, lp: &'b crate::game::server_side::ServerTurn) -> ReadLevel<'_, 'a, ServerGame<'a>> {
-        ReadLevel::new(lp, &*self.game, self.level, &lp.common.lv.world)
+    fn read(&self) -> ReadLevel<'_, 'a, ServerGame<'a>> {
+        ReadLevel::new(&*self.at.lp, &*self.at.g, self.level, &self.at.lp.common.lv.world)
     }
 
     pub(in crate::game::server_side) fn write_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
         pos: [i32; 3],
         state: BlockStateId,
         flags: i32,
     ) -> bool {
-        let old = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
-        self.can_replace_block(lp, pos, old, state) && self.replace_block(lp, pos, old, state, flags)
+        let old = self.at.lp.common.lv.world.block(pos[0], pos[1], pos[2]);
+        self.can_replace_block(pos, old, state) && self.replace_block(pos, old, state, flags)
     }
 
-    fn can_replace_block(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3], old: BlockStateId, state: BlockStateId) -> bool {
+    fn can_replace_block(&self, pos: [i32; 3], old: BlockStateId, state: BlockStateId) -> bool {
         let [x, y, z] = pos;
         old != state
-            && !self.game.server.world_debug
+            && !self.at.g.server.world_debug
             && (-30_000_000..30_000_000).contains(&x)
             && (-30_000_000..30_000_000).contains(&z)
-            && lp.common.lv.world.shape.contains_y(y)
-            && lp.common.lv
+            && self.at.lp.common.lv.world.shape.contains_y(y)
+            && self.at.lp.common.lv
                 .world
                 .chunks
                 .get(&(x >> 4, z >> 4))
                 .is_some_and(|chunk| chunk.section_index(y).is_some())
-            && !lp.common.lv.world.carrier_fences.locks_cell(&pos)
-            && self.game.pack.assets.registry.state(state).is_some()
+            && !self.at.lp.common.lv.world.carrier_fences.locks_cell(&pos)
+            && self.at.g.pack.assets.registry.state(state).is_some()
     }
 
     fn replace_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
         pos: [i32; 3],
         old: BlockStateId,
         state: BlockStateId,
         flags: i32,
     ) -> bool {
-        if !self.game.journal_set_block_flags(lp, pos, state, flags, true) {
+        if !self.at.g.journal_set_block_flags(&mut *self.at.lp, pos, state, flags, true) {
             return false;
         }
         let [x, y, z] = pos;
         let key = (x, y, z);
-        let replaces_entity = !self.game.res.behaviours().keeps_block_entity(old, state);
-        if replaces_entity && lp.common.lv.world.block_entities.contains_key(&key) {
-            self.game.journal_block_replacement(lp, key);
+        let replaces_entity = !self.at.g.res.behaviours().keeps_block_entity(old, state);
+        if replaces_entity && self.at.lp.common.lv.world.block_entities.contains_key(&key) {
+            self.at.g.journal_block_replacement(&mut *self.at.lp, key);
         }
-        if self.game.captures_placement(lp) && !lp.common.lv.world.block_entities.contains_key(&key) {
-            self.game.ensure_stateful_entity_table(lp);
-            let entity = self.game.with_placement_preview_level(&mut *self.lp, |_, level, _| {
+        if self.at.g.captures_placement(&*self.at.lp) && !self.at.lp.common.lv.world.block_entities.contains_key(&key) {
+            self.at.g.ensure_stateful_entity_table(&mut *self.at.lp);
+            let entity = self.at.g.with_placement_preview_level(&mut *self.at.lp, |_, level, _| {
                 level.new_block_entity_for_state(state)
             });
-            self.game.journal_stage_block_entity(lp, key, entity);
+            self.at.g.journal_stage_block_entity(&mut *self.at.lp, key, entity);
         } else if replaces_entity {
-            self.game.ensure_stateful_entity_table(lp);
-            if !lp.common.lv.world.block_entities.stateful_entity(state.0)
-                && self.game.res.facts().get(old).name != self.game.res.facts().get(state).name
-                && let Some(entity) = self.game.new_block_entity_for_state(lp, state)
+            self.at.g.ensure_stateful_entity_table(&mut *self.at.lp);
+            if !self.at.lp.common.lv.world.block_entities.stateful_entity(state.0)
+                && self.at.g.res.facts().get(old).name != self.at.g.res.facts().get(state).name
+                && let Some(entity) = self.at.g.new_block_entity_for_state(&mut *self.at.lp, state)
             {
-                self.game.journal_stage_block_entity(lp, key, Some(entity));
+                self.at.g.journal_stage_block_entity(&mut *self.at.lp, key, Some(entity));
             }
         }
         true
@@ -99,7 +98,7 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
     /// `Level.destroyBlock` in this level's journal. Resolve the loot and experience while
     /// the old state and block entity are still visible; publication follows vanilla order.
     pub(in crate::game::server_side) fn destroy_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
         pos: [i32; 3],
         drop: bool,
         tool: Option<&sunrise_items::items::ItemStack>,
@@ -107,30 +106,31 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
         collect: bool,
     ) -> Option<Vec<sunrise_items::items::ItemStack>> {
         let [x, y, z] = pos;
-        let old = lp.common.lv.world.block(x, y, z);
-        let behaviours = self.game.res.behaviours();
+        let old = self.at.lp.common.lv.world.block(x, y, z);
+        let behaviours = self.at.g.res.behaviours();
         let replacement = behaviours.legacy_block(behaviours.fluid(old));
-        if behaviours.is_air(old) || !self.can_replace_block(lp, pos, old, replacement) {
+        if behaviours.is_air(old) || !self.can_replace_block(pos, old, replacement) {
             return None;
         }
         if let Some(id) = behaviours.destroy_particle_event(old) {
-            self.queue(lp, PendingWrite::Event {
-                level: lp.common.lv.dim,
+            let level = self.at.lp.common.lv.dim;
+            self.queue(PendingWrite::Event {
+                level,
                 id,
                 pos,
                 data: old.0 as i32,
             });
         }
         let collected = if drop {
-            self.drop_resources(lp, pos, old, tool, breaker, collect)
+            self.drop_resources(pos, old, tool, breaker, collect)
         } else {
             Vec::new()
         };
         // Only storage (not listeners) is touched by this already-validated write.
-        if !self.replace_block(lp, pos, old, replacement, flags::UPDATE_ALL) {
+        if !self.replace_block(pos, old, replacement, flags::UPDATE_ALL) {
             return None;
         }
-        self.game.after_commit(lp, After::DestroyBlockGameEvent {
+        self.at.g.after_commit(&mut *self.at.lp, After::DestroyBlockGameEvent {
             pos,
             state: old,
             breaker,
@@ -143,7 +143,7 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
     /// spawn at commit. Nothing under `doTileDrops` false. With `collect`, the stacks come
     /// back instead of spawning.
     pub(in crate::game::server_side) fn drop_resources(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
         pos: [i32; 3],
         old: BlockStateId,
         tool: Option<&sunrise_items::items::ItemStack>,
@@ -152,25 +152,25 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
     ) -> Vec<sunrise_items::items::ItemStack> {
         let [x, y, z] = pos;
         let mut collected = Vec::new();
-        if self.game.level_rules().block_drops {
-            self.game.journal_block_loot_random(lp);
+        if self.at.g.level_rules().block_drops {
+            self.at.g.journal_block_loot_random(&mut *self.at.lp);
             // First access to container loot can fill the inventory and consume its loot table.
             let key = (x, y, z);
-            if lp.common.lv.world.block_entities.contains_key(&key)
-                && lp.common.lv
+            if self.at.lp.common.lv.world.block_entities.contains_key(&key)
+                && self.at.lp.common.lv
                     .world
                     .chunks
                     .get(&(x >> 4, z >> 4))
                     .and_then(|chunk| chunk.saved.as_ref())
                     .is_some_and(|saved| saved.pending_loot.contains_key(&key))
             {
-                self.game.journal_attachments(lp, 
+                self.at.g.journal_attachments(&mut *self.at.lp,
                     sunrise_mod_runtime::attachments::Holder::BlockEntity(pos),
                 );
             }
-            self.game.ensure_stateful_entity_table(lp);
+            self.at.g.ensure_stateful_entity_table(&mut *self.at.lp);
             let at = sunrise_core::position::BlockPos::new(x, y, z);
-            let (kept, items, orbs) = self.game.with_level_access(lp, false, |b, level, ticks| {
+            let (kept, items, orbs) = self.at.g.with_level_access(&mut *self.at.lp, false, |b, level, ticks| {
                 let items = level.spill.spawns.len();
                 let orbs = level.spill.orbs.len();
                 level.drop_tool = Some((key, tool.cloned()));
@@ -186,14 +186,14 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
             });
             collected = kept;
             if !items.is_empty() || !orbs.is_empty() {
-                self.game.after_commit(lp, After::BlockDropSpawns(items, orbs));
+                self.at.g.after_commit(&mut *self.at.lp, After::BlockDropSpawns(items, orbs));
             }
         }
         collected
     }
 
-    fn queue(&mut self, lp: &mut crate::game::server_side::ServerTurn, write: PendingWrite) -> bool {
-        self.game.after_commit(lp, After::LevelWrite(Box::new(write)));
+    fn queue(&mut self, write: PendingWrite) -> bool {
+        self.at.g.after_commit(&mut *self.at.lp, After::LevelWrite(Box::new(write)));
         true
     }
 }
@@ -209,11 +209,11 @@ macro_rules! read_level {
 impl LevelHost for JournalLevelWrite<'_, '_> {
     #[inline]
     fn block_states(&self) -> mod_api::BlockStates<'_> {
-        mod_api::BlockStates::of(&*self.game)
+        mod_api::BlockStates::of(&self.at)
     }
     #[inline]
     fn attachment_read_scope(&self) -> mod_api::AttachmentReadScope<'_> {
-        self.game.attachment_frame_borrow()
+        self.at.g.attachment_frame_borrow()
     }
     #[inline]
     fn dimension(&self) -> Option<mod_api::DimensionKey> {
@@ -244,7 +244,8 @@ impl LevelHost for JournalLevelWrite<'_, '_> {
     }
     #[inline]
     fn state_block(&self, state: BlockState) -> Option<&str> {
-        self.game
+        self.at
+            .g
             .pack
             .assets
             .registry
@@ -253,40 +254,40 @@ impl LevelHost for JournalLevelWrite<'_, '_> {
     }
     #[inline]
     fn tags(&self) -> &dyn Tags {
-        self.game
+        &self.at
     }
     #[inline]
     fn block_entity_data(&self, entity: BlockEntityRef) -> Option<Compound> {
-        self.game.block_entity_data(self.lp, entity)
+        self.at.g.block_entity_data(&*self.at.lp, entity)
     }
     #[inline]
     fn signal(&self, pos: [i32; 3], direction: Direction) -> Option<i32> {
-        self.game.level_signal(&*self.lp, self.level, pos, direction)
+        self.at.g.level_signal(&*self.at.lp, self.level, pos, direction)
     }
     #[inline]
     fn direct_signal(&self, pos: [i32; 3], direction: Direction) -> Option<i32> {
-        self.game.level_direct_signal(&*self.lp, self.level, pos, direction)
+        self.at.g.level_direct_signal(&*self.at.lp, self.level, pos, direction)
     }
     #[inline]
     fn direct_signal_to(&self, pos: [i32; 3]) -> Option<i32> {
-        self.game.level_direct_signal_to(&*self.lp, self.level, pos)
+        self.at.g.level_direct_signal_to(&*self.at.lp, self.level, pos)
     }
     #[inline]
     fn best_neighbor_signal(&self, pos: [i32; 3]) -> Option<i32> {
-        self.game.level_best_neighbor_signal(&*self.lp, self.level, pos)
+        self.at.g.level_best_neighbor_signal(&*self.at.lp, self.level, pos)
     }
     #[inline]
     fn has_neighbor_signal(&self, pos: [i32; 3]) -> Option<bool> {
-        Some(self.game.level_has_neighbor_signal(&*self.lp, self.level, pos))
+        Some(self.at.g.level_has_neighbor_signal(&*self.at.lp, self.level, pos))
     }
     #[inline]
     fn collision_shape(&self, pos: [i32; 3]) -> Option<mod_api::VoxelShape> {
         self.is_loaded(pos).then(|| {
             let [x, y, z] = pos;
             mod_api::__private::voxel_shape_from_core(super::native_state_shapes::collision_shape(
-                self.game.collision,
-                &self.lp.common.lv.world,
-                self.lp.common.lv.world.block(x, y, z),
+                self.at.g.collision,
+                &self.at.lp.common.lv.world,
+                self.at.lp.common.lv.world.block(x, y, z),
                 pos,
             ))
         })
@@ -297,16 +298,16 @@ impl LevelRandomHost for JournalLevelWrite<'_, '_> {
     #[inline]
     fn container_signal(&mut self, pos: [i32; 3]) -> Option<i32> {
         self.is_loaded(pos)
-            .then(|| self.game.stored_container_signal(&*self.lp, (pos[0], pos[1], pos[2])))
+            .then(|| self.at.g.stored_container_signal(&*self.at.lp, (pos[0], pos[1], pos[2])))
     }
     #[inline]
-    fn attachments<'a>(&mut self) -> &'a mut dyn AttachmentStore {
-        &mut crate::game::server_side::ServerAt { g: &mut *self.game, lp: &mut *self.lp }
+    fn attachments(&mut self) -> &mut dyn AttachmentStore {
+        &mut self.at
     }
     #[inline]
     fn lend_random(&mut self, draw: RandomDraw<'_>) {
         sunrise_gameplay_common::game::api_values::with_live_level_random(
-            &mut self.lp.common.lv.world.random,
+            &mut self.at.lp.common.lv.world.random,
             draw,
         );
     }
@@ -333,14 +334,14 @@ impl LevelTicksHost for JournalLevelWrite<'_, '_> {
         let pos = BlockPos::new(x, y, z);
         let Some(block) = sunrise_gameplay_common::game::api_values::behavior_block(
             block,
-            self.game.res.behaviours(),
+            self.at.g.res.behaviours(),
         ) else {
             return false;
         };
         let level = super::Dim::from_id(self.level.dimension_id());
         let priority = sunrise_gameplay_common::game::api_values::engine_tick_priority(priority);
-        self.lp.common.lv.block_ticks.blocks.chunk(pos.chunk()).is_some()
-            && self.queue(lp, PendingWrite::BlockTick(level, pos, block, delay, priority))
+        self.at.lp.common.lv.block_ticks.blocks.chunk(pos.chunk()).is_some()
+            && self.queue(PendingWrite::BlockTick(level, pos, block, delay, priority))
     }
     /// `scheduleTick(pos, fluid, delay, priority)`, queued when the transaction commits.
     fn schedule_fluid_tick_with_priority(
@@ -351,7 +352,7 @@ impl LevelTicksHost for JournalLevelWrite<'_, '_> {
         priority: mod_api::TickPriority,
     ) -> bool {
         FluidKind::from_name(fluid)
-            .is_some_and(|fluid| self.schedule_fluid_kind_tick(self.lp, pos, fluid, delay, priority))
+            .is_some_and(|fluid| self.schedule_fluid_kind_tick(pos, fluid, delay, priority))
     }
 }
 
@@ -359,7 +360,7 @@ impl JournalLevelWrite<'_, '_> {
     /// `scheduleTick(pos, fluid, delay, priority)` of an engine fluid, queued when the transaction
     /// commits; the delay counts from the commit. False for a chunk with no tick container.
     pub(super) fn schedule_fluid_kind_tick(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
         [x, y, z]: [i32; 3],
         fluid: FluidKind,
         delay: i32,
@@ -368,8 +369,8 @@ impl JournalLevelWrite<'_, '_> {
         let pos = BlockPos::new(x, y, z);
         let level = super::Dim::from_id(self.level.dimension_id());
         let priority = sunrise_gameplay_common::game::api_values::engine_tick_priority(priority);
-        lp.common.lv.block_ticks.fluids.chunk(pos.chunk()).is_some()
-            && self.queue(lp, PendingWrite::FluidTick(level, pos, fluid, delay, priority))
+        self.at.lp.common.lv.block_ticks.fluids.chunk(pos.chunk()).is_some()
+            && self.queue(PendingWrite::FluidTick(level, pos, fluid, delay, priority))
     }
 }
 
@@ -378,15 +379,15 @@ impl LevelWriteHost for JournalLevelWrite<'_, '_> {
     fn set_block(&mut self, pos: [i32; 3], state: BlockState, flags: BlockUpdateFlags) -> bool {
         state
             .try_into_engine(&())
-            .is_ok_and(|state| self.write_block(self.lp, pos, state, flags.bits()))
+            .is_ok_and(|state| self.write_block(pos, state, flags.bits()))
     }
     #[inline]
     fn remove_block(&mut self, pos: [i32; 3], moved: bool) -> bool {
         if !self.is_loaded(pos) {
             return false;
         }
-        let (replacement, flags) = self.game.level_removal_write(self.lp, pos, moved);
-        self.write_block(self.lp, pos, replacement, flags)
+        let (replacement, flags) = self.at.g.level_removal_write(&mut *self.at.lp, pos, moved);
+        self.write_block(pos, replacement, flags)
     }
     #[inline]
     fn set_block_property(
@@ -398,12 +399,12 @@ impl LevelWriteHost for JournalLevelWrite<'_, '_> {
     ) -> bool {
         let [x, y, z] = pos;
         sunrise_gameplay_common::game::native_hooks::with_property(
-            self.game.pack.assets.registry,
-            self.lp.common.lv.world.block(x, y, z),
+            self.at.g.pack.assets.registry,
+            self.at.lp.common.lv.world.block(x, y, z),
             key,
             value,
         )
-        .is_some_and(|state| self.write_block(lp, pos, state, flags.bits()))
+        .is_some_and(|state| self.write_block(pos, state, flags.bits()))
     }
     #[inline]
     fn play_sound(
@@ -414,12 +415,12 @@ impl LevelWriteHost for JournalLevelWrite<'_, '_> {
         volume: f32,
         pitch: f32,
     ) -> bool {
-        if self.game.server.lan.is_none()
+        if self.at.g.server.lan.is_none()
             || !sunrise_gameplay_common::game::native_hooks::sound_id(sound)
         {
             return false;
         }
-        self.game.emit_level_effect(self.lp, PendingWrite::Sound {
+        self.at.g.emit_level_effect(&mut *self.at.lp, PendingWrite::Sound {
             sound: NativeSound {
                 dimension: self.level.dimension_id(),
                 sound: sound.to_owned(),
@@ -448,12 +449,12 @@ impl LevelWriteHost for JournalLevelWrite<'_, '_> {
         count: i32,
     ) -> bool {
         let (Ok(options), Ok(state)) = (
-            options.try_into_engine(GameItems::items(&*self.game)),
+            options.try_into_engine(GameItems::items(&*self.at.g)),
             state.try_into_engine(&()),
         ) else {
             return false;
         };
-        let registry = self.game.pack.assets.registry;
+        let registry = self.at.g.pack.assets.registry;
         if !sunrise_gameplay_common::game::native_hooks::mod_particles_ok(
             &options,
             state,
@@ -471,7 +472,7 @@ impl LevelWriteHost for JournalLevelWrite<'_, '_> {
         else {
             return false;
         };
-        self.queue(self.lp, PendingWrite::Particles(ServerQueuedParticle {
+        self.queue(PendingWrite::Particles(ServerQueuedParticle {
             dimension: self.level.dimension_id(),
             particle,
             at,
@@ -487,8 +488,8 @@ impl LevelWriteHost for JournalLevelWrite<'_, '_> {
         sunrise_gameplay_common::game::mod_api_host::level_event_data_ok(
             id,
             data,
-            self.game.res.facts().states.len(),
-        ) && self.queue(self.lp, PendingWrite::Event {
+            self.at.g.res.facts().states.len(),
+        ) && self.queue(PendingWrite::Event {
             level: super::Dim::from_id(self.level.dimension_id()),
             id,
             pos,
@@ -541,12 +542,13 @@ impl ServerGame<'_> {
         }
         struct Restore<'g, 'a> {
             game: &'g mut crate::game::ServerGame<'a>,
+            lp: &'g mut crate::game::server_side::ServerTurn,
             back: super::Dim,
         }
         impl Drop for Restore<'_, '_> {
             fn drop(&mut self) {
                 if self.lp.common.lv.dim != self.back
-                    && let Err(e) = self.game.enter_level(lp, self.back)
+                    && let Err(e) = self.game.enter_level(&mut *self.lp, self.back)
                 {
                     log::error!(
                         "could not restore {} after effect replay: {e}",
@@ -555,8 +557,8 @@ impl ServerGame<'_> {
                 }
             }
         }
-        let guard = Restore { game: self, back };
-        Some(f(guard.game))
+        let guard = Restore { game: self, lp, back };
+        Some(f(guard.game, guard.lp))
     }
 
     /// Queue a validated level, entity, or player effect immediately, or defer pure delivery to

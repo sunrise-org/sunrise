@@ -57,7 +57,7 @@ impl crate::game::ServerGame<'_> {
                 last: SLOTS as u32 - 1,
             });
         }
-        let set = turn.run(lp, self, |game| {
+        let set = turn.run(lp, self, |game, lp| {
             game.journal_player(lp, player.uuid());
             if let Some(key) = lp.pl.ender_open {
                 game.journal_block_entity(lp, key);

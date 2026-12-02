@@ -61,7 +61,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// A player's body, where it is kept now.
     pub(in crate::game) fn native_player_body<'a>(
-        &self, lp: &'a crate::game::server_side::ServerTurn,
+        &'a self, lp: &'a crate::game::server_side::ServerTurn,
         t: Target,
     ) -> Option<&'a sunrise_sim::motion::PlayerMotion> {
         match t {
@@ -71,7 +71,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game) fn native_player_body_mut<'a>(
-        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         t: Target,
     ) -> Option<&'a mut sunrise_sim::motion::PlayerMotion> {
         match t {

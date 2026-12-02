@@ -1097,7 +1097,7 @@ impl crate::game::ServerGame<'_> {
         // `source.doTeamsAllowDamage(entity)`: the exploding mob spares its
         // team mates when its team has no friendly fire (they are still pushed).
         let exploding = lp.pl.combat.0.explosion_source;
-        let teams_allow = |g: &Self, victim: Option<&sunrise_game_data::scoreboard::Team>| {
+        let teams_allow = |g: &Self, lp: &crate::game::server_side::ServerTurn, victim: Option<&sunrise_game_data::scoreboard::Team>| {
             exploding.is_none_or(|id| {
                 sunrise_game_data::scoreboard::teams_allow_damage(g.mob_team(lp, id), victim)
             })
@@ -1332,7 +1332,7 @@ impl crate::game::ServerGame<'_> {
                     _ if !hurts => {}
                     EntityHandle::Mob(i) => {
                         let victim = lp.common.lv.entities.mobs[i].core.id;
-                        let hurtable = teams_allow(self, self.mob_team(lp, victim));
+                        let hurtable = teams_allow(self, &*lp, self.mob_team(&*lp, victim));
                         // The exploding mob is the damage source's entity, so
                         // victims it kills drop its charged-creeper loot
                         // (`Creeper.killedEntity`).
@@ -1966,7 +1966,7 @@ impl crate::game::ServerGame<'_> {
             Some(e) => source.with_damage_direct(e.direct.0, Some(e.direct.1), e.direct.2),
             None => source,
         };
-        let blast = |g: &mut Self| {
+        let blast = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
             let damage_type = g.blast_damage_type(lp);
             g.server_explode_as_source(lp, center, radius, interaction, fire, damage_type, None, source)
         };
@@ -1977,7 +1977,7 @@ impl crate::game::ServerGame<'_> {
                 let attack = self.blast_owner_attack(lp);
                 self.with_attack(lp, attack, blast)
             }
-            None => blast(self),
+            None => blast(self, lp),
             Some(ExplicitBlastSource {
                 direct: (id, kind, _),
                 cause,

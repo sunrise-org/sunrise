@@ -13,7 +13,7 @@ impl crate::game::ServerGame<'_> {
 
     /// Select a current, resident server level's stream without bringing the level into place.
     pub(in crate::game) fn level_random_mut<'a>(
-        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         level: LevelRef,
     ) -> Option<&'a mut LegacyRandom> {
         if !self.common.is_logical_server() || !self.level_handle_current(lp, level) {

@@ -724,13 +724,13 @@ impl crate::game::ServerGame<'_> {
         target: Vec3,
     ) -> Result<Vec3> {
         let bottom_center = sunrise_sim::end_gateway::bottom_center;
-        let find_exit = |game: &Self, exit: [i32; 3]| {
+        let find_exit = |game: &Self, lp: &crate::game::server_side::ServerTurn, exit: [i32; 3]| {
             let p = game.tallest_block(lp, [exit[0], exit[1] + 2, exit[2]], 5, false);
             [p[0], p[1] + 1, p[2]]
         };
         match job {
             GatewayJob::Known { exit, exact } => Ok(bottom_center(exit_target(exit, exact, |e| {
-                find_exit(self, e)
+                find_exit(self, &*lp, e)
             }))),
             GatewayJob::Find { gateway, exact } => {
                 if !lp.common.lv
@@ -745,7 +745,7 @@ impl crate::game::ServerGame<'_> {
                 let known = self.known_gateway_exit(lp, gateway);
                 if let Some((exit, exact)) = known {
                     return Ok(bottom_center(exit_target(exit, exact, |e| {
-                        find_exit(self, e)
+                        find_exit(self, &*lp, e)
                     })));
                 }
                 // findExitPortalXZPosTentative over the loaded chunks.
@@ -812,7 +812,7 @@ impl crate::game::ServerGame<'_> {
                 // setExitPosition keeps the gateway's own exactTeleport.
                 self.set_gateway_exit(lp, gateway, exit, exact)?;
                 Ok(bottom_center(exit_target(exit, exact, |e| {
-                    find_exit(self, e)
+                    find_exit(self, &*lp, e)
                 })))
             }
         }

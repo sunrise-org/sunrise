@@ -392,7 +392,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// Execute only on a detached menu. The caller decides if and when to publish it.
     pub(in crate::game::server_side) fn read_merchant_menu(
-        &self, lp: &mut crate::game::server_side::ServerTurn,
+        &self, lp: &crate::game::server_side::ServerTurn,
         conn: u32,
         gm: &GuestMerchant,
         run: MerchantRun<'_>,
@@ -428,8 +428,9 @@ impl crate::game::ServerGame<'_> {
         let host = self.server.lan.as_ref()?;
         let g = host.hub.guest(conn)?;
         let (player_uuid, player_entity_id) = (g.uuid, g.entity_id);
+        let at = sunrise_gameplay_common::game::SideGame::at_ref(self, lp);
         let env = Env {
-            crafting_remainder: Some(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }),
+            crafting_remainder: Some(&at),
             player: Some(player_uuid),
             player_entity_id: Some(player_entity_id),
             loop_context: &self.common.loop_context,
@@ -445,7 +446,7 @@ impl crate::game::ServerGame<'_> {
             limited_crafting: host.hub.limited_crafting,
             can_equip: None,
             known_recipes: Some(&g.recipe_book),
-            slot_rules: Some(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }),
+            slot_rules: Some(&at),
             stacked: None,
         };
         let mut menu = Menu::new(Kind::Merchant);
@@ -560,7 +561,7 @@ impl crate::game::ServerGame<'_> {
         let pickup = self.stacked_pickup(lp, 
             route,
             frozen,
-            move |game, lp| {
+            move |game| {
                 let now = game
                     .server
                     .lan
@@ -592,8 +593,9 @@ impl crate::game::ServerGame<'_> {
                 took
             },
             |game, lp, answer| {
-                game.journal_guest_click(conn);
+                game.journal_guest_click(lp, conn);
                 handled = game.lan_merchant_op_with(
+                    lp,
                     conn,
                     Some(p.container),
                     false,

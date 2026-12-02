@@ -11,7 +11,7 @@ impl crate::game::ServerGame<'_> {
         &mut self, lp: &mut crate::game::server_side::ServerTurn,
         living: mod_api::LivingRef,
         vanilla: sunrise_sim::breathing::Breath,
-        unchanged: impl FnOnce(&Self) -> bool,
+        unchanged: impl FnOnce(&Self, &crate::game::server_side::ServerTurn) -> bool,
     ) -> Option<sunrise_sim::breathing::Breath> {
         let mut breath = vanilla;
         let failures = mod_api::runtime::isolated_failures();
@@ -22,7 +22,7 @@ impl crate::game::ServerGame<'_> {
                 &mut breath.consume,
                 &mut breath.refill,
             );
-            if mod_api::runtime::isolated_failures() == failures && unchanged(game) {
+            if mod_api::runtime::isolated_failures() == failures && unchanged(game, lp) {
                 Ok(())
             } else {
                 Err(())
@@ -38,7 +38,7 @@ impl crate::game::ServerGame<'_> {
         let living = self
             .entity(lp, pause.mob)
             .and_then(|entity| self.living(lp, entity))?;
-        self.ask_breath(lp, living, pause.step.vanilla, |game| {
+        self.ask_breath(lp, living, pause.step.vanilla, |_, lp| {
             lp.common.lv.entities.mobs.iter().any(|m| pause.still_valid(m))
         })
     }
@@ -50,7 +50,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<sunrise_sim::breathing::Breath> {
         let id = self.native_acting_entity(lp);
         let living = self.entity(lp, id).and_then(|entity| self.living(lp, entity))?;
-        self.ask_breath(lp, living, step.vanilla, move |game| {
+        self.ask_breath(lp, living, step.vanilla, move |_, lp| {
             lp.common.pl
                 .player
                 .as_ref()
@@ -64,7 +64,7 @@ impl crate::game::ServerGame<'_> {
         step: sunrise_sim::breathing::AirStep,
     ) -> Option<sunrise_sim::breathing::Breath> {
         let living = self.entity(lp, id).and_then(|entity| self.living(lp, entity))?;
-        self.ask_breath(lp, living, step.vanilla, move |game| {
+        self.ask_breath(lp, living, step.vanilla, move |_, lp| {
             lp.common.lv
                 .entities
                 .armor_stands

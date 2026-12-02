@@ -36,6 +36,7 @@ pub(in crate::game) struct VaultEject {
 pub(in crate::game) struct Players<'g, 'a> {
     pub(in crate::game) time: i64,
     pub(in crate::game) game: &'g crate::game::ServerGame<'a>,
+    pub(in crate::game) lp: &'g crate::game::server_side::ServerTurn,
     pub(in crate::game) players: std::cell::OnceCell<Vec<VaultPlayer>>,
 }
 impl VaultLevel for Players<'_, '_> {
@@ -120,6 +121,7 @@ impl ServerGame<'_> {
         let players = Players {
             time: lp.common.lv.world.game_time,
             game: self,
+            lp: &*lp,
             players: std::cell::OnceCell::new(),
         };
         let seed = self.common.level.seed;

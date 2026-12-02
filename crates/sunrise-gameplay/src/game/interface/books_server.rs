@@ -255,7 +255,7 @@ impl crate::game::ServerGame<'_> {
                     .map_or_else(String::new, |s| s.value.to_string()),
             )
         });
-        if let Some(stack) = self.common.held_mut(&lp.common) {
+        if let Some(stack) = self.common.held_mut(&mut lp.common) {
             stack.data_mut().written = Some(book);
         }
         changed
@@ -311,7 +311,8 @@ impl crate::game::ServerGame<'_> {
         };
         let mut menu = Menu::new(Kind::Lectern);
         menu.set_registry_id(Some("minecraft:lectern"));
-        menu.set_slot(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp)), 0, l.book.clone());
+        let at = sunrise_gameplay_common::game::SideGame::at_ref(self, lp);
+        menu.set_slot(&self.menu_env(lp, &at), 0, l.book.clone());
         menu.data[0] = l.page;
         Some(menu)
     }

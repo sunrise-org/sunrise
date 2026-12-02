@@ -106,6 +106,7 @@ pub struct TakeAttempt {
 pub struct TakeAsk<'q, 'g> {
     pub game: &'q ServerGame<'g>,
     pub attempt: &'q mut TakeAttempt,
+    pub lp: &'q crate::game::server_side::ServerTurn,
 }
 
 impl TakeAttempt {
@@ -113,7 +114,7 @@ impl TakeAttempt {
     /// `pos`, when its type listens: `None` keeps the declared output slots, and an entity,
     /// state or stack the API cannot represent refuses the take.
     fn ask(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self, lp: &crate::game::server_side::ServerTurn,
         game: &ServerGame<'_>,
         pos: Pos,
         entity: &sunrise_level::containers::ModBlockEntity,
@@ -168,14 +169,14 @@ impl TakeAttempt {
 
 impl TakeThroughFace for TakeAsk<'_, '_> {
     fn ask_take(
-        self, lp: &mut crate::game::server_side::ServerTurn,
+        self,
         pos: Pos,
         entity: &sunrise_level::containers::ModBlockEntity,
         slot: usize,
         stack: &ItemStack,
         face: Direction,
     ) -> Option<bool> {
-        self.attempt.ask(lp, self.game, pos, entity, slot, stack, face)
+        self.attempt.ask(self.lp, self.game, pos, entity, slot, stack, face)
     }
 }
 
@@ -192,7 +193,7 @@ impl ViewTestSlots for View {
 }
 
 impl ServerGame<'_> {
-    pub fn containers<'a>(&self, lp: &'a crate::game::server_side::ServerTurn) -> Containers<'_> {
+    pub fn containers<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn) -> Containers<'a> {
         Containers {
             world: &lp.common.lv.world,
             behaviours: self.common.res.behaviours(),
@@ -715,7 +716,7 @@ impl ServerGame<'_> {
     /// it (block, container entity or mod container) and nothing in its slots.
     /// Dropped items and container vehicles are left to the wake scans, which
     /// run before the hoppers tick.
-    pub(in crate::game::server_side) fn hopper_has_no_source(&self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) -> bool {
+    pub(in crate::game::server_side) fn hopper_has_no_source(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) -> bool {
         // A mod's transfer listener and a mod entity's item handler keep their
         // every-eligible-tick contract: an idle hopper that would call them
         // stays awake.
@@ -958,7 +959,7 @@ impl ServerGame<'_> {
             if went == 0 {
                 return Err(());
             }
-            take(game, went).map(|()| went).ok_or(())
+            take(game, lp, went).map(|()| went).ok_or(())
         })
         .unwrap_or(0)
     }
@@ -1317,8 +1318,9 @@ impl ServerGame<'_> {
                 let ask = TakeAsk {
                     game: self,
                     attempt: &mut attempt,
+                    lp: &*lp,
                 };
-                if !c.can_take_into(&mut lp.common, source, slot, &stack, Direction::Down, hopper, ask) {
+                if !c.can_take_into(source, slot, &stack, Direction::Down, hopper, ask) {
                     continue;
                 }
             }
@@ -1410,7 +1412,12 @@ impl ServerGame<'_> {
         let mut found: Vec<AutomationEntity> = Vec::new();
         let context = Some(side);
         let ask = |game: &mut Self, entity: EntityRef, has_game_answer: bool| {
-            let providers = mod_api::entity_providers(&ENTITY_AUTOMATION, &*game, entity, context)?;
+            let providers = mod_api::entity_providers(
+                &ENTITY_AUTOMATION,
+                &crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                entity,
+                context,
+            )?;
             providers.ask(&mut crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }, has_game_answer)
         };
         found.extend(vanilla.iter().copied().map(AutomationEntity::Container));
@@ -1437,10 +1444,10 @@ impl ServerGame<'_> {
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, ContainerTarget<'_>) -> R,
     ) -> Option<R> {
         if let Some(part) = self.item_part_at(lp, pos, side) {
-            return Some(f(self, ContainerTarget::Part(part)));
+            return Some(f(self, lp, ContainerTarget::Part(part)));
         }
         if let Some(view) = self.containers(lp).hopper_insertion_view(pos) {
-            return Some(f(self, ContainerTarget::View(&view)));
+            return Some(f(self, lp, ContainerTarget::View(&view)));
         }
         let centre = [
             f64::from(pos.0) + 0.5,
@@ -1449,9 +1456,9 @@ impl ServerGame<'_> {
         ];
         match self.automation_entity_at(lp, centre, side)? {
             AutomationEntity::Container(id) => {
-                self.with_entity_container(lp, id, |game, lp, view| f(game, ContainerTarget::View(view)))
+                self.with_entity_container(lp, id, |game, lp, view| f(game, lp, ContainerTarget::View(view)))
             }
-            AutomationEntity::Part(_, part) => Some(f(self, ContainerTarget::Part(part))),
+            AutomationEntity::Part(_, part) => Some(f(self, lp, ContainerTarget::Part(part))),
         }
     }
     /// Runs `f` on a container entity's items as a container, under the
@@ -1490,7 +1497,7 @@ impl ServerGame<'_> {
         };
         let key = (i32::MAX - 15, super::minecarts::CART_KEY_Y, id as i32);
         let (view, open) = self.lend_items(lp, key, &mut items);
-        let result = f(self, &view);
+        let result = f(self, lp, &view);
         self.reclaim_items(lp, key, open, &mut items);
         if let Some(i) = lp.common.lv
             .entities

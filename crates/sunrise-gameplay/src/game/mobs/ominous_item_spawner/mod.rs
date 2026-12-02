@@ -112,7 +112,7 @@ impl ServerGame<'_> {
         work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut sunrise_sim::join_seq::ResidentList<OminousItemSpawner>) -> R,
     ) -> R {
         let mut spawners = lp.common.lv.entities.ominous_spawners.lift();
-        let result = work(self, &mut spawners);
+        let result = work(self, lp, &mut spawners);
         lp.common.lv
             .entities
             .ominous_spawners

@@ -1547,8 +1547,8 @@ impl crate::game::ServerGame<'_> {
     ) -> Hurt {
         let owner = by_player.then_some(Who::Player);
         let guest = lp.pl.lan_acting.filter(|_| by_player);
-        let hit = |game: &mut Self| {
-            game.hit_special_full(lp, 
+        let hit = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
+            game.hit_special_full(lp,
                 id,
                 amount,
                 owner,
@@ -1566,7 +1566,7 @@ impl crate::game::ServerGame<'_> {
             let attack = self.projectile_attack(lp, shot);
             self.with_attack(lp, attack, hit)
         } else {
-            hit(self)
+            hit(self, lp)
         }
     }
     /// Full-source damage dispatch for a crystal (real entity id) or dragon part.
@@ -2147,7 +2147,7 @@ impl crate::game::ServerGame<'_> {
             }
             (id, join, outcome)
         };
-        let same_dragon = |game: &Self| {
+        let same_dragon = |game: &Self, lp: &crate::game::server_side::ServerTurn| {
             lp.common.lv.dim == dim
                 && !game.target_removed(lp, &Target::Dragon(id))
                 && lp.common.lv
@@ -2165,8 +2165,8 @@ impl crate::game::ServerGame<'_> {
             }
             DragonLethal::Pending(lethal) => {
                 // A death veto runs before the killing blow and kill credit; damage post runs last.
-                let apply_death = |game: &mut Self| -> Option<Option<u128>> {
-                    if !same_dragon(game)
+                let apply_death = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| -> Option<Option<u128>> {
+                    if !same_dragon(game, lp)
                         || lp.common.lv.entities.dragon.as_ref().is_none_or(|d| {
                             d.alive()
                                 || d.death_canceled
@@ -2186,7 +2186,7 @@ impl crate::game::ServerGame<'_> {
                     self.storage_scope(lp, |game, lp, _| {
                         let credited =
                             if game.dragon_death_canceled(lp, id, &hook_source, weapon.as_ref()) {
-                                if same_dragon(game)
+                                if same_dragon(game, lp)
                                     && let Some(d) = lp.common.lv.entities.dragon.as_mut()
                                 {
                                     d.death_canceled = !d.alive();
@@ -2196,12 +2196,12 @@ impl crate::game::ServerGame<'_> {
                                 }
                                 None
                             } else {
-                                apply_death(game)
+                                apply_death(game, lp)
                             };
                         (credited, true)
                     })
                 } else {
-                    apply_death(self)
+                    apply_death(self, lp)
                 };
                 if let Some(credited_player) = credited
                     && post_listened
@@ -2225,7 +2225,7 @@ impl crate::game::ServerGame<'_> {
                 if let Some(post) = lethal.post {
                     self.finish_damage_post(lp, id as i32, "minecraft:ender_dragon", post);
                 }
-                if same_dragon(self)
+                if same_dragon(self, lp)
                     && let Some(d) = lp.common.lv.entities.dragon.as_mut()
                     && d.phase.id() == lethal.phase_id
                 {
@@ -2234,7 +2234,7 @@ impl crate::game::ServerGame<'_> {
                 true
             }
         };
-        if revalidated && !same_dragon(self) {
+        if revalidated && !same_dragon(self, lp) {
             return hurt;
         }
         let Some(d) = lp.common.lv.entities.dragon.as_mut() else {

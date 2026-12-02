@@ -49,7 +49,7 @@ impl ServerGame<'_> {
 
     /// Lend an item in the active level and the first-write journal of its innermost open frame.
     pub(in crate::game) fn journal_item_fields<'a>(
-        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         index: usize,
     ) -> (
         &'a mut sunrise_sim::entities::ItemEntity,

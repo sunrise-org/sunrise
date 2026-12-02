@@ -70,7 +70,7 @@ impl crate::game::ServerGame<'_> {
             pos,
             world_random: Some(random), lp: &mut *lp
         };
-        scope.game.composter_layers(lp, pos, provider, None)
+        scope.game.composter_layers(&mut *scope.lp, pos, provider, None)
     }
     /// `ComposterBlock.addLayer` and level event 1500 for immediate vanilla callers.
     fn composter_add(

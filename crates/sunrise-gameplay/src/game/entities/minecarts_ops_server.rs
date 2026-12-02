@@ -22,7 +22,7 @@ impl ServerGame<'_> {
             .carts
             .extract(lp.common.lv.entities.carts[index].core.join)
             .unwrap();
-        let result = work(self, &mut cart);
+        let result = work(self, lp, &mut cart);
         lp.common.lv.entities.carts.put_back(index, cart);
         result
     }

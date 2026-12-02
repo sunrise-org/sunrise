@@ -135,7 +135,7 @@ impl RaidLevel for Lvl<'_, '_> {
     }
     fn ravager_can_spawn(&self, [x, y, z]: [i32; 3]) -> bool {
         let g = self.game;
-        let w = g.mob_world_base(lp, &[]);
+        let w = g.mob_world_base(self.lp, &[]);
         spawn_rules::is_spawn_position_ok("minecraft:ravager", Species::Ravager, &w, x, y, z)
             || w.block_name(x, y - 1, z) == "minecraft:snow"
                 && g.res.facts().is_air(self.lp.common.lv.world.block(x, y, z))
@@ -1495,7 +1495,7 @@ impl crate::game::ServerGame<'_> {
 impl crate::game::ServerGame<'_> {
     /// Sections holding a claimed village point of interest (a job site,
     /// bed or bell a villager has taken): `PoiManager.isVillageCenter`.
-    pub fn village_centers(&self, lp: &mut crate::game::server_side::ServerTurn) -> HashSet<(i32, i32, i32)> {
+    pub fn village_centers(&self, lp: &crate::game::server_side::ServerTurn) -> HashSet<(i32, i32, i32)> {
         let mut out = HashSet::new();
         let world = self.mob_world_base(lp, &[]);
         for m in &lp.common.lv.entities.mobs {
@@ -1599,7 +1599,7 @@ impl crate::game::ServerGame<'_> {
         sunrise_gameplay::village_siege::is_village(centers, pos)
     }
     pub fn level_is_village(
-        &self, lp: &mut crate::game::server_side::ServerTurn,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: mod_api::LevelRef,
         pos: [i32; 3],
     ) -> Result<bool, mod_api::LevelReadError> {
@@ -1623,7 +1623,7 @@ impl SiegeLevel for crate::game::server_side::ServerAt<'_, '_> {
         crate::game::ServerGame::surface_height(self.g,&*self.lp,  x, z)
     }
     fn biome_tag(&self, tag: &str, pos: [i32; 3]) -> bool {
-        self.g.natural_level(&mut *self.lp).biome_tag(tag, pos[0], pos[1], pos[2])
+        self.g.natural_level(&*self.lp).biome_tag(tag, pos[0], pos[1], pos[2])
     }
     fn check_zombie_spawn_rules(&mut self, [x, y, z]: [i32; 3]) -> bool {
         let mut random = std::mem::replace(
@@ -1646,7 +1646,8 @@ impl SiegeLevel for crate::game::server_side::ServerAt<'_, '_> {
     }
     fn village_siege_cancelled(&mut self, player: u128, attempted: [f64; 3]) -> bool {
         let mut canceled = false;
-        self.g.native_village_siege(&mut *self.lp, self.lp.common.lv.dim.id(), player, attempted, &mut canceled);
+        let dimension = self.lp.common.lv.dim.id();
+        self.g.native_village_siege(&mut *self.lp, dimension, player, attempted, &mut canceled);
         canceled
     }
 }

@@ -959,7 +959,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.native_leaves_flush(lp);
         // Every player in the box, the server's players too (0.6 x 1.8).
-        let strike_players = move |g: &mut Self| {
+        let strike_players = move |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
             if let Some(p) = lp.common.pl.player.as_ref().map(|p| p.position)
                 && meets([p.x, p.y, p.z], 0.3, 1.8)
                 && g.lightning_may_strike(lp, g.own_entity_id(lp) as u32, bolt)
@@ -977,7 +977,7 @@ impl crate::game::ServerGame<'_> {
                 g.hurt_player_by(lp, "minecraft:lightning_bolt", 5.0);
             }
         };
-        strike_players(self);
+        strike_players(self, lp);
         self.each_guest_hit(lp, strike_players);
         // Items run Entity.thunderHit, then the shared ItemEntity hurt path.
         let mut left = self.thunder_count(lp, strike, ThunderHit::Item);

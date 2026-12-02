@@ -114,7 +114,7 @@ impl crate::game::ServerGame<'_> {
                 .collect::<std::result::Result<_, _>>()?;
             SUBJECTS.set((handles, 0));
         }
-        let pass = |game: &mut Self| {
+        let pass = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
             for &pos in &positions {
                 if empty {
                     std::hint::black_box(pos);
@@ -123,30 +123,30 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         };
-        let tick = |game: &mut Self, count| {
+        let tick = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn, count| {
             for _ in 0..count {
                 if transaction {
                     // One ambient frame per pass, not per row or listener. Every row's first
                     // write in a frame pays for the same before-image in both modes.
                     game.storage_scope(lp, |game, lp, _| {
-                        pass(game);
+                        pass(game, lp);
                         ((), true)
                     });
                 } else {
-                    pass(game);
+                    pass(game, lp);
                 }
             }
         };
-        tick(self, WARMUP);
+        tick(self, lp, WARMUP);
         let expected = INITIAL_PROGRESS + if write { WARMUP + TICKS } else { 0 };
         recorder.measure_checked(
             &name,
             MACHINES as u64 * TICKS as u64,
             || {
-                tick(self, TICKS);
-                self
+                tick(self, lp, TICKS);
+                lp
             },
-            |game| {
+            |lp| {
                 if listening
                     && SUBJECTS.with_borrow(|s| s.1) != MACHINES * (TICKS + WARMUP) as usize
                 {

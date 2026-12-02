@@ -30,8 +30,12 @@ impl crate::game::ServerGame<'_> {
         let (from, to) = super::pick_ray::pick_ray_segment(eye, dir, reach);
         let mut pick = super::pick_ray::PickAccumulator::new(reach * reach);
         let mut best: Option<(usize, f64, [f64; 3])> = None;
-        for (i, c) in lp.common.lv.entities.cushions.iter().enumerate() {
-            if pick.consider_box(lp, self, c.id, from, to, aabb(c.bounds())) {
+        for i in 0..lp.common.lv.entities.cushions.len() {
+            let (id, area) = {
+                let c = &lp.common.lv.entities.cushions[i];
+                (c.id, aabb(c.bounds()))
+            };
+            if pick.consider_box(lp, self, id, from, to, area) {
                 let hit = pick.hovered.unwrap();
                 best = Some((i, hit.distance_sq.sqrt(), hit.point));
             }

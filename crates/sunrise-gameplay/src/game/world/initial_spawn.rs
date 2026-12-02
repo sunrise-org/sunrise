@@ -23,7 +23,7 @@ use sunrise_world::{
 };
 
 impl ServerGame<'_> {
-    fn spawn_columns<'a>(&self, lp: &'a crate::game::server_side::ServerTurn) -> Columns<'_, '_> {
+    fn spawn_columns<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn) -> Columns<'a, 'a> {
         Columns {
             world: &lp.common.lv.world,
             properties: &self.common.pack.assets.properties,

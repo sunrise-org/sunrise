@@ -48,7 +48,7 @@ pub fn spawn_near_player(lp: &mut crate::game::server_side::ServerTurn, l: &mut 
         }
     } else {
         let hut = l.structure_tag("minecraft:cats_spawn_in");
-        if l.structures_at(lp, pos).iter().any(|s| hut.contains(s))
+        if l.structures_at(pos).iter().any(|s| hut.contains(s))
             && hut_takes_cat(l.parts().mobs, pos)
         {
             spawn_cat(lp, l, pos, true);
@@ -68,7 +68,7 @@ pub fn spawn_cat(lp: &mut crate::game::server_side::ServerTurn, l: &mut dyn Cust
     };
     // `Cat.finalizeSpawn` asks `#cats_spawn_as_black` about the origin: `snapTo` runs after it, so a hut does not make it black.
     let black = l.structure_tag("minecraft:cats_spawn_as_black");
-    let at_origin = l.structures_at(lp, [0, 0, 0]);
+    let at_origin = l.structures_at([0, 0, 0]);
     if at_origin.iter().any(|s| black.contains(s))
         && let Some(m) = l.parts().mobs.iter_mut().find(|m| m.core.id == id)
     {
