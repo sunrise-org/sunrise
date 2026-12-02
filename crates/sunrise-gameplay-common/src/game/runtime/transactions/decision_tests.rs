@@ -424,7 +424,7 @@ fn single_apply_writes_once_publishes_once() {
     let (mut host, menu) = fixture();
     let decision = token(&mut host, &menu, menu.read(placement));
     let epoch = menu.inner.borrow().epoch;
-    assert_eq!(apply(&mut host, decision, Reply::Allow), Outcome::Applied);
+    assert_eq!(apply(&mut (), &mut host, decision, Reply::Allow), Outcome::Applied);
     // Placement is two writes (cursor, slot), each advancing the epoch once.
     assert_eq!(menu.inner.borrow().epoch.0, epoch.0 + 2);
     assert_eq!(host.applies, 1);
@@ -445,7 +445,7 @@ fn every_refused_outcome_consumes_token_without_writes() {
         let decision = token(&mut host, &menu, menu.read(placement));
         menu.edit(&mut host, |s| s.cursor = stack("minecraft:stone", 4));
         let epoch = menu.inner.borrow().epoch;
-        assert_ne!(apply(&mut host, decision, reply), Outcome::Applied);
+        assert_ne!(apply(&mut (), &mut host, decision, reply), Outcome::Applied);
         assert_eq!(menu.inner.borrow().epoch, epoch);
         host.close(false);
         assert_eq!(menu.read(Clone::clone), state());
@@ -536,6 +536,7 @@ fn save_during_action_savepoint_refused() {
 fn no_subscriber_zero_decision_allocations_same_baseline_effect_order() {
     let (mut host, menu) = fixture();
     let outcome = route(
+        &mut (),
         false,
         &mut host,
         &menu,
@@ -549,7 +550,7 @@ fn no_subscriber_zero_decision_allocations_same_baseline_effect_order() {
             Outcome::Applied
         },
         |_, _| panic!("allocated subscribed plan"),
-        |_| panic!("dispatch"),
+        |_, _| panic!("dispatch"),
     );
     assert_eq!(outcome, Ok(Outcome::Applied));
     assert_eq!((host.decisions, host.dispatches), (0, 0));
@@ -753,7 +754,7 @@ fn token_from_another_session_invalid_input_zero_mutations() {
     other.open_action(&mut (), menu.id);
     let epoch = menu.inner.borrow().epoch;
     assert_eq!(
-        apply(&mut other, decision, Reply::Allow),
+        apply(&mut (), &mut other, decision, Reply::Allow),
         Outcome::InvalidInput(InvalidReason::ForeignSavepoint)
     );
     assert_eq!(menu.inner.borrow().epoch, epoch);
