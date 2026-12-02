@@ -1038,6 +1038,15 @@ impl Levels {
                     "{} already holds a level; the stored one is dropped",
                     dim.id()
                 );
+                let replaced = slot.level.replace(level);
+                if self.closed_shell == Some(dim) {
+                    self.closed_shell = None;
+                    self.shell_generation = self
+                        .shell_generation
+                        .checked_add(1)
+                        .expect("closed shell generations exhausted");
+                }
+                return replaced;
             }
             slot.level.replace(level)
         } else {
@@ -1051,7 +1060,7 @@ impl Levels {
         }
     }
 
-    fn put_back(&mut self, level: Parked, now_held: Option<Dim>, strict: bool) {
+    fn put_back(&mut self, level: Parked, now_held: Option<Dim>, strict: bool) -> Option<Parked> {
         let label = level.lv.dim;
         let displaced_slot;
         let displaced_level;
@@ -1070,9 +1079,14 @@ impl Levels {
                         home.id(),
                         label.id()
                     );
-                    if self.closed_shell == Some(label) {
+                    if self.closed_shell == Some(label) && self.closed_shell != Some(home) {
                         self.closed_shell = None;
+                        self.shell_generation = self
+                            .shell_generation
+                            .checked_add(1)
+                            .expect("closed shell generations exhausted");
                     }
+                    self.order.retain(|&announced| announced != home);
                     Some(self.slots.remove(other as usize))
                 } else {
                     None
@@ -1093,8 +1107,9 @@ impl Levels {
                 self.held = now_held;
             }
         }
-        drop(displaced_slot);
-        drop(displaced_level);
+        displaced_slot
+            .and_then(|slot| slot.level)
+            .or(displaced_level)
     }
 
     /// Fills `dim`'s slot, creating and ranking it if missing: for a level that was never in hand.
@@ -1105,7 +1120,7 @@ impl Levels {
 
     /// The level that just left the hand goes back to its own slot, relabelled in place if the turn relabelled it.
     pub(in crate::game) fn park_left(&mut self, level: Parked, now_held: Option<Dim>) {
-        self.put_back(level, now_held, true);
+        drop(self.put_back(level, now_held, true));
     }
 
     /// Removes the slot: the level closes.
@@ -1175,32 +1190,38 @@ impl Levels {
         (self.scope, self.reset_generation, generation)
     }
 
-    /// Puts the level a turn held back to rest and names it as the one the next turn takes.
-    pub(in crate::game) fn rest(&mut self, server: Box<ServerLevel>, lv: Box<CommonLevel>) {
+    /// Puts the level a turn held back to rest and names it as the one the next turn takes; returns any displaced level.
+    pub(in crate::game) fn rest(
+        &mut self,
+        server: Box<ServerLevel>,
+        lv: Box<CommonLevel>,
+    ) -> Option<Parked> {
         let dim = lv.dim;
         let level = Parked {
             server,
             lv,
             lan_states: Default::default(),
         };
-        self.put_back(level, None, true);
+        let displaced = self.put_back(level, None, true);
         self.last = Some(dim);
+        displaced
     }
 
-    /// As `rest`, never asserting: a slot that is already full drops its level.
+    /// As `rest`, never asserting: returns any displaced level so the caller drops it after restoring all turn state.
     pub(in crate::game) fn rest_after_unwind(
         &mut self,
         server: Box<ServerLevel>,
         lv: Box<CommonLevel>,
-    ) {
+    ) -> Option<Parked> {
         let dim = lv.dim;
         let level = Parked {
             server,
             lv,
             lan_states: Default::default(),
         };
-        self.put_back(level, None, false);
+        let displaced = self.put_back(level, None, false);
         self.last = Some(dim);
+        displaced
     }
 
     /// Takes the level the last turn released into hand.
@@ -3833,18 +3854,20 @@ mod tests {
                                 .reset_active_closed_for_test(Dim::Overworld);
                         });
 
-                        // Relabelling a closed shell moves the marker and keeps rest invariants intact.
-                        game.with_turn(|game, lp| {
+                        // Relabelling a closed shell moves the marker, preserves its generation, and keeps rest invariants intact.
+                        let shell_gen_before = game.with_turn(|game, lp| {
                             game.server.levels.0.clear();
                             game.server.levels.0.open_incarnation(Dim::Overworld);
                             game.server.levels.0.close_incarnation(Dim::Overworld);
                             game.server.levels.0.mark_closed_shell(Dim::Overworld);
                             lp.common.lv.dim = Dim::Overworld;
+                            game.server.levels.0.shell_identity()
                         });
                         game.with_turn(|_, lp| {
                             lp.common.lv.dim = Dim::End;
                         });
                         assert_eq!(game.server.levels.0.closed_shell, Some(Dim::End));
+                        assert_eq!(game.server.levels.0.shell_identity(), shell_gen_before);
                         game.with_turn(|game, lp| {
                             assert!(
                                 game.server
@@ -3857,7 +3880,50 @@ mod tests {
                             lp.common.lv.dim = Dim::Overworld;
                         });
 
-                        // A panicking destructor on a parked level during clear must preserve the original payload.
+                        // Overwriting a parked shell through the no-held-slot fallback clears the marker and bumps its identity.
+                        let overwritten_shell_gen = game.with_turn(|game, lp| {
+                            game.server.levels.0.clear();
+                            game.server.levels.0.open_incarnation(Dim::Overworld);
+                            game.server.levels.0.close_incarnation(Dim::Overworld);
+                            game.server.levels.0.mark_closed_shell(Dim::Overworld);
+                            lp.common.lv.dim = Dim::Overworld;
+                            let shell_id = game.server.levels.0.shell_identity();
+                            game.enter_level(lp, Dim::Nether).unwrap();
+                            shell_id
+                        });
+                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            game.with_turn(|game, lp| {
+                                game.server.levels.0.forget_held_slot();
+                                lp.common.lv.dim = Dim::Overworld;
+                                panic!("fallback overwrite");
+                            });
+                        }));
+                        assert_eq!(game.server.levels.0.closed_shell, None);
+                        assert_ne!(game.server.levels.0.shell_identity(), overwritten_shell_gen);
+
+                        // Overwriting a parked shell through a held-slot collision clears the marker, bumps its identity, and retires the old announced dim.
+                        let collided_shell_gen = game.with_turn(|game, lp| {
+                            game.server.levels.0.clear();
+                            lp.common.lv.dim = Dim::Overworld;
+                            game.enter_level(lp, Dim::Nether).unwrap();
+                            game.native_level_closed(lp, Dim::Nether);
+                            game.server.levels.0.mark_closed_shell(Dim::Nether);
+                            let shell_id = game.server.levels.0.shell_identity();
+                            game.enter_level(lp, Dim::Overworld).unwrap();
+                            game.server.levels.0.announce(Dim::Overworld);
+                            shell_id
+                        });
+                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            game.with_turn(|_, lp| {
+                                lp.common.lv.dim = Dim::Nether;
+                                panic!("held collision overwrite");
+                            });
+                        }));
+                        assert_eq!(game.server.levels.0.closed_shell, None);
+                        assert_ne!(game.server.levels.0.shell_identity(), collided_shell_gen);
+                        assert!(!game.server.levels.0.order.contains(&Dim::Overworld));
+
+                        // A panicking destructor on a parked level during clear or unwind displacement preserves the original payload.
                         struct PanicOnDrop;
                         impl Drop for PanicOnDrop {
                             fn drop(&mut self) {
@@ -3877,6 +3943,8 @@ mod tests {
                             )
                             .unwrap();
                         game.with_turn(|game, lp| {
+                            game.server.levels.0.clear();
+                            lp.common.lv.dim = Dim::Overworld;
                             game.enter_level(lp, Dim::Nether).unwrap();
                             lp.common.lv.world.attachments.unbind_index();
                             panic_key
@@ -3902,6 +3970,35 @@ mod tests {
                         );
                         let recovered_dim = game.with_turn(|_, lp| lp.common.lv.dim);
                         assert_eq!(recovered_dim, Dim::Overworld);
+
+                        // Release-time displacement during unwind keeps both operands restored and preserves the body panic.
+                        game.with_turn(|game, lp| {
+                            game.enter_level(lp, Dim::Nether).unwrap();
+                            lp.common.lv.world.attachments.unbind_index();
+                            panic_key
+                                .set(
+                                    &mut lp.common.lv.world.attachments,
+                                    sunrise_mod_runtime::attachments::Holder::Level,
+                                    PanicOnDrop,
+                                )
+                                .unwrap();
+                            game.enter_level(lp, Dim::Overworld).unwrap();
+                        });
+                        let displace_panic =
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                game.with_turn(|_, lp| {
+                                    lp.common.lv.dim = Dim::Nether;
+                                    panic!("body panic");
+                                });
+                            }));
+                        let body_payload = displace_panic.expect_err("body panicked");
+                        assert_eq!(
+                            body_payload.downcast_ref::<&str>().copied(),
+                            Some("body panic"),
+                            "displaced destructor panic must not mask the body panic"
+                        );
+                        let after_displace_dim = game.with_turn(|_, lp| lp.common.lv.dim);
+                        assert_eq!(after_displace_dim, Dim::Nether);
                     });
                 });
             },

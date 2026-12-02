@@ -1137,11 +1137,12 @@ impl ServerGame<'_> {
             lv: server,
             pl: server_pl,
         } = turn;
-        self.server.levels.0.rest(server, lv);
+        let displaced = self.server.levels.0.rest(server, lv);
         self.server.own_player = Some(server_side::lan_actions_server::PlayerBoxes {
             common: pl,
             server: server_pl,
         });
+        drop(displaced);
     }
 
     fn release_turn_after_unwind(&mut self, turn: server_side::ServerTurn) {
@@ -1150,10 +1151,16 @@ impl ServerGame<'_> {
             lv: server,
             pl: server_pl,
         } = turn;
-        self.server.levels.0.rest_after_unwind(server, lv);
+        let displaced = self.server.levels.0.rest_after_unwind(server, lv);
         self.server.own_player = Some(server_side::lan_actions_server::PlayerBoxes {
             common: pl,
             server: server_pl,
         });
+        if let Some(displaced) = displaced
+            && std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || drop(displaced)))
+                .is_err()
+        {
+            log::error!("a displaced level's destructor panicked while releasing an unwound turn");
+        }
     }
 }
