@@ -263,7 +263,8 @@ impl ServerGame<'_> {
                     .unwrap_or((0, String::new()));
                 let mut result = gs.menu.slot(3).cloned();
                 self.native_prepare_smithing(uuid, &name, gs.pos, &mut result);
-                let env = self.menu_env();
+                let __at = sunrise_gameplay_common::game::SideGame::at_ref(&self, lp);
+                let env = self.menu_env(lp, &__at);
                 gs.menu.set_slot(&env, 3, result);
             }
             self.lan_station_sounds(&mut gs);
@@ -517,9 +518,9 @@ impl ServerGame<'_> {
             if charge != 0 {
                 let _ = self.as_guest_at(gi, conn, |g, lp| g.give_levels(charge));
             }
-            menu.anvil_take_material(&self.menu_env());
+            menu.anvil_take_material(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp)));
             self.lan_station_deliver_result(gi, StationKind::Anvil, pos, menu);
-            menu.anvil_take_input(&self.menu_env());
+            menu.anvil_take_input(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp)));
             self.lan_station_deliver_result(gi, StationKind::Anvil, pos, menu);
             menu.combined = false;
             self.anvil_used(pos, menu.creative);
@@ -546,7 +547,7 @@ impl ServerGame<'_> {
                 let xp = if take.xp >= 0 {
                     take.xp
                 } else {
-                    let amount = take.vanilla_amount(&self.menu_env());
+                    let amount = take.vanilla_amount(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp)));
                     self.journal_level_random();
                     sunrise_sim::stations::grindstone_xp_roll(
                         amount,
@@ -556,11 +557,11 @@ impl ServerGame<'_> {
                 GrindstoneTakeEdits::initial(xp)
             };
             self.grindstone_award(pos, edits.xp.max(0) as u32);
-            menu.set_slot(&self.menu_env(), 0, edits.new_top);
+            menu.set_slot(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp)), 0, edits.new_top);
             self.lan_station_deliver_result(gi, StationKind::Grindstone, pos, menu);
-            menu.set_slot(&self.menu_env(), 1, edits.new_bottom);
+            menu.set_slot(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp)), 1, edits.new_bottom);
             self.lan_station_deliver_result(gi, StationKind::Grindstone, pos, menu);
-            menu.grindstone_inputs_changed(&self.menu_env());
+            menu.grindstone_inputs_changed(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp)));
             self.lan_station_deliver_result(gi, StationKind::Grindstone, pos, menu);
         }
     }
@@ -737,7 +738,8 @@ impl ServerGame<'_> {
         if entered.is_none() {
             return;
         }
-        let env = self.menu_env();
+        let __at = sunrise_gameplay_common::game::SideGame::at_ref(&self, lp);
+        let env = self.menu_env(lp, &__at);
         let lapis = gs.menu.slot(1).cloned().filter(|_| !creative).map(|mut l| {
             l.count = l.count.saturating_sub(need as u32);
             l

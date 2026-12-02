@@ -117,7 +117,7 @@ impl crate::game::ClientGame<'_> {
         {
             let env = Env {
                 enchantments: self.item_enchantments(),
-                ..self.menu_env()
+                ..self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp))
             };
             for (i, stack) in before.iter().enumerate() {
                 menu.set_slot(&env, i, stack.clone());
@@ -631,7 +631,7 @@ impl crate::game::ClientGame<'_> {
             trade: None,
             maps: None,
             can_equip: Some(&menu_can_equip),
-            ..self.menu_env()
+            ..self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp))
         };
         menu.creative = creative;
         // A client predicts with the server's crafting result, never its own.
@@ -912,7 +912,7 @@ impl crate::game::ClientGame<'_> {
         let mut rest = {
             let env = Env {
                 enchantments: self.item_enchantments(),
-                ..self.menu_env()
+                ..self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp))
             };
             menu.start_click(&env, slot, button, input)
         }?;
@@ -922,12 +922,12 @@ impl crate::game::ClientGame<'_> {
                 menu.record_anvil_charge();
                 menu.anvil_take_material(&Env {
                     enchantments: self.item_enchantments(),
-                    ..self.menu_env()
+                    ..self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp))
                 });
                 self.deliver_client_anvil_update(menu);
                 menu.anvil_take_input(&Env {
                     enchantments: self.item_enchantments(),
-                    ..self.menu_env()
+                    ..self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp))
                 });
                 self.deliver_client_anvil_update(menu);
             }
@@ -936,7 +936,7 @@ impl crate::game::ClientGame<'_> {
             };
             let env = Env {
                 enchantments: self.item_enchantments(),
-                ..self.menu_env()
+                ..self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp))
             };
             rest = menu.resume_click(&env, step);
         }

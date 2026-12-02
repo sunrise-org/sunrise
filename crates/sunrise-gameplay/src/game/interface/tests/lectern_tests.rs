@@ -153,7 +153,7 @@ fn a_book_going_on_or_off_posts_one_block_change() {
     // Taking it back off through the lectern's menu.
     record_events(true);
     let mut menu = game.lectern_menu(key).expect("the lectern's menu");
-    menu.set_slot(&game.menu_env(), 0, None);
+    menu.set_slot(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&game, lp)), 0, None);
     game.lectern_menu_done(key, &menu);
     assert_eq!(
         block_changes(),

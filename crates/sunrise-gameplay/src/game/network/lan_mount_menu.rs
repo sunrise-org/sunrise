@@ -81,7 +81,8 @@ impl crate::game::ServerGame<'_> {
     /// `HorseInventoryMenu` over mount `index`, with the player's inventory
     /// loaded by the caller.
     pub fn mount_engine_menu(&self, index: usize, columns: usize) -> Menu {
-        let env = self.menu_env();
+        let __at = sunrise_gameplay_common::game::SideGame::at_ref(&self, lp);
+        let env = self.menu_env(lp, &__at);
         let mut menu = Menu::new(Kind::Mount(columns));
         menu.set_registry_id(Some("sunrise:mount_inventory"));
         menu.mount = Some(self.common.lv.entities.mobs[index].kind.id.to_string());

@@ -198,12 +198,12 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
         }
     }
 
-    fn menu_env<'s>(&'s self) -> Env<'s>
+    fn menu_env<'s>(&'s self, lp: &crate::game::Turn<Self::TurnSide>, at: &'s Self::AtRef<'s>) -> Env<'s>
     where
         '__sg: 's,
     {
         Env {
-            crafting_remainder: Some(self),
+            crafting_remainder: Some(at),
             player: self.side_acting_player_uuid(),
             player_entity_id: Some(self.own_entity_id()),
             loop_context: &self.loop_context,
@@ -219,7 +219,7 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
             limited_crafting: self.limited_crafting(),
             can_equip: None,
             known_recipes: Some(&self.level.recipe_book),
-            slot_rules: Some(self),
+            slot_rules: Some(at),
             stacked: None,
         }
     }

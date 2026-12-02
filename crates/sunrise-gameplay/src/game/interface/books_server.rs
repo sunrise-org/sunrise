@@ -314,7 +314,7 @@ impl crate::game::ServerGame<'_> {
         };
         let mut menu = Menu::new(Kind::Lectern);
         menu.set_registry_id(Some("minecraft:lectern"));
-        menu.set_slot(&self.menu_env(), 0, l.book.clone());
+        menu.set_slot(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp)), 0, l.book.clone());
         menu.data[0] = l.page;
         Some(menu)
     }

@@ -183,7 +183,7 @@ pub mod tests {
                             .load_slot(0, (existing > 0).then(|| ItemStack::new(item, existing)));
                         prediction.carried = Some(stack.clone());
                         prediction
-                            .click(&game.menu_env(), 0, 0, Input::Pickup)
+                            .click(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&game, lp)), 0, 0, Input::Pickup)
                             .unwrap();
                         game.server
                             .lan
@@ -265,7 +265,7 @@ pub mod tests {
                             [(-999, kind), (0, kind | 1), (1, kind | 1), (-999, kind | 2)]
                         {
                             prediction
-                                .click(&game.menu_env(), slot, button, Input::QuickCraft)
+                                .click(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&game, lp)), slot, button, Input::QuickCraft)
                                 .unwrap();
                             game.lan_guest_packet(
                                 12,
@@ -328,7 +328,7 @@ pub mod tests {
                         Some(sunrise_items::items::ItemStack::new("minecraft:dirt", 4)),
                     );
                     prediction
-                        .click(&game.menu_env(), 27, 0, Input::QuickMove)
+                        .click(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&game, lp)), 27, 0, Input::QuickMove)
                         .unwrap();
                     game.server
                         .lan

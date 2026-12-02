@@ -70,7 +70,7 @@ impl crate::game::ClientGame<'_> {
                 {
                     let env = sunrise_sim::menu::Env {
                         enchantments: game.item_enchantments(),
-                        ..game.menu_env()
+                        ..game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&game, lp))
                     };
                     menu.set_slot(&env, i, stack);
                 }
@@ -78,7 +78,7 @@ impl crate::game::ClientGame<'_> {
                     game.deliver_client_anvil_update(menu);
                     let env = sunrise_sim::menu::Env {
                         enchantments: game.item_enchantments(),
-                        ..game.menu_env()
+                        ..game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&game, lp))
                     };
                     if !menu.advance_result_notification(&env) {
                         break;

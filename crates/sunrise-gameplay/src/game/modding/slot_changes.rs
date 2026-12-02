@@ -391,7 +391,8 @@ impl crate::game::ServerGame<'_> {
             }
         }
         let mut lifted = Menu::new(sunrise_sim::menu::Kind::Mod(layout));
-        let mut env = self.menu_env();
+        let __at = sunrise_gameplay_common::game::SideGame::at_ref(&self, lp);
+        let mut env = self.menu_env(lp, &__at);
         env.loop_context = &self.common.loop_context;
         if let Some(host) = self.server.lan.as_ref()
             && let Some(guest) = guest

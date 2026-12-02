@@ -72,7 +72,7 @@ fn chest(carried: (&str, u32)) -> Menu {
 }
 /// What a pickup click on slot 0 leaves: the slot and the cursor.
 fn pickup(game: &crate::game::ServerGame<'_>, menu: &mut Menu) -> (u32, u32) {
-    menu.click(&game.menu_env(), 0, 0, Input::Pickup).unwrap();
+    menu.click(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&game, lp)), 0, 0, Input::Pickup).unwrap();
     (
         menu.slot(0).map_or(0, |s| s.count),
         menu.carried.as_ref().map_or(0, |s| s.count),
@@ -302,7 +302,8 @@ fn a_failing_slot_rule_does_not_override_or_disable_the_other_parts() {
                 reset(None, true);
                 let menu = chest(("minecraft:dirt", 8));
                 let dirt = menu.carried.as_ref().unwrap();
-                let env = game.menu_env();
+                let __at = sunrise_gameplay_common::game::SideGame::at_ref(&game, lp);
+                let env = game.menu_env(lp, &__at);
                 // One live check: only the healthy part's refusal takes effect.
                 assert_eq!(menu.slot_holds(&env, 0, dirt), 0);
                 assert_eq!(asked(), [(0, "minecraft:dirt".to_owned(), 8)]);

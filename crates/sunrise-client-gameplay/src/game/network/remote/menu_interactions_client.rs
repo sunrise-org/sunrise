@@ -660,7 +660,7 @@ impl crate::game::ClientGame<'_> {
                         let eligible = {
                             let env = sunrise_sim::menu::Env {
                                 enchantments: game.item_enchantments(),
-                                ..game.menu_env()
+                                ..game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&game, lp))
                             };
                             m.quick_move_all_accepts(&env, clicked, t, moved)
                         };

@@ -1009,7 +1009,12 @@ impl sunrise_gameplay_common::game::SideAtRef for ServerAt<'_, '_> {
     }
 }
 
-impl sunrise_gameplay_common::game::SideAt for ServerAt<'_, '_> {
+impl<'g> sunrise_gameplay_common::game::SideAt for ServerAt<'_, 'g> {
+    type Game = crate::game::ServerGame<'g>;
+    type Turn = ServerTurn;
+    fn parts(&mut self) -> (&mut Self::Game, &mut Self::Turn) {
+        (&mut *self.g, &mut *self.lp)
+    }
     fn host_side(&mut self) -> mod_api::HostSide<'_> {
         mod_api::HostSide::Server(self)
     }

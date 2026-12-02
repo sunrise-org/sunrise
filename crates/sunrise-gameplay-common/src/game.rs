@@ -4283,6 +4283,10 @@ pub trait SideAtRef {
 
 /// What the mutable view of a side's game answers as a host.
 pub trait SideAt: SideAtRef {
+    type Game;
+    type Turn;
+    /// The game and its turn, borrowed apart.
+    fn parts(&mut self) -> (&mut Self::Game, &mut Self::Turn);
     fn host_side(&mut self) -> mod_api::HostSide<'_>;
     fn as_pack_discovery_context_mut(&mut self) -> &mut dyn mod_api::PackDiscoveryContext;
     fn as_server_host_mut(&mut self) -> Option<&mut dyn mod_api::ServerHost> {
@@ -4296,7 +4300,7 @@ pub trait SideAt: SideAtRef {
 
 pub trait SideGame<'g>: std::ops::DerefMut<Target = CommonGame<'g>> + Sized {
     /// The game and its turn together, mutably: what a mod's host, the slot rules and the crafting remainders ask of it.
-    type At<'a>: SideAt + sunrise_sim::crafting::CraftingRemainder + sunrise_sim::menu::SlotRules
+    type At<'a>: SideAt<Game = Self, Turn = Turn<Self::TurnSide>> + sunrise_sim::crafting::CraftingRemainder + sunrise_sim::menu::SlotRules
     where
         Self: 'a;
     /// The same, shared.

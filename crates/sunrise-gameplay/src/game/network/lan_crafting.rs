@@ -200,7 +200,7 @@ impl crate::game::ServerGame<'_> {
             } else {
                 &guest.recipe_book
             }),
-            ..self.menu_env()
+            ..self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp))
         }
     }
 
@@ -360,7 +360,7 @@ impl crate::game::ServerGame<'_> {
             player_entity_id: Some(guest.entity_id),
             limited_crafting: host.hub.limited_crafting,
             known_recipes: Some(&guest.recipe_book),
-            ..self.menu_env()
+            ..self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp))
         }
     }
 
@@ -460,7 +460,7 @@ impl crate::game::ServerGame<'_> {
             .get_mut(&conn)
             .and_then(|p| p.crafting.inventory.take());
         if let Some(mut menu) = menu {
-            menu.set_slot(&self.menu_env(), 0, result);
+            menu.set_slot(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp)), 0, result);
             if let Some(play) = self
                 .server
                 .lan
@@ -512,7 +512,8 @@ impl crate::game::ServerGame<'_> {
         let (uuid, name) = (guest.uuid, guest.name.clone());
         let mut result = menu.slot(0).cloned();
         self.native_prepare_item_craft(uuid, &name, None, &mut result);
-        let env = self.menu_env();
+        let __at = sunrise_gameplay_common::game::SideGame::at_ref(&self, lp);
+        let env = self.menu_env(lp, &__at);
         menu.set_slot(&env, 0, result);
         let Some(host) = self.server.lan.as_mut() else {
             return true;
@@ -1756,7 +1757,8 @@ impl crate::game::ServerGame<'_> {
                         .stack_limits(&self.common.lv.world, opened.size)
                 })
                 .unwrap_or_default();
-            let env = self.menu_env();
+            let __at = sunrise_gameplay_common::game::SideGame::at_ref(&self, lp);
+            let env = self.menu_env(lp, &__at);
             let mut menu = Menu::new(Kind::Mod(t));
             menu.set_container_limits(limits);
             menu.sources = sources.into_iter().map(|(_, items)| items).collect();
@@ -1765,7 +1767,8 @@ impl crate::game::ServerGame<'_> {
             menu
         } else if container == 0 {
             let host = self.server.lan.as_ref()?;
-            let env = self.menu_env();
+            let __at = sunrise_gameplay_common::game::SideGame::at_ref(&self, lp);
+            let env = self.menu_env(lp, &__at);
             let mut menu = Menu::new(Kind::Inventory);
             load_player(&mut menu, &host.hub.guests[gi]);
             for (k, s) in host.hub.guests[gi].craft_grid.iter().enumerate() {
@@ -1788,7 +1791,7 @@ impl crate::game::ServerGame<'_> {
             limited_crafting: host.hub.limited_crafting,
             can_equip: None,
             known_recipes: Some(&host.hub.guests[gi].recipe_book),
-            ..self.menu_env()
+            ..self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp))
         };
         Some(menu.check_transfer(&env, id))
     }
@@ -1933,7 +1936,8 @@ impl crate::game::ServerGame<'_> {
             if result != vanilla && !changed.contains(&0) {
                 changed.push(0);
             }
-            let env = self.menu_env();
+            let __at = sunrise_gameplay_common::game::SideGame::at_ref(&self, lp);
+            let env = self.menu_env(lp, &__at);
             menu.set_slot(&env, 0, result);
             let Some(host) = self.server.lan.as_mut() else {
                 return true;
