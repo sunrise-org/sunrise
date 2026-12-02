@@ -599,7 +599,7 @@ impl ServerGame<'_> {
     fn publish_level_effect(&mut self, lp: &mut crate::game::server_side::ServerTurn, write: PendingWrite, deliver_now: bool) {
         match write {
             PendingWrite::BlockTick(level, pos, block, delay, priority) => {
-                let _ = self.with_effect_level(lp, level, |game, lp| {
+                let _ = self.with_effect_level(lp, level, |_game, lp| {
                     lp.common.lv.block_ticks.schedule_block(
                         lp.common.lv.world.game_time,
                         pos,
@@ -610,7 +610,7 @@ impl ServerGame<'_> {
                 });
             }
             PendingWrite::FluidTick(level, pos, fluid, delay, priority) => {
-                let _ = self.with_effect_level(lp, level, |game, lp| {
+                let _ = self.with_effect_level(lp, level, |_game, lp| {
                     lp.common.lv.block_ticks.schedule_fluid_with_priority(
                         lp.common.lv.world.game_time,
                         pos,

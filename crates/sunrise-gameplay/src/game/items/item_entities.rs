@@ -964,7 +964,7 @@ impl crate::game::ServerGame<'_> {
         // taken from the restored list, where a `pickup_xp` listener reaches it.
         let touched = self.with_lifted_orbs(lp, 
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-            |game, lp, orbs| {
+            |_game, lp, orbs| {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game, lp);
                 // ExperienceOrb.playerTouch takes nothing while takeXpDelay runs, and sets it to 2 when
@@ -1176,7 +1176,7 @@ impl crate::game::ServerGame<'_> {
         }
         let stacks = stacks.into_iter().map(|stack| (stack, at, 0)).collect();
         let mut random = random_source::entity();
-        self.drop_death_items(lp, dying, stacks, 40, |game, lp| {
+        self.drop_death_items(lp, dying, stacks, 40, |_game, lp| {
             Some(sunrise_sim::entities::drop_motion(
                 &mut random,
                 lp.common.pl.yaw,

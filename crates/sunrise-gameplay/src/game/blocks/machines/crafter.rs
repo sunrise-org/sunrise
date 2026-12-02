@@ -186,7 +186,7 @@ impl crate::game::ServerGame<'_> {
         self.with_container_at(lp, target, side, |game, lp, into| match into {
             ContainerTarget::Part(part) => {
                 // `insertCrafterOutput`: the handler takes what it will; the rest is dispensed.
-                rest.count -= game.put_into_part(lp, &part, &rest, |_, lp, _| Some(()));
+                rest.count -= game.put_into_part(lp, &part, &rest, |_, _lp, _| Some(()));
             }
             ContainerTarget::View(into) => {
                 let into_is_crafter = game.crafter_at(&lp.common, target).is_some();

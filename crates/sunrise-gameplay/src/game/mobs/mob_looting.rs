@@ -5,7 +5,6 @@
 //! else keep their own loops (`pandas.rs`, `piglins.rs`, `villagers.rs`,
 //! `allays.rs`, `sulfur_cubes.rs`).
 
-use crate::game::ServerGame;
 use sunrise_gameplay::mob_looting::LootingLevel;
 use sunrise_gameplay_common::game::equip_answers::EquipAnswersGameExt1;
 use sunrise_items::items::ItemStack;

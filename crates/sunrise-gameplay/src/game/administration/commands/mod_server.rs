@@ -1494,7 +1494,7 @@ impl crate::game::ServerGame<'_> {
             }
             Target::Projectile(id) => self.remove_projectile(lp, id),
             Target::Stand(id) => {
-                if !self.remove_armor_stand_after(lp, id, |_, lp| {}) {
+                if !self.remove_armor_stand_after(lp, id, |_, _lp| {}) {
                     return false;
                 }
             }

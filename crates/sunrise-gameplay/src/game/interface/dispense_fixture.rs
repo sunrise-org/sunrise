@@ -1053,7 +1053,7 @@ impl crate::game::ServerGame<'_> {
                     .position(|s| s.core.id == id)
                     .ok_or("the target is gone")?;
                 let bonus = self.smash_damage_bonus(lp, "minecraft:armor_stand", Some(id));
-                (bonus, self.hit_armor_stand(lp, index, |_, lp, _, _| {}))
+                (bonus, self.hit_armor_stand(lp, index, |_, _lp, _, _| {}))
             }
             _ => return Err("an attack case has a living target or armor stand".into()),
         };

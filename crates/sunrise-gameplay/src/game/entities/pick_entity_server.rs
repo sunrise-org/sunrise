@@ -18,7 +18,7 @@ fn knot_position(block: [i32; 3]) -> [f64; 3] {
 
 /// Server-only entity section walk without client stores (`remote`, `client.remote_knots`, `client.interactions`).
 pub(in crate::game) fn visit_server_section_members(lp: &crate::game::server_side::ServerTurn, 
-    game: &crate::game::ServerGame<'_>,
+    _game: &crate::game::ServerGame<'_>,
     visit: &mut impl FnMut(PickKind, usize, u32, [f64; 3]),
 ) {
     use sunrise_gameplay_common::game::entity::Entity as _;

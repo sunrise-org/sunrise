@@ -916,7 +916,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let mut stored_here = false;
-        self.native_as_player_handle(lp, player, |game, lp| {
+        self.native_as_player_handle(lp, player, |_game, lp| {
             let Some(slot) = lp.pl.acting_abilities.as_mut() else {
                 return;
             };

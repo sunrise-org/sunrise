@@ -60,7 +60,7 @@ impl ServerGame<'_> {
         player: PlayerRef,
         ticks: i32,
     ) -> bool {
-        self.native_as_resident_player(lp, player, |game, lp| lp.pl.attack_ticks = ticks)
+        self.native_as_resident_player(lp, player, |_game, lp| lp.pl.attack_ticks = ticks)
     }
 
     /// `Player.attack(target)` for a connected or fake player, from its start and without the

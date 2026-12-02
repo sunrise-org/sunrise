@@ -261,7 +261,7 @@ impl crate::game::ServerGame<'_> {
         if !damage.is_finite() {
             return false;
         }
-        self.native_living_as_player(lp, living, |game, lp| {
+        self.native_living_as_player(lp, living, |_game, lp| {
             let Some(p) = lp.common.pl.player.as_mut() else {
                 return false;
             };

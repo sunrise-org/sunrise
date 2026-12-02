@@ -1261,7 +1261,7 @@ impl crate::game::ServerGame<'_> {
                         pos,
                         state,
                         lp.common.lv.world.block(pos.x, pos.y, pos.z),
-                        |_, lp| true,
+                        |_, _lp| true,
                     );
                 }
                 LevelEvent::GrowTree { .. }

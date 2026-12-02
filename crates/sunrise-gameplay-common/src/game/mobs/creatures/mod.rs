@@ -622,7 +622,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `Level.isRainingAt` for arrows.
-    fn arrow_rain<'a>(&'a self, lp: &'a crate::game::Turn<Self::TurnSide>) -> impl Fn(BlockPos) -> bool + '_ {
+    fn arrow_rain<'a>(&'a self, lp: &'a crate::game::Turn<Self::TurnSide>) -> impl Fn(BlockPos) -> bool + 'a {
         move |p: BlockPos| self.raining_at(lp, p)
     }
 

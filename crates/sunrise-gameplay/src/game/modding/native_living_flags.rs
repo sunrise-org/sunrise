@@ -236,7 +236,7 @@ impl crate::game::ServerGame<'_> {
         let Some(target) = self.native_living_target(lp, living) else {
             return false;
         };
-        self.native_player_sleep_write(lp, target, |game, lp| {
+        self.native_player_sleep_write(lp, target, |_game, lp| {
             lp.common.pl.sleeping = Some(pos);
             if let Some(p) = lp.common.pl.player.as_mut() {
                 let _ = p.set_sleeping(true);
@@ -254,7 +254,7 @@ impl crate::game::ServerGame<'_> {
         let Some(target) = self.native_living_target(lp, living) else {
             return false;
         };
-        self.native_player_sleep_write(lp, target, |game, lp| {
+        self.native_player_sleep_write(lp, target, |_game, lp| {
             lp.common.pl.sleeping = None;
             if let Some(p) = lp.common.pl.player.as_mut() {
                 let _ = p.set_sleeping(false);

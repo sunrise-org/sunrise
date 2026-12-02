@@ -78,7 +78,7 @@ pub(in crate::game::server_side) trait ServerEntity: Entity {
     }
     /// `Entity.canUsePortal(false)` for a kind in `portal_size`. A kind that
     /// cannot stays tracked, so its cooldown and process run out.
-    fn can_use_portal(&self, lp: &crate::game::server_side::ServerTurn, _game: &crate::game::ServerGame<'_>) -> bool {
+    fn can_use_portal(&self, _lp: &crate::game::server_side::ServerTurn, _game: &crate::game::ServerGame<'_>) -> bool {
         true
     }
     /// Whether movement applies portal block effects before Entity's base tick.
@@ -2063,7 +2063,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The ids of the entities that are not on the walk of `entity_lists!`.
-    pub fn entity_ids_off_walk<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn) -> impl Iterator<Item = u32> + '_ {
+    pub fn entity_ids_off_walk<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn) -> impl Iterator<Item = u32> + 'a {
         lp.common.lv
             .entities
             .cushions

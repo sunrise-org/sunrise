@@ -224,7 +224,7 @@ pub(super) struct LevelView<'a> {
 
 impl<'a> LevelView<'a> {
     #[inline(always)]
-    pub(super) fn active(lp: &'a crate::game::server_side::ServerTurn, game: &'a ServerGame<'_>) -> Self {
+    pub(super) fn active(lp: &'a crate::game::server_side::ServerTurn, _game: &'a ServerGame<'_>) -> Self {
         Self {
             world: &lp.common.lv.world,
             border: &lp.common.lv.border,

@@ -204,7 +204,7 @@ impl crate::game::ServerGame<'_> {
     /// Actual natural knot owners, without allocating or inferring membership from leashes.
     pub(in crate::game::server_side) fn natural_knot_id_iter<'a>(
         &'a self, lp: &'a crate::game::server_side::ServerTurn,
-    ) -> impl Iterator<Item = u32> + '_ {
+    ) -> impl Iterator<Item = u32> + 'a {
         lp.common.lv.entities.knots.iter().map(|knot| knot.id)
     }
     /// The ids of the level's natural knots that a lead still holds, in the

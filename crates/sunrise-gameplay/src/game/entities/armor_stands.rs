@@ -1276,7 +1276,7 @@ impl crate::game::ServerGame<'_> {
                 .map(|(stack, at)| (stack, at, 0))
                 .collect(),
             10,
-            |_, lp| None,
+            |_, _lp| None,
         );
     }
     pub(in crate::game) fn remove_armor_stand_after(
@@ -1284,7 +1284,7 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         effects: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) -> bool {
-        self.with_vehicle_removal_effects(lp, super::commands::Target::Stand(id), effects, |game, lp| {
+        self.with_vehicle_removal_effects(lp, super::commands::Target::Stand(id), effects, |_game, lp| {
             if let Some(i) = lp.common.lv
                 .entities
                 .armor_stands
@@ -1567,7 +1567,7 @@ impl crate::game::ServerGame<'_> {
         if creative {
             let id = lp.common.lv.entities.armor_stands[i].core.id;
             let (width, height) = stand_box(&lp.common.lv.entities.armor_stands[i]);
-            if !self.remove_armor_stand_after(lp, id, |game, lp| {
+            if !self.remove_armor_stand_after(lp, id, |game, _lp| {
                 game.server_play_sound("minecraft:entity.armor_stand.break", at, 1.0, 1.0);
                 game.show_breaking_particles(at, f64::from(width), f64::from(height));
             }) {

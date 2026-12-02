@@ -105,7 +105,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(rod) = self.find_lightning_rod(lp, [x, top.y, z]) {
             return Some(rod);
         }
-        let sees_sky = |g: &Self, p: [i32; 3]| lp.common.lv.world.light(p[0], p[1], p[2]) >> 4 == 15;
+        let sees_sky = |_g: &Self, p: [i32; 3]| lp.common.lv.world.light(p[0], p[1], p[2]) >> 4 == 15;
         let mut candidates: Vec<[i32; 3]> = lp.common.lv
             .entities
             .mobs
@@ -785,7 +785,7 @@ impl crate::game::ServerGame<'_> {
                     preserve_can_pick_up_loot: old.species() == Species::Pig,
                 };
                 if self
-                    .convert_to(lp, &old, outcome, params, false, |_, lp, _| {})
+                    .convert_to(lp, &old, outcome, params, false, |_, _lp, _| {})
                     .is_some()
                 {
                     continue;

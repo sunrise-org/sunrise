@@ -1,5 +1,4 @@
 use super::dragon::FightPlayer;
-use crate::game::ServerGame;
 use mod_api::{ActiveEffect, EffectApplicable, EffectTickChange, EntityRef, LivingRef, PlayerFood};
 use sunrise_core::nbt::Tag;
 use sunrise_core::{

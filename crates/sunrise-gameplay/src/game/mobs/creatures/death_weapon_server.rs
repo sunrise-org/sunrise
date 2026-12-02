@@ -498,7 +498,7 @@ impl crate::game::ServerGame<'_> {
             recently_hit: player_killed,
         };
         let orbs = self.death_experience(lp, m, player_uuid, player_killed, consumed);
-        self.drop_death_items(lp, &dying, stacks, 10, |_, lp| None);
+        self.drop_death_items(lp, &dying, stacks, 10, |_, _lp| None);
         orbs
     }
     /// Evaluate weapon `minecraft:damage` modifier for `shot` without drawing crit RNG.

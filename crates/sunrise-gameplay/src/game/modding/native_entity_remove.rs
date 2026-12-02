@@ -195,7 +195,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// A mob leaves the level: its effects act first when it was killed.
     pub fn remove_mob_now(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, killed: bool) {
-        self.remove_mob_after(lp, id, killed, |_, lp| {});
+        self.remove_mob_after(lp, id, killed, |_, _lp| {});
     }
 
     /// Run the caller's preparation and the killed effects while the mob still resolves.

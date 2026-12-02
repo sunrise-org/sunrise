@@ -825,7 +825,7 @@ impl ServerGame<'_> {
                 let ticks = (value("duration") * 20.0) as i32;
                 match target {
                     Some(target @ (Target::Player | Target::Guest(_))) => {
-                        self.for_player(lp, target, |game, lp| {
+                        self.for_player(lp, target, |_game, lp| {
                             if let Some(p) = lp.common.pl.player.as_mut() {
                                 let _ = p.ignite_for_ticks(ticks);
                             }

@@ -381,7 +381,7 @@ impl EntityProjection for OffLevel {
 /// Local-body lookup on `CommonGame`; side-specific authority and replica fallbacks stay with callers.
 #[inline(always)]
 pub fn with_common_entity_projection<R>(lp: &crate::game::CommonTurn, 
-    common: &CommonGame<'_>,
+    _common: &CommonGame<'_>,
     target: Target,
     visit: impl FnOnce(&dyn EntityProjection) -> R,
 ) -> Option<R> {

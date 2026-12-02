@@ -174,7 +174,7 @@ impl ServerGame<'_> {
         }
     }
     pub(in crate::game::server_side) fn take_removed_tnt(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) -> Option<PrimedTnt> {
-        self.with_destroying_vehicle(lp, super::commands::Target::Tnt(id), |game, lp| {
+        self.with_destroying_vehicle(lp, super::commands::Target::Tnt(id), |_game, lp| {
             let i = lp.common.lv.entities.tnts.iter().position(|t| t.core.id == id)?;
             crate::game::record_departure!(
                 lp.common.lv.dim,

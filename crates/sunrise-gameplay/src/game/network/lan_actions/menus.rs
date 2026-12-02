@@ -569,7 +569,7 @@ impl crate::game::ServerGame<'_> {
         tell: bool,
         open: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> R {
-        self.guest_replace_menu_then(lp, conn, tell, open, |_, lp, result| result)
+        self.guest_replace_menu_then(lp, conn, tell, open, |_, _lp, result| result)
     }
 
     fn guest_replace_menu_then<T, R>(
@@ -609,7 +609,7 @@ impl crate::game::ServerGame<'_> {
                 } else if super::super::native_menus::open_menu_of(host, conn)
                     .is_some_and(|(active, ..)| active == window)
                 {
-                    game.guest_replace_menu(lp, conn, tell, |_, lp| ());
+                    game.guest_replace_menu(lp, conn, tell, |_, _lp| ());
                 }
             }
         });

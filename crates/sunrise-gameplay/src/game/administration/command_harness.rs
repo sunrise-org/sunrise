@@ -92,7 +92,7 @@ impl ServerGame<'_> {
             .as_ref()
             .ok_or("menu state: no server")?
             .owner;
-        self.in_owner_level(lp, |g, lp| {
+        self.in_owner_level(lp, |g, _lp| {
             let host = g.server.lan.as_ref().ok_or("menu state: no hub")?;
             let guest = host
                 .hub
@@ -529,7 +529,7 @@ impl ServerGame<'_> {
                     out.push('\n');
                 }
                 "server_distances" => {
-                    let state = self.harness_owner(lp, |g, lp| {
+                    let state = self.harness_owner(lp, |g, _lp| {
                         let hub = &g.server.lan.as_ref().ok_or("no connected hub")?.hub;
                         Ok([hub.config.view_distance, hub.config.simulation_distance])
                     })?;
@@ -547,7 +547,7 @@ impl ServerGame<'_> {
                     let check_entity_ticking = op["entity_ticking"].as_bool() == Some(true);
                     #[cfg(feature = "state-digest")]
                     let mut entity_ticking = false;
-                    let state = self.harness_owner(lp, |g, lp| {
+                    let state = self.harness_owner(lp, |_g, lp| {
                         let resident = lp.common.lv.world.chunks.contains_key(&(x, z));
                         #[cfg(feature = "state-digest")]
                         if check_entity_ticking {
@@ -635,7 +635,7 @@ impl ServerGame<'_> {
                 }
                 "weather_state" => {
                     // Saved state guards, separate from effective-weather predicates.
-                    let state = self.harness_owner(lp, |g, lp| {
+                    let state = self.harness_owner(lp, |_g, lp| {
                         let w = lp.common.lv.world.weather;
                         Ok([
                             i32::from(w.raining),

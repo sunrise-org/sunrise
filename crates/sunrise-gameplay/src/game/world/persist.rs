@@ -1,7 +1,6 @@
 //! Saving and loading the game state that lives outside chunk blocks:
 //! entities (`entities/*.mca`, per chunk like vanilla's `EntityStorage`) and
 //! scheduled block/fluid ticks (chunk `block_ticks`/`fluid_ticks`).
-use crate::game::ServerGame;
 use crate::game::server_side::lan_entities::{
     advance_entity_id_counter, candidate_entity_id, commit_decoded_entity_id, commit_next_entity_id,
 };

@@ -378,7 +378,7 @@ impl crate::game::ServerGame<'_> {
         let pitch = entity_pitch(pitch);
         match t {
             Target::Player | Target::Guest(_) => {
-                self.for_player(lp, t, |g, lp| {
+                self.for_player(lp, t, |_g, lp| {
                     if lp.common.pl.player.is_none() {
                         return false;
                     }

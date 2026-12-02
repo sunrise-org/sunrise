@@ -40,7 +40,7 @@ impl ServerGame<'_> {
         player: PlayerRef,
         amount: f32,
     ) -> bool {
-        self.native_player_write(lp, player, |game, lp| {
+        self.native_player_write(lp, player, |_game, lp| {
             if let Some(p) = lp.common.pl.player.as_mut() {
                 p.cause_food_exhaustion(amount);
             }
@@ -88,7 +88,7 @@ impl ServerGame<'_> {
         player: PlayerRef,
         points: i32,
     ) -> bool {
-        self.native_player_write(lp, player, |game, lp| {
+        self.native_player_write(lp, player, |_game, lp| {
             let limit = Experience::needed(lp.common.pl.experience.level) as f32;
             let max = (limit - 1.0) / limit;
             // Mth.clamp delegates to Math.min for the upper bound, preserving NaN.
@@ -110,7 +110,7 @@ impl ServerGame<'_> {
 
     /// `Player.totalExperience`.
     pub fn player_set_total_experience(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: PlayerRef, total: i32) -> bool {
-        self.native_player_write(lp, player, |game, lp| lp.common.pl.experience.total = total)
+        self.native_player_write(lp, player, |_game, lp| lp.common.pl.experience.total = total)
     }
 
     /// `ServerPlayer.giveExperiencePoints`: adds or takes signed points. Mending is part of

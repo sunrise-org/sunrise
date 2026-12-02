@@ -385,7 +385,7 @@ impl crate::game::ServerGame<'_> {
             pos,
             ctx.source.and_then(|source| source.actor()),
         );
-        self.post_game_event_with(lp, event, pos, |_, lp| ctx);
+        self.post_game_event_with(lp, event, pos, |_, _lp| ctx);
     }
     /// [`Self::post_game_event`] with the context worked out only when some
     /// listener may hear the event (`GameEventDispatcher.post` visits only the
@@ -837,7 +837,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 let at = [num(2)?, num(3)?, num(4)?];
                 let amount = num(5)? as u32;
-                let taken = self.catalyst_takes_experience(lp, at, |_, lp| amount);
+                let taken = self.catalyst_takes_experience(lp, at, |_, _lp| amount);
                 Ok(serde_json::json!({ "ok": true, "taken": taken }))
             }
             Some("dig") => {

@@ -24,7 +24,7 @@ impl crate::game::ServerGame<'_> {
         });
         if advanced == Some(None) {
             // Joining players have not borrowed their saved body yet.
-            self.as_guest(lp, conn, |game, lp| {
+            self.as_guest(lp, conn, |_game, lp| {
                 if let Some(player) = lp.common.pl.player.as_mut() {
                     player.health.advance_entity_clock();
                 }

@@ -779,7 +779,7 @@ impl ServerGame<'_> {
         if late.is_empty() {
             return;
         }
-        self.with_taken_entities(lp, |_, lp, entities| {
+        self.with_taken_entities(lp, |_, _lp, entities| {
             for_each_entity_mut!(entities, entity => {
                 // Every burst of the tick pushed it, one after the other.
                 let id = entity.id();

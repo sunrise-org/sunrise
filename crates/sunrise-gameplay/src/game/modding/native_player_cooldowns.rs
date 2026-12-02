@@ -72,7 +72,7 @@ impl ServerGame<'_> {
     /// on the client too (`ServerItemCooldowns.onCooldownEnded`).
     pub fn player_remove_item_cooldown(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: PlayerRef, group: &str) -> bool {
         let group: Arc<str> = group.into();
-        self.native_as_resident_player(lp, player, |game, lp| {
+        self.native_as_resident_player(lp, player, |_game, lp| {
             lp.common.pl.cooldowns.remove(&group);
             if lp.pl.lan_acting.is_some() {
                 lp.pl.guest_cooldowns.push((group, 0));
@@ -99,7 +99,7 @@ impl ServerGame<'_> {
     /// Sets `Player.takeXpDelay`: no orb is taken for `ticks` ticks. The
     /// change is not reported to `player_exp_cooldown_change`.
     pub fn player_set_exp_cooldown(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: PlayerRef, ticks: u32) -> bool {
-        self.native_as_player_handle(lp, player, |game, lp| lp.pl.xp_delay = ticks)
+        self.native_as_player_handle(lp, player, |_game, lp| lp.pl.xp_delay = ticks)
     }
     /// Sets the player's `WardenSpawnTracker.cooldownTicks`: sculk shriekers
     /// they set off don't warn for `ticks` ticks. The level's players share
@@ -122,7 +122,7 @@ impl ServerGame<'_> {
         {
             return false;
         }
-        self.native_as_player_handle(lp, player, |game, lp| {
+        self.native_as_player_handle(lp, player, |game, _lp| {
             // Loaded first, or the next tick's load would overwrite it.
             game.load_warden_tracker();
             game.server.sculk.tracker.cooldown_ticks = i32::try_from(ticks).unwrap_or(i32::MAX);

@@ -135,7 +135,7 @@ impl crate::game::ServerGame<'_> {
             key,
             n,
             move |_| who,
-            |game, lp| &mut lp.common.pl.stats,
+            |_game, lp| &mut lp.common.pl.stats,
         );
     }
 
@@ -225,7 +225,7 @@ impl crate::game::ServerGame<'_> {
                         )
                     })
                 },
-                |game, lp| {
+                |game, _lp| {
                     &mut game
                         .outer_boxes_mut(depth)
                         .expect("a suspended turn keeps its outer player's boxes")

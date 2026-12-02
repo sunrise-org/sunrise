@@ -370,7 +370,7 @@ fn general_tick_subscribed(
 /// removal — `entity_remove` leaves it in the list until the sweep — or
 /// rewrite its mount. The row's identity is its place: nothing in the pass
 /// reorders the storage, so an index read now is the row it names.
-fn general_row_live(lp: &crate::game::server_side::ServerTurn, game: &crate::game::ServerGame<'_>, index: usize, mount: Option<u32>) -> bool {
+fn general_row_live(lp: &crate::game::server_side::ServerTurn, _game: &crate::game::ServerGame<'_>, index: usize, mount: Option<u32>) -> bool {
     lp.common.lv.entities.general.rows.get(index).is_some_and(|row| {
         row.mount == mount
             && !lp.common.lv

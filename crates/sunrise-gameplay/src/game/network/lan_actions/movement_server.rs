@@ -134,7 +134,7 @@ impl crate::game::ServerGame<'_> {
         };
         let start = !g.fall_flying && self.guest_can_glide(lp, conn) == Some(true);
         let in_liquid = self
-            .as_guest(lp, conn, |game, lp| {
+            .as_guest(lp, conn, |_game, lp| {
                 lp.common.pl
                     .player
                     .as_ref()

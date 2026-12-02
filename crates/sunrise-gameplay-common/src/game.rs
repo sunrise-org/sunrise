@@ -1537,7 +1537,7 @@ pub trait Side:
     fn world_tables(&self) -> Option<&WorldTables> {
         None
     }
-    fn lan_acting_uuid(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<u128> {
+    fn lan_acting_uuid(&self, _lp: &crate::game::Turn<Self::TurnSide>) -> Option<u128> {
         None
     }
     fn levels_generation(&self, _id: &str) -> u32 {
@@ -1556,19 +1556,19 @@ pub trait Side:
     fn held_out(&self) -> &[u32] {
         &[]
     }
-    fn lan_acting(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<u32> {
+    fn lan_acting(&self, _lp: &crate::game::Turn<Self::TurnSide>) -> Option<u32> {
         None
     }
-    fn lan_acting_entity(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<u32> {
+    fn lan_acting_entity(&self, _lp: &crate::game::Turn<Self::TurnSide>) -> Option<u32> {
         None
     }
-    fn lan_acting_fake(&self, lp: &crate::game::Turn<Self::TurnSide>) -> bool {
+    fn lan_acting_fake(&self, _lp: &crate::game::Turn<Self::TurnSide>) -> bool {
         false
     }
     fn lan_guest_swaps(&self) -> &[u32] {
         &[]
     }
-    fn acting_abilities(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<sunrise_sim::lan::abilities::PlayerAbilities> {
+    fn acting_abilities(&self, _lp: &crate::game::Turn<Self::TurnSide>) -> Option<sunrise_sim::lan::abilities::PlayerAbilities> {
         None
     }
     fn native_command_filter(&self) -> bool {
@@ -1577,7 +1577,7 @@ pub trait Side:
     fn riding_order(&self) -> i64 {
         0
     }
-    fn lan_acting_name<'a>(&self, lp: &'a crate::game::Turn<Self::TurnSide>) -> Option<&'a str> {
+    fn lan_acting_name<'a>(&self, _lp: &'a crate::game::Turn<Self::TurnSide>) -> Option<&'a str> {
         None
     }
     fn server_tick_deadline(&self) -> Option<Instant> {
@@ -2744,7 +2744,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let blind = lp.common.pl.potion_effects.get("blindness").is_some();
         let server_owns_glide =
             !side_ops::world::SideOps::side_client_has_integrated(self.side_state());
-        let (common, state) = self.common_and_state_mut();
+        let (_common, state) = self.common_and_state_mut();
         let Some(player) = lp.common.pl.player.as_mut() else {
             return;
         };

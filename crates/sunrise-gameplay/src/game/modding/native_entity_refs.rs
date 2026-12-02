@@ -95,7 +95,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn level_entity_candidates<'a>(
         &'a self, lp: &'a crate::game::server_side::ServerTurn,
         level: LevelRef,
-    ) -> impl Iterator<Item = EntityRef> + '_ {
+    ) -> impl Iterator<Item = EntityRef> + 'a {
         let mut after = None;
         std::iter::from_fn(move || {
             // Copy the key and release the residency borrow before resolution or a visitor.

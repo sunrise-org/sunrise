@@ -79,7 +79,7 @@ pub trait SprintGameExt<'g>: crate::game::SideGame<'g> {
                         && game.side_ask_swim_eligibility(&*turn.borrow(), SwimmingCheck::ShallowWater)
                             == Some(false))
             },
-            |game, value| {
+            |_game, value| {
                 turn.borrow_mut().common.pl
                     .player
                     .as_mut()

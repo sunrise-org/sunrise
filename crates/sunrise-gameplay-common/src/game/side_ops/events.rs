@@ -151,7 +151,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         holder: Option<BlockEntityIdentity>,
     ) -> transactions::After;
     fn side_tx_journal_player(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, uuid: u128);
-    fn side_tx_invalidate_placement_hopper(lp: &mut crate::game::Turn<Self::TurnSide>, _game: &mut Self::Game<'_>, _pos: (i32, i32, i32)) {}
+    fn side_tx_invalidate_placement_hopper(_lp: &mut crate::game::Turn<Self::TurnSide>, _game: &mut Self::Game<'_>, _pos: (i32, i32, i32)) {}
     fn side_tx_journal_block_entity(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, pos: (i32, i32, i32));
     fn side_tx_journal_menus(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, player: mod_api::PlayerRef);
 }

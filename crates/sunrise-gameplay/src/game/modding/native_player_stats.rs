@@ -314,7 +314,7 @@ impl crate::game::ServerGame<'_> {
         let ty = stat_type.path();
         let key = namespaced(key);
         self.native_player_current(lp, player)
-            && self.native_as_player_handle(lp, player, |game, lp| lp.common.pl.stats.reset(ty, &key))
+            && self.native_as_player_handle(lp, player, |_game, lp| lp.common.pl.stats.reset(ty, &key))
     }
 
     /// Whether the player's recipe book knows `recipe`

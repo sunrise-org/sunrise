@@ -1902,7 +1902,7 @@ impl crate::game::ServerGame<'_> {
         };
         let creative = cause
             .filter(|t| matches!(t, Target::Player | Target::Guest(_)))
-            .and_then(|t| self.for_player(lp, t, |g, lp| lp.common.pl.creative))
+            .and_then(|t| self.for_player(lp, t, |_g, lp| lp.common.pl.creative))
             .unwrap_or(false);
         let bypass = self.damage_in_tag(ty, "minecraft:bypasses_invulnerability") || creative;
         let vanilla =

@@ -3,7 +3,6 @@
 //! `sunrise_client::patrol` and `sunrise_client::raid`; this is the game's
 //! side of them.
 use super::Dim;
-use crate::game::ServerGame;
 use crate::game::server_side::lan_entities::advance_entity_id_counter;
 use std::collections::{HashMap, HashSet};
 use sunrise_core::nbt::Tag;

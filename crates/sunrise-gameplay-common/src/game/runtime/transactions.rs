@@ -1454,7 +1454,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         f: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>, TransactionFrame) -> (R, bool),
     ) -> (R, StorageSettlement) {
         let frame = self.open_storage_transaction(lp);
-        let mut guard = StorageScope::new(self, lp, Some(frame));
+        let guard = StorageScope::new(self, lp, Some(frame));
         let (out, commit) = f(&mut *guard.game, &mut *guard.lp, frame);
         let settled = guard.close(commit).unwrap_or(if commit {
             StorageSettlement::Refused

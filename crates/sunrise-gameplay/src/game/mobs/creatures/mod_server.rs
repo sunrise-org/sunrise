@@ -9288,7 +9288,7 @@ impl crate::game::ServerGame<'_> {
                 | ProjectileKind::WindCharge
                 | ProjectileKind::BreezeWindCharge
         );
-        use sunrise_sim::entities::arrows::OwnerLookup;
+        
         let shooter_may_break = match p.owner {
             Some(Who::Player) => lp.common.pl.mode != GameMode::Adventure,
             Some(Who::Mob(_)) => {

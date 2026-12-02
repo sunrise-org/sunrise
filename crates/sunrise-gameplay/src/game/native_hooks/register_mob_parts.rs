@@ -33,7 +33,7 @@ enum MobTarget<'a> {
 }
 
 impl MobTarget<'_> {
-    fn get_mut<'b>(&'b mut self, lp: &'b mut crate::game::server_side::ServerTurn, game: &'b mut crate::game::ServerGame<'_>) -> Option<&'b mut Mob> {
+    fn get_mut<'b>(&'b mut self, lp: &'b mut crate::game::server_side::ServerTurn, _game: &'b mut crate::game::ServerGame<'_>) -> Option<&'b mut Mob> {
         match self {
             Self::Resident { id, join } => {
                 let idx = lp.common.lv.entities.mobs.locate(*join).filter(|&k| {

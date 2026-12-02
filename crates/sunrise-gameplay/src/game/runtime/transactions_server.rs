@@ -1412,7 +1412,7 @@ impl crate::game::ServerGame<'_> {
         // attribute writes survive an abort, and no item query runs here.
         let equipment = std::mem::take(&mut level.equipment);
         for ((dim, id), kept) in equipment {
-            let _ = self.with_effect_level(lp, dim, |game, lp| match kept {
+            let _ = self.with_effect_level(lp, dim, |_game, lp| match kept {
                 KeptEquipment::Mob { slots, gear } => {
                     if let Some(mob) = lp.common.lv
                         .entities
@@ -1438,7 +1438,7 @@ impl crate::game::ServerGame<'_> {
         }
 
         for ((dim, id), kept) in level.mob_effects {
-            let _ = self.with_effect_level(lp, dim, |game, lp| {
+            let _ = self.with_effect_level(lp, dim, |_game, lp| {
                 if let Some(mob) = lp.common.lv
                     .entities
                     .mobs
@@ -1454,7 +1454,7 @@ impl crate::game::ServerGame<'_> {
             });
         }
         for ((dim, id), kept) in level.effect_modifiers.into_iter().rev() {
-            let _ = self.with_effect_level(lp, dim, |game, lp| {
+            let _ = self.with_effect_level(lp, dim, |_game, lp| {
                 if let Some(mob) = lp.common.lv
                     .entities
                     .mobs
@@ -1599,7 +1599,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         for ((dim, (qx, qy, qz)), biome) in level.biomes {
-            let _ = self.with_effect_level(lp, dim, |game, lp| {
+            let _ = self.with_effect_level(lp, dim, |_game, lp| {
                 let bottom_quart = lp.common.lv.world.bottom_y() >> 2;
                 if let Some(chunk) = lp.common.lv.world.chunks.get_mut(&(qx >> 2, qz >> 2)) {
                     std::sync::Arc::make_mut(chunk).set_biome_cell(
@@ -1660,7 +1660,7 @@ impl crate::game::ServerGame<'_> {
             });
         }
         for ((dim, id), len) in level.mob_lengths {
-            let _ = self.with_effect_level(lp, dim, |game, lp| {
+            let _ = self.with_effect_level(lp, dim, |_game, lp| {
                 if let Some(m) = lp.common.lv.entities.mobs.iter_mut().find(|m| m.core.id == id) {
                     m.extra.items.truncate(len);
                 }
@@ -1687,7 +1687,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         for ((dim, join), kept) in level.orbs {
-            let _ = self.with_effect_level(lp, dim, |game, lp| {
+            let _ = self.with_effect_level(lp, dim, |_game, lp| {
                 if let Some(i) = lp.common.lv.entities.orbs.locate(join) {
                     let orb = &mut lp.common.lv.entities.orbs[i];
                     (orb.value, orb.count, orb.age) = kept;

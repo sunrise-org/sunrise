@@ -1649,7 +1649,7 @@ impl crate::game::ServerGame<'_> {
             let target = self.entities(lp, ctx, "target", true)?[0];
             // ExperienceCommand.queryExperience: the target's own level or points.
             let value = self
-                .for_player(lp, target, |g, lp| {
+                .for_player(lp, target, |_g, lp| {
                     let e = &lp.common.pl.experience;
                     if levels {
                         e.level
@@ -2051,7 +2051,7 @@ impl crate::game::ServerGame<'_> {
         // then clearOrCountMatchingItems visits the crafting grid and carried stack.
         let mut removed = 0i32;
         let mut budget = if max < 0 { i32::MAX } else { max };
-        let all = |g: &Self| -> Vec<Option<ItemStack>> {
+        let all = |_g: &Self| -> Vec<Option<ItemStack>> {
             let mut v: Vec<Option<ItemStack>> = lp.common.pl.inventory.clone();
             v.extend(lp.common.pl.armor.iter().rev().cloned());
             v.push(lp.common.pl.offhand.clone());

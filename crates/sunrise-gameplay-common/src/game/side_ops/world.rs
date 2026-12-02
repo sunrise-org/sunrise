@@ -168,7 +168,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         join: JoinSeq,
     ) -> Option<(Dim, &Mob)>;
     fn side_parked_target_visible(&self, dim: Dim, target: &Target) -> Option<bool>;
-    fn side_resident_target_id(lp: &crate::game::Turn<Self::TurnSide>, _game: &Self::Game<'_>, target: Target) -> Option<u32> {
+    fn side_resident_target_id(_lp: &crate::game::Turn<Self::TurnSide>, _game: &Self::Game<'_>, target: Target) -> Option<u32> {
         crate::game::commands_common::target_id(target)
     }
     fn side_server_resident_entity(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, id: u32) -> EntityLookup<Target>;
