@@ -9,6 +9,7 @@
 //! between two ticks, on the server thread, so the player is never caught half-way through a
 //! tick. The rules are `lan/arrivals.rs`'s. All of them are refused while `server.toml`'s
 //! `[transfer]` is off, and those that bring a player in once the server has begun to stop.
+use crate::game::server_side::levels::{EntryLeg, LevelGone, Return};
 use serde_json::{Value, json};
 use std::time::Instant;
 use sunrise_gameplay_common::game::Dim;
@@ -443,15 +444,21 @@ impl crate::game::ServerGame<'_> {
         let window = host.hub.guests[i].menu.as_ref().map(|m| m.window);
         // The menu closes in the player's own level, as when it leaves (`game/network/lan/mod.rs`'s close of
         // every guest): a chest's lid, a villager's trade and a dropped cursor stack belong there.
-        let back = lp.common.lv.dim;
         let level = Dim::from_id(&host.hub.guests[i].dimension);
-        if let Err(e) = self.enter_level(lp, level) {
-            return json!({ "error": format!("the player's level could not be opened: {e}") });
-        }
-        let hold = self.guest_close_menus_for_save(lp, conn);
-        if let Err(e) = self.enter_level(lp, back) {
-            log::error!("could not reopen {}: {e}", back.id());
-        }
+        let origin = self.origin(lp);
+        let held = self.enter_returning_to(
+            lp,
+            origin,
+            Return::Always,
+            |g, lp| g.enter_level(lp, level).map(|()| EntryLeg::Scoped(())),
+            |g, lp, ()| g.guest_close_menus_for_save(lp, conn),
+        );
+        let (Ok(hold) | Err(LevelGone { value: hold, .. })) = match held {
+            Ok(held) => held,
+            Err(e) => {
+                return json!({ "error": format!("the player's level could not be opened: {e}") });
+            }
+        };
         let host = self.server.lan.as_mut().expect("server host is present");
         let Some(i) = host.hub.guests.iter().position(|g| g.conn == conn) else {
             self.resume_menu_opens(lp, hold);

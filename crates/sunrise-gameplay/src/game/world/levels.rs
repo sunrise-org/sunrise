@@ -1611,11 +1611,6 @@ enum OriginOf {
 }
 
 impl Origin {
-    /// The dimension the scope began in.
-    pub(in crate::game) fn dim(self) -> Dim {
-        self.dim
-    }
-
     fn gone_reason(self, here: Dim) -> String {
         let back = self.dim.id();
         let here = here.id();
@@ -1933,24 +1928,36 @@ impl crate::game::ServerGame<'_> {
         if self.common.options.execution_role.is_client() {
             return Ok(());
         }
-        let back = lp.common.lv.dim;
         let dims = self.loaded_level_order(lp);
-        for &dim in &dims {
-            self.enter_level(lp, dim)?;
-            Self::load_saved_level_tickets(
-                &lp.lv.save.0,
-                &mut lp.lv.streaming,
-                &mut lp.lv.chunk_ticking.tickets,
-            );
-            self.validate_mod_chunk_tickets(lp, dim);
+        let origin = self.origin(lp);
+        let walked = self.returning_to(lp, origin, Return::Always, |g, lp| -> Result<()> {
+            for &dim in &dims {
+                g.enter_level(lp, dim)?;
+                Self::load_saved_level_tickets(
+                    &lp.lv.save.0,
+                    &mut lp.lv.streaming,
+                    &mut lp.lv.chunk_ticking.tickets,
+                );
+                g.validate_mod_chunk_tickets(lp, dim);
+            }
+            g.server.startup_ticket_restore_pending = false;
+            let deadline = Instant::now() + Duration::from_secs(600);
+            for dim in dims {
+                g.enter_level(lp, dim)?;
+                g.wait_for_ticket_chunks(lp, deadline);
+            }
+            Ok(())
+        });
+        match walked {
+            Ok(r) => r?,
+            Err(LevelGone { value: Err(e), .. }) => return Err(e),
+            Err(LevelGone {
+                value: Ok(()),
+                back,
+            }) => {
+                return Err(format!("could not return to {}: the level closed", back.id()).into());
+            }
         }
-        self.server.startup_ticket_restore_pending = false;
-        let deadline = Instant::now() + Duration::from_secs(600);
-        for dim in dims {
-            self.enter_level(lp, dim)?;
-            self.wait_for_ticket_chunks(lp, deadline);
-        }
-        self.enter_level(lp, back)?;
         self.update_mob_spawning_flags(lp);
         Ok(())
     }
@@ -3074,21 +3081,33 @@ impl crate::game::ServerGame<'_> {
         if self.saving_disabled() {
             return Ok(());
         }
-        let back = lp.common.lv.dim;
-        self.enter_level(lp, dim)?;
-        let prev_radius = lp.lv.streaming.radius;
-        let prev_paused = lp.lv.streaming.paused;
-        let prev_extra = std::mem::take(&mut lp.lv.streaming.extra);
-        lp.lv.streaming.radius = -1;
-        lp.lv.streaming.paused = false;
-        lp.lv.streaming.force_unload_sweep();
-        let evicted = self.server_update_world_with_eviction(lp, true);
-        self.rebuild_chunk_tickets(lp, false);
-        lp.lv.streaming.radius = prev_radius;
-        lp.lv.streaming.paused = prev_paused;
-        lp.lv.streaming.extra = prev_extra;
-        self.enter_level(lp, back)?;
-        evicted
+        let origin = self.origin(lp);
+        let evicted = self.enter_returning_to(
+            lp,
+            origin,
+            Return::Always,
+            |g, lp| g.enter_level(lp, dim).map(|()| EntryLeg::Scoped(())),
+            |g, lp, ()| {
+                let prev_radius = lp.lv.streaming.radius;
+                let prev_paused = lp.lv.streaming.paused;
+                let prev_extra = std::mem::take(&mut lp.lv.streaming.extra);
+                lp.lv.streaming.radius = -1;
+                lp.lv.streaming.paused = false;
+                lp.lv.streaming.force_unload_sweep();
+                let evicted = g.server_update_world_with_eviction(lp, true);
+                g.rebuild_chunk_tickets(lp, false);
+                lp.lv.streaming.radius = prev_radius;
+                lp.lv.streaming.paused = prev_paused;
+                lp.lv.streaming.extra = prev_extra;
+                evicted
+            },
+        )?;
+        match evicted {
+            Ok(r) => r,
+            Err(LevelGone { back, .. }) => {
+                Err(format!("could not return to {}: the level closed", back.id()).into())
+            }
+        }
     }
 
     /// Save and retire an explicitly unloaded runtime level, publishing its chunk and level unloads.
@@ -3101,39 +3120,55 @@ impl crate::game::ServerGame<'_> {
             !dim.is_builtin(),
             "built-in levels stay open until server shutdown"
         );
-        let back = lp.common.lv.dim;
-        self.enter_level(lp, dim)?;
-        // Vanilla saves the level's chunks before their unload hooks.
-        self.native_chunks_loaded(lp);
-        self.abort_abandoned_transactions(lp, 0);
-        for key in lp
-            .lv
-            .streaming
-            .columns_with_outstanding_light(&lp.common.lv.world)
-        {
-            if let Some(chunk) = lp.common.lv.world.chunks.get_mut(&key) {
-                Arc::make_mut(chunk).lit = false;
-                lp.common.lv.world.dirty_light.insert(key);
+        debug_assert!(
+            dim != lp.common.lv.dim && self.server.levels.0.is_parked(dim),
+            "close_parked_level closes a parked level"
+        );
+        let origin = self.origin(lp);
+        let closed = self.enter_returning_to(
+            lp,
+            origin,
+            Return::Always,
+            |g, lp| g.enter_level(lp, dim).map(|()| EntryLeg::Scoped(())),
+            |g, lp, ()| -> Result<()> {
+                // Vanilla saves the level's chunks before their unload hooks.
+                g.native_chunks_loaded(lp);
+                g.abort_abandoned_transactions(lp, 0);
+                for key in lp
+                    .lv
+                    .streaming
+                    .columns_with_outstanding_light(&lp.common.lv.world)
+                {
+                    if let Some(chunk) = lp.common.lv.world.chunks.get_mut(&key) {
+                        Arc::make_mut(chunk).lit = false;
+                        lp.common.lv.world.dirty_light.insert(key);
+                    }
+                }
+                // Not saved: the level stays parked.
+                g.save_level(lp, true)?;
+                let chunks: Vec<_> = lp.common.lv.world.chunks.values().cloned().collect();
+                g.native_chunks_unloaded(lp, &chunks);
+                // Save and unload listeners can leave frames open; undo them before dropping the level.
+                g.abort_abandoned_transactions(lp, 0);
+                // Its entities' attachments are saved with them; they leave memory too.
+                for id in lp.common.lv.persist.uuids.keys() {
+                    g.common.entity_attachments.remove(id);
+                    g.common.entity_attachments.remove_collider(*id);
+                }
+                Ok(())
+            },
+        )?;
+        match closed {
+            Ok(Ok(())) => {
+                self.native_level_closed(lp, dim);
+                self.server.levels.0.close_slot(dim);
+                Ok(())
+            }
+            Ok(Err(save)) => Err(save),
+            Err(LevelGone { back, .. }) => {
+                Err(format!("could not return to {}: the level closed", back.id()).into())
             }
         }
-        if let Err(why) = self.save_level(lp, true) {
-            // Not saved: the level stays parked, and the level in place is the one before.
-            self.enter_level(lp, back)?;
-            return Err(why);
-        }
-        let chunks: Vec<_> = lp.common.lv.world.chunks.values().cloned().collect();
-        self.native_chunks_unloaded(lp, &chunks);
-        // Save and unload listeners can leave frames open; undo them before dropping the level.
-        self.abort_abandoned_transactions(lp, 0);
-        // Its entities' attachments are saved with them; they leave memory too.
-        for id in lp.common.lv.persist.uuids.keys() {
-            self.common.entity_attachments.remove(id);
-            self.common.entity_attachments.remove_collider(*id);
-        }
-        self.enter_level(lp, back)?;
-        self.native_level_closed(lp, dim);
-        self.server.levels.0.close_slot(dim);
-        Ok(())
     }
 
     /// The mods hear `dim`'s level open (`LevelEvent.Load`), on a server.
@@ -3245,21 +3280,14 @@ impl crate::game::ServerGame<'_> {
         if requested.is_empty() || !self.common.is_logical_server() {
             return;
         }
-        let back = lp.common.lv.dim;
-        for dim in requested {
-            if let Err(e) = self
-                .enter_level(lp, dim)
-                .and_then(|()| self.save_level(lp, true))
-            {
-                log::error!("saving {} on a mod's request failed: {e}", dim.id());
+        let origin = self.origin(lp);
+        let _ = self.returning_to(lp, origin, Return::Always, |g, lp| {
+            for dim in requested {
+                if let Err(e) = g.enter_level(lp, dim).and_then(|()| g.save_level(lp, true)) {
+                    log::error!("saving {} on a mod's request failed: {e}", dim.id());
+                }
             }
-        }
-        if let Err(e) = self.enter_level(lp, back) {
-            log::error!(
-                "returning to {} after a requested save failed: {e}",
-                back.id()
-            );
-        }
+        });
     }
 
     pub fn save_all_levels(
@@ -3267,24 +3295,26 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         wait: bool,
     ) -> Result<()> {
-        let back = lp.common.lv.dim;
         let dims = self.loaded_level_order(lp);
-        let mut saved = Ok(());
-        for dim in dims {
-            if let Err(error) = self
-                .enter_level(lp, dim)
-                .and_then(|()| self.save_level(lp, wait))
-            {
-                saved = Err(error);
-                break;
+        let origin = self.origin(lp);
+        let walked = self.returning_to(lp, origin, Return::IfMoved, |g, lp| {
+            let mut saved = Ok(());
+            for dim in dims {
+                if let Err(error) = g.enter_level(lp, dim).and_then(|()| g.save_level(lp, wait)) {
+                    saved = Err(error);
+                    break;
+                }
             }
+            saved
+        });
+        match walked {
+            Ok(saved) => saved,
+            Err(LevelGone { value: Err(e), .. }) => Err(e),
+            Err(LevelGone {
+                value: Ok(()),
+                back,
+            }) => Err(format!("could not return to {}: the level closed", back.id()).into()),
         }
-        let restored = if lp.common.lv.dim != back {
-            self.enter_level(lp, back)
-        } else {
-            Ok(())
-        };
-        saved.and(restored)
     }
 }
 

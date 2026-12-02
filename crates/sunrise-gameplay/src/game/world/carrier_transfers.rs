@@ -19,6 +19,7 @@
 //! one load of an empty set.
 
 use crate::game::ServerGame;
+use crate::game::server_side::levels::{EntryLeg, LevelGone, Return};
 use sunrise_core::position::BlockPos;
 use sunrise_sim::save::block_entity_encode;
 use sunrise_sim::save::carrier::{MAX_CARRIERS, Store};
@@ -1011,18 +1012,32 @@ impl ServerGame<'_> {
                 }
             },
         };
-        let back = lp.common.lv.dim;
-        if target != back {
-            self.enter_level(lp, target).map_err(|e| {
-                format!("world load refused: carrier recovery could not enter {dimension}: {e}")
-            })?;
-        }
-        let recovered = self.carrier_recover_current(lp);
-        if target != back {
-            self.enter_level(lp, back).map_err(|e| {
-                format!("world load refused: recovery could not return from {dimension}: {e}")
-            })?;
-        }
+        let recovered = if target == lp.common.lv.dim {
+            self.carrier_recover_current(lp)
+        } else {
+            let origin = self.origin(lp);
+            match self.enter_returning_to(
+                lp,
+                origin,
+                Return::Always,
+                |g, lp| g.enter_level(lp, target).map(|()| EntryLeg::Scoped(())),
+                |g, lp, ()| g.carrier_recover_current(lp),
+            ) {
+                Err(e) => {
+                    return Err(format!(
+                        "world load refused: carrier recovery could not enter {dimension}: {e}"
+                    )
+                    .into());
+                }
+                Ok(Ok(recovered)) => recovered,
+                Ok(Err(LevelGone { .. })) => {
+                    return Err(format!(
+                        "world load refused: recovery could not return from {dimension}: the level closed"
+                    )
+                    .into());
+                }
+            }
+        };
         recovered.map_err(|e| format!("world load refused: {e}"))?;
         // Production cleanup, as every open runs it: orphans, stale
         // operation files and tombstones of durably deleted carriers

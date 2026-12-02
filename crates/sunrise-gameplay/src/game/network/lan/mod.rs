@@ -11,6 +11,7 @@ pub(in crate::game) mod residency;
 pub(in crate::game) mod viewed_areas;
 
 use super::shield::OFFHAND_SLOT;
+use crate::game::server_side::levels::{EntryLeg, LevelGone, Return};
 use event_timings::{EventTimings, UseDetail, describe_burst, event_kind, note_event};
 use std::{collections::HashMap, sync::Arc, time::Instant};
 use sunrise_game_data::{Result, text::Text};
@@ -528,7 +529,7 @@ impl crate::game::ServerGame<'_> {
         // Remove the open menu and window 0 in the guest's own level before
         // saving, so held stacks and inputs return to their inventory or drop
         // there if full. An interrupted guest's file is not written.
-        let back = lp.common.lv.dim;
+        let origin = self.origin(lp);
         let open: Vec<(u32, super::Dim)> = host
             .hub
             .guests
@@ -540,15 +541,16 @@ impl crate::game::ServerGame<'_> {
             })
             .map(|g| (g.conn, super::Dim::from_id(&g.dimension)))
             .collect();
-        let mut holds = Vec::new();
-        for (conn, dim) in open {
-            if self.enter_level(lp, dim).is_ok() {
-                holds.push(self.guest_close_menus_for_save(lp, conn));
-            }
-        }
-        if let Err(e) = self.enter_level(lp, back) {
-            log::error!("could not reopen {}: {e}", back.id());
-        }
+        let (Ok(holds) | Err(LevelGone { value: holds, .. })) =
+            self.returning_to(lp, origin, Return::Always, |g, lp| {
+                let mut holds = Vec::new();
+                for (conn, dim) in open {
+                    if g.enter_level(lp, dim).is_ok() {
+                        holds.push(g.guest_close_menus_for_save(lp, conn));
+                    }
+                }
+                holds
+            });
         let Some(host) = self.server.lan.as_ref() else {
             return false;
         };
@@ -664,23 +666,32 @@ impl crate::game::ServerGame<'_> {
         let vehicle = vehicle?;
         let back = lp.common.lv.dim;
         let theirs = super::Dim::from_id(dim);
-        if theirs != back
-            && let Err(e) = self.enter_level(lp, theirs)
-        {
-            log::error!("could not open {}: {e}", theirs.id());
-            return None;
+        let origin = self.origin(lp);
+        let entered = self.enter_returning_to(
+            lp,
+            origin,
+            Return::IfMoved,
+            |g, lp| {
+                if theirs != back {
+                    g.enter_level(lp, theirs)?;
+                }
+                sunrise_game_data::Result::Ok(EntryLeg::Scoped(()))
+            },
+            |g, lp, ()| {
+                if lp.common.lv.dim == theirs {
+                    g.snapshot_parent_vehicle(lp, vehicle, others, remove)
+                } else {
+                    None
+                }
+            },
+        );
+        match entered {
+            Err(e) => {
+                log::error!("could not open {}: {e}", theirs.id());
+                None
+            }
+            Ok(Ok(saved) | Err(LevelGone { value: saved, .. })) => saved,
         }
-        let saved = if lp.common.lv.dim == theirs {
-            self.snapshot_parent_vehicle(lp, vehicle, others, remove)
-        } else {
-            None
-        };
-        if lp.common.lv.dim != back
-            && let Err(e) = self.enter_level(lp, back)
-        {
-            log::error!("could not reopen {}: {e}", back.id());
-        }
-        saved
     }
     /// `PlayerList.remove` of a guest out of the hub: the vehicle it alone rides
     /// leaves the world, and the guest stops riding (`unRide`). The file takes
@@ -1738,84 +1749,97 @@ impl crate::game::ServerGame<'_> {
                     // join order so listener edits are saved), then
                     // `ServerLevel.removePlayerImmediately` -> `Player.remove` closes the menu.
                     if guest.placed {
-                        let back = lp.common.lv.dim;
                         let theirs = super::Dim::from_id(&guest.dimension);
-                        if let Err(error) = self.enter_level(lp, theirs) {
-                            log::error!(
-                                "Could not remove player {} in {}: {error}",
-                                guest.name,
-                                theirs.id()
-                            );
-                            if tell_logout {
-                                guest = self.native_departing_guest_logout(lp, guest);
-                            }
-                            let held = guest.menu.as_ref().map(|menu| menu.window);
-                            if let Some(menu) = guest.menu.as_mut()
-                                && let Some(closed) = menu.native_removed(
-                                    guest.uuid,
-                                    guest.menu_generation,
-                                    &mut guest.native_menu,
-                                    false,
-                                )
-                            {
-                                self.deliver_menu_removed(lp, closed);
-                            }
-                            // The Open a listener heard gets its matching Close before the
-                            // tracked menu is forgotten below.
-                            if let Some(window) = held {
-                                let generation = guest.menu_generation;
-                                guest = self.native_departing_guest_menu_closed(
-                                    lp, guest, window, generation,
-                                );
-                            }
-                        } else {
-                            let (conn, uuid, name, carrier) = (
-                                guest.conn,
-                                guest.uuid,
-                                guest.name.clone(),
-                                guest.entity_id as u32,
-                            );
-                            let asleep = guest.bed.is_some();
-                            guest.disconnect_pending = true;
-                            let host = self.server.lan.as_mut()?;
-                            // Right behind the last of the players listed ahead of them who are still here.
-                            let at = host
-                                .hub
-                                .guests
-                                .iter()
-                                .rposition(|g| guest.listed_behind.contains(&g.conn))
-                                .map_or(0, |i| i + 1);
-                            host.hub.guests.insert(at, *guest);
-                            host.hub.departing = Some(conn);
-                            // A player logging out carries no mob a mod seated on it.
-                            self.eject_player_riders(lp, Some(carrier));
-                            // ServerPlayer.disconnect: stopSleepInBed(true, false).
-                            if asleep && let Some(gi) = self.guest_index(conn) {
-                                self.wake_guest(lp, gi, true, false);
-                            }
-                            if tell_logout {
-                                self.native_player_logged_out(lp, uuid, &name);
-                            }
-                            self.guest_disconnected(lp, conn);
-                            let Some(host) = self.server.lan.as_mut() else {
-                                unreachable!("LanHost dropped inside a tick; closes are deferred")
-                            };
-                            host.hub.departing = None;
-                            let at =
-                                host.hub.guests.connection_index(conn).expect(
-                                    "a leaving player stays listed while their menu closes",
-                                );
-                            *guest = host.hub.guests.remove(at);
-                            crate::game::record_departure!(
-                                theirs,
-                                carrier,
-                                "minecraft:player",
-                                Some("unloaded_with_player")
-                            );
-                        }
-                        if let Err(e) = self.enter_level(lp, back) {
-                            log::error!("could not reopen {}: {e}", back.id());
-                        }
+                        let origin = self.origin(lp);
+                        let removed = self.returning_to(
+                            lp,
+                            origin,
+                            Return::Always,
+                            move |g, lp| -> Option<Box<sunrise_sim::lan::guest::Guest>> {
+                                let mut guest = guest;
+                                if let Err(error) = g.enter_level(lp, theirs) {
+                                    log::error!(
+                                        "Could not remove player {} in {}: {error}",
+                                        guest.name,
+                                        theirs.id()
+                                    );
+                                    if tell_logout {
+                                        guest = g.native_departing_guest_logout(lp, guest);
+                                    }
+                                    let held = guest.menu.as_ref().map(|menu| menu.window);
+                                    if let Some(menu) = guest.menu.as_mut()
+                                        && let Some(closed) = menu.native_removed(
+                                            guest.uuid,
+                                            guest.menu_generation,
+                                            &mut guest.native_menu,
+                                            false,
+                                        )
+                                    {
+                                        g.deliver_menu_removed(lp, closed);
+                                    }
+                                    // The Open a listener heard gets its matching Close before the
+                                    // tracked menu is forgotten below.
+                                    if let Some(window) = held {
+                                        let generation = guest.menu_generation;
+                                        guest = g.native_departing_guest_menu_closed(
+                                            lp, guest, window, generation,
+                                        );
+                                    }
+                                } else {
+                                    let (conn, uuid, name, carrier) = (
+                                        guest.conn,
+                                        guest.uuid,
+                                        guest.name.clone(),
+                                        guest.entity_id as u32,
+                                    );
+                                    let asleep = guest.bed.is_some();
+                                    guest.disconnect_pending = true;
+                                    let host = g.server.lan.as_mut()?;
+                                    // Right behind the last of the players listed ahead of them who are still here.
+                                    let at = host
+                                        .hub
+                                        .guests
+                                        .iter()
+                                        .rposition(|g| guest.listed_behind.contains(&g.conn))
+                                        .map_or(0, |i| i + 1);
+                                    host.hub.guests.insert(at, *guest);
+                                    host.hub.departing = Some(conn);
+                                    // A player logging out carries no mob a mod seated on it.
+                                    g.eject_player_riders(lp, Some(carrier));
+                                    // ServerPlayer.disconnect: stopSleepInBed(true, false).
+                                    if asleep && let Some(gi) = g.guest_index(conn) {
+                                        g.wake_guest(lp, gi, true, false);
+                                    }
+                                    if tell_logout {
+                                        g.native_player_logged_out(lp, uuid, &name);
+                                    }
+                                    g.guest_disconnected(lp, conn);
+                                    let Some(host) = g.server.lan.as_mut() else {
+                                        unreachable!(
+                                            "LanHost dropped inside a tick; closes are deferred"
+                                        )
+                                    };
+                                    host.hub.departing = None;
+                                    let at = host.hub.guests.connection_index(conn).expect(
+                                        "a leaving player stays listed while their menu closes",
+                                    );
+                                    *guest = host.hub.guests.remove(at);
+                                    crate::game::record_departure!(
+                                        theirs,
+                                        carrier,
+                                        "minecraft:player",
+                                        Some("unloaded_with_player")
+                                    );
+                                }
+                                Some(guest)
+                            },
+                        );
+                        let Some(guest_back) = (match removed {
+                            Ok(g) | Err(LevelGone { value: g, .. }) => g,
+                        }) else {
+                            return None;
+                        };
+                        guest = guest_back;
                     } else if tell_logout {
                         guest = self.native_departing_guest_logout(lp, guest);
                     }
@@ -2758,24 +2782,32 @@ impl crate::game::ServerGame<'_> {
         } else {
             super::Dim::Overworld
         };
-        let back = lp.common.lv.dim;
         // `PrepareSpawnTask.Ready.spawn` waits for saved entities before the player loads.
         // Streaming commits terrain and the corresponding entity records together.
         if let Some(prepared) = prepared {
             let level = super::Dim::from_id(prepared.level.id);
-            if let Err(e) = self.enter_level(lp, level) {
-                log::error!("could not open {}: {e}", level.id());
-                return;
-            }
-            lp.lv.chunk_ticking.tickets.add_spawn(
-                prepared.chunk(),
-                sunrise_sim::ticket_levels::SpawnTicketKind::Player,
+            let origin = self.origin(lp);
+            let spawned = self.enter_returning_to(
+                lp,
+                origin,
+                Return::Always,
+                |g, lp| g.enter_level(lp, level).map(|()| EntryLeg::Scoped(())),
+                |g, lp, ()| {
+                    lp.lv.chunk_ticking.tickets.add_spawn(
+                        prepared.chunk(),
+                        sunrise_sim::ticket_levels::SpawnTicketKind::Player,
+                    );
+                    g.spawn_loaded_entities(lp);
+                    lp.common.lv.world.entities_pending.clear();
+                },
             );
-            self.spawn_loaded_entities(lp);
-            lp.common.lv.world.entities_pending.clear();
-            if let Err(e) = self.enter_level(lp, back) {
-                log::error!("could not reopen {}: {e}", back.id());
-                return;
+            match spawned {
+                Err(e) => {
+                    log::error!("could not open {}: {e}", level.id());
+                    return;
+                }
+                Ok(Err(_)) => return,
+                Ok(Ok(())) => {}
             }
         }
         let motion = self.common.motion;
@@ -2878,106 +2910,122 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         // A server places each player in their own level (`PlayerList.placeNewPlayer`).
-        let Some(host) = self.server.lan.as_mut() else {
-            return;
-        };
-        let back = lp.common.lv.dim;
-        let Some((level, mut elsewhere)) = host.hub.update_guest(conn, |g| {
-            let level = super::Dim::from_id(&g.dimension);
-            let elsewhere = level != back;
-            if !elsewhere {
-                g.dimension = in_place;
-            }
-            (level, elsewhere)
-        }) else {
-            return;
-        };
-        self.load_guest_records(conn);
-        // Collect the recipient's recipe types and filter their command tree.
-        self.prepare_recipe_join(lp, conn);
-        // A level that will not open, its generator gone with a mod, is one the
-        // world no longer has: left in it, the player would fail the next tick.
-        // It goes to the world spawn's, as one missing from the world does.
-        if elsewhere && let Err(e) = self.enter_level(lp, level) {
-            log::error!("could not open {}: {e}", level.id());
-            let fallback = if spawn_level == level {
-                super::Dim::Overworld
-            } else {
-                spawn_level
+        let origin = self.origin(lp);
+        let enter = |game: &mut Self,
+                     lp: &mut crate::game::server_side::ServerTurn|
+         -> std::result::Result<EntryLeg<bool>, ()> {
+            let Some(host) = game.server.lan.as_mut() else {
+                return Err(());
             };
-            let moved = self.server.lan.as_mut().and_then(|host| {
-                host.hub
-                    .update_guest(conn, |g| g.dimension = fallback.id().to_owned())
-            });
-            elsewhere = back != fallback;
-            if moved.is_none() || (elsewhere && self.enter_level(lp, fallback).is_err()) {
-                return;
-            }
-        }
-        let mut theirs = States::default();
-        let entities = if elsewhere {
-            // A dedicated server has no host player.
-            self.lan_entities(lp, &mut theirs, false, 0, None);
-            self.lan_hook_states(&mut theirs);
-            self.lan_entity_uuids(lp, &mut theirs);
-            theirs.as_slice()
-        } else {
-            entities
-        };
-        macro_rules! join_ctx {
-            () => {{
-                let clock_rate = self.network_clock_rate();
-                TickCtx {
-                    sea_level: lp
-                        .common
-                        .lv
-                        .end
-                        .locator()
-                        .map_or(63, |terrain| terrain.sea_level()),
-                    world: &mut lp.common.lv.world,
-                    entities,
-                    next_entity: &mut self.server.next_entity,
-                    spawn,
-                    spawn_angle: self.common.level.world_spawn_angle,
-                    spawn_dimension: sunrise_gameplay_common::game::Dim::of_world_spawn(
-                        &self.common.level,
-                    )
-                    .id(),
-                    difficulty: i32::from(self.common.ui.difficulty),
-                    difficulty_locked: self.common.level.difficulty_locked,
-                    clock_rate,
-                    tick_rate: self.common.clock.rate(),
-                    tick_frozen: self.common.clock.frozen(),
-                    tick_steps: self.common.clock.step_state(),
-                    collision: Some(self.common.collision),
-                    border: &lp.common.lv.border,
-                    streaming: Some(&lp.lv.streaming),
-                    ticking: Some(lp.lv.chunk_ticking.tickets.levels()),
+            let back = lp.common.lv.dim;
+            let Some((level, mut elsewhere)) = host.hub.update_guest(conn, |g| {
+                let level = super::Dim::from_id(&g.dimension);
+                let elsewhere = level != back;
+                if !elsewhere {
+                    g.dimension = in_place;
                 }
-            }};
-        }
-        let joining = {
-            let ctx = join_ctx!();
-            self.server
-                .lan
-                .as_mut()
-                .and_then(|host| host.hub.begin_player_join(conn, &ctx))
-                .is_some()
-        };
-        if joining {
-            self.send_player_command_tree(lp, conn);
-            let ctx = join_ctx!();
-            if let Some(host) = self.server.lan.as_mut()
-                && let Some(i) = host.hub.guests.connection_index(conn)
-            {
-                host.hub.finish_player_join(i, &ctx);
+                (level, elsewhere)
+            }) else {
+                return Err(());
+            };
+            game.load_guest_records(conn);
+            // Collect the recipient's recipe types and filter their command tree.
+            game.prepare_recipe_join(lp, conn);
+            // A level that will not open, its generator gone with a mod, is one the
+            // world no longer has: left in it, the player would fail the next tick.
+            // It goes to the world spawn's, as one missing from the world does.
+            if elsewhere && let Err(e) = game.enter_level(lp, level) {
+                log::error!("could not open {}: {e}", level.id());
+                let fallback = if spawn_level == level {
+                    super::Dim::Overworld
+                } else {
+                    spawn_level
+                };
+                let moved = game.server.lan.as_mut().and_then(|host| {
+                    host.hub
+                        .update_guest(conn, |g| g.dimension = fallback.id().to_owned())
+                });
+                elsewhere = back != fallback;
+                if moved.is_none() || (elsewhere && game.enter_level(lp, fallback).is_err()) {
+                    return Err(());
+                }
             }
-        }
-        self.bind_player_attachments(lp, conn, false);
-        self.lan_register_player_waypoint(lp, conn);
-        self.lan_update_waypoints(lp);
-        if elsewhere && let Err(e) = self.enter_level(lp, back) {
-            log::error!("could not reopen {}: {e}", back.id());
+            Ok(if elsewhere {
+                EntryLeg::Scoped(true)
+            } else {
+                EntryLeg::Plain(false)
+            })
+        };
+        let body =
+            |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn, elsewhere: bool| {
+                let mut theirs = States::default();
+                let entities = if elsewhere {
+                    // A dedicated server has no host player.
+                    game.lan_entities(lp, &mut theirs, false, 0, None);
+                    game.lan_hook_states(&mut theirs);
+                    game.lan_entity_uuids(lp, &mut theirs);
+                    theirs.as_slice()
+                } else {
+                    entities
+                };
+                macro_rules! join_ctx {
+                    () => {{
+                        let clock_rate = game.network_clock_rate();
+                        TickCtx {
+                            sea_level: lp
+                                .common
+                                .lv
+                                .end
+                                .locator()
+                                .map_or(63, |terrain| terrain.sea_level()),
+                            world: &mut lp.common.lv.world,
+                            entities,
+                            next_entity: &mut game.server.next_entity,
+                            spawn,
+                            spawn_angle: game.common.level.world_spawn_angle,
+                            spawn_dimension: sunrise_gameplay_common::game::Dim::of_world_spawn(
+                                &game.common.level,
+                            )
+                            .id(),
+                            difficulty: i32::from(game.common.ui.difficulty),
+                            difficulty_locked: game.common.level.difficulty_locked,
+                            clock_rate,
+                            tick_rate: game.common.clock.rate(),
+                            tick_frozen: game.common.clock.frozen(),
+                            tick_steps: game.common.clock.step_state(),
+                            collision: Some(game.common.collision),
+                            border: &lp.common.lv.border,
+                            streaming: Some(&lp.lv.streaming),
+                            ticking: Some(lp.lv.chunk_ticking.tickets.levels()),
+                        }
+                    }};
+                }
+                let joining = {
+                    let ctx = join_ctx!();
+                    game.server
+                        .lan
+                        .as_mut()
+                        .and_then(|host| host.hub.begin_player_join(conn, &ctx))
+                        .is_some()
+                };
+                if joining {
+                    game.send_player_command_tree(lp, conn);
+                    let ctx = join_ctx!();
+                    if let Some(host) = game.server.lan.as_mut()
+                        && let Some(i) = host.hub.guests.connection_index(conn)
+                    {
+                        host.hub.finish_player_join(i, &ctx);
+                    }
+                }
+                game.bind_player_attachments(lp, conn, false);
+                game.lan_register_player_waypoint(lp, conn);
+                game.lan_update_waypoints(lp);
+            };
+        if self
+            .enter_returning_to(lp, origin, Return::Always, enter, body)
+            .is_err()
+        {
+            return;
         }
     }
 

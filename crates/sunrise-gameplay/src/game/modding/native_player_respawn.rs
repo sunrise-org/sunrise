@@ -1,6 +1,7 @@
 //! A server mod's respawn of a dead player (`PlayerRef::respawn`): the Respawn button, pressed
 //! for them; and where a player would respawn (`PlayerRef::respawn_target`), without it.
 use super::{Dim, respawn_anchor::RespawnConfig};
+use crate::game::server_side::levels::{EntryLeg, LevelGone, Return};
 use mod_api::{PlayerRef, RespawnRefusal, RespawnTarget, RespawnTargetUnavailable};
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::native_server::PlayerRead;
@@ -98,15 +99,25 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(Err(RespawnTargetUnavailable::InPlayerHook));
         }
-        if let Err(e) = self.enter_level(lp, dim) {
-            log::error!("could not open {} for a respawn target: {e}", dim.id());
-            return Some(Err(RespawnTargetUnavailable::Stale));
+        debug_assert_eq!(
+            lp.common.lv.dim, back,
+            "the caller's `back` is the level in place"
+        );
+        let origin = self.origin(lp);
+        let entered = self.enter_returning_to(
+            lp,
+            origin,
+            Return::Always,
+            |g, lp| g.enter_level(lp, dim).map(|()| EntryLeg::Scoped(())),
+            |g, lp, ()| read(g, lp),
+        );
+        match entered {
+            Err(e) => {
+                log::error!("could not open {} for a respawn target: {e}", dim.id());
+                Some(Err(RespawnTargetUnavailable::Stale))
+            }
+            Ok(Ok(answer) | Err(LevelGone { value: answer, .. })) => Some(answer),
         }
-        let answer = read(self, lp);
-        if let Err(e) = self.enter_level(lp, back) {
-            log::error!("could not reopen {} after a respawn target: {e}", back.id());
-        }
-        Some(answer)
     }
 
     /// `ServerPlayer.findRespawnAndUseSpawnBlock(level, config, false)` with the point's level in

@@ -1,5 +1,6 @@
 use super::ServerState;
 use crate::game::ServerGame;
+use crate::game::server_side::levels::{EntryLeg, LevelGone, Return};
 use std::{
     sync::mpsc::RecvTimeoutError,
     time::{Duration, Instant},
@@ -91,25 +92,46 @@ impl SceneTicks {
                 }
                 ["scene-warm", dimension] => {
                     let dim = Dim::from_id(dimension);
-                    let back = lp.common.lv.dim;
-                    game.enter_level(lp, dim)?;
-                    let deadline = Instant::now() + Duration::from_secs(120);
-                    game.wait_for_ticket_chunks(lp, deadline);
-                    loop {
-                        game.server_update_world(lp);
-                        let streaming = &mut lp.lv.streaming;
-                        if Instant::now() >= deadline {
-                            return Err(format!(
-                                "scene-warm: chunks did not settle in {dimension}"
-                            )
-                            .into());
+                    let origin = game.origin(lp);
+                    let warmed = game.enter_returning_to(
+                        lp,
+                        origin,
+                        Return::Always,
+                        |g, lp| g.enter_level(lp, dim).map(|()| EntryLeg::Scoped(())),
+                        |g, lp, ()| -> Result<()> {
+                            let deadline = Instant::now() + Duration::from_secs(120);
+                            g.wait_for_ticket_chunks(lp, deadline);
+                            loop {
+                                g.server_update_world(lp);
+                                let streaming = &mut lp.lv.streaming;
+                                if Instant::now() >= deadline {
+                                    return Err(format!(
+                                        "scene-warm: chunks did not settle in {dimension}"
+                                    )
+                                    .into());
+                                }
+                                if !streaming.busy()
+                                    && !streaming.has_pending_light(&lp.common.lv.world)
+                                {
+                                    break;
+                                }
+                                streaming.wait(Duration::from_millis(5));
+                            }
+                            Ok(())
+                        },
+                    )?;
+                    match warmed {
+                        Ok(r) => r?,
+                        Err(LevelGone { value: Err(e), .. }) => return Err(e),
+                        Err(LevelGone {
+                            value: Ok(()),
+                            back,
+                        }) => {
+                            return Err(
+                                format!("scene-warm: could not return to {}", back.id()).into()
+                            );
                         }
-                        if !streaming.busy() && !streaming.has_pending_light(&lp.common.lv.world) {
-                            break;
-                        }
-                        streaming.wait(Duration::from_millis(5));
                     }
-                    game.enter_level(lp, back)?;
                 }
                 _ => game.console_line(lp, state, &line),
             }

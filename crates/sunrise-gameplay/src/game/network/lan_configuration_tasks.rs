@@ -1,5 +1,6 @@
 //! Dispatch each configuring connection on the server's ordinary tick.
 use super::Dim;
+use crate::game::server_side::levels::{EntryLeg, Return};
 use mod_api::{
     __private::{
         ConfigurationTaskOutcome, ConfigurationTaskRegistration, configuration_task_context,
@@ -282,14 +283,26 @@ impl crate::game::ServerGame<'_> {
                         position,
                         rotation,
                     };
-                    let back = lp.common.lv.dim;
-                    self.enter_level(lp, Dim::from_id(dimension))
-                        .map_err(|e| e.to_string())?;
-                    lp.lv
-                        .chunk_ticking
-                        .tickets
-                        .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
-                    self.enter_level(lp, back).map_err(|e| e.to_string())?;
+                    let origin = self.origin(lp);
+                    self.enter_returning_to(
+                        lp,
+                        origin,
+                        Return::Always,
+                        |g, lp| {
+                            g.enter_level(lp, Dim::from_id(dimension))
+                                .map(|()| EntryLeg::Scoped(()))
+                                .map_err(|e| e.to_string())
+                        },
+                        |_, lp, ()| {
+                            lp.lv
+                                .chunk_ticking
+                                .tickets
+                                .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
+                        },
+                    )?
+                    .map_err(|gone| {
+                        format!("could not return to {}: the level closed", gone.back.id())
+                    })?;
                     return Ok(SpawnTask::Load(prepared));
                 }
                 SpawnTask::Find {
@@ -311,63 +324,76 @@ impl crate::game::ServerGame<'_> {
         if !self.spawn_level_current(level) {
             return Ok(self.prepare_overworld_spawn(level, rotation));
         }
-        let back = lp.common.lv.dim;
-        self.enter_level(lp, Dim::from_id(level.id))
-            .map_err(|e| e.to_string())?;
-        let task = match task {
-            SpawnTask::Find {
-                level,
-                suggestion,
-                rotation,
-                mut finder,
-            } => match self.search_spawn(lp, suggestion, &mut finder) {
-                Ok(feet) => {
-                    let prepared = PreparedSpawn {
-                        level,
-                        position: [feet.x, feet.y, feet.z],
-                        rotation,
-                    };
-                    lp.lv
-                        .chunk_ticking
-                        .tickets
-                        .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
-                    SpawnTask::Load(prepared)
-                }
-                Err(chunk) => {
-                    lp.lv
-                        .chunk_ticking
-                        .tickets
-                        .add_spawn(chunk, SpawnTicketKind::Search);
+        let origin = self.origin(lp);
+        let task = self
+            .enter_returning_to(
+                lp,
+                origin,
+                Return::Always,
+                |g, lp| {
+                    g.enter_level(lp, Dim::from_id(level.id))
+                        .map(|()| EntryLeg::Scoped(()))
+                        .map_err(|e| e.to_string())
+                },
+                |g, lp, ()| match task {
                     SpawnTask::Find {
                         level,
                         suggestion,
                         rotation,
-                        finder,
+                        mut finder,
+                    } => match g.search_spawn(lp, suggestion, &mut finder) {
+                        Ok(feet) => {
+                            let prepared = PreparedSpawn {
+                                level,
+                                position: [feet.x, feet.y, feet.z],
+                                rotation,
+                            };
+                            lp.lv
+                                .chunk_ticking
+                                .tickets
+                                .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
+                            SpawnTask::Load(prepared)
+                        }
+                        Err(chunk) => {
+                            lp.lv
+                                .chunk_ticking
+                                .tickets
+                                .add_spawn(chunk, SpawnTicketKind::Search);
+                            SpawnTask::Find {
+                                level,
+                                suggestion,
+                                rotation,
+                                finder,
+                            }
+                        }
+                    },
+                    SpawnTask::Load(prepared) => {
+                        if spawn_area_full(
+                            &lp.common.lv.world,
+                            prepared.chunk(),
+                            PLAYER_SPAWN_RADIUS,
+                        ) {
+                            // Hand off the pending load range to a fresh Ready ticket.
+                            lp.lv
+                                .chunk_ticking
+                                .tickets
+                                .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
+                            SpawnTask::Ready(prepared)
+                        } else {
+                            SpawnTask::Load(prepared)
+                        }
                     }
-                }
-            },
-            SpawnTask::Load(prepared) => {
-                if spawn_area_full(&lp.common.lv.world, prepared.chunk(), PLAYER_SPAWN_RADIUS) {
-                    // Hand off the pending load range to a fresh Ready ticket.
-                    lp.lv
-                        .chunk_ticking
-                        .tickets
-                        .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
-                    SpawnTask::Ready(prepared)
-                } else {
-                    SpawnTask::Load(prepared)
-                }
-            }
-            SpawnTask::Ready(prepared) => {
-                lp.lv
-                    .chunk_ticking
-                    .tickets
-                    .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
-                SpawnTask::Ready(prepared)
-            }
-            SpawnTask::Start(_) => unreachable!(),
-        };
-        self.enter_level(lp, back).map_err(|e| e.to_string())?;
+                    SpawnTask::Ready(prepared) => {
+                        lp.lv
+                            .chunk_ticking
+                            .tickets
+                            .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
+                        SpawnTask::Ready(prepared)
+                    }
+                    SpawnTask::Start(_) => unreachable!(),
+                },
+            )?
+            .map_err(|gone| format!("could not return to {}: the level closed", gone.back.id()))?;
         Ok(task)
     }
 

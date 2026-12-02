@@ -1,4 +1,5 @@
 use super::*;
+use crate::game::server_side::levels::{LevelGone, Return};
 use crate::game::{commands::Target, server_travel::SpawnAction};
 
 impl crate::game::ServerGame<'_> {
@@ -833,34 +834,35 @@ impl crate::game::ServerGame<'_> {
             {
                 // PlayerList.respawn uses Level.getBlockState, which loads the saved point's
                 // column to FULL (unless it is outside the level's addressable bounds).
-                let placement = lp.common.lv.dim;
-                let anchor = match self.enter_level(lp, config.dim) {
-                    Ok(()) => {
-                        let [x, y, z] = config.pos;
-                        let chunk = (x >> 4, z >> 4);
-                        if !lp.common.lv.world.shape.contains_y(y) {
-                            false
-                        } else if self.load_full_chunk(lp, None, chunk).is_ok() {
-                            self.common.is_anchor(lp.common.lv.world.block(x, y, z))
-                        } else {
+                let origin = self.origin(lp);
+                let anchor = match self.returning_to(lp, origin, Return::Always, |g, lp| {
+                    match g.enter_level(lp, config.dim) {
+                        Ok(()) => {
+                            let [x, y, z] = config.pos;
+                            let chunk = (x >> 4, z >> 4);
+                            if !lp.common.lv.world.shape.contains_y(y) {
+                                false
+                            } else if g.load_full_chunk(lp, None, chunk).is_ok() {
+                                g.common.is_anchor(lp.common.lv.world.block(x, y, z))
+                            } else {
+                                log::error!(
+                                    "could not load the respawn sound's saved point at {config:?}"
+                                );
+                                false
+                            }
+                        }
+                        Err(e) => {
                             log::error!(
-                                "could not load the respawn sound's saved point at {config:?}"
+                                "could not open {} for the respawn sound: {e}",
+                                config.dim.id()
                             );
                             false
                         }
                     }
-                    Err(e) => {
-                        log::error!(
-                            "could not open {} for the respawn sound: {e}",
-                            config.dim.id()
-                        );
-                        false
-                    }
+                }) {
+                    Ok(anchor) => anchor,
+                    Err(LevelGone { .. }) => return,
                 };
-                if let Err(e) = self.enter_level(lp, placement) {
-                    log::error!("could not reopen {}: {e}", placement.id());
-                    return;
-                }
                 // Send only to this connection, using the placement level's RNG.
                 if anchor {
                     let seed = lp.common.lv.world.random.next_long();

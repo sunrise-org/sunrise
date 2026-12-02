@@ -6,6 +6,7 @@
 //! any more, whichever way they got up: waking, the Leave Bed button, death,
 //! a broken bed, or leaving the game.
 use super::Dim;
+use crate::game::server_side::levels::{LevelGone, Return};
 use sunrise_game_data::Result;
 use sunrise_gameplay_common::game::native_hooks::SleepProblem;
 
@@ -136,15 +137,24 @@ impl crate::game::ServerGame<'_> {
         if self.server.player_beds.is_empty() {
             return Ok(());
         }
-        let back = lp.common.lv.dim;
-        for (dim, head) in std::mem::take(&mut self.server.player_beds) {
-            self.enter_level(lp, dim)?;
-            // A client holds no other levels (`enter_level`).
-            if lp.common.lv.dim == dim {
-                self.set_bed_occupied(lp, head, false);
+        let origin = self.origin(lp);
+        match self.returning_to(lp, origin, Return::Always, |g, lp| -> Result<()> {
+            for (dim, head) in std::mem::take(&mut g.server.player_beds) {
+                g.enter_level(lp, dim)?;
+                // A client holds no other levels (`enter_level`).
+                if lp.common.lv.dim == dim {
+                    g.set_bed_occupied(lp, head, false);
+                }
             }
+            Ok(())
+        }) {
+            Ok(inner) => inner,
+            Err(LevelGone { value: Err(e), .. }) => Err(e),
+            Err(LevelGone {
+                value: Ok(()),
+                back,
+            }) => Err(format!("could not return to {}: the level closed", back.id()).into()),
         }
-        self.enter_level(lp, back)
     }
 }
 

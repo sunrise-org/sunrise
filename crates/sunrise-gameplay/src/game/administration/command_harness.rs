@@ -12,6 +12,7 @@
 //! through the nether portal it stands in; `falling` counts physical falling
 //! blocks by dimension, block and gravity.
 use crate::game::ServerGame;
+use crate::game::server_side::levels::{EntryLeg, LevelGone, Return};
 use serde_json::{Value, json};
 use std::{
     path::Path,
@@ -74,17 +75,29 @@ impl ServerGame<'_> {
             super::Dim::from_id(&guest.dimension),
             lp.common.lv.dim,
         );
-        self.enter_level(lp, dim)?;
-        let result = self
-            .with_guest_swap(lp, conn, back, f)
-            .ok_or("command harness: owner is already acting")?;
-        if let Some(host) = self.server.lan.as_mut() {
-            host.hub.sync_all_effects();
+        let origin = self.origin(lp);
+        let held = self.enter_returning_to(
+            lp,
+            origin,
+            Return::Always,
+            |g, lp| g.enter_level(lp, dim).map(|()| EntryLeg::Scoped(())),
+            |g, lp, ()| -> Result<T> {
+                let Some(result) = g.with_guest_swap(lp, conn, back, f) else {
+                    return Err("command harness: owner is already acting".into());
+                };
+                if let Some(host) = g.server.lan.as_mut() {
+                    host.hub.sync_all_effects();
+                }
+                g.run_level_teleports(lp);
+                result
+            },
+        )?;
+        match held {
+            Ok(result) => result,
+            Err(LevelGone { .. }) => {
+                Err(format!("command harness: could not return to {}", back.id()).into())
+            }
         }
-        self.run_level_teleports(lp);
-        let restored = self.enter_level(lp, back);
-        restored?;
-        result
     }
 
     /// The connected owner's authoritative block/crafting menu, without
@@ -1528,23 +1541,44 @@ impl ServerGame<'_> {
                     let block = op["block"].as_str().unwrap_or("minecraft:sand");
                     let no_gravity = op["no_gravity"].as_bool().unwrap_or(false);
                     let back = lp.common.lv.dim;
-                    self.enter_level(lp, super::Dim::from_id(dimension))?;
-                    let facts = self.common.res.facts();
-                    let matches = |f: &super::FallingBlock| {
-                        &*facts.get(f.state).name == block && f.no_gravity == no_gravity
+                    let origin = self.origin(lp);
+                    let counted = self.enter_returning_to(
+                        lp,
+                        origin,
+                        Return::Always,
+                        |g, lp| {
+                            g.enter_level(lp, super::Dim::from_id(dimension))
+                                .map(|()| EntryLeg::Scoped(()))
+                        },
+                        |g, lp, ()| {
+                            let facts = g.common.res.facts();
+                            let matches = |f: &super::FallingBlock| {
+                                &*facts.get(f.state).name == block && f.no_gravity == no_gravity
+                            };
+                            let count = lp
+                                .common
+                                .lv
+                                .entities
+                                .falling
+                                .iter()
+                                .filter(|f| matches(f))
+                                .count();
+                            if op["discard"].as_bool() == Some(true) {
+                                lp.common.lv.entities.falling.retain(|f| !matches(f));
+                            }
+                            count
+                        },
+                    )?;
+                    let count = match counted {
+                        Ok(count) => count,
+                        Err(LevelGone { .. }) => {
+                            return Err(format!(
+                                "command harness: could not return to {}",
+                                back.id()
+                            )
+                            .into());
+                        }
                     };
-                    let count = lp
-                        .common
-                        .lv
-                        .entities
-                        .falling
-                        .iter()
-                        .filter(|f| matches(f))
-                        .count();
-                    if op["discard"].as_bool() == Some(true) {
-                        lp.common.lv.entities.falling.retain(|f| !matches(f));
-                    }
-                    self.enter_level(lp, back)?;
                     let record = json!({
                         "cmd": format!("#falling {dimension} {block} {no_gravity}"),
                         "messages": [],

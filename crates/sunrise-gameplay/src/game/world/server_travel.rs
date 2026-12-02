@@ -11,7 +11,7 @@ use super::nether_portal::Plan;
 use super::respawn_anchor::RespawnConfig;
 use super::respawn_position::Respawn;
 use super::{Dim, Mob, lan::LanHost, minecarts};
-use crate::game::server_side::levels::LevelId;
+use crate::game::server_side::levels::{EntryLeg, LevelGone, LevelId, Return};
 use crate::game::state_seam::{ActorInLevel, PlayerId, PlayerWrite, active_views};
 use std::ops::ControlFlow;
 use sunrise_core::{geometry::Vec3, position::BlockPos};
@@ -633,14 +633,21 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         plan: &Plan,
     ) -> bool {
-        let source = lp.common.lv.dim;
-        if self.enter_level(lp, plan.dim).is_err() {
+        let origin = self.origin(lp);
+        let searched = self.enter_returning_to(
+            lp,
+            origin,
+            Return::Always,
+            |g, lp| {
+                g.enter_level(lp, plan.dim)
+                    .map(|()| EntryLeg::Scoped(()))
+                    .map_err(|_| ())
+            },
+            |g, lp, ()| g.find_exit_portal(lp, plan).is_some(),
+        );
+        let Ok(Ok(exists) | Err(LevelGone { value: exists, .. })) = searched else {
             return false;
-        }
-        let exists = self.find_exit_portal(lp, plan).is_some();
-        if let Err(e) = self.enter_level(lp, source) {
-            log::error!("could not reopen {}: {e}", source.id());
-        }
+        };
         exists
     }
 

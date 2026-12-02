@@ -3,6 +3,7 @@
 //! when the entity dies, the player sneaks, is teleported or leaves
 //! spectator mode.
 use super::commands::Target;
+use crate::game::server_side::levels::{EntryLeg, Return};
 use sunrise_core::geometry::{Aabb, Vec3};
 pub(in crate::game) use sunrise_gameplay::lan::guest_rules::{
     CameraExtra, GuestCamera, camera_ends,
@@ -224,65 +225,71 @@ impl crate::game::ServerGame<'_> {
             None => guest.position,
         };
         let back = lp.common.lv.dim;
-        if level != back
-            && let Err(error) = self.enter_level(lp, level)
-        {
-            log::error!("could not reopen {}: {error}", level.id());
-            return;
-        }
-        match camera {
-            Some(id) => {
-                self.server
-                    .cmds
-                    .0
-                    .guest_cameras
-                    .insert(conn, GuestCamera { id, teleports: 0 });
+        let origin = self.origin(lp);
+        let body = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
+            match camera {
+                Some(id) => {
+                    g.server
+                        .cmds
+                        .0
+                        .guest_cameras
+                        .insert(conn, GuestCamera { id, teleports: 0 });
+                }
+                None => {
+                    g.server.cmds.0.guest_cameras.remove(&conn);
+                }
             }
-            None => {
-                self.server.cmds.0.guest_cameras.remove(&conn);
+            // ServerPlayer.broadcastToPlayer: a spectator with a camera is shown to nobody.
+            let Some(host) = g.server.lan.as_mut() else {
+                return;
+            };
+            {
+                let value = camera.is_some();
+                host.hub.guests.update(gi, |guest| guest.watching = value);
             }
-        }
-        // ServerPlayer.broadcastToPlayer: a spectator with a camera is shown to nobody.
-        let Some(host) = self.server.lan.as_mut() else {
-            return;
+            // setCamera calls teleportTo before sending the camera packet: the player
+            // dismounts, keeps its look, and zeroes its velocity in the same live body.
+            g.as_guest(lp, conn, |game, lp| {
+                game.place_player_teleport_in_level(
+                    lp,
+                    Vec3::new(at[0], at[1], at[2]),
+                    None,
+                    [false; 3],
+                )
+            });
+            if let Some(host) = g.server.lan.as_mut() {
+                // setCamera moves the tickets at once: to the camera, or back to the player.
+                host.hub.guests.update(gi, |guest| guest.release_tickets());
+                host.hub.send_to(
+                    conn,
+                    &C::SetCamera(play::SetCamera {
+                        camera_id: camera.unwrap_or(own),
+                    }),
+                );
+                let teleports = host.hub.guests[gi].teleport_counter;
+                if let Some(c) = g.server.cmds.0.guest_cameras.get_mut(&conn) {
+                    c.teleports = teleports;
+                }
+                if let Some(entity_id) = camera {
+                    g.native_player_start_spectating_entity(lp, uuid, &name, entity_id);
+                } else if let Some(entity_id) = previous {
+                    g.native_player_stop_spectating_entity(lp, uuid, &name, entity_id);
+                }
+            }
         };
-        {
-            let value = camera.is_some();
-            host.hub.guests.update(gi, |guest| guest.watching = value);
+        if level == back {
+            body(self, lp);
+            return;
         }
-        // setCamera calls teleportTo before sending the camera packet: the player
-        // dismounts, keeps its look, and zeroes its velocity in the same live body.
-        self.as_guest(lp, conn, |game, lp| {
-            game.place_player_teleport_in_level(
-                lp,
-                Vec3::new(at[0], at[1], at[2]),
-                None,
-                [false; 3],
-            )
-        });
-        if let Some(host) = self.server.lan.as_mut() {
-            // setCamera moves the tickets at once: to the camera, or back to the player.
-            host.hub.guests.update(gi, |guest| guest.release_tickets());
-            host.hub.send_to(
-                conn,
-                &C::SetCamera(play::SetCamera {
-                    camera_id: camera.unwrap_or(own),
-                }),
-            );
-            let teleports = host.hub.guests[gi].teleport_counter;
-            if let Some(c) = self.server.cmds.0.guest_cameras.get_mut(&conn) {
-                c.teleports = teleports;
-            }
-            if let Some(entity_id) = camera {
-                self.native_player_start_spectating_entity(lp, uuid, &name, entity_id);
-            } else if let Some(entity_id) = previous {
-                self.native_player_stop_spectating_entity(lp, uuid, &name, entity_id);
-            }
-        }
-        if level != back
-            && let Err(error) = self.enter_level(lp, back)
-        {
-            log::error!("could not reopen {}: {error}", back.id());
+        let entered = self.enter_returning_to(
+            lp,
+            origin,
+            Return::Always,
+            |g, lp| g.enter_level(lp, level).map(|()| EntryLeg::Scoped(())),
+            |g, lp, ()| body(g, lp),
+        );
+        if let Err(error) = entered {
+            log::error!("could not reopen {}: {error}", level.id());
         }
     }
 

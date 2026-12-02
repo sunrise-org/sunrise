@@ -18,6 +18,7 @@ use super::{
 };
 #[cfg(any())]
 use crate::game::client_side::integrated_client::Integrated;
+use crate::game::server_side::levels::{EntryLeg, LevelGone, Return};
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::mpsc::channel;
 #[cfg(test)]
@@ -612,56 +613,63 @@ impl crate::game::ServerGame<'_> {
             let conn = g.conn;
             // Commands.performCommand runs in the player's level.
             let (back, theirs) = (lp.common.lv.dim, super::Dim::from_id(&g.dimension));
-            let entered = theirs == back || self.enter_level(lp, theirs).is_ok();
-            if entered
-                && let Some((lines, ran)) = self.with_guest_swap(lp, conn, back, |game, lp| {
-                    let command = command.strip_prefix('/').unwrap_or(command).to_owned();
-                    game.recording_command_outcome(lp, |game, lp| {
-                        game.as_console(lp, |g, lp| {
-                            g.server.chat_capture = Some(Vec::new());
-                            // A command a native mod registered goes to the mods
-                            // first, as the owner's own chat does (the console is
-                            // level 4, so every registered usage is allowed).
-                            if g.perform_native_command(lp, conn, 4, command.trim(), false)
-                                .is_none()
-                            {
-                                g.run_command(lp, &command);
-                            }
-                            g.server.chat_capture.take().unwrap_or_default()
+            let origin = self.origin(lp);
+            let mut run = |game: &mut Self,
+                           lp: &mut crate::game::server_side::ServerTurn,
+                           entered: bool| {
+                if entered
+                    && let Some((lines, ran)) = game.with_guest_swap(lp, conn, back, |game, lp| {
+                        let command = command.strip_prefix('/').unwrap_or(command).to_owned();
+                        game.recording_command_outcome(lp, |game, lp| {
+                            game.as_console(lp, |g, lp| {
+                                g.server.chat_capture = Some(Vec::new());
+                                // A command a native mod registered goes to the mods
+                                // first, as the owner's own chat does (the console is
+                                // level 4, so every registered usage is allowed).
+                                if g.perform_native_command(lp, conn, 4, command.trim(), false)
+                                    .is_none()
+                                {
+                                    g.run_command(lp, &command);
+                                }
+                                g.server.chat_capture.take().unwrap_or_default()
+                            })
                         })
                     })
-                })
-            {
-                outcome = ran;
-                if let Some(host) = self.server.lan.as_mut() {
-                    host.hub.sync_all_effects();
-                }
-                // A teleport into another level happens before its feedback is
-                // sent, and what the command earned is announced before it too.
-                self.run_level_teleports(lp);
-                self.announce_guest_advancements();
-                for line in lines {
-                    out.push(line.plain());
-                    if let Some(host) = self.server.lan.as_ref() {
-                        host.hub.send_to(
-                            conn,
-                            &sunrise_protocol::packets::play::Clientbound::SystemChat(
-                                sunrise_protocol::packets::play::SystemChat {
-                                    content: sunrise_sim::lan::data::component_nbt(
-                                        &line.component(),
-                                    ),
-                                    overlay: false,
-                                },
-                            ),
-                        );
+                {
+                    outcome = ran;
+                    if let Some(host) = game.server.lan.as_mut() {
+                        host.hub.sync_all_effects();
                     }
+                    // A teleport into another level happens before its feedback is
+                    // sent, and what the command earned is announced before it too.
+                    game.run_level_teleports(lp);
+                    game.announce_guest_advancements();
+                    for line in lines {
+                        out.push(line.plain());
+                        if let Some(host) = game.server.lan.as_ref() {
+                            host.hub.send_to(
+                                conn,
+                                &sunrise_protocol::packets::play::Clientbound::SystemChat(
+                                    sunrise_protocol::packets::play::SystemChat {
+                                        content: sunrise_sim::lan::data::component_nbt(
+                                            &line.component(),
+                                        ),
+                                        overlay: false,
+                                    },
+                                ),
+                            );
+                        }
+                    }
+                    game.send_admin_feedback();
                 }
-                self.send_admin_feedback();
-            }
-            if theirs != back
-                && let Err(e) = self.enter_level(lp, back)
-            {
-                log::error!("could not reopen {}: {e}", back.id());
+            };
+            if theirs == back {
+                run(self, lp, true);
+            } else {
+                let _ = self.returning_to(lp, origin, Return::Always, |g, lp| {
+                    let entered = g.enter_level(lp, theirs).is_ok();
+                    run(g, lp, entered);
+                });
             }
         }
         (out, outcome)
@@ -692,18 +700,24 @@ impl crate::game::ServerGame<'_> {
             .ok_or_else(|| "owner player is not present in the world".to_owned())?;
         let conn = guest.conn;
         let (back, theirs) = (lp.common.lv.dim, super::Dim::from_id(&guest.dimension));
-        if theirs != back {
-            self.enter_level(lp, theirs).map_err(|e| e.to_string())?;
+        let origin = self.origin(lp);
+        if theirs == back {
+            return self
+                .with_guest_swap(lp, conn, back, f)
+                .ok_or_else(|| "owner player guest turn unavailable".to_owned());
         }
-        let out = self
-            .with_guest_swap(lp, conn, back, f)
-            .ok_or_else(|| "owner player guest turn unavailable".to_owned());
-        if theirs != back
-            && let Err(e) = self.enter_level(lp, back)
-        {
-            log::error!("could not reopen {}: {e}", back.id());
-        }
-        out
+        let (Ok(out) | Err(LevelGone { value: out, .. })) = self.enter_returning_to(
+            lp,
+            origin,
+            Return::Always,
+            |g, lp| {
+                g.enter_level(lp, theirs)
+                    .map(|()| EntryLeg::Scoped(()))
+                    .map_err(|e| e.to_string())
+            },
+            |g, lp, ()| g.with_guest_swap(lp, conn, back, f),
+        )?;
+        out.ok_or_else(|| "owner player guest turn unavailable".to_owned())
     }
 
     /// Run `f` with the owner's level in place (the server holds one per

@@ -4,6 +4,7 @@
 //! is `ChunksNotLoaded` (vanilla loads them), and nothing is read from the save. The search is
 //! the one dimension travel runs, over a side of it (`PortalSide`).
 use crate::game::ServerGame;
+use crate::game::server_side::levels::{EntryLeg, LevelGone, Return};
 use mod_api::{LevelRef, PortalAngle, PortalError, PortalExit, PortalRotation, PortalShape};
 use sunrise_core::{geometry::Vec3, position::BlockPos};
 use sunrise_level::containers::BlockEntity;
@@ -275,15 +276,19 @@ impl ServerGame<'_> {
         };
         // Building works on the level in place: the destination goes in place for it, and the
         // level that was in place comes back.
-        let source = lp.common.lv.dim;
-        self.enter_level(lp, plan.dim)
+        let origin = self.origin(lp);
+        let (Ok(answer) | Err(LevelGone { value: answer, .. })) = self
+            .enter_returning_to(
+                lp,
+                origin,
+                Return::Always,
+                |g, lp| g.enter_level(lp, plan.dim).map(|()| EntryLeg::Scoped(())),
+                |g, lp, ()| {
+                    g.create_exit_portal(lp, &plan)
+                        .map(|exit| g.nether_exit(lp, level, &plan, exit))
+                },
+            )
             .map_err(|_| PortalError::LevelMissing)?;
-        let built = self.create_exit_portal(lp, &plan);
-        let answer = built.map(|exit| self.nether_exit(lp, level, &plan, exit));
-        // The source level was parked by the swap above, so entering it again only swaps back:
-        // opening a level is the one way `enter_level` fails.
-        let back = self.enter_level(lp, source);
-        debug_assert!(back.is_ok(), "the parked source level re-enters");
         answer.unwrap_or(Err(PortalError::NoExit))
     }
 }
