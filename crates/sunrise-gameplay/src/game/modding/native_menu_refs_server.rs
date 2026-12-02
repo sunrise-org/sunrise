@@ -107,7 +107,7 @@ impl crate::game::ServerGame<'_> {
         &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<MenuRef> {
-        self.player_read_both(player)?;
+        self.player_read_both(lp, player)?;
         let guest = self.native_menu_player(lp, player)?;
         let menu = mod_api::__private::game::menu_ref(
             player,

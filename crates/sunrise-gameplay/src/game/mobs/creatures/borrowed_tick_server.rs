@@ -506,7 +506,7 @@ impl crate::game::ServerGame<'_> {
             {
                 let ticking = self.entity_ticking_area(lp);
                 let listed = self.entity_tick_listed_area(lp);
-                let players = self.level_players();
+                let players = self.level_players(lp);
                 let nearest = super::super::natural_spawning::NearestPlayers::new(&players);
                 // All but the snapshot is the same for every mob of the tick, so
                 // build it once: the player view and the teams scan every UUID.
@@ -1528,7 +1528,7 @@ impl crate::game::ServerGame<'_> {
                             }
                             if !pending_effects.is_empty() {
                                 let _ =
-                                    game.handle_mob_events(std::mem::take(&mut pending_effects));
+                                    game.handle_mob_events(lp, std::mem::take(&mut pending_effects));
                             }
                             if removal.is_some() || breeding {
                                 // Consume completed removals before calling a listener which can unwind.
@@ -1551,7 +1551,7 @@ impl crate::game::ServerGame<'_> {
                             }
                             if let Some(mut sting) = sting {
                                 let before_hurt = events.drain(brain_from..sting.at).collect();
-                                let _ = game.handle_mob_events(before_hurt);
+                                let _ = game.handle_mob_events(lp, before_hurt);
                                 if let Some(i) = game
                                     .common
                                     .mob_index
@@ -1593,7 +1593,7 @@ impl crate::game::ServerGame<'_> {
                                         .mob_object(&lp.common, sting.fish)
                                         .and_then(|fish| sting.sound(fish))
                                     {
-                                        let _ = game.handle_mob_events(vec![sound]);
+                                        let _ = game.handle_mob_events(lp, vec![sound]);
                                     }
                                 } else {
                                     events.truncate(brain_from);
@@ -1639,7 +1639,7 @@ impl crate::game::ServerGame<'_> {
                                         {
                                             // The earlier emissions (e.g. drowning bubbles) precede this hurt.
                                             let before_hurt = events.split_off(resume_from);
-                                            let _ = game.handle_mob_events(before_hurt);
+                                            let _ = game.handle_mob_events(lp, before_hurt);
                                         }
                                         if let Some(i) = game
                                             .common
@@ -1678,7 +1678,7 @@ impl crate::game::ServerGame<'_> {
                                         {
                                             match delivery {
                                                 StabDelivery::Host(event) => {
-                                                    let _ = game.handle_mob_events(vec![event]);
+                                                    let _ = game.handle_mob_events(lp, vec![event]);
                                                 }
                                                 StabDelivery::Guest(conn, mob, event) => {
                                                     game.lan_guest_mob_events(lp, &mut vec![(

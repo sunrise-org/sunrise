@@ -49,7 +49,7 @@ impl MobLevel for crate::game::server_side::ServerAt<'_, '_> {
         position: [f64; 3],
         pickup_delay: i32,
     ) -> [f64; 3] {
-        crate::game::ServerGame::spawn_item_own(self.g, stack, position, pickup_delay)
+        crate::game::ServerGame::spawn_item_own(self.g,&mut *self.lp,  stack, position, pickup_delay)
     }
     fn just_spawned_item(&mut self) -> Option<&mut ItemEntity> {
         crate::game::ServerGame::just_spawned_item(self.g, &mut *self.lp)

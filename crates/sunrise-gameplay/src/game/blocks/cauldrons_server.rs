@@ -25,7 +25,7 @@ impl crate::game::ServerGame<'_> {
         }
 
         let slot = self.common.held_slot(&lp.common);
-        let player = self.native_acting_id();
+        let player = self.native_acting_id(lp);
         if self.common.transactions.is_empty() {
             use sunrise_gameplay_common::game::transactions::DeferredEffect;
             let mut hand = sunrise_gameplay_common::game::powder_snow::HeldSlot {
@@ -77,9 +77,9 @@ impl crate::game::ServerGame<'_> {
             }
             return Ok(result.outcome);
         }
-        let outcome = self.storage_transaction(|game, lp, _| {
+        let outcome = self.storage_transaction(lp, |game, lp, _| {
             use sunrise_gameplay_common::game::transactions::DeferredEffect;
-            game.journal_player(player);
+            game.journal_player(lp, player);
             let mut hand = sunrise_gameplay_common::game::powder_snow::HeldSlot {
                 game,
                 slot,
@@ -92,7 +92,7 @@ impl crate::game::ServerGame<'_> {
                 return Err(());
             }
             if let Some(stat) = result.stat {
-                game.defer_effect(DeferredEffect::CustomStat {
+                game.defer_effect(lp, DeferredEffect::CustomStat {
                     player,
                     key: stat,
                     amount: 1,
@@ -101,7 +101,7 @@ impl crate::game::ServerGame<'_> {
             // The bottle and bucket interactions award `ITEM_USED` right after
             // their cauldron statistic.
             if result.item_used {
-                game.defer_effect(DeferredEffect::ItemStat {
+                game.defer_effect(lp, DeferredEffect::ItemStat {
                     player,
                     stat: "used",
                     item: used_item.clone(),
@@ -110,15 +110,15 @@ impl crate::game::ServerGame<'_> {
             }
             if let Some(block) = result.block {
                 let new = registry.resolve(&block).map_err(|_| ())?;
-                if !game.journal_set_block(pos, new) {
+                if !game.journal_set_block(lp, pos, new) {
                     return Err(());
                 }
                 if result.lower_fill_level {
-                    game.post_block_game_event("minecraft:block_change", pos, None, Some(new));
+                    game.post_block_game_event(lp, "minecraft:block_change", pos, None, Some(new));
                 }
             }
             if let Some(sound) = result.sound {
-                game.defer_effect(DeferredEffect::Sound {
+                game.defer_effect(lp, DeferredEffect::Sound {
                     sound,
                     at: pos.map(|v| f64::from(v) + 0.5),
                     volume: 1.0,
@@ -126,7 +126,7 @@ impl crate::game::ServerGame<'_> {
                 });
             }
             if let Some(event) = result.fluid_event {
-                game.post_block_game_event(event, pos, None, None);
+                game.post_block_game_event(lp, event, pos, None, None);
             }
             Ok(result.outcome)
         });

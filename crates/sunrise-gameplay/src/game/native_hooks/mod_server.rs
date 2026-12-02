@@ -362,8 +362,8 @@ impl crate::game::ServerGame<'_> {
         let target = target_pos.and_then(|pos| self.resident_block_entity_target(lp, pos));
         let items_changed = {
             let mut access = match target {
-                Some((handle, state)) => ResidentBlockEntityAccess::for_handle(self, handle, state),
-                None => ResidentBlockEntityAccess::blockless(self),
+                Some((handle, state)) => ResidentBlockEntityAccess::for_handle(lp, self, handle, state),
+                None => ResidentBlockEntityAccess::blockless(lp, self),
             };
             sunrise_gameplay_common::game::native_hooks::native_menu_button(
                 menu,
@@ -622,7 +622,7 @@ impl crate::game::ServerGame<'_> {
             let pos = placed.context.pos;
             let target = [pos.x, pos.y, pos.z];
             self.apply_block_item_data(lp, target, placed.state, stack, game_master);
-            self.with_level(|b, level, ticks| b.placement_set_placed_by(level, ticks, &placed));
+            self.with_level(lp, |b, level, ticks| b.placement_set_placed_by(level, ticks, &placed));
             let placer = by_player.then(|| self.native_acting_player(lp)).flatten();
             self.set_placed_by(lp, target, placer, Some(stack))?;
             self.block_item_placed(lp, stack, placer, &placed.context);
@@ -631,7 +631,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         let placer = by_player.then(|| self.native_clicker(lp).1.cast_unsigned());
-        self.with_level(|b, level, ticks| b.report_placement(level, ticks, &placed, placer));
+        self.with_level(lp, |b, level, ticks| b.report_placement(level, ticks, &placed, placer));
         Ok(Some(placed))
     }
     /// `GameRuleChangedEvent` once the server set the rule `name` to `value`
@@ -790,7 +790,7 @@ impl crate::game::ServerGame<'_> {
             && let Some(item) = mod_api::__private::item_key(&stack.item)
         {
             let place = mod_api::ItemPlace::PlayerSlot {
-                player: self.native_acting_id(),
+                player: self.native_acting_id(lp),
                 slot,
             };
             self.native_inventory_tick(item, &place, slot, selected);

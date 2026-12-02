@@ -185,7 +185,7 @@ impl ServerGame<'_> {
         m.persistent = true;
         let at = [m.core.position.x, m.core.position.y, m.core.position.z];
         if let (true, Some(old)) = (drop_old, old) {
-            self.spawn_item_own(old, at, 10);
+            self.spawn_item_own(lp, old, at, 10);
         }
         true
     }
@@ -248,7 +248,7 @@ impl ServerGame<'_> {
             d[1] / len * VELOCITY,
             d[2] / len * VELOCITY,
         ];
-        self.spawn_item(stack, from, v, 10);
+        self.spawn_item(lp, stack, from, v, 10);
     }
     /// `PiglinAi.isWearingSafeArmor` for the acting player: a stack in an armour
     /// slot (feet, legs, chest, head, `EquipmentSlotGroup.ARMOR`'s order) in
@@ -408,7 +408,7 @@ impl ServerGame<'_> {
                 .set_slot_stack(sunrise_items::equipment::OFFHAND, None);
             set_slot_enchantments(m, OFFHAND, Vec::new());
             let at = [m.core.position.x, m.core.position.y, m.core.position.z];
-            self.spawn_item_own(old, at, 10);
+            self.spawn_item_own(lp, old, at, 10);
         }
         let m = &mut lp.common.lv.entities.mobs[index];
         // The memory is set again, for the item it holds now.
@@ -646,7 +646,7 @@ impl ServerGame<'_> {
                     .lan_acting_entity
                     .or_else(|| self.player_identity(lp).map(|(_, id)| id))
                     .and_then(|id| self.entity(lp, id))
-                    .and_then(|entity| self.living(entity));
+                    .and_then(|entity| self.living(lp, entity));
                 let Some(original) = original else { continue };
                 let Some(epoch) = self.common.native_lifecycle.epoch() else {
                     continue;

@@ -810,7 +810,7 @@ impl crate::game::ServerGame<'_> {
                     dy * 0.1 + (dx * dx + dy * dy + dz * dz).sqrt().sqrt() * 0.08,
                     dz * 0.1,
                 ];
-                self.spawn_item(
+                self.spawn_item(lp, 
                     item,
                     [hook.position.x, hook.position.y, hook.position.z],
                     v,

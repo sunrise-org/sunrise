@@ -101,7 +101,7 @@ impl crate::game::ServerGame<'_> {
         self.common.resident_entities.local_player.renew();
         lp.common.pl.player = Some(Box::new(player));
         self.bind_local_player_residency(lp);
-        self.apply_equipment();
+        self.apply_equipment(lp);
         lp.common.pl.eye = 1.62;
         self.common.clock.reset();
         Ok(())

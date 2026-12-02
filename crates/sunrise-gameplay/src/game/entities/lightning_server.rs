@@ -615,13 +615,13 @@ impl crate::game::ServerGame<'_> {
                 viewers.push(g.player_entity_for(lp, "minecraft:lightning_strike"));
             }
         });
-        self.for_each_player(|g, lp| {
-            let Some(p) = g.pl.player.as_ref().map(|p| p.position) else {
+        self.for_each_player(lp, |g, lp| {
+            let Some(p) = lp.common.pl.player.as_ref().map(|p| p.position) else {
                 return;
             };
             let d2 = (p.x - at[0]).powi(2) + (p.y - at[1]).powi(2) + (p.z - at[2]).powi(2);
             if d2 < 256.0 * 256.0 {
-                g.trigger_lightning_strike(&bolt, &viewers);
+                g.trigger_lightning_strike(lp, &bolt, &viewers);
             }
         });
     }
@@ -1031,7 +1031,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let mut scratch = std::mem::take(&mut lp.lv.spawn_scratch);
-        self.spawning_chunks(lp, &self.level_players(), &mut scratch);
+        self.spawning_chunks(lp, &self.level_players(lp), &mut scratch);
         let levels = lp.lv.chunk_ticking.tickets.levels();
         scratch
             .candidates

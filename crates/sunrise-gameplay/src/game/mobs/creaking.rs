@@ -186,7 +186,7 @@ impl crate::game::ServerGame<'_> {
                 HeartEvent::Mob(event) => mob_events.push(event),
             }
         }
-        self.handle_mob_events(mob_events)?;
+        self.handle_mob_events(lp, mob_events)?;
         let _ = key;
         Ok(())
     }
@@ -236,7 +236,7 @@ impl crate::game::ServerGame<'_> {
         {
             let mut events = Vec::new();
             sunrise_sim::mobs::creaking::sway(mob, &mut events);
-            let _ = self.handle_mob_events(events);
+            let _ = self.handle_mob_events(lp, events);
         }
     }
     /// `CreakingHeartBlock.playerWillDestroy`: the heart's creaking twitches to

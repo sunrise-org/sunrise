@@ -148,7 +148,7 @@ impl ServerGame<'_> {
         }
         self.consume_held(lp);
         if let Some(stack) = dropped {
-            self.spawn_item(stack, at, [0.0, 0.2, 0.0], 10);
+            self.spawn_item(lp, stack, at, [0.0, 0.2, 0.0], 10);
         }
         true
     }

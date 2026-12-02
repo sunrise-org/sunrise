@@ -88,7 +88,7 @@ impl ServerGame<'_> {
                 // An RCON command: run as the console, with the `Rcon` source, whose feedback the
                 // operators are told of when `broadcast-rcon-to-ops` is on.
                 Some(("rcon", line)) => {
-                    let output: Vec<String> = capture_log(|| self.rcon_line(state, line))
+                    let output: Vec<String> = capture_log(|| self.rcon_line(lp, state, line))
                         .into_iter()
                         .map(|l| {
                             l.strip_prefix("System chat: ")

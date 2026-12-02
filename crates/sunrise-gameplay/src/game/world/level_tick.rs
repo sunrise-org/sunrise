@@ -27,7 +27,7 @@ impl crate::game::ServerGame<'_> {
                                 .rules
                                 .bool_at(sunrise_game_data::gamerules::vanilla::TNT_EXPLODES),
                         );
-                        self.update_chunk_tickets();
+                        self.update_chunk_tickets(lp);
                         self.score_destroyed_entities(lp);
                     }
                     LegacyStep::Effects => {

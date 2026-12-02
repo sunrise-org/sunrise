@@ -499,7 +499,7 @@ impl ServerGame<'_> {
     ) -> Result<PostPlace, sync::Refusal> {
         use sync::Refusal as R;
         let menu_ref = self
-            .native_menu_ref(opening.uuid, opening.window)
+            .native_menu_ref(lp, opening.uuid, opening.window)
             .ok_or(R::Unavailable)?;
         let player = menu_ref.fields().player;
         if !self.held_places_bound(lp, conn, player) {

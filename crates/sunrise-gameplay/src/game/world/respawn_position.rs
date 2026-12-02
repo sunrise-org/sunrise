@@ -49,7 +49,7 @@ impl crate::game::ServerGame<'_> {
         let (mut yaw, mut pitch) = (found.yaw, found.pitch);
         let mut copy = missing.is_none();
         self.with_cloning_player(lp, conn, CloneScope::LendBody, |game, lp| {
-            let player = game.player(uuid)?;
+            let player = game.player(lp, uuid)?;
             game.native_player_respawn_position(mod_api::__private::PlayerRespawnPositionCall {
                 player,
                 original_level: found.dim.level(),

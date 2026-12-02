@@ -161,9 +161,9 @@ pub trait NativeTicksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// A round for a family about to tick, on the server or on a client, with zero preparation
     /// when neither `entity_tick_pre`, `entity_tick_post` nor `entity_entering_section` is
     /// subscribed.
-    fn native_tick_round(&mut self) -> TickRound {
+    fn native_tick_round(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) -> TickRound {
         let told = self.native_tick_told();
-        let sections = self.side_tick_uses_server_sections();
+        let sections = self.side_tick_uses_server_sections(lp);
         TickRound {
             told,
             sections,

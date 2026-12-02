@@ -18,7 +18,7 @@ impl crate::game::ServerGame<'_> {
         {
             return false;
         }
-        let changed = self.set_block_live(pos, state, flags, true);
+        let changed = self.set_block_live(lp, pos, state, flags, true);
         let _ = self.server_process_level_events(lp);
         changed
     }

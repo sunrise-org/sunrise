@@ -183,7 +183,7 @@ impl ServerGame<'_> {
         if !mod_api::__private::item_listens(mod_api::HookId::DamageItem, &stack.item) {
             return loss;
         }
-        self.damage_item_loss(stack, loss, wearer)
+        self.damage_item_loss(lp, stack, loss, wearer)
     }
     /// `EnchantmentHelper.processDurabilityChange` (unbreaking) for `amount` points.
     pub(in crate::game::server_side) fn unbreaking_loss(
@@ -1330,7 +1330,7 @@ impl ServerGame<'_> {
     pub fn mending(&mut self, lp: &mut crate::game::server_side::ServerTurn, amount: i32) -> i32 {
         let mut amount = amount;
         let player = (self.server.serving.is_some() || self.common.options.dedicated.is_some())
-            .then(|| self.native_acting_id());
+            .then(|| self.native_acting_id(lp));
         loop {
             // EnchantmentHelper.getRandomItemWith(REPAIR_WITH_XP, damaged), in
             // EquipmentSlot order, drawn from the player's own random.

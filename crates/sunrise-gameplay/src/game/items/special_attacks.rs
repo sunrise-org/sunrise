@@ -23,7 +23,7 @@ impl crate::game::ServerGame<'_> {
         let Some((id, d)) = self.dragon_hit(lp) else {
             return false;
         };
-        if !self.before_block(d) || self.mob_hit(lp).is_some_and(|m| m.1 < d) {
+        if !self.before_block(lp, d) || self.mob_hit(lp).is_some_and(|m| m.1 < d) {
             return false;
         }
         // A dragon part is no LivingEntity: `canCriticalAttack` is false.
@@ -72,7 +72,7 @@ impl crate::game::ServerGame<'_> {
         let Some((i, d)) = self.cart_hit(lp) else {
             return false;
         };
-        if !self.before_block(d) || self.mob_hit(lp).is_some_and(|m| m.1 < d) {
+        if !self.before_block(lp, d) || self.mob_hit(lp).is_some_and(|m| m.1 < d) {
             return false;
         }
         let burning = self

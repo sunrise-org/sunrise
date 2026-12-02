@@ -196,7 +196,7 @@ impl ServerGame<'_> {
             }
         }
         if extinguishes {
-            self.for_each_player(lp, |g, lp| g.extinguish_player_in_splash(reach, at));
+            self.for_each_player(lp, |g, lp| g.extinguish_player_in_splash(lp, reach, at));
             // Armor stands are living entities too.
             let mut put_out = Vec::new();
             for stand in lp.common.lv.entities.armor_stands.iter_mut() {

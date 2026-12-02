@@ -36,7 +36,7 @@ impl ServerGame<'_> {
         }
         let id = match self.native_entity_target(lp, entity) {
             Some(Target::Mob(id)) => id,
-            None if self.mob_in_other_level(entity.id()).is_some() => {
+            None if self.mob_in_other_level(lp, entity.id()).is_some() => {
                 return Err(AttackRefused::OtherLevel);
             }
             // The dragon, which no melee goal strikes with.
@@ -53,7 +53,7 @@ impl ServerGame<'_> {
                         .mob_strike(lp, id, Who::Mob(other))
                         .ok_or(AttackRefused::Stale)?;
                     lp.pl.combat.0.hit_landed = false;
-                    let _ = game.handle_mob_events(events);
+                    let _ = game.handle_mob_events(lp, events);
                     Ok(answer.unwrap_or(lp.pl.combat.0.hit_landed))
                 });
             }
@@ -71,7 +71,7 @@ impl ServerGame<'_> {
         if !in_place {
             return Err(AttackRefused::OtherLevel);
         }
-        self.beside_listener_journal(|game, lp| game.mob_strike_on_guest(id, conn))
+        self.beside_listener_journal(lp, |game, lp| game.mob_strike_on_guest(lp, id, conn))
     }
 
     /// Mob `id`'s strike on guest `conn`: it sees the guest as its player, and what it does to
@@ -84,7 +84,7 @@ impl ServerGame<'_> {
             .flatten()
             .ok_or(AttackRefused::Stale)?;
         let (on_player, events): (Vec<_>, Vec<_>) = events.into_iter().partition(acts_on_player);
-        let _ = self.handle_mob_events(events);
+        let _ = self.handle_mob_events(lp, events);
         let landed = self.guest_hit_by(lp, conn, |g, lp| {
             lp.pl.combat.0.hit_landed = false;
             for e in on_player {

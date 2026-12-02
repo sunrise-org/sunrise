@@ -15,7 +15,7 @@ impl ServerGame<'_> {
         self.native_level_world_result(lp, level)?;
         Ok(self
             .level_player_uuids(lp, level.dimension_id())
-            .filter_map(|uuid| self.player(uuid))
+            .filter_map(|uuid| self.player(lp, uuid))
             .try_for_each(visit))
     }
 
@@ -37,7 +37,7 @@ impl ServerGame<'_> {
             .iter()
             .flat_map(|h| h.hub.guests.iter().map(move |g| (&h.hub, g)))
             .filter(|(hub, g)| hub.here(g) && g.entity_id != id && g.tracker.is_tracking(id))
-            .filter_map(|(_, g)| self.player(g.uuid))
+            .filter_map(|(_, g)| self.player(lp, g.uuid))
             .try_for_each(visit))
     }
 
@@ -57,7 +57,7 @@ impl ServerGame<'_> {
             .iter()
             .flat_map(|h| h.hub.guests.iter())
             .filter(|g| g.tracks_chunk(dimension, (x, z)))
-            .filter_map(|g| self.player(g.uuid))
+            .filter_map(|g| self.player(lp, g.uuid))
             .try_for_each(visit))
     }
 }

@@ -178,6 +178,9 @@ fn scan_lp(text: &str, found: &mut std::collections::HashMap<String, bool>) {
             }
         }
         let params = &text[open..close];
+        if params[1..].trim_start().starts_with("at:") {
+            found.insert(format!("at:{name}"), true);
+        }
         if let Some(p) = params.find("lp:") {
             let after = params[p + 3..].trim_start();
             if after.starts_with('&') {
@@ -247,7 +250,9 @@ impl HostRoute {
             (_, Borrow::Mutable, _) if view => Some("&mut *self.g"),
             _ => Some("self"),
         };
-        let lp = match (receiver, view, takes_lp(method)) {
+        let by_view = view && takes_lp(&format!("at:{method}")).is_some();
+        let receiver = if by_view { Some("self") } else { receiver };
+        let lp = match (receiver, view && !by_view, takes_lp(method)) {
             (Some(_), true, Some(mutable)) => Some(match (self.kind, mutable) {
                 (RouteKind::Common, true) => "&mut self.lp.common",
                 (RouteKind::Common, false) => "&self.lp.common",

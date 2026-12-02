@@ -293,8 +293,8 @@ impl ServerGame<'_> {
     }
 
     /// `rider`'s seat index and the passenger count on `vehicle`.
-    pub(in crate::game) fn passenger_place(&self, vehicle: u32, rider: u32) -> (usize, usize) {
-        let order = self.passenger_order(vehicle);
+    pub(in crate::game) fn passenger_place(&self, lp: &crate::game::server_side::ServerTurn, vehicle: u32, rider: u32) -> (usize, usize) {
+        let order = self.passenger_order(lp, vehicle);
         let index = order.iter().position(|&id| id == rider).unwrap_or(0);
         (index, order.len().max(1))
     }
@@ -320,7 +320,7 @@ impl ServerGame<'_> {
             .iter()
             .find(|b| b.core.id == vehicle)
         {
-            let (index, count) = self.passenger_place(vehicle, rider);
+            let (index, count) = self.passenger_place(lp, vehicle, rider);
             return Some(b.seat(index, count, false, 0.0, false));
         }
         if let Some(c) = lp.common.lv
@@ -347,7 +347,7 @@ impl ServerGame<'_> {
             .iter()
             .find(|m| m.core.id == vehicle && !m.removed)
         {
-            let (index, count) = self.passenger_place(vehicle, rider);
+            let (index, count) = self.passenger_place(lp, vehicle, rider);
             let attachment = sunrise_gameplay_common::game::CommonGame::mob_passenger_attachment(
                 v, false, index, count,
             );
@@ -509,7 +509,7 @@ impl ServerGame<'_> {
                     || vehicle.species() == sunrise_sim::mobs::Species::HappyGhast
                     || vehicle.kind.passenger_attachments.len() > 1
                 {
-                    self.passenger_place(v, lp.common.lv.entities.mobs[i].core.id)
+                    self.passenger_place(lp, v, lp.common.lv.entities.mobs[i].core.id)
                 } else {
                     (0, 1)
                 };
@@ -589,7 +589,7 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn tick_skeleton_traps(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         // `Level.hasNearbyAlivePlayer`: alive, not a spectator, in the level.
         let players: Vec<_> = self
-            .level_players()
+            .level_players(lp)
             .into_iter()
             .filter(|p| p.alive && !p.spectator)
             .map(|p| p.position)

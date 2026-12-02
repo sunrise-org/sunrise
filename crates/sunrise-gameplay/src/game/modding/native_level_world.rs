@@ -157,7 +157,7 @@ impl crate::game::ServerGame<'_> {
         };
         self.common.set_command_clock_time(&mut lp.common, &name, ticks);
         self.common.command_clock_state(&name).partial = 0.0;
-        self.sync_hub_clocks();
+        self.sync_hub_clocks(lp);
         true
     }
     /// `ServerClockManager.setRate`.
@@ -173,7 +173,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         self.common.command_clock_state(&name).rate = rate;
-        self.sync_hub_clocks();
+        self.sync_hub_clocks(lp);
         true
     }
     /// `ServerClockManager.setPaused`.
@@ -186,7 +186,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         self.common.command_clock_state(&name).paused = paused;
-        self.sync_hub_clocks();
+        self.sync_hub_clocks(lp);
         true
     }
     /// Visit the server's available game rules once the named level resolves.

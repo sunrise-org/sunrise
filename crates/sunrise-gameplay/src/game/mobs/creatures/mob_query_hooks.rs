@@ -75,7 +75,7 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAt<'_, '_> 
             return false;
         };
         let uuid = sunrise_sim::lan::playerdata::ints_uuid(player.uuid);
-        let Some(player) = self.g.player(uuid) else {
+        let Some(player) = self.g.player(&*self.lp, uuid) else {
             return false;
         };
         let mut cancel = false;
@@ -95,7 +95,7 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAt<'_, '_> 
             return disguised;
         };
         let uuid = sunrise_sim::lan::playerdata::ints_uuid(player.uuid);
-        let Some(player) = self.g.player(uuid) else {
+        let Some(player) = self.g.player(&*self.lp, uuid) else {
             return disguised;
         };
         let mut disguised = disguised;
@@ -117,7 +117,7 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAt<'_, '_> 
     }
     fn living_visibility(&self, player: &PlayerView, looking: u32, visibility: f64) -> f64 {
         let uuid = sunrise_sim::lan::playerdata::ints_uuid(player.uuid);
-        match self.g.player(uuid) {
+        match self.g.player(&*self.lp, uuid) {
             Some(player) => self.g.scaled_visibility(|_| player.entity(), looking, visibility),
             None => visibility,
         }

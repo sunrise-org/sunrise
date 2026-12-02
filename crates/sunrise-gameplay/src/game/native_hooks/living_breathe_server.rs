@@ -37,7 +37,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<sunrise_sim::breathing::Breath> {
         let living = self
             .entity(lp, pause.mob)
-            .and_then(|entity| self.living(entity))?;
+            .and_then(|entity| self.living(lp, entity))?;
         self.ask_breath(lp, living, pause.step.vanilla, |game| {
             lp.common.lv.entities.mobs.iter().any(|m| pause.still_valid(m))
         })
@@ -49,7 +49,7 @@ impl crate::game::ServerGame<'_> {
         step: sunrise_sim::breathing::AirStep,
     ) -> Option<sunrise_sim::breathing::Breath> {
         let id = self.native_acting_entity(lp);
-        let living = self.entity(lp, id).and_then(|entity| self.living(entity))?;
+        let living = self.entity(lp, id).and_then(|entity| self.living(lp, entity))?;
         self.ask_breath(lp, living, step.vanilla, move |game| {
             lp.common.pl
                 .player
@@ -63,7 +63,7 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         step: sunrise_sim::breathing::AirStep,
     ) -> Option<sunrise_sim::breathing::Breath> {
-        let living = self.entity(lp, id).and_then(|entity| self.living(entity))?;
+        let living = self.entity(lp, id).and_then(|entity| self.living(lp, entity))?;
         self.ask_breath(lp, living, step.vanilla, move |game| {
             lp.common.lv
                 .entities

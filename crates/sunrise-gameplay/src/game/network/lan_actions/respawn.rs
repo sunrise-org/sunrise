@@ -30,7 +30,7 @@ impl crate::game::ServerGame<'_> {
     /// damage type and causing entity as the combat record held them, as a
     /// damage source: the projectile as the direct entity.
     pub(in crate::game) fn guest_killing_blow(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         blow: Option<(String, Option<u32>)>,
         at: [f64; 3],
         trigger: &str,

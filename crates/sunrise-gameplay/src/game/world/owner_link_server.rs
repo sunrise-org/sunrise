@@ -38,10 +38,10 @@ impl crate::game::ServerGame<'_> {
     ) {
         match request {
             OwnerRequest::Publish(settings, reply) => {
-                let _ = reply.send(self.publish(settings));
+                let _ = reply.send(self.publish(lp, settings));
             }
             OwnerRequest::Unpublish(reply) => {
-                let _ = reply.send(self.unpublish());
+                let _ = reply.send(self.unpublish(lp));
             }
             OwnerRequest::LanStatus(reply) => {
                 let _ = reply.send(self.lan_status(lp));
@@ -57,10 +57,10 @@ impl crate::game::ServerGame<'_> {
                 let outcome = self.apply_world_options_server(lp, &before, &wanted);
                 let _ = done.send(outcome);
             }
-            OwnerRequest::SetPregen(enabled) => self.set_pregen_commands(enabled),
+            OwnerRequest::SetPregen(enabled) => self.set_pregen_commands(lp, enabled),
             OwnerRequest::ReloadMods(reload) => self.apply_mods_reload(lp, *reload),
             OwnerRequest::StartServerCapture(target, live, reply) => {
-                let started = self.start_server_capture(target, live);
+                let started = self.start_server_capture(lp, target, live);
                 match reply {
                     Some(reply) => {
                         let _ = reply.send(started);
@@ -73,7 +73,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             OwnerRequest::StopServerCapture(reason, reply) => {
-                self.stop_server_capture(reason, reply)
+                self.stop_server_capture(lp, reason, reply)
             }
             OwnerRequest::MarkServerCapture(name) => self.mark_server_capture(&name),
             OwnerRequest::Control(request) => self.serve_control_request(lp, request),
@@ -115,8 +115,8 @@ impl crate::game::ServerGame<'_> {
                 baby,
                 reply,
             } => {
-                let id = self.in_owner_level(|g, lp| {
-                    g.summon_command_mob(&kind, Some(at), baby)
+                let id = self.in_owner_level(lp, |g, lp| {
+                    g.summon_command_mob(lp, &kind, Some(at), baby)
                         .map_err(|e| e.to_string())
                 });
                 let _ = reply.send(id);
@@ -126,7 +126,7 @@ impl crate::game::ServerGame<'_> {
                 center,
                 reply,
             } => {
-                let _ = reply.send(self.in_owner_level(|g, lp| g.control_mobs_at(radius, center)));
+                let _ = reply.send(self.in_owner_level(lp, |g, lp| g.control_mobs_at(&lp.common, radius, center)));
             }
             ControlRequest::HurtLog(reply) => {
                 let _ = reply.send(self.control_hurt_log(lp));
@@ -137,7 +137,7 @@ impl crate::game::ServerGame<'_> {
             ControlRequest::BlockCommand { words, reply } => {
                 let words: Vec<&str> = words.iter().map(String::as_str).collect();
                 let out = self
-                    .in_owner_level(|g, lp| g.block_command_local(&words).map_err(|e| e.to_string()));
+                    .in_owner_level(lp, |g, lp| g.block_command_local(lp, &words).map_err(|e| e.to_string()));
                 let _ = reply.send(out);
             }
             ControlRequest::ServerSide(reply) => {
@@ -145,7 +145,7 @@ impl crate::game::ServerGame<'_> {
             }
             ControlRequest::MemorySample(request) => request.collect(|| self.server_side(lp)),
             ControlRequest::SetOp { name, level, reply } => {
-                let _ = reply.send(self.lan_set_op(&name, level));
+                let _ = reply.send(self.lan_set_op(lp, &name, level));
             }
             ControlRequest::WorldRoot(reply) => {
                 let _ = reply.send(self.server.world_root.clone());
@@ -155,19 +155,19 @@ impl crate::game::ServerGame<'_> {
                 let _ = copied.recv();
             }
             ControlRequest::ShieldCooldown(reply) => {
-                let out = self.in_owner_guest_turn(|g, lp| g.shield_cooldown());
+                let out = self.in_owner_guest_turn(lp, |g, lp| g.shield_cooldown(lp));
                 let _ = reply.send(out);
             }
             ControlRequest::Sculk { words, reply } => {
                 let words: Vec<&str> = words.iter().map(String::as_str).collect();
                 let out = self
-                    .in_owner_guest_turn(|g, lp| g.sculk_command(&words).map_err(|e| e.to_string()))
+                    .in_owner_guest_turn(lp, |g, lp| g.sculk_command(lp, &words).map_err(|e| e.to_string()))
                     .and_then(|res| res);
                 let _ = reply.send(out);
             }
             ControlRequest::DragonHurt { amount, reply } => {
-                let out = self.in_owner_guest_turn(|g, lp| {
-                    let _ = g.hit_special(
+                let out = self.in_owner_guest_turn(lp, |g, lp| {
+                    let _ = g.hit_special(lp, 
                         sunrise_gameplay_common::game::dragon_common::SPECIAL,
                         amount,
                         true,
@@ -178,13 +178,13 @@ impl crate::game::ServerGame<'_> {
                 let _ = reply.send(out);
             }
             ControlRequest::StatusExtras(reply) => {
-                let out = self.in_owner_guest_turn(|g, lp| (g.hook_status(), g.dragon_status()));
+                let out = self.in_owner_guest_turn(lp, |g, lp| (g.hook_status(&lp.common), g.dragon_status(lp)));
                 let _ = reply.send(out);
             }
             ControlRequest::GiveLevels { levels, reply } => {
-                let out = self.in_owner_guest_turn(|g, lp| {
-                    g.give_levels(levels);
-                    g.pl.experience.level
+                let out = self.in_owner_guest_turn(lp, |g, lp| {
+                    g.give_levels(lp, levels);
+                    lp.common.pl.experience.level
                 });
                 let _ = reply.send(out);
             }
@@ -242,15 +242,15 @@ impl crate::game::ServerGame<'_> {
         }
         if wanted.cheats != before.cheats {
             self.set_allow_commands(wanted.cheats);
-            self.owner_allow_commands(wanted.cheats);
+            self.owner_allow_commands(lp, wanted.cheats);
         }
         let mut closed = false;
         let settings_changed =
             wanted.guest_commands != before.guest_commands || wanted.force != before.force;
         if wanted.lan != before.lan || (wanted.lan && wanted.port != before.port) {
-            closed = self.unpublish();
+            closed = self.unpublish(lp);
             if wanted.lan {
-                let _ = self.publish(LanSettings {
+                let _ = self.publish(lp, LanSettings {
                     port: wanted.port,
                     guest_commands: wanted.guest_commands,
                     force_game_mode: wanted.force,

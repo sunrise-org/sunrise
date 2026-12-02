@@ -195,7 +195,7 @@ impl crate::game::ServerGame<'_> {
             });
             return Ok(1);
         }
-        let t = self.one_entity(ctx, "entity", false)?;
+        let t = self.one_entity(lp, ctx, "entity", false)?;
         if t != Target::Player {
             return Err(tr_error(
                 "commands.fetchprofile.no_profile",
@@ -261,12 +261,12 @@ impl crate::game::ServerGame<'_> {
     /// `SpectateCommand.spectate`.
     pub(in crate::game::server_side) fn cmd_spectate(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
         let target = if ctx.get("target").is_some() {
-            Some(self.one_entity(ctx, "target", false)?)
+            Some(self.one_entity(lp, ctx, "target", false)?)
         } else {
             None
         };
         let player = if ctx.get("player").is_some() {
-            self.one_entity(ctx, "player", true)?
+            self.one_entity(lp, ctx, "player", true)?
         } else {
             self.source_player()?
         };

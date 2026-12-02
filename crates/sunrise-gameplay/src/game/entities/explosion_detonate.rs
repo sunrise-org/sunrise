@@ -35,7 +35,7 @@ impl ServerGame<'_> {
             .or(lp.pl.combat.0.explosion_source);
         let mut entities = self
             .level(lp, lp.common.lv.dim.id())
-            .and_then(|level| self.level_entities_in(level, min, max))
+            .and_then(|level| self.level_entities_in(lp, level, min, max))
             .unwrap_or_default();
         entities.retain(|entity| Some(entity.id()) != source);
         self.append_blast_specials(lp, &mut entities, source, min, max);

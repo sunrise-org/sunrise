@@ -1062,7 +1062,7 @@ impl crate::game::ServerGame<'_> {
             f64::from((pos[0] >> 4) * 16 + 8),
             f64::from((pos[2] >> 4) * 16 + 8),
         ];
-        let close = self.level_players().iter().any(|p| {
+        let close = self.level_players(lp).iter().any(|p| {
             let (dx, dz) = (p.position.x - centre[0], p.position.z - centre[1]);
             !p.spectator && dx * dx + dz * dz < 16384.0
         });
@@ -1471,7 +1471,7 @@ impl crate::game::ServerGame<'_> {
                 | super::commands::Target::Bolt(_)
         ) {
             let at = self.target_position(lp, target)?;
-            let [width, height] = self.entity_dimensions(entity)?;
+            let [width, height] = self.entity_dimensions(lp, entity)?;
             return Some((Vec3::new(at[0], at[1], at[2]), width as f32, height as f32));
         }
         let p = lp.common.lv
@@ -1519,7 +1519,7 @@ impl crate::game::ServerGame<'_> {
             if let Tag::Compound(c) = &mut tag {
                 c.remove(&"Passengers".into());
             }
-            let encode_context = self.attachment_codec_context();
+            let encode_context = self.attachment_codec_context(lp);
             super::persist::write_attachments(
                 &mut tag,
                 id,
@@ -1772,7 +1772,7 @@ impl crate::game::ServerGame<'_> {
                 })?;
                 (tag, List::Projectile, i)
             };
-        let encode_context = self.attachment_codec_context();
+        let encode_context = self.attachment_codec_context(lp);
         super::persist::write_attachments(
             &mut tag,
             id,
@@ -2255,7 +2255,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         let transferred = if f.core.id != 0 {
-            let encode_context = self.attachment_codec_context();
+            let encode_context = self.attachment_codec_context(lp);
             super::persist::write_attachments(
                 &mut tag,
                 f.core.id,

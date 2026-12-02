@@ -1303,7 +1303,7 @@ impl crate::game::ServerGame<'_> {
                         lp.common.lv.world.set_stored(pos.0, pos.1, pos.2, was);
                         let pos = [pos.0, pos.1, pos.2];
                         if level_host {
-                            self.set_block_live(pos, now, flags, true);
+                            self.set_block_live(lp, pos, now, flags, true);
                             let _ = self.server_process_level_events(lp);
                         } else {
                             let _ = self.level_set_with_flags(lp, pos, now, flags);
@@ -2139,7 +2139,7 @@ impl crate::game::ServerGame<'_> {
                 }
             },
             After::Drop(pos, stack) => {
-                self.spawn_item(stack, pos.map(|p| f64::from(p) + 0.5), [0.0; 3], 10);
+                self.spawn_item(lp, stack, pos.map(|p| f64::from(p) + 0.5), [0.0; 3], 10);
             }
             After::GivePickup {
                 uuid,
@@ -2202,7 +2202,7 @@ impl crate::game::ServerGame<'_> {
             After::PlayerEquip(uuid, slot, stack) => {
                 self.native_as_player(lp, uuid, |g, lp| {
                     g.player_equipped(lp, &slot, stack.as_ref());
-                    g.apply_equipment();
+                    g.apply_equipment(lp);
                 });
             }
             After::PlayerDrop(uuid, stack) => {
@@ -2210,7 +2210,7 @@ impl crate::game::ServerGame<'_> {
                     g.drop_plain(lp, stack);
                 });
             }
-            After::Spawn(at, stack) => self.spawn_item(stack, at, [0.0; 3], 10),
+            After::Spawn(at, stack) => self.spawn_item(lp, stack, at, [0.0; 3], 10),
             After::Emptied(id) => {
                 let emptied = lp.common.lv
                     .entities

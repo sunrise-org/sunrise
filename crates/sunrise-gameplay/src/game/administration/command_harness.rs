@@ -150,7 +150,7 @@ impl ServerGame<'_> {
             if g.server.lan.is_none() {
                 return Err("command harness: no hub".into());
             }
-            g.start_server_trip(conn, plan.dim, Some(plan));
+            g.start_server_trip(lp, conn, plan.dim, Some(plan));
             Ok(())
         })
     }
@@ -175,7 +175,7 @@ impl ServerGame<'_> {
             // The oracle's settle takes its tickets at once (getChunk runs the
             // DistanceManager updates); a tick would refresh these too, but a
             // settle runs none, and `/execute if loaded` reads them.
-            self.update_chunk_tickets();
+            self.update_chunk_tickets(lp);
             if let Some(p) = &lp.common.pl.player {
                 let (cx, cz) = (
                     (p.position.x.floor() as i32) >> 4,
@@ -263,11 +263,11 @@ impl ServerGame<'_> {
             std::fs::write(path, serde_json::to_vec(&rows)?)?;
         }
         if let Some(path) = std::env::var_os("SUNRISE_FISHING_BOBBING_REFERENCE") {
-            let rows = self.harness_owner(|g, lp| Ok(g.fishing_bobbing_reference()))?;
+            let rows = self.harness_owner(lp, |g, lp| Ok(g.fishing_bobbing_reference(lp)))?;
             std::fs::write(path, serde_json::to_vec(&rows)?)?;
         }
         if let Some(path) = std::env::var_os("SUNRISE_FISHING_FALLBACK_REFERENCE") {
-            let rows = self.harness_owner(|g, lp| Ok(g.fishing_fallback_reference()))?;
+            let rows = self.harness_owner(lp, |g, lp| Ok(g.fishing_fallback_reference(lp)))?;
             std::fs::write(path, serde_json::to_vec(&rows)?)?;
         }
         let mut out = String::new();
@@ -307,18 +307,18 @@ impl ServerGame<'_> {
                     self.server.cmds.0.results = Some(Vec::new());
                     let earlier = self.common.adv.announced.len();
                     self.server.cmds.0.broadcast_announced = earlier;
-                    self.harness_owner(|g, lp| {
+                    self.harness_owner(lp, |g, lp| {
                         let previous = g.server.command_source.clone();
                         if op["source"].as_str() == Some("console") {
                             // Actual server source; permission-only `as_console`
                             // otherwise keeps the connected owner's entity.
                             g.server.command_source = Some(super::commands::execute::Source {
                                 silent: false,
-                                ..g.server_source()
+                                ..g.server_source(lp)
                             });
                         }
-                        g.as_console(|g, lp| {
-                            g.run_command(command.strip_prefix('/').unwrap_or(command))
+                        g.as_console(lp, |g, lp| {
+                            g.run_command(lp, command.strip_prefix('/').unwrap_or(command))
                         });
                         g.server.command_source = previous;
                         Ok(())
@@ -431,15 +431,15 @@ impl ServerGame<'_> {
                             .replace('-', ""),
                         16,
                     )?;
-                    let state = self.harness_owner(|g, lp| {
-                        let Some(super::commands::Target::Projectile(id)) = g.target_by_uuid(uuid) else {
+                    let state = self.harness_owner(lp, |g, lp| {
+                        let Some(super::commands::Target::Projectile(id)) = g.target_by_uuid(lp, uuid) else {
                             return Err("projectile type: missing loaded projectile".into());
                         };
-                        let actual = *g.lv.persist.uuids.get(&id).ok_or("projectile type: missing actual UUID")?;
+                        let actual = *lp.common.lv.persist.uuids.get(&id).ok_or("projectile type: missing actual UUID")?;
                         if sunrise_sim::lan::playerdata::ints_uuid(actual) != uuid {
                             return Err("projectile type: UUID mismatch".into());
                         }
-                        let p = g.lv.entities.projectiles.iter().find(|p| p.core.id == id)
+                        let p = lp.common.lv.entities.projectiles.iter().find(|p| p.core.id == id)
                             .ok_or("projectile type: missing model")?;
                         // Read the live save adapter's type, not the generic selector alias.
                         // No Duration value is supplied by this admission observation.
@@ -454,7 +454,7 @@ impl ServerGame<'_> {
                     out.push('\n');
                 }
                 "raid_state" => {
-                    let state = self.harness_owner(|g, lp| g.raid_fixture_state(&op))?;
+                    let state = self.harness_owner(lp, |g, lp| g.raid_fixture_state(lp, &op))?;
                     let row = json!({"cmd":format!("#raid_state {} {}",op["label"].as_str().unwrap_or(""),op["id"]),
                         "messages":[],"results":[],"state":state});
                     out.push_str(&row.to_string());
@@ -470,12 +470,12 @@ impl ServerGame<'_> {
                         16,
                     )?;
                     let index = op["index"].as_u64().ok_or("anger state: missing index")? as u8;
-                    let state = self.harness_owner(|g, lp| {
-                        let Some(super::commands::Target::Mob(id)) = g.target_by_uuid(uuid) else {
+                    let state = self.harness_owner(lp, |g, lp| {
+                        let Some(super::commands::Target::Mob(id)) = g.target_by_uuid(lp, uuid) else {
                             return Err("anger state: UUID is not a loaded mob".into());
                         };
                         let actual =
-                            g.lv.persist
+                            lp.common.lv.persist
                                 .uuids
                                 .get(&id)
                                 .copied()
@@ -484,7 +484,7 @@ impl ServerGame<'_> {
                             return Err("anger state: UUID mismatch".into());
                         }
                         let m =
-                            g.lv.entities
+                            lp.common.lv.entities
                                 .mobs
                                 .iter()
                                 .find(|m| m.core.id == id && m.alive() && !m.removed)
@@ -503,7 +503,7 @@ impl ServerGame<'_> {
                             m,
                             hub,
                             None,
-                            g.lv.world.game_time,
+                            lp.common.lv.world.game_time,
                             &mut meta,
                             &mut defaults,
                         );
@@ -519,7 +519,7 @@ impl ServerGame<'_> {
                             return Err("anger state: metadata value is not long".into());
                         };
                         Ok(json!({"uuid":actual,"kind":m.kind.id,"index":index,
-                            "serializer":entry.1,"value":value,"game_time":g.lv.world.game_time}))
+                            "serializer":entry.1,"value":value,"game_time":lp.common.lv.world.game_time}))
                     })?;
                     out.push_str(
                         &json!({"cmd":format!("#mob_anger {}",op["label"].as_str().unwrap_or("")),
@@ -529,7 +529,7 @@ impl ServerGame<'_> {
                     out.push('\n');
                 }
                 "server_distances" => {
-                    let state = self.harness_owner(|g, lp| {
+                    let state = self.harness_owner(lp, |g, lp| {
                         let hub = &g.server.lan.as_ref().ok_or("no connected hub")?.hub;
                         Ok([hub.config.view_distance, hub.config.simulation_distance])
                     })?;
@@ -547,7 +547,7 @@ impl ServerGame<'_> {
                     let check_entity_ticking = op["entity_ticking"].as_bool() == Some(true);
                     #[cfg(feature = "state-digest")]
                     let mut entity_ticking = false;
-                    let state = self.harness_owner(|g, lp| {
+                    let state = self.harness_owner(lp, |g, lp| {
                         let resident = g.lv.world.chunks.contains_key(&(x, z));
                         #[cfg(feature = "state-digest")]
                         if check_entity_ticking {

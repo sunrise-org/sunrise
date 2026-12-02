@@ -324,7 +324,7 @@ impl crate::game::ServerGame<'_> {
             return self.projectile_hit(lp, p, hit);
         }
         let refused = match victim {
-            Victim::Guest(conn) => !self.guest_may_harm(p.guest, conn),
+            Victim::Guest(conn) => !self.guest_may_harm(lp, p.guest, conn),
         };
         let on_player = Hit::Entity {
             who: Who::Player,

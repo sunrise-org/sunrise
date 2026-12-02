@@ -355,7 +355,7 @@ impl crate::game::ServerGame<'_> {
                         .and_then(|host| host.hub.guest(conn))
                         .map(|g| g.uuid);
                     if let Some(vibration) = self.landing_block_updates(lp, player, &event) {
-                        self.as_guest(lp, conn, |game, lp| game.post_landing_vibration(vibration));
+                        self.as_guest(lp, conn, |game, lp| game.post_landing_vibration(lp, vibration));
                     }
                 }
                 MotionEvent::Snowflake { position, velocity } => {
@@ -659,7 +659,7 @@ impl crate::game::ServerGame<'_> {
             // Entity.baseTick: rain puts out a burning player.
             game.rain_extinguish_player(lp);
             // WitherRoseBlock.entityInside along those moves.
-            game.apply_player_inside_events(&events);
+            game.apply_player_inside_events(lp, &events);
             // `LivingEntity.baseTick` runs the equipment tick before location effects.
             game.tick_equipment_enchantments(lp, crate::game::commands::Target::Player, id);
             // LivingEntity.baseTick: a new block position runs the worn
@@ -826,7 +826,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn apply_player_inside_events(&mut self, lp: &mut crate::game::server_side::ServerTurn, events: &[MotionEvent]) {
         for event in events {
             match event {
-                MotionEvent::InsideWitherRose => self.wither_rose_contact(),
+                MotionEvent::InsideWitherRose => self.wither_rose_contact(lp),
                 MotionEvent::InsideEffect {
                     id,
                     duration,

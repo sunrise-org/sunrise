@@ -3,7 +3,7 @@ use sunrise_items::items::ItemStack as EngineStack;
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn api_grindstone_place(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         entity: i32,
         pos: [i32; 3],
@@ -29,7 +29,7 @@ impl crate::game::ServerGame<'_> {
             self.native_grindstone_place(player, entity, pos, &inputs, &mut edits, cancel);
         }))
         .is_err();
-        self.abort_abandoned_transactions(tx_depth);
+        self.abort_abandoned_transactions(lp, tx_depth);
         if panicked {
             log::error!("grindstone_place: listener panicked at {pos:?}");
             *cancel = false;
@@ -85,7 +85,7 @@ impl crate::game::ServerGame<'_> {
             self.native_grindstone_take(player, entity, pos, &inputs, &mut edits, cancel);
         }))
         .is_err();
-        self.abort_abandoned_transactions(tx_depth);
+        self.abort_abandoned_transactions(lp, tx_depth);
         if panicked {
             log::error!("grindstone_take: listener panicked at {pos:?}");
             *cancel = false;

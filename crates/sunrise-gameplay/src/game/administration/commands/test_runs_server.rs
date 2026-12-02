@@ -42,7 +42,7 @@ impl crate::game::ServerGame<'_> {
         steps: i32,
         per_row: i32,
     ) -> R<i32> {
-        self.clear_game_tests();
+        self.clear_game_tests(lp);
         let mut infos = Vec::new();
         for pos in self.finder_positions(lp, finder) {
             infos.extend(self.test_info_at(lp, pos, retry));
@@ -106,7 +106,7 @@ impl crate::game::ServerGame<'_> {
         } else {
             format!("minecraft:{key}")
         };
-        if !self.verify_test_structure(&def.structure) {
+        if !self.verify_test_structure(lp, &def.structure) {
             return None;
         }
         let rotation = self.test_rotation(lp, pos);
@@ -121,7 +121,7 @@ impl crate::game::ServerGame<'_> {
         steps: i32,
         retry: Retry,
     ) -> R<Option<Info>> {
-        if !self.verify_test_structure(&def.structure) {
+        if !self.verify_test_structure(lp, &def.structure) {
             return Ok(None);
         }
         // `server.getLevel(dimension)`: the server's levels.
@@ -147,7 +147,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// `TestCommand.verify`.
     pub(in crate::game) fn test_verify(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
-        self.clear_game_tests();
+        self.clear_game_tests(lp);
         let tests = match ctx.get("tests") {
             Some(Arg::Str(pattern)) => sunrise_command::args::select_resources(
                 self.common.ui.registries.ids("minecraft:test_instance"),

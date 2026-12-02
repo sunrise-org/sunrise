@@ -227,7 +227,7 @@ impl crate::game::ServerGame<'_> {
         let _ = self.with_cloning_player(lp, conn, CloneScope::Constructing, |game, lp| {
             game.reinitialize_server_player(lp, uuid, conn);
         });
-        let encode_context = self.attachment_codec_context();
+        let encode_context = self.attachment_codec_context(lp);
         let Some(map) = self
             .server
             .lan
@@ -251,7 +251,7 @@ impl crate::game::ServerGame<'_> {
                 );
             },
         );
-        let mut original = self.retain_original_player(conn, previous);
+        let mut original = self.retain_original_player(lp, conn, previous);
         // NeoForge's clone keeps only the `PlayerPersisted` part of a mod's saved compound.
         self.keep_only_player_persisted(conn);
         if self
@@ -326,7 +326,7 @@ impl crate::game::ServerGame<'_> {
             .cloned(),
             attachments: RetainedOriginalAttachments::new(
                 detached_attachments,
-                self.attachment_codec_context(),
+                self.attachment_codec_context(lp),
             ),
         })
     }

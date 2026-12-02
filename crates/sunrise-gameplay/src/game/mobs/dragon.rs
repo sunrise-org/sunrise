@@ -2187,7 +2187,7 @@ impl crate::game::ServerGame<'_> {
                         let credited =
                             if game.dragon_death_canceled(id, &hook_source, weapon.as_ref()) {
                                 if same_dragon(game)
-                                    && let Some(d) = game.common.lv.entities.dragon.as_mut()
+                                    && let Some(d) = lp.common.lv.entities.dragon.as_mut()
                                 {
                                     d.death_canceled = !d.alive();
                                     if !d.death_canceled {
@@ -2324,7 +2324,7 @@ impl crate::game::ServerGame<'_> {
             }
             view
         });
-        self.trigger_killed(view, blow.as_ref());
+        self.trigger_killed(lp, view, blow.as_ref());
     }
 
     /// The 24 nodes (`findClosestNode` builds them on first use).
@@ -4180,7 +4180,7 @@ impl crate::game::ServerGame<'_> {
                         }
                         let x_edge = dx.abs() == 2 || top;
                         let z_edge = dz.abs() == 2 || top;
-                        self.set_bars(
+                        self.set_bars(lp, 
                             [cx + dx, h + dy, cz + dz],
                             [
                                 x_edge && dz != -2,
@@ -4388,7 +4388,7 @@ impl crate::game::ServerGame<'_> {
         });
         if let Some(view) = view {
             self.for_each_player(lp, |g, lp| {
-                let near = g.pl.player.as_ref().is_some_and(|p| {
+                let near = lp.common.pl.player.as_ref().is_some_and(|p| {
                     !p.health.dead_or_dying()
                         && p.position.x.powi(2)
                             + (p.position.y - 128.0).powi(2)
@@ -4396,7 +4396,7 @@ impl crate::game::ServerGame<'_> {
                             <= 192.0 * 192.0
                 });
                 if near {
-                    g.trigger_entity("minecraft:summoned_entity", "entity", &view);
+                    g.trigger_entity(lp, "minecraft:summoned_entity", "entity", &view);
                 }
             });
         }

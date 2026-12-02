@@ -47,7 +47,7 @@ impl crate::game::ServerGame<'_> {
         let actor = self.interacting_loot_entity(lp);
         let mut drops = self.interact_loot_at(lp, table, pos, state, Some(actor), Some(shears));
         let origin = pos.map(|c| f64::from(c) + 0.5);
-        let player = Some(self.native_acting_id());
+        let player = Some(self.native_acting_id(lp));
         self.native_use_drops(lp, 
             table,
             origin,
@@ -66,7 +66,7 @@ impl crate::game::ServerGame<'_> {
             let r = &mut lp.common.lv.world.random;
             let vx = 0.05 * dx + r.next_double() * 0.02;
             let vz = 0.05 * dz + r.next_double() * 0.02;
-            self.spawn_item(seeds, at, [vx, 0.05, vz], 0);
+            self.spawn_item(lp, seeds, at, [vx, 0.05, vz], 0);
         }
         self.server_play_sound(
             "minecraft:block.pumpkin.carve",

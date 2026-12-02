@@ -1249,7 +1249,7 @@ impl crate::game::ServerGame<'_> {
             );
             host.hub.transfers = Some(transfers);
         }
-        self.sync_ops(&lists);
+        self.sync_ops(lp, &lists);
         if let Some(host) = self.server.lan.as_mut() {
             // The viewed areas' chunk caps (#3716): server.toml's `max_viewed_*` settings.
             let (caps, clamped) = viewed::ViewedCaps::from_properties(|key| props.raw.get(key));
@@ -1314,7 +1314,7 @@ impl crate::game::ServerGame<'_> {
         };
         sunrise_sim::server_perf::warm_hardware();
         if let Some(file) = std::env::var_os("SUNRISE_TRACE").filter(|f| !f.is_empty()) {
-            self.record_report(
+            self.record_report(lp, 
                 &mut state,
                 &report::Plan {
                     seconds: report::MAX_SECONDS,
@@ -1378,7 +1378,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 if console_on_tick {
                     while let Ok(line) = state.console.try_recv() {
-                        self.console_line(&mut state, &line);
+                        self.console_line(lp, &mut state, &line);
                     }
                 }
                 self.poll_server_control(lp, &mut state);
@@ -1457,7 +1457,7 @@ impl crate::game::ServerGame<'_> {
             if state.report.as_ref().is_some_and(report::Recording::done) {
                 self.finish_perf_capture(lp, &mut state, StopReason::Normal);
             }
-            self.serve_perf_requests(&mut state);
+            self.serve_perf_requests(lp, &mut state);
             let done = report::log_saved(&mut state.perf, false);
             self.perf_captures_done(done);
             // DedicatedServer.sendLowDiskSpaceWarning: the operators hear of it
@@ -1493,7 +1493,7 @@ impl crate::game::ServerGame<'_> {
                 || self.perf_world_counts(lp),
                 || self.wire_bytes(),
             );
-            self.poll_server_memory_snapshot(&mut state);
+            self.poll_server_memory_snapshot(lp, &mut state);
             state.ticked(Instant::now());
             // MinecraftServer.runServer: a server more than a second's ticks
             // behind skips them and says so, at most every 15 seconds.
@@ -1875,7 +1875,7 @@ impl crate::game::ServerGame<'_> {
                         samples,
                         timeline,
                     }) if state.report.is_none() => {
-                        self.record_report(
+                        self.record_report(lp, 
                             state,
                             &report::Plan {
                                 seconds,
@@ -1992,7 +1992,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 self.console_reply(lp, Text::translate(key, &[lit(&user.name)]));
                 let lists = state.lists.clone();
-                self.sync_ops(&lists);
+                self.sync_ops(lp, &lists);
                 // DeOpCommands.deopPlayers.
                 if command == "deop" && changed {
                     self.kick_unlisted_players(&lists);

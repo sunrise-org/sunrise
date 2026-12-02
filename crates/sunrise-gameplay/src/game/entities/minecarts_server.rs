@@ -571,7 +571,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         // Only a client's own pick is stopped by a block: the range check passed.
-        if target.is_none() && !self.before_block(d) {
+        if target.is_none() && !self.before_block(lp, d) {
             return false;
         }
         let sneaking = self.server_acting_sneak(lp);
@@ -1761,7 +1761,7 @@ impl crate::game::ServerGame<'_> {
         self.push_carts(lp);
         // ServerLevel.tick: only entities in entity-ticking chunks tick.
         let ticking = self.entity_ticking_area(lp);
-        let mut round = self.native_tick_round();
+        let mut round = self.native_tick_round(lp);
         // A server player's minecart moves with its rider (lan_vehicles.rs).
         let ridden = self.guest_vehicles();
         // By id: an exploding cart can destroy or prime others mid-loop.

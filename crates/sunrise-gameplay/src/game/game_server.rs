@@ -284,7 +284,7 @@ impl crate::game::ServerGame<'_> {
                     .is_some_and(|h| h.enchantment_level("minecraft:silk_touch") > 0);
                 // Block.dropResources: the item entities, then spawnAfterBreak's
                 // experience, with the mods' say between the two.
-                let breaker = Some(self.native_acting_id());
+                let breaker = Some(self.native_acting_id(lp));
                 let block_entity_data = live
                     .as_ref()
                     .and_then(|(_, data)| data.as_ref())
@@ -340,7 +340,7 @@ impl crate::game::ServerGame<'_> {
                 // TurtleEggBlock.playerDestroy: after the drops, one egg of a
                 // mined stack is taken and the rest stay.
                 sunrise_threads::work::clear_work();
-                self.with_level(|b, level, ticks| {
+                self.with_level(lp, |b, level, ticks| {
                     b.turtle_egg_destroyed_by_player(
                         level,
                         ticks,
@@ -356,7 +356,7 @@ impl crate::game::ServerGame<'_> {
                 .is_some_and(|h| h.enchantment_level("minecraft:silk_touch") > 0);
             if removed {
                 sunrise_threads::work::clear_work();
-                self.with_level(|b, level, ticks| {
+                self.with_level(lp, |b, level, ticks| {
                     b.ice_destroyed_by_player(
                         level,
                         ticks,
@@ -576,7 +576,7 @@ impl crate::game::ServerGame<'_> {
         lp.common.pl.pitch = pitch;
         lp.common.pl.selected = level.selected_slot.clamp(0, 8) as usize;
         self.bind_chunk_disk_worker(&save, dim);
-        self.install_save_codec_context(&save);
+        self.install_save_codec_context(lp, &save);
         lp.lv.streaming = streaming;
         lp.lv.chunk_spawn_enemies = true;
         lp.common.lv.world = world;
@@ -1554,7 +1554,7 @@ impl crate::game::ServerGame<'_> {
             lp.common.pl.mining = None;
             return Ok(());
         }
-        let Some(hit) = self.pick() else {
+        let Some(hit) = self.pick(lp) else {
             lp.common.pl.mining = None;
             return Ok(());
         };
@@ -1683,7 +1683,7 @@ impl crate::game::ServerGame<'_> {
             if lp.common.pl.sleeping.is_some() {
                 self.wake_up(lp, false, false);
             }
-            self.wake_guests();
+            self.wake_guests(lp);
             // SleepStatus.removeAllSleepers: waking everyone is not announced.
             self.server.sleep_seen.1 = 0;
         }
@@ -2037,7 +2037,7 @@ impl crate::game::ServerGame<'_> {
         let hit = if bucket.is_some() {
             self.item_pick(lp)
         } else {
-            self.pick()
+            self.pick(lp)
         };
         let Some(hit) = hit else {
             return Ok(UseResult::Pass);
@@ -2547,7 +2547,7 @@ impl crate::game::ServerGame<'_> {
             },
             part_state_index: self.common.attachment_indexes.get(&lp.common.lv.dim),
             attachment_query_scopes: &self.common.transactions.attachment_query_scopes,
-            attachment_decode_context: self.attachment_codec_context(),
+            attachment_decode_context: self.attachment_codec_context(lp),
             command_block_transition: None,
             positions: piston_carry_common::PositionState {
                 gateways: &mut lp.lv.anims.gateway_servers,

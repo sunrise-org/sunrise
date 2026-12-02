@@ -100,7 +100,7 @@ impl crate::game::ServerGame<'_> {
         transferring: bool,
     ) -> Option<Tag> {
         let mut tag = self.general_row_record(lp, id, transferring)?.to_tag();
-        self.write_entity_attachments(&mut tag, id);
+        self.write_entity_attachments(lp, &mut tag, id);
         Some(tag)
     }
 
@@ -409,11 +409,11 @@ impl crate::game::ServerGame<'_> {
     /// envelope, a structural fault, a UUID a live level entity already
     /// owns — drops the whole tree with a warning and publishes nothing.
     pub(in crate::game::server_side) fn load_general_tree(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         tag: Tag,
         transferred: Option<TransferredEntityState>,
     ) -> Result<(), Tag> {
-        match self.load_general_passenger(&tag, None, transferred) {
+        match self.load_general_passenger(lp, &tag, None, transferred) {
             Ok(_) => Ok(()),
             Err(()) => Err(tag),
         }
@@ -474,7 +474,7 @@ impl crate::game::ServerGame<'_> {
         // A UUID a live entity of the level already owns refuses the whole
         // tree (`uuid_admission_refused`, the boundary every loaded kind
         // shares), before any row of it exists.
-        if general_tree_uuid_admission_refused(self, &record) {
+        if general_tree_uuid_admission_refused(lp, self, &record) {
             log::warn!(
                 "Sunrise: refusing general entity record: a live entity owns its uuid {:?}",
                 record.uuid
@@ -643,7 +643,7 @@ impl ServerEntity for GeneralRow {
         }
         Some((key, game.general_tree_nbt(lp, row.core.id, false)?))
     }
-    fn load_nbt(
+    fn load_nbt(lp: &mut crate::game::server_side::ServerTurn, 
         game: &mut crate::game::ServerGame<'_>,
         kind: &str,
         _uuid: Option<[i32; 4]>,
@@ -656,7 +656,7 @@ impl ServerEntity for GeneralRow {
         if general_type_catalog().slot(kind).is_none() {
             return Err(tag);
         }
-        game.load_general_tree(tag, transferred.take())
+        game.load_general_tree(lp, tag, transferred.take())
     }
 }
 

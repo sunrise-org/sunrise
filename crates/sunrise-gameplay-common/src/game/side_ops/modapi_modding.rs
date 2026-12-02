@@ -469,8 +469,8 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_signal_lend_container_stack(lp, self, world, at, slot, read)
     }
 
-    fn side_tick_uses_server_sections(&self) -> bool {
-        <Self::State as SideOps>::side_tick_uses_server_sections(self)
+    fn side_tick_uses_server_sections(&self, lp: &crate::game::Turn<Self::TurnSide>) -> bool {
+        <Self::State as SideOps>::side_tick_uses_server_sections(lp, self)
     }
 
     fn side_world_table_items(&self) -> Option<&Arc<Items>> {
@@ -720,7 +720,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         slot: usize,
         read: &mut dyn for<'a> FnMut(mod_api::ItemStackView<'a>),
     );
-    fn side_tick_uses_server_sections(game: &Self::Game<'_>) -> bool;
+    fn side_tick_uses_server_sections(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> bool;
     fn side_world_table_items<'__side_g>(
         game: &'__side_g Self::Game<'_>,
     ) -> Option<&'__side_g Arc<Items>>;

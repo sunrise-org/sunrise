@@ -280,7 +280,7 @@ impl ServerGame<'_> {
                 &mut lp.common.lv.world.random,
                 BlockPos::new(pos[0], pos[1], pos[2]),
             );
-            self.spawn_item_own(record, at, 10);
+            self.spawn_item_own(lp, record, at, 10);
         }
         self.jukebox_changed(lp, pos);
     }

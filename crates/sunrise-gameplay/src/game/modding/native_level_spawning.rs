@@ -256,7 +256,7 @@ impl crate::game::ServerGame<'_> {
         // `entities_load` (nothing was read from a save), then the join as a
         // fresh spawn's: told now, or at the root commit inside a transaction.
         let tag = record.to_tag();
-        let id = self.admit_general_record(record, &tag, None).ok()??;
+        let id = self.admit_general_record(lp, record, &tag, None).ok()??;
         self.native_joins_flush(lp, false, id).then_some(id)
     }
     /// The level's natural spawning limits. None for a stale handle or on a client.
@@ -301,7 +301,7 @@ impl crate::game::ServerGame<'_> {
     /// out of `world.random` (`LevelRandomLent`) is refused too: the field holds a placeholder.
     #[inline(always)]
     pub fn level_check_spawn_rules(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         kind: &str,
         pos: [i32; 3],

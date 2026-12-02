@@ -83,8 +83,8 @@ pub trait GameModeCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.side_instabuild(lp)
     }
     /// `Player.getAbilities`; Paper `Player#getAllowFlight/isFlying/getFlySpeed/getWalkSpeed`.
-    fn player_abilities(&self, player: PlayerRef) -> Option<PlayerAbilities> {
-        self.side_player_abilities(player)
+    fn player_abilities(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<PlayerAbilities> {
+        self.side_player_abilities(lp, player)
     }
     /// `ItemStack.canBreakBlockInAdventureMode` / `canPlaceOnBlockInAdventureMode` for the main hand.
     fn adventure_predicate(&self, lp: &crate::game::Turn<Self::TurnSide>, component: &str, pos: [i32; 3]) -> bool {
@@ -155,12 +155,12 @@ pub trait GameModeCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     .is_ok_and(|(pattern, _)| {
                         sunrise_game_data::nbt_path::compare_nbt(
                             &pattern,
-                            self.side_block_entity_nbt(pos).as_ref(),
+                            self.side_block_entity_nbt(lp, pos).as_ref(),
                         )
                     }),
                 Some(pattern @ Tag::Compound(_)) => sunrise_game_data::nbt_path::compare_nbt(
                     pattern,
-                    self.side_block_entity_nbt(pos).as_ref(),
+                    self.side_block_entity_nbt(lp, pos).as_ref(),
                 ),
                 Some(_) => false,
             };

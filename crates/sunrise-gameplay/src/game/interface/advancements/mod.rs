@@ -321,7 +321,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// The player as predicates see it.
     /// The predicate view of a command target.
-    pub fn entity_view_of(&self, lp: &crate::game::server_side::ServerTurn, t: super::commands::Target) -> EntityView {
+    pub fn entity_view_of(&self, lp: &mut crate::game::server_side::ServerTurn, t: super::commands::Target) -> EntityView {
         use super::commands::Target;
         match t {
             Target::Player => self.player_entity(lp),
@@ -415,7 +415,7 @@ impl crate::game::ServerGame<'_> {
         })
     }
     /// The player as a command's predicates see it: with what it looks at.
-    pub(in crate::game::server_side) fn player_entity(&self, lp: &crate::game::server_side::ServerTurn) -> EntityView {
+    pub(in crate::game::server_side) fn player_entity(&self, lp: &mut crate::game::server_side::ServerTurn) -> EntityView {
         self.player_entity_looking(lp, true)
     }
     /// [`Self::entity_view_of`] for testing `predicate` (a predicate, a list
@@ -423,7 +423,7 @@ impl crate::game::ServerGame<'_> {
     /// statistics, advancements and recipes it may ask for, and nothing
     /// copied when it asks for none.
     pub(in crate::game::server_side) fn entity_view_asked(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         t: super::commands::Target,
         predicate: &Value,
     ) -> EntityView {
@@ -433,7 +433,7 @@ impl crate::game::ServerGame<'_> {
     /// `entity_scores`. A target without a holder name has an empty score map;
     /// reading it does not assign an identity.
     pub(in crate::game::server_side) fn entity_view_scored(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         t: super::commands::Target,
         predicate: &Value,
     ) -> EntityView {
@@ -452,7 +452,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// [`Self::entity_view_of`] with the player's records `asked` names.
     pub(in crate::game::server_side) fn entity_view_asking(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         t: super::commands::Target,
         asked: adv::FactsAsked,
     ) -> EntityView {
@@ -509,7 +509,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// [`Self::player_entity_for`] for the criteria of several triggers,
     /// without the player's compound (building it needs `&mut self`).
-    pub(in crate::game) fn player_entity_for_any(&self, lp: &crate::game::server_side::ServerTurn, triggers: &[&str]) -> EntityView {
+    pub(in crate::game) fn player_entity_for_any(&self, lp: &mut crate::game::server_side::ServerTurn, triggers: &[&str]) -> EntityView {
         let tree = &self.common.adv.tree;
         let mut me = self.player_entity_looking(lp, triggers.iter().any(|t| tree.may_look(t)));
         let asked = (triggers.iter()).fold(adv::FactsAsked::default(), |all, t| {
@@ -521,7 +521,7 @@ impl crate::game::ServerGame<'_> {
     /// `KilledTrigger` takes the actual killer, not the player borrowing the acting slot:
     /// the player a nested turn put aside `depth` turns out.
     pub(in crate::game::server_side) fn displaced_player_entity_for(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         depth: usize,
         trigger: &str,
     ) -> Option<EntityView> {
@@ -609,7 +609,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// The player as predicates see it, with what it looks at when `looking`.
-    pub(in crate::game::server_side) fn player_entity_looking(&self, lp: &crate::game::server_side::ServerTurn, looking: bool) -> EntityView {
+    pub(in crate::game::server_side) fn player_entity_looking(&self, lp: &mut crate::game::server_side::ServerTurn, looking: bool) -> EntityView {
         let Some(body) = lp.common.pl.player.as_ref() else {
             return EntityView::default();
         };
@@ -627,7 +627,7 @@ impl crate::game::ServerGame<'_> {
         })
     }
     pub(in crate::game::server_side) fn player_entity_from(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         state: PlayerEntityState<'_>,
     ) -> EntityView {
         let p = state.body;
@@ -1034,17 +1034,17 @@ impl crate::game::ServerGame<'_> {
                         self.award_definition(lp, definition);
                     }
                 } else {
-                    self.with_advancement_hub(|hub, owners| {
+                    self.with_advancement_hub(lp, |hub, owners| {
                         hub.reward_native_tick(&task, grant, was_done, owners);
                     });
                 }
             }
-            self.with_advancement_hub(|hub, owners| {
+            self.with_advancement_hub(lp, |hub, owners| {
                 hub.finish_native_first_tick(&task, &fresh, owners);
             });
         }
         let finished_reload = self
-            .with_advancement_hub(|hub, owners| {
+            .with_advancement_hub(lp, |hub, owners| {
                 if hub.native_reload_pending {
                     hub.finish_reload_resources(owners);
                     true
@@ -1303,7 +1303,7 @@ impl crate::game::ServerGame<'_> {
                 // entity.item.pickup at the player's feet.
                 if let Some(rest) = self.add_stack_to_inventory(lp, s) {
                     if let Some(eye) = self.common.eye_position(&lp.common) {
-                        self.spawn_item(rest, eye, [0.0; 3], 0);
+                        self.spawn_item(lp, rest, eye, [0.0; 3], 0);
                     }
                 } else if let Some((at, pitch)) = lp.common.pl.player.as_mut().map(|p| {
                     let at = [p.position.x, p.position.y, p.position.z];
@@ -1363,7 +1363,7 @@ impl crate::game::ServerGame<'_> {
                 &lp.common.pl.armor,
                 &lp.common.pl.offhand,
             );
-            let player = self.native_acting_id();
+            let player = self.native_acting_id(lp);
             self.native_player_inventory_changed(player, &stacks);
         }
         let stacks: Vec<ItemView> = lp.common.pl
@@ -1638,14 +1638,14 @@ impl crate::game::ServerGame<'_> {
             (false, Some(start)) => {
                 lp.common.pl.adv_marks.fall = None;
                 if !dead {
-                    self.trigger_distance("minecraft:fall_from_height", start);
+                    self.trigger_distance(lp, "minecraft:fall_from_height", start);
                 }
             }
             _ => {}
         }
         match (lava, lp.common.pl.adv_marks.lava_ride) {
             (true, None) => lp.common.pl.adv_marks.lava_ride = Some(at),
-            (true, Some(start)) => self.trigger_distance("minecraft:ride_entity_in_lava", start),
+            (true, Some(start)) => self.trigger_distance(lp, "minecraft:ride_entity_in_lava", start),
             (false, Some(_)) => lp.common.pl.adv_marks.lava_ride = None,
             (false, None) => {}
         }
@@ -1654,7 +1654,7 @@ impl crate::game::ServerGame<'_> {
             && lp.common.lv.dim == Dim::Overworld
         {
             lp.common.pl.adv_marks.nether = None;
-            self.trigger_distance("minecraft:nether_travel", start);
+            self.trigger_distance(lp, "minecraft:nether_travel", start);
         }
         let effects = self.effects_seen(lp);
         // `onEffectAdded`, `onEffectUpdated` (an `update` that changed the
@@ -1873,7 +1873,7 @@ impl crate::game::ServerGame<'_> {
     /// in the way (`ProjectileUtil.getEntityHitResult` over every entity but
     /// the player that is not a spectator, then `hasLineOfSight`).
     pub(in crate::game::server_side) fn looking_at_entity(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         eye: [f64; 3],
         dir: [f64; 3],
     ) -> Option<EntityView> {

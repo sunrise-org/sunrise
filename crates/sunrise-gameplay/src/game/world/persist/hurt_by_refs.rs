@@ -59,7 +59,7 @@ impl ServerGame<'_> {
             {
                 return lp.common.lv.persist.uuid_of(id);
             }
-            if let Some((_, mob)) = self.mob_in_other_level(id) {
+            if let Some((_, mob)) = self.mob_in_other_level(lp, id) {
                 if !mob.alive() {
                     return None;
                 }
@@ -90,7 +90,7 @@ impl ServerGame<'_> {
                 let uuid = m.ai.last_hurt_by_ref?;
                 let who = self
                     .who_by_uuid(lp, uuid)
-                    .or_else(|| self.mob_by_uuid_elsewhere(uuid).map(Who::Mob))?;
+                    .or_else(|| self.mob_by_uuid_elsewhere(lp, uuid).map(Who::Mob))?;
                 Some((i, who))
             })
             .collect();
@@ -102,7 +102,7 @@ impl ServerGame<'_> {
     }
     /// The mob resident under `uuid` in a loaded level other than the one in
     /// place, through each level's UUID index.
-    fn mob_by_uuid_elsewhere(&self, uuid: [i32; 4]) -> Option<u32> {
+    fn mob_by_uuid_elsewhere(&self, lp: &crate::game::server_side::ServerTurn, uuid: [i32; 4]) -> Option<u32> {
         for dim in self.server.levels.0.parked.keys() {
             let mut after = None;
             loop {
@@ -113,7 +113,7 @@ impl ServerGame<'_> {
                     .borrow_mut()
                     .level_uuid_candidate(dim.key(), uuid, after);
                 let Some(candidate) = next else { break };
-                if self.mob_in_other_level(candidate.get()).is_some() {
+                if self.mob_in_other_level(lp, candidate.get()).is_some() {
                     return Some(candidate.get());
                 }
                 after = Some(candidate);

@@ -6,6 +6,7 @@ use sunrise_gameplay_common::game::item_snapshot::ItemSnapshotGameExt1 as _;
 
 sunrise_gameplay_common::impl_shared_phase_contexts!(crate::game::server_side::ServerAt<'_, '_>);
 sunrise_gameplay_common::impl_shared_phase_contexts!(crate::game::server_side::ServerAtRef<'_, '_>);
+use sunrise_gameplay_common::game::SideGame as _;
 
 impl Host for crate::game::server_side::ServerAt<'_, '_> {
     fn backend(&self) -> Option<BackendRef<'_>> {
@@ -127,11 +128,19 @@ use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 use sunrise_gameplay_common::game::transactions::scratch::ScratchGameExt1 as _;
 
 sunrise_gameplay_common::game::native_tags::impl_tags!(
-    ServerGame<'_>,
-    game,
-    sunrise_gameplay_common::game::tables::WorldTablesExt::native_tag_items(game),
-    sunrise_gameplay_common::game::tables::WorldTablesExt::loaded_biome_keys(game),
-    sunrise_gameplay_common::game::side_ops::modapi_modding::ModapiModdingSideGameExt::side_custom_tag_source(game)
+    crate::game::server_side::ServerAt<'_, '_>,
+    view,
+    sunrise_gameplay_common::game::tables::WorldTablesExt::native_tag_items(&*view.g),
+    sunrise_gameplay_common::game::tables::WorldTablesExt::loaded_biome_keys(&*view.g),
+    sunrise_gameplay_common::game::side_ops::modapi_modding::ModapiModdingSideGameExt::side_custom_tag_source(&*view.g)
+);
+
+sunrise_gameplay_common::game::native_tags::impl_tags!(
+    crate::game::server_side::ServerAtRef<'_, '_>,
+    view,
+    sunrise_gameplay_common::game::tables::WorldTablesExt::native_tag_items(&*view.g),
+    sunrise_gameplay_common::game::tables::WorldTablesExt::loaded_biome_keys(&*view.g),
+    sunrise_gameplay_common::game::side_ops::modapi_modding::ModapiModdingSideGameExt::side_custom_tag_source(&*view.g)
 );
 
 include!(concat!(env!("OUT_DIR"), "/game_host_generated.rs"));

@@ -160,7 +160,7 @@ impl ServerGame<'_> {
             b.copper_chest_from_block(level, ticks, copper, direction, pos)
         });
         if let Some(chest) = chest {
-            self.with_level(|b, level, ticks| b.set_block(level, ticks, pos, chest, 2));
+            self.with_level(lp, |b, level, ticks| b.set_block(level, ticks, pos, chest, 2));
             if let Some(entity) = sunrise_level::containers::BlockEntity::for_block(
                 &self.common.res.facts().get(chest).name,
             ) {

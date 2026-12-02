@@ -803,7 +803,7 @@ impl crate::game::ServerGame<'_> {
             // level random: the follow range bonus and left-handedness.
             let mut events = Vec::new();
             warden::finalize(&mut mob, true, &mut events);
-            let _ = self.handle_mob_events(events);
+            let _ = self.handle_mob_events(lp, events);
             let r = &mut lp.common.lv.world.random;
             let bonus = r.triangle(0.0, 0.11485000000000001);
             mob.attrs.follow_range += mob.kind.follow_range * bonus;
@@ -2011,10 +2011,10 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Warden.checkSpawnObstruction`: no liquid in its box, no living entity
     /// in the way (`isUnobstructed`), and no block collision.
-    pub(in crate::game) fn warden_fits(&self, lp: &crate::game::server_side::ServerTurn, mob: &Mob) -> bool {
+    pub(in crate::game) fn warden_fits(&self, lp: &mut crate::game::server_side::ServerTurn, mob: &Mob) -> bool {
         let bounds = mob.bounds();
         let player_blocks = self
-            .level_players()
+            .level_players(lp)
             .iter()
             .any(|p| p.alive && !p.spectator && p.bounds.intersects(bounds));
         if player_blocks

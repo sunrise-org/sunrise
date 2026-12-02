@@ -1271,7 +1271,7 @@ impl crate::game::ServerGame<'_> {
             lp.lv.save.0.save_failure_reporter().clone(),
         )?;
         self.bind_chunk_disk_worker(&save, dim);
-        self.install_save_codec_context(&save);
+        self.install_save_codec_context(lp, &save);
         save.install_profession_snapshot(self.stations().professions.clone());
         if let Some(terrain) = &locator {
             terrain.set_mob_maps(self.mob_map_snapshot());
@@ -1454,7 +1454,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         loop {
-            self.update_chunk_tickets();
+            self.update_chunk_tickets(lp);
             let levels = lp.lv.chunk_ticking.tickets.levels();
             let streaming = &lp.lv.streaming;
             let ready = streaming
@@ -1552,7 +1552,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(h) = self.server.lan.as_mut() {
             h.hub.set_dimension(target.id());
         }
-        self.sync_hub_clocks();
+        self.sync_hub_clocks(lp);
         Ok(())
     }
 
@@ -1929,7 +1929,7 @@ impl crate::game::ServerGame<'_> {
                     self.common.tick,
                     (self.server.serving.is_some() || self.common.options.dedicated.is_some())
                         .then_some(dim.id()),
-                    || self.carry_pass(&colliders),
+                    || self.carry_pass(lp, &colliders),
                 );
             }
             drop(parts);
@@ -2117,7 +2117,7 @@ impl crate::game::ServerGame<'_> {
                     Ok(request) => {
                         idle += now.elapsed();
                         self.serve_owner_request(lp, request);
-                        self.apply_publish();
+                        self.apply_publish(lp);
                     }
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                         idle += now.elapsed();
@@ -2353,7 +2353,7 @@ impl crate::game::ServerGame<'_> {
         self.enter_level(lp, dim)?;
         // Vanilla saves the level's chunks before their unload hooks.
         self.native_chunks_loaded(lp);
-        self.abort_abandoned_transactions(0);
+        self.abort_abandoned_transactions(lp, 0);
         for key in lp.lv
             .streaming
             .columns_with_outstanding_light(&lp.common.lv.world)
@@ -2371,7 +2371,7 @@ impl crate::game::ServerGame<'_> {
         let chunks: Vec<_> = lp.common.lv.world.chunks.values().cloned().collect();
         self.native_chunks_unloaded(lp, &chunks);
         // Save and unload listeners can leave frames open; undo them before dropping the level.
-        self.abort_abandoned_transactions(0);
+        self.abort_abandoned_transactions(lp, 0);
         // Its entities' attachments are saved with them; they leave memory too.
         for id in lp.common.lv.persist.uuids.keys() {
             self.common.entity_attachments.remove(id);

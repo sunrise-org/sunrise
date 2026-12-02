@@ -84,7 +84,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let tool = self.common.held(&lp.common).cloned();
-        let breaker = Some(self.native_acting_id());
+        let breaker = Some(self.native_acting_id(lp));
         *experience = self.with_level(lp, |_, level, _| {
             let pos = BlockPos::new(pos[0], pos[1], pos[2]);
             let block_entity = level.resident_block_entity(pos);

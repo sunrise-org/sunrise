@@ -277,9 +277,9 @@ impl crate::game::ServerGame<'_> {
         &mut self, lp: &mut crate::game::server_side::ServerTurn,
         paused: bool,
     ) -> sunrise_game_data::Result<()> {
-        self.serve_perf_asked();
+        self.serve_perf_asked(lp);
         let Some(mut side) = self.server.profile.server.take() else {
-            return self.tick_server_timed(paused);
+            return self.tick_server_timed(lp, paused);
         };
         let slow_ms = side.perf.slow_threshold_ms();
         let capturing = side.perf.capturing();

@@ -71,7 +71,7 @@ impl ServerGame<'_> {
             crate::rng_count::placeholder_level(LegacyRandom::new(0)),
         );
         let lent = crate::game::server_side::native_level_spawning::LevelRandomLent::start();
-        let spot = self.reinforcement_spot(&kind, from, &mut own, &mut rules);
+        let spot = self.reinforcement_spot(lp, &kind, from, &mut own, &mut rules);
         lp.common.lv.entities.mobs[index].random = own;
         drop(lent);
         lp.common.lv.world.random = rules;
@@ -130,7 +130,7 @@ impl ServerGame<'_> {
     /// 50 random offsets with a valid spawn surface, no alive player within
     /// 7 blocks, and room for the zombie standing on the block's corner.
     fn reinforcement_spot(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         kind: &MobType,
         from: [i32; 3],
         own: &mut LegacyRandom,

@@ -41,7 +41,7 @@ impl ServerGame<'_> {
             && let Some(harness) = lp.common.lv.entities.mobs[index].take_body_equipment()
         {
             self.server_play_sound("minecraft:entity.happy_ghast.unequip", at, 1.0, 1.0);
-            self.spawn_item(harness, at, [0.0, 0.2, 0.0], 10);
+            self.spawn_item(lp, harness, at, [0.0, 0.2, 0.0], 10);
             self.damage_held_tool(lp);
             let id = lp.common.lv.entities.mobs[index].core.id;
             let pos = lp.common.lv.entities.mobs[index].core.position;
@@ -69,7 +69,7 @@ impl ServerGame<'_> {
             lp.common.pl.mount.reset_jump();
             if was_empty {
                 let down = happy_ghast::goggles(true, &lp.common.lv.entities.mobs[index]);
-                let _ = self.handle_mob_events(vec![down]);
+                let _ = self.handle_mob_events(lp, vec![down]);
             }
             self.start_riding(lp, id);
             return true;

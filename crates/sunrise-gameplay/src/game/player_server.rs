@@ -156,10 +156,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_player_abilities(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<PlayerAbilities> {
-        self.player_read_both(player)?.abilities()
+        self.player_read_both(lp, player)?.abilities()
     }
 
     /// Server handler for `Serverbound::ChangeGameMode` (called by `lan_actions/packets_server.rs`).
@@ -483,7 +483,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(in crate::game) fn server_pick(&self, lp: &crate::game::server_side::ServerTurn) -> Option<Hit> {
+    pub(in crate::game) fn server_pick(&self, lp: &mut crate::game::server_side::ServerTurn) -> Option<Hit> {
         if let Some(hit) = self.server.forced_hit {
             return Some(hit);
         }
@@ -493,7 +493,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(in crate::game) fn server_mob_hit(&self, lp: &crate::game::server_side::ServerTurn) -> Option<(usize, f64, [f64; 3])> {
+    pub(in crate::game) fn server_mob_hit(&self, lp: &mut crate::game::server_side::ServerTurn) -> Option<(usize, f64, [f64; 3])> {
         let CrosshairDecision::Entity(hit) = self.server_pick_ray_decision(lp) else {
             return None;
         };

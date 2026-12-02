@@ -18,8 +18,8 @@ pub trait PlayerIdentityGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Profile name of the acting server player or connected window player.
-    fn own_profile_name(&self) -> String {
-        self.side_own_profile_name()
+    fn own_profile_name(&self, lp: &crate::game::Turn<Self::TurnSide>) -> String {
+        self.side_own_profile_name(lp)
     }
 
     /// Logged-in window player handle (`None` on server roles).

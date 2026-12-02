@@ -21,7 +21,7 @@ impl ServerGame<'_> {
             m.core.position.y + f64::from(m.height()),
             m.core.position.z,
         ];
-        self.spawn_item(item, at, [0.0, 0.2, 0.0], 10);
+        self.spawn_item(lp, item, at, [0.0, 0.2, 0.0], 10);
     }
     /// `SulfurCube.mobInteract`. Returns whether the click was used.
     pub fn interact_sulfur_cube(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, item: &str) -> bool {

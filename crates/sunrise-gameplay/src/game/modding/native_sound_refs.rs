@@ -16,7 +16,7 @@ impl crate::game::ServerGame<'_> {
         &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<Target> {
-        if self.player(player.uuid()) != Some(player) {
+        if self.player(lp, player.uuid()) != Some(player) {
             return None;
         }
         match self.native_entity_target(lp, player.entity())? {

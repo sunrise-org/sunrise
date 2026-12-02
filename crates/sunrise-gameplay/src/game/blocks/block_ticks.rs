@@ -231,7 +231,7 @@ impl crate::game::ServerGame<'_> {
             self.tick_scheduled(lp)?;
         }
         // ServerLevel.tick runs DistanceManager.runAllUpdates after scheduled ticks and before random ticks and entities.
-        self.update_chunk_tickets();
+        self.update_chunk_tickets(lp);
         self.random_tick_chunks(lp, &mut scratch.ticking);
         sunrise_threads::work::clear_work();
         self.with_level(lp, |b, level, ticks| {
@@ -297,7 +297,7 @@ impl crate::game::ServerGame<'_> {
         let sent = self.lan_broadcast_changes(lp);
         laps.lap("tb_broadcast");
         self.save_chunks_eagerly(lp);
-        self.with_level(|b, level, ticks| {
+        self.with_level(lp, |b, level, ticks| {
             b.run_block_events(level, ticks);
         });
         laps.lap("tb_block_events");

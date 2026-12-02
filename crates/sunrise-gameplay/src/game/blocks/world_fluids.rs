@@ -53,7 +53,7 @@ impl crate::game::ServerGame<'_> {
             // BucketItem still empties on a container's false answer.
             write.change = FluidChange::Fill(None);
         }
-        self.with_level(|b, level, ticks| {
+        self.with_level(lp, |b, level, ticks| {
             b.apply_bucket_pour(
                 level,
                 ticks,
@@ -80,7 +80,7 @@ impl crate::game::ServerGame<'_> {
         if !self.fluid_write_allowed(lp, level, pos) {
             return Ok(None);
         }
-        let creative = self.creative(player);
+        let creative = self.creative(lp, player);
         let at = BlockPos::new(pos[0], pos[1], pos[2]);
         let Some(write) =
             self.with_level(lp, |b, level, ticks| b.plan_fluid_pickup(level, ticks, at, creative))
@@ -123,7 +123,7 @@ impl crate::game::ServerGame<'_> {
             .and_then(|player| {
                 Some(LiquidUser {
                     entity_id: Some(player.entity().id()),
-                    creative: self.player_is_creative(player)?,
+                    creative: self.player_is_creative(lp, player)?,
                 })
             })
             .unwrap_or_default();
@@ -150,8 +150,8 @@ impl crate::game::ServerGame<'_> {
             && self.level_in_place(lp, level)
             && self.native_level_write_allowed(lp, level, pos)
     }
-    fn creative(&self, player: Option<PlayerRef>) -> bool {
-        player.is_some_and(|player| self.player_is_creative(player) == Some(true))
+    fn creative(&self, lp: &crate::game::server_side::ServerTurn, player: Option<PlayerRef>) -> bool {
+        player.is_some_and(|player| self.player_is_creative(lp, player) == Some(true))
     }
     /// What `write` does at the call. The block entity a new block of another kind removes is
     /// kept whole by the journal before any mod code runs; then the broken block's drops are
@@ -287,7 +287,7 @@ impl crate::game::ServerGame<'_> {
             false => "minecraft:fluid_place",
         };
         if let Some(sound) = sound {
-            self.level_play_sound(level, sound, at, SoundSource::Blocks, 1.0, 1.0, None);
+            self.level_play_sound(lp, level, sound, at, SoundSource::Blocks, 1.0, 1.0, None);
         }
         let context = GameEventContext {
             source_entity: player.map(PlayerRef::entity),

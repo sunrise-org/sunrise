@@ -133,7 +133,7 @@ impl crate::game::ServerGame<'_> {
             let mut drops = vec![item];
             let tool = self.common.stack_in(&lp.common, slot).cloned();
             let origin = pos.map(|c| f64::from(c) + 0.5);
-            let player = Some(self.native_acting_id());
+            let player = Some(self.native_acting_id(lp));
             self.native_use_drops(lp, 
                 "",
                 origin,
@@ -144,7 +144,7 @@ impl crate::game::ServerGame<'_> {
                 &mut drops,
             );
             for item in drops {
-                self.spawn_item(item, at, [0.0; 3], 0);
+                self.spawn_item(lp, item, at, [0.0; 3], 0);
             }
         }
         // Level event 3008 for every player, then the block change.

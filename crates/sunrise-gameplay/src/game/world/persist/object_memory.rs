@@ -811,7 +811,7 @@ impl crate::game::ServerGame<'_> {
             (VehicleTreeKind::Other, other.kind.clone())
         };
         let passengers = self
-            .vehicle_passenger_ids(root)
+            .vehicle_passenger_ids(lp, root)
             .into_iter()
             .map(|id| self.capture_vehicle_tree_state(lp, id))
             .collect::<Option<Vec<_>>>()?;
@@ -934,7 +934,7 @@ impl crate::game::ServerGame<'_> {
             VehicleTreeKind::Boat => self.load_boat_transferred(lp, tag, uuid, name, Some(state)),
             VehicleTreeKind::Cart => self.load_cart_transferred(lp, tag, uuid, name, Some(state)),
             VehicleTreeKind::General => self
-                .load_general_passenger(&tag, None, Some(state))
+                .load_general_passenger(lp, &tag, None, Some(state))
                 .ok()
                 .flatten(),
             VehicleTreeKind::Stand => {
@@ -1078,7 +1078,7 @@ impl crate::game::ServerGame<'_> {
         // final passenger list, as in the persistent mob tree.
         let paused = self.mob_at(lp, object).ai.ai_paused;
         entity_nbt::write_ai_paused(paused, &mut retained);
-        self.write_entity_attachments(&mut retained, id);
+        self.write_entity_attachments(lp, &mut retained, id);
         entity_nbt::write_ai_paused(paused, &mut retained);
         let mut out = entity_nbt::EntityTagWriter::from_saved(retained);
         entity_nbt::write_mob(

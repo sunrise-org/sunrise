@@ -188,14 +188,14 @@ impl crate::game::ServerGame<'_> {
     /// decides; unanswered, the vanilla tag check runs. `entity` is a mob's
     /// `Entity.getId`, None for the player.
     pub(in crate::game) fn can_be_affected(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: Option<i32>,
         kind: &str,
         effect: &str,
     ) -> bool {
         let key = brewing::effect(effect)
             .and_then(|def| mod_api::__private::effect_key_by_index(def.index));
-        self.can_be_affected_resolved(entity, kind, effect, key)
+        self.can_be_affected_resolved(lp, entity, kind, effect, key)
     }
 
     /// The validated registry path, also used by native operations without parsing a name again.
@@ -244,7 +244,7 @@ impl crate::game::ServerGame<'_> {
         let key = effect
             .registry_index
             .and_then(mod_api::__private::effect_key_by_index);
-        if !self.can_be_affected_resolved(None, "minecraft:player", effect.id, key) {
+        if !self.can_be_affected_resolved(lp, None, "minecraft:player", effect.id, key) {
             return false;
         }
         let id = effect.id;
@@ -329,7 +329,7 @@ impl crate::game::ServerGame<'_> {
         let key = instance
             .registry_index
             .and_then(mod_api::__private::effect_key_by_index);
-        if !self.can_be_affected_resolved(Some(id as i32), &kind, name, key) {
+        if !self.can_be_affected_resolved(lp, Some(id as i32), &kind, name, key) {
             return false;
         }
         let amplifier = instance.amplifier;
@@ -1419,7 +1419,7 @@ impl crate::game::ServerGame<'_> {
                 if self.common.stack_in(&lp.common, slot).is_none() {
                     *self.common.stack_in_mut(&lp.common, slot) = Some(bottle);
                 } else if let Some(rest) = self.add_stack_to_inventory(lp, bottle) {
-                    self.spawn_item(rest, eye, [0.0, 0.1, 0.0], 40);
+                    self.spawn_item(lp, rest, eye, [0.0, 0.1, 0.0], 40);
                 }
             }
         }
@@ -1683,7 +1683,7 @@ impl crate::game::ServerGame<'_> {
         // Every player in range (`ThrownSplashPotion.applySplash` over
         // `LivingEntity`s, the players among them).
         self.for_each_player(lp, |g, lp| {
-            g.splash_on_player(&effects, at, age, potion_id, owner, duration_scale)
+            g.splash_on_player(lp, &effects, at, age, potion_id, owner, duration_scale)
         });
         // Mobs take the instant effects (undead invert healing and harming).
         let undead = &self.items().entity_type_tags;
@@ -1936,7 +1936,7 @@ impl crate::game::ServerGame<'_> {
                 let key = effect
                     .registry_index
                     .and_then(mod_api::__private::effect_key_by_index);
-                self.can_be_affected_resolved(Some(mob_id as i32), &kind, effect.id, key)
+                self.can_be_affected_resolved(lp, Some(mob_id as i32), &kind, effect.id, key)
             });
             if affected {
                 inside.push((Victim::Mob(mob_id), x, z));

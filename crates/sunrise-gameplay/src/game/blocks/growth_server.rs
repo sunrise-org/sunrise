@@ -76,7 +76,7 @@ impl ServerGame<'_> {
         if &*stack.item != "minecraft:bone_meal" {
             return Ok(false);
         }
-        let Some(hit) = self.pick() else {
+        let Some(hit) = self.pick(lp) else {
             return Ok(false);
         };
         let face = match hit.face {

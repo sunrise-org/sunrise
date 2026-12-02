@@ -117,8 +117,8 @@ pub trait WorldSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
 
     #[inline(always)]
     #[allow(dead_code)]
-    fn side_reset_entity_residency(&mut self) {
-        <Self::State as SideOps>::side_reset_entity_residency(self)
+    fn side_reset_entity_residency(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        <Self::State as SideOps>::side_reset_entity_residency(lp, self)
     }
 
     #[inline(always)]
@@ -213,7 +213,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     ) -> Option<mod_api::LevelRef>;
     fn side_recipes<'__side_g>(game: &'__side_g Self::Game<'_>) -> &'__side_g Recipes;
     #[allow(dead_code)]
-    fn side_reset_entity_residency(game: &mut Self::Game<'_>);
+    fn side_reset_entity_residency(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
     fn side_game_side_meta(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
     ) -> (Option<u128>, Option<mod_api::LevelRef>, bool);

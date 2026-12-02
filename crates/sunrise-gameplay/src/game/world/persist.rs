@@ -443,7 +443,7 @@ impl crate::game::ServerGame<'_> {
         extras.last_update = time;
         // PistonMovingBlockEntity.saveAdditional: a block caught mid-move is
         // saved with its chunk (#3310).
-        let encode_context = self.attachment_codec_context();
+        let encode_context = self.attachment_codec_context(lp);
         for (p, piston) in &lp.common.lv.block_ticks.moving_pistons {
             if (p.x >> 4, p.z >> 4) != (chunk.x, chunk.z) {
                 continue;
@@ -1076,7 +1076,7 @@ impl crate::game::ServerGame<'_> {
             } else if entity_nbt::kind(&rider).as_deref() == Some("minecraft:lightning_bolt") {
                 let _ = self.load_bolt(lp, rider, Some(vehicle), false);
             } else if self
-                .load_general_passenger(&rider, Some(vehicle), None)
+                .load_general_passenger(lp, &rider, Some(vehicle), None)
                 .is_err()
                 && let Some(kind) = entity_nbt::kind(&rider)
                 && entity_nbt::position(&rider)
@@ -1147,7 +1147,7 @@ impl crate::game::ServerGame<'_> {
             self,
             tag,
             id,
-            |game, vehicle| game.vehicle_passenger_ids(vehicle),
+            |game, vehicle| game.vehicle_passenger_ids(lp, vehicle),
             |game, rider| {
                 if let Some(object) = game.mob_object_slot(lp, rider) {
                     Some(game.mob_object_nbt(lp, object))
@@ -1159,8 +1159,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     #[cfg(not(feature = "test-support"))]
-    pub(in crate::game::server_side) fn vehicle_passenger_ids(&self, vehicle: u32) -> Vec<u32> {
-        self.non_player_passenger_ids(vehicle)
+    pub(in crate::game::server_side) fn vehicle_passenger_ids(&self, lp: &crate::game::server_side::ServerTurn, vehicle: u32) -> Vec<u32> {
+        self.non_player_passenger_ids(lp, vehicle)
     }
 
     #[cfg(feature = "test-support")]
@@ -1383,8 +1383,8 @@ impl crate::game::ServerGame<'_> {
         None
     }
 
-    pub(in crate::game) fn write_entity_attachments(&mut self, tag: &mut Tag, id: u32) {
-        let encode_context = self.attachment_codec_context();
+    pub(in crate::game) fn write_entity_attachments(&mut self, lp: &mut crate::game::server_side::ServerTurn, tag: &mut Tag, id: u32) {
+        let encode_context = self.attachment_codec_context(lp);
         write_attachments(
             tag,
             id,
@@ -1424,7 +1424,7 @@ impl crate::game::ServerGame<'_> {
                 self.common.res.items(),
             );
             self.put_passengers_for(lp, &mut tag, root, transferring);
-            self.write_entity_attachments(&mut tag, root);
+            self.write_entity_attachments(lp, &mut tag, root);
             return Some(tag);
         }
         if self.common.general_row(&lp.common, root).is_some() {
@@ -1468,7 +1468,7 @@ impl crate::game::ServerGame<'_> {
             self.other_to_nbt(lp, other, uuid)
         };
         self.put_passengers_for(lp, &mut tag, root, transferring);
-        self.write_entity_attachments(&mut tag, root);
+        self.write_entity_attachments(lp, &mut tag, root);
         Some(tag)
     }
     /// `ServerPlayer.saveParentVehicle`: a player riding `vehicle` saves
@@ -1964,7 +1964,7 @@ impl crate::game::ServerGame<'_> {
         let mut roots: HashMap<ChunkKey, Vec<(u32, JoinSeq, Tag)>> = HashMap::new();
         // Every kind in `entity_lists!` saves itself (`Entity::save_nbt`).
         self.save_every_entity(lp, keys, &mut roots, include_transient);
-        let encode_context = self.attachment_codec_context();
+        let encode_context = self.attachment_codec_context(lp);
         // Owned, since saving a passenger tree borrows `self` mutably.
         let transient = lp.common.lv.persist.transient.clone();
         let include = |id, at| {

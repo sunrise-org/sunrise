@@ -174,7 +174,7 @@ impl crate::game::ServerGame<'_> {
             }
             _ => by_player && lp.common.pl.creative,
         };
-        self.drop_painting(p, at, creative);
+        self.drop_painting(lp, p, at, creative);
         true
     }
     /// `BlockAttachedEntity.tick`: a painting whose `survives()` failed is
@@ -183,11 +183,11 @@ impl crate::game::ServerGame<'_> {
         let Some((p, at)) = self.remove_painting(lp, index, false) else {
             return false;
         };
-        self.drop_painting(p, at, false);
+        self.drop_painting(lp, p, at, false);
         true
     }
     /// `Painting.dropItem`: break sound, then item unless drops off or creative.
-    pub(in crate::game) fn drop_painting(&mut self, p: Painting, at: [f64; 3], creative: bool) {
+    pub(in crate::game) fn drop_painting(&mut self, lp: &mut crate::game::server_side::ServerTurn, p: Painting, at: [f64; 3], creative: bool) {
         if !self
             .common
             .ui
@@ -206,7 +206,7 @@ impl crate::game::ServerGame<'_> {
             damage: 0,
             extra: None,
         };
-        self.spawn_item(
+        self.spawn_item(lp, 
             stack,
             super::frames::hanging_drop_position(at, p.step()),
             [0.0; 3],
@@ -251,7 +251,7 @@ impl crate::game::ServerGame<'_> {
     pub fn tick_paintings(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         // ServerLevel.tick: only entities in entity-ticking chunks tick.
         let ticking = self.entity_ticking_area(lp);
-        let mut round = self.native_tick_round();
+        let mut round = self.native_tick_round(lp);
         // The painting whose tick just ended: it hears its Post before the next one's Pre.
         let mut told = None;
         // EntityTickList copy-on-iterate: while a listener may remove paintings, the round visits

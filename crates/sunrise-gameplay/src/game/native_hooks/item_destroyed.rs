@@ -37,7 +37,7 @@ impl crate::game::ServerGame<'_> {
         let id = entry.core.id;
         let vanilla_spilled = entry.peek_destroyed_contents(items.items());
         let stack = entry.stack.clone();
-        let Some(handle) = self.entity(lp, id).and_then(|entity| self.item_entity(entity)) else {
+        let Some(handle) = self.entity(lp, id).and_then(|entity| self.item_entity(lp, entity)) else {
             if let Some(entry) = lp.common.lv
                 .entities
                 .dropped

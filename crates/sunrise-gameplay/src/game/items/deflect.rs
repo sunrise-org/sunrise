@@ -70,7 +70,7 @@ impl ServerGame<'_> {
         if self.mob_hit(lp).is_some_and(|(_, d, _)| d < t) {
             return false;
         }
-        if !self.before_block(t) {
+        if !self.before_block(lp, t) {
             return false;
         }
         // Player.attack tries `deflectProjectile` (the tag alone) before any damage, so a

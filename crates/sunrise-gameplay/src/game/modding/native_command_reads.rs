@@ -40,7 +40,7 @@ impl ServerGame<'_> {
 
     /// `ServerPlayer.getGameProfile`: the name `player_name` reads, and the properties the
     /// player logged in with. None for a stale or unavailable player.
-    pub(in crate::game) fn player_profile(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<GameProfile<'_>> {
+    pub(in crate::game) fn player_profile<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<GameProfile<'_>> {
         let name = self.player_name(lp, player)?;
         let properties = self
             .online_player_record(lp, player)

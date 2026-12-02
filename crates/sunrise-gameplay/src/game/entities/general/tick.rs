@@ -61,7 +61,7 @@ impl ServerGame<'_> {
             catalog,
             subscribed: &subscribed,
             epoch: self.common.native_lifecycle.epoch(),
-            round: self.native_tick_round(),
+            round: self.native_tick_round(lp),
         };
         // The walk stays on the live list, as the ordered run's does: a
         // lifted pass would take every row's residency slot, and a part's

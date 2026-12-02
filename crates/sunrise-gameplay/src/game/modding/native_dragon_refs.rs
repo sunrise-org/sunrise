@@ -143,7 +143,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<LivingRef> {
         let target = self.entity(lp, self.native_dragon(lp, entity)?.target?)?;
         self.native_dragon_valid_target(lp, self.native_entity_target(lp, target)?)
-            .then(|| self.living(target))?
+            .then(|| self.living(lp, target))?
     }
 
     /// `Mob.setTarget` for the dragon; None clears it. An invalid target is

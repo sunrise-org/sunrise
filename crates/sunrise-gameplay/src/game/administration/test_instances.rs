@@ -478,7 +478,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.clear_error_markers(lp, pos);
         // GameTestTicker.SINGLETON.clear(), FailedTestTracker.forgetFailedTests().
-        self.clear_game_tests();
+        self.clear_game_tests(lp);
         self.server.game_tests.0.failed.clear();
         let Some(block) = self.test_instance_at(lp, pos) else {
             return;

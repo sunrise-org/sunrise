@@ -23,7 +23,7 @@ impl ServerGame<'_> {
         let actor = self.interacting_loot_entity(lp);
         let mut stacks = self.entity_interact_loot_at(lp, table, target, Some(actor), tool.as_ref());
         let kind = crate::game::native_hooks::mob_kind(&lp.common.lv.entities.mobs[index]);
-        let player = Some(self.native_acting_id());
+        let player = Some(self.native_acting_id(lp));
         self.native_use_drops(lp, 
             table,
             feet,
@@ -34,7 +34,7 @@ impl ServerGame<'_> {
             &mut stacks,
         );
         for d in stacks {
-            self.spawn_at_location(at, 0.0, d);
+            self.spawn_at_location(lp, at, 0.0, d);
         }
         self.server_play_sound("minecraft:entity.armadillo.brush", feet, 1.0, 1.0);
         let ctx = self.who_context(lp, Some(Who::Mob(id)), None);

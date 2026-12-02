@@ -1584,7 +1584,7 @@ impl crate::game::ServerGame<'_> {
         );
         stack.enabled = datapack::selected_ids(stack.packs.iter().map(Arc::as_ref), enabled);
         let prepared = self
-            .prepare_pack_condition_reload(&stack)
+            .prepare_pack_condition_reload(lp, &stack)
             .map_err(Self::reload_failure)?;
         let root = self.common.options.resources.clone();
         let context = self.common.prepare_loop_context(&root).map_err(|error| {

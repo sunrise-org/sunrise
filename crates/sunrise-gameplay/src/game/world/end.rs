@@ -93,7 +93,7 @@ impl crate::game::ServerGame<'_> {
             return Ok(false);
         }
         let registry = self.common.pack.assets.registry;
-        let target = self.pick().and_then(|hit| {
+        let target = self.pick(lp).and_then(|hit| {
             let state = registry.state(
                 lp.common.lv
                     .world
@@ -148,7 +148,7 @@ impl crate::game::ServerGame<'_> {
                 for dx in -1..=1 {
                     let p = [c[0] + dx, c[1], c[2] + dz];
                     let at = BlockPos::new(p[0], p[1], p[2]);
-                    self.with_level(|b, level, ticks| {
+                    self.with_level(lp, |b, level, ticks| {
                         b.destroy_block(level, ticks, at, true);
                     });
                     self.set_state_named(lp, p, "minecraft:end_portal", &[])?;

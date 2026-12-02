@@ -8,7 +8,7 @@ use sunrise_sim::advancements::{self as adv};
 impl crate::game::ServerGame<'_> {
     /// Leaf predicates that read the command's world or entity context.
     pub(in crate::game::server_side) fn compute_leaf(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         cond: &Value,
         c: &ComputeContext,
     ) -> bool {

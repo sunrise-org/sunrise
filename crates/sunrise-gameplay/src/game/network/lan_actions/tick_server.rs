@@ -664,7 +664,7 @@ impl crate::game::ServerGame<'_> {
             self.apply_guest_camera_requests(lp);
         }
         self.common.creatures.canceled_players.clear();
-        let mut round = self.native_tick_round();
+        let mut round = self.native_tick_round(lp);
         // For a root player the common tick is part of the cancellable round,
         // even for a spectator touching an unloaded chunk. Each guest's Pre,
         // ServerPlayer.tick work, and Post bracket that guest individually.

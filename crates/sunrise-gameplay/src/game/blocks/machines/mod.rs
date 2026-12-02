@@ -1288,7 +1288,7 @@ impl ServerGame<'_> {
             let at = BlockPos::new(above.0, above.1, above.2);
             self.with_level(lp, |b, level, ticks| b.composter_empty(level, ticks, at));
             let moved = self.add_item(lp, None, hopper, bone_meal, None).is_none();
-            self.with_level(|b, level, ticks| b.composter_empty(level, ticks, at));
+            self.with_level(lp, |b, level, ticks| b.composter_empty(level, ticks, at));
             lp.common.lv
                 .world
                 .modified
@@ -1417,7 +1417,7 @@ impl ServerGame<'_> {
         if let Some(level) = self.native_level_here(lp) {
             let min = [at[0] - 0.5, at[1] - 0.5, at[2] - 0.5];
             let max = [at[0] + 0.5, at[1] + 0.5, at[2] + 0.5];
-            for entity in self.level_entities_in(level, min, max).unwrap_or_default() {
+            for entity in self.level_entities_in(lp, level, min, max).unwrap_or_default() {
                 if !vanilla.contains(&entity.id())
                     && let Some(part) = ask(self, entity, false)
                 {

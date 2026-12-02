@@ -124,7 +124,7 @@ impl crate::game::ServerGame<'_> {
             None
         });
         let (at, yaw, pitch) = found?;
-        Some(self.respawn_target(c.dim, at, [yaw, pitch], false))
+        Some(self.respawn_target(lp, c.dim, at, [yaw, pitch], false))
     }
 
     /// `TeleportTransition.missingRespawnBlock` or `createDefault` with the world spawn's level
@@ -151,7 +151,7 @@ impl crate::game::ServerGame<'_> {
             Vec3::new(x, y, z)
         };
         let angle = self.common.level.world_spawn_angle;
-        Ok(self.respawn_target(spawn, at, angle, missing))
+        Ok(self.respawn_target(lp, spawn, at, angle, missing))
     }
 
     fn respawn_target(

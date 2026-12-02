@@ -194,7 +194,7 @@ impl ServerGame<'_> {
                 self.shoot_projectile_item(lp, from, [0.0, -1.0, 0.0], &s.item, power, uncertainty);
             }
             None => {
-                self.spawn_item_own(s.item.clone(), p, 0);
+                self.spawn_item_own(lp, s.item.clone(), p, 0);
             }
         }
         self.server_level_event_at(lp, 3021, at, 1);

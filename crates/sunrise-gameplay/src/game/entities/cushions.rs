@@ -146,7 +146,7 @@ impl crate::game::ServerGame<'_> {
         let Some((i, d, _)) = self.cushion_hit(lp) else {
             return false;
         };
-        if !self.before_block(d) || self.mob_hit(lp).is_some_and(|m| m.1 < d) {
+        if !self.before_block(lp, d) || self.mob_hit(lp).is_some_and(|m| m.1 < d) {
             return false;
         }
         // `Cushion.hurtServer` refuses a player who may not build, so
@@ -275,7 +275,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         // Only a client's own pick is stopped by a block: the range check passed.
-        if target.is_none() && !self.before_block(d) {
+        if target.is_none() && !self.before_block(lp, d) {
             return false;
         }
         // isSecondaryUseActive.
@@ -363,7 +363,7 @@ impl crate::game::ServerGame<'_> {
             return true;
         }
         let stack = c.item_stack_with_data();
-        self.spawn_item(stack, [p.x, p.y, p.z], [0.0; 3], 10);
+        self.spawn_item(lp, stack, [p.x, p.y, p.z], [0.0; 3], 10);
         true
     }
 

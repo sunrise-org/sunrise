@@ -210,7 +210,7 @@ impl crate::game::ServerGame<'_> {
         let result = self.run_server_lifecycle(lp, false, |game, lp| {
             game.run_integrated_inner(lp, launch, flags, tasks, ready, opening)
         });
-        self.finish_server_capture();
+        self.finish_server_capture(lp);
         result
     }
 
@@ -324,13 +324,13 @@ impl crate::game::ServerGame<'_> {
                     break;
                 }
             }
-            self.apply_publish();
+            self.apply_publish(lp);
             self.publish_load_view(lp);
             self.wait_for_next_server_tick(lp, &mut next, paused);
         }
         if let Some(failure) = failure {
             let finished = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                self.finish_server_capture();
+                self.finish_server_capture(lp);
             }));
             if let Err(payload) = finished {
                 log::error!(
@@ -597,10 +597,10 @@ impl crate::game::ServerGame<'_> {
                             // A command a native mod registered goes to the mods
                             // first, as the owner's own chat does (the console is
                             // level 4, so every registered usage is allowed).
-                            if g.perform_native_command(conn, 4, command.trim(), false)
+                            if g.perform_native_command(lp, conn, 4, command.trim(), false)
                                 .is_none()
                             {
-                                g.run_command(&command);
+                                g.run_command(lp, &command);
                             }
                             g.server.chat_capture.take().unwrap_or_default()
                         })
@@ -712,7 +712,7 @@ impl crate::game::ServerGame<'_> {
         };
         for request in requests {
             dispatch(self, request);
-            self.apply_publish();
+            self.apply_publish(lp);
         }
     }
     /// Whether anyone but a single-player owner can join this world: any hub of a client or
@@ -728,7 +728,7 @@ impl crate::game::ServerGame<'_> {
     /// `IntegratedServer.publishServer`: listen on `settings.port` (0 picks
     /// one) and announce the world. The socket is bound at once so a busy
     /// port fails here; the hub starts listening once it is at hand.
-    pub fn publish(&mut self, settings: LanSettings) -> std::result::Result<u16, String> {
+    pub fn publish(&mut self, lp: &mut crate::game::server_side::ServerTurn, settings: LanSettings) -> std::result::Result<u16, String> {
         if self.common.options.developer_single_player {
             return Err(sunrise_game_data::lang::get(
                 "sunrise.developer_offline.single_player",
@@ -745,12 +745,12 @@ impl crate::game::ServerGame<'_> {
         log::info!("Published LAN server on port {port}");
         s.flags.published.store(port, Ordering::Relaxed);
         s.pending = Some(Publish::Open(listener, LanSettings { port, ..settings }));
-        self.apply_publish();
+        self.apply_publish(lp);
         Ok(port)
     }
     /// `IntegratedServer.unpublishServer`: stop listening and send every
     /// player but the owner away. False when it was not published.
-    pub fn unpublish(&mut self) -> bool {
+    pub fn unpublish(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {
         let Some(s) = self.server.serving.as_mut() else {
             return false;
         };
@@ -758,7 +758,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         s.pending = Some(Publish::Close);
-        self.apply_publish();
+        self.apply_publish(lp);
         true
     }
     /// IntegratedServer.tickServer: the server follows the window's render
@@ -988,7 +988,7 @@ fn serve_inner(lp: &mut crate::game::server_side::ServerTurn,
         sync: preload_sync_data(&res.core.item_data, res.shared_items(), res.biomes()),
     };
     let mut server = match startup::time("server.game_new", || {
-        server_game(res, pack, options, settings, profile_resolver)
+        server_game(lp, res, pack, options, settings, profile_resolver)
     }) {
         Ok(server) => server,
         Err(e) => {
@@ -1024,7 +1024,7 @@ pub fn run_component_harness_on_server(lp: &mut crate::game::server_side::Server
         .stack_size(server_thread_stack())
         .spawn(move || {
             let run = || -> Result<()> {
-                let mut server = server_game(&res, pack, options, settings, profile_resolver)?;
+                let mut server = server_game(lp, &res, pack, options, settings, profile_resolver)?;
                 match fixture {
                     ComponentHarness::Dispenser(spec) => server.dispense_fixture(lp, &spec),
                     ComponentHarness::Sculk(spec) => server.sculk_fixture(lp, &spec),
@@ -1041,14 +1041,14 @@ pub fn run_component_harness_on_server(lp: &mut crate::game::server_side::Server
     result.map_err(Into::into)
 }
 
-pub fn server_game(
+pub fn server_game(lp: &mut crate::game::server_side::ServerTurn, 
     res: &Arc<Resources>,
     pack: PackResources,
     options: Options,
     settings: SimSettings,
     profile_resolver: ProfileResolverFactory,
 ) -> Result<crate::game::ServerGame<'_>> {
-    crate::game::ServerGame::new(res, pack, options, settings, None, profile_resolver)
+    crate::game::ServerGame::new(lp, res, pack, options, settings, None, profile_resolver)
 }
 
 /// Who the integrated server turns away: anyone but the owner until it is opened to the LAN.

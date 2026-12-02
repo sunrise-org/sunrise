@@ -13,7 +13,7 @@ impl crate::game::ServerGame<'_> {
         mut stack: ItemStack,
         owner: Option<[i32; 4]>,
     ) -> Option<ItemStack> {
-        let uuid = self.native_acting_id();
+        let uuid = self.native_acting_id(lp);
         self.journal_player(lp, uuid);
         let left = self.insert_stack_into_inventory(lp, &mut stack);
         // A borrowed player's body is in place but their world may be parked. The shared

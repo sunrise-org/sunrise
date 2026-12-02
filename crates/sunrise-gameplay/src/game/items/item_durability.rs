@@ -240,7 +240,7 @@ impl crate::game::ServerGame<'_> {
                 if let Some(stack) = broken {
                     self.player_equipment_broke(lp, armor_slot(index), &stack);
                     self.player_item_destroyed(lp, &before, None);
-                    self.apply_equipment();
+                    self.apply_equipment(lp);
                 }
             }
         }

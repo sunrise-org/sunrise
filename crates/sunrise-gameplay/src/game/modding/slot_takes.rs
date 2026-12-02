@@ -39,9 +39,9 @@ impl crate::game::ServerGame<'_> {
         let items_changed = {
             let mut access = match target {
                 Some((_, (handle, state))) => {
-                    ResidentBlockEntityAccess::for_handle(self, handle, state)
+                    ResidentBlockEntityAccess::for_handle(lp, self, handle, state)
                 }
-                None => ResidentBlockEntityAccess::blockless(self),
+                None => ResidentBlockEntityAccess::blockless(lp, self),
             };
             sunrise_gameplay_common::game::native_hooks::native_menu_slot_take(
                 menu,

@@ -98,7 +98,7 @@ impl crate::game::ServerGame<'_> {
         // A painting nearer than the targeted block and mob breaks instead.
         if let Some((i, d)) = self.painting_hit(lp)
             && self.mob_hit(lp).is_none_or(|m| d < m.1)
-            && self.before_block(d)
+            && self.before_block(lp, d)
         {
             // `BlockAttachedEntity.hurtServer` refuses first through `isInvulnerableToBase`.
             if self.native_player_hit_invulnerable(lp, 
@@ -128,7 +128,7 @@ impl crate::game::ServerGame<'_> {
         let Some((index, distance, _)) = self.mob_hit(lp) else {
             return false;
         };
-        if !self.before_block(distance) || !self.held_range_allows(lp, distance) {
+        if !self.before_block(lp, distance) || !self.held_range_allows(lp, distance) {
             return false;
         }
         self.attack_mob(lp, index);
@@ -164,7 +164,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return false;
         };
-        if !self.before_block(distance)
+        if !self.before_block(lp, distance)
             || !self.held_range_allows(lp, distance)
             || self.mob_hit(lp).is_some_and(|(_, d, _)| d <= distance)
         {

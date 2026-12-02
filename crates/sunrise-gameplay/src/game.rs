@@ -1074,13 +1074,13 @@ impl mod_api::AttachmentHost for crate::game::server_side::ServerAt<'_, '_> {
         access: mod_api::AttachmentAccess,
     ) -> std::result::Result<&mut mod_api::Attachments, mod_api::AttachmentError> {
         sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::attachments(
-            self, holder, access,
+            self,&mut *self.lp,  holder, access,
         )
     }
 
     fn attachment_decode_context(&self) -> sunrise_mod_runtime::attachments::SharedCodecContext {
         sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::attachment_decode_context(
-            self,
+            self, &*self.lp,
         )
     }
 }

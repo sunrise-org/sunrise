@@ -160,7 +160,7 @@ impl ServerGame<'_> {
             at,
             stack.count,
         ) {
-            self.spawn_item(
+            self.spawn_item(lp, 
                 ItemStack {
                     count: piece.count,
                     ..stack.clone()

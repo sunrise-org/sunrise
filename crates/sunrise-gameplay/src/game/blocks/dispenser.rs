@@ -862,7 +862,7 @@ impl crate::game::ServerGame<'_> {
             }
         };
         self.player_equipped(lp, name, Some(one));
-        self.apply_equipment();
+        self.apply_equipment(lp);
     }
     #[inline(always)]
     fn with_extracted_mob_global_lease<R>(
@@ -901,7 +901,7 @@ impl crate::game::ServerGame<'_> {
             }
             events
         });
-        self.handle_mob_events(events)
+        self.handle_mob_events(lp, events)
     }
     /// A mob a bucket emptied (`MobBucketItem.spawn`): the bucket's components
     /// and entity data (`loadFromBucketTag`), then `setFromBucket(true)`, which
@@ -1396,7 +1396,7 @@ impl crate::game::ServerGame<'_> {
             {
                 // primeTime's sound and PRIME_FUSE, which the priming queued.
                 let events = std::mem::take(&mut lp.common.lv.entities.mobs[i].outbox);
-                self.handle_mob_events(events)?;
+                self.handle_mob_events(lp, events)?;
             }
             return Ok((self.hurt_and_break(stack, 1), CLICK));
         }
@@ -1444,7 +1444,7 @@ impl crate::game::ServerGame<'_> {
                 && self.tnt_prime_allowed(lp, target_pos)
             {
                 self.spawn_primed_tnt(lp, target_pos, false, None, None);
-                self.with_level(|b, level, ticks| b.remove_block(level, ticks, target_pos, false));
+                self.with_level(lp, |b, level, ticks| b.remove_block(level, ticks, target_pos, false));
                 self.server_process_level_events(lp)?;
             } else {
                 success = false;
@@ -1731,8 +1731,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Entity.spawnAtLocation(level, stack, offset)`: an item at the entity's
     /// feet plus the offset, moving as `new ItemEntity` makes it.
-    pub fn spawn_at_location(&mut self, at: Vec3, y_offset: f64, stack: ItemStack) -> [f64; 3] {
-        self.spawn_item_own(stack, [at.x, at.y + y_offset, at.z], 10)
+    pub fn spawn_at_location(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: Vec3, y_offset: f64, stack: ItemStack) -> [f64; 3] {
+        self.spawn_item_own(lp, stack, [at.x, at.y + y_offset, at.z], 10)
     }
     /// `MushroomCow.shear`: `player` is who sheared it, none for a dispenser.
     pub(in crate::game) fn shear_mooshroom(
@@ -1787,7 +1787,7 @@ impl crate::game::ServerGame<'_> {
                 );
                 for stack in drops {
                     for _ in 0..stack.count {
-                        game.spawn_item_own(
+                        game.spawn_item_own(lp, 
                             ItemStack {
                                 count: 1,
                                 ..stack.clone()
@@ -1990,7 +1990,7 @@ impl crate::game::ServerGame<'_> {
                 Some(&stack),
             );
             for d in drops {
-                self.spawn_at_location(at, 0.0, d);
+                self.spawn_at_location(lp, at, 0.0, d);
             }
             self.server_play_sound(
                 "minecraft:entity.armadillo.brush",
@@ -2394,7 +2394,7 @@ impl crate::game::ServerGame<'_> {
                     let height = f64::from(m.height());
                     let id = m.core.id;
                     if let Some(body) = lp.common.lv.entities.mobs[i].take_body_equipment() {
-                        self.spawn_at_location(at, height, body);
+                        self.spawn_at_location(lp, at, height, body);
                     }
                     // setItemSlot(BODY, EMPTY): an unequip.
                     let ctx = self.who_context(lp, Some(sunrise_sim::mobs::Who::Mob(id)), None);
@@ -2425,7 +2425,7 @@ impl crate::game::ServerGame<'_> {
                                 count: 1,
                                 ..stack.clone()
                             };
-                            self.spawn_at_location(at, 1.0, one);
+                            self.spawn_at_location(lp, at, 1.0, one);
                             // Sheep.shear nudges each item with the sheep's own random.
                             let r = &mut lp.common.lv.entities.mobs[i].random;
                             let push = [
@@ -2457,7 +2457,7 @@ impl crate::game::ServerGame<'_> {
                         Some(shears),
                     );
                     for stack in drops {
-                        self.spawn_at_location(at, height, stack);
+                        self.spawn_at_location(lp, at, height, stack);
                     }
                     lp.common.lv.entities.mobs[i].extra.sheared = true;
                 }
@@ -2475,7 +2475,7 @@ impl crate::game::ServerGame<'_> {
                         Some(shears),
                     );
                     for stack in drops {
-                        self.spawn_at_location(at, eye, stack);
+                        self.spawn_at_location(lp, at, eye, stack);
                     }
                 }
                 // CopperGolem.shear: the antenna's flower drops 1.5 up.
@@ -2492,7 +2492,7 @@ impl crate::game::ServerGame<'_> {
                     let ctx = self.who_context(lp, Some(sunrise_sim::mobs::Who::Mob(id)), None);
                     self.post_game_event(lp, "minecraft:unequip", [at.x, at.y, at.z], ctx);
                     if let Some(antenna) = antenna {
-                        self.spawn_at_location(at, 1.5, antenna);
+                        self.spawn_at_location(lp, at, 1.5, antenna);
                     }
                 }
                 Species::Mooshroom if !m.is_baby() => {
@@ -2556,7 +2556,7 @@ impl crate::game::ServerGame<'_> {
         let drop = |game: &mut Self, j: usize| {
             if sunrise_sim::mobs::leash::remove(&mut lp.common.lv.entities.mobs[j]).is_some() {
                 let at = lp.common.lv.entities.mobs[j].core.position;
-                game.spawn_at_location(at, 0.0, ItemStack::new("minecraft:lead", 1));
+                game.spawn_at_location(lp, at, 0.0, ItemStack::new("minecraft:lead", 1));
             }
         };
         if let Some(i) = own.filter(|_| own_leashed) {
@@ -2607,7 +2607,7 @@ impl crate::game::ServerGame<'_> {
             let (at, height) = (m.core.position, f64::from(m.height()));
             // The swallowed block comes out on top (the passenger attachment).
             if let Some(old) = lp.common.lv.entities.mobs[i].take_body_equipment() {
-                self.spawn_at_location(at, height, old);
+                self.spawn_at_location(lp, at, height, old);
             }
             let m = &mut lp.common.lv.entities.mobs[i];
             m.extra.set_body_stack(Some(ItemStack {

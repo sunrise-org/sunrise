@@ -157,7 +157,7 @@ impl ActorInLevel {
     }
 
     #[inline(always)]
-    pub(super) fn resume_level<'a>(self, lp: &mut crate::game::server_side::ServerTurn, game: &'a ServerGame<'_>) -> LevelView<'a> {
+    pub(super) fn resume_level<'a>(self, lp: &'a mut crate::game::server_side::ServerTurn, game: &'a ServerGame<'_>) -> LevelView<'a> {
         let slot = self.live_slot(lp, game);
         #[cfg(test)]
         tests::record_resume(self, slot.is_some());
@@ -172,7 +172,7 @@ impl ActorInLevel {
         conn: u32,
         f: impl FnOnce(&mut ServerGame<'g>) -> R,
     ) -> Result<R, TurnRefused> {
-        let slot = self.resume_slot(game, legacy);
+        let slot = self.resume_slot(lp, game, legacy);
         game.as_guest_at(lp, slot, conn, f)
     }
 }
@@ -203,7 +203,7 @@ impl<'a> CommandOrigin<'a> {
 }
 
 #[inline(always)]
-pub(super) fn active_views<'a>(lp: &mut crate::game::server_side::ServerTurn, 
+pub(super) fn active_views<'a>(lp: &'a mut crate::game::server_side::ServerTurn, 
     game: &'a ServerGame<'_>,
     level: Option<LevelId>,
     index: usize,

@@ -55,7 +55,7 @@ pub trait AttachmentIndexesGameExt<'__sg>: crate::game::SideGame<'__sg> {
     ) -> Result<mod_api::AttachmentBatch, mod_api::AttachmentError> {
         self.common().attachment_query_with_context(&lp.common, 
             key,
-            crate::game::side_ops::modapi::ModapiSideGameExt::side_attachment_codec_context(self),
+            crate::game::side_ops::modapi::ModapiSideGameExt::side_attachment_codec_context(self, lp),
         )
     }
 }

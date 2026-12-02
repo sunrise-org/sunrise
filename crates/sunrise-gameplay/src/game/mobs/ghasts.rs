@@ -36,7 +36,7 @@ impl ServerGame<'_> {
             p.position = top;
             p.velocity = Vec3::ZERO;
         }
-        let _ = self.handle_mob_events(vec![up]);
+        let _ = self.handle_mob_events(lp, vec![up]);
     }
     /// `DriedGhastBlock.spawnGhastling`: a ghastling facing the way the block did.
     pub(in crate::game) fn spawn_ghastling(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], state: BlockStateId) {

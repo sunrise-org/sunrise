@@ -123,7 +123,7 @@ impl crate::game::ServerGame<'_> {
         {
             return false;
         }
-        let Some(consumer) = self.entity(lp, decision.mob).and_then(|e| self.living(e)) else {
+        let Some(consumer) = self.entity(lp, decision.mob).and_then(|e| self.living(lp, e)) else {
             return false;
         };
         let Some(consumable) = self.consumable(&decision.stack) else {
@@ -149,7 +149,7 @@ impl crate::game::ServerGame<'_> {
                 let Some(events) = events else {
                     return Ok(false);
                 };
-                if game.handle_mob_events(events).is_err() {
+                if game.handle_mob_events(lp, events).is_err() {
                     return if mod_api::runtime::isolated_failures() != failures {
                         Err(())
                     } else {
@@ -189,7 +189,7 @@ impl crate::game::ServerGame<'_> {
                         source: mob.core.id,
                         state: sunrise_world::registry::BlockStateId(0),
                     };
-                    if game.handle_mob_events(vec![event]).is_err() {
+                    if game.handle_mob_events(lp, vec![event]).is_err() {
                         return if mod_api::runtime::isolated_failures() != failures {
                             Err(())
                         } else {
@@ -286,7 +286,7 @@ impl crate::game::ServerGame<'_> {
         stack: &ItemStack,
         effects: &[ConsumeEffect],
     ) {
-        let Some(consumer) = self.entity(lp, id).and_then(|entity| self.living(entity)) else {
+        let Some(consumer) = self.entity(lp, id).and_then(|entity| self.living(lp, entity)) else {
             return;
         };
         self.apply_consumable_effects(lp, 
@@ -317,7 +317,7 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         }
-        let Some(consumer) = self.entity(lp, id).and_then(|entity| self.living(entity)) else {
+        let Some(consumer) = self.entity(lp, id).and_then(|entity| self.living(lp, entity)) else {
             return;
         };
         let consumable = self.consumable(stack);
@@ -650,8 +650,8 @@ impl EmissionWorld for Emitter<'_, '_> {
     /// `Player.playSound`: at the player's position, for everyone but the
     /// player, whose own client plays it (`level.playSound(player, ...)`):
     /// a guest's server turn leaves the guest out.
-    fn play_sound(&mut self, lp: &mut crate::game::server_side::ServerTurn, sound: String, volume: f32, pitch: f32) -> Result<(), Infallible> {
-        let Some(at) = self.0.feet(lp) else {
+    fn play_sound(&mut self, sound: String, volume: f32, pitch: f32) -> Result<(), Infallible> {
+        let Some(at) = self.0.feet(self.lp) else {
             return Ok(());
         };
         if self.lp.pl.lan_acting.is_some() {
@@ -754,8 +754,8 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
             .0
             .random_teleport(self.lp, target, Some("minecraft:consumable_does_not_teleport_to")))
     }
-    fn teleport_event(&mut self, lp: &mut crate::game::server_side::ServerTurn, _: Dim, old: Vec3) -> Result<(), Infallible> {
-        let ctx = self.0.who_context(lp, Some(Who::Player), None);
+    fn teleport_event(&mut self, _: Dim, old: Vec3) -> Result<(), Infallible> {
+        let ctx = self.0.who_context(self.lp, Some(Who::Player), None);
         self.0
             .post_game_event(self.lp, "minecraft:teleport", [old.x, old.y, old.z], ctx);
         Ok(())

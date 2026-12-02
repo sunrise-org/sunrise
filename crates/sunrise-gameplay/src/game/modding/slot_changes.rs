@@ -498,7 +498,7 @@ impl crate::game::ServerGame<'_> {
         let slots = menu.layout.slots;
         let stored = match menu.backing {
             SlotChangedBacking::Owned { generation } => {
-                if let Some(player) = self.player(menu.uuid) {
+                if let Some(player) = self.player(lp, menu.uuid) {
                     self.journal_menus(lp, player);
                 }
                 let Some(host) = self.server.lan.as_mut() else {

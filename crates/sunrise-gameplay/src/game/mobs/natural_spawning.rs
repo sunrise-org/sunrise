@@ -1505,7 +1505,7 @@ impl<'a> crate::game::ServerGame<'a> {
     /// of it (`LevelRandomLent`).
     #[inline(always)]
     pub(in crate::game) fn check_spawn_rules_with_light(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         kind: &str,
         reason: Reason,
         at: [i32; 3],
@@ -1527,13 +1527,13 @@ impl<'a> crate::game::ServerGame<'a> {
         }))
     }
 
-    pub fn natural_level(&self, lp: &crate::game::server_side::ServerTurn) -> GameLevel<'_, 'a> {
+    pub fn natural_level(&self, lp: &mut crate::game::server_side::ServerTurn) -> GameLevel<'_, 'a> {
         let mut search = SearchPlayers::default();
-        search.refresh(self);
+        search.refresh(lp, self);
         self.natural_search_level(lp, search, None)
     }
     fn natural_search_level<'g>(
-        &'g self, lp: &crate::game::server_side::ServerTurn,
+        &'g self, lp: &mut crate::game::server_side::ServerTurn,
         search: SearchPlayers,
         costed: Option<&'g [String]>,
     ) -> GameLevel<'g, 'a> {
@@ -1817,7 +1817,7 @@ impl<'a> crate::game::ServerGame<'a> {
             return;
         }
         let mut laps = sunrise_level::spans::laps();
-        let mut players = self.level_players();
+        let mut players = self.level_players(lp);
         // Fake players (mods' bots) do not anchor natural spawning.
         if let Some(h) = self.server.lan.as_ref() {
             let fake: Vec<u128> = h
@@ -1846,7 +1846,7 @@ impl<'a> crate::game::ServerGame<'a> {
             crate::rng_count::placeholder_level(LegacyRandom::new(0)),
         );
         let lent = crate::game::server_side::native_level_spawning::LevelRandomLent::start();
-        scratch.pass.players.refresh(self);
+        scratch.pass.players.refresh(lp, self);
         scratch.pass.costed.clear();
         for kind in world_biomes!(self)
             .list
@@ -2012,7 +2012,7 @@ impl<'a> crate::game::ServerGame<'a> {
                 &scratch.costed,
             );
             if may_edit_players {
-                scratch.players.refresh(self);
+                scratch.players.refresh(lp, self);
             }
         }
     }
@@ -2228,7 +2228,7 @@ impl<'a> crate::game::ServerGame<'a> {
         }
     }
     fn generation_creatures<Q: RandomSource + Clone + 'static>(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         cx: i32,
         cz: i32,
         terrain: &VanillaTerrain,

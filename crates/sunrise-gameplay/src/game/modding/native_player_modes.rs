@@ -73,7 +73,7 @@ impl ServerGame<'_> {
         {
             return None;
         }
-        let may_build = self.player_may_build(player)?;
+        let may_build = self.player_may_build(lp, player)?;
         Some(self.may_use_item_at(lp, may_build, pos, block_face_direction(face), stack))
     }
     /// `ServerPlayer.canHarmPlayer(other)`: the `pvp` rule and the two

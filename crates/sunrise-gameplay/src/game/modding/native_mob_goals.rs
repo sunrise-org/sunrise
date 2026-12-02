@@ -266,7 +266,7 @@ impl crate::game::ServerGame<'_> {
                 (removed, events)
             },
         );
-        self.handle_mob_events(events).ok();
+        self.handle_mob_events(lp, events).ok();
         removed
     }
 

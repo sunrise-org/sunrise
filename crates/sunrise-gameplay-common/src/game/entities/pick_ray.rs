@@ -132,7 +132,7 @@ pub trait PickRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.side_aim(lp)
     }
 
-    fn pick(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<Hit> {
+    fn pick(&self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Option<Hit> {
         self.side_pick(lp)
     }
 
@@ -140,7 +140,7 @@ pub trait PickRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.side_pick_unfiltered(lp)
     }
 
-    fn mob_hit(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64, [f64; 3])> {
+    fn mob_hit(&self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64, [f64; 3])> {
         self.side_mob_hit(lp)
     }
 
@@ -151,28 +151,28 @@ pub trait PickRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The frame under the crosshair within reach and its distance.
-    fn frame_hit(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64)> {
+    fn frame_hit(&self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64)> {
         self.side_frame_hit(lp)
     }
 
-    fn boat_hit(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64)> {
+    fn boat_hit(&self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64)> {
         self.side_boat_hit(lp)
     }
 
-    fn cart_hit(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64)> {
+    fn cart_hit(&self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64)> {
         self.side_cart_hit(lp)
     }
 
     /// The armor stand under the crosshair, its distance and the hit point.
-    fn armor_stand_hit(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64, [f64; 3])> {
+    fn armor_stand_hit(&self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64, [f64; 3])> {
         self.side_armor_stand_hit(lp)
     }
 
-    fn painting_hit(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64)> {
+    fn painting_hit(&self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64)> {
         self.side_painting_hit(lp)
     }
 
-    fn dragon_hit(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<(u32, f64)> {
+    fn dragon_hit(&self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Option<(u32, f64)> {
         self.side_dragon_hit(lp)
     }
 

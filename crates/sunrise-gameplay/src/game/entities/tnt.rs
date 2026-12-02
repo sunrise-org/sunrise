@@ -464,7 +464,7 @@ impl ServerGame<'_> {
         ) {
             return Ok(false);
         }
-        let Some(hit) = self.pick() else {
+        let Some(hit) = self.pick(lp) else {
             return Ok(false);
         };
         let state = lp.common.lv

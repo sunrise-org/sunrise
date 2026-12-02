@@ -12,7 +12,7 @@ pub fn read_creation_packs(lp: &mut crate::game::server_side::ServerTurn, reques
                 let load = || -> Result<()> {
                     let mut options = request.options.clone();
                     options.execution_role = ExecutionRole::IntegratedServer;
-                    let mut server = ServerGame::new(
+                    let mut server = ServerGame::new(lp, 
                         request.resources,
                         request.pack.clone(),
                         options,

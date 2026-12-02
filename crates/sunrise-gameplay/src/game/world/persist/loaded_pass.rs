@@ -219,7 +219,7 @@ impl crate::game::ServerGame<'_> {
             self.load_listed_transferred(lp, &kind, uuid, player_uuid, tag, state)
         } else {
             self.load_unlisted(lp, key, &kind, uuid, tag)
-                .or_else(|tag| self.load_listed(&kind, uuid, player_uuid, tag))
+                .or_else(|tag| self.load_listed(lp, &kind, uuid, player_uuid, tag))
         };
         if let Err(tag) = unloaded {
             if transferring {

@@ -28,7 +28,7 @@ impl crate::game::ServerGame<'_> {
             data,
         } = prepared;
         self.server.fns.0.data = data;
-        self.close_stonecutters_for_reload();
+        self.close_stonecutters_for_reload(lp);
         lan::sync::forget_server_sources();
         if let Some(tables) = &tables
             && let Some(sources) = &tables.reload_sources

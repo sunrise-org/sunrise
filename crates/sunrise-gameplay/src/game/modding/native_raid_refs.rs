@@ -51,15 +51,15 @@ impl crate::game::ServerGame<'_> {
         let (raids, mobs) = self.native_level_raid_collections(lp, raid.level())?;
         Ok((raids.get(raid.id()).ok_or(RaidReadError::Stale)?, mobs))
     }
-    fn native_raid_members(
-        &self, lp: &crate::game::server_side::ServerTurn,
+    fn native_raid_members<'a>(
+        &self, lp: &'a crate::game::server_side::ServerTurn,
         raid: RaidRef,
-    ) -> Result<impl Iterator<Item = &Mob>, RaidReadError> {
+    ) -> Result<impl Iterator<Item = &'a Mob>, RaidReadError> {
         let (_, mobs) = self.native_raid_collections(lp, raid)?;
         Ok(super::raids::members(mobs, raid.id()))
     }
     /// The raid a handle names now, or None for a stale or foreign one.
-    fn native_raid_data(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<&Raid> {
+    fn native_raid_data<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<&'a Raid> {
         self.native_raid_collections(lp, raid)
             .ok()
             .map(|(raid, _)| raid)
@@ -109,7 +109,7 @@ impl crate::game::ServerGame<'_> {
             .find(|m| m.core.id == id && !m.removed)?;
         let id = sunrise_sim::mobs::raider::state(raider)?.raid_id?;
         let level = self.entity_level(lp, mob.entity())?;
-        self.level_raid(level, id)
+        self.level_raid(lp, level, id)
     }
 
     /// `Raid.getCenter`.

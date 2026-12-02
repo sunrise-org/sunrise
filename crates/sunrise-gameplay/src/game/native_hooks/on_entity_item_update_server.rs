@@ -181,7 +181,7 @@ impl crate::game::ServerGame<'_> {
         canceled
     }
     pub(crate) fn item_update_round(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> native_ticks::TickRound {
-        let mut round = self.native_tick_round();
+        let mut round = self.native_tick_round(lp);
         let merging = self.common.is_logical_server();
         // One read says whether any item part listens; with none, no stack is looked at.
         let update_hook =

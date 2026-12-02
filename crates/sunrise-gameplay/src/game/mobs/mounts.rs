@@ -175,7 +175,7 @@ impl ServerGame<'_> {
         ) {
             Some(equine::HeldItem::Feed) => return self.feed_mount(lp, index, item),
             Some(equine::HeldItem::Refused) => {
-                let _ = self.handle_mob_events(events);
+                let _ = self.handle_mob_events(lp, events);
                 return true;
             }
             None => {}
@@ -402,7 +402,7 @@ impl ServerGame<'_> {
         let context = self.who_context(lp, Some(Who::Player), None);
         self.post_game_event(lp, "minecraft:shear", [at.x, at.y, at.z], context);
         self.mob_equip_event(lp, id, [at.x, at.y, at.z], false);
-        self.spawn_at_location(at, offset, saddle.clone());
+        self.spawn_at_location(lp, at, offset, saddle.clone());
         let target = self.mob_entity(lp, &lp.common.lv.entities.mobs[index]);
         self.trigger_item_entity(lp, "minecraft:player_sheared_equipment", &saddle, &target);
         // attemptToShearEquipment: playSound(equippable.shearingSound()).
@@ -660,7 +660,7 @@ impl ServerGame<'_> {
         let Some(p) = lp.common.pl.player.as_ref() else {
             return;
         };
-        let (spot, pose) = self.mount_player_dismount(&mount, lp.common.pl.yaw, p);
+        let (spot, pose) = self.mount_player_dismount(lp, &mount, lp.common.pl.yaw, p);
         if let Some(p) = lp.common.pl.player.as_mut() {
             p.position = spot;
             p.velocity = Vec3::ZERO;
@@ -674,7 +674,7 @@ impl ServerGame<'_> {
     }
     /// Where `mount` lets a player in `p` facing `yaw` off, and the pose they take there.
     pub(in crate::game::server_side) fn mount_player_dismount(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         mount: &Mount,
         yaw: f32,
         p: &PlayerMotion,
@@ -685,12 +685,12 @@ impl ServerGame<'_> {
             poses: rider_poses(p),
             main_arm_left: self.server.settings.main_hand_left,
         };
-        dismount_location(mount, &rider, &GameDismountWorld(self))
+        dismount_location(lp, mount, &rider, &GameDismountWorld(self))
     }
 
     /// The same player search when the mount is lent out during a mob tick.
     pub(in crate::game::server_side) fn player_dismount_from_lent_mob(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         mount: &Mob,
         yaw: f32,
         player: &PlayerMotion,
@@ -698,7 +698,7 @@ impl ServerGame<'_> {
         if mount.species() == Species::HappyGhast {
             on_top(mount)
         } else {
-            self.mount_player_dismount(&Mount::of(mount), yaw, player).0
+            self.mount_player_dismount(lp, &Mount::of(mount), yaw, player).0
         }
     }
     /// Where `stop_riding` sets a player in `p` facing `yaw` down off `vehicle`: None when
@@ -733,7 +733,7 @@ impl ServerGame<'_> {
         if mount.species() == Species::HappyGhast {
             return Some(on_top(mount));
         }
-        Some(self.mount_player_dismount(&Mount::of(mount), yaw, p).0)
+        Some(self.mount_player_dismount(lp, &Mount::of(mount), yaw, p).0)
     }
     /// `AbstractHorse.tameWithName`: the acting player owns `mob`, then gets
     /// the `tame_animal` trigger.
@@ -747,12 +747,12 @@ impl ServerGame<'_> {
             .iter()
             .position(|m| m.core.id == mob);
         if let Some(index) = index {
-            let (tamer, tamer_entity_id) = (self.native_acting_id(), self.own_entity_id(lp));
+            let (tamer, tamer_entity_id) = (self.native_acting_id(lp), self.own_entity_id(lp));
             if self.animal_tame_cancelled(lp, index, tamer, tamer_entity_id) {
                 let m = &mut lp.common.lv.entities.mobs[index];
                 let mut events = Vec::new();
                 sunrise_sim::mobs::equine::refuse_rider(m, &mut events);
-                if let Err(e) = self.handle_mob_events(events) {
+                if let Err(e) = self.handle_mob_events(lp, events) {
                     log::warn!("failed horse taming: {e}");
                 }
                 return;
@@ -967,7 +967,7 @@ impl ServerGame<'_> {
                 }
                 resume = Some(pause);
             }
-            let _ = self.handle_mob_events(events);
+            let _ = self.handle_mob_events(lp, events);
         }
     }
     /// The player this game runs (the local one, or the server player it acts
@@ -1089,10 +1089,10 @@ pub fn dismount_location(lp: &crate::game::server_side::ServerTurn,
     }
     // `Camel` is an `AbstractHorse`, so the horse rule comes first.
     if equine::is_equine(mount.species) {
-        return horse_dismount_location(mount, rider, world);
+        return horse_dismount_location(lp, mount, rider, world);
     }
     if sunrise_sim::mobs::drops::is_animal(mount.species) {
-        return animal_dismount_location(mount, rider, world);
+        return animal_dismount_location(lp, mount, rider, world);
     }
     // Entity.getDismountLocationForPassenger: on top of the vehicle's box.
     (
@@ -1106,7 +1106,7 @@ pub fn dismount_location(lp: &crate::game::server_side::ServerTurn,
 }
 /// `AbstractHorse.getDismountLocationForPassenger`: out of the horse's box to
 /// the main hand's side first, then the other, then its own position.
-pub(in crate::game::server_side) fn horse_dismount_location(
+pub(in crate::game::server_side) fn horse_dismount_location(lp: &crate::game::server_side::ServerTurn, 
     mount: &Mount,
     rider: &Rider,
     world: &impl DismountWorld,
@@ -1119,7 +1119,7 @@ pub(in crate::game::server_side) fn horse_dismount_location(
             f64::from(rider.width),
             mount.yaw + turn,
         );
-        if let Some(found) = horse_side(mount, rider, world, direction) {
+        if let Some(found) = horse_side(lp, mount, rider, world, direction) {
             return found;
         }
     }

@@ -103,7 +103,7 @@ impl ServerGame<'_> {
                         count: piece.count,
                         ..stack.clone()
                     };
-                    self.spawn_item(piece_stack, piece.pos, piece.motion, 0);
+                    self.spawn_item(lp, piece_stack, piece.pos, piece.motion, 0);
                 }
             }
         }
@@ -256,7 +256,7 @@ impl ServerGame<'_> {
                         .rules
                         .bool_at(sunrise_game_data::gamerules::vanilla::ENTITY_DROPS)
                     {
-                        self.spawn_item_own(self.cart_drop(lp, kind, id), at, 10);
+                        self.spawn_item_own(lp, self.cart_drop(lp, kind, id), at, 10);
                         self.drop_vehicle_contents(lp, at, &vec![None; slots]);
                         // ...and angers the piglins that see the player who broke it.
                         self.cart_destroy_angers(lp, hit, kind);

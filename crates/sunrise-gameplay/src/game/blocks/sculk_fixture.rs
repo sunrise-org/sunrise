@@ -757,7 +757,7 @@ impl crate::game::ServerGame<'_> {
                         Some(Who::Mob(owner)),
                     );
                     p.core.velocity = Vec3::new(0.0, 0.0, 1.5);
-                    self.handle_mob_events(vec![sunrise_sim::mobs::MobEvent::Projectile(p)])?;
+                    self.handle_mob_events(lp, vec![sunrise_sim::mobs::MobEvent::Projectile(p)])?;
                 }
                 "event" => {
                     let event = sunrise_level::sculk::intern(&words[1])
@@ -839,7 +839,7 @@ impl crate::game::ServerGame<'_> {
                             sunrise_sim::mobs::ai::ate(m, &mut events);
                         }
                     }
-                    self.handle_mob_events(events)?;
+                    self.handle_mob_events(lp, events)?;
                 }
                 "set" => {
                     let n = |i: usize| words[i].parse::<i32>().unwrap_or(0);
@@ -876,7 +876,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         // The player's tickets, as `tick_world` takes them.
-        self.update_chunk_tickets();
+        self.update_chunk_tickets(lp);
         // Entities: the player's warden spawn tracker, then the mobs.
         self.tick_sculk_entities(lp);
         // (ServerChunkCache.tick, natural spawning and its chunk shuffle, is not run.)

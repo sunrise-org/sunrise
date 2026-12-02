@@ -88,7 +88,7 @@ impl crate::game::ServerGame<'_> {
 
         self.storage_transaction(lp, |game, lp, _| {
             use super::journal_level_write::JournalLevelWrite;
-            game.begin_placement_capture();
+            game.begin_placement_capture(lp);
             if !JournalLevelWrite::new(lp, game, level)
                 .ok_or(Refusal::StaleLevel)?
                 .write_block(lp, pos, state, flags.bits())
@@ -96,8 +96,8 @@ impl crate::game::ServerGame<'_> {
                 return Err(Refusal::Unchanged);
             }
             let mut callback = Ok(());
-            if !game.native_as_player_handle(player, |game, lp| {
-                callback = game.stage_placement_callback(level, pos, state, None);
+            if !game.native_as_player_handle(lp, player, |game, lp| {
+                callback = game.stage_placement_callback(lp, level, pos, state, None);
             }) {
                 return Err(Refusal::Stale);
             }
@@ -105,10 +105,10 @@ impl crate::game::ServerGame<'_> {
             if !listens {
                 return Ok(());
             }
-            let writes = game.placement_footprint();
+            let writes = game.placement_footprint(lp);
             let (at, placed) = writes[0];
             let [dx, dy, dz] = block_face_direction(face).opposite().normal();
-            let against = game.common.lv.world.block(x + dx, y + dy, z + dz);
+            let against = lp.common.lv.world.block(x + dx, y + dy, z + dz);
             if game.placement_canceled(
                 Some(player.entity()),
                 at,
@@ -118,22 +118,20 @@ impl crate::game::ServerGame<'_> {
             ) {
                 return Err(Refusal::Canceled);
             }
-            if !game.level_handle_current(level) {
+            if !game.level_handle_current(lp, level) {
                 return Err(Refusal::StaleLevel);
             }
-            if level.dimension() != game.common.lv.dim.key() {
+            if level.dimension() != lp.common.lv.dim.key() {
                 return Err(Refusal::OtherLevel);
             }
-            game.validate_placement_player(player)?;
+            game.validate_placement_player(lp, player)?;
             if writes.into_iter().any(|(at, state)| {
-                !game.common.lv.world.is_loaded_at(at.x, at.y, at.z)
-                    || game
-                        .common
-                        .lv
+                !lp.common.lv.world.is_loaded_at(at.x, at.y, at.z)
+                    || lp.common.lv
                         .world
                         .carrier_fences
                         .locks_cell(&[at.x, at.y, at.z])
-                    || game.common.lv.world.block(at.x, at.y, at.z) != state
+                    || lp.common.lv.world.block(at.x, at.y, at.z) != state
             }) {
                 return Err(Refusal::PlacementChanged);
             }
@@ -180,7 +178,7 @@ impl crate::game::ServerGame<'_> {
         use sunrise_gameplay_common::game::transactions::After;
         use sunrise_world::level::ticks::PlacementOperation;
         let [x, y, z] = pos;
-        let (operations, random) = self.capture_placed_by(BlockPos::new(x, y, z), state);
+        let (operations, random) = self.capture_placed_by(lp, BlockPos::new(x, y, z), state);
         if <(u64, Option<f64>)>::from(&random) != (&*lp.common.lv.world.random).into() {
             self.journal_set_level_random(lp, random);
         }

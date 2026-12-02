@@ -316,7 +316,7 @@ impl crate::game::ServerGame<'_> {
         if self.server.lan.is_none() {
             return false;
         }
-        let refused = !self.guest_may_harm(t.guest, conn);
+        let refused = !self.guest_may_harm(lp, t.guest, conn);
         let shooter = self.player_attacker(t.guest);
         let from = [t.previous.x, t.previous.y, t.previous.z];
         let victim = self
@@ -452,7 +452,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         let catchers = self.trident_catchers(lp);
         let ticking = self.entity_ticking_area(lp);
-        let mut round = self.native_tick_round();
+        let mut round = self.native_tick_round(lp);
         // The trident whose tick just ended, whatever ended it: it hears its Post before the
         // next one's Pre.
         let mut told = None;
@@ -552,7 +552,7 @@ impl crate::game::ServerGame<'_> {
                 && owner.is_some_and(|c| !c.touches)
             {
                 if t.pickup == Pickup::Allowed {
-                    self.spawn_at_location(t.core.position, f64::from(0.1f32), t.stack.clone());
+                    self.spawn_at_location(lp, t.core.position, f64::from(0.1f32), t.stack.clone());
                 }
                 crate::game::record_departure!(
                     self.common.lv.dim,
@@ -1223,7 +1223,7 @@ impl crate::game::ServerGame<'_> {
                 }
             };
             if let Some(rest) = rest {
-                self.spawn_item(rest, [by.feet.x, by.feet.y, by.feet.z], [0.0; 3], 0);
+                self.spawn_item(lp, rest, [by.feet.x, by.feet.y, by.feet.z], [0.0; 3], 0);
             }
         }
         // Player.take, for a creative thrower's trident too: the clients near

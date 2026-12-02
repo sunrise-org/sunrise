@@ -70,7 +70,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn tick_boats_now(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         // ServerLevel.tick: only entities in entity-ticking chunks tick.
         let ticking = self.entity_ticking_area(lp);
-        let mut round = self.native_tick_round();
+        let mut round = self.native_tick_round(lp);
         // A server player's boat is driven by its client (lan_vehicles.rs).
         let driven = self.guest_vehicles();
         // EntityTickEvent.Post comes once AbstractBoat.tick is over, after the
@@ -793,7 +793,7 @@ impl crate::game::ServerGame<'_> {
         };
         let sneaking = self.server_acting_sneak(lp);
         // Only a client's own pick is stopped by a block: the range check passed.
-        if target.is_none() && !self.before_block(d) {
+        if target.is_none() && !self.before_block(lp, d) {
             return false;
         }
         // AbstractBoat.interact starts with Entity.interact: the lead.
@@ -878,7 +878,7 @@ impl crate::game::ServerGame<'_> {
         let Some((i, d)) = self.boat_hit(lp) else {
             return false;
         };
-        if !self.before_block(d) || self.mob_hit(lp).is_some_and(|m| m.1 < d) {
+        if !self.before_block(lp, d) || self.mob_hit(lp).is_some_and(|m| m.1 < d) {
             return false;
         }
         self.strike_boat(lp, i);
@@ -1063,7 +1063,7 @@ impl crate::game::ServerGame<'_> {
                     .rules
                     .bool_at(sunrise_game_data::gamerules::vanilla::ENTITY_DROPS)
             {
-                self.spawn_item_own(
+                self.spawn_item_own(lp, 
                     ItemStack {
                         item: Arc::from(item.as_str()),
                         count: 1,

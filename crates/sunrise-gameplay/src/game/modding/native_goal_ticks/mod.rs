@@ -630,7 +630,7 @@ impl mobs::part_goals::GoalHost for crate::game::server_side::ServerAt<'_, '_> {
 
     fn merchant_trading_player_lent(&self, mob: &Mob) -> Option<mod_api::PlayerRef> {
         let conn = self.g.lan_trade_conn(mob.core.id)?;
-        self.g.player(self.g.lan_trade_player(conn)?)
+        self.g.player(&*self.lp, self.g.lan_trade_player(conn)?)
     }
 
     fn merchant_trade_state_lent(&self, mob: &Mob) -> (i32, i32) {
@@ -722,7 +722,7 @@ impl mobs::part_goals::GoalHost for crate::game::server_side::ServerAt<'_, '_> {
 
     fn mob_in_other_level(&self, entity: EntityRef) -> bool {
         self.g.common.native_lifecycle.epoch() == Some(entity.epoch())
-            && NativeEntityRefsCommonGameExt5::mob_in_other_level(self.g, entity.id()).is_some()
+            && NativeEntityRefsCommonGameExt5::mob_in_other_level(self.g,&*self.lp,  entity.id()).is_some()
     }
 
     fn living_last_hurt_record(&self, living: LivingRef) -> Option<(u32, i32)> {
@@ -769,8 +769,8 @@ impl mobs::part_goals::GoalHost for crate::game::server_side::ServerAt<'_, '_> {
                     }
                 };
                 let entity = self.g.entity(&*self.lp, id)?;
-                self.g.native_mob_valid_target(&*self.lp, mob, self.g.native_entity_target(&*self.lp, entity)?)
-                    .then(|| self.g.living(entity))?
+                self.g.native_mob_valid_target(&mut *self.lp, mob, self.g.native_entity_target(&*self.lp, entity)?)
+                    .then(|| self.g.living(&*self.lp, entity))?
             }
             Who::Mob(id) => {
                 // Mob tick temporarily lends the list, so the regular game

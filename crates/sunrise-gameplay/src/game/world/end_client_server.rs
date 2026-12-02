@@ -118,7 +118,7 @@ impl ServerGame<'_> {
                         damage: 0,
                         extra: None,
                     };
-                    game.spawn_item(stack, at, [vx, 0.2, vz], 0);
+                    game.spawn_item(lp, stack, at, [vx, 0.2, vz], 0);
                 } else {
                     shattered.push(at.map(|v| v.floor() as i32));
                 }

@@ -399,7 +399,7 @@ impl ServerGame<'_> {
     /// were all found first, so the saved charge ticks again now, without the
     /// broken vehicle. Leave publication and handling to the caller.
     pub(in crate::game) fn broken_vehicle_retick(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         mut again: Projectile,
     ) -> (Projectile, bool, Hit) {
         let include_guests =
@@ -1093,7 +1093,7 @@ impl ServerGame<'_> {
             game_master: false,
             respawn_point: None,
         };
-        self.with_level(|b, level, ticks| {
+        self.with_level(lp, |b, level, ticks| {
             b.use_without_item(
                 level,
                 ticks,

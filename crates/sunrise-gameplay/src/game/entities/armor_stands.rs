@@ -276,7 +276,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         // Only a client's own pick is stopped by a block: the range check passed.
-        if target.is_none() && !self.before_block(d) {
+        if target.is_none() && !self.before_block(lp, d) {
             return false;
         }
         let held = self.common.held(&lp.common).cloned();
@@ -438,7 +438,7 @@ impl crate::game::ServerGame<'_> {
         let Some((i, d, _)) = self.armor_stand_hit(lp) else {
             return false;
         };
-        if !self.before_block(d) || self.mob_hit(lp).is_some_and(|m| m.1 < d) {
+        if !self.before_block(lp, d) || self.mob_hit(lp).is_some_and(|m| m.1 < d) {
             return false;
         }
         let ((_, scale, crit, magic), admitted) = self.melee_damage_with_admission(lp, 
@@ -636,7 +636,7 @@ impl crate::game::ServerGame<'_> {
         // `isPassengerOfSameVehicle` leaves those riders out.
         let mut obstacles: Option<sunrise_sim::entities::ObstacleGrid> = None;
         let mut nearby = Vec::new();
-        let mut round = self.native_tick_round();
+        let mut round = self.native_tick_round(lp);
         // The stand whose turn just ended: it hears its Post before the next one's Pre.
         let mut told = None;
         for join in joins {
@@ -1592,7 +1592,7 @@ impl crate::game::ServerGame<'_> {
                     .data_mut()
                     .set_loot_name("minecraft:custom_name", &name.component());
             }
-            game.spawn_item(stand, center, [0.0; 3], 10);
+            game.spawn_item(lp, stand, center, [0.0; 3], 10);
             game.server_play_sound("minecraft:entity.armor_stand.break", at, 1.0, 1.0);
             game.armor_stand_death_drops(lp, &a, damage_type, causing_id);
             for stack in a.equipment.into_iter().flatten() {
@@ -1602,7 +1602,7 @@ impl crate::game::ServerGame<'_> {
                     0.2,
                     f64::from(r.next_float()) * 0.2 - 0.1,
                 ];
-                game.spawn_item(stack, center, v, 10);
+                game.spawn_item(lp, stack, center, v, 10);
             }
             game.show_breaking_particles(at, f64::from(width), f64::from(height));
         });
@@ -1721,7 +1721,7 @@ impl crate::game::ServerGame<'_> {
         {
             self.throw_from_eyes(lp, rest, eye, false, false);
         }
-        self.apply_equipment();
+        self.apply_equipment(lp);
         self.swing_arm(lp);
         true
     }

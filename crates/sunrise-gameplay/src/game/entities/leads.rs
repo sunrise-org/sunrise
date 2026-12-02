@@ -324,8 +324,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Entity.spawnAtLocation(level, Items.LEAD)`: the item entity draws its
     /// motion from its own random, not the level's.
-    pub(in crate::game::server_side) fn drop_lead_item(&mut self, at: [f64; 3]) {
-        self.spawn_item_own(ItemStack::new("minecraft:lead", 1), at, 10);
+    pub(in crate::game::server_side) fn drop_lead_item(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: [f64; 3]) {
+        self.spawn_item_own(lp, ItemStack::new("minecraft:lead", 1), at, 10);
     }
     /// `Leashable.dropLeash` / `removeLeash`: the lead falls as an item.
     pub fn break_leash(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, drop: bool, sound: bool) {
@@ -520,12 +520,12 @@ impl crate::game::ServerGame<'_> {
         // The mods' say when a player is behind it: the user, else the
         // killer of a mob that died leashed.
         let player = if used {
-            Some(self.native_acting_id())
+            Some(self.native_acting_id(lp))
         } else {
             killer
         };
         let Some(player) = player else {
-            self.drop_lead_item(at);
+            self.drop_lead_item(lp, at);
             return;
         };
         let mut drops = vec![ItemStack::new("minecraft:lead", 1)];
@@ -545,7 +545,7 @@ impl crate::game::ServerGame<'_> {
         self.native_loot_drops(&context, &mut drops);
         for stack in drops {
             if stack.count > 0 && &*stack.item != "minecraft:air" {
-                self.spawn_item_own(stack, at, 10);
+                self.spawn_item_own(lp, stack, at, 10);
             }
         }
     }
@@ -700,7 +700,7 @@ impl crate::game::ServerGame<'_> {
                     lp.common.lv.entities.mobs[i].core.position.y,
                     lp.common.lv.entities.mobs[i].core.position.z,
                 ];
-                self.drop_lead_item(at);
+                self.drop_lead_item(lp, at);
             }
         }
     }
@@ -727,7 +727,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// `LeadItem.useOn` on the fence the crosshair hits.
     pub(in crate::game::server_side) fn interact_knot(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {
-        let Some(hit) = self.pick() else {
+        let Some(hit) = self.pick(lp) else {
             return false;
         };
         let name = self.common.res.facts().get(

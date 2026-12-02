@@ -12,7 +12,7 @@ impl crate::game::ServerGame<'_> {
                 .player_uuid
                 .map(sunrise_sim::lan::playerdata::ints_uuid)
         })?;
-        let player = self.player(uuid)?;
+        let player = self.player(lp, uuid)?;
         if Some(player.entity().id()) != lp.common.pl.player.as_ref().map(|p| p.entity_id as u32)
         {
             return None;

@@ -242,7 +242,7 @@ impl ServerGame<'_> {
     /// level: its main-hand stack is read there.
     pub(in crate::game::server_side) fn last_attacker_attack(&self, lp: &crate::game::server_side::ServerTurn, attacker: u32) -> Attack {
         let mut attack = self.attack_of(lp, attacker as i32);
-        if let Some((_, mob)) = self.mob_in_other_level(attacker)
+        if let Some((_, mob)) = self.mob_in_other_level(lp, attacker)
             && !mod_api::__private::mods().is_empty()
         {
             attack.held[0] = mob.extra.main_hand_stack().cloned();
@@ -482,7 +482,7 @@ impl ServerGame<'_> {
     /// handle, an armor stand or the dragon: the portal walk carries
     /// neither as its own traveller.
     pub(in crate::game) fn living_can_use_portal(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<bool> {
-        match self.native_living_read_target(living)? {
+        match self.native_living_read_target(lp, living)? {
             // The engine's own gate, the one the client's portal entry runs
             // (`player_can_use_portal`, #943).
             Target::Player => Some(self.common.player_can_use_portal(&lp.common)),
@@ -513,11 +513,11 @@ impl ServerGame<'_> {
     /// mob's; a player's attack reach is another rule (the interaction range
     /// attribute), so a player answers None.
     pub(in crate::game) fn living_in_melee_range(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         target: EntityRef,
     ) -> Option<bool> {
-        let Target::Mob(id) = self.native_living_read_target(living)? else {
+        let Target::Mob(id) = self.native_living_read_target(lp, living)? else {
             return None;
         };
         let m = lp.common.lv
@@ -539,8 +539,8 @@ impl ServerGame<'_> {
     /// `#freeze_immune_wearables` worn), a player's (`PlayerMotion::can_freeze`:
     /// not a spectator, no immune armor). None for a stale handle, an armor
     /// stand or the dragon.
-    pub(in crate::game) fn living_can_freeze(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<bool> {
-        match self.native_living_read_target(living)? {
+    pub(in crate::game) fn living_can_freeze(&self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef) -> Option<bool> {
+        match self.native_living_read_target(lp, living)? {
             Target::Mob(id) => {
                 let m = lp.common.lv
                     .entities
@@ -558,7 +558,7 @@ impl ServerGame<'_> {
     /// The tag read only, not the whole drown decision. None for a stale handle,
     /// an armor stand or the dragon.
     pub(in crate::game) fn living_can_breathe_underwater(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<bool> {
-        match self.native_living_read_target(living)? {
+        match self.native_living_read_target(lp, living)? {
             Target::Mob(id) => {
                 let mob = lp.common.lv
                     .entities
@@ -580,7 +580,7 @@ impl ServerGame<'_> {
     /// the block at the sleeping position, its `facing` where that block is
     /// one of `#minecraft:beds`. None where the sleeper keeps no position,
     /// the block is not a bed, or the handle is stale.
-    pub(in crate::game) fn living_bed_orientation(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<Direction> {
+    pub(in crate::game) fn living_bed_orientation(&self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef) -> Option<Direction> {
         let pos = self.living_sleeping_pos(lp, living)?;
         let w = self.mob_world_base(lp, &[]);
         let name = w.block_name(pos[0], pos[1], pos[2]);
@@ -861,7 +861,7 @@ impl ServerGame<'_> {
         let epoch = self.common.native_lifecycle.epoch()?;
         let mut id = id;
         loop {
-            if self.mob_in_other_level(id).is_some() {
+            if self.mob_in_other_level(lp, id).is_some() {
                 return Some(EntityRef::new(epoch, id));
             }
             id = self.server.levels.0.travelled(id)?;
@@ -953,7 +953,7 @@ impl ServerGame<'_> {
             return None;
         }
         if self
-            .living_equipment_stack(living, slot)?
+            .living_equipment_stack(lp, living, slot)?
             .project()
             .as_ref()
             != &stack
@@ -1048,7 +1048,7 @@ impl ServerGame<'_> {
             };
             self.player_item_destroyed(lp, &stack, hand);
             if armor_index(slot).is_some() {
-                self.apply_equipment();
+                self.apply_equipment(lp);
             }
         }
         broken
@@ -1336,7 +1336,7 @@ impl ServerGame<'_> {
             Target::Guest(conn) => self.command_guest(conn)?.uuid,
             _ => return None,
         };
-        self.player(uuid)
+        self.player(lp, uuid)
             .filter(|player| player.entity() == living.entity())
     }
     /// The mob a handle names, when it is a `TamableAnimal` or an `AbstractHorse`.
@@ -1363,7 +1363,7 @@ impl ServerGame<'_> {
                 Some(g) if g.dimension == lp.common.lv.dim.id() => g.uuid,
                 _ => return false,
             },
-            _ => self.native_acting_id(),
+            _ => self.native_acting_id(lp),
         };
         self.native_as_player(lp, uuid, f)
     }
@@ -1403,7 +1403,7 @@ impl ServerGame<'_> {
             m.core.position.z,
         ];
         let thrower = thrown_from_hand.then(|| self.uuid_for(lp, id));
-        self.spawn_item(stack, at, v, 40);
+        self.spawn_item(lp, stack, at, v, 40);
         let item = self.just_spawned_item(lp)?;
         item.thrower = thrower;
         Some(item.core.id)

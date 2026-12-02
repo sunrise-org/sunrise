@@ -131,7 +131,7 @@ impl crate::game::ServerGame<'_> {
                             })
                     };
                     if added {
-                        self.sync_ops(&lists);
+                        self.sync_ops(lp, &lists);
                         count += 1;
                         self.feedback(lp, Text::translate("commands.op.success", &[lit(&player.name)]));
                     }
@@ -151,7 +151,7 @@ impl crate::game::ServerGame<'_> {
                         l.ops.contains(player) && l.ops.remove(player)
                     };
                     if removed {
-                        self.sync_ops(&lists);
+                        self.sync_ops(lp, &lists);
                         count += 1;
                         self.feedback(lp, Text::translate(
                             "commands.deop.success",

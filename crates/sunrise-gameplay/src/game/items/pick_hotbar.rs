@@ -11,7 +11,7 @@ impl crate::game::ServerGame<'_> {
         // With no such part, no player id is made and each hotbar stack costs nothing more.
         let player =
             mod_api::__private::has_part_hook(mod_api::HookId::IsNotReplaceableByPickAction)
-                .then(|| self.native_acting_id());
+                .then(|| self.native_acting_id(lp));
         let picked = sunrise_sim::pick_item::plan(
             &lp.common.pl.inventory[..36],
             lp.common.pl.selected,

@@ -60,7 +60,7 @@ impl crate::game::ServerGame<'_> {
                 return;
             }
             if (next / 10) % 2 == 0 && !creative {
-                game.wear_glider(1);
+                game.wear_glider(lp, 1);
             }
             let ctx = game.player_context(lp, None);
             game.post_game_event(lp, "minecraft:elytra_glide", at, ctx);

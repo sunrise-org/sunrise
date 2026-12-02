@@ -86,7 +86,7 @@ impl crate::game::ServerGame<'_> {
         lp.pl.combat.0.explosion_in_water = self.bounds_in_water(lp, c.bounds());
         lp.pl.combat.0.explosion_direct = Some((c.core.id, "minecraft:tnt_minecart"));
         let _ = self.with_hive_emptying_blast(lp, |g, lp| {
-            g.server_explode_from(
+            g.server_explode_from(lp, 
                 at,
                 power,
                 interaction,

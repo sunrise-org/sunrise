@@ -219,16 +219,16 @@ impl crate::game::ServerGame<'_> {
                 };
                 let item = held.as_ref().map(|s| s.item.to_string());
                 let adds_candle = self
-                    .with_level(|b, _, _| b.cake_candle_state(state, item.as_deref()).is_some());
+                    .with_level(lp, |b, _, _| b.cake_candle_state(state, item.as_deref()).is_some());
                 let pots_flower = self
-                    .with_level(|b, _, _| b.potted_flower_state(state, item.as_deref()).is_some());
+                    .with_level(lp, |b, _, _| b.potted_flower_state(state, item.as_deref()).is_some());
                 let sign_consumes = self.sign_consumes_click(lp, hit.pos);
                 use sunrise_world::level::{InteractionResult, UseBranch};
                 let item_result = match block_answer {
                     Some(answer) => {
                         native_hooks::block_use_result(answer, mod_api::LogicalSide::Server)
                     }
-                    None => self.with_level(|b, level, ticks| {
+                    None => self.with_level(lp, |b, level, ticks| {
                         b.block_use_item_on(level, ticks, state, block_hit, player, item.as_deref())
                     }),
                 };
@@ -280,7 +280,7 @@ impl crate::game::ServerGame<'_> {
                         empty_template_ran = true;
                         let player = self.use_context(lp);
                         let actor = self.interacting_loot_entity(lp);
-                        self.with_block_use_level(|b, level, ticks| {
+                        self.with_block_use_level(lp, |b, level, ticks| {
                             level.interacting = Some(actor.clone());
                             b.use_without_item(level, ticks, state, block_hit, player)
                         })

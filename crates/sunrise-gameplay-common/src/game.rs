@@ -2834,7 +2834,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         });
         // NoteBlock.attack awards the statistic.
         if note {
-            self.side_award_custom_stat("play_noteblock", 1);
+            self.side_award_custom_stat(lp, "play_noteblock", 1);
         }
         self.side_process_level_events(lp)
     }
@@ -3053,7 +3053,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// BLOCK_CHANGE, `TurtleEggBlock.decreaseEggs`' BLOCK_DESTROY) as the player
     /// whose landing it was, who must be in place (`as_guest`). A sculk sensor, a
     /// calibrated sensor and a warden hear it.
-    fn post_landing_vibration(&mut self, vibration: LandingVibration) {
+    fn post_landing_vibration(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, vibration: LandingVibration) {
         let at = [
             vibration.position.x,
             vibration.position.y,
@@ -3062,7 +3062,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let who = vibration
             .from_entity
             .then_some(sunrise_sim::mobs::Who::Player);
-        self.side_post_block_game_event(vibration.event, at, who, Some(vibration.state));
+        self.side_post_block_game_event(lp, vibration.event, at, who, Some(vibration.state));
     }
     /// Whether a mod cancelled a landing's block change
     /// (`native_entity_change_block_pre`): asked with the two blocks' names and

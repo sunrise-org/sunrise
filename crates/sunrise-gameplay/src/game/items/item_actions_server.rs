@@ -149,7 +149,7 @@ impl crate::game::ServerGame<'_> {
         // menu (ServerPlayerGameMode.useItemOn).
         if self.common.spectator(&lp.common) {
             if let Some(GuestUse::OnBlock { hand, .. }) = self.server.guest_use
-                && let Some(hit) = self.pick()
+                && let Some(hit) = self.pick(lp)
             {
                 self.with_hand(lp, hand, |game, lp| {
                     let held = game.held(&lp.common).cloned();
@@ -186,10 +186,10 @@ impl crate::game::ServerGame<'_> {
         // An EntityHitResult may fall through to Item.use, never to useItemOn.
         let entity = guest.is_none() && self.server_crosshair_entity_hit(lp).is_some();
         let block_hit = match guest {
-            Some(GuestUse::OnBlock { .. }) => self.pick(),
+            Some(GuestUse::OnBlock { .. }) => self.pick(lp),
             Some(GuestUse::Item(_)) => None,
             _ if entity => None,
-            _ => self.pick(),
+            _ => self.pick(lp),
         };
         let hands = match guest {
             Some(
@@ -230,7 +230,7 @@ impl crate::game::ServerGame<'_> {
                 .player_uuid
                 .map(sunrise_sim::lan::playerdata::ints_uuid)
         })?;
-        self.player(uuid)
+        self.player(lp, uuid)
     }
     pub(in crate::game) fn server_current_level_ref(&self, lp: &crate::game::server_side::ServerTurn) -> Option<mod_api::LevelRef> {
         self.level(lp, lp.common.lv.dim.id())

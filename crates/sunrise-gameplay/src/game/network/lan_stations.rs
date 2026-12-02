@@ -141,7 +141,7 @@ impl ServerGame<'_> {
         if kind == StationKind::Grindstone && menu.grindstone_created() && menu.grind_hook {
             if mod_api::__private::listened(mod_api::HookId::GrindstonePlace) {
                 let mut cancel = false;
-                let edits = self.api_grindstone_place(
+                let edits = self.api_grindstone_place(lp, 
                     uuid,
                     entity_id,
                     pos,

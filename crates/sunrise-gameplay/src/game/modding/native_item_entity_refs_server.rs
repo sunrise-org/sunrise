@@ -13,7 +13,7 @@ impl crate::game::ServerGame<'_> {
         item: ItemEntityRef,
     ) -> Result<u32, mod_api::PickupError> {
         use mod_api::PickupError;
-        let turn = self.native_touch_turn(player)?;
+        let turn = self.native_touch_turn(lp, player)?;
         self.native_item_entity_index(lp, item, None)
             .ok_or(PickupError::Stale)?;
         let id = item.entity().id();
@@ -30,7 +30,7 @@ impl crate::game::ServerGame<'_> {
         orb: mod_api::ExperienceOrbRef,
     ) -> Result<bool, mod_api::PickupError> {
         use mod_api::PickupError;
-        let turn = self.native_touch_turn(player)?;
+        let turn = self.native_touch_turn(lp, player)?;
         self.native_orb_mut(lp, orb.entity())
             .map_err(|_| PickupError::Stale)?;
         let id = orb.entity().id();

@@ -159,7 +159,7 @@ impl<'g, S: crate::game::SideGame<'g>> ActionHost for GameHost<'_, 'g, S> {
         {
             return Residence::Found;
         }
-        self.game.side_entity_residence(holder)
+        self.game.side_entity_residence(lp, holder)
     }
 
     fn has_transaction(&self) -> bool {

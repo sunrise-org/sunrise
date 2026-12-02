@@ -309,9 +309,9 @@ impl crate::game::ServerGame<'_> {
     }
 
     #[allow(dead_code)]
-    pub(in crate::game) fn lan_open(&mut self, settings: LanSettings) -> Result<()> {
+    pub(in crate::game) fn lan_open(&mut self, lp: &mut crate::game::server_side::ServerTurn, settings: LanSettings) -> Result<()> {
         if self.serving() {
-            self.publish(settings).map(drop).map_err(Into::into)
+            self.publish(lp, settings).map(drop).map_err(Into::into)
         } else {
             Err("no world of this game to open".into())
         }
@@ -539,7 +539,7 @@ impl crate::game::ServerGame<'_> {
             }
             let mut g = host.hub.guests.take_for_save(i);
             self.take_parent_vehicle(lp, &mut g);
-            if self.save_guest(&mut g) && owner == Some(g.uuid) {
+            if self.save_guest(lp, &mut g) && owner == Some(g.uuid) {
                 owner_saved = true;
             }
             let Some(host) = self.server.lan.as_mut() else {
@@ -557,7 +557,7 @@ impl crate::game::ServerGame<'_> {
     /// `take_parent_vehicle`, `PlayerList.save`): an integrated server's owner
     /// into the level (`/data`) and both its files (`playerdata::save_owner`),
     /// anyone else into their own file.
-    pub fn save_guest(&mut self, guest: &mut sunrise_sim::lan::guest::Guest) -> bool {
+    pub fn save_guest(&mut self, lp: &mut crate::game::server_side::ServerTurn, guest: &mut sunrise_sim::lan::guest::Guest) -> bool {
         if !guest.participates_in_player_simulation() {
             return false;
         }
@@ -565,7 +565,7 @@ impl crate::game::ServerGame<'_> {
         let saved =
             if guest.joined() && !guest.released && !self.server.crash_save.excludes(guest.conn) {
                 let _ = self.finish_player_autosaves(true);
-                let encode_context = self.attachment_codec_context();
+                let encode_context = self.attachment_codec_context(lp);
                 if self
                     .server
                     .lan
@@ -872,7 +872,7 @@ impl crate::game::ServerGame<'_> {
         let vehicle = self
             .parent_vehicle_in(lp, &dim, riding, &others, false)
             .map(|(tag, _)| tag);
-        let encode_context = self.attachment_codec_context();
+        let encode_context = self.attachment_codec_context(lp);
         let mut host = self.server.lan.take()?;
         let mut stored = None;
         if let Some(i) = host.hub.guests.iter().position(|g| g.conn == conn) {
@@ -1681,7 +1681,7 @@ impl crate::game::ServerGame<'_> {
                                     false,
                                 )
                             {
-                                self.deliver_menu_removed(closed);
+                                self.deliver_menu_removed(lp, closed);
                             }
                             // The Open a listener heard gets its matching Close before the
                             // tracked menu is forgotten below.
@@ -1741,13 +1741,13 @@ impl crate::game::ServerGame<'_> {
                     } else if tell_logout {
                         guest = self.native_departing_guest_logout(lp, guest);
                     }
-                    self.lan_crafting_left(&mut guest);
+                    self.lan_crafting_left(lp, &mut guest);
                     if guest.joined() {
                         self.award_leave_game(guest.conn, guest.uuid, &guest.name);
                     }
                     // PlayerList.remove: the vehicle it alone rides goes too.
                     self.take_parent_vehicle(lp, &mut guest);
-                    self.save_guest(&mut guest);
+                    self.save_guest(lp, &mut guest);
                     let host = self.server.lan.as_mut()?;
                     host.play.remove(&guest.conn);
                     host.forget_menus(guest.conn);
@@ -1998,7 +1998,7 @@ impl crate::game::ServerGame<'_> {
         host = back;
         if !host.quiet.is_empty() {
             self.server.lan = Some(host);
-            sunrise_level::spans::time("lan_quiet_commands", || self.run_quiet_commands());
+            sunrise_level::spans::time("lan_quiet_commands", || self.run_quiet_commands(lp));
             host = self
                 .server
                 .lan
@@ -2260,7 +2260,7 @@ impl crate::game::ServerGame<'_> {
         }
         // What the tick sends a guest goes to its connection at the end.
         let holding = lan::Holding::start();
-        self.register_native_commands();
+        self.register_native_commands(lp);
         // The host's own commands' (and command blocks') players moving
         // to another level, and their broadcastToAdmins lines.
         if !self.server.level_teleports.is_empty() {
@@ -2561,7 +2561,7 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .is_some_and(|host| !host.quiet.is_empty())
         {
-            self.run_quiet_commands();
+            self.run_quiet_commands(lp);
         }
         if self
             .server
@@ -2579,7 +2579,7 @@ impl crate::game::ServerGame<'_> {
         {
             self.run_native_menu_events(lp);
         }
-        self.run_chunk_watches();
+        self.run_chunk_watches(lp);
         self.flush_passages();
         if let Some(host) = self.server.lan.as_mut() {
             host.hub.collect_tracking();

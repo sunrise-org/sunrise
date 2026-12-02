@@ -80,7 +80,7 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
         }
         if self.game.captures_placement(lp) && !lp.common.lv.world.block_entities.contains_key(&key) {
             self.game.ensure_stateful_entity_table(lp);
-            let entity = self.game.with_placement_preview_level(|_, level, _| {
+            let entity = self.game.with_placement_preview_level(&mut *self.lp, |_, level, _| {
                 level.new_block_entity_for_state(state)
             });
             self.game.journal_stage_block_entity(lp, key, entity);

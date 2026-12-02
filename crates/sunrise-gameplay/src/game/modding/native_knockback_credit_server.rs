@@ -23,7 +23,7 @@ impl crate::game::ServerGame<'_> {
             let [main, _] = self.attack_of(lp, id).held;
             return CreditEntity { id, main };
         }
-        match self.mob_in_other_level(id as u32) {
+        match self.mob_in_other_level(lp, id as u32) {
             Some((_, mob)) => CreditEntity {
                 id,
                 main: mob.extra.main_hand_stack().cloned(),
@@ -129,7 +129,7 @@ impl crate::game::ServerGame<'_> {
             });
         let fixed = if observed && mob.is_none() {
             self.entity(lp, victim as u32)
-                .and_then(|entity| self.living(entity))
+                .and_then(|entity| self.living(lp, entity))
                 .and_then(|living| self.living_kill_credit(lp, living))
                 .map(|credit| entity(credit.id() as i32))
                 .unwrap_or_default()

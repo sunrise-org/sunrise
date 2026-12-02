@@ -156,7 +156,7 @@ impl crate::game::ServerGame<'_> {
                     max_depth,
                     position: pos,
                 };
-                let (placed, entities) = self.with_level(|b, level, ticks| {
+                let (placed, entities) = self.with_level(lp, |b, level, ticks| {
                     b.place_jigsaw(level, ticks, pos, false, || terrain.jigsaw_pieces(&query))
                 });
                 for entity in entities {
@@ -200,7 +200,7 @@ impl crate::game::ServerGame<'_> {
                 let (min, max) = (start.bounding_box.min, start.bounding_box.max);
                 self.place_check_loaded(lp, [min[0] >> 4, min[2] >> 4], [max[0] >> 4, max[2] >> 4])?;
                 let (placed, entities) =
-                    self.with_level(|b, level, ticks| b.place_structure(level, ticks, &start));
+                    self.with_level(lp, |b, level, ticks| b.place_structure(level, ticks, &start));
                 for entity in entities {
                     self.spawn_entity_from_nbt(lp, Tag::Compound(entity));
                 }

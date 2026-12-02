@@ -21,7 +21,7 @@ impl crate::game::ServerGame<'_> {
         living: LivingRef,
     ) -> Option<u128> {
         match self.native_living_target(lp, living)? {
-            Target::Player => Some(self.native_acting_id()),
+            Target::Player => Some(self.native_acting_id(lp)),
             Target::Guest(conn) => self.command_guest(conn).map(|g| g.uuid),
             _ => None,
         }

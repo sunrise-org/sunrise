@@ -52,7 +52,7 @@ impl ServerGame<'_> {
                     .unwrap_or(1)
                     == 0;
                 let acting = self.acting_player_uuid(lp);
-                let (tamer, tamer_entity_id) = (self.native_acting_id(), self.own_entity_id(lp));
+                let (tamer, tamer_entity_id) = (self.native_acting_id(lp), self.own_entity_id(lp));
                 let tamed = rolled && !self.animal_tame_cancelled(lp, index, tamer, tamer_entity_id);
                 let m = &mut lp.common.lv.entities.mobs[index];
                 if tamed {
@@ -214,7 +214,7 @@ impl ServerGame<'_> {
                 lp.common.pl.inventory[lp.common.pl.selected] = Some(water);
             } else if let Some(rest) = self.add_stack_to_inventory(lp, water) {
                 let at = self.common.eye_position(&lp.common).unwrap_or([0.0; 3]);
-                self.spawn_item(rest, at, [0.0; 3], 40);
+                self.spawn_item(lp, rest, at, [0.0; 3], 40);
             }
         }
     }

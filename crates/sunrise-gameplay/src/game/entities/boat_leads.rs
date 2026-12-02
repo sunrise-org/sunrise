@@ -201,7 +201,7 @@ impl ServerGame<'_> {
         let at = Self::take_boat_leash(b, drop);
         self.notify_knot_leashee_removed(lp, holder, b.core.id);
         if let Some(at) = at {
-            self.drop_lead_item(at);
+            self.drop_lead_item(lp, at);
         }
     }
 
@@ -216,7 +216,7 @@ impl ServerGame<'_> {
             .update(i, |b| Self::take_boat_leash(b, drop));
         self.notify_knot_leashee_removed(lp, holder, id);
         if let Some(at) = at {
-            self.drop_lead_item(at);
+            self.drop_lead_item(lp, at);
         }
     }
 
@@ -231,7 +231,7 @@ impl ServerGame<'_> {
         });
         self.notify_knot_leashee_removed(lp, holder, id);
         if let Some(at) = at {
-            self.drop_lead_item(at);
+            self.drop_lead_item(lp, at);
         }
     }
 
@@ -239,7 +239,7 @@ impl ServerGame<'_> {
     pub fn boat_removed(&mut self, lp: &mut crate::game::server_side::ServerTurn, b: &Boat) {
         self.notify_knot_leashee_removed(lp, b.leash, b.core.id);
         if b.leash.is_some() || b.leash_pending.is_some() {
-            self.drop_lead_item(b.core.position.components());
+            self.drop_lead_item(lp, b.core.position.components());
         }
     }
 
@@ -372,7 +372,7 @@ impl ServerGame<'_> {
             b.leash_pending = None;
         } else if b.age > 100 {
             b.leash_pending = None;
-            self.drop_lead_item([b.core.position.x, b.core.position.y, b.core.position.z]);
+            self.drop_lead_item(lp, [b.core.position.x, b.core.position.y, b.core.position.z]);
         }
     }
 

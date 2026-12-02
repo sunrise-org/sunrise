@@ -35,7 +35,7 @@ impl crate::game::ServerGame<'_> {
         let target = uuid.and_then(|words| {
             let uuid = sunrise_sim::lan::playerdata::ints_uuid(words);
             let entity = self
-                .player(uuid)
+                .player(lp, uuid)
                 .map(|player| player.entity())
                 .or_else(|| {
                     let target = lp.common.lv
@@ -45,7 +45,7 @@ impl crate::game::ServerGame<'_> {
                         .find_map(|(&id, found)| (*found == words).then_some(id))?;
                     self.entity(lp, target)
                 })?;
-            self.living(entity)
+            self.living(lp, entity)
         });
         let target = target.filter(|target| {
             let Some(kind) = self.native_entity_target(lp, target.entity()) else {
@@ -119,7 +119,7 @@ impl crate::game::ServerGame<'_> {
     /// `Mob.asValidTarget` and the modeled `canAttack` overrides: the game's
     /// own state as the target's facts, through the one rule set
     /// [`Mob::valid_target`] (#1175) a goal tick's view shares.
-    pub fn native_mob_valid_target(&self, lp: &crate::game::server_side::ServerTurn, mob: &Mob, target: Target) -> bool {
+    pub fn native_mob_valid_target(&self, lp: &mut crate::game::server_side::ServerTurn, mob: &Mob, target: Target) -> bool {
         if mob.species() == Species::Warden {
             return self.warden_valid_target(lp, self.mob_team_of(lp, mob), target);
         }
@@ -304,7 +304,7 @@ impl crate::game::ServerGame<'_> {
     /// unavailable mob or player binding, or a target without a living handle
     /// read as None. The dragon reads what a mod set, while it stays a valid
     /// target (`EnderDragon.canAttack`); its flight never sets one.
-    pub fn mob_target(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<LivingRef> {
+    pub fn mob_target(&self, lp: &mut crate::game::server_side::ServerTurn, mob: MobRef) -> Option<LivingRef> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return self.native_dragon_target(lp, mob.entity());
         };
@@ -333,7 +333,7 @@ impl crate::game::ServerGame<'_> {
         };
         let entity = self.entity(lp, target_id)?;
         self.native_mob_valid_target(lp, mob, self.native_entity_target(lp, entity)?)
-            .then(|| self.living(entity))?
+            .then(|| self.living(lp, entity))?
     }
 
     /// `Mob.setTarget`; None clears it. Only mobs and players whose binding

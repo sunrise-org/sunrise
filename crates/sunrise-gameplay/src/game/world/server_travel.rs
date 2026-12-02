@@ -579,7 +579,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 } else if self.server_player_travel_allowed(lp, conn, Dim::End, TravelCause::EndPortal)
                 {
-                    let conn = actor.map_or(conn, |actor| actor.resume_connection(self, conn));
+                    let conn = actor.map_or(conn, |actor| actor.resume_connection(lp, self, conn));
                     self.start_server_trip(lp, conn, Dim::End, None);
                 }
             }
@@ -1450,7 +1450,7 @@ impl crate::game::ServerGame<'_> {
             self.resolve_arrivals(lp);
             let slot = trip
                 .arrival_actor
-                .map_or(i, |actor| actor.resume_slot(self, i));
+                .map_or(i, |actor| actor.resume_slot(lp, self, i));
             let Some((_, player)) =
                 active_views(lp, self, trip.arrival_actor.map(|actor| actor.level), slot)
             else {
@@ -1476,7 +1476,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 let slot = trip
                     .arrival_actor
-                    .map_or(i, |actor| actor.resume_slot(self, i));
+                    .map_or(i, |actor| actor.resume_slot(lp, self, i));
                 match arrival {
                     Ok(Some((at, [turned, tilted]))) => {
                         // EndPortalBlock.getPortalDestination: PLACE_PORTAL_TICKET.
@@ -1528,7 +1528,7 @@ impl crate::game::ServerGame<'_> {
             // Player.getDimensionChangingDelay.
             let slot = trip
                 .arrival_actor
-                .map_or(i, |actor| actor.resume_slot(self, i));
+                .map_or(i, |actor| actor.resume_slot(lp, self, i));
             let Some(host) = self.server.lan.as_mut() else {
                 return;
             };

@@ -694,7 +694,7 @@ impl ServerGame<'_> {
                     .filter_map(|e| self.management_op(e))
                     .collect();
                 for op in ops {
-                    self.management_add_op(&rpc, state, op);
+                    self.management_add_op(lp, &rpc, state, op);
                 }
             }
             "operators/remove" => {
@@ -710,7 +710,7 @@ impl ServerGame<'_> {
                     }
                     lists.lock().unwrap().ops.remove(&user);
                 }
-                self.sync_ops(&lists);
+                self.sync_ops(lp, &lists);
             }
             "operators/set" => {
                 let wanted: Vec<Op> = entries
@@ -737,14 +737,14 @@ impl ServerGame<'_> {
                     lists.lock().unwrap().ops.remove(&op.user);
                 }
                 for op in wanted.into_iter().filter(|o| !current.contains(o)) {
-                    self.management_add_op(&rpc, state, op);
+                    self.management_add_op(lp, &rpc, state, op);
                 }
-                self.sync_ops(&lists);
+                self.sync_ops(lp, &lists);
             }
             "operators/clear" => {
                 rpc("Clear operator list".into());
                 lists.lock().unwrap().ops.clear();
-                self.sync_ops(&lists);
+                self.sync_ops(lp, &lists);
             }
             other => return json!({ "error": format!("unknown management method {other:?}") }),
         }
@@ -778,7 +778,7 @@ impl ServerGame<'_> {
 
     /// `PlayerList.op`: the level asked for, else `op-permission-level`; the bypass asked for, else the one
     /// the player had. The commands an online player may run follow (`sync_ops`, after the edit).
-    fn management_add_op(&mut self, rpc: &impl Fn(String), state: &ServerState, op: Op) {
+    fn management_add_op(&mut self, lp: &mut crate::game::server_side::ServerTurn, rpc: &impl Fn(String), state: &ServerState, op: Op) {
         rpc(format!("Op '{}'", shown(&op.user)));
         let level = op
             .level
@@ -798,7 +798,7 @@ impl ServerGame<'_> {
         };
         lists.ops.add(entry);
         drop(lists);
-        self.sync_ops(&state.lists);
+        self.sync_ops(lp, &state.lists);
     }
 
     /// An `OperatorDto`: the player found, and the level and bypass when given.

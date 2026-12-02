@@ -184,7 +184,7 @@ impl crate::game::ServerGame<'_> {
             let mut canceled = false;
             let dimension = lp.common.lv.dim.id();
             let called = self.as_guest_here(lp, conn, |game, lp| {
-                let player = game.native_acting_id();
+                let player = game.native_acting_id(lp);
                 game.native_pickup_xp(player, dimension, orb, &mut canceled);
             });
             if called.is_none() || canceled {

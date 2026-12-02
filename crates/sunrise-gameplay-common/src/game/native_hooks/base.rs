@@ -975,7 +975,7 @@ pub trait BaseGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The server-owned holders' attachments; `TYPE.get(host, holder)` reads
     /// one. On a client it is the copy of what the server synced: `set` and
     /// `remove` change only the copy.
-    fn attachments<'a>(at: &'a mut Self::At<'a>) -> &'a mut dyn AttachmentStore {
+    fn attachments<'a>(at: &'a mut Self::At<'_>) -> &'a mut dyn AttachmentStore {
         crate::game::SideAt::attachment_store(at)
     }
     /// Whether the player left mod `mod_id` on in Options > Mods. A mod

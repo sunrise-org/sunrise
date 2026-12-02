@@ -239,7 +239,7 @@ impl crate::game::ServerGame<'_> {
             };
             self.roll_block_loot(lp, pos, state, Some(entity as u32), roll)
         });
-        let player = self.native_acting_id();
+        let player = self.native_acting_id(lp);
         self.native_block_loot(lp, pos, state, Some(player), held, None, &mut drops);
         drops
     }
@@ -253,8 +253,8 @@ impl crate::game::ServerGame<'_> {
         // ServerPlayer.drop: the drop statistics, only when an item entity came of it.
         let (item, count) = (thrown.item.clone(), thrown.count as i32);
         let dropped = self.throw_from_eyes(lp, thrown, eye, false, true)?;
-        self.side_award_stat("dropped", &item, count);
-        self.side_award_custom_stat("drop", 1);
+        self.side_award_stat(lp, "dropped", &item, count);
+        self.side_award_custom_stat(lp, "drop", 1);
         Some(dropped)
     }
 
@@ -392,7 +392,7 @@ impl crate::game::ServerGame<'_> {
         let state = lp.common.lv
             .world
             .block(neighbour[0], neighbour[1], neighbour[2]);
-        self.side_post_block_game_event(
+        self.side_post_block_game_event(lp, 
             "minecraft:block_change",
             neighbour,
             self.side_sculk_actor(),

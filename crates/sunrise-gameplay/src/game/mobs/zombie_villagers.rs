@@ -157,7 +157,7 @@ impl crate::game::ServerGame<'_> {
             self.remove_mob_effect_by_index(lp, id, def.index);
         }
         self.add_mob_effect(lp, id, EffectInstance::new("strength", time, 0), None);
-        let _ = self.handle_mob_events(vec![MobEvent::EntityEvent {
+        let _ = self.handle_mob_events(lp, vec![MobEvent::EntityEvent {
             mob: id,
             event: 16,
             at,
@@ -203,7 +203,7 @@ impl crate::game::ServerGame<'_> {
         // The villager's `addEffect(CONFUSION, 200)` asks `canBeAffected`
         // first, as in vanilla, on the fresh villager.
         let nausea =
-            self.can_be_affected(Some(vid as i32), "minecraft:villager", "minecraft:nausea");
+            self.can_be_affected(lp, Some(vid as i32), "minecraft:villager", "minecraft:nausea");
         let Some(v) = lp.common.lv
             .entities
             .mobs
@@ -222,7 +222,7 @@ impl crate::game::ServerGame<'_> {
             self.position_riders(lp);
         }
         for stack in drops {
-            self.spawn_item(
+            self.spawn_item(lp, 
                 stack,
                 [
                     old.core.position.x,

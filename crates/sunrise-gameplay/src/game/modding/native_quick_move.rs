@@ -261,12 +261,12 @@ impl crate::game::ServerGame<'_> {
                 game.transactions.last_mut().unwrap().menu_click_active = Some(conn);
                 // Only a listening menu pays for the snapshot.
                 let before =
-                    changed_menu.and_then(|_| match game.lv.world.block_entities.get(&pos) {
+                    changed_menu.and_then(|_| match lp.common.lv.world.block_entities.get(&pos) {
                         Some(BlockEntity::Mod(entity)) => Some(entity.items.clone()),
                         _ => None,
                     });
                 let mut handled = false;
-                let mut access = ResidentBlockEntityAccess::for_handle(game, subject, state);
+                let mut access = ResidentBlockEntityAccess::for_handle(lp, game, subject, state);
                 let panicked = sunrise_gameplay_common::game::native_hooks::native_menu_quick_move(
                     kind,
                     BlockEntityScope::new(&mut access),
@@ -283,16 +283,14 @@ impl crate::game::ServerGame<'_> {
                     return Err(QuickMoveOutcome::Rejected);
                 }
                 let source_stack = match source {
-                    Source::Own(slot) => game
-                        .lv
+                    Source::Own(slot) => lp.common.lv
                         .world
                         .block_entities
                         .get(&pos)
                         .and_then(|entity| entity.slots().get(slot))
                         .and_then(Option::as_ref),
-                    Source::Player(slot) => game.pl.inventory[slot].as_ref(),
-                    Source::Linked { pos, slot, .. } => game
-                        .lv
+                    Source::Player(slot) => lp.common.pl.inventory[slot].as_ref(),
+                    Source::Linked { pos, slot, .. } => lp.common.lv
                         .world
                         .block_entities
                         .get(&pos)
@@ -324,9 +322,8 @@ impl crate::game::ServerGame<'_> {
                 let mut changed = items_changed;
                 match source {
                     Source::Own(slot) => {
-                        game.journal_block_entity(pos);
-                        let dest = game
-                            .lv
+                        game.journal_block_entity(lp, pos);
+                        let dest = lp.common.lv
                             .world
                             .block_entities
                             .get_mut(&pos)
@@ -336,14 +333,13 @@ impl crate::game::ServerGame<'_> {
                         changed = true;
                     }
                     Source::Player(slot) => {
-                        let player = game.native_acting_id();
-                        game.journal_player(player);
-                        game.pl.inventory[slot] = remainder;
+                        let player = game.native_acting_id(lp);
+                        game.journal_player(lp, player);
+                        lp.common.pl.inventory[slot] = remainder;
                     }
                     Source::Linked { pos, slot, .. } => {
-                        game.journal_block_entity_slot(pos, slot);
-                        let dest = game
-                            .lv
+                        game.journal_block_entity_slot(lp, pos, slot);
+                        let dest = lp.common.lv
                             .world
                             .block_entities
                             .get_mut(&pos)
@@ -351,12 +347,12 @@ impl crate::game::ServerGame<'_> {
                             .ok_or(QuickMoveOutcome::Rejected)?;
                         if *dest != remainder {
                             *dest = remainder;
-                            game.after_commit(After::Changed(pos));
+                            game.after_commit(lp, After::Changed(pos));
                         }
                     }
                     Source::CraftingResult(layout) => {
                         let gi = game.guest_index(conn).ok_or(QuickMoveOutcome::Rejected)?;
-                        let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get(&pos)
+                        let Some(BlockEntity::Mod(entity)) = lp.common.lv.world.block_entities.get(&pos)
                         else {
                             return Err(QuickMoveOutcome::Rejected);
                         };
@@ -364,9 +360,9 @@ impl crate::game::ServerGame<'_> {
                             .grid_slots()
                             .map(|k| entity.items.get(k).cloned().flatten())
                             .collect();
-                        let player = game.native_acting_id();
-                        if let Some(player) = game.player(player) {
-                            game.journal_menus(player);
+                        let player = game.native_acting_id(lp);
+                        if let Some(player) = game.player(lp, player) {
+                            game.journal_menus(lp, player);
                         }
                         game.lan_mod_craft_store(
                             gi,
@@ -379,7 +375,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 if changed {
-                    game.after_commit(After::Changed(pos));
+                    game.after_commit(lp, After::Changed(pos));
                 }
                 // The listener sees the move with its source settled, and an invalid output or a
                 // failed listener aborts the whole move with this transaction.
@@ -391,7 +387,7 @@ impl crate::game::ServerGame<'_> {
                         .as_ref()
                         .and_then(|host| host.hub.guest(conn))
                         .map(|guest| guest.uuid)
-                    && let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get(&pos)
+                    && let Some(BlockEntity::Mod(entity)) = lp.common.lv.world.block_entities.get(&pos)
                 {
                     let after = entity.items.clone();
                     let menu = SlotChangedMenu {
@@ -408,7 +404,7 @@ impl crate::game::ServerGame<'_> {
                         before: &before,
                         after: &after,
                     };
-                    if !game.mod_menu_slot_changed(&menu, None, snapshots) {
+                    if !game.mod_menu_slot_changed(lp, &menu, None, snapshots) {
                         return Err(QuickMoveOutcome::Rejected);
                     }
                 }
@@ -424,7 +420,7 @@ impl crate::game::ServerGame<'_> {
             && admitted.holds(lp, self)
             && self.native_block_entity_write_key(lp, subject) == Some(pos)
         {
-            let player = self.native_acting_id();
+            let player = self.native_acting_id(lp);
             let _ = self.mod_menu_slot_take(lp, Some(pos), player, menu, &take);
         }
         QuickMoveOutcome::Handled

@@ -194,8 +194,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `WaypointArgument.getWaypoint`.
-    pub(in crate::game) fn waypoint_arg(&mut self, ctx: &Context) -> R<Target> {
-        let t = self.one_entity(ctx, "waypoint", false)?;
+    pub(in crate::game) fn waypoint_arg(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<Target> {
+        let t = self.one_entity(lp, ctx, "waypoint", false)?;
         if !self.is_living(t) {
             return Err(err("argument.waypoint.invalid", &[]));
         }
@@ -264,7 +264,7 @@ impl crate::game::ServerGame<'_> {
             ));
             return Ok(n);
         }
-        let t = self.waypoint_arg(ctx)?;
+        let t = self.waypoint_arg(lp, ctx)?;
         let mut icon = self.waypoint_icon(lp, t);
         let style_literal = ctx.literals.iter().any(|l| l == "style");
         let message = if style_literal {
@@ -346,7 +346,7 @@ impl crate::game::ServerGame<'_> {
         ctx: &Context,
     ) -> R<i32> {
         if id == "posteffect.list" {
-            let t = self.one_entity(ctx, "target", true)?;
+            let t = self.one_entity(lp, ctx, "target", true)?;
             let name = self.target_name(lp, t);
             let effects = self.post_effects_of(lp, t);
             if effects.is_empty() {
@@ -639,7 +639,7 @@ impl crate::game::ServerGame<'_> {
             force_game_mode: false,
         };
         // A dedicated server is open from the start (`published` above).
-        let started = self.serving() && self.publish(settings).is_ok();
+        let started = self.serving() && self.publish(lp, settings).is_ok();
         if !started {
             return Err(err("commands.publish.failed", &[]));
         }
@@ -656,7 +656,7 @@ impl crate::game::ServerGame<'_> {
         Ok(port)
     }
     pub(in crate::game::server_side) fn cmd_unpublish(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> R<i32> {
-        if !self.unpublish() {
+        if !self.unpublish(lp) {
             return Err(err("commands.unpublish.notPublished", &[]));
         }
         self.feedback(lp, Text::translate("commands.unpublish.success", &[]));

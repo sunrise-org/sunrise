@@ -64,14 +64,14 @@ impl crate::game::ServerGame<'_> {
             }
         } else if let Some(mount) = vehicle {
             match self.native_entity_target(lp, passenger)? {
-                Target::Player => Some(self.player_dismount_from_lent_mob(
+                Target::Player => Some(self.player_dismount_from_lent_mob(lp, 
                     mount,
                     lp.common.pl.yaw,
                     lp.common.pl.player.as_ref()?,
                 )),
                 Target::Guest(conn) => {
                     let guest = self.command_guest(conn)?;
-                    Some(self.player_dismount_from_lent_mob(
+                    Some(self.player_dismount_from_lent_mob(lp, 
                         mount,
                         guest.yaw,
                         guest.motion.as_deref()?,
@@ -269,7 +269,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 LeashHolder::Entity(entity)
             }
-            Some(Holder::Player) => LeashHolder::Entity(self.player(ints_uuid(player?))?.entity()),
+            Some(Holder::Player) => LeashHolder::Entity(self.player(lp, ints_uuid(player?))?.entity()),
         })
     }
     /// The live holder of a mob's or boat's lead (`Leashable.getLeashHolder`), or `Unleashed`

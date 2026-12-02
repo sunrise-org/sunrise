@@ -258,7 +258,7 @@ impl ServerGame<'_> {
             }
             let mut events = Vec::new();
             villager::set_unhappy(&mut lp.common.lv.entities.mobs[index], &mut events);
-            self.handle_mob_events(events)?;
+            self.handle_mob_events(lp, events)?;
             return Ok(true);
         }
         let unresolved = species == Species::Villager
@@ -271,7 +271,7 @@ impl ServerGame<'_> {
         if unresolved {
             let mut events = Vec::new();
             villager::set_unhappy(&mut lp.common.lv.entities.mobs[index], &mut events);
-            self.handle_mob_events(events)?;
+            self.handle_mob_events(lp, events)?;
             return Ok(true);
         }
         self.ensure_offers(lp, index);
@@ -281,7 +281,7 @@ impl ServerGame<'_> {
             if species == Species::Villager {
                 let mut events = Vec::new();
                 villager::set_unhappy(&mut lp.common.lv.entities.mobs[index], &mut events);
-                self.handle_mob_events(events)?;
+                self.handle_mob_events(lp, events)?;
             }
             return Ok(true);
         }

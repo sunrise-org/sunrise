@@ -1606,7 +1606,7 @@ impl crate::game::ServerGame<'_> {
         }
         // The original target walk is finished: released contents cannot be
         // hurt or pushed by the explosion that destroyed their container.
-        self.spawn_destroyed_contents(destroyed_contents);
+        self.spawn_destroyed_contents(lp, destroyed_contents);
         self.native_leaves_flush(lp);
         // Frames, paintings, cushions and armour stands last: vanilla lists
         // the entities in reach before hurting any, so the items they drop
@@ -1750,7 +1750,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Entity.isInWater` for an entity box: `updateFluidInteraction` over the box.
     pub(in crate::game::server_side) fn bounds_in_water(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         bounds: sunrise_core::geometry::Aabb,
     ) -> bool {
         self.mob_world_base(lp, &[])

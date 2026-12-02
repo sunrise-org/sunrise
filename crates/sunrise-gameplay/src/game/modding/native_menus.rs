@@ -417,7 +417,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// Internal handle lookup for the native menu `uuid` has open as window `window`, for
     /// server-side recipe-book and slot-backing paths.
-    pub fn native_menu_ref(&self, uuid: u128, window: i32) -> Option<MenuRef> {
+    pub fn native_menu_ref(&self, lp: &crate::game::server_side::ServerTurn, uuid: u128, window: i32) -> Option<MenuRef> {
         let conn = self.native_conn(uuid)?;
         self.server
             .lan
@@ -427,7 +427,7 @@ impl crate::game::ServerGame<'_> {
             .menu
             .as_ref()
             .filter(|m| m.window == window && m.slots == Slots::Native && !m.removed)?;
-        self.player_container_menu(self.player(uuid)?)
+        self.player_container_menu(lp, self.player(lp, uuid)?)
             .filter(|menu| menu.fields().window == window)
     }
     /// Replaces what the player's open native menu shows, without reopening it
@@ -632,7 +632,7 @@ impl crate::game::ServerGame<'_> {
                 g.mod_container_player_opener_for(lp, pos, open, Some(generation));
             }
             if heard {
-                let player = g.player(uuid);
+                let player = g.player(lp, uuid);
                 let handle = player.and_then(|player| {
                     let closing = menu_ref(player, menu.window, menu.generation);
                     g.native_menu_guest(lp, closing)?;
@@ -668,7 +668,7 @@ impl crate::game::ServerGame<'_> {
     /// Delivers a detached `AbstractContainerMenu.removed` event: ends backed slot places
     /// and invokes the owning `MenuPart::menu_removed` (with `player: None` if the player is
     /// already gone).
-    pub(in crate::game) fn deliver_menu_removed(&mut self, event: NativeMenuEvent) {
+    pub(in crate::game) fn deliver_menu_removed(&mut self, lp: &mut crate::game::server_side::ServerTurn, event: NativeMenuEvent) {
         let NativeMenuEvent::Closed {
             uuid,
             window,
@@ -688,7 +688,7 @@ impl crate::game::ServerGame<'_> {
                 .iter()
                 .map(|slot| slot.as_ref().and_then(|stack| stack.try_into_api().ok()))
                 .collect();
-            let player = self.player(uuid);
+            let player = self.player(lp, uuid);
             self.native_menu_removed(mod_api::__private::MenuRemovedCall {
                 menu: &menu,
                 block: block.as_deref(),
@@ -735,7 +735,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 event @ NativeMenuEvent::Closed { .. } => {
-                    self.deliver_menu_removed(event);
+                    self.deliver_menu_removed(lp, event);
                 }
                 // A write to a backed menu's storage (#3385): its slots looked at again.
                 NativeMenuEvent::PlacesChanged { uuid, window } => {

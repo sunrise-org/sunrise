@@ -219,12 +219,12 @@ impl ServerGame<'_> {
     }
 
     /// `ServerBossEvent.getPlayers`: the bar's players who are online.
-    pub(in crate::game) fn boss_bar_players(&self, bar: BossBarRef) -> Option<Vec<PlayerRef>> {
+    pub(in crate::game) fn boss_bar_players(&self, lp: &crate::game::server_side::ServerTurn, bar: BossBarRef) -> Option<Vec<PlayerRef>> {
         let b = self.boss_bar_state(bar)?;
         Some(
             b.players
                 .iter()
-                .filter_map(|ints| self.player(ints_uuid(*ints)))
+                .filter_map(|ints| self.player(lp, ints_uuid(*ints)))
                 .collect(),
         )
     }
@@ -236,7 +236,7 @@ impl ServerGame<'_> {
         bar: BossBarRef,
         player: PlayerRef,
     ) -> bool {
-        if self.player(player.uuid()) != Some(player) {
+        if self.player(lp, player.uuid()) != Some(player) {
             return false;
         }
         let ints = uuid_ints(player.uuid());
@@ -254,7 +254,7 @@ impl ServerGame<'_> {
         bar: BossBarRef,
         player: PlayerRef,
     ) -> bool {
-        if self.player(player.uuid()) != Some(player) {
+        if self.player(lp, player.uuid()) != Some(player) {
             return false;
         }
         let ints = uuid_ints(player.uuid());

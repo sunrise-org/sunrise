@@ -508,7 +508,7 @@ impl crate::game::ServerGame<'_> {
     /// The entity behind a combat record's id, as `trigger`'s predicates see
     /// it: an installed, displaced or parked player, or a mob.
     pub(in crate::game) fn guest_entity_view(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         trigger: &str,
     ) -> Option<sunrise_sim::advancements::EntityView> {

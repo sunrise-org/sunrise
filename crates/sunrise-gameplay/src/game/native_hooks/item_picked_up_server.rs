@@ -22,12 +22,12 @@ enum PickupSlot<'a> {
 impl crate::game::ServerGame<'_> {
     /// `item_picked_up` for the acting player touching the item entity
     /// `item`: the mods' answer, `Default` when no mod listens.
-    pub(in crate::game) fn native_pickup_answer(&mut self, item: u32) -> TriState {
+    pub(in crate::game) fn native_pickup_answer(&mut self, lp: &mut crate::game::server_side::ServerTurn, item: u32) -> TriState {
         let mut can_pickup = TriState::Default;
         if mod_api::__private::listened(mod_api::HookId::ItemPickedUp)
             && let Some(item) = self.native_item_handle(item)
         {
-            let player = self.native_acting_id();
+            let player = self.native_acting_id(lp);
             self.native_item_picked_up(player, item, &mut can_pickup);
         }
         can_pickup
@@ -74,7 +74,7 @@ impl crate::game::ServerGame<'_> {
     /// `original` from the item entity `item`, leaving `remaining` (`None`
     /// when all of it went in): the remainder after listener edits.
     pub(in crate::game) fn native_pickup_post(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         item: u32,
         original: &ItemStack,
         mut remaining: Option<ItemStack>,
@@ -82,7 +82,7 @@ impl crate::game::ServerGame<'_> {
         if mod_api::__private::listened(mod_api::HookId::ItemPickedUpPost)
             && let Some(item) = self.native_item_handle(item)
         {
-            let player = self.native_acting_id();
+            let player = self.native_acting_id(lp);
             self.native_item_picked_up_post(player, item, original, &mut remaining);
         }
         remaining
@@ -263,11 +263,11 @@ impl crate::game::ServerGame<'_> {
         let answer = if listens_pre {
             let (answer, present, removed) = match &mut slot {
                 PickupSlot::Lifted { items, index } => {
-                    self.lend_lifted_item(lp, items, **index, |game, lp| game.native_pickup_answer(id))
+                    self.lend_lifted_item(lp, items, **index, |game, lp| game.native_pickup_answer(lp, id))
                 }
                 PickupSlot::Resident { conn, .. } => {
                     let Some(answer) =
-                        self.as_guest_here(lp, *conn, |game, lp| game.native_pickup_answer(id))
+                        self.as_guest_here(lp, *conn, |game, lp| game.native_pickup_answer(lp, id))
                     else {
                         return;
                     };
@@ -365,7 +365,7 @@ impl crate::game::ServerGame<'_> {
             let (told, present, removed) = match &mut slot {
                 PickupSlot::Lifted { items, index } => {
                     self.lend_lifted_item(lp, items, **index, |game, lp| {
-                        game.native_pickup_post(id, &captured, rest)
+                        game.native_pickup_post(lp, id, &captured, rest)
                     })
                 }
                 PickupSlot::Resident { conn, .. } => {
@@ -373,7 +373,7 @@ impl crate::game::ServerGame<'_> {
                     // the insert above. A refused turn heard nothing: what `Inventory.add` left
                     // stays the remainder, never "all of it fit".
                     let told = self
-                        .as_guest_here(lp, *conn, |game, lp| game.native_pickup_post(id, &captured, rest))
+                        .as_guest_here(lp, *conn, |game, lp| game.native_pickup_post(lp, id, &captured, rest))
                         .unwrap_or_else(|| rest_before.clone());
                     let present = lp.common.lv
                         .entities

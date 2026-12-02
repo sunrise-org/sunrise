@@ -266,7 +266,7 @@ impl crate::game::ServerGame<'_> {
             .collect())
     }
     pub(in crate::game::server_side) fn cmd_tellraw(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
-        let players = self.player_targets(ctx)?;
+        let players = self.player_targets(lp, ctx)?;
         let message = self.component_arg(lp, ctx, "message")?;
         // Each player's chat (a guest's through the connection).
         for &t in &players {
@@ -275,7 +275,7 @@ impl crate::game::ServerGame<'_> {
         Ok(players.len() as i32)
     }
     pub(in crate::game::server_side) fn cmd_title(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
-        let players = self.player_targets(ctx)?;
+        let players = self.player_targets(lp, ctx)?;
         let n = players.len();
         let name = players
             .first()

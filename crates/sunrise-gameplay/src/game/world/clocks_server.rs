@@ -12,7 +12,7 @@ impl crate::game::ServerGame<'_> {
             .bool_at(sunrise_game_data::gamerules::vanilla::ADVANCE_TIME)
         {
             // The rule may have just been turned off: tell the guests the clock stopped.
-            self.sync_hub_clocks();
+            self.sync_hub_clocks(lp);
             return;
         }
         let mut names: Vec<String> = self.common.ui.command_clocks.keys().cloned().collect();
@@ -42,7 +42,7 @@ impl crate::game::ServerGame<'_> {
             let total = self.common.command_clock_time(&lp.common, &name) + whole as i64;
             self.common.set_command_clock_time(&mut lp.common, &name, total);
         }
-        self.sync_hub_clocks();
+        self.sync_hub_clocks(lp);
     }
     /// The LAN hub's time packets, read from the clocks without touching the hub.
     pub(in crate::game::server_side) fn hub_clock_snapshot(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> HubClockSnapshot {

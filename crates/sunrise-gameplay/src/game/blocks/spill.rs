@@ -319,7 +319,7 @@ impl crate::game::ServerGame<'_> {
         self.finish_piston_position_changes(lp, std::mem::take(&mut spill.piston_positions));
         let used = std::mem::take(&mut spill.used);
         let tool = self.common.held(&lp.common).cloned();
-        let player = Some(self.native_acting_id());
+        let player = Some(self.native_acting_id(lp));
         retell_runs(&mut spill.spawns, &used, |used, origin, drops| {
             let block = Some((used.pos, used.state));
             self.native_use_drops(lp, 

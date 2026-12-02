@@ -34,7 +34,7 @@ pub trait ItemFallthroughGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let (mut result, mut canceled) = (mod_api::InteractionResult::Pass, false);
         self.native_right_click_item(lp, &click, &mut result, &mut canceled);
         if canceled && instant && result.consumes_action() {
-            self.with_hand(lp, hand, |game, lp| game.side_apply_after_use_components(stack));
+            self.with_hand(lp, hand, |game, lp| game.side_apply_after_use_components(lp, stack));
         }
         canceled.then_some(result)
     }

@@ -725,7 +725,7 @@ impl ServerGame<'_> {
             id: vehicle,
             from,
             transition,
-            riders: self.vehicle_passenger_ids(vehicle).into_iter(),
+            riders: self.vehicle_passenger_ids(lp, vehicle).into_iter(),
         }];
         while let Some(frame) = stack.last_mut() {
             if let Some(id) = frame.riders.next() {
@@ -737,7 +737,7 @@ impl ServerGame<'_> {
                     id,
                     from: pose,
                     transition,
-                    riders: self.vehicle_passenger_ids(id).into_iter(),
+                    riders: self.vehicle_passenger_ids(lp, id).into_iter(),
                 });
                 continue;
             }

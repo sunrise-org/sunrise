@@ -32,15 +32,15 @@ pub trait GameAttachmentHost<'g>: crate::game::SideGame<'g> {
     }
 
     fn attachments(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         holder: mod_api::Holder,
         access: AttachmentAccess,
     ) -> Result<&mut mod_api::Attachments, mod_api::AttachmentError> {
-        self.side_attachment_map(holder, access)
+        self.side_attachment_map(lp, holder, access)
     }
 
-    fn attachment_decode_context(&self) -> sunrise_mod_runtime::attachments::SharedCodecContext {
-        self.side_attachment_codec_context()
+    fn attachment_decode_context(&self, lp: &crate::game::Turn<Self::TurnSide>) -> sunrise_mod_runtime::attachments::SharedCodecContext {
+        self.side_attachment_codec_context(lp)
     }
 }
 

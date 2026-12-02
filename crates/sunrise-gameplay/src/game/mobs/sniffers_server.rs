@@ -27,7 +27,7 @@ impl ServerGame<'_> {
     }
     /// The egg item at the parent (`Sniffer.spawnChildFromBreeding`; the
     /// brain already played the plop and dropped the experience).
-    pub fn lay_sniffer_egg(&mut self, parent: &Mob) {
+    pub fn lay_sniffer_egg(&mut self, lp: &mut crate::game::server_side::ServerTurn, parent: &Mob) {
         let at = [
             parent.core.position.x,
             parent.core.position.y,
@@ -35,7 +35,7 @@ impl ServerGame<'_> {
         ];
         // new ItemEntity(level, x, y, z, stack): the little push is the item's
         // own random's, not the level's.
-        self.spawn_item_own(ItemStack::new("minecraft:sniffer_egg", 1), at, 10);
+        self.spawn_item_own(lp, ItemStack::new("minecraft:sniffer_egg", 1), at, 10);
     }
     /// The sniffer's server-side digging effects: `Sniffer.onDiggingStart`
     /// entity event 63 and periodic `minecraft:entity_action` vibrations.
@@ -44,7 +44,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "tick_sniffer_server called on Client role"
         );
-        let players = self.level_players();
+        let players = self.level_players(lp);
         if players.is_empty() {
             return;
         }

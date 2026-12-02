@@ -268,7 +268,7 @@ impl crate::game::ServerGame<'_> {
             }
             // FallingBlockEntity.tick: spawnAtLocation, from where the entity
             // came to rest (on top of a turtle egg, not inside its cell).
-            self.drop_falling_block(block.state, block.core.position);
+            self.drop_falling_block(lp, block.state, block.core.position);
         }
         None
     }

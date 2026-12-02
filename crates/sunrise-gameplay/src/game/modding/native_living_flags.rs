@@ -169,7 +169,7 @@ impl crate::game::ServerGame<'_> {
                         (slept, events)
                     },
                 );
-                let _ = self.handle_mob_events(events);
+                let _ = self.handle_mob_events(lp, events);
                 slept
             }
             _ => false,
@@ -216,7 +216,7 @@ impl crate::game::ServerGame<'_> {
                         events
                     },
                 );
-                let _ = self.handle_mob_events(events);
+                let _ = self.handle_mob_events(lp, events);
                 true
             }
             _ => false,

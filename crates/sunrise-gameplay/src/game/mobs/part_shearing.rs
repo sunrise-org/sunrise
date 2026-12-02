@@ -97,16 +97,16 @@ impl crate::game::ServerGame<'_> {
             });
             match species {
                 Some((Species::SnowGolem, eye, _)) => {
-                    self.spawn_at_location(at, eye, stack);
+                    self.spawn_at_location(lp, at, eye, stack);
                 }
                 Some((Species::Bogged, _, height)) => {
-                    self.spawn_at_location(at, height, stack);
+                    self.spawn_at_location(lp, at, height, stack);
                 }
                 Some((Species::Mooshroom, _, height)) => {
-                    self.spawn_item_own(stack, [at.x, at.y + height, at.z], 0);
+                    self.spawn_item_own(lp, stack, [at.x, at.y + height, at.z], 0);
                 }
                 _ => {
-                    self.spawn_at_location(at, 1.0, stack);
+                    self.spawn_at_location(lp, at, 1.0, stack);
                     let Some(i) = index else { continue };
                     if self.just_spawned_item(lp).is_none() {
                         continue;

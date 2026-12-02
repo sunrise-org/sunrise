@@ -184,7 +184,7 @@ impl crate::game::ServerGame<'_> {
         };
         // Found by its id: the hooks the spawn runs may add entities after it.
         let id = candidate_entity_id(self.server.next_entity);
-        self.spawn_at_location(Vec3::new(x, y, z), f64::from(y_offset), stack);
+        self.spawn_at_location(lp, Vec3::new(x, y, z), f64::from(y_offset), stack);
         lp.common.lv
             .entities
             .dropped

@@ -59,7 +59,7 @@ impl crate::game::ServerGame<'_> {
             mod_api::HookId::OnDestroyedByPlayer,
             state,
         ) {
-            let player = self.native_acting_id();
+            let player = self.native_acting_id(lp);
             self.native_on_destroyed_by_player(
                 player,
                 pos,
@@ -129,7 +129,7 @@ impl crate::game::ServerGame<'_> {
                 .bool_at(sunrise_game_data::gamerules::vanilla::BLOCK_DROPS)
             && let Some(stack) = self.picked_stack(lp, pos, true)
         {
-            self.spawn_item_own(stack, pos.map(f64::from), 10);
+            self.spawn_item_own(lp, stack, pos.map(f64::from), 10);
         }
         state
     }

@@ -812,7 +812,7 @@ impl crate::game::ServerGame<'_> {
             s,
             Slot::Inv(_) | Slot::MainHand | Slot::Armor(_) | Slot::Offhand | Slot::Equipment(_)
         ) {
-            let uuid = self.native_acting_id();
+            let uuid = self.native_acting_id(lp);
             self.journal_player(lp, uuid);
         }
         match s {
@@ -855,7 +855,7 @@ impl crate::game::ServerGame<'_> {
                     let name = ["head", "chest", "legs", "feet"][*i];
                     self.player_on_equip(lp, name, old.as_ref(), stack.as_ref());
                     if self.common.transactions.is_empty() {
-                        self.apply_equipment();
+                        self.apply_equipment(lp);
                     }
                     true
                 }

@@ -32,7 +32,7 @@ impl crate::game::ServerGame<'_> {
                 [pos.0, pos.1, pos.2],
                 generation,
             );
-            let mut access = ResidentBlockEntityAccess::on_load(self, subject);
+            let mut access = ResidentBlockEntityAccess::on_load(lp, self, subject);
             sunrise_gameplay_common::game::native_hooks::native_block_entity_on_load(
                 mod_api::__private::BlockEntityOnLoadCall {
                     id,

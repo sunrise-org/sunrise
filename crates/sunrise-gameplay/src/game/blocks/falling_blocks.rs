@@ -160,7 +160,7 @@ impl crate::game::ServerGame<'_> {
         match step {
             FallStep::Gone => None,
             FallStep::Dropped(at) => {
-                self.drop_falling_block(owner.state, at);
+                self.drop_falling_block(lp, owner.state, at);
                 None
             }
             FallStep::Landed(pos) => {
@@ -441,7 +441,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Entity.spawnAtLocation`: an item entity where the block was.
     pub(in crate::game::server_side) fn drop_falling_block(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         state: BlockStateId,
         at: Vec3,
     ) {
@@ -456,7 +456,7 @@ impl crate::game::ServerGame<'_> {
                 damage: 0,
                 extra: None,
             };
-            self.spawn_item_own(stack, [at.x, at.y, at.z], 10);
+            self.spawn_item_own(lp, stack, [at.x, at.y, at.z], 10);
         }
     }
 }

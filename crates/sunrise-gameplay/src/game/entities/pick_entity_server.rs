@@ -102,7 +102,7 @@ pub(in crate::game) fn visit_server_section_members(lp: &crate::game::server_sid
 
 impl ServerGame<'_> {
     /// Authoritative server entity hit from `server_pick_ray_decision`.
-    pub fn server_crosshair_entity_hit(&self, lp: &crate::game::server_side::ServerTurn) -> Option<CrosshairEntityHit> {
+    pub fn server_crosshair_entity_hit(&self, lp: &mut crate::game::server_side::ServerTurn) -> Option<CrosshairEntityHit> {
         let CrosshairDecision::Entity(hit) = self.server_pick_ray_decision(lp) else {
             return None;
         };

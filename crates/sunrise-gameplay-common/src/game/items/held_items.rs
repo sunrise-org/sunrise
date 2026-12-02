@@ -1067,7 +1067,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
         let mut projectile = vanilla.clone();
         let player = self.side_projectile_player_uuid(lp);
-        let name = self.own_profile_name();
+        let name = self.own_profile_name(lp);
         self.native_living_get_projectile(lp, 
             player,
             &name,

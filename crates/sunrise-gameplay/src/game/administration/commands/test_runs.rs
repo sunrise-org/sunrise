@@ -165,7 +165,7 @@ impl crate::game::ServerGame<'_> {
 
     /// `TestCommand.reset`.
     pub(in crate::game::server_side) fn reset_tests(&mut self, lp: &mut crate::game::server_side::ServerTurn, finder: &Finder) -> R<i32> {
-        self.clear_game_tests();
+        self.clear_game_tests(lp);
         let mut count = 0;
         for pos in self.finder_positions(lp, finder) {
             if self.test_info_at(lp, pos, Retry::none()).is_some() {
@@ -186,7 +186,7 @@ impl crate::game::ServerGame<'_> {
 
     /// `TestCommand.clear`.
     pub(in crate::game::server_side) fn clear_tests(&mut self, lp: &mut crate::game::server_side::ServerTurn, finder: &Finder) -> R<i32> {
-        self.clear_game_tests();
+        self.clear_game_tests(lp);
         let tests = self.finder_positions(lp, finder);
         for &pos in &tests {
             if let Some(area) = self.test_bounding_box(lp, pos) {
@@ -229,7 +229,7 @@ impl crate::game::ServerGame<'_> {
         }
         match id {
             "test.stop" => {
-                self.clear_game_tests();
+                self.clear_game_tests(lp);
                 Ok(1)
             }
             "test.run" => {

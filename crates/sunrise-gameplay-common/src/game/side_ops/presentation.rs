@@ -87,13 +87,13 @@ pub trait PresentationSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_test_holder_padding(&self, pos: (i32, i32, i32)) -> i32 {
-        <Self::State as SideOps>::side_test_holder_padding(self, pos)
+    fn side_test_holder_padding(&self, lp: &crate::game::Turn<Self::TurnSide>, pos: (i32, i32, i32)) -> i32 {
+        <Self::State as SideOps>::side_test_holder_padding(lp, self, pos)
     }
 
     #[inline(always)]
-    fn side_test_rotation(&self, pos: (i32, i32, i32)) -> Rotation {
-        <Self::State as SideOps>::side_test_rotation(self, pos)
+    fn side_test_rotation(&self, lp: &crate::game::Turn<Self::TurnSide>, pos: (i32, i32, i32)) -> Rotation {
+        <Self::State as SideOps>::side_test_rotation(lp, self, pos)
     }
 
     #[inline(always)]
@@ -139,8 +139,8 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     fn side_update_spawner_display(game: &mut Self::Game<'_>, key: (i32, i32, i32)) -> bool;
     fn side_memory_inputs(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> MemoryInputs;
     fn side_memory_report(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> MemoryReport;
-    fn side_test_holder_padding(game: &Self::Game<'_>, pos: (i32, i32, i32)) -> i32;
-    fn side_test_rotation(game: &Self::Game<'_>, pos: (i32, i32, i32)) -> Rotation;
+    fn side_test_holder_padding(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, pos: (i32, i32, i32)) -> i32;
+    fn side_test_rotation(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, pos: (i32, i32, i32)) -> Rotation;
     fn side_pick_camera_id(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<u32>;
     fn side_live_remote_camera_id(game: &Self::Game<'_>) -> Option<u32>;
     fn side_is_pick_camera(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, id: u32) -> bool;

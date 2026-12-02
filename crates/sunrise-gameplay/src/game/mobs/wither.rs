@@ -75,7 +75,7 @@ impl ServerGame<'_> {
             let _ = self.level_set(lp, pos, rose);
             return;
         }
-        self.spawn_item_own(ItemStack::new("minecraft:wither_rose", 1), position, 0);
+        self.spawn_item_own(lp, ItemStack::new("minecraft:wither_rose", 1), position, 0);
     }
     fn is_wither_skull_state(&self, state: BlockStateId) -> bool {
         matches!(

@@ -143,7 +143,7 @@ impl RaidLevel for Lvl<'_, '_> {
     fn players(&self) -> Vec<RaidPlayer> {
         // The players of the level in place: a server has none of its own.
         self.game
-            .level_players()
+            .level_players(&*self.lp)
             .into_iter()
             .map(|p| RaidPlayer {
                 uuid: p.uuid,
@@ -1487,7 +1487,7 @@ impl crate::game::ServerGame<'_> {
         );
         let d = Vec3::new(to[0] - from[0], to[1] - from[1], to[2] - from[2]).normalize();
         for stack in drops {
-            self.spawn_item(stack, from, [d.x * 0.3, d.y * 0.3, d.z * 0.3], 10);
+            self.spawn_item(lp, stack, from, [d.x * 0.3, d.y * 0.3, d.z * 0.3], 10);
         }
     }
 }
@@ -1495,7 +1495,7 @@ impl crate::game::ServerGame<'_> {
 impl crate::game::ServerGame<'_> {
     /// Sections holding a claimed village point of interest (a job site,
     /// bed or bell a villager has taken): `PoiManager.isVillageCenter`.
-    pub fn village_centers(&self, lp: &crate::game::server_side::ServerTurn) -> HashSet<(i32, i32, i32)> {
+    pub fn village_centers(&self, lp: &mut crate::game::server_side::ServerTurn) -> HashSet<(i32, i32, i32)> {
         let mut out = HashSet::new();
         let world = self.mob_world_base(lp, &[]);
         for m in &lp.common.lv.entities.mobs {
@@ -1599,7 +1599,7 @@ impl crate::game::ServerGame<'_> {
         sunrise_gameplay::village_siege::is_village(centers, pos)
     }
     pub fn level_is_village(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         level: mod_api::LevelRef,
         pos: [i32; 3],
     ) -> Result<bool, mod_api::LevelReadError> {
@@ -1623,7 +1623,7 @@ impl SiegeLevel for crate::game::server_side::ServerAt<'_, '_> {
         crate::game::ServerGame::surface_height(self.g,&*self.lp,  x, z)
     }
     fn biome_tag(&self, tag: &str, pos: [i32; 3]) -> bool {
-        self.g.natural_level(&*self.lp).biome_tag(tag, pos[0], pos[1], pos[2])
+        self.g.natural_level(&mut *self.lp).biome_tag(tag, pos[0], pos[1], pos[2])
     }
     fn check_zombie_spawn_rules(&mut self, [x, y, z]: [i32; 3]) -> bool {
         let mut random = std::mem::replace(
@@ -1633,7 +1633,7 @@ impl SiegeLevel for crate::game::server_side::ServerAt<'_, '_> {
         let lent = crate::game::server_side::native_level_spawning::LevelRandomLent::start();
         let ok = spawn_rules::monster_rules(
             Species::Zombie,
-            &self.g.mob_world_base(&*self.lp, &[]),
+            &self.g.mob_world_base(&mut *self.lp, &[]),
             spawn_rules::Reason::Event,
             &mut random,
             x,
@@ -1684,7 +1684,7 @@ pub(in crate::game::server_side) fn raid_name_tag(name: BarName) -> Tag {
 impl crate::game::ServerGame<'_> {
     /// Read-only command-harness observation of the existing raid state and inputs.
     pub(in crate::game::server_side) fn raid_fixture_state(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         op: &serde_json::Value,
     ) -> sunrise_game_data::Result<serde_json::Value> {
         use serde_json::json;

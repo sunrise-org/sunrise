@@ -19,7 +19,7 @@ impl crate::game::ServerGame<'_> {
         self.create_wither_rose(lp, m);
         if m.species() == Species::CopperGolem {
             // CopperGolem.dropEquipment: the preserved equipment too.
-            self.golem_drop_equipment(dying);
+            self.golem_drop_equipment(lp, dying);
         }
         if !mod_api::__private::listened(mod_api::HookId::LivingDeathPost) {
             return;

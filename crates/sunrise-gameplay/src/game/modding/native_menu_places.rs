@@ -358,7 +358,7 @@ impl ServerGame<'_> {
             return;
         };
         backed.noticed = false;
-        match self.native_menu_ref(uuid, window) {
+        match self.native_menu_ref(lp, uuid, window) {
             Some(menu) => {
                 self.refresh_menu_places(lp, conn, menu);
             }
@@ -470,7 +470,7 @@ impl ServerGame<'_> {
         if backed_window != window {
             return None;
         }
-        let menu = self.native_menu_ref(uuid, window)?;
+        let menu = self.native_menu_ref(lp, uuid, window)?;
         if !self.held_places_bound(lp, conn, menu.fields().player) {
             self.reply_menu_click(lp, conn, ClickReply::Close(window));
             return Some(true);
@@ -522,7 +522,7 @@ impl ServerGame<'_> {
         menu: MenuRef,
         window: i32,
     ) {
-        if self.native_menu_ref(uuid, window) == Some(menu)
+        if self.native_menu_ref(lp, uuid, window) == Some(menu)
             && (self.menu_places_of(conn).is_none() || self.refresh_menu_places(lp, conn, menu))
         {
             self.reply_menu_click(lp, 

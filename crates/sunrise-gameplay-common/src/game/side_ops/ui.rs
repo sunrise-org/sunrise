@@ -5,8 +5,8 @@ use sunrise_sim::entities::ItemSplash;
 
 pub trait UiSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     #[inline(always)]
-    fn side_block_entity_nbt(&self, pos: [i32; 3]) -> Option<Tag> {
-        <Self::State as SideOps>::side_block_entity_nbt(self, pos)
+    fn side_block_entity_nbt(&self, lp: &crate::game::Turn<Self::TurnSide>, pos: [i32; 3]) -> Option<Tag> {
+        <Self::State as SideOps>::side_block_entity_nbt(lp, self, pos)
     }
 
     #[inline(always)]
@@ -30,7 +30,7 @@ impl<'__sg, T: crate::game::SideGame<'__sg>> UiSideGameExt<'__sg> for T {}
 pub trait SideOps: Sized + crate::game::HasTurn {
     type Game<'g>;
 
-    fn side_block_entity_nbt(game: &Self::Game<'_>, pos: [i32; 3]) -> Option<Tag>;
+    fn side_block_entity_nbt(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, pos: [i32; 3]) -> Option<Tag>;
     fn side_send_chat_command(game: &mut Self::Game<'_>, command: &str);
     fn side_apply_item_splash(game: &mut Self::Game<'_>, splash: ItemSplash);
     fn side_level_min_y(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> i32;

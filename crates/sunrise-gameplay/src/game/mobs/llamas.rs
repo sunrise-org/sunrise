@@ -102,7 +102,7 @@ impl ServerGame<'_> {
             if !tamed {
                 let mut events = Vec::new();
                 equine::make_mad(&mut lp.common.lv.entities.mobs[index], &mut events);
-                let _ = self.handle_mob_events(events);
+                let _ = self.handle_mob_events(lp, events);
                 return true;
             }
             if !lp.common.lv.entities.mobs[index].extra.chested && item == "minecraft:chest" {
@@ -133,7 +133,7 @@ impl ServerGame<'_> {
                     .take_body_equipment()
                     .unwrap();
                 self.server_play_sound("minecraft:item.llama_carpet.unequip", at, 1.0, 1.0);
-                self.spawn_item(carpet, at, [0.0, 0.2, 0.0], 10);
+                self.spawn_item(lp, carpet, at, [0.0, 0.2, 0.0], 10);
                 self.damage_held_tool(lp);
                 let id = lp.common.lv.entities.mobs[index].core.id;
                 let pos = lp.common.lv.entities.mobs[index].core.position;

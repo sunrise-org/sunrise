@@ -26,7 +26,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let applied = if mod_api::__private::listened(mod_api::HookId::FarmlandTrample) {
-            let Some(living) = self.entity(lp, entity).and_then(|e| self.living(e)) else {
+            let Some(living) = self.entity(lp, entity).and_then(|e| self.living(lp, e)) else {
                 return;
             };
             self.storage_transaction_settled(lp, |game, _| {

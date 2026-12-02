@@ -74,7 +74,7 @@ impl crate::game::ServerGame<'_> {
                     Some("killed")
                 );
             }
-            self.spawn_destroyed_contents(contents.into_iter().map(|stack| (stack, at)).collect());
+            self.spawn_destroyed_contents(lp, contents.into_iter().map(|stack| (stack, at)).collect());
         }
         hurt
     }
@@ -120,7 +120,7 @@ impl crate::game::ServerGame<'_> {
                 self.server.item_destroyed_damage = Some((item.core.id, damage_type.to_owned()));
             } else {
                 let contents = item.hurt(self.common.res.items(), 0).unwrap_or_default();
-                self.spawn_destroyed_contents(
+                self.spawn_destroyed_contents(lp, 
                     contents.into_iter().map(|stack| (stack, at)).collect(),
                 );
             }

@@ -253,7 +253,7 @@ impl crate::game::ServerGame<'_> {
             .map(|g| g.conn);
         match conn {
             Some(conn) => self.as_guest(lp, conn, f).is_some(),
-            None if uuid == self.native_acting_id() => self.native_as_acting(lp, f),
+            None if uuid == self.native_acting_id(lp) => self.native_as_acting(lp, f),
             None => false,
         }
     }

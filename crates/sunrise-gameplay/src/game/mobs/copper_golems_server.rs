@@ -99,7 +99,7 @@ impl ServerGame<'_> {
                 let k = f64::from(0.3f32);
                 [d[0] / len * k, d[1] / len * k, d[2] / len * k]
             });
-            self.spawn_item(h, from, v, 10);
+            self.spawn_item(lp, h, from, v, 10);
             return true;
         }
         let name = item;
@@ -120,7 +120,7 @@ impl ServerGame<'_> {
             self.mob_equip_event(lp, id, at, false);
             if let Some(a) = antenna {
                 let p = lp.common.lv.entities.mobs[index].core.position;
-                self.spawn_at_location(p, 1.5, a);
+                self.spawn_at_location(lp, p, 1.5, a);
             }
             // mobInteract: gameEvent(SHEAR, player) after the shear, before the
             // tool's damage.
@@ -347,7 +347,7 @@ impl ServerGame<'_> {
             (pos[0], pos[1], pos[2]),
             BlockEntity::CopperGolemStatue(components),
         );
-        self.golem_drop_equipment(m);
+        self.golem_drop_equipment(lp, m);
         m.extra.opened_chest = None;
         true
     }
@@ -399,10 +399,10 @@ impl ServerGame<'_> {
             raw.insert("CustomName".into(), name);
         }
     }
-    pub(in crate::game) fn golem_drop_equipment(&mut self, m: &mut Mob) {
+    pub(in crate::game) fn golem_drop_equipment(&mut self, lp: &mut crate::game::server_side::ServerTurn, m: &mut Mob) {
         let at = m.core.position;
         for stack in sunrise_gameplay_common::game::golem_preserved_equipment(m) {
-            self.spawn_at_location(at, 0.0, stack);
+            self.spawn_at_location(lp, at, 0.0, stack);
         }
     }
     pub(in crate::game) fn use_golem_statue(

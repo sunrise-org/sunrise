@@ -17,7 +17,7 @@ impl crate::game::ServerGame<'_> {
         });
         if let Some((old_main, old_off)) = &heard {
             let (mut to_main, mut to_off, mut cancel) = (old_off.clone(), old_main.clone(), false);
-            let (uuid, name) = (self.own_uuid(lp), self.own_profile_name());
+            let (uuid, name) = (self.own_uuid(lp), self.own_profile_name(lp));
             self.native_player_swap_hands(uuid, &name, &mut to_main, &mut to_off, &mut cancel);
             if cancel {
                 return;

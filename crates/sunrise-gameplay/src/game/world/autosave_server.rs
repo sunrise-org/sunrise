@@ -105,7 +105,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         if self.common.options.execution_role.is_logical_server() {
-            let encode_context = self.attachment_codec_context();
+            let encode_context = self.attachment_codec_context(lp);
             let owner = if let Some(host) = self.server.lan.as_mut() {
                 let owner = host.owner.as_ref().map(|owner| owner.uuid);
 

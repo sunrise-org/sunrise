@@ -46,8 +46,8 @@ pub trait NativePlayerReachGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `IPlayerExtension.mayFly`: whether the player may start flying, by game mode or ability.
     /// Sunrise has no creative-flight attribute yet, so this is the `mayfly` ability. None for a
     /// stale or unavailable player.
-    fn player_may_fly(&self, player: PlayerRef) -> Option<bool> {
-        Some(self.player_abilities(player)?.may_fly)
+    fn player_may_fly(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<bool> {
+        Some(self.player_abilities(lp, player)?.may_fly)
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> NativePlayerReachGameExt1<'__sg> for G {}

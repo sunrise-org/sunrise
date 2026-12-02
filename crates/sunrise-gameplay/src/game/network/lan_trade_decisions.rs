@@ -183,7 +183,7 @@ impl crate::game::ServerGame<'_> {
         if !self.merchant_take_active() {
             return false;
         }
-        let uuid = self.native_acting_id();
+        let uuid = self.native_acting_id(lp);
         self.after_commit(lp, After::Trade(Box::new(Effect::Reward(
             uuid,
             advancement.clone(),

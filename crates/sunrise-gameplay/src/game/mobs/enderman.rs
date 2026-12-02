@@ -56,7 +56,7 @@ impl ServerGame<'_> {
             };
             let hurt = std::mem::take(&mut lp.common.lv.entities.mobs[i].outbox);
             if !hurt.is_empty() {
-                self.handle_mob_events(hurt)?;
+                self.handle_mob_events(lp, hurt)?;
             }
             let Some(i) = lp.common.lv
                 .entities
@@ -112,7 +112,7 @@ impl ServerGame<'_> {
             lp.common.lv.entities.mobs.swap(i, last);
             // The hurt's teleport (`teleportTo`) is one position update, told at once.
             self.entity_section_moved(lp, id, Some([from.x, from.y, from.z]), [to.x, to.y, to.z]);
-            self.handle_mob_events(events)?;
+            self.handle_mob_events(lp, events)?;
         }
         Ok(())
     }

@@ -144,7 +144,7 @@ impl crate::game::ServerGame<'_> {
             },
             "player-export" => self.player_export(lp, args),
             "player-import" => self.player_import(lp, args),
-            "player-confirm" => self.player_confirm(args),
+            "player-confirm" => self.player_confirm(lp, args),
             "player-release" => match self.server.lan.as_mut() {
                 Some(host) => arrivals::release_request(&mut host.hub, args),
                 None => json!({ "error": "the server is not open to players" }),
@@ -250,7 +250,7 @@ impl crate::game::ServerGame<'_> {
                 self.sync_replaced_book_settings(uuid);
                 let handover = arrivals::handover_text(done.handover);
                 let placed = if done.place {
-                    self.place_arrival(uuid, done.handover)
+                    self.place_arrival(lp, uuid, done.handover)
                 } else {
                     Ok(false)
                 };
@@ -297,7 +297,7 @@ impl crate::game::ServerGame<'_> {
 
     /// `player-confirm <uuid> <hand-over>`: places a held player whose record of that hand-over was
     /// imported without placing it.
-    fn player_confirm(&mut self, args: &str) -> Value {
+    fn player_confirm(&mut self, lp: &mut crate::game::server_side::ServerTurn, args: &str) -> Value {
         let Some(host) = self.server.lan.as_ref() else {
             return json!({ "error": "the server is not open to players" });
         };
@@ -312,7 +312,7 @@ impl crate::game::ServerGame<'_> {
                     "retried": true,
                 })
             }
-            Ok((uuid, id)) => match self.place_arrival(uuid, id) {
+            Ok((uuid, id)) => match self.place_arrival(lp, uuid, id) {
                 Ok(_) => {
                     let announced = self
                         .server
@@ -337,7 +337,7 @@ impl crate::game::ServerGame<'_> {
     /// `ok`, so a proxy that sends `player-release moved` to the source after it knows a copy of
     /// the player is on disk here. When the file cannot be written the player stays held and
     /// imported: the proxy can confirm again or drop it.
-    fn place_arrival(&mut self, uuid: u128, id: u128) -> Result<bool, String> {
+    fn place_arrival(&mut self, lp: &mut crate::game::server_side::ServerTurn, uuid: u128, id: u128) -> Result<bool, String> {
         self.server
             .lan
             .as_ref()
@@ -347,7 +347,7 @@ impl crate::game::ServerGame<'_> {
         // An autosave of this player still in flight must not land after this write.
         // Its completion fires save hooks, so the Host must still see the server.
         let _ = self.finish_player_autosaves(true);
-        let encode_context = self.attachment_codec_context();
+        let encode_context = self.attachment_codec_context(lp);
         let host = self.server.lan.as_mut().expect("server host is present");
         let i = host.hub.imported_arrival(uuid, id)?;
         let g = host.hub.guests.take_for_save(i);

@@ -37,8 +37,8 @@ impl ServerGame<'_> {
                 .native_lifecycle
                 .epoch()
                 .ok_or_else(|| "no active world epoch".to_owned())?;
-            let player_id = self.native_acting_id();
-            let player = self.player(player_id).unwrap_or_else(|| {
+            let player_id = self.native_acting_id(lp);
+            let player = self.player(lp, player_id).unwrap_or_else(|| {
                 // A fake player can be the acting body without an online-player entry.
                 let actor = mod_api::EntityRef::new(epoch, self.native_acting_entity(lp));
                 mod_api::__private::game::player_ref(actor, player_id)

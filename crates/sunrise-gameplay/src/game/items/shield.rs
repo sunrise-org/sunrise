@@ -235,7 +235,7 @@ impl ServerGame<'_> {
                 };
                 p.velocity = p.velocity.add_vector(push);
             }
-            let _ = self.handle_mob_events(events);
+            let _ = self.handle_mob_events(lp, events);
             return;
         }
         self.blocked_by_attacker(lp, 

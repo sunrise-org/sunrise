@@ -95,7 +95,7 @@ impl crate::game::ServerGame<'_> {
                             all_threads: options.threads == Threads::All,
                         },
                     };
-                    match self.record_report(state, &plan) {
+                    match self.record_report(lp, state, &plan) {
                         Some(path) => self.perf_started(conn, name, &wanted, &shown(&path)),
                         None => {
                             state.report = None;
@@ -264,16 +264,16 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    fn take_server_memory_snapshot(&self, state: &mut super::ServerState, label: &str) {
+    fn take_server_memory_snapshot(&self, lp: &crate::game::server_side::ServerTurn, state: &mut super::ServerState, label: &str) {
         if let Some(cost) = state.perf.memory_cost() {
-            let rows = cost.measure(|| flatten_report(&self.memory_value()));
+            let rows = cost.measure(|| flatten_report(&self.memory_value(lp)));
             let t = state.perf_epoch.elapsed().as_secs_f64();
             state.perf.memory_snapshot(t, label, &rows);
         }
     }
 
     /// A capture's memory snapshots: one as it starts, then every `MEMORY_EVERY_S`.
-    pub(super) fn poll_server_memory_snapshot(&self, state: &mut super::ServerState) {
+    pub(super) fn poll_server_memory_snapshot(&self, lp: &crate::game::server_side::ServerTurn, state: &mut super::ServerState) {
         if !state.perf.capturing() {
             state.memory_due = None;
             return;
@@ -281,13 +281,13 @@ impl crate::game::ServerGame<'_> {
         let now = state.perf_epoch.elapsed().as_secs_f64();
         match state.memory_due {
             None => {
-                self.take_server_memory_snapshot(state, "start");
+                self.take_server_memory_snapshot(lp, state, "start");
                 state.memory_due = Some((now + MEMORY_EVERY_S, 0));
             }
             Some((due, taken)) if now >= due => {
                 let taken = taken + 1;
                 let label = format!("{}s", u64::from(taken) * MEMORY_EVERY_S as u64);
-                self.take_server_memory_snapshot(state, &label);
+                self.take_server_memory_snapshot(lp, state, &label);
                 state.memory_due = Some((due + MEMORY_EVERY_S, taken));
             }
             Some(_) => {}
@@ -300,7 +300,7 @@ impl crate::game::ServerGame<'_> {
         if !state.perf.capturing() {
             return;
         }
-        self.take_server_memory_snapshot(state, "stop");
+        self.take_server_memory_snapshot(lp, state, "stop");
         let end = recording.map_or_else(CaptureEnd::default, |r| self.capture_end(lp, &r));
         let t = state.perf_epoch.elapsed().as_secs_f64();
         state.perf.begin_stop(t, reason, end);

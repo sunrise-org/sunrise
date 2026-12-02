@@ -19,7 +19,7 @@ impl crate::game::ServerGame<'_> {
         }
         // Keep the stack which started the action while the Part has a mutable Host.
         let stack = stack.clone();
-        let player = self.native_acting_id();
+        let player = self.native_acting_id(lp);
         let mut canceled = false;
         with_stack_view(Some(&stack), |view| {
             if let Some(view) = view {

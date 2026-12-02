@@ -656,7 +656,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
     /// The mob a normal interaction can reach: a packet's exact validated ID,
     /// or the crosshair's mob before its blocking shape.
-    fn mob_interaction_target(&self, lp: &crate::game::Turn<Self::TurnSide>, target: Option<InteractTarget>) -> Option<usize> {
+    fn mob_interaction_target(&self, lp: &mut crate::game::Turn<Self::TurnSide>, target: Option<InteractTarget>) -> Option<usize> {
         let (index, distance, _) = (match target {
             // The id the packet named, under the filters the crosshair pick
             // applies (`mob_hit`): a mob in its death animation is not clicked

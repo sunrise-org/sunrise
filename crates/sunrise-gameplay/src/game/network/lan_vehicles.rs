@@ -440,7 +440,7 @@ impl crate::game::ServerGame<'_> {
         let (vehicle, good) = (g.vehicle, g.vehicle_good);
         // Only the vehicle's controlling passenger moves it: the move of a
         // player in a boat's second seat is ignored (#11541).
-        if vehicle.is_some_and(|v| !self.guest_controls_vehicle(conn, v)) {
+        if vehicle.is_some_and(|v| !self.guest_controls_vehicle(lp, conn, v)) {
             return;
         }
         let back = |host: &mut LanHost, position: Vec3, yaw: f32| {
@@ -724,7 +724,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 resume = Some(pause);
             }
-            let _ = self.handle_mob_events(events);
+            let _ = self.handle_mob_events(lp, events);
             return;
         }
         let Some(i) = boat else {
@@ -817,7 +817,7 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .find(|g| g.conn == conn)
             .and_then(|g| g.vehicle);
-        let Some(vehicle) = vehicle.filter(|&v| self.guest_controls_vehicle(conn, v)) else {
+        let Some(vehicle) = vehicle.filter(|&v| self.guest_controls_vehicle(lp, conn, v)) else {
             return;
         };
         if let Some(i) = lp.common.lv

@@ -2287,12 +2287,12 @@ impl crate::game::ServerGame<'_> {
         self.fire_world_saved(wait);
     }
     /// On a server `RecipesHost::known_recipes` has no client recipe-book UI state.
-    pub(in crate::game) fn known_recipes(&mut self) -> Arc<[i32]> {
+    pub(in crate::game) fn known_recipes(&self) -> Arc<[i32]> {
         Arc::from([])
     }
     /// On a server `RecipesHost::recipe_book_category` has no client recipe-book UI state.
     pub(in crate::game) fn recipe_book_category(
-        &mut self,
+        &self,
         _kind: &str,
     ) -> Option<mod_api::item::recipe_book::RecipeBookCategory> {
         None

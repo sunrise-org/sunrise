@@ -64,8 +64,8 @@ pub trait ModapiHooksSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_chunks_unloaded(lp, self, unloaded)
     }
 
-    fn side_apply_after_use_components(&mut self, stack: &ItemStack) {
-        <Self::State as SideOps>::side_apply_after_use_components(self, stack)
+    fn side_apply_after_use_components(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, stack: &ItemStack) {
+        <Self::State as SideOps>::side_apply_after_use_components(lp, self, stack)
     }
 }
 impl<'__sg, T: crate::game::SideGame<'__sg>> ModapiHooksSideGameExt<'__sg> for T {}
@@ -94,5 +94,5 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     fn side_acting_or_local_player(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<PlayerRef>;
     fn side_chunks_loaded(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
     fn side_chunks_unloaded(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, unloaded: &[Arc<Chunk>]);
-    fn side_apply_after_use_components(game: &mut Self::Game<'_>, stack: &ItemStack);
+    fn side_apply_after_use_components(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, stack: &ItemStack);
 }

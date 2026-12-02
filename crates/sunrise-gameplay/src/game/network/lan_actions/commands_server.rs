@@ -261,7 +261,7 @@ impl crate::game::ServerGame<'_> {
             (ok, game.server.chat_capture.take().unwrap_or_default())
         })?;
         if std::mem::take(&mut self.server.save_after_guest_turn) {
-            lines.push(self.save_all_reply());
+            lines.push(self.save_all_reply(lp));
         }
         if let Some(host) = self.server.lan.as_mut() {
             host.hub.sync_all_effects();

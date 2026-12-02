@@ -177,8 +177,8 @@ pub trait MobsRestSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_pick_knot_fence(lp, self, id)
     }
 
-    fn side_entity_is_taken(&self, id: u32) -> bool {
-        <Self::State as SideOps>::side_entity_is_taken(self, id)
+    fn side_entity_is_taken(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> bool {
+        <Self::State as SideOps>::side_entity_is_taken(lp, self, id)
     }
 
     fn side_own_passenger_index(&self, lp: &crate::game::Turn<Self::TurnSide>, mob_id: u32) -> usize {
@@ -282,7 +282,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     fn side_resident_dragon_part_index(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, id: u32) -> Option<usize>;
     fn side_entity_in(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, room: Aabb) -> bool;
     fn side_pick_knot_fence(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, id: u32) -> Option<[i32; 3]>;
-    fn side_entity_is_taken(game: &Self::Game<'_>, id: u32) -> bool;
+    fn side_entity_is_taken(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, id: u32) -> bool;
     fn side_own_passenger_index(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, mob_id: u32) -> usize;
     fn side_game_side_fields(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,

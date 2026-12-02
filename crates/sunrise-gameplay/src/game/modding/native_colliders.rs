@@ -236,7 +236,7 @@ impl crate::game::ServerGame<'_> {
         }
         let mut keys = Vec::new();
         let mut placed = Vec::new();
-        self.each_collider(|id, state| {
+        self.each_collider(lp, |id, state| {
             if let Some(origin) = self.collider_origin(lp, id) {
                 let stack = self.vehicle_stack(lp, id);
                 keys.push(PlacementKey {

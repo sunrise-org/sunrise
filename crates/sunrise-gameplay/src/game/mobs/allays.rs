@@ -94,12 +94,12 @@ impl crate::game::ServerGame<'_> {
             // Allay.mobInteract ends with swing(MAIN_HAND, ...).
             lp.common.lv.entities.mobs[index].swing();
             if let Some(stack) = carried {
-                self.spawn_item(stack, at, [0.0, 0.2, 0.0], 40);
+                self.spawn_item(lp, stack, at, [0.0, 0.2, 0.0], 40);
             }
             if let Some(rest) = self.add_stack_to_inventory(lp, ItemStack { count: 1, ..held })
                 && let Some(eye) = self.common.eye_position(&lp.common)
             {
-                self.spawn_item(rest, eye, [0.0; 3], 0);
+                self.spawn_item(lp, rest, eye, [0.0; 3], 0);
             }
             return true;
         }
@@ -155,7 +155,7 @@ impl AllayLevel for crate::game::server_side::ServerAt<'_, '_> {
         );
     }
     fn with_sight_view<R>(&self, scan: impl FnOnce(SightView<'_>) -> R) -> R {
-        let w = self.g.mob_world_base(&*self.lp, &[]);
+        let w = self.g.mob_world_base(&mut *self.lp, &[]);
         scan(SightView {
             mobs: &self.lp.common.lv.entities.mobs,
             dropped: &self.lp.common.lv.entities.dropped,
@@ -176,7 +176,7 @@ impl AllayLevel for crate::game::server_side::ServerAt<'_, '_> {
         velocity: [f64; 3],
         pickup_delay: i32,
     ) {
-        crate::game::ServerGame::spawn_item(self.g, stack, position, velocity, pickup_delay);
+        crate::game::ServerGame::spawn_item(self.g,&mut *self.lp,  stack, position, velocity, pickup_delay);
     }
 }
 

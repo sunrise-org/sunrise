@@ -582,7 +582,7 @@ impl crate::game::ServerGame<'_> {
         let hold = self.hold_menu_opens(conn);
         self.guest_remove_menus(lp, conn, MenuRemoval::Live, tell);
         let installed = install(self, lp);
-        let hold = self.release_empty_menu_open_hold(hold);
+        let hold = self.release_empty_menu_open_hold(lp, hold);
         let result = notify(self, installed);
         if let Some(hold) = hold {
             self.resume_menu_opens(lp, hold);
@@ -679,7 +679,7 @@ impl crate::game::ServerGame<'_> {
             {
                 self.settle_closed_hub_menu(lp, conn, closed, removal);
                 if let Some(removed) = removed {
-                    self.deliver_menu_removed(removed);
+                    self.deliver_menu_removed(lp, removed);
                 }
             }
         }

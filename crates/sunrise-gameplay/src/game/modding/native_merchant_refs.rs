@@ -222,7 +222,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<PlayerRef> {
         let index = self.native_merchant_index(lp, merchant)?;
         let conn = self.lan_trade_conn(lp.common.lv.entities.mobs[index].core.id)?;
-        self.player(self.lan_trade_player(conn)?)
+        self.player(lp, self.lan_trade_player(conn)?)
     }
 
     /// `VillagerData.profession`, a registry id (`minecraft:farmer`; none is

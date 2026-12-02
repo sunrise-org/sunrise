@@ -779,6 +779,9 @@ fn forwarder_plan(areas: &[Area]) -> Result<Vec<ForwarderImpl<'_>>, String> {
                             }
                             _ => false,
                         };
+                        let shared_view_write = matches!(target_kind, ForwarderTarget::ServerRef | ForwarderTarget::ClientRef)
+                            && entry.sig.receiver().is_some_and(|r| r.mutability.is_some());
+                        let refuse_on_this_side = refuse_on_this_side || shared_view_write;
                         let call = if refuse_on_this_side {
                             ForwarderCall::Refusal
                         } else if entry.attrs.iter().any(|a| a.path().is_ident("service")) {
@@ -866,7 +869,13 @@ fn render_forwarders(
                 }
                 ForwarderCall::Refusal => {
                     let args = signature_args(&entry.sig, name)?;
-                    let value = side_refusal(entry)?;
+                    let value = match side_refusal(entry) {
+                        Ok(value) => value.to_owned(),
+                        Err(_) if matches!(plan_target, ForwarderTarget::ServerRef | ForwarderTarget::ClientRef) => {
+                            "unreachable!(\"a shared view of the game cannot write\")".to_owned()
+                        }
+                        Err(error) => return Err(error),
+                    };
                     if args.is_empty() {
                         writeln!(code, "{sig} {{ {value} }}").unwrap();
                     } else {

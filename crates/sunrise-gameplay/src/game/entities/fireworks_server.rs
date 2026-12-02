@@ -168,7 +168,7 @@ impl crate::game::ServerGame<'_> {
         // The entity overload follows the player and excludes nobody, including
         // the guest whose action is running while its hub is swapped out.
         if self.drop_all_leash_connections(lp) {
-            self.play_player_bound_sound("minecraft:item.lead.break", 6, 1.0, 1.0, false);
+            self.play_player_bound_sound(lp, "minecraft:item.lead.break", 6, 1.0, 1.0, false);
         }
         let at = lp.common.pl
             .player
@@ -734,7 +734,7 @@ impl crate::game::ServerGame<'_> {
     /// box grown by `computeMargin` (`tickCount` is the rocket's life plus
     /// one); else that block.
     pub(in crate::game::server_side) fn rocket_struck(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         r: &Rocket,
         motion: Vec3,
         owner: Option<Who>,

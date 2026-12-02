@@ -215,7 +215,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         // Only a client's own pick is stopped by a block: the range check passed.
-        if (target.is_none() && !self.before_block(d))
+        if (target.is_none() && !self.before_block(lp, d))
             || lp.common.lv.entities.item_frames[i].fixed
         {
             return false;
@@ -289,7 +289,7 @@ impl crate::game::ServerGame<'_> {
         let Some((i, d)) = self.frame_hit(lp) else {
             return false;
         };
-        if !self.before_block(d) || self.mob_hit(lp).is_some_and(|m| m.1 < d) {
+        if !self.before_block(lp, d) || self.mob_hit(lp).is_some_and(|m| m.1 < d) {
             return false;
         }
         if lp.common.lv.entities.item_frames[i].fixed {
@@ -528,7 +528,7 @@ impl crate::game::ServerGame<'_> {
         }
         if by_player && !drops.is_empty() {
             let tool = self.common.held(&lp.common).cloned();
-            let player = Some(self.native_acting_id());
+            let player = Some(self.native_acting_id(lp));
             self.native_use_drops(lp, 
                 "",
                 c,
@@ -540,7 +540,7 @@ impl crate::game::ServerGame<'_> {
             );
         }
         for stack in drops {
-            self.spawn_item(stack, at, [0.0; 3], 10);
+            self.spawn_item(lp, stack, at, [0.0; 3], 10);
         }
     }
     /// `ServerExplosion.hurtEntities` for item frames: a frame within the blast
@@ -646,7 +646,7 @@ impl crate::game::ServerGame<'_> {
     pub fn tick_item_frames(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         // ServerLevel.tick: only entities in entity-ticking chunks tick.
         let ticking = self.entity_ticking_area(lp);
-        let mut round = self.native_tick_round();
+        let mut round = self.native_tick_round(lp);
         // The frame whose tick just ended: it hears its Post before the next one's Pre.
         let mut told = None;
         // EntityTickList copy-on-iterate: while a listener may remove frames, the round visits

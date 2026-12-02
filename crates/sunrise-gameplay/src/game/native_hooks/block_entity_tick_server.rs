@@ -60,7 +60,7 @@ impl<'g, 'w> ResidentBlockEntityAccess<'g, 'w> {
         }
     }
 
-    pub(in crate::game) fn on_load(lp: &crate::game::server_side::ServerTurn, 
+    pub(in crate::game) fn on_load(lp: &'g mut crate::game::server_side::ServerTurn, 
         game: &'g mut crate::game::ServerGame<'w>,
         subject: BlockEntityRef,
     ) -> Self {
@@ -327,7 +327,7 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
     ) -> Result<bool, TransactionScopeError> {
         let (subject, loan) = (self.subject, self.loan);
         let committed = self.game.scoped_storage(self.lp, |game, self.lp, tx| {
-            let mut child = ResidentBlockEntityAccess::new(&*self.lp, game, subject, loan);
+            let mut child = ResidentBlockEntityAccess::new(&mut *self.lp, game, subject, loan);
             call(&mut child, tx).then_some(child.items_changed)
         })?;
         if let Some(changed) = committed {
@@ -409,10 +409,10 @@ impl crate::game::ServerGame<'_> {
 }
 
 impl<'g, 'w> ResidentBlockEntityAccess<'g, 'w> {
-    pub fn blockless(lp: &crate::game::server_side::ServerTurn, game: &'g mut crate::game::ServerGame<'w>) -> Self {
+    pub fn blockless(lp: &'g mut crate::game::server_side::ServerTurn, game: &'g mut crate::game::ServerGame<'w>) -> Self {
         Self::new(lp, game, None, Loan::OnLoad)
     }
-    pub fn for_handle(lp: &crate::game::server_side::ServerTurn, 
+    pub fn for_handle(lp: &'g mut crate::game::server_side::ServerTurn, 
         game: &'g mut crate::game::ServerGame<'w>,
         subject: BlockEntityRef,
         state: BlockStateId,

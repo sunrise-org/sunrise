@@ -785,7 +785,7 @@ impl crate::game::ServerGame<'_> {
         self.server.game_tests.0.ticker = infos;
         self.server.game_tests.0.ticking = false;
         if std::mem::take(&mut self.server.game_tests.0.halting) {
-            self.clear_game_tests();
+            self.clear_game_tests(lp);
         }
     }
 
@@ -1162,13 +1162,13 @@ impl crate::game::ServerGame<'_> {
     fn test_block_entity(&self, lp: &crate::game::server_side::ServerTurn, info: &Info, relative: Pos) -> Result<Pos, TestError> {
         let absolute = self.test_absolute_pos(lp, info, relative);
         match lp.common.lv.world.block_entities.get(&absolute) {
-            None => Err(self.pos_assertion(
+            None => Err(self.pos_assertion(lp, 
                 info,
                 relative,
                 Text::translate("test.error.missing_block_entity", &[]),
             )),
             Some(BlockEntity::TestBlock(_)) => Ok(absolute),
-            Some(other) => Err(self.pos_assertion(
+            Some(other) => Err(self.pos_assertion(lp, 
                 info,
                 relative,
                 Text::translate(
@@ -1334,7 +1334,7 @@ impl crate::game::ServerGame<'_> {
     /// and the runner's batch listener.
     pub fn test_finished(&mut self, lp: &mut crate::game::server_side::ServerTurn, info: &Info) {
         let passed = info.error.is_none();
-        self.report_game_test(info, passed);
+        self.report_game_test(lp, info, passed);
         // TestSummaryDisplayer: only the tests the command started (the
         // listener is not passed on to a rerun's copy).
         let Some(runner) = self.server.game_tests.0.runner.as_mut() else {
@@ -1412,7 +1412,7 @@ impl crate::game::ServerGame<'_> {
             self.remove_test_barriers(lp, info.pos);
         } else if halt {
             lp.lv.streaming.clear_forced();
-            self.clear_game_tests();
+            self.clear_game_tests(lp);
             return;
         }
         let Some(runner) = self.server.game_tests.0.runner.as_mut() else {

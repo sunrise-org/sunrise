@@ -419,7 +419,7 @@ impl ServerGame<'_> {
         ) {
             lp.pl.combat.0.melee_mob = Some(mob);
         }
-        let _ = self.handle_mob_events(vec![e]);
+        let _ = self.handle_mob_events(lp, vec![e]);
         // Used up by the hit; a blow that hurt nobody leaves it to no other.
         lp.pl.combat.0.melee_mob = None;
     }

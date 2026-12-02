@@ -523,12 +523,12 @@ impl crate::game::ServerGame<'_> {
         }
         let Some(p) = lp.common.pl.player.as_ref() else {
             self.common.put_back_dropped(&mut lp.common, items);
-            self.spawn_destroyed_contents(destroyed);
+            self.spawn_destroyed_contents(lp, destroyed);
             return;
         };
         if p.health.dead_or_dying() || self.common.spectator(&lp.common) {
             self.common.put_back_dropped(&mut lp.common, items);
-            self.spawn_destroyed_contents(destroyed);
+            self.spawn_destroyed_contents(lp, destroyed);
             return;
         }
         let w = f64::from(p.dimensions.width) / 2.0;
@@ -548,7 +548,7 @@ impl crate::game::ServerGame<'_> {
         let own = self.common.level.ensure_player_uuid();
         self.native_player_pickups(lp, &mut items, (min, max), feet, own);
         self.common.put_back_dropped(&mut lp.common, items);
-        self.spawn_destroyed_contents(destroyed);
+        self.spawn_destroyed_contents(lp, destroyed);
     }
     #[inline(always)]
     fn hand_back_dropped(
@@ -636,9 +636,9 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ItemUtils.onContainerDestroyed`: spilled stacks use their own constructor
     /// motion (0.2 up and ±0.1 sideways), leaving the level random untouched.
-    pub fn spawn_destroyed_contents(&mut self, destroyed: Vec<(ItemStack, Vec3)>) {
+    pub fn spawn_destroyed_contents(&mut self, lp: &mut crate::game::server_side::ServerTurn, destroyed: Vec<(ItemStack, Vec3)>) {
         for (stack, at) in destroyed {
-            self.spawn_item_own(stack, [at.x, at.y, at.z], 0);
+            self.spawn_item_own(lp, stack, [at.x, at.y, at.z], 0);
         }
     }
     /// `ExperienceOrb.award`: orbs of the largest sizes; each draws the id
@@ -1008,7 +1008,7 @@ impl crate::game::ServerGame<'_> {
         {
             let orb = mod_api::ExperienceOrbRef::new(mod_api::EntityRef::new(epoch, orb_id));
             let mut canceled = false;
-            let player = self.native_acting_id();
+            let player = self.native_acting_id(lp);
             let dimension = lp.common.lv.dim.id();
             self.native_pickup_xp(player, dimension, orb, &mut canceled);
             if canceled {
@@ -1172,7 +1172,7 @@ impl crate::game::ServerGame<'_> {
             stacks.extend(lp.common.pl.offhand.take());
             stacks.extend(lp.common.pl.equipment.take_all());
             stacks.retain(|s| s.enchantment_level("minecraft:vanishing_curse") == 0);
-            self.apply_equipment();
+            self.apply_equipment(lp);
         }
         let stacks = stacks.into_iter().map(|stack| (stack, at, 0)).collect();
         let mut random = random_source::entity();
@@ -1278,7 +1278,7 @@ impl crate::game::ServerGame<'_> {
             pos,
             block_drops,
         ) {
-            self.spawn_item_own(stack, at, 10);
+            self.spawn_item_own(lp, stack, at, 10);
         }
     }
 
@@ -1330,7 +1330,7 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         }
-        self.spawn_item(stack, p, v, 10);
+        self.spawn_item(lp, stack, p, v, 10);
     }
 
     /// Player.drop: thrown from the eyes along the view direction. True when
@@ -1384,7 +1384,7 @@ impl crate::game::ServerGame<'_> {
         let uuid = thrown_from_hand.then(|| self.acting_player_uuid(lp));
         // Only `drop(.., false)` tosses ask `item_toss`: a death's scatter (`randomly`) does not.
         let id = if randomly {
-            self.spawn_item(thrown, at, v, 40);
+            self.spawn_item(lp, thrown, at, v, 40);
             self.server.next_entity
         } else {
             self.toss_item(lp, thrown, at, v, uuid)?

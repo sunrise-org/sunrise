@@ -29,7 +29,7 @@ impl SideLevel for crate::game::server_side::ServerAt<'_, '_> {
     }
 
     fn living_target_alive(&self, id: u32) -> bool {
-        self.g.side_living_target_alive(id)
+        self.g.side_living_target_alive(&*self.lp, id)
     }
 
     fn hit_reads(&self) -> Option<sunrise_sim::health::HitReads<'_>> {
@@ -65,7 +65,7 @@ impl SideLevel for crate::game::server_side::ServerAt<'_, '_> {
 }
 
 impl crate::game::ServerGame<'_> {
-    pub fn mob_world_base<'s>(&'s self, lp: &crate::game::server_side::ServerTurn, others: &'s [Seen]) -> MobWorld<'s> {
+    pub fn mob_world_base<'s>(&'s self, lp: &mut 's crate::game::server_side::ServerTurn, others: &'s [Seen]) -> MobWorld<'s> {
         lp.common.lv.world.enable_path_type_cache();
         self.mob_world_base_with(lp, 
             others,

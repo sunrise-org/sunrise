@@ -2000,7 +2000,7 @@ pub(in crate::game) struct ServerConstructEffects {
 
 impl<'a> ServerGame<'a> {
     /// A logical server game (dedicated server or integrated server thread).
-    pub fn new(lp: &crate::game::server_side::ServerTurn, 
+    pub fn new(lp: &mut crate::game::server_side::ServerTurn, 
         res: &'a Arc<Resources>,
         pack: PackResources,
         options: Options,

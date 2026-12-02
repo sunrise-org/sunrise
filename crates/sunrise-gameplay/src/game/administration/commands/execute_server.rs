@@ -83,7 +83,7 @@ impl crate::game::ServerGame<'_> {
             ));
         }
         if c.has("score") {
-            return self.condition_score(c).map(flag);
+            return self.condition_score(lp, c).map(flag);
         }
         if c.has("blocks") {
             return self.condition_blocks(lp, c);

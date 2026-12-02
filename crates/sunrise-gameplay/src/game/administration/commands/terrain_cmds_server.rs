@@ -198,7 +198,7 @@ impl crate::game::ServerGame<'_> {
                         let complete = lp.common.pl.creative;
                         if let Some(rest) = g.add_stack_to_inventory(lp, d.clone()) {
                             let p = g.source_position(lp);
-                            g.spawn_item(rest, [p[0], p[1] + 1.32, p[2]], [0.0; 3], 0);
+                            g.spawn_item(lp, rest, [p[0], p[1] + 1.32, p[2]], [0.0; 3], 0);
                             complete
                         } else {
                             true
@@ -220,7 +220,7 @@ impl crate::game::ServerGame<'_> {
                     0.2,
                     r.next_double() * 0.2 - 0.1,
                 ];
-                self.spawn_item(d.clone(), at, v, 10);
+                self.spawn_item(lp, d.clone(), at, v, 10);
                 used.push(d.clone());
             }
         } else if literals.iter().any(|l| l == "insert") {

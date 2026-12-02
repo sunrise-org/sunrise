@@ -13,7 +13,7 @@ impl crate::game::ServerGame<'_> {
     /// living entity or target, one outside the level in place, or on a
     /// client.
     pub(in crate::game) fn living_has_line_of_sight(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         target: EntityRef,
     ) -> Option<bool> {
@@ -101,7 +101,7 @@ impl crate::game::ServerGame<'_> {
                         (moved, events, teleported)
                     },
                 );
-                let _ = self.handle_mob_events(events);
+                let _ = self.handle_mob_events(lp, events);
                 // `teleportTo` is one position update, told at once.
                 if let Some((from, to)) = teleported {
                     let (from, to) = ([from.x, from.y, from.z], [to.x, to.y, to.z]);

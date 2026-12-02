@@ -132,13 +132,13 @@ impl ServerGame<'_> {
         if let Some(rest) = left {
             // spawnAtLocation(level, stack, 0.5F)
             let p = lp.common.lv.entities.mobs[i].core.position;
-            self.spawn_item(rest, [p.x, p.y + 0.5, p.z], [0.0, 0.2, 0.0], 10);
+            self.spawn_item(lp, rest, [p.x, p.y + 0.5, p.z], [0.0, 0.2, 0.0], 10);
         }
     }
     /// `BehaviorUtils.throwItem`: toss a stack from a villager's hand toward
     /// a point.
     pub(in crate::game::server_side) fn villager_throw(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         from: Vec3,
         eye: f64,
         to: Vec3,
@@ -148,7 +148,7 @@ impl ServerGame<'_> {
         let k = f64::from(0.3_f32);
         let at = [from.x, eye - k, from.z];
         let d = Vec3::new(to.x - from.x, to.y - from.y, to.z - from.z).normalize();
-        self.spawn_item(stack, at, [d.x * k, d.y * k, d.z * k], 10);
+        self.spawn_item(lp, stack, at, [d.x * k, d.y * k, d.z * k], 10);
     }
 
     /// `TradeWithVillager.tick` for one pair: gossip (at most once in 1200
@@ -169,7 +169,7 @@ impl ServerGame<'_> {
             &professions,
         );
         for stack in meeting.thrown {
-            self.villager_throw(meeting.from, meeting.eye, meeting.to, stack);
+            self.villager_throw(lp, meeting.from, meeting.eye, meeting.to, stack);
         }
         if meeting.gossiped {
             self.villager_golem_check(lp, a, 5);

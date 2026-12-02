@@ -21,7 +21,7 @@ impl crate::game::ServerGame<'_> {
         if mod_api::__private::listened(mod_api::HookId::ItemToss)
             && let Some(item) = self.native_item_handle(id)
         {
-            let player = self.native_acting_id();
+            let player = self.native_acting_id(lp);
             let mut canceled = false;
             self.common.native_lifecycle.held_joins.push(id);
             self.native_item_toss(player, item, &mut canceled);

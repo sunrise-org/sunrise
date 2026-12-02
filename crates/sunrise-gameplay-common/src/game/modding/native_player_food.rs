@@ -16,7 +16,7 @@ pub trait NativePlayerFoodGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `Player.canEat(always)`: an invulnerable player (creative), `always`
     /// (food that can always be eaten) or a food level below 20.
     fn player_can_eat(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef, always: bool) -> Option<bool> {
-        let invulnerable = self.player_abilities(player)?.invulnerable;
+        let invulnerable = self.player_abilities(lp, player)?.invulnerable;
         Some(invulnerable || always || self.player_needs_food(lp, player)?)
     }
 

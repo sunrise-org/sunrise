@@ -55,7 +55,7 @@ impl ServerGame<'_> {
             lp.pl.attack_ticks = 0;
         }
         if changed {
-            self.apply_equipment();
+            self.apply_equipment(lp);
         }
         lp.pl.attack_item = main.map(|s| s.item.clone());
     }

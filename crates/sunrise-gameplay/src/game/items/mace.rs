@@ -343,7 +343,7 @@ impl ServerGame<'_> {
         });
         lp.common.lv.entities.mobs[index].outbox = rest;
         let killed = hurt && old_health > 0.0 && !lp.common.lv.entities.mobs[index].alive();
-        let _ = self.handle_mob_events(hits);
+        let _ = self.handle_mob_events(lp, hits);
         let Some(index) = self
             .common
             .mob_index

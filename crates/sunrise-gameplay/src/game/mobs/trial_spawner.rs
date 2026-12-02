@@ -318,7 +318,7 @@ impl crate::game::ServerGame<'_> {
                         let at = m.core.position;
                         let drops = sunrise_sim::mobs::drops::drop_preserved_equipment(m);
                         for stack in drops {
-                            self.spawn_at_location(at, 0.0, stack);
+                            self.spawn_at_location(lp, at, 0.0, stack);
                         }
                         self.remove_mob_now(lp, id, false);
                     }

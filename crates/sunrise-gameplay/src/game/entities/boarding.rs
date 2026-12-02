@@ -498,7 +498,7 @@ impl ServerGame<'_> {
             .find(|m| m.core.id == vehicle)
             .map(|m| m.extra.effects.iter().map(|e| m.active_effect(e)).collect())
             .unwrap_or_default();
-        let passengers = self.passenger_order(vehicle);
+        let passengers = self.passenger_order(lp, vehicle);
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };

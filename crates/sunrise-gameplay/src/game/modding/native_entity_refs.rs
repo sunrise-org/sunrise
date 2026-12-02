@@ -561,7 +561,7 @@ impl crate::game::ServerGame<'_> {
             return mod_api::LevelWriteHost::remove_block(&mut host, pos, moved);
         }
         let (state, flags) = self.level_removal_write(lp, pos, moved);
-        let changed = self.set_block_live(pos, state, flags, false);
+        let changed = self.set_block_live(lp, pos, state, flags, false);
         let _ = self.server_process_level_events(lp);
         changed
     }
@@ -852,7 +852,7 @@ impl crate::game::ServerGame<'_> {
             Some(target) => self.native_entity_kind_key(lp, target),
             None => {
                 if self.common.native_lifecycle.epoch() == Some(entity.epoch())
-                    && let Some((_, mob)) = self.mob_in_other_level(entity.id())
+                    && let Some((_, mob)) = self.mob_in_other_level(lp, entity.id())
                 {
                     return mob.kind.type_key;
                 }
@@ -866,7 +866,7 @@ impl crate::game::ServerGame<'_> {
     /// profile's). API 373.
     pub fn entity_uuid(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<u128> {
         if self.common.native_lifecycle.epoch() == Some(entity.epoch())
-            && self.mob_in_other_level(entity.id()).is_some()
+            && self.mob_in_other_level(lp, entity.id()).is_some()
         {
             return self
                 .common
@@ -893,7 +893,7 @@ impl crate::game::ServerGame<'_> {
         let key = match self.native_entity_target(lp, entity) {
             Some(t) => self.target_level(lp, t).key(),
             None if self.common.native_lifecycle.epoch() == Some(entity.epoch()) => {
-                self.mob_in_other_level(entity.id())?.0.key()
+                self.mob_in_other_level(lp, entity.id())?.0.key()
             }
             None => return None,
         };
