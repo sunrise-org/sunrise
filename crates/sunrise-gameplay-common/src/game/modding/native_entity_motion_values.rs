@@ -66,7 +66,7 @@ pub trait NativeEntityMotionValuesGameExt1<'__sg>: crate::game::SideGame<'__sg> 
             return Some(g.on_ground);
         }
         if let Target::Hook(id) = t
-            && let Some(on_ground) = self.side_fishing_hook_on_ground(id)
+            && let Some(on_ground) = self.side_fishing_hook_on_ground(lp, id)
         {
             return Some(on_ground);
         }

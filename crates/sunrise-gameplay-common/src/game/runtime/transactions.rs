@@ -1318,7 +1318,7 @@ pub struct StorageScope<'a, 'g, S: crate::game::SideGame<'g>> {
 }
 
 impl<'g, S: crate::game::SideGame<'g>> StorageScope<'_, 'g, S> {
-    pub fn close(mut self, lp: &mut crate::game::Turn<S::TurnSide>, commit: bool) -> Option<StorageSettlement> {
+    pub fn close(mut self, commit: bool) -> Option<StorageSettlement> {
         self.frame
             .take()
             .and_then(|frame| self.game.close_storage_frame(&mut *self.lp, frame, commit))
@@ -1456,7 +1456,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         let frame = self.open_storage_transaction(lp);
         let mut guard = StorageScope::new(self, lp, Some(frame));
         let (out, commit) = f(&mut *guard.game, &mut *guard.lp, frame);
-        let settled = guard.close(lp, commit).unwrap_or(if commit {
+        let settled = guard.close(commit).unwrap_or(if commit {
             StorageSettlement::Refused
         } else {
             StorageSettlement::Aborted

@@ -5,8 +5,8 @@ use sunrise_items::items::ItemStack;
 
 pub trait ItemsSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     #[inline(always)]
-    fn side_fishing_hook_on_ground(&self, id: u32) -> Option<bool> {
-        <Self::State as SideOps>::side_fishing_hook_on_ground(self, id)
+    fn side_fishing_hook_on_ground(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> Option<bool> {
+        <Self::State as SideOps>::side_fishing_hook_on_ground(lp, self, id)
     }
 
     #[inline(always)]
