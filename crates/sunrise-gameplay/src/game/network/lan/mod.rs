@@ -55,6 +55,9 @@ pub struct LanHost {
     pub players_told_left: bool,
     pub settings: LanSettings,
     pub play: HashMap<u32, crate::game::server_side::lan_actions_server::PlayerBoxes>,
+    /// The host's (or the console's) boxes while a guest acts.
+    pub(in crate::game) local_player:
+        Option<crate::game::server_side::lan_actions_server::PlayerBoxes>,
     /// Each guest's menu owners, outside `play` (`as_guest` lifts that).
     pub menus: HashMap<u32, super::lan_menus::GuestMenus>,
     /// Blocks broken this tick (their sound is a level event for the guests).
@@ -422,6 +425,7 @@ impl crate::game::ServerGame<'_> {
             spawn_joins: Vec::new(),
             settings: LanSettings { port, ..settings },
             play: HashMap::new(),
+            local_player: None,
             menus: HashMap::new(),
             broken: Vec::new(),
             mob_state: HashMap::new(),
@@ -3411,6 +3415,7 @@ impl LanHost {
             players_told_left: false,
             spawn_joins: Vec::new(),
             play: Default::default(),
+            local_player: None,
             menus: Default::default(),
             broken: Default::default(),
             mob_state: Default::default(),
@@ -5822,6 +5827,7 @@ pub(in crate::game) mod merchant_packet_tests {
                     force_game_mode: false,
                 },
                 play: Default::default(),
+                local_player: None,
                 menus: Default::default(),
                 broken: Default::default(),
                 mob_state: Default::default(),

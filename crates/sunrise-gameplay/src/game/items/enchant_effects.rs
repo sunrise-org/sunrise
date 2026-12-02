@@ -361,7 +361,7 @@ impl ServerGame<'_> {
         if let Some(player) = self.combat_player(id as u32) {
             let motion = match player {
                 CombatPlayer::InPlace => self.common.pl.player.as_deref(),
-                CombatPlayer::Displaced(_, body) => Some(body),
+                CombatPlayer::Spare(spare) => spare.common.player.as_deref(),
                 CombatPlayer::Parked(guest) => guest.motion.as_deref(),
             };
             return Some(EnchantmentActor {
@@ -407,9 +407,9 @@ impl ServerGame<'_> {
                     .as_mut()
                     .map(|p| effect(&mut p.random));
             }
-            Some(CombatPlayer::Displaced(depth, _)) => {
-                return self.server.lan_displaced_players.0[depth]
-                    .boxes
+            Some(CombatPlayer::Spare(_)) => {
+                return self
+                    .outer_boxes_mut(0)?
                     .common
                     .player
                     .as_mut()
@@ -502,7 +502,9 @@ impl ServerGame<'_> {
             Some(CombatPlayer::InPlace) => {
                 return self.common.pl.player.as_ref().map(|p| copy(&p.random));
             }
-            Some(CombatPlayer::Displaced(_, body)) => return Some(copy(&body.random)),
+            Some(CombatPlayer::Spare(spare)) => {
+                return spare.common.player.as_deref().map(|p| copy(&p.random));
+            }
             Some(CombatPlayer::Parked(guest)) => {
                 return guest.motion.as_deref().map(|p| copy(&p.random));
             }
@@ -690,8 +692,9 @@ impl ServerGame<'_> {
         }
         match self.combat_player(id) {
             Some(CombatPlayer::InPlace) => Some(Target::Player),
+            Some(CombatPlayer::Parked(guest)) if self.outer_depth(guest.conn).is_some() => None,
             Some(CombatPlayer::Parked(guest)) => Some(Target::Guest(guest.conn)),
-            Some(CombatPlayer::Displaced(..)) => None,
+            Some(CombatPlayer::Spare(_)) => None,
             None => self.level_entity(id as i32),
         }
     }
@@ -1140,8 +1143,9 @@ impl ServerGame<'_> {
                 self.server.pl.lan_acting,
                 sunrise_sim::lan::playerdata::ints_uuid(self.acting_player_uuid()),
             )),
+            CombatPlayer::Parked(guest) if self.outer_depth(guest.conn).is_some() => None,
             CombatPlayer::Parked(guest) => Some((Some(guest.conn), guest.uuid)),
-            CombatPlayer::Displaced(..) => None,
+            CombatPlayer::Spare(_) => None,
         });
         if self.lightning_strike_allowed(
             player.map(|(_, uuid)| uuid),

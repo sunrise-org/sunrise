@@ -375,28 +375,33 @@ fn player_transit(game: &ServerGame<'_>, items: &Items) -> Group {
         optional_tag(h, guest.saved.as_ref());
         hash_guest(game, h, guest, items, None);
     }
-    let displaced = &game.server.lan_displaced_players.0;
-    displaced.len().hash(&mut group.hash);
-    for player in displaced {
-        let h = group.row(player.record_conn, JoinSeq::UNJOINED);
+    let open_turns = game.server.lan_guest_swaps.len();
+    open_turns.hash(&mut group.hash);
+    for depth in 0..open_turns {
+        let (Some(boxes), Some(borrower)) = (game.outer_boxes(depth), game.borrower_at(depth))
+        else {
+            continue;
+        };
+        let body = game.outer_body(depth);
+        let h = group.row(borrower, JoinSeq::UNJOINED);
         (
-            &player.boxes.server.lan_acting_name,
-            player.boxes.server.lan_acting_uuid,
-            player.boxes.server.lan_acting_fake,
-            std::mem::discriminant(&player.boxes.common.mode),
-            player.dimension.id(),
-            player.input_sneak,
-            player.boxes.common.selected,
-            player.boxes.common.riding,
-            rotation([player.boxes.common.yaw, player.boxes.common.pitch]),
-            player.boxes.common.experience.level,
-            player.boxes.common.experience.progress.to_bits(),
-            player.boxes.common.experience.total,
+            &boxes.server.lan_acting_name,
+            boxes.server.lan_acting_uuid,
+            boxes.server.lan_acting_fake,
+            std::mem::discriminant(&boxes.common.mode),
+            boxes.server.parked_in.map_or("", |dim| dim.id()),
+            boxes.server.acting_input.sneak,
+            boxes.common.selected,
+            boxes.common.riding,
+            rotation([boxes.common.yaw, boxes.common.pitch]),
+            boxes.common.experience.level,
+            boxes.common.experience.progress.to_bits(),
+            boxes.common.experience.total,
         )
             .hash(h);
-        player.boxes.common.stats.values.hash(h);
-        player.boxes.common.player.is_some().hash(h);
-        if let Some(body) = &player.boxes.common.player {
+        boxes.common.stats.values.hash(h);
+        body.is_some().hash(h);
+        if let Some(body) = body {
             (
                 body.entity_id,
                 body.health.health().to_bits(),

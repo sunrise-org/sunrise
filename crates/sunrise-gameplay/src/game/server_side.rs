@@ -1271,9 +1271,6 @@ pub struct ServerState {
     /// the next server tick asks every mod for its commands and resends them.
     pub native_commands:
         ServerOnly<sunrise_gameplay_common::game::native_server::NativeCommandState>,
-    /// Bodies and their statistics displaced by guest turns, outer first.
-    pub(in crate::game::server_side) lan_displaced_players:
-        ServerOnly<Vec<lan_actions_server::DisplacedPlayer>>,
     /// A fake player's `perform_action` in progress, and what it refused.
     pub fake_action:
         ServerOnly<std::sync::Arc<sunrise_gameplay_common::game::native_server::FakeAction>>,
@@ -1418,6 +1415,8 @@ pub struct ServerPlayer {
     pub(in crate::game) score_recorded: sunrise_gameplay_common::game::scoreboard_common::Recorded,
     /// The guest's player-mount entry of the sculk tables (`SculkState::mounts`), while it is out of them.
     pub(in crate::game) sculk_mount: Option<(u32, [f64; 3])>,
+    /// The level the player's body was in when a nested turn put it aside.
+    pub(in crate::game) parked_in: Option<sunrise_gameplay_common::game::Dim>,
 }
 
 impl ServerState {
@@ -1598,6 +1597,7 @@ impl ServerState {
                 left_game: Default::default(),
                 score_recorded: Default::default(),
                 sculk_mount: Default::default(),
+                parked_in: None,
             }),
             be_anims,
             settings,
@@ -1724,7 +1724,6 @@ impl ServerState {
             creative_catalog,
             game_tests: ws.game_tests,
             native_commands: ws.native_commands,
-            lan_displaced_players: ws.lan_displaced_players,
             fake_action: ws.fake_action,
             server_lists: ws.server_lists,
             user_cache: None,

@@ -93,6 +93,6 @@ pub mod turn_state;
 #[path = "turns_server.rs"]
 pub(in crate::game) mod turns;
 pub(in crate::game) use interaction::Struck;
-pub(in crate::game) use turn_state::{CombatPlayer, DisplacedPlayer};
+pub(in crate::game) use turn_state::CombatPlayer;
 
 include!("shared_server.rs");

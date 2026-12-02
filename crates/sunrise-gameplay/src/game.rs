@@ -757,8 +757,6 @@ pub(in crate::game) struct WrappedServerInit {
     native_commands:
         server_side::ServerOnly<sunrise_gameplay_common::game::native_server::NativeCommandState>,
     lan_building_boxes: server_side::ServerOnly<server_side::building_players::BuildingPlayers>,
-    lan_displaced_players:
-        server_side::ServerOnly<Vec<server_side::lan_actions_server::DisplacedPlayer>>,
     fake_action: server_side::ServerOnly<
         std::sync::Arc<sunrise_gameplay_common::game::native_server::FakeAction>,
     >,
@@ -801,7 +799,6 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             game_tests: server_side::ServerOnly::new(game_tests::GameTests::default()),
             native_commands: server_side::ServerOnly::new(Default::default()),
             lan_building_boxes: server_side::ServerOnly::new(Default::default()),
-            lan_displaced_players: server_side::ServerOnly::new(Vec::new()),
             fake_action: server_side::ServerOnly::new(Default::default()),
             server_lists: server_side::ServerOnly::new(None),
             cmds: server_side::ServerOnly::new(Default::default()),

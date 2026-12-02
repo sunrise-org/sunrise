@@ -161,20 +161,15 @@ fn displaced_player_seats<'a>(
     game: &'a ServerGame<'_>,
     vehicle: u32,
 ) -> impl Iterator<Item = (i64, u32)> + 'a {
-    game.server
-        .lan_displaced_players
-        .0
-        .iter()
-        .filter_map(move |frame| {
-            if frame.boxes.server.lan_acting_uuid.is_none()
-                && frame.boxes.common.riding == Some(vehicle)
-                && let Some(body) = &frame.boxes.common.player
-            {
-                Some((game.server.riding_order, body.entity_id as u32))
-            } else {
-                None
-            }
-        })
+    game.outer_boxes(0).into_iter().filter_map(move |spare| {
+        if spare.common.riding == Some(vehicle)
+            && let Some(body) = &spare.common.player
+        {
+            Some((game.server.riding_order, body.entity_id as u32))
+        } else {
+            None
+        }
+    })
 }
 
 #[inline(always)]
@@ -420,15 +415,14 @@ impl ServerGame<'_> {
         {
             return guest.vehicle;
         }
-        if let Some(frame) = self.server.lan_displaced_players.0.iter().find(|f| {
-            f.boxes.server.lan_acting_uuid.is_none()
-                && f.boxes
-                    .common
-                    .player
-                    .as_ref()
-                    .is_some_and(|b| b.entity_id as u32 == rider)
+        if let Some(spare) = self.outer_boxes(0).filter(|spare| {
+            spare
+                .common
+                .player
+                .as_ref()
+                .is_some_and(|b| b.entity_id as u32 == rider)
         }) {
-            return frame.boxes.common.riding;
+            return spare.common.riding;
         }
         self.vehicle_of_any(rider)
     }

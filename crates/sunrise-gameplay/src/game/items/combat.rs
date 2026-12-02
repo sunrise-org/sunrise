@@ -1096,7 +1096,15 @@ impl crate::game::ServerGame<'_> {
                     .player
                     .as_ref()
                     .is_some_and(|p| p.health.health() > 0.0),
-                CombatPlayer::Displaced(_, body) => body.health.health() > 0.0,
+                CombatPlayer::Spare(spare) => spare
+                    .common
+                    .player
+                    .as_ref()
+                    .is_some_and(|body| body.health.health() > 0.0),
+                CombatPlayer::Parked(guest) if self.outer_depth(guest.conn).is_some() => guest
+                    .motion
+                    .as_ref()
+                    .is_some_and(|body| body.health.health() > 0.0),
                 CombatPlayer::Parked(guest) => {
                     guest.health > 0.0 && !guest.dead && guest.body_present()
                 }

@@ -296,6 +296,7 @@ fn nested_guest_turns_keep_the_player_boxes_and_restore_the_outer_values() {
                 assert_eq!(in_game(game), slot13);
                 assert_eq!(game.common.pl.selected, 6);
                 assert_eq!(game.server.pl.lan_acting, Some(13));
+                assert_eq!(resting(game, 12), slot12, "12 rests in its own slot");
             })
             .unwrap();
             assert_eq!(in_game(game), slot12);
@@ -2261,3 +2262,71 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 use sunrise_gameplay_common::game::native_menu_refs_common::NativeMenuRefsCommonGameExt1;
 
 use sunrise_gameplay_common::game::native_server::NativeServerGameExt1;
+
+/// What a guest hears about the riders left on a vehicle it gets out of, in a turn of its own and
+/// in a turn nested in another guest's: the same list wherever the other riders are parked.
+#[test]
+#[ignore = "daily"]
+fn a_guest_leaving_a_vehicle_hears_who_still_rides_it() {
+    use sunrise_protocol::packets::play::Clientbound as C;
+    use sunrise_sim::lan::Out;
+    fn heard(rx: &std::sync::mpsc::Receiver<Out>, boat: u32) -> Vec<Vec<i32>> {
+        rx.try_iter()
+            .flat_map(|packet| match packet {
+                Out::Packet(body) => vec![body],
+                Out::Packets(bodies) => bodies,
+                Out::Disconnect(_) => Vec::new(),
+            })
+            .filter_map(|body| {
+                let mut reader = sunrise_protocol::buf::Reader::new(&body);
+                let id = reader.varint().ok()?;
+                match C::decode(id, reader.rest()).ok()? {
+                    C::SetPassengers(p) if p.vehicle == boat as i32 => Some(p.passengers),
+                    _ => None,
+                }
+            })
+            .collect()
+    }
+    with_guests(|game| {
+        place_host(game);
+        let boat = summon_stand(game).id();
+        let (tx12, rx12) = std::sync::mpsc::channel();
+        let (tx13, rx13) = std::sync::mpsc::channel();
+        for (conn, tx) in [(12, tx12), (13, tx13)] {
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .update_guest(conn, |g| {
+                    g.sender = PlayerSender::new(tx, Arc::default());
+                    g.vehicle = Some(boat);
+                    g.vehicle_order = i64::from(conn);
+                })
+                .unwrap();
+            game.as_guest(conn, |_| {}).unwrap();
+        }
+        game.common.pl.riding = Some(boat);
+        let _ = (heard(&rx12, boat), heard(&rx13, boat));
+        // The host stays aboard while guest 12 gets out in its own turn.
+        game.as_guest(12, |game| game.common.pl.riding = None)
+            .unwrap();
+        let alone = heard(&rx12, boat);
+        // Both guests aboard, 12 acting and 13 getting out in its turn nested in 12's.
+        game.server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .update_guest(12, |g| g.vehicle = Some(boat))
+            .unwrap();
+        game.as_guest(12, |game| {
+            game.as_guest(13, |game| game.common.pl.riding = None)
+                .unwrap();
+        })
+        .unwrap();
+        let nested = heard(&rx13, boat);
+        assert_eq!(alone, [[13]]);
+        assert_eq!(nested, [[99, 12]]);
+    });
+}

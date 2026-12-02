@@ -1,15 +1,41 @@
 use super::*;
+use sunrise_sim::lan::guest::Guest;
 
-/// Bring a value in from the hub row for a turn: the row takes the outer player's, the outer box the guest box's stale one.
+/// Bring a value in from the hub row for a turn: the row takes the lender's, the outer box the guest box's stale one.
 fn rotate_in<T>(guest: &mut T, outer: &mut T, row: &mut T) {
     std::mem::swap(row, outer);
     std::mem::swap(outer, guest);
 }
 
-/// The reverse of `rotate_in`: the outer player's value back to its box, the guest's to the row.
+/// The reverse of `rotate_in`: the lender's value back to its box, the guest's to the row.
 fn rotate_out<T>(guest: &mut T, outer: &mut T, row: &mut T) {
     std::mem::swap(outer, row);
     std::mem::swap(row, guest);
+}
+
+/// Exchange a suspended guest's own values with what its hub row holds while that guest is
+/// the player in place: its boxes hold the lender's (the host's) and its row its own, or the
+/// reverse. Used when a nested turn puts the guest aside and when it comes back.
+fn swap_rested_fields(
+    boxes: &mut PlayerBoxes,
+    level: &mut sunrise_gameplay_common::game::Level,
+    g: &mut Guest,
+) {
+    let (c, s) = (&mut *boxes.common, &mut *boxes.server);
+    std::mem::swap(&mut c.inventory, &mut g.inventory);
+    std::mem::swap(&mut c.armor, &mut g.armor);
+    std::mem::swap(&mut s.location_armor, &mut g.location_armor);
+    std::mem::swap(&mut c.offhand, &mut g.offhand);
+    std::mem::swap(&mut c.equipment, &mut g.equipment);
+    std::mem::swap(&mut c.carried, &mut g.carried);
+    std::mem::swap(&mut s.ender_items, &mut g.ender_items);
+    std::mem::swap(&mut c.adv_progress, &mut g.advancements);
+    std::mem::swap(&mut c.adv_changed, &mut g.advancements_changed);
+    std::mem::swap(&mut c.adv_unlocked, &mut g.recipes_unlocked);
+    std::mem::swap(&mut c.potion_effects, &mut g.effects);
+    std::mem::swap(&mut level.recipe_book, &mut g.recipe_book);
+    std::mem::swap(&mut level.player_extra, &mut g.saved);
+    std::mem::swap(&mut level.last_death, &mut g.last_death);
 }
 
 type ExitFault = Box<dyn std::any::Any + Send>;
@@ -61,9 +87,9 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// Resolve a recorded player entity id even when a nested turn has lent
-    /// the acting slot to another body. A displaced guest's hub row still
-    /// names them, but it does not own their body or stats.
+    /// Resolve a recorded player entity id even when a nested turn has put that player
+    /// aside: a suspended guest is a parked guest in the hub (see [`Self::outer_depth`]); the
+    /// host's or console's player is the spare.
     pub fn combat_player(&self, id: u32) -> Option<CombatPlayer<'_>> {
         if self
             .common
@@ -74,31 +100,90 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(CombatPlayer::InPlace);
         }
-        if let Some((depth, body)) = self
-            .server
-            .lan_displaced_players
-            .0
-            .iter()
-            .enumerate()
-            .rev()
-            .find_map(|(depth, frame)| {
-                let body = frame
-                    .boxes
-                    .common
-                    .player
-                    .as_ref()
-                    .filter(|p| p.entity_id as u32 == id)?;
-                Some((depth, body))
-            })
-        {
-            return Some(CombatPlayer::Displaced(depth, body));
-        }
         let host = self.server.lan.as_ref()?;
+        if let Some(spare) = host.local_player.as_ref().filter(|spare| {
+            spare
+                .common
+                .player
+                .as_ref()
+                .is_some_and(|p| p.entity_id as u32 == id)
+        }) {
+            return Some(CombatPlayer::Spare(spare));
+        }
         host.hub
             .guests
             .iter()
             .find(|g| g.entity_id as u32 == id)
             .map(CombatPlayer::Parked)
+    }
+    /// How far out an open turn has put the guest `conn` aside: the outer player of the
+    /// turn at that depth (0 is the host's or console's player). None for a guest that is
+    /// not suspended in a turn.
+    pub(in crate::game) fn outer_depth(&self, conn: u32) -> Option<usize> {
+        let swaps = &self.server.lan_guest_swaps;
+        let at = swaps.iter().position(|&c| c == conn)?;
+        (at + 1 < swaps.len()).then_some(at + 1)
+    }
+    /// A parked guest's boxes in the host, unless an open turn has put the guest aside: the
+    /// record of a guest's combat is read only where the guest is not mid-turn.
+    pub(in crate::game) fn resting_boxes(&self, conn: u32) -> Option<&PlayerBoxes> {
+        if self.outer_depth(conn).is_some() {
+            return None;
+        }
+        self.server.lan.as_ref()?.play.get(&conn)
+    }
+    /// The depth of a player [`Self::combat_player`] found, when it is suspended in a turn.
+    pub(in crate::game) fn displaced_depth(&self, player: &CombatPlayer<'_>) -> Option<usize> {
+        match player {
+            CombatPlayer::InPlace => None,
+            CombatPlayer::Spare(_) => Some(0),
+            CombatPlayer::Parked(guest) => self.outer_depth(guest.conn),
+        }
+    }
+    /// The boxes of the player suspended `depth` turns out.
+    pub(in crate::game) fn outer_boxes(&self, depth: usize) -> Option<&PlayerBoxes> {
+        let host = self.server.lan.as_ref()?;
+        match depth.checked_sub(1) {
+            None => host.local_player.as_ref(),
+            Some(out) => host.play.get(self.server.lan_guest_swaps.get(out)?),
+        }
+    }
+    pub(in crate::game) fn outer_boxes_mut(&mut self, depth: usize) -> Option<&mut PlayerBoxes> {
+        let out = depth
+            .checked_sub(1)
+            .map(|out| self.server.lan_guest_swaps.get(out).copied());
+        let host = self.server.lan.as_mut()?;
+        match out {
+            None => host.local_player.as_mut(),
+            Some(conn) => host.play.get_mut(&conn?),
+        }
+    }
+    /// The body of the player suspended `depth` turns out: in its hub row for a guest, in
+    /// its boxes for the host or console.
+    pub(in crate::game) fn outer_body(&self, depth: usize) -> Option<&PlayerMotion> {
+        match depth.checked_sub(1) {
+            None => self.outer_boxes(0)?.common.player.as_deref(),
+            Some(out) => self
+                .server
+                .lan
+                .as_ref()?
+                .hub
+                .guest(*self.server.lan_guest_swaps.get(out)?)?
+                .motion
+                .as_deref(),
+        }
+    }
+    /// The guest whose hub row holds the items of the player suspended `depth` turns out: that
+    /// guest itself, or for the host or console the guest in place.
+    pub(in crate::game) fn outer_items_conn(&self, depth: usize) -> Option<u32> {
+        match depth.checked_sub(1) {
+            None => self.server.lan_guest_swaps.last().copied(),
+            Some(out) => self.server.lan_guest_swaps.get(out).copied(),
+        }
+    }
+    /// The connection of the turn at `depth`: the guest whose turn put the outer player aside.
+    pub(in crate::game) fn borrower_at(&self, depth: usize) -> Option<u32> {
+        self.server.lan_guest_swaps.get(depth).copied()
     }
     /// `ServerLevel.players()` in turn: the host's own player, then each
     /// guest in the level in place with their state swapped in (`as_guest`).
@@ -123,13 +208,12 @@ impl crate::game::ServerGame<'_> {
             self.as_guest(conn, &mut f);
         }
     }
-    /// Save and restore the outer player in this stack frame, even for nested turns.
+    /// Run a guest's turn: its boxes into the game's place, the player that was there put back
+    /// in its own place first (a guest's `play` slot, its body in its row, its items in its row;
+    /// the host's or console's boxes in `local_player`), and all of it undone at the end, even
+    /// for nested turns. The hub row of the guest whose turn it is holds the host's rested items
+    /// and recipe book, and what a suspended guest's row holds is its own.
     /// Erase the callback type so the swap code is shared by all callers.
-    ///
-    /// The guest's two boxes come out of the host and into the game's place; the boxes that were
-    /// there (the host's own, or an outer guest's) go to a frame in `lan_displaced_players`. What
-    /// the hub's row holds for the guest (items, effects, advancements) is rotated through the
-    /// outer boxes, so the row keeps holding the outer player's while the guest acts.
     pub(in crate::game) fn guest_turn(
         &mut self,
         i: usize,
@@ -159,7 +243,6 @@ impl crate::game::ServerGame<'_> {
                 .map(|p| PlayerMotion::bounds(p)),
             borrowed: true,
         };
-        let input_sneak = self.server_acting_sneak();
         let Some(host) = self.server.lan.as_mut() else {
             return Err(TurnRefused::Gone);
         };
@@ -194,16 +277,34 @@ impl crate::game::ServerGame<'_> {
         };
         host.hub.guests[i].residency.extract();
         self.server.lan_guest_swaps.push(conn);
+        let outer_conn = self.server.pl.lan_acting;
         // `ServerPlayer.permissions()`: the guest's own command level for its
         // turn, so game-master checks see it (not the host's).
         let permission = std::mem::replace(
             &mut self.common.ui.registries.permission,
             host.hub.guests[i].permission,
         );
-        // The guest's boxes into the game's place; `outer` is what was there.
+        // The guest's boxes into the game's place; `outer` is what was there. It is put aside
+        // in its own place: a guest's own `play` slot with its body and items back in its row,
+        // the host's or console's in `local_player`.
         let mut outer = host.play.remove(&conn).unwrap_or_default();
         std::mem::swap(&mut outer.common, &mut self.common.pl);
         std::mem::swap(&mut outer.server, &mut self.server.pl);
+        let outer_reach = (outer.common.entity_reach, outer.common.block_reach);
+        let swings = outer.common.swings_started;
+        let host_ender = outer.server.ender_open;
+        outer.server.parked_in = Some(outer_dimension);
+        crate::game::server_side::storage_server::close_ender_chest_of(
+            &mut self.common.lv.world,
+            &mut outer.server,
+        );
+        match outer_conn.and_then(|a| host.hub.guests.connection_index(a)) {
+            Some(ai) => host.hub.guests.update(ai, |ga| {
+                swap_rested_fields(&mut outer, &mut self.common.level, ga);
+                ga.motion = outer.common.player.take();
+            }),
+            None => debug_assert!(outer_conn.is_none(), "an acting guest is in the hub"),
+        }
         self.common.pl.hook.begin_loan();
         if let Some(cooldown) = loaded_cooldown {
             self.common.pl.portal_player.cooldown = cooldown;
@@ -272,7 +373,7 @@ impl crate::game::ServerGame<'_> {
         }
         motion.health.food.food = g.food;
         motion.health.food.saturation = g.saturation;
-        match outer.server.lan_acting {
+        match outer_conn {
             Some(acting) => {
                 if let Some(guest) = host.hub.guest(acting) {
                     guest.residency.extract();
@@ -320,8 +421,7 @@ impl crate::game::ServerGame<'_> {
         self.common.pl.selected = g.selected;
         self.server.pl.acting_abilities = Some(g.abilities);
         // Until the reach is worked out below, the turn sees the outer player's.
-        self.common.pl.entity_reach = outer.common.entity_reach;
-        self.common.pl.block_reach = outer.common.block_reach;
+        (self.common.pl.entity_reach, self.common.pl.block_reach) = outer_reach;
         let (game_mode, guest_previous) = (g.game_mode, g.previous_game_mode);
         self.set_mode_raw(game_mode);
         self.common.sync_main_hand();
@@ -386,11 +486,6 @@ impl crate::game::ServerGame<'_> {
             .and_then(RespawnConfig::from_saved);
         // The guest's own ender inventory; one the host has open goes back
         // into the host's while the guest acts.
-        let host_ender = outer.server.ender_open;
-        crate::game::server_side::storage_server::close_ender_chest_of(
-            &mut self.common.lv.world,
-            &mut outer.server,
-        );
         let Some(host) = self.server.lan.as_mut() else {
             unreachable!("LanHost dropped inside a guest turn; closes are deferred");
         };
@@ -446,14 +541,11 @@ impl crate::game::ServerGame<'_> {
         self.server.pl.lan_acting_uuid = Some(g.uuid);
         self.server.pl.lan_acting_fake = !g.participates_online();
         // The guest's swings are counted from the outer player's count.
-        let swings = outer.common.swings_started;
         self.common.pl.swings_started = swings;
-        self.server.lan_displaced_players.0.push(DisplacedPlayer {
-            boxes: outer,
-            input_sneak,
-            record_conn: conn,
-            dimension: outer_dimension,
-        });
+        match outer_conn {
+            Some(a) => host.play.insert(a, outer),
+            None => host.local_player.replace(outer),
+        };
         g.residency.put_back();
         self.common.pl.hook.finish_loan();
         self.bind_current_hook_residency();
@@ -546,16 +638,17 @@ impl crate::game::ServerGame<'_> {
         // `ServerPlayer.permissions()` back to the host's after the turn.
         self.common.ui.registries.permission = permission;
         {
-            let frame = self
-                .server
-                .lan_displaced_players
-                .0
-                .last_mut()
-                .expect("open guest turn");
-            self.server.sculk.exchange_player_mount(
-                &mut frame.boxes.server.sculk_mount,
-                &mut self.server.pl.sculk_mount,
-            );
+            let host = self.server.lan.as_mut().expect("open guest turn");
+            let outer_mount = match outer_conn {
+                Some(a) => host.play.get_mut(&a),
+                None => host.local_player.as_mut(),
+            }
+            .map(|o| &mut o.server.sculk_mount);
+            if let Some(outer_mount) = outer_mount {
+                self.server
+                    .sculk
+                    .exchange_player_mount(outer_mount, &mut self.server.pl.sculk_mount);
+            }
         }
         // The guest's swings are theirs: the outer player's own count stays theirs.
         self.server.pl.swings += self.common.pl.swings_started.wrapping_sub(swings);
@@ -601,13 +694,14 @@ impl crate::game::ServerGame<'_> {
         }
         host.hub.guests[i].residency.extract();
         self.common.pl.hook.begin_loan();
-        let mut outer = self
-            .server
-            .lan_displaced_players
-            .0
-            .pop()
-            .expect("open guest turn")
-            .boxes;
+        let mut outer = {
+            let host = self.server.lan.as_mut().expect("open guest turn");
+            match outer_conn {
+                Some(a) => host.play.remove(&a),
+                None => host.local_player.take(),
+            }
+            .expect("a guest turn keeps its outer player's boxes")
+        };
         // An ender chest the guest opened: the menu shows their inventory
         // itself (lan_open_container), not a stand-in block entity.
         self.close_ender_chest();
@@ -718,14 +812,6 @@ impl crate::game::ServerGame<'_> {
                 &mut outer.common.potion_effects,
                 &mut g.effects,
             );
-            if let Some(key) = host_ender {
-                self.common
-                    .lv
-                    .world
-                    .block_entities
-                    .insert(key, BlockEntity::Chest(outer.server.ender_items.clone()));
-                outer.server.ender_open = Some(key);
-            }
             g.xp_level = self.common.pl.experience.level;
             g.xp_progress = self.common.pl.experience.progress;
             g.xp_total = self.common.pl.experience.total;
@@ -833,6 +919,22 @@ impl crate::game::ServerGame<'_> {
             }
             (stat_events, name, teleport)
         });
+        // The outer player comes back: its items and body from its row, then its boxes into the game's place.
+        if let Some(ai) = outer_conn.and_then(|a| host.hub.guests.connection_index(a)) {
+            host.hub.guests.update(ai, |ga| {
+                outer.common.player = ga.motion.take();
+                swap_rested_fields(&mut outer, &mut self.common.level, ga);
+            });
+        }
+        if let Some(key) = host_ender {
+            self.common
+                .lv
+                .world
+                .block_entities
+                .insert(key, BlockEntity::Chest(outer.server.ender_items.clone()));
+            outer.server.ender_open = Some(key);
+        }
+        outer.server.parked_in = None;
         // The outer player's boxes back in the game's place; `outer` is the guest's again.
         std::mem::swap(&mut outer.common, &mut self.common.pl);
         std::mem::swap(&mut outer.server, &mut self.server.pl);
@@ -951,17 +1053,7 @@ impl crate::game::ServerGame<'_> {
             .map(|id| id as u32)
             .or_else(|| {
                 conn.is_none().then_some(())?;
-                Some(
-                    self.server
-                        .lan_displaced_players
-                        .0
-                        .first()?
-                        .boxes
-                        .common
-                        .player
-                        .as_ref()?
-                        .entity_id as u32,
-                )
+                Some(self.outer_body(0)?.entity_id as u32)
             })
     }
     /// Record that a panic interrupted `conn`'s turn: the crash save keeps that player's last
@@ -986,12 +1078,10 @@ impl crate::game::ServerGame<'_> {
     ) {
         match self.combat_player(shooter) {
             Some(CombatPlayer::InPlace) => self.remember_player_target(target),
-            Some(CombatPlayer::Displaced(depth, _)) => {
-                if let Some(body) = self.server.lan_displaced_players.0[depth]
-                    .boxes
-                    .common
-                    .player
-                    .as_mut()
+            Some(CombatPlayer::Spare(_)) => {
+                if let Some(body) = self
+                    .outer_boxes_mut(0)
+                    .and_then(|spare| spare.common.player.as_mut())
                 {
                     body.health.last_hurt_mob = target.map(|id| (id, body.health.tick_count));
                 }
@@ -1026,33 +1116,26 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<R> {
         let host = self.server.lan.as_ref()?;
         let conn = host.hub.guests[gi].conn;
-        let swap = match self.server.lan_guest_swaps.iter().position(|&c| c == conn) {
-            Some(loan) => match self.server.lan_guest_swaps.get(loan + 1) {
-                Some(&inner) => Some(Some(host.hub.guests.connection_index(inner)?)),
-                None => Some(None),
-            },
-            None => None,
-        };
+        let acting = self.server.lan_guest_swaps.last() == Some(&conn);
         let swap_inventory = |game: &mut Self| {
+            if !acting {
+                return;
+            }
             let host = game
                 .server
                 .lan
                 .as_mut()
                 .expect("the guest turn owns the LAN host");
-            match swap {
-                Some(Some(inner)) => host.hub.guests.swap_loaned_inventory(gi, inner),
-                Some(None) => host.hub.guests.update(gi, |g| {
-                    // The fields `guest_turn` swaps.
-                    std::mem::swap(&mut game.common.pl.inventory, &mut g.inventory);
-                    std::mem::swap(&mut game.common.pl.armor, &mut g.armor);
-                    std::mem::swap(&mut game.server.pl.location_armor, &mut g.location_armor);
-                    std::mem::swap(&mut game.common.pl.offhand, &mut g.offhand);
-                    std::mem::swap(&mut game.common.pl.equipment, &mut g.equipment);
-                    std::mem::swap(&mut game.common.pl.carried, &mut g.carried);
-                    std::mem::swap(&mut game.server.pl.ender_items, &mut g.ender_items);
-                }),
-                None => {}
-            }
+            host.hub.guests.update(gi, |g| {
+                // The fields `guest_turn` swaps.
+                std::mem::swap(&mut game.common.pl.inventory, &mut g.inventory);
+                std::mem::swap(&mut game.common.pl.armor, &mut g.armor);
+                std::mem::swap(&mut game.server.pl.location_armor, &mut g.location_armor);
+                std::mem::swap(&mut game.common.pl.offhand, &mut g.offhand);
+                std::mem::swap(&mut game.common.pl.equipment, &mut g.equipment);
+                std::mem::swap(&mut game.common.pl.carried, &mut g.carried);
+                std::mem::swap(&mut game.server.pl.ender_items, &mut g.ender_items);
+            });
         };
         swap_inventory(self);
         let result = f(

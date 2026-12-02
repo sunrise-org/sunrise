@@ -334,3 +334,95 @@ fn a_guests_combat_record_lives_in_its_boxes() {
         .unwrap();
     });
 }
+
+/// A player a nested turn puts aside keeps its own items in its own hub row, its body in its own
+/// row and its boxes in its own slot; the host's wait in the row of the guest in place.
+#[test]
+#[ignore = "daily"]
+fn a_nested_turn_puts_the_outer_player_in_its_own_place() {
+    use sunrise_items::items::ItemStack;
+    with_guests(|game| {
+        let stack = |name: &str| Some(ItemStack::new(name, 1));
+        for (conn, name) in [(12, "minecraft:dirt"), (13, "minecraft:stone")] {
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .update_guest(conn, |g| g.inventory[0] = stack(name))
+                .unwrap();
+            game.as_guest(conn, |_| {}).unwrap();
+        }
+        game.common.pl.inventory[0] = stack("minecraft:emerald");
+        let row = |game: &crate::game::ServerGame<'_>, conn: u32| {
+            game.server
+                .lan
+                .as_ref()
+                .unwrap()
+                .hub
+                .guest(conn)
+                .unwrap()
+                .inventory[0]
+                .clone()
+        };
+        game.as_guest(12, |game| {
+            assert_eq!(game.common.pl.inventory[0], stack("minecraft:dirt"));
+            assert_eq!(row(game, 12), stack("minecraft:emerald"));
+            let before = game
+                .server
+                .lan
+                .as_ref()
+                .unwrap()
+                .hub
+                .guest(12)
+                .unwrap()
+                .position;
+            game.common.pl.player.as_mut().unwrap().position.x += 5.0;
+            game.as_guest(13, |game| {
+                // Putting the guest aside writes nothing back to its row.
+                let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
+                assert_eq!(guest.position, before);
+                assert_eq!(guest.motion.as_ref().unwrap().position.x, before[0] + 5.0);
+                assert!(guest.awaiting_teleport.is_none());
+                assert_eq!(game.common.pl.inventory[0], stack("minecraft:stone"));
+                // The suspended guest's own row holds its own items, and its body.
+                assert_eq!(row(game, 12), stack("minecraft:dirt"));
+                let host = game.server.lan.as_ref().unwrap();
+                assert!(host.hub.guest(12).unwrap().motion.is_some());
+                assert!(host.play.contains_key(&12));
+                // The host's wait in the row of the guest in place.
+                assert_eq!(row(game, 13), stack("minecraft:emerald"));
+            })
+            .unwrap();
+            assert_eq!(game.common.pl.inventory[0], stack("minecraft:dirt"));
+            assert_eq!(row(game, 12), stack("minecraft:emerald"));
+            assert!(
+                game.server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(12)
+                    .unwrap()
+                    .motion
+                    .is_none()
+            );
+        })
+        .unwrap();
+        assert_eq!(game.common.pl.inventory[0], stack("minecraft:emerald"));
+        assert_eq!(row(game, 12), stack("minecraft:dirt"));
+        assert_eq!(row(game, 13), stack("minecraft:stone"));
+        // The turn's own exit saw the move: the guest is told.
+        assert!(
+            game.server
+                .lan
+                .as_ref()
+                .unwrap()
+                .hub
+                .guest(12)
+                .unwrap()
+                .awaiting_teleport
+                .is_some()
+        );
+    });
+}

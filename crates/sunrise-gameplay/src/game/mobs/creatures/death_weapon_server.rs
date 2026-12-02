@@ -100,8 +100,11 @@ impl crate::game::ServerGame<'_> {
         }
         let (target, displaced) = match self.combat_player(killer) {
             Some(CombatPlayer::InPlace) => (Some(Target::Player), None),
-            Some(CombatPlayer::Parked(guest)) => (Some(Target::Guest(guest.conn)), None),
-            Some(CombatPlayer::Displaced(depth, _)) => (None, Some(depth)),
+            Some(CombatPlayer::Spare(_)) => (None, Some(0)),
+            Some(CombatPlayer::Parked(guest)) => match self.outer_depth(guest.conn) {
+                Some(depth) => (None, Some(depth)),
+                None => (Some(Target::Guest(guest.conn)), None),
+            },
             None => (self.level_entity(killer as i32), None),
         };
         if target.is_none() && displaced.is_none() {
@@ -112,18 +115,21 @@ impl crate::game::ServerGame<'_> {
         let mut value = amount as f32;
         for slot in mod_api::EquipmentSlot::ALL {
             let stack = if let Some(depth) = displaced {
-                let frame = &self.server.lan_displaced_players.0[depth];
-                self.command_guest(frame.record_conn).and_then(|guest| {
-                    crate::game::native_living_refs::player_slot(
-                        &guest.inventory,
-                        frame.boxes.common.selected,
-                        &guest.armor,
-                        &guest.offhand,
-                        &guest.equipment,
-                        slot,
-                    )
-                    .map(EquipmentRead::resident)
-                })
+                self.outer_boxes(depth)
+                    .map(|boxes| boxes.common.selected)
+                    .zip(self.outer_items_conn(depth))
+                    .and_then(|(selected, conn)| self.command_guest(conn).map(|g| (selected, g)))
+                    .and_then(|(selected, guest)| {
+                        crate::game::native_living_refs::player_slot(
+                            &guest.inventory,
+                            selected,
+                            &guest.armor,
+                            &guest.offhand,
+                            &guest.equipment,
+                            slot,
+                        )
+                        .map(EquipmentRead::resident)
+                    })
             } else {
                 target.and_then(|target| self.equipment_stack_for(target, slot))
             };

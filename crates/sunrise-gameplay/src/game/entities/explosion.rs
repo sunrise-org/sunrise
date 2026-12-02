@@ -449,20 +449,23 @@ impl crate::game::ServerGame<'_> {
                     self.server.pl.lan_acting,
                 );
             }
-            Some(CombatPlayer::Parked(g)) => {
-                fields = (
-                    Some(Who::Player),
-                    Some(sunrise_sim::lan::playerdata::uuid_ints(g.uuid)),
-                    Some(g.conn),
-                );
-            }
-            Some(CombatPlayer::Displaced(depth, _)) => {
-                let conn = self.server.lan_displaced_players.0[depth].record_conn;
-                fields = (
-                    Some(Who::Player),
-                    self.player_uuid_of(Some(conn)),
-                    Some(conn),
-                );
+            Some(CombatPlayer::Parked(g)) => match self.outer_depth(g.conn) {
+                // A suspended player is named by the guest whose turn put it aside.
+                Some(depth) => {
+                    let conn = self.borrower_at(depth);
+                    fields = (Some(Who::Player), self.player_uuid_of(conn), conn);
+                }
+                None => {
+                    fields = (
+                        Some(Who::Player),
+                        Some(sunrise_sim::lan::playerdata::uuid_ints(g.uuid)),
+                        Some(g.conn),
+                    );
+                }
+            },
+            Some(CombatPlayer::Spare(_)) => {
+                let conn = self.borrower_at(0);
+                fields = (Some(Who::Player), self.player_uuid_of(conn), conn);
             }
             None => {
                 // A player cause whose body is not the one in place (an explicit cause,

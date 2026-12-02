@@ -29,17 +29,23 @@ impl crate::game::ServerGame<'_> {
             Some(PlayerRead::Acting { .. }) => Some(Some(&self.common.pl.stats)),
             None => {
                 let entity = player.entity();
-                if self.server.lan_displaced_players.0.is_empty()
-                    || self.common.native_lifecycle.epoch()? != entity.epoch()
-                {
+                if self.common.native_lifecycle.epoch()? != entity.epoch() {
                     return None;
                 }
-                let CombatPlayer::Displaced(depth, _) = self.combat_player(entity.id())? else {
+                let CombatPlayer::Parked(guest) = self.combat_player(entity.id())? else {
                     return None;
                 };
-                let frame = &self.server.lan_displaced_players.0[depth];
-                (frame.boxes.server.lan_acting_uuid == Some(player.uuid()))
-                    .then_some(Some(&frame.boxes.common.stats))
+                self.outer_depth(guest.conn)?;
+                (guest.uuid == player.uuid()).then_some(Some(
+                    &self
+                        .server
+                        .lan
+                        .as_ref()?
+                        .play
+                        .get(&guest.conn)?
+                        .common
+                        .stats,
+                ))
             }
         }
     }
@@ -75,29 +81,18 @@ impl crate::game::ServerGame<'_> {
                 .then_some(&self.common.pl.adv_progress),
             None => {
                 let entity = player.entity();
-                if self.server.lan_displaced_players.0.is_empty()
-                    || self.common.native_lifecycle.epoch()? != entity.epoch()
-                {
+                if self.common.native_lifecycle.epoch()? != entity.epoch() {
                     return None;
                 }
-                let CombatPlayer::Displaced(depth, _) = self.combat_player(entity.id())? else {
+                let CombatPlayer::Parked(guest) = self.combat_player(entity.id())? else {
                     return None;
                 };
-                let frame = &self.server.lan_displaced_players.0[depth];
-                if frame.boxes.server.lan_acting_uuid != Some(player.uuid())
-                    || !frame.boxes.common.adv_loaded
-                {
+                self.outer_depth(guest.conn)?;
+                let host = self.server.lan.as_ref()?;
+                if guest.uuid != player.uuid() || !host.play.get(&guest.conn)?.common.adv_loaded {
                     return None;
                 }
-                Some(
-                    &self
-                        .server
-                        .lan
-                        .as_ref()?
-                        .hub
-                        .guest(frame.record_conn)?
-                        .advancements,
-                )
+                Some(&guest.advancements)
             }
         }
     }

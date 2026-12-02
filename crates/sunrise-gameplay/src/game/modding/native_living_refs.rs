@@ -734,6 +734,7 @@ impl ServerGame<'_> {
                 .server
                 .lan
                 .as_ref()
+                .filter(|_| self.outer_depth(conn).is_none())
                 .and_then(|host| host.play.get(&conn))
                 .and_then(|p| p.server.combat.0.record())
                 .and_then(|combat| combat.player_credit(self.common.lv.world.game_time)),
@@ -766,11 +767,7 @@ impl ServerGame<'_> {
                 .kill_credit(self.common.lv.world.game_time)
                 .and_then(|id| self.credited_entity(id)),
             Target::Guest(conn) => self
-                .server
-                .lan
-                .as_ref()?
-                .play
-                .get(&conn)?
+                .resting_boxes(conn)?
                 .server
                 .combat
                 .0

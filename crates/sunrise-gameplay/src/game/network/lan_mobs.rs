@@ -156,7 +156,6 @@ impl ServerGame<'_> {
 
         if self.server.pl.lan_acting.is_some()
             || !self.server.lan_guest_swaps.is_empty()
-            || !self.server.lan_displaced_players.0.is_empty()
             || super::lan_actions_server::BUILDING_CACHE.with_borrow(Option::is_some)
         {
             return Err(ViewLoan::NestedBuildingCache);

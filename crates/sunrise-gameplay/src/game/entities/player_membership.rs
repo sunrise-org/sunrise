@@ -418,16 +418,16 @@ fn resolve_local_player_source<'a>(
         return Err(source_mismatch(record.address(), member_addr));
     }
     if game.server.pl.lan_acting.is_some() {
-        let Some(frame) = game.server.lan_displaced_players.0.first() else {
+        let (Some(spare), Some(body)) = (game.outer_boxes(0), game.outer_body(0)) else {
             return Ok(absent_actor(None));
         };
-        let Some(body) = frame.boxes.common.player.as_ref() else {
+        let Some(parked_in) = spare.server.parked_in else {
             return Ok(absent_actor(None));
         };
         let observed = bound_address(
             Location {
                 owner: Owner {
-                    dimension: frame.dimension.key(),
+                    dimension: parked_in.key(),
                     ..member_loc.owner
                 },
                 ..member_loc
@@ -437,13 +437,11 @@ fn resolve_local_player_source<'a>(
         let known_uuid = local
             .identity()
             .and_then(|identity| identity.details.known_uuid);
-        if game.server.lan_guest_swaps.first().copied() != Some(frame.record_conn)
-            || frame
-                .boxes
-                .server
-                .lan_acting_uuid
-                .map(uuid_ints)
-                .is_some_and(|uuid| known_uuid != Some(uuid))
+        if spare
+            .server
+            .lan_acting_uuid
+            .map(uuid_ints)
+            .is_some_and(|uuid| known_uuid != Some(uuid))
         {
             return Err(source_mismatch(member_addr, observed));
         }
@@ -500,32 +498,24 @@ fn resolve_guest_player_source<'a>(
             guest: info,
         });
     }
-    if let Some(swap_pos) = game
-        .server
-        .lan_guest_swaps
-        .iter()
-        .position(|&swapped| swapped == conn)
-    {
-        let depth = swap_pos + 1;
-        let Some(frame) = game.server.lan_displaced_players.0.get(depth) else {
+    if let Some(depth) = game.outer_depth(conn) {
+        let (Some(boxes), Some(body)) = (game.outer_boxes(depth), game.outer_body(depth)) else {
             return Ok(absent_actor(info));
         };
-        let Some(body) = frame.boxes.common.player.as_ref() else {
+        let Some(parked_in) = boxes.server.parked_in else {
             return Ok(absent_actor(info));
         };
         let observed = bound_address(
             Location {
                 owner: Owner {
-                    dimension: frame.dimension.key(),
+                    dimension: parked_in.key(),
                     ..guest_loc.owner
                 },
                 ..guest_loc
             },
             body.entity_id as u32,
         );
-        if game.server.lan_guest_swaps.get(depth).copied() != Some(frame.record_conn)
-            || frame.boxes.server.lan_acting_uuid != Some(guest.uuid)
-        {
+        if boxes.server.lan_acting_uuid != Some(guest.uuid) {
             return Err(source_mismatch(member_addr, observed));
         }
         return Ok(ResolvedActor {

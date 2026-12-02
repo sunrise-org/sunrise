@@ -232,7 +232,7 @@ pub(crate) mod controller_tests {
         );
 
         // This game's own player sits in the same order, and a guest's own turn, which holds it
-        // out of place (`lan_displaced_players`), still sees it in every seat lookup. In first,
+        // out of place (`LanHost::local_player`), still sees it in every seat lookup. In first,
         // it drives, and a guest that gets in after it (its interact packet) sits behind it.
         let host = game.server.lan.as_mut().unwrap();
         for g in 0..host.hub.guests.len() {

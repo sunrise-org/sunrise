@@ -163,10 +163,7 @@ impl crate::game::ServerGame<'_> {
         if self.server.pl.lan_acting == Some(conn) {
             Some(&self.server.pl.combat.0)
         } else {
-            self.server
-                .lan
-                .as_ref()
-                .and_then(|host| host.play.get(&conn))
+            self.resting_boxes(conn)
                 .and_then(|p| p.server.combat.0.record())
         }
     }
@@ -201,22 +198,24 @@ impl crate::game::ServerGame<'_> {
         if self.server.pl.lan_acting == Some(conn) {
             return self.combat_death_message_for(me);
         }
+        let suspended = self.outer_depth(conn).is_some();
         let mut tracker = match self.server.lan.as_mut() {
-            Some(host) => {
+            Some(host) if !suspended => {
                 let play = host.play.entry(conn).or_default();
                 play.server.combat.0.start();
                 std::mem::take(&mut play.server.combat.0)
             }
-            None => crate::game::combat::PlayerCombat::new(),
+            _ => crate::game::combat::PlayerCombat::new(),
         };
         std::mem::swap(&mut self.server.pl.combat.0, &mut tracker);
         let text = self.combat_death_message_for(me);
         std::mem::swap(&mut self.server.pl.combat.0, &mut tracker);
-        if let Some(play) = self
-            .server
-            .lan
-            .as_mut()
-            .and_then(|host| host.play.get_mut(&conn))
+        if !suspended
+            && let Some(play) = self
+                .server
+                .lan
+                .as_mut()
+                .and_then(|host| host.play.get_mut(&conn))
         {
             play.server.combat.0 = tracker;
         }
@@ -446,6 +445,7 @@ impl crate::game::ServerGame<'_> {
             let orbs = drops.is_some().then(|| {
                 // LivingEntity.dropExperience: Player.isAlwaysExperienceDropper.
                 let now = self.common.lv.world.game_time;
+                let suspended = self.outer_depth(conn).is_some();
                 let attacker = if mod_api::__private::mods().is_empty() {
                     None
                 } else {
@@ -455,6 +455,7 @@ impl crate::game::ServerGame<'_> {
                         self.server
                             .lan
                             .as_mut()
+                            .filter(|_| !suspended)
                             .and_then(|host| host.play.get_mut(&conn))
                             .and_then(|p| p.server.combat.0.record_mut())
                             .and_then(|c| c.take_hurt_by_player(now))
@@ -521,11 +522,10 @@ impl crate::game::ServerGame<'_> {
             // `player_entity_for` takes `&mut self` (the compound for `nbt`);
             // this view of the killer has the player's records without it.
             Some(CombatPlayer::InPlace) => Some(self.player_entity_for_any(&[trigger])),
-            Some(CombatPlayer::Displaced(depth, body)) => self.displaced_player_entity_for(
-                &self.server.lan_displaced_players.0[depth],
-                body,
-                trigger,
-            ),
+            Some(CombatPlayer::Spare(_)) => self.displaced_player_entity_for(0, trigger),
+            Some(CombatPlayer::Parked(g)) if self.outer_depth(g.conn).is_some() => {
+                self.displaced_player_entity_for(self.outer_depth(g.conn)?, trigger)
+            }
             Some(CombatPlayer::Parked(g)) => Some(EntityView {
                 kind: "minecraft:player".into(),
                 position: g.position,

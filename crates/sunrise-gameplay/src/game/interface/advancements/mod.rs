@@ -2,7 +2,6 @@
 //! events (`CriteriaTriggers`), awarding with rewards, the toast and the
 //! chat announcement, and `players/advancements/<uuid>.json`.
 use super::{Dim, chat_common::PLAYER_NAME, stats::Stats};
-use crate::game::server_side::lan_actions_server::DisplacedPlayer;
 pub mod icons;
 use mod_api::{GameMode, ProgressType};
 use serde_json::Value;
@@ -524,48 +523,55 @@ impl crate::game::ServerGame<'_> {
         me.player_facts = self.player_facts(asked);
         me
     }
-    /// `KilledTrigger` takes the actual killer, not the player borrowing the acting slot.
+    /// `KilledTrigger` takes the actual killer, not the player borrowing the acting slot:
+    /// the player a nested turn put aside `depth` turns out.
     pub(in crate::game::server_side) fn displaced_player_entity_for(
         &self,
-        frame: &DisplacedPlayer,
-        body: &PlayerMotion,
+        depth: usize,
         trigger: &str,
     ) -> Option<EntityView> {
-        let record = self.server.lan.as_ref()?.hub.guest(frame.record_conn)?;
+        let boxes = self.outer_boxes(depth)?;
+        let body = self.outer_body(depth)?;
+        let host = self.server.lan.as_ref()?;
+        // A suspended guest's items, progress and recipe book are in its own row; the host's or
+        // console's wait in the row of the guest in place.
+        let own = host.hub.guest(self.outer_items_conn(depth)?)?;
+        let (inventory, off_hand, armor, effects, progress, recipes) = (
+            &own.inventory,
+            own.offhand.as_ref(),
+            &own.armor,
+            &own.effects,
+            &own.advancements,
+            &own.recipe_book.recipes,
+        );
         // Vehicle and sight queries below use the installed level's entities.
-        let here = frame.dimension == self.common.lv.dim;
+        let here = boxes.server.parked_in == Some(self.common.lv.dim);
         let mut view = self.player_entity_from(PlayerEntityState {
             body,
-            name: frame
-                .boxes
+            name: boxes
                 .server
                 .lan_acting_name
                 .as_deref()
                 .unwrap_or(PLAYER_NAME),
-            mode: frame.boxes.common.mode,
-            input_sneak: frame.input_sneak,
-            main_hand: record
-                .inventory
-                .get(frame.boxes.common.selected)
+            mode: boxes.common.mode,
+            input_sneak: boxes.server.acting_input.sneak,
+            main_hand: inventory
+                .get(boxes.common.selected)
                 .and_then(Option::as_ref),
-            off_hand: record.offhand.as_ref(),
-            armor: &record.armor,
-            effects: &record.effects,
-            riding: frame.boxes.common.riding.filter(|_| here),
+            off_hand,
+            armor,
+            effects,
+            riding: boxes.common.riding.filter(|_| here),
             look: (here && self.common.adv.tree.may_look(trigger))
-                .then_some((frame.boxes.common.yaw, frame.boxes.common.pitch)),
+                .then_some((boxes.common.yaw, boxes.common.pitch)),
         });
         view.player_facts = self.player_facts_from(
             self.common.adv.tree.player_facts_asked(trigger),
             body,
-            frame.boxes.common.experience.level,
-            &frame.boxes.common.stats,
-            frame
-                .boxes
-                .common
-                .adv_loaded
-                .then_some(&record.advancements),
-            &record.recipe_book.recipes,
+            boxes.common.experience.level,
+            &boxes.common.stats,
+            boxes.common.adv_loaded.then_some(progress),
+            recipes,
         );
         Some(view)
     }

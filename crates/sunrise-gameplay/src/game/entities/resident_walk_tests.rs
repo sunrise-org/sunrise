@@ -909,18 +909,15 @@ fn raw_storage_census(
                 ),
                 _ => (MembershipAvailability::Taken, None),
             }
-        } else if let Some(displaced) = game.server.lan_displaced_players.0.iter().find(|d| {
-            d.boxes
-                .common
-                .player
-                .as_ref()
-                .is_some_and(|b| b.entity_id as u32 == id)
-        }) {
+        } else if let Some(displaced) = game
+            .outer_body(0)
+            .filter(|body| body.entity_id as u32 == id)
+        {
             (
                 MembershipAvailability::Present,
                 Some((
                     BodyTag::DisplacedPlayer,
-                    displaced.boxes.common.player.as_ref().unwrap().entity_id as u32,
+                    displaced.entity_id as u32,
                     JoinSeq::UNJOINED,
                 )),
             )
@@ -983,18 +980,16 @@ fn raw_storage_census(
                     _ => (MembershipAvailability::Taken, None),
                 }
             } else if game.server.lan_guest_swaps.contains(&guest.conn) {
-                match game.server.lan_displaced_players.0.iter().find(|d| {
-                    d.boxes
-                        .common
-                        .player
-                        .as_ref()
-                        .is_some_and(|b| b.entity_id as u32 == id)
-                }) {
+                match game
+                    .outer_depth(guest.conn)
+                    .and_then(|depth| game.outer_body(depth))
+                    .filter(|body| body.entity_id as u32 == id)
+                {
                     Some(displaced) => (
                         MembershipAvailability::Present,
                         Some((
                             BodyTag::DisplacedPlayer,
-                            displaced.boxes.common.player.as_ref().unwrap().entity_id as u32,
+                            displaced.entity_id as u32,
                             JoinSeq::UNJOINED,
                         )),
                     ),
@@ -2631,14 +2626,14 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
         game.with_guest_swap(10, Dim::Overworld, |game| {
             let expected_swapped = raw_storage_census(game, Dim::Overworld, &[]);
             assert_oracle_matches(game, Dim::Overworld, &expected_swapped, "inside_guest_swap");
-            let frame = &mut game.server.lan_displaced_players.0[0];
-            let original_dim = std::mem::replace(&mut frame.dimension, Dim::Nether);
+            let spare = game.outer_boxes_mut(0).unwrap();
+            let original_dim = spare.server.parked_in.replace(Dim::Nether);
             let mut scratch = MembershipScratch::default();
             assert!(matches!(
                 walk_all(game, Dim::Overworld, &mut scratch),
                 Err(WalkError::Source { error: sunrise_sim::join_seq::residency::table::MembershipSourceError::Mismatch { .. }, .. })
             ));
-            game.server.lan_displaced_players.0[0].dimension = original_dim;
+            game.outer_boxes_mut(0).unwrap().server.parked_in = original_dim;
         })
         .unwrap();
 

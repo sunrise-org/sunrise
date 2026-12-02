@@ -343,10 +343,8 @@ impl crate::game::ServerGame<'_> {
                 effect_attacker,
             );
             let displaced = effect_attacker.is_some_and(|id| {
-                matches!(
-                    g.combat_player(id as u32),
-                    Some(CombatPlayer::Displaced(..))
-                )
+                g.combat_player(id as u32)
+                    .is_some_and(|player| g.displaced_depth(&player).is_some())
             });
             let result = g.projectile_hit_deferring_player_arrow(
                 p,
@@ -545,6 +543,17 @@ impl crate::game::ServerGame<'_> {
         landed
     }
 
+    /// A kill by a player a nested turn has put aside: its own statistics and score.
+    fn score_displaced_kill(&mut self, depth: usize, victim: &str) {
+        let killer = self
+            .outer_boxes(depth)
+            .and_then(|boxes| boxes.server.lan_acting_name.as_deref())
+            .unwrap_or(PLAYER_NAME)
+            .to_owned();
+        self.award_displaced_stat(depth, "player_kills", 1);
+        self.score_player_kill_for(&killer, Some(victim), true);
+    }
+
     /// `ServerPlayer.die`'s `killer.awardKillScore(this, source)` for a guest,
     /// whatever source killed them (`LivingEntity.getKillCredit`), then
     /// `createWitherRose(killer)`: the killer's kill counts and `player_kills`,
@@ -576,24 +585,16 @@ impl crate::game::ServerGame<'_> {
                     self.award_custom_stat("player_kills", 1);
                     self.score_player_killed_named(Some(name), true);
                 }
-                CombatPlayer::Displaced(depth, _) => {
-                    let frame = &self.server.lan_displaced_players.0[depth];
-                    let killer = frame
-                        .boxes
-                        .server
-                        .lan_acting_name
-                        .as_deref()
-                        .unwrap_or(PLAYER_NAME)
-                        .to_owned();
-                    self.award_displaced_stat(depth, "player_kills", 1);
-                    self.score_player_kill_for(&killer, Some(&name), true);
-                }
-                CombatPlayer::Parked(guest) => {
-                    self.as_guest(guest.conn, |g| {
-                        g.award_custom_stat("player_kills", 1);
-                        g.score_player_killed_named(Some(name), true);
-                    });
-                }
+                CombatPlayer::Spare(_) => self.score_displaced_kill(0, &name),
+                CombatPlayer::Parked(guest) => match self.outer_depth(guest.conn) {
+                    Some(depth) => self.score_displaced_kill(depth, &name),
+                    None => {
+                        self.as_guest(guest.conn, |g| {
+                            g.award_custom_stat("player_kills", 1);
+                            g.score_player_killed_named(Some(name), true);
+                        });
+                    }
+                },
             }
         }
         self.create_wither_rose_by(at, Some(id));

@@ -186,10 +186,13 @@ impl crate::game::ServerGame<'_> {
         use crate::game::server_side::lan_actions_server::CombatPlayer;
         match self.combat_player(player) {
             Some(CombatPlayer::InPlace) => self.award_custom_stat(key, n),
-            Some(CombatPlayer::Displaced(depth, _)) => self.award_displaced_stat(depth, key, n),
-            Some(CombatPlayer::Parked(guest)) => {
-                self.as_guest(guest.conn, |g| g.award_custom_stat(key, n));
-            }
+            Some(CombatPlayer::Spare(_)) => self.award_displaced_stat(0, key, n),
+            Some(CombatPlayer::Parked(guest)) => match self.outer_depth(guest.conn) {
+                Some(depth) => self.award_displaced_stat(depth, key, n),
+                None => {
+                    self.as_guest(guest.conn, |g| g.award_custom_stat(key, n));
+                }
+            },
             None => {}
         }
     }
@@ -200,8 +203,10 @@ impl crate::game::ServerGame<'_> {
         key: &str,
         n: i32,
     ) {
-        let frame = &self.server.lan_displaced_players.0[depth];
-        if frame.boxes.server.lan_acting_fake {
+        if self
+            .outer_boxes(depth)
+            .is_none_or(|boxes| boxes.server.lan_acting_fake)
+        {
             return;
         }
         namespaced(key, |key| {
@@ -210,12 +215,11 @@ impl crate::game::ServerGame<'_> {
                 key,
                 n,
                 |game| {
-                    let frame = &game.server.lan_displaced_players.0[depth];
-                    frame.boxes.server.lan_acting_uuid.map(|uuid| {
+                    let boxes = game.outer_boxes(depth)?;
+                    boxes.server.lan_acting_uuid.map(|uuid| {
                         (
                             uuid,
-                            frame
-                                .boxes
+                            boxes
                                 .server
                                 .lan_acting_name
                                 .clone()
@@ -224,8 +228,9 @@ impl crate::game::ServerGame<'_> {
                     })
                 },
                 |game| {
-                    &mut game.server.lan_displaced_players.0[depth]
-                        .boxes
+                    &mut game
+                        .outer_boxes_mut(depth)
+                        .expect("a suspended turn keeps its outer player's boxes")
                         .common
                         .stats
                 },
