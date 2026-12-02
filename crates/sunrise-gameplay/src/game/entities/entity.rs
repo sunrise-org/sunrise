@@ -1907,7 +1907,7 @@ macro_rules! save_lists {
         $(for i in 0..$lp.common$(.$list)+.len() {
             let id = $lp.common$(.$list)+[i].id();
             if ($include_transient || !$lp.common.lv.persist.transient.contains(&id)) {
-                if let Some((key, mut tag)) = <$ty as $crate::game::entity_server::ServerEntity>::save_nbt($lp, $game, i, $keys) {
+                if let Some((key, mut tag)) = <$ty as $crate::game::entity_server::ServerEntity>::save_nbt($game, i, $keys) {
                     if !<$ty as $crate::game::entity_server::ServerEntity>::SERIALIZES_ATTACHMENTS {
                         $game.write_entity_attachments($lp, &mut tag, id);
                     }

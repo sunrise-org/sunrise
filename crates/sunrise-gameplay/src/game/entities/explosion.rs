@@ -1238,8 +1238,8 @@ impl crate::game::ServerGame<'_> {
                     position: Some(center),
                     direct_type: None,
                 };
-                let creative = self.creative_damage_source_id(lp, source.causing);
-                let vanilla = self.saved_refuses_damage(lp, $id as u32, damage_type, creative);
+                let creative = self.creative_damage_source_id(source.causing);
+                let vanilla = self.saved_refuses_damage($id as u32, damage_type, creative);
                 crate::game::entity_server::damage_level_of!(lp; 
                     self,
                     lp.pl.combat.0.attack(),
