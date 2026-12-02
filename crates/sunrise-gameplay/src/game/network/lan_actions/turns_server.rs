@@ -1103,8 +1103,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// Run `f` with the player's own inventory in their hub record. The live
-    /// actor's inventory is in `Game`; a suspended actor's is in the next turn's
-    /// guest record. The closure reads the item table and world while ownership is lent.
+    /// actor's inventory is in `Game` (its record holds the lender's); a suspended actor's is in its
+    /// own record. The closure reads the item table and world while ownership is lent.
     pub fn with_own_record<R>(
         &mut self,
         gi: usize,

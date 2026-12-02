@@ -76,29 +76,34 @@ pub fn open_fixture_hub(game: &mut crate::game::ServerGame<'_>) {
 
 pub fn add_fixture_guests(game: &mut crate::game::ServerGame<'_>) {
     for id in [12, 13] {
-        // These guests bypass login's entity ID allocation; reserve their IDs before spawning.
-        game.server.next_entity = game.server.next_entity.max(id);
-        let (tx, _rx) = std::sync::mpsc::channel();
-        let mut guest = Guest::new(
-            Joined {
-                conn: id,
-                uuid: u128::from(id),
-                name: format!("guest{id}"),
-                properties: Vec::new(),
-                info: ClientInformation::new(8),
-                brand: String::new(),
-                sender: PlayerSender::new(tx, Arc::new(AtomicUsize::new(0))),
-                latency: Arc::new(AtomicI32::new(0)),
-                address: "127.0.0.1:1".parse().unwrap(),
-                expected: false,
-            },
-            id as i32,
-            [3.0, 64.0, 5.0],
-            10,
-        );
-        guest.placed = true;
-        game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+        add_fixture_guest(game, id);
     }
+}
+
+/// One fixture guest, `id` as its connection, entity id and UUID.
+pub fn add_fixture_guest(game: &mut crate::game::ServerGame<'_>, id: u32) {
+    // These guests bypass login's entity ID allocation; reserve their IDs before spawning.
+    game.server.next_entity = game.server.next_entity.max(id);
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let mut guest = Guest::new(
+        Joined {
+            conn: id,
+            uuid: u128::from(id),
+            name: format!("guest{id}"),
+            properties: Vec::new(),
+            info: ClientInformation::new(8),
+            brand: String::new(),
+            sender: PlayerSender::new(tx, Arc::new(AtomicUsize::new(0))),
+            latency: Arc::new(AtomicI32::new(0)),
+            address: "127.0.0.1:1".parse().unwrap(),
+            expected: false,
+        },
+        id as i32,
+        [3.0, 64.0, 5.0],
+        10,
+    );
+    guest.placed = true;
+    game.server.lan.as_mut().unwrap().hub.guests.push(guest);
 }
 
 /// Add a fixture menu to both the hub's protocol registry and the mod API's menu keys.

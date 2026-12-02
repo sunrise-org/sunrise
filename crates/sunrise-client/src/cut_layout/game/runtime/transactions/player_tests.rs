@@ -6,7 +6,7 @@ use sunrise_mod_runtime::attachments::{
     AttachmentCodec, AttachmentError, AttachmentType, Holder, index::AttachmentIndex,
 };
 use {
-    sunrise_gameplay::game::native_guest_turn_tests::with_guests,
+    sunrise_gameplay::game::native_guest_turn_tests::{add_fixture_guest, place_host, with_guests},
     sunrise_gameplay_common::game::Dim,
 };
 
@@ -176,6 +176,78 @@ fn abort_restores_the_suspended_guest_without_touching_the_inner_guest() {
             );
         })
         .unwrap();
+    });
+}
+
+/// The storage of the player each of `owners` names, wherever it is now: in the game for the
+/// guest in place, in its own row for every other guest, the host's in the row of the guest in place.
+fn assert_everyone_has_their_own(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    in_place: Option<u32>,
+    counts: &[(Option<u32>, u32)],
+) {
+    let guests = &game.server.lan.as_ref().unwrap().hub.guests;
+    for &(player, count) in counts {
+        let holder = match player {
+            Some(conn) if Some(conn) == in_place => None,
+            Some(conn) => Some(conn),
+            None => in_place,
+        };
+        match holder {
+            None => assert_player_storage(
+                game.level.player_extra.as_ref(),
+                &game.pl.inventory,
+                game.test_ender_items(),
+                count,
+            ),
+            Some(conn) => {
+                let guest = &guests[guests.connection_index(conn).unwrap()];
+                assert_player_storage(
+                    guest.saved.as_ref(),
+                    &guest.inventory,
+                    &guest.ender_items,
+                    count,
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "daily"]
+fn abort_in_three_nested_turns_gives_every_player_exactly_their_own() {
+    with_guests(|game| {
+        game.server.serving =
+            Some(sunrise_gameplay::game::server_side::integrated::Serving::fixture(0));
+        place_host(game);
+        add_fixture_guest(game, 14);
+        let host = game.player(99).unwrap();
+        let [a, b, c] = [12, 13, 14].map(|conn| game.player(conn).unwrap());
+        for (player, count) in [(host, 3), (a, 19), (b, 23), (c, 31)] {
+            write_player_storage(game, player, count);
+        }
+        let before = [(None, 3), (Some(12), 19), (Some(13), 23), (Some(14), 31)];
+        assert_everyone_has_their_own(game, None, &before);
+        game.open_storage_transaction();
+        write_player_storage(game, host, 5);
+        game.as_guest(12, |game| {
+            write_player_storage(game, a, 29);
+            game.as_guest(13, |game| {
+                write_player_storage(game, b, 37);
+                game.as_guest(14, |game| {
+                    write_player_storage(game, c, 41);
+                    assert_eq!(game.test_lan_guest_swaps(), [12, 13, 14]);
+                    game.close_storage_transaction(false);
+                    assert_everyone_has_their_own(game, Some(14), &before);
+                })
+                .unwrap();
+                assert_everyone_has_their_own(game, Some(13), &before);
+            })
+            .unwrap();
+            assert_everyone_has_their_own(game, Some(12), &before);
+        })
+        .unwrap();
+        assert_everyone_has_their_own(game, None, &before);
     });
 }
 

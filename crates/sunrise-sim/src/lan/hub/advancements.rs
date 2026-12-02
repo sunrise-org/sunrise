@@ -13,8 +13,7 @@ pub struct AdvancementState<'a> {
 }
 
 /// Active turns, in entry order, and the current turn's live storage. Other
-/// players use their hub record, including suspended turns whose record holds
-/// displaced progress; resolving those turns fully is tracked separately.
+/// players use their hub record: a suspended turn's record holds its own progress.
 #[derive(Default)]
 pub struct AdvancementOwners<'a> {
     turns: &'a [u32],

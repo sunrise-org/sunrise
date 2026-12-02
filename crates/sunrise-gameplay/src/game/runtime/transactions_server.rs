@@ -678,8 +678,9 @@ impl crate::game::ServerGame<'_> {
             .insert(owner, kept);
     }
 
-    /// Follow the actual storage, even when public handles cannot resolve the player.
-    /// Each outstanding swap holds the immediately preceding actor in the inner guest's row.
+    /// Follow the actual storage, even when public handles cannot resolve the player. The guest
+    /// in place has its fields in the game; every other guest, suspended in a turn or not, has
+    /// its own in its own row; the host's or console's wait in the row of the guest in place.
     pub(in crate::game) fn player_storage_home(
         &self,
         owner: JournaledPlayer,
@@ -694,16 +695,11 @@ impl crate::game::ServerGame<'_> {
                 if local != Some(uuid) {
                     return None;
                 }
-                self.server.lan_guest_swaps.first().copied()
+                self.server.lan_guest_swaps.last().copied()
             }
-            JournaledPlayer::Guest(conn) => self
-                .server
-                .lan_guest_swaps
-                .iter()
-                .position(|&swapped| swapped == conn)
-                .map_or(Some(conn), |i| {
-                    self.server.lan_guest_swaps.get(i + 1).copied()
-                }),
+            JournaledPlayer::Guest(conn) => {
+                (self.server.lan_guest_swaps.last() != Some(&conn)).then_some(conn)
+            }
         };
         match parked_in {
             Some(conn) => self.guest_index(conn).map(PlayerStorageHome::Guest),

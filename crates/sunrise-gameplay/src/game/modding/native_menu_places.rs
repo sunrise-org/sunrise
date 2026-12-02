@@ -64,7 +64,7 @@ impl ServerGame<'_> {
     /// `menu_back_slots`: backs `menu`'s first container slots with `places`. An
     /// empty list takes the backing away; a slot no longer backed is emptied, so the copy it
     /// showed never becomes the menu's own storage. In the player's own turn (an item's use
-    /// that opened the menu), the record holds the outer player's inventory, so mirroring
+    /// that opened the menu), the record holds the lender's inventory, so mirroring
     /// and resending wait until after the turn.
     pub fn menu_back_slots(
         &mut self,

@@ -1652,8 +1652,8 @@ impl crate::game::ServerGame<'_> {
 }
 impl crate::game::ServerGame<'_> {
     /// The cast hooks of the level in place and who cast each: the player in
-    /// place, then the guests here. A guest displaced by a nested swap holds
-    /// someone else's hook for the moment, so theirs is left out.
+    /// place, then the guests here. A guest suspended by a nested turn has its hook on loan
+    /// while its turn is open, so theirs is left out.
     pub(in crate::game::server_side) fn fishing_hooks_here(
         &self,
     ) -> impl Iterator<

@@ -78,7 +78,7 @@ impl crate::game::ServerGame<'_> {
 
     /// `ServerPlayer.openMenu` of `ChestMenu.threeRows` over the player's
     /// `PlayerEnderChestContainer`, with no active chest. Inside the player's own turn their
-    /// ender chest is in `Game` and their record holds the outer player's, so the menu waits
+    /// ender chest is in `Game` and their record holds the lender's, so the menu waits
     /// for the turn's end (`open_turn_ender_menus`), as a block's menu the turn opened does.
     pub(in crate::game) fn player_open_ender_chest(
         &mut self,

@@ -1199,7 +1199,7 @@ pub struct ServerState {
     pub(in crate::game::server_side) save_after_guest_turn: bool,
     /// Guards `begin_world_save` against re-entry while `world_save_start` runs.
     pub(in crate::game::server_side) world_save_starting: bool,
-    /// Guests whose records are displaced by nested player swaps, outer first.
+    /// The guests whose turns are open, outer first: all but the last are suspended in their own place.
     pub lan_guest_swaps: Vec<u32>,
     /// Connections whose turn a panic interrupted this tick: the turn helpers record the
     /// player before re-raising, the end-of-turn path records it before its callbacks run and
