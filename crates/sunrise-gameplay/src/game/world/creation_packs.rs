@@ -3,7 +3,7 @@ use sunrise_game_data::Result;
 use sunrise_gameplay_common::execution_role::ExecutionRole;
 use sunrise_gameplay_common::game::integrated_link::{CreationPackRead, server_thread_stack};
 
-pub fn read_creation_packs(lp: &mut crate::game::server_side::ServerTurn, request: CreationPackRead<'_>) -> Result<()> {
+pub fn read_creation_packs(request: CreationPackRead<'_>) -> Result<()> {
     let result = std::thread::scope(|scope| -> Result<_> {
         std::thread::Builder::new()
             .name("world-creation".into())
@@ -12,7 +12,7 @@ pub fn read_creation_packs(lp: &mut crate::game::server_side::ServerTurn, reques
                 let load = || -> Result<()> {
                     let mut options = request.options.clone();
                     options.execution_role = ExecutionRole::IntegratedServer;
-                    let mut server = ServerGame::new(lp, 
+                    let mut server = ServerGame::new(
                         request.resources,
                         request.pack.clone(),
                         options,
@@ -20,7 +20,8 @@ pub fn read_creation_packs(lp: &mut crate::game::server_side::ServerTurn, reques
                         None,
                         request.profile_resolver,
                     )?;
-                    server.validate_creation_packs(lp, request.pack_dir, request.selected)
+                    let mut turn = server.server.turn.take().expect("a new game holds its turn");
+                    server.validate_creation_packs(&mut turn, request.pack_dir, request.selected)
                 };
                 load().map_err(|error| error.to_string())
             })?

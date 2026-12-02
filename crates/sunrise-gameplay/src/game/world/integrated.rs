@@ -988,7 +988,7 @@ fn serve_inner(lp: &mut crate::game::server_side::ServerTurn,
         sync: preload_sync_data(&res.core.item_data, res.shared_items(), res.biomes()),
     };
     let mut server = match startup::time("server.game_new", || {
-        server_game(lp, res, pack, options, settings, profile_resolver)
+        server_game(res, pack, options, settings, profile_resolver)
     }) {
         Ok(server) => server,
         Err(e) => {
@@ -1024,7 +1024,7 @@ pub fn run_component_harness_on_server(lp: &mut crate::game::server_side::Server
         .stack_size(server_thread_stack())
         .spawn(move || {
             let run = || -> Result<()> {
-                let mut server = server_game(lp, &res, pack, options, settings, profile_resolver)?;
+                let mut server = server_game(&res, pack, options, settings, profile_resolver)?;
                 match fixture {
                     ComponentHarness::Dispenser(spec) => server.dispense_fixture(lp, &spec),
                     ComponentHarness::Sculk(spec) => server.sculk_fixture(lp, &spec),
@@ -1041,14 +1041,14 @@ pub fn run_component_harness_on_server(lp: &mut crate::game::server_side::Server
     result.map_err(Into::into)
 }
 
-pub fn server_game(lp: &mut crate::game::server_side::ServerTurn, 
+pub fn server_game(
     res: &Arc<Resources>,
     pack: PackResources,
     options: Options,
     settings: SimSettings,
     profile_resolver: ProfileResolverFactory,
 ) -> Result<crate::game::ServerGame<'_>> {
-    crate::game::ServerGame::new(lp, res, pack, options, settings, None, profile_resolver)
+    crate::game::ServerGame::new(res, pack, options, settings, None, profile_resolver)
 }
 
 /// Who the integrated server turns away: anyone but the owner until it is opened to the LAN.

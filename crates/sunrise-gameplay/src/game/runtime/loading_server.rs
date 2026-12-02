@@ -37,7 +37,7 @@ pub fn start_dedicated_game(lp: &mut crate::game::server_side::ServerTurn,
         )?),
     };
     let mut game =
-        crate::game::ServerGame::new(lp, res, pack, options, settings, prepared, profile_resolver)?;
+        crate::game::ServerGame::new(res, pack, options, settings, prepared, profile_resolver)?;
     game.ui.vanilla_root = vanilla_root;
     game.server.ticket_activation = Some(ticket_activation);
     game.server.dedicated_services = Some(services);
