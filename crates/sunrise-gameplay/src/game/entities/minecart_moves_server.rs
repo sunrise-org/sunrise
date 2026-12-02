@@ -7,7 +7,7 @@ use sunrise_level::collisions::SceneCollisions;
 impl ServerGame<'_> {
     /// Entity.move for a cart: collisions zero the blocked components, the world border's walls
     /// among them (`CollisionGetter.borderCollision`, asked for every entity).
-    pub fn move_cart(&mut self, c: &mut Minecart, delta: Vec3) -> bool {
+    pub fn move_cart(&mut self, lp: &mut crate::game::server_side::ServerTurn, c: &mut Minecart, delta: Vec3) -> bool {
         // The cart's own move is a self move (#2414: vanilla's
         // `AbstractMinecart.move` passes SELF for its own tick); PR 1a
         // records the movement unchanged.
@@ -26,7 +26,7 @@ impl ServerGame<'_> {
             c.core.velocity = Vec3::ZERO;
         }
         let scene = SceneCollisions {
-            world: &self.common.lv.world,
+            world: &lp.common.lv.world,
             binding: self.common.collision,
             subject: None,
         };
@@ -36,13 +36,13 @@ impl ServerGame<'_> {
         let entities = if delta.length_squared() == 0.0 {
             Vec::new()
         } else {
-            self.entity_collisions(Mover::Cart(c))
+            self.entity_collisions(lp, Mover::Cart(c))
         };
         let mut scene = sunrise_level::collisions::EntityCollisions {
             blocks: scene,
             entities: &entities,
             border: Some((
-                self.common.lv.border.geometry(),
+                lp.common.lv.border.geometry(),
                 [c.core.position.x, c.core.position.z],
             )),
         };
@@ -62,7 +62,7 @@ impl ServerGame<'_> {
             );
             let side = game_side!(lp; self);
             let motion = sunrise_sim::motion::BodyMotion {
-                world: &self.common.lv.world,
+                world: &lp.common.lv.world,
                 collision: self.common.collision,
                 facts: self.common.res.facts(),
                 blocks: Some(&self.common.motion.blocks),
@@ -85,23 +85,19 @@ impl ServerGame<'_> {
                 );
             }
             let effect = motion.legacy_contact(c.core.position, &c.ground);
-            let (fall_distance, landing) = self.cart_move_fall(c, from, moved);
+            let (fall_distance, landing) = self.cart_move_fall(lp, c, from, moved);
             c.fall_distance = fall_distance;
             if landing.is_some() {
                 let id = c.core.id;
                 let join = c.core.join;
                 if !self
-                    .finish_cart_landing(landing, effect, |game, lp, power| game.explode_cart(c, power))
-                    || !self
-                        .common
-                        .lv
+                    .finish_cart_landing(lp, landing, effect, |game, lp, power| game.explode_cart(lp, c, power))
+                    || !lp.common.lv
                         .entities
                         .carts
                         .iter()
                         .any(|row| row.core.id == id && row.core.join == join)
-                    || self
-                        .common
-                        .lv
+                    || lp.common.lv
                         .persist
                         .removals
                         .contains(&super::commands::Target::Cart(id))
@@ -110,7 +106,7 @@ impl ServerGame<'_> {
                 }
             }
             let entity = (c.core.id, c.kind.id());
-            let response = self.common.body_motion(&game_side!(lp; self)).restitute(
+            let response = self.common.body_motion(&lp.common, &game_side!(lp; self)).restitute(
                 entity,
                 sunrise_sim::motion::BodyMove {
                     wanted: delta,
@@ -122,15 +118,15 @@ impl ServerGame<'_> {
                 c.core.velocity,
                 c.fall_distance,
             );
-            c.core.velocity = self.finish_body_restitution(entity, c.core.position, response);
+            c.core.velocity = self.finish_body_restitution(lp, entity, c.core.position, response);
             self.common
-                .body_motion(&game_side!(lp; self))
+                .body_motion(&lp.common, &game_side!(lp; self))
                 .apply_block_speed(c.core.position, &mut c.core.velocity);
         }
         // OldMinecartBehavior applies block effects here and at tick end.
         // NewMinecartBehavior applies them after recording each track step.
         if !self.minecart_improvements() {
-            self.cart_block_effects(c);
+            self.cart_block_effects(lp, c);
         }
         true
     }

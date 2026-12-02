@@ -3,17 +3,17 @@ use sunrise_items::items::ItemStack;
 
 impl ServerGame<'_> {
     pub(in crate::game) fn server_item_combat_actor(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         actor: mod_api::LivingRef,
     ) -> Option<(bool, bool, f64, bool)> {
         use super::commands::Target;
-        let target = self.server_living_read_target(actor)?;
+        let target = self.server_living_read_target(lp, actor)?;
         Some(match target {
             Target::Player => {
-                let p = self.common.pl.player.as_ref()?;
+                let p = lp.common.pl.player.as_ref()?;
                 (
                     true,
-                    self.common.pl.creative,
+                    lp.common.pl.creative,
                     p.fall_distance,
                     p.fall_flying,
                 )
@@ -24,9 +24,7 @@ impl ServerGame<'_> {
                 (true, guest.creative(), p.fall_distance, p.fall_flying)
             }
             Target::Mob(id) => {
-                let mob = self
-                    .common
-                    .lv
+                let mob = lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -46,7 +44,7 @@ impl ServerGame<'_> {
     /// off the server, for another level than the one in place, or for a player who is not
     /// here or is in another level.
     pub(in crate::game) fn item_stack_hurt_and_break(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         level: mod_api::LevelRef,
         amount: i32,
@@ -56,20 +54,20 @@ impl ServerGame<'_> {
         use super::durability::Wearer;
         use mod_api::StackWriteError::Unavailable;
         if !self.common.is_logical_server()
-            || level.dimension() != self.common.lv.dim.key()
-            || self.native_level_world(level).is_none()
+            || level.dimension() != lp.common.lv.dim.key()
+            || self.native_level_world(lp, level).is_none()
         {
             return Err(Unavailable);
         }
         let (worn, _broken) = match player {
             None => self.damage_stack_worn(stack, amount, Wearer::Nobody),
             Some(player) => {
-                self.player_handle_read(player).ok_or(Unavailable)?;
+                self.player_handle_read(lp, player).ok_or(Unavailable)?;
                 let target = self
-                    .native_entity_target(player.entity())
+                    .native_entity_target(lp, player.entity())
                     .ok_or(Unavailable)?;
                 let here = match target {
-                    Target::Player => self.acting_in_level_in_place(),
+                    Target::Player => self.acting_in_level_in_place(lp),
                     Target::Guest(conn) => self
                         .server
                         .lan
@@ -77,14 +75,14 @@ impl ServerGame<'_> {
                         .and_then(|lan| lan.hub.guest(conn))
                         .is_some_and(|guest| {
                             sunrise_gameplay_common::game::Dim::from_id(&guest.dimension)
-                                == self.common.lv.dim
+                                == lp.common.lv.dim
                         }),
                     _ => false,
                 };
                 if !here {
                     return Err(Unavailable);
                 }
-                self.for_player(target, |game, lp| {
+                self.for_player(lp, target, |game, lp| {
                     game.damage_stack_worn(stack, amount, Wearer::Player)
                 })
                 .ok_or(Unavailable)?
@@ -101,7 +99,7 @@ impl ServerGame<'_> {
     /// stale handle is an absent entity (`causing` falls back to `direct`, as in
     /// `EntityRef::hurt`); an entity in another level than the one in place refuses the read.
     pub(in crate::game) fn item_resource_modify_knockback(
-        &self,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         victim: mod_api::EntityRef,
         damage_type: &str,
@@ -115,7 +113,7 @@ impl ServerGame<'_> {
         let items = server_world_items!(self);
         items.get(&stack.item)?;
         let in_place = |entity: mod_api::EntityRef| -> Option<bool> {
-            Some(self.entity_level(entity)?.dimension() == self.common.lv.dim.key())
+            Some(self.entity_level(entity)?.dimension() == lp.common.lv.dim.key())
         };
         if !in_place(victim)? {
             return None;
@@ -133,14 +131,14 @@ impl ServerGame<'_> {
         let causing = resolve(causing)?.or(direct);
         // `DamageSource.isDirect`: the direct entity is the causing one.
         let is_direct = direct.map(|e| e.id()) == causing.map(|e| e.id());
-        let this = self.entity_kind(victim)?.id(self)?;
+        let this = self.entity_kind(victim)?.id(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp })?;
         let kind =
-            |entity: Option<mod_api::EntityRef>| entity.and_then(|e| self.entity_kind(e)?.id(self));
+            |entity: Option<mod_api::EntityRef>| entity.and_then(|e| self.entity_kind(e)?.id(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }));
         let direct_kind = kind(direct);
         let causing_kind = kind(causing);
         let motion = |entity: Option<mod_api::EntityRef>| {
             let id = i32::try_from(entity?.id()).ok()?;
-            self.enchantment_actor(id)?.motion
+            self.enchantment_actor(lp, id)?.motion
         };
         let ctx = sunrise_items::enchant::EffectContext {
             this: Some(this.as_str()),
@@ -156,9 +154,9 @@ impl ServerGame<'_> {
         };
         let effective = self.common.item_combat_stack(stack);
         let levels = effective.all_enchantments();
-        let mut level_random = (*self.common.lv.world.random).clone();
+        let mut level_random = (*lp.common.lv.world.random).clone();
         let mut victim_random = self
-            .damage_victim_random_copy(victim.id())
+            .damage_victim_random_copy(lp, victim.id())
             .unwrap_or_else(|| level_random.clone());
         Some(self.item_enchantments().modify_entity_value(
             &levels,
@@ -172,13 +170,13 @@ impl ServerGame<'_> {
 
     /// Roll through the game's enchantment registry and the active level's random source.
     pub(in crate::game) fn item_resource_enchant_randomly(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         level: mod_api::LevelRef,
         power: i32,
         pool: &mod_api::Identifier,
     ) -> Result<Option<ItemStack>, mod_api::StackWriteError> {
-        if level.dimension() != self.common.lv.dim.key() || self.native_level_world(level).is_none()
+        if level.dimension() != lp.common.lv.dim.key() || self.native_level_world(lp, level).is_none()
         {
             return Ok(None);
         }
@@ -191,7 +189,7 @@ impl ServerGame<'_> {
         let value = enchantments.enchantable_of(stack);
         let picked = enchantments.select_with_value(
             items,
-            &mut self.common.lv.world.random,
+            &mut lp.common.lv.world.random,
             &stack.item,
             power,
             pool,
@@ -204,7 +202,7 @@ impl ServerGame<'_> {
     /// enchantment definitions, drawing from the active level's random as Mending's repair does,
     /// behind `ItemResource::durability_to_repair_from_xp`. API @API:item_components@.
     pub(in crate::game) fn item_resource_durability_to_repair_from_xp(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         points: i32,
     ) -> u32 {
@@ -213,7 +211,7 @@ impl ServerGame<'_> {
             Some(server_world_items!(self)),
             stack,
             points,
-            &mut self.common.lv.world.random,
+            &mut lp.common.lv.world.random,
         )
     }
 }

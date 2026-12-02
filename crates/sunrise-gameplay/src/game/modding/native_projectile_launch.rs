@@ -7,7 +7,7 @@ use sunrise_sim::projectiles::{Projectile, ProjectileKind};
 
 impl crate::game::ServerGame<'_> {
     pub fn spawn_projectile_from_rotation(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         owner: LivingRef,
         entity_type: &Identifier,
         stack: &ItemStack,
@@ -23,10 +23,10 @@ impl crate::game::ServerGame<'_> {
         {
             return None;
         }
-        let target = self.native_living_target(owner)?;
+        let target = self.native_living_target(lp, owner)?;
         if self
-            .native_target_guest(target)
-            .is_some_and(|guest| guest.dimension != self.common.lv.dim.id())
+            .native_target_guest(lp, target)
+            .is_some_and(|guest| guest.dimension != lp.common.lv.dim.id())
         {
             return None;
         }
@@ -41,10 +41,10 @@ impl crate::game::ServerGame<'_> {
         let kind = thrown_projectile_kind(&entity_type.to_string(), &carried)?;
         let entity = owner.entity();
         let [x, y, z] = self.entity_eye_position(entity)?;
-        let [yaw, pitch] = self.entity_rotation(entity)?;
-        let motion = self.native_entity_known_speed(entity)?;
-        let on_ground = self.entity_on_ground(entity)?;
-        let ((who, uuid, guest), vehicle) = self.native_projectile_owner_fields(Some(entity))?;
+        let [yaw, pitch] = self.entity_rotation(lp, entity)?;
+        let motion = self.native_entity_known_speed(lp, entity)?;
+        let on_ground = self.entity_on_ground(lp, entity)?;
+        let ((who, uuid, guest), vehicle) = self.native_projectile_owner_fields(lp, Some(entity))?;
         // WindChargeItem's factory uses eye height directly; the other
         // supported factories use ThrowableItemProjectile's widened 0.1F offset.
         let start_y = if matches!(&kind, ProjectileKind::WindCharge) {
@@ -56,24 +56,24 @@ impl crate::game::ServerGame<'_> {
         (shot.owner_uuid, shot.guest, shot.owner_vehicle) = (uuid, guest, vehicle);
         shot.shoot_from_rotation(pitch, yaw, offset, power, inaccuracy, motion, on_ground);
         shot.item = Some(carried);
-        let id = self.spawn_owned_projectile(Some(target), shot, stack)?;
-        self.projectile(self.entity(id)?)
+        let id = self.spawn_owned_projectile(lp, Some(target), shot, stack)?;
+        self.projectile(lp, self.entity(lp, id)?)
     }
 
     /// `Projectile.spawnProjectile` for a shot whose owner is `owner`. A player
     /// owner may be an inactive guest; resolve that body before inserting the shot
     /// so join listeners see its real owner in the right level.
     pub(in crate::game::server_side) fn spawn_owned_projectile(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         owner: Option<Target>,
         shot: Projectile,
         stack: &ItemStack,
     ) -> Option<u32> {
         match owner {
             Some(t @ (Target::Player | Target::Guest(_))) => {
-                self.for_player(t, |game, lp| game.spawn_projectile(shot, stack))?
+                self.for_player(lp, t, |game, lp| game.spawn_projectile(lp, shot, stack))?
             }
-            _ => self.spawn_projectile(shot, stack),
+            _ => self.spawn_projectile(lp, shot, stack),
         }
     }
 }

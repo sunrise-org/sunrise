@@ -157,7 +157,7 @@ pub(in crate::game) const CLIENT_SOUNDS: &[&str] = &[
 
 impl crate::game::ServerGame<'_> {
     /// Run every scenario of `spec` ("SCENARIOS,OUTPUT") and write the results.
-    pub fn sculk_fixture(&mut self, spec: &str) -> Result<()> {
+    pub fn sculk_fixture(&mut self, lp: &mut crate::game::server_side::ServerTurn, spec: &str) -> Result<()> {
         assert!(
             !self.options.execution_role.is_client(),
             "fixture requires a server Game"
@@ -172,7 +172,7 @@ impl crate::game::ServerGame<'_> {
         let mut out = std::io::BufWriter::new(std::fs::File::create(output)?);
         for s in parse(&text) {
             writeln!(out, "== {}", s.name)?;
-            match self.sculk_scenario(&s) {
+            match self.sculk_scenario(lp, &s) {
                 Ok(lines) => out.write_all(lines.as_bytes())?,
                 Err(e) => writeln!(out, "0 failed {e}")?,
             }
@@ -231,7 +231,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn fixture_info(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         info: Option<&Info>,
         names: &HashMap<u32, String>,
     ) -> String {
@@ -241,9 +241,7 @@ impl crate::game::ServerGame<'_> {
         // A source entity that is gone reads as none (VibrationInfo.getEntity).
         let alive = |w: Option<Who>| match w {
             Some(Who::Mob(id))
-                if !self
-                    .common
-                    .lv
+                if !lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -262,7 +260,7 @@ impl crate::game::ServerGame<'_> {
             d(i.pos[2]),
             match i.source {
                 Some(sunrise_game_data::who::EventSource::Entity(id))
-                    if self.level_entity(id as i32).is_some() =>
+                    if self.level_entity(lp, id as i32).is_some() =>
                 {
                     names.get(&id).cloned().unwrap_or_else(|| format!("e{id}"))
                 }
@@ -273,21 +271,21 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn sculk_describe(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         p: [i32; 3],
         names: &HashMap<u32, String>,
     ) -> String {
-        let state = self.common.lv.world.block(p[0], p[1], p[2]);
+        let state = lp.common.lv.world.block(p[0], p[1], p[2]);
         let mut line = self.fixture_state_text(state);
         if let Some(BlockEntity::Sculk(e)) =
-            self.common.lv.world.block_entities.get(&(p[0], p[1], p[2]))
+            lp.common.lv.world.block_entities.get(&(p[0], p[1], p[2]))
         {
             let vibration = |line: &mut String| {
                 let v = &e.vibration;
                 let _ = write!(
                     line,
                     " cur={} travel={}",
-                    self.fixture_info(v.current.as_ref(), names),
+                    self.fixture_info(lp, v.current.as_ref(), names),
                     v.travel
                 );
                 match v.selector.current() {
@@ -296,7 +294,7 @@ impl crate::game::ServerGame<'_> {
                         let _ = write!(
                             line,
                             " sel={}@{tick}",
-                            self.fixture_info(Some(&info), names)
+                            self.fixture_info(lp, Some(&info), names)
                         );
                     }
                 }
@@ -342,8 +340,8 @@ impl crate::game::ServerGame<'_> {
         line
     }
 
-    pub(in crate::game::server_side) fn sculk_fixture_reset(&mut self, s: &Scenario) -> Result<()> {
-        self.common.lv.world =
+    pub(in crate::game::server_side) fn sculk_fixture_reset(&mut self, lp: &mut crate::game::server_side::ServerTurn, s: &Scenario) -> Result<()> {
+        lp.common.lv.world =
             sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, 0);
         let plains = u32::from(world_biomes!(self).id("minecraft:plains"));
         let layers = [
@@ -363,15 +361,14 @@ impl crate::game::ServerGame<'_> {
                     );
                 }
                 chunk.lit = true;
-                self.common
-                    .lv
+                lp.common.lv
                     .world
                     .chunks
                     .insert((cx, cz), Arc::new(chunk));
                 for x in 0..16 {
                     for z in 0..16 {
                         for (y, layer) in layers.iter().enumerate() {
-                            self.common.lv.world.set(
+                            lp.common.lv.world.set(
                                 cx * 16 + x,
                                 MIN_Y + y as i32,
                                 cz * 16 + z,
@@ -382,16 +379,16 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        self.common.lv.block_ticks = Ticks::new(0);
-        self.server.lv.tick_chunks.clear();
-        self.sync_tick_chunks();
-        self.common.lv.entities.mobs.clear();
+        lp.common.lv.block_ticks = Ticks::new(0);
+        lp.lv.tick_chunks.clear();
+        self.sync_tick_chunks(lp);
+        lp.common.lv.entities.mobs.clear();
         if s.trace_events {
-            self.common.lv.entities.projectiles.clear();
+            lp.common.lv.entities.projectiles.clear();
         }
-        self.common.lv.entities.dropped.clear();
-        self.common.lv.entities.orbs.clear();
-        self.common.lv.level_events.clear();
+        lp.common.lv.entities.dropped.clear();
+        lp.common.lv.entities.orbs.clear();
+        lp.common.lv.level_events.clear();
         self.common.ui.rules = Default::default();
         for (rule, value) in [
             ("spawn_mobs", false),
@@ -420,7 +417,7 @@ impl crate::game::ServerGame<'_> {
             "hard" => Difficulty::Hard,
             _ => Difficulty::Normal,
         };
-        self.common.lv.world.health_rules.difficulty = difficulty;
+        lp.common.lv.world.health_rules.difficulty = difficulty;
         self.common.ui.difficulty = match difficulty {
             Difficulty::Peaceful => 0,
             Difficulty::Easy => 1,
@@ -428,45 +425,45 @@ impl crate::game::ServerGame<'_> {
             Difficulty::Hard => 3,
         };
         self.common.level.seed = 0;
-        self.common.pl.potion_effects = Default::default();
+        lp.common.pl.potion_effects = Default::default();
         self.server.sculk = Default::default();
-        self.server.pl.sculk_steps = Default::default();
-        self.server.pl.sculk_last_health = Default::default();
+        lp.pl.sculk_steps = Default::default();
+        lp.pl.sculk_last_health = Default::default();
         self.server.sculk.tracker_loaded = true;
-        self.sculk_prepare();
+        self.sculk_prepare(lp);
         Ok(())
     }
 
-    pub(in crate::game::server_side) fn sculk_scenario(&mut self, s: &Scenario) -> Result<String> {
-        self.sculk_fixture_reset(s)?;
+    pub(in crate::game::server_side) fn sculk_scenario(&mut self, lp: &mut crate::game::server_side::ServerTurn, s: &Scenario) -> Result<String> {
+        self.sculk_fixture_reset(lp, s)?;
         let at = s.player.unwrap_or([
             f64::from(s.origin[0]) + 0.5,
             100.0,
             f64::from(s.origin[1]) + 0.5,
         ]);
-        self.common.pl.mode = match s.mode.as_str() {
+        lp.common.pl.mode = match s.mode.as_str() {
             "creative" => GameMode::Creative,
             "spectator" => GameMode::Spectator,
             "adventure" => GameMode::Adventure,
             _ => GameMode::Survival,
         };
-        self.common.pl.creative = self.common.pl.mode == GameMode::Creative;
+        lp.common.pl.creative = lp.common.pl.mode == GameMode::Creative;
         let mut player = PlayerMotion::new(self.common.motion, Vec3::new(at[0], at[1], at[2]));
-        player.spectator = self.common.pl.mode == GameMode::Spectator;
-        self.common.pl.player = Some(Box::new(player));
+        player.spectator = lp.common.pl.mode == GameMode::Spectator;
+        lp.common.pl.player = Some(Box::new(player));
         if s.trace_events {
             self.common.previous_position = Vec3::new(at[0], at[1], at[2]);
         }
-        self.server_clear_acting_input();
+        self.server_clear_acting_input(lp);
         // The oracle sets the new player's shift state for every scenario.
-        self.server_set_acting_sneak(s.sneak);
+        self.server_set_acting_sneak(lp, s.sneak);
         self.server.sculk.tracker = WardenSpawnTracker::default();
         if let Some(level) = s.warning {
             self.server.sculk.tracker.set_warning_level(level);
         }
         // The blocks, in order (sculk block entities tick in the order they
         // were placed), with `Level.setBlock(pos, state, 2 | 16)` at game time 1000.
-        self.common.lv.world.game_time = 1000;
+        lp.common.lv.world.game_time = 1000;
         let mut cells = Vec::new();
         for b in &s.blocks {
             let n = |i: usize| b[i].parse::<i32>().unwrap_or(0);
@@ -483,15 +480,15 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        self.with_level(|b, level, ticks| {
+        self.with_level(lp, |b, level, ticks| {
             for (pos, state) in cells {
                 b.set_block(level, ticks, pos, state, 2 | 16);
             }
         });
-        self.common.lv.level_events.clear();
-        self.server.lv.sculk.known = self.common.lv.world.chunks.keys().copied().collect();
-        self.server.sculk.known_revision = Some(self.common.lv.world.chunks.membership_revision());
-        self.sculk_sync_index();
+        lp.common.lv.level_events.clear();
+        lp.lv.sculk.known = lp.common.lv.world.chunks.keys().copied().collect();
+        self.server.sculk.known_revision = Some(lp.common.lv.world.chunks.membership_revision());
+        self.sculk_sync_index(lp);
         let mut names: HashMap<u32, String> = HashMap::new();
         let mut sources: Vec<u32> = Vec::new();
         for spec in &s.mobs {
@@ -526,36 +523,34 @@ impl crate::game::ServerGame<'_> {
             }
             names.insert(id, format!("m{}", sources.len()));
             sources.push(id);
-            self.common.lv.entities.mobs.push(m);
+            lp.common.lv.entities.mobs.push(m);
         }
         self.server.next_entity = self.server.next_entity.max(200_000);
-        self.common.lv.world.day_time = 6000;
-        self.common.lv.world.random.set_seed(s.level_seed);
+        lp.common.lv.world.day_time = 6000;
+        lp.common.lv.world.random.set_seed(s.level_seed);
         self.start_audio_capture();
-        let mut known: HashSet<u32> = self
-            .common
-            .lv
+        let mut known: HashSet<u32> = lp.common.lv
             .entities
             .mobs
             .iter()
             .map(|m| m.core.id)
             .collect();
         let mut seeded: HashSet<u32> = HashSet::new();
-        let mut known_items = self.common.lv.entities.dropped.len();
-        let mut known_orbs = self.common.lv.entities.orbs.len();
+        let mut known_items = lp.common.lv.entities.dropped.len();
+        let mut known_orbs = lp.common.lv.entities.orbs.len();
         let mut last: HashMap<[i32; 3], String> = HashMap::new();
         let mut region_last: HashMap<[i32; 3], String> = HashMap::new();
         let (mut last_player, mut last_rng) = (String::new(), String::new());
         let mut out = String::new();
-        self.server.lv.lan_queues.entity_events.clear();
+        lp.lv.lan_queues.entity_events.clear();
         for t in 0..=s.ticks {
             dispense_fixture::start_recording();
             if t > 0 {
-                self.sculk_fixture_tick(t, s, &sources, &known, names.len(), &mut seeded)?;
+                self.sculk_fixture_tick(lp, t, s, &sources, &known, names.len(), &mut seeded)?;
             }
             let mut lines: Vec<String> = Vec::new();
             for p in &s.watch {
-                let line = self.sculk_describe(*p, &names);
+                let line = self.sculk_describe(lp, *p, &names);
                 if last.get(p) != Some(&line) {
                     last.insert(*p, line.clone());
                     lines.push(format!("blk {},{},{} {line}", p[0], p[1], p[2]));
@@ -567,7 +562,7 @@ impl crate::game::ServerGame<'_> {
                     for y in r[1]..=r[4] {
                         for z in r[2]..=r[5] {
                             let state =
-                                self.fixture_state_text(self.common.lv.world.block(x, y, z));
+                                self.fixture_state_text(lp.common.lv.world.block(x, y, z));
                             let before = region_last.insert([x, y, z], state.clone());
                             if t > 0 && before.as_ref() != Some(&state) {
                                 lines.push(format!("set {x},{y},{z} {state}"));
@@ -577,9 +572,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             let tr = self.server.sculk.tracker;
-            let dark = self
-                .common
-                .pl
+            let dark = lp.common.pl
                 .potion_effects
                 .get("darkness")
                 .map_or("-".to_owned(), |e| e.duration.to_string());
@@ -591,9 +584,7 @@ impl crate::game::ServerGame<'_> {
                 last_player = now.clone();
                 lines.push(now);
             }
-            let mut fresh: Vec<&Mob> = self
-                .common
-                .lv
+            let mut fresh: Vec<&Mob> = lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -620,9 +611,7 @@ impl crate::game::ServerGame<'_> {
                 names.insert(id, format!("n{}", names.len()));
                 let seed = 0x5eed + names.len() as i64;
                 if seeded.insert(id)
-                    && let Some(m) = self
-                        .common
-                        .lv
+                    && let Some(m) = lp.common.lv
                         .entities
                         .mobs
                         .iter_mut()
@@ -632,8 +621,8 @@ impl crate::game::ServerGame<'_> {
                 }
                 lines.push(line);
             }
-            for i in known_items..self.common.lv.entities.dropped.len() {
-                let d = &self.common.lv.entities.dropped[i];
+            for i in known_items..lp.common.lv.entities.dropped.len() {
+                let d = &lp.common.lv.entities.dropped[i];
                 names.insert(u32::MAX - i as u32, format!("n{}", names.len()));
                 lines.push(format!(
                     "new minecraft:item {},{},{}",
@@ -642,16 +631,16 @@ impl crate::game::ServerGame<'_> {
                     self::d(d.core.position.z)
                 ));
             }
-            known_items = self.common.lv.entities.dropped.len();
+            known_items = lp.common.lv.entities.dropped.len();
             // Where an orb flies comes from its own random: its value only.
             for orb in
-                &self.common.lv.entities.orbs[known_orbs.min(self.common.lv.entities.orbs.len())..]
+                &lp.common.lv.entities.orbs[known_orbs.min(lp.common.lv.entities.orbs.len())..]
             {
                 lines.push(format!("new minecraft:experience_orb value={}", orb.value));
             }
-            known_orbs = self.common.lv.entities.orbs.len();
+            known_orbs = lp.common.lv.entities.orbs.len();
             if s.trace_events {
-                for m in &self.common.lv.entities.mobs {
+                for m in &lp.common.lv.entities.mobs {
                     if let Some(st) = &m.extra.warden {
                         let selected = st.vibration.selector.current().map(|(i, _)| {
                             serde_json::json!({"event": i.event, "pos": i.pos, "distance": i.distance})
@@ -662,14 +651,14 @@ impl crate::game::ServerGame<'_> {
                         ));
                     }
                 }
-                for p in &self.common.lv.entities.projectiles {
+                for p in &lp.common.lv.entities.projectiles {
                     lines.push(format!(
                         "projectile {}",
                         serde_json::json!({"kind": p.kind.id(),
                         "pos": [p.core.position.x, p.core.position.y, p.core.position.z]})
                     ));
                 }
-                for (_, event) in self.server.lv.lan_queues.entity_events.drain(..) {
+                for (_, event) in lp.lv.lan_queues.entity_events.drain(..) {
                     lines.push(format!("entity_event {event}"));
                 }
             }
@@ -703,7 +692,7 @@ impl crate::game::ServerGame<'_> {
                     f(pitch)
                 ));
             }
-            let rng = format!("rng {:x}", self.lv.world.random.state());
+            let rng = format!("rng {:x}", lp.common.lv.world.random.state());
             if rng != last_rng {
                 last_rng = rng.clone();
                 lines.push(rng);
@@ -718,7 +707,7 @@ impl crate::game::ServerGame<'_> {
 
     /// One `ServerLevel.tick` of a scenario.
     pub(in crate::game::server_side) fn sculk_fixture_tick(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         t: i32,
         s: &Scenario,
         sources: &[u32],
@@ -726,11 +715,11 @@ impl crate::game::ServerGame<'_> {
         named: usize,
         seeded: &mut HashSet<u32>,
     ) -> Result<()> {
-        self.common.lv.world.game_time += 1;
+        lp.common.lv.world.game_time += 1;
         // Scheduled block and fluid ticks, then block events.
-        self.tick_scheduled()?;
-        self.with_level(|b, level, ticks| b.run_block_events(level, ticks));
-        self.server_process_level_events()?;
+        self.tick_scheduled(lp)?;
+        self.with_level(lp, |b, level, ticks| b.run_block_events(level, ticks));
+        self.server_process_level_events(lp)?;
         // The scenario's actions happen among the entities.
         for (tick, words) in &s.actions {
             if *tick != t {
@@ -739,7 +728,7 @@ impl crate::game::ServerGame<'_> {
             match words[0].as_str() {
                 "summon_snowball" => {
                     let owner = self
-                        .acting_player_uuid()
+                        .acting_player_uuid(lp)
                         .iter()
                         .map(i32::to_string)
                         .collect::<Vec<_>>()
@@ -747,15 +736,15 @@ impl crate::game::ServerGame<'_> {
                     let nbt = words[1..]
                         .join(" ")
                         .replace("$owner", &format!("[I;{owner}]"));
-                    let before = self.common.lv.entities.projectiles.len();
-                    self.summon_with_nbt("minecraft:snowball", [30.5, 205.0, 10.5], &nbt)
+                    let before = lp.common.lv.entities.projectiles.len();
+                    self.summon_with_nbt(lp, "minecraft:snowball", [30.5, 205.0, 10.5], &nbt)
                         .map_err(|_| "fixture summon failed")?;
-                    if self.common.lv.entities.projectiles.len() != before + 1 {
+                    if lp.common.lv.entities.projectiles.len() != before + 1 {
                         return Err("fixture summon created no projectile".into());
                     }
                 }
                 "throw_snowball" => {
-                    self.throw_item(&sunrise_items::items::ItemStack::new(
+                    self.throw_item(lp, &sunrise_items::items::ItemStack::new(
                         "minecraft:snowball",
                         1,
                     ))?;
@@ -786,8 +775,8 @@ impl crate::game::ServerGame<'_> {
                         Some(text) => Some(self.fixture_state(text)?),
                         None => None,
                     };
-                    let ctx = self.who_context(who, state);
-                    self.post_game_event(event, pos, ctx);
+                    let ctx = self.who_context(lp, who, state);
+                    self.post_game_event(lp, event, pos, ctx);
                 }
                 "kill" => {
                     // LivingEntity.hurtServer with a player attack.
@@ -799,15 +788,13 @@ impl crate::game::ServerGame<'_> {
                         .get(2)
                         .and_then(|a| a.parse::<f32>().ok())
                         .unwrap_or(1000.0);
-                    let at = self
-                        .common
-                        .pl
+                    let at = lp.common.pl
                         .player
                         .as_ref()
                         .map(|p| [p.position.x, p.position.y, p.position.z])
                         .unwrap_or_default();
-                    let attack = self.attack_of_who(Some(sunrise_sim::mobs::Who::Player));
-                    let plan = self.prepare_knockback_credit(
+                    let attack = self.attack_of_who(lp, Some(sunrise_sim::mobs::Who::Player));
+                    let plan = self.prepare_knockback_credit(lp, 
                         id as i32,
                         Some(sunrise_sim::mobs::Who::Player),
                         &attack,
@@ -816,9 +803,9 @@ impl crate::game::ServerGame<'_> {
                     if let Some(index) = self
                         .common
                         .mob_index
-                        .find(&self.common.lv.entities.mobs, id)
+                        .find(&lp.common.lv.entities.mobs, id)
                     {
-                        self.common.lv.entities.mobs[index].damage(
+                        lp.common.lv.entities.mobs[index].damage(
                             crate::game::server_side::entity_server::damage_level_of!(lp; 
                                 self,
                                 &attack,
@@ -828,8 +815,8 @@ impl crate::game::ServerGame<'_> {
                             amount,
                             sunrise_sim::mobs::Damage::player(at),
                         );
-                        self.remember_mob_player_credit(id);
-                        self.finish_mob_damage_at(index);
+                        self.remember_mob_player_credit(lp, id);
+                        self.finish_mob_damage_at(lp, index);
                     }
                 }
                 // Creeper.ignite: the next tick primes the fuse.
@@ -839,9 +826,7 @@ impl crate::game::ServerGame<'_> {
                         .copied()
                         .ok_or("no such mob")?;
                     let mut events = Vec::new();
-                    if let Some(m) = self
-                        .common
-                        .lv
+                    if let Some(m) = lp.common.lv
                         .entities
                         .mobs
                         .iter_mut()
@@ -863,7 +848,7 @@ impl crate::game::ServerGame<'_> {
                     self.with_level(|b, level, ticks| {
                         b.set_block(level, ticks, pos, state, 3);
                     });
-                    self.server_process_level_events()?;
+                    self.server_process_level_events(lp)?;
                 }
                 other => return Err(format!("unknown action {other}").into()),
             }
@@ -871,9 +856,7 @@ impl crate::game::ServerGame<'_> {
         // Mobs that appeared during the block ticks (a summoned warden) tick
         // in this tick's entity phase: seed them now, as they are seeded
         // after the tick.
-        let mut born: Vec<u32> = self
-            .common
-            .lv
+        let mut born: Vec<u32> = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -883,9 +866,7 @@ impl crate::game::ServerGame<'_> {
         born.sort_unstable();
         for (i, id) in born.into_iter().enumerate() {
             if seeded.insert(id)
-                && let Some(m) = self
-                    .common
-                    .lv
+                && let Some(m) = lp.common.lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -897,12 +878,12 @@ impl crate::game::ServerGame<'_> {
         // The player's tickets, as `tick_world` takes them.
         self.update_chunk_tickets();
         // Entities: the player's warden spawn tracker, then the mobs.
-        self.tick_sculk_entities();
+        self.tick_sculk_entities(lp);
         // (ServerChunkCache.tick, natural spawning and its chunk shuffle, is not run.)
-        self.tick_creature_entities()?;
-        self.tick_items();
+        self.tick_creature_entities(lp)?;
+        self.tick_items(lp);
         // Block entities.
-        self.tick_sculk_blocks()?;
+        self.tick_sculk_blocks(lp)?;
         Ok(())
     }
 }

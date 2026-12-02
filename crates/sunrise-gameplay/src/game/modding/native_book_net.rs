@@ -112,7 +112,7 @@ impl ServerGame<'_> {
         }
     }
 
-    pub fn guest_book_settings(&mut self, conn: u32, data: &[u8]) {
+    pub fn guest_book_settings(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, data: &[u8]) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -128,7 +128,7 @@ impl ServerGame<'_> {
         if data.first() == Some(&settings_codec::PLACEMENT_TAG) {
             let frame = connection.receive_placement(data);
             if let Some(frame) = frame {
-                self.guest_mod_book_placement(conn, frame);
+                self.guest_mod_book_placement(lp, conn, frame);
             }
             return;
         }

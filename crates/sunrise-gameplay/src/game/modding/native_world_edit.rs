@@ -11,17 +11,17 @@ impl ServerGame<'_> {
     /// a mod block's included); no neighbour is told, and changed chunks go to players whole.
     /// Runs in unloaded chunks and parts of runs outside the column are skipped.
     pub(in crate::game) fn level_edit_blocks(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: mod_api::LevelRef,
         edit: &mod_api::BlockEdit,
     ) -> Result<u64, mod_api::BlockEditError> {
         let started = std::time::Instant::now();
-        let changed = self.with_server_level_mut(
+        let changed = self.with_server_level_mut(lp, 
             level,
             mod_api::BlockEditError::Unavailable,
             mod_api::BlockEditError::Stale,
             None,
-            |game, lp| game.apply_block_edit(edit),
+            |game, lp| game.apply_block_edit(lp, edit),
         )?;
         let ms = started.elapsed().as_secs_f32() * 1000.0;
         if self
@@ -39,19 +39,19 @@ impl ServerGame<'_> {
     }
     /// Resolve an open server level, its streaming scheduler, and its server's hub, without
     /// switching levels.
-    fn resolve_chunk_level_mut(
-        &mut self,
+    fn resolve_chunk_level_mut<'a>(
+        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         level: mod_api::LevelRef,
-    ) -> Result<(&mut World, &mut ChunkStreamer, Option<&Hub>), mod_api::ChunkRefusal> {
+    ) -> Result<(&'a mut World, &'a mut ChunkStreamer, Option<&'a Hub>), mod_api::ChunkRefusal> {
         use mod_api::ChunkRefusal;
         if !self.common.is_logical_server() {
             return Err(ChunkRefusal::Client);
         }
-        if !self.level_handle_current(level) {
+        if !self.level_handle_current(lp, level) {
             return Err(ChunkRefusal::Stale);
         }
-        let (world, streaming) = if level.dimension() == self.common.lv.dim.key() {
-            (&mut self.common.lv.world, &mut self.server.lv.streaming)
+        let (world, streaming) = if level.dimension() == lp.common.lv.dim.key() {
+            (&mut lp.common.lv.world, &mut lp.lv.streaming)
         } else {
             let parked = self
                 .server
@@ -74,11 +74,11 @@ impl ServerGame<'_> {
     /// this call. Returns how many columns were newly queued (ring included, columns already
     /// waiting not counted).
     pub(in crate::game) fn level_relight_chunks(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: mod_api::LevelRef,
         chunks: &[[i32; 2]],
     ) -> Result<u32, mod_api::ChunkRefusal> {
-        let (world, _, _) = self.resolve_chunk_level_mut(level)?;
+        let (world, _, _) = self.resolve_chunk_level_mut(lp, level)?;
         let mut queued = 0u32;
         for &[x, z] in chunks {
             if !world.chunks.contains_key(&(x, z)) {
@@ -104,12 +104,12 @@ impl ServerGame<'_> {
     /// Queue a loaded chunk to go whole to the players who hold it, on its level's block-change
     /// broadcast after the column's pending light work (`ChunkMap.waitForLightBeforeSending`).
     pub(in crate::game) fn chunk_resend(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         chunk: mod_api::ChunkRef,
     ) -> Result<(), mod_api::ChunkRefusal> {
         let level = chunk.level();
         let [x, z] = chunk.pos();
-        let (world, streaming, hub) = self.resolve_chunk_level_mut(level)?;
+        let (world, streaming, hub) = self.resolve_chunk_level_mut(lp, level)?;
         if !world.chunks.contains_key(&(x, z)) {
             return Err(mod_api::ChunkRefusal::NotLoaded);
         }

@@ -60,7 +60,7 @@ impl crate::game::ServerGame<'_> {
     /// Whether the mods let a creative player set `slot` to `stack`
     /// (`native_creative_slot`), heard with the guest's state swapped in.
     pub(in crate::game::server_side) fn guest_may_set_creative_slot(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         slot: i32,
         stack: Option<&ItemStack>,
@@ -80,10 +80,10 @@ impl crate::game::ServerGame<'_> {
             game.native_creative_slot(uuid, &name, slot, item, count, &mut cancel)
         };
         // The guest whose turn it is is in place already.
-        if self.server.pl.lan_acting == Some(conn) {
+        if lp.pl.lan_acting == Some(conn) {
             hook(self);
         } else {
-            self.as_guest(conn, hook);
+            self.as_guest(lp, conn, hook);
         }
         !cancel
     }
@@ -107,15 +107,15 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        let picked = self.as_guest(conn, |g, lp| {
+        let picked = self.as_guest(lp, conn, |g, lp| {
             let stack = stack(g, lp)?;
-            let infinite = g.pl.creative;
+            let infinite = lp.common.pl.creative;
             let mut cancel = false;
             g.native_player_pick_item(uuid, &name, from_entity, pos, entity_id, &mut cancel);
             if cancel {
                 return None;
             }
-            g.pick_into_inventory(&stack, infinite);
+            g.pick_into_inventory(lp, &stack, infinite);
             Some(())
         });
         if picked.flatten().is_some()
@@ -132,7 +132,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ServerGamePacketListenerImpl.handleTeleportToEntityPacket`: search the live levels in
     /// server order, then teleport to the first matching entity's position and rotation.
-    pub(in crate::game::server_side) fn guest_spectate_teleport(&mut self, gi: usize, uuid: u128) {
+    pub(in crate::game::server_side) fn guest_spectate_teleport(&mut self, lp: &mut crate::game::server_side::ServerTurn, gi: usize, uuid: u128) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
@@ -140,23 +140,23 @@ impl crate::game::ServerGame<'_> {
         let (conn, from) = (guest.conn, Dim::from_id(&guest.dimension));
         let uuid = sunrise_sim::lan::playerdata::uuid_ints(uuid);
         let Some((dim, target)) = Dim::all().into_iter().find_map(|dim| {
-            self.level_target_by_uuid(dim, uuid)
+            self.level_target_by_uuid(lp, dim, uuid)
                 .map(|target| (dim, target))
         }) else {
             return;
         };
         // Only enter another level to read a found entity's pose, not to probe every level.
-        let back = if dim == self.common.lv.dim {
+        let back = if dim == lp.common.lv.dim {
             None
-        } else if let Some(back) = self.enter_command_level(dim) {
+        } else if let Some(back) = self.enter_command_level(lp, dim) {
             Some(back)
         } else {
             return;
         };
-        let at = self.target_position(target);
-        let [yaw, pitch] = self.target_rotation(target);
+        let at = self.target_position(lp, target);
+        let [yaw, pitch] = self.target_rotation(lp, target);
         if let Some(back) = back
-            && self.enter_level(back).is_err()
+            && self.enter_level(lp, back).is_err()
         {
             return;
         }
@@ -164,7 +164,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         // ServerPlayer.teleportTo resets the spectator's camera before traveling.
-        self.guest_set_camera(gi, None);
+        self.guest_set_camera(lp, gi, None);
         if from != dim {
             if !self.server_player_travel_allowed(
                 conn,
@@ -173,7 +173,7 @@ impl crate::game::ServerGame<'_> {
             ) {
                 return;
             }
-            self.apply_direct_level_teleport(crate::game::server_travel::LevelTeleport {
+            self.apply_direct_level_teleport(lp, crate::game::server_travel::LevelTeleport {
                 conn,
                 dim,
                 at,
@@ -183,8 +183,8 @@ impl crate::game::ServerGame<'_> {
             });
             return;
         }
-        self.as_guest(conn, |game, lp| {
-            game.place_player_teleport_in_level(
+        self.as_guest(lp, conn, |game, lp| {
+            game.place_player_teleport_in_level(lp, 
                 Vec3::new(at[0], at[1], at[2]),
                 Some([yaw, pitch]),
                 [false; 3],
@@ -197,7 +197,7 @@ impl crate::game::ServerGame<'_> {
     /// directly on the receiving menu before default click execution, with no synthetic
     /// decided-action wrapper or whole-inventory snapshot/undo. Returns `true` when this
     /// path consumed the packet, `false` when ordinary routing should run directly.
-    fn lan_menu_clicked(&mut self, conn: u32, click: &play::ContainerClick) -> bool {
+    fn lan_menu_clicked(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, click: &play::ContainerClick) -> bool {
         if !mod_api::__private::has_part_hook(mod_api::HookId::MenuClicked) {
             return false;
         }
@@ -210,7 +210,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         if guest.menu.is_none() && click.container == 0 {
-            return self.lan_inventory_menu_clicked(conn, click);
+            return self.lan_inventory_menu_clicked(lp, conn, click);
         }
         let Some(open) = guest.menu.as_ref().filter(|m| {
             m.window == click.container && (m.mod_type.is_some() || m.slots == Slots::Native)
@@ -255,11 +255,11 @@ impl crate::game::ServerGame<'_> {
         if skip_default {
             // The client predicted the unmodified click. Resend the live menu and cursor so
             // any override or component change reconciles authoritatively.
-            self.reply_menu_click(conn, ClickReply::Resend(click.container));
+            self.reply_menu_click(lp, conn, ClickReply::Resend(click.container));
             return true;
         }
         if guest.spectator() {
-            self.reply_menu_click(conn, ClickReply::Resend(click.container));
+            self.reply_menu_click(lp, conn, ClickReply::Resend(click.container));
             return true;
         }
         let slot_out_of_range =
@@ -268,12 +268,12 @@ impl crate::game::ServerGame<'_> {
             return true;
         }
         if slot_out_of_range {
-            self.reply_menu_click(conn, ClickReply::Resend(click.container));
+            self.reply_menu_click(lp, conn, ClickReply::Resend(click.container));
             return true;
         }
-        self.journal_guest_click(conn);
+        self.journal_guest_click(lp, conn);
         self.journal_menu_click(conn);
-        self.lan_default_container_click(conn, click);
+        self.lan_default_container_click(lp, conn, click);
         true
     }
 
@@ -283,7 +283,7 @@ impl crate::game::ServerGame<'_> {
     /// rechecks that the player is live, still has no other menu open and is not a spectator,
     /// then runs the ordinary click. False when no Part listens or the slot is outside the menu,
     /// leaving the click to ordinary routing.
-    fn lan_inventory_menu_clicked(&mut self, conn: u32, click: &play::ContainerClick) -> bool {
+    fn lan_inventory_menu_clicked(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, click: &play::ContainerClick) -> bool {
         use sunrise_sim::menu::INVENTORY_MENU;
         if !mod_api::__private::menu_listens(mod_api::HookId::MenuClicked, INVENTORY_MENU) {
             return false;
@@ -328,10 +328,10 @@ impl crate::game::ServerGame<'_> {
         }
         if skip_default || guest.spectator() {
             // The client predicted the unmodified click: resend what the inventory holds.
-            self.reply_menu_click(conn, ClickReply::Inventory);
+            self.reply_menu_click(lp, conn, ClickReply::Inventory);
             return true;
         }
-        self.lan_default_container_click(conn, click);
+        self.lan_default_container_click(lp, conn, click);
         true
     }
     pub(in crate::game::server_side) fn item_from_network(
@@ -346,7 +346,7 @@ impl crate::game::ServerGame<'_> {
     /// Ordinary click routing. A scoped override calls this inside its action on Continue;
     /// an unsubscribed click uses it directly. False means the route refused the click.
     pub(in crate::game) fn lan_default_container_click(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         p: &play::ContainerClick,
     ) -> bool {
@@ -362,7 +362,7 @@ impl crate::game::ServerGame<'_> {
             }
             if open.slots == Slots::Native && open.owned_slots().is_none() && !guest.spectator() {
                 // Display menus do not move items unless their slots were explicitly backed.
-                if let Some(applied) = self.place_menu_click(
+                if let Some(applied) = self.place_menu_click(lp, 
                     guest.uuid,
                     p.container,
                     i32::from(p.slot),
@@ -371,28 +371,28 @@ impl crate::game::ServerGame<'_> {
                 ) {
                     return applied;
                 }
-                self.reply_predicted_menu_click(conn, p, Vec::new());
+                self.reply_predicted_menu_click(lp, conn, p, Vec::new());
                 return true;
             }
         }
         if let Some(applied) = self
-            .lan_owned_menu_click(conn, p)
-            .or_else(|| self.lan_mod_quick_move(conn, p, None))
+            .lan_owned_menu_click(lp, conn, p)
+            .or_else(|| self.lan_mod_quick_move(lp, conn, p, None))
         {
             return applied;
         }
-        if self.lan_merchant_click(conn, p)
-            || self.lan_inventory_click(conn, p)
-            || self.lan_crafting_click(conn, p)
+        if self.lan_merchant_click(lp, conn, p)
+            || self.lan_inventory_click(lp, conn, p)
+            || self.lan_crafting_click(lp, conn, p)
         {
             return true;
         }
-        if let Some(applied) = self.lan_machine_click(conn, p) {
+        if let Some(applied) = self.lan_machine_click(lp, conn, p) {
             return applied;
         }
-        if self.lan_station_click(conn, p)
+        if self.lan_station_click(lp, conn, p)
             || self.lan_lectern_click(conn, p)
-            || self.lan_mount_click(conn, p)
+            || self.lan_mount_click(lp, conn, p)
         {
             return true;
         }
@@ -404,27 +404,27 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .filter(|m| m.window == p.container)
             .map(|m| m.slots);
-        let before = slots.and_then(|s| s.read(&self.common.lv.world, &host.hub.guests[gi]));
-        let Some(drops) = self.lan_hub_click(conn, p) else {
+        let before = slots.and_then(|s| s.read(&lp.common.lv.world, &host.hub.guests[gi]));
+        let Some(drops) = self.lan_hub_click(lp, conn, p) else {
             return false;
         };
         let Some(host) = self.server.lan.as_ref() else {
             return false;
         };
         if let Some(Slots::Block(key) | Slots::Double(key, _)) = slots
-            && slots.and_then(|s| s.read(&self.common.lv.world, &host.hub.guests[gi])) != before
+            && slots.and_then(|s| s.read(&lp.common.lv.world, &host.hub.guests[gi])) != before
         {
-            self.after_commit(sunrise_gameplay_common::game::transactions::After::Changed(
+            self.after_commit(lp, sunrise_gameplay_common::game::transactions::After::Changed(
                 key,
             ));
         }
         if let Some(Slots::Block(key)) = slots {
-            self.after_commit(
+            self.after_commit(lp, 
                 sunrise_gameplay_common::game::transactions::After::StoreCartItems(key),
             );
         }
         if !drops.is_empty() {
-            self.after_commit(
+            self.after_commit(lp, 
                 sunrise_gameplay_common::game::transactions::After::GuestMenu(
                     conn,
                     Box::new(
@@ -441,7 +441,7 @@ impl crate::game::ServerGame<'_> {
     /// mods hear it with the guest's state swapped in, and when one cancels,
     /// the guest keeps what they had and is sent their abilities again, as
     /// vanilla answers what it refuses.
-    pub(in crate::game) fn lan_flight_toggled(&mut self, conn: u32, flying: bool) {
+    pub(in crate::game) fn lan_flight_toggled(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, flying: bool) {
         let Some((uuid, name)) = self
             .server
             .lan
@@ -453,7 +453,7 @@ impl crate::game::ServerGame<'_> {
         };
         let mut cancel = false;
         // With the guest's state swapped in, so that the helpers reach them.
-        self.as_guest(conn, |g, lp| {
+        self.as_guest(lp, conn, |g, lp| {
             g.native_player_toggle_flight(uuid, &name, flying, &mut cancel);
         });
         if !cancel {
@@ -467,7 +467,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// A packet from a guest that the hub does not handle itself.
-    pub fn lan_guest_packet(&mut self, conn: u32, packet: S) {
+    pub fn lan_guest_packet(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, packet: S) {
         // The window's ordinary reply cannot fix a predicted swap in a player slot
         // it doesn't show. Prepare the repair even if menu validation closes the window.
         const OFFHAND_BUTTON: i8 = crate::game::shield::OFFHAND_SLOT as i8;
@@ -498,12 +498,12 @@ impl crate::game::ServerGame<'_> {
         } else {
             None
         };
-        self.lan_guest_packet_inner(conn, packet);
+        self.lan_guest_packet_inner(lp, conn, packet);
         if let Some(reply) = swap {
-            self.reply_menu_click(conn, reply);
+            self.reply_menu_click(lp, conn, reply);
         }
     }
-    pub(in crate::game::server_side) fn lan_guest_packet_inner(&mut self, conn: u32, packet: S) {
+    pub(in crate::game::server_side) fn lan_guest_packet_inner(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, packet: S) {
         // A crossing the hub's move check passed; a dead player's is refused, not dropped.
         if let S::CustomPayload(p) = &packet
             && p.channel == sunrise_protocol::passage_sync::CROSS_CHANNEL
@@ -621,9 +621,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     // mayInteract: a block outside the world border can't be
                     // dug (the ack puts it back on the client).
-                    if !self
-                        .common
-                        .lv
+                    if !lp.common.lv
                         .border
                         .contains(f64::from(a.pos[0]), f64::from(a.pos[2]))
                     {
@@ -634,8 +632,8 @@ impl crate::game::ServerGame<'_> {
                     // Native mods, once the dig may start: a canceled click
                     // attacks, digs and breaks nothing (the ack puts the
                     // block back on the client).
-                    let canceled = self.as_guest(conn, |g, lp| {
-                        let state = g.lv.world.block(a.pos[0], a.pos[1], a.pos[2]);
+                    let canceled = self.as_guest(lp, conn, |g, lp| {
+                        let state = lp.common.lv.world.block(a.pos[0], a.pos[1], a.pos[2]);
                         let mut canceled = false;
                         g.native_left_click_block(a.pos, face, state, &mut canceled);
                         canceled
@@ -663,19 +661,19 @@ impl crate::game::ServerGame<'_> {
                         /// With the mining record of the dig it replaces.
                         Accepted(Option<Mining>),
                     }
-                    let start = self.as_guest(conn, |g, lp| {
-                        if g.pl.creative {
-                            let _ = g.break_block(pos);
+                    let start = self.as_guest(lp, conn, |g, lp| {
+                        if lp.common.pl.creative {
+                            let _ = g.break_block(lp, pos);
                             return StartDig::Creative;
                         }
-                        if g.block_action_restricted(pos) {
+                        if g.block_action_restricted(lp, pos) {
                             return StartDig::Restricted;
                         }
                         if g.res
                             .facts()
-                            .is_air(g.lv.world.block(pos[0], pos[1], pos[2]))
+                            .is_air(lp.common.lv.world.block(pos[0], pos[1], pos[2]))
                         {
-                            g.pl.mining = Some(Mining {
+                            lp.common.pl.mining = Some(Mining {
                                 pos,
                                 progress: 0.0,
                                 per_tick: 0.0,
@@ -683,9 +681,9 @@ impl crate::game::ServerGame<'_> {
                             });
                             return StartDig::Air;
                         }
-                        let earlier = g.pl.mining.take();
-                        let _ = g.attack_block(pos);
-                        g.pl.mining = Some(Mining {
+                        let earlier = lp.common.pl.mining.take();
+                        let _ = g.attack_block(lp, pos);
+                        lp.common.pl.mining = Some(Mining {
                             pos,
                             progress: 0.0,
                             per_tick: 0.0,
@@ -712,9 +710,9 @@ impl crate::game::ServerGame<'_> {
                     // and an instant one leave no block behind for a later STOP.
                     if let Some(StartDig::Accepted(earlier)) = start {
                         let one_hit = self
-                            .as_guest(conn, |g, lp| {
-                                let per_tick = g.destroy_progress(pos);
-                                if let Some(mining) = g.pl.mining.as_mut() {
+                            .as_guest(lp, conn, |g, lp| {
+                                let per_tick = g.destroy_progress(lp, pos);
+                                if let Some(mining) = lp.common.pl.mining.as_mut() {
                                     mining.per_tick = per_tick;
                                 }
                                 per_tick >= 1.0
@@ -728,8 +726,8 @@ impl crate::game::ServerGame<'_> {
                             // START), even when the destroy is refused (#7119).
                             // `destroyAndAck` ("insta mine") breaks the block and sends no
                             // crack packet: the observers never saw a crack to clear.
-                            let _ = self.as_guest_at(gi, conn, |g, lp| {
-                                let _ = g.break_block(pos);
+                            let _ = self.as_guest_at(lp, gi, conn, |g, lp| {
+                                let _ = g.break_block(lp, pos);
                             });
                             let (digging, destroy_pos) = previous.unwrap_or_default();
                             // Outside the turn the guest's mining is `play.mining` (a turn
@@ -749,7 +747,7 @@ impl crate::game::ServerGame<'_> {
                             {
                                 play.server.destroy_pos = Some(pos);
                             }
-                            self.guest_dig_feedback(conn);
+                            self.guest_dig_feedback(lp, conn);
                         }
                     }
                 }
@@ -768,7 +766,7 @@ impl crate::game::ServerGame<'_> {
                         // clears the active dig on an out-of-range action (#6853).
                         return;
                     }
-                    self.guest_stop_digging(conn, a.pos);
+                    self.guest_stop_digging(lp, conn, a.pos);
                 }
                 2 => {
                     let Some(host) = self.server.lan.as_mut() else {
@@ -779,7 +777,7 @@ impl crate::game::ServerGame<'_> {
                     // clock `destroy_pos` names is left to the next START (#4124).
                     host.play.entry(conn).or_default().dig_ended();
                     host.hub
-                        .send_authoritative_block(conn, &self.common.lv.world, a.pos);
+                        .send_authoritative_block(conn, &lp.common.lv.world, a.pos);
                     self.guest_crack_progress(conn, a.pos, -1);
                     let Some(host) = self.server.lan.as_ref() else {
                         return;
@@ -792,13 +790,13 @@ impl crate::game::ServerGame<'_> {
                 }
                 4 | 5 => {
                     if !spectator {
-                        self.guest_drop_held(gi, conn, a.action == 4);
+                        self.guest_drop_held(lp, gi, conn, a.action == 4);
                     }
                 }
                 // RELEASE_USE_ITEM: ServerPlayer.releaseUsingItem.
                 6 => {
-                    self.as_guest(conn, |g, lp| {
-                        g.release_using_item();
+                    self.as_guest(lp, conn, |g, lp| {
+                        g.release_using_item(lp);
                     });
                 }
                 // SWAP_ITEM_WITH_OFFHAND: the hands swap and the item in use stops
@@ -823,7 +821,7 @@ impl crate::game::ServerGame<'_> {
                     let mut chosen = heard.clone();
                     let cancel = match chosen.as_mut() {
                         Some((to_main, to_off)) => self
-                            .as_guest(conn, |g, lp| {
+                            .as_guest(lp, conn, |g, lp| {
                                 let mut cancel = false;
                                 g.native_player_swap_hands(
                                     uuid,
@@ -874,12 +872,12 @@ impl crate::game::ServerGame<'_> {
                         Some((old_off, old_main)) => (old_off.as_ref(), old_main.as_ref()),
                         None => (main.as_ref(), offhand.as_ref()),
                     };
-                    self.as_guest(conn, |g, lp| {
-                        g.player_on_equip("offhand", old_off, offhand.as_ref());
-                        g.player_on_equip("mainhand", old_main, main.as_ref());
+                    self.as_guest(lp, conn, |g, lp| {
+                        g.player_on_equip(lp, "offhand", old_off, offhand.as_ref());
+                        g.player_on_equip(lp, "mainhand", old_main, main.as_ref());
                         match used {
-                            Some(stack) => g.stop_using_item(&stack),
-                            None => g.pl.using = None,
+                            Some(stack) => g.stop_using_item(lp, &stack),
+                            None => lp.common.pl.using = None,
                         }
                     });
                     if mod_api::__private::listened(mod_api::HookId::PlayerSwapWithEquipmentSlot) {
@@ -892,7 +890,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 // STAB: `PiercingWeapon.attack` of a left click with a spear.
-                8 if !spectator => self.guest_jab(conn),
+                8 if !spectator => self.guest_jab(lp, conn),
                 _ => {}
             },
             // handleSetCarriedItem: a new slot stops a main-hand use.
@@ -937,13 +935,13 @@ impl crate::game::ServerGame<'_> {
                         return;
                     }
                 }
-                self.as_guest(conn, |g, lp| {
+                self.as_guest(lp, conn, |g, lp| {
                     if changed
-                        && g.pl
+                        && lp.common.pl
                             .using
                             .is_some_and(|(slot, _)| slot != crate::game::shield::OFFHAND_SLOT)
                     {
-                        g.stop_active_item_use();
+                        g.stop_active_item_use(lp);
                     }
                 });
                 let Some(host) = self.server.lan.as_mut() else {
@@ -974,7 +972,7 @@ impl crate::game::ServerGame<'_> {
                     let g = &host.hub.guests[gi];
                     (g.uuid, g.name.clone())
                 };
-                self.as_guest(conn, |g, lp| {
+                self.as_guest(lp, conn, |g, lp| {
                     g.swing_hand(Hand::Main, SwingAnimation::DEFAULT);
                     g.reset_attack_strength();
                 });
@@ -988,7 +986,7 @@ impl crate::game::ServerGame<'_> {
                 host.hub.ack(conn, p.sequence);
                 let hit = Hit::from_use_item_on(&p);
                 let hand = if p.hand == 1 { Hand::Off } else { Hand::Main };
-                let result = self.guest_use_item_on(conn, gi, hit, hand, receipt);
+                let result = self.guest_use_item_on(lp, conn, gi, hit, hand, receipt);
                 if result.is_err()
                     && let Some(receipt) = receipt
                     && let Some(host) = self.server.lan.as_ref()
@@ -1005,10 +1003,10 @@ impl crate::game::ServerGame<'_> {
                 let now = host.hub.ticks;
                 host.hub.guests.update(gi, |g| g.last_action_tick = now);
                 let hand = if p.hand == 1 { Hand::Off } else { Hand::Main };
-                let _ = self.guest_use_item(conn, gi, hand, Some((p.yaw, p.pitch)));
+                let _ = self.guest_use_item(lp, conn, gi, hand, Some((p.yaw, p.pitch)));
             }
             S::Attack(p) => {
-                let _ = self.guest_attack(conn, gi, p.id);
+                let _ = self.guest_attack(lp, conn, gi, p.id);
             }
             S::Interact(p) => {
                 self.server
@@ -1021,10 +1019,10 @@ impl crate::game::ServerGame<'_> {
                         g.sneaking = p.secondary;
                     });
                 let hand = if p.hand == 1 { Hand::Off } else { Hand::Main };
-                let _ = self.guest_interact(conn, gi, p.id, hand, p.location);
+                let _ = self.guest_interact(lp, conn, gi, p.id, hand, p.location);
             }
-            S::MoveVehicle(p) => self.guest_move_vehicle(conn, &p),
-            S::PaddleBoat(p) => self.guest_paddle_boat(conn, [p.left, p.right]),
+            S::MoveVehicle(p) => self.guest_move_vehicle(lp, conn, &p),
+            S::PaddleBoat(p) => self.guest_paddle_boat(lp, conn, [p.left, p.right]),
             // handleSetCreativeModeSlot's drop: a slot below 0 is a stack thrown out of the
             // creative screen (`handleCreativeModeItemDrop`), dropped from the player's hand.
             S::SetCreativeModeSlot(p) if p.slot < 0 => {
@@ -1040,7 +1038,7 @@ impl crate::game::ServerGame<'_> {
                 if !self.creative_stack_valid(gi, &stack) {
                     return;
                 }
-                if !self.guest_may_set_creative_slot(conn, i32::from(p.slot), Some(&stack)) {
+                if !self.guest_may_set_creative_slot(lp, conn, i32::from(p.slot), Some(&stack)) {
                     return;
                 }
                 let Some(host) = self.server.lan.as_mut() else {
@@ -1055,7 +1053,7 @@ impl crate::game::ServerGame<'_> {
                     return;
                 }
                 play.server.creative_drops += 20;
-                self.as_guest(conn, |g, lp| g.player_drop(stack));
+                self.as_guest(lp, conn, |g, lp| g.player_drop(lp, stack));
             }
             S::SetCreativeModeSlot(p) => {
                 // Slot 0 is the crafting result: not a slot to set.
@@ -1073,7 +1071,7 @@ impl crate::game::ServerGame<'_> {
                 {
                     return;
                 }
-                if !self.guest_may_set_creative_slot(conn, i32::from(p.slot), item.as_ref()) {
+                if !self.guest_may_set_creative_slot(lp, conn, i32::from(p.slot), item.as_ref()) {
                     // The creative client already holds the stack it sent: treat that as
                     // what it was told, so the next broadcast sends the real slot back.
                     let Some(host) = self.server.lan.as_mut() else {
@@ -1103,28 +1101,28 @@ impl crate::game::ServerGame<'_> {
                     _ => None,
                 };
                 if let Some(equipment) = equipment {
-                    self.as_guest(conn, |g, lp| {
-                        g.player_on_equip(equipment, old.as_ref(), item.as_ref());
+                    self.as_guest(lp, conn, |g, lp| {
+                        g.player_on_equip(lp, equipment, old.as_ref(), item.as_ref());
                     });
                 }
             }
             // ServerboundPlayerCommandPacket OPEN_INVENTORY: the ridden
             // mount's inventory (`HasCustomInventoryScreen`).
             S::PlayerCommand(p) if p.action == 5 => {
-                self.as_guest(conn, |g, lp| {
+                self.as_guest(lp, conn, |g, lp| {
                     // HasCustomInventoryScreen: a tamed mount's horse
                     // inventory, or a chest boat's chest.
-                    if !g.server_open_ridden_mount_menu() {
-                        g.open_ridden_chest_boat();
+                    if !g.server_open_ridden_mount_menu(lp) {
+                        g.open_ridden_chest_boat(lp);
                     }
                 });
             }
-            S::PlayerCommand(p) if p.action == 6 => self.lan_start_gliding(conn),
+            S::PlayerCommand(p) if p.action == 6 => self.lan_start_gliding(lp, conn),
             // STOP_SLEEPING: `stopSleepInBed(false, true)`.
             S::PlayerCommand(p) if p.action == 0 => self.wake_guest(gi, false, true),
             // START_RIDING_JUMP: the mount's handleStartJump.
             S::PlayerCommand(p) if p.action == 3 => {
-                self.lan_start_riding_jump(conn, p.data);
+                self.lan_start_riding_jump(lp, conn, p.data);
             }
             // STOP_RIDING_JUMP: AbstractHorse and Camel handleStopJump do
             // nothing, and a nautilus' dash is not stopped this way.
@@ -1137,7 +1135,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 let guest = &host.hub.guests[gi];
                 let (uuid, name) = (guest.uuid, guest.name.clone());
-                self.as_guest(conn, |g, lp| {
+                self.as_guest(lp, conn, |g, lp| {
                     g.native_resource_pack_status(uuid, &name, r.action);
                 });
             }
@@ -1149,27 +1147,27 @@ impl crate::game::ServerGame<'_> {
                 };
                 let guest = &host.hub.guests[gi];
                 let (uuid, name) = (guest.uuid, guest.name.clone());
-                self.as_guest(conn, |g, lp| {
+                self.as_guest(lp, conn, |g, lp| {
                     g.native_player_sprint(uuid, &name, p.action == 1);
                 });
             }
             S::ContainerButtonClick(p) => {
-                self.lan_station_button(conn, p.container, p.button);
+                self.lan_station_button(lp, conn, p.container, p.button);
             }
             S::RenameItem(p) => self.lan_station_rename(conn, &p.name),
-            S::SignUpdate(p) => self.lan_sign_update(conn, p),
-            S::SetCommandBlock(p) => self.lan_set_command_block(conn, p),
-            S::SetCommandMinecart(p) => self.lan_set_command_minecart(conn, p),
-            S::SetStructureBlock(p) => self.lan_set_structure_block(conn, p),
-            S::TestInstanceBlockAction(p) => self.lan_test_instance_action(conn, p),
-            S::SetTestBlock(p) => self.lan_set_test_block(conn, p),
-            S::SetJigsawBlock(p) => self.lan_set_jigsaw_block(conn, p),
-            S::JigsawGenerate(p) => self.lan_jigsaw_generate(conn, p),
-            S::EditBook(p) => self.lan_edit_book(conn, p),
+            S::SignUpdate(p) => self.lan_sign_update(lp, conn, p),
+            S::SetCommandBlock(p) => self.lan_set_command_block(lp, conn, p),
+            S::SetCommandMinecart(p) => self.lan_set_command_minecart(lp, conn, p),
+            S::SetStructureBlock(p) => self.lan_set_structure_block(lp, conn, p),
+            S::TestInstanceBlockAction(p) => self.lan_test_instance_action(lp, conn, p),
+            S::SetTestBlock(p) => self.lan_set_test_block(lp, conn, p),
+            S::SetJigsawBlock(p) => self.lan_set_jigsaw_block(lp, conn, p),
+            S::JigsawGenerate(p) => self.lan_jigsaw_generate(lp, conn, p),
+            S::EditBook(p) => self.lan_edit_book(lp, conn, p),
             S::ContainerSlotStateChanged(p) => {
-                self.lan_crafter_slot_state(conn, p.container, p.slot, p.enabled);
+                self.lan_crafter_slot_state(lp, conn, p.container, p.slot, p.enabled);
             }
-            S::SetBeacon(p) => self.lan_station_beacon(conn, p.primary, p.secondary),
+            S::SetBeacon(p) => self.lan_station_beacon(lp, conn, p.primary, p.secondary),
             S::SelectTrade(p) => self.lan_select_trade(conn, p.item),
             S::SelectBundleItem(p) => {
                 // ServerGamePacketListenerImpl.handleBundleItemSelectedPacket: the slot
@@ -1188,7 +1186,7 @@ impl crate::game::ServerGame<'_> {
                         conn,
                         slot,
                         p.index,
-                        &mut self.common.lv.world,
+                        &mut lp.common.lv.world,
                         self.common.res.items(),
                     );
                     if mod_api::__private::listened(mod_api::HookId::PlayerBundleItemSelect) {
@@ -1202,12 +1200,12 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             S::ContainerClick(p) => {
-                if !self.lan_menu_clicked(conn, &p) {
-                    self.lan_default_container_click(conn, &p);
+                if !self.lan_menu_clicked(lp, conn, &p) {
+                    self.lan_default_container_click(lp, conn, &p);
                 }
             }
             S::ContainerClose(p) => {
-                self.reply_menu_click(conn, ClickReply::ClientClose(p.container));
+                self.reply_menu_click(lp, conn, ClickReply::ClientClose(p.container));
             }
             S::ChatCommand(c) => self.guest_chat_command(conn, &c.command),
             S::CustomPayload(p) if p.channel == sunrise_protocol::quiet::CHANNEL => {
@@ -1222,7 +1220,7 @@ impl crate::game::ServerGame<'_> {
                 self.guest_recipe_transfer(conn, &p.data);
             }
             S::CustomPayload(p) if p.channel == sunrise_sim::lan::recipes::CHECK_CHANNEL => {
-                self.guest_recipe_check(conn, &p.data);
+                self.guest_recipe_check(lp, conn, &p.data);
             }
             S::CustomPayload(p) if p.channel == sunrise_sim::perf_net::CHANNEL => {
                 self.guest_perf(conn, &p.data)
@@ -1263,10 +1261,10 @@ impl crate::game::ServerGame<'_> {
                     // The level data holds the world's difficulty: it
                     // survives the reopen, so it follows the change.
                     self.common.level.set_difficulty(self.common.ui.difficulty);
-                    self.update_mob_spawning_flags();
-                    self.common.sync_rules();
+                    self.update_mob_spawning_flags(lp);
+                    self.common.sync_rules(&mut lp.common);
                     if self.common.ui.difficulty == 0 {
-                        self.common.lv.entities.mobs.retain(|m| !m.hostile());
+                        lp.common.lv.entities.mobs.retain(|m| !m.hostile());
                     }
                     let Some(host) = self.server.lan.as_mut() else {
                         return;
@@ -1331,7 +1329,7 @@ impl crate::game::ServerGame<'_> {
                                     guest.uuid,
                                 )
                             });
-                            self.game_rule_changed(&rule.name, value, actor);
+                            self.game_rule_changed(lp, &rule.name, value, actor);
                         }
                         let message = sunrise_game_data::text::Text::tr(
                             "commands.gamerule.set",
@@ -1351,20 +1349,20 @@ impl crate::game::ServerGame<'_> {
                         }
                     }
                 }
-                self.common.sync_rules();
+                self.common.sync_rules(&mut lp.common);
             }
             // handleTeleportToEntityPacket: a spectator goes to the player,
             // in whichever level they are.
-            S::TeleportToEntity(p) if spectator => self.guest_spectate_teleport(gi, p.uuid),
-            S::SpectatorAction(p) => self.guest_spectator_action(gi, p.target),
+            S::TeleportToEntity(p) if spectator => self.guest_spectate_teleport(lp, gi, p.uuid),
+            S::SpectatorAction(p) => self.guest_spectator_action(lp, gi, p.target),
             S::ChangeGameMode(p) if permission >= 2 => {
                 if let Some(mode) = usize::try_from(p.mode)
                     .ok()
                     .and_then(|index| sunrise_command::args::GameMode::ALL.get(index))
                 {
-                    let lines = self.as_guest(conn, |g, lp| {
+                    let lines = self.as_guest(lp, conn, |g, lp| {
                         g.server.chat_capture = Some(Vec::new());
-                        g.server_change_game_mode(*mode);
+                        g.server_change_game_mode(lp, *mode);
                         g.server
                             .chat_capture
                             .take()
@@ -1410,7 +1408,7 @@ impl crate::game::ServerGame<'_> {
             // handleEntityTagQuery: a game master's F3+I on an entity of their
             // level gets its Entity.saveWithoutId.
             S::EntityTagQuery(p) if permission >= 2 => {
-                if let Some(tag) = self.level_entity_tag(p.entity) {
+                if let Some(tag) = self.level_entity_tag(lp, p.entity) {
                     let Some(host) = self.server.lan.as_mut() else {
                         return;
                     };
@@ -1427,7 +1425,7 @@ impl crate::game::ServerGame<'_> {
             // null where there is no block entity.
             S::BlockEntityTagQuery(p) if permission >= 2 => {
                 let tag = self
-                    .block_entity_tag(p.pos)
+                    .block_entity_tag(lp, p.pos)
                     .unwrap_or(sunrise_core::nbt::Tag::End);
                 let Some(host) = self.server.lan.as_mut() else {
                     return;
@@ -1452,7 +1450,7 @@ impl crate::game::ServerGame<'_> {
             }
             S::PlaceRecipe(p) => self.lan_place_recipe(conn, &p),
             // handleClientCommand: PERFORM_RESPAWN after the poem or on death.
-            S::ClientCommand(c) if c.action == 0 => self.guest_respawn(conn),
+            S::ClientCommand(c) if c.action == 0 => self.guest_respawn(lp, conn),
             // ServerStatsCounter.sendStats.
             S::ClientCommand(c) if c.action == 1 => {
                 let Some(host) = self.server.lan.as_mut() else {
@@ -1468,21 +1466,21 @@ impl crate::game::ServerGame<'_> {
             // handlePickItemFromBlock: a block within the block reach plus 1, its
             // data only with infinite materials.
             S::PickItemFromBlock(p) => {
-                self.guest_pick_item(conn, false, p.pos, 0, |g, lp| {
+                self.guest_pick_item(lp, conn, false, p.pos, 0, |g, lp| {
                     // handlePickItemFromBlock: within reach and loaded.
-                    if !g.lv.world.loaded(p.pos[0], p.pos[2]) {
+                    if !lp.common.lv.world.loaded(p.pos[0], p.pos[2]) {
                         return None;
                     }
-                    let eye = g.eye_position()?;
+                    let eye = g.eye_position(&lp.common)?;
                     // `Player.blockInteractionRange()` is read live here too, and
                     // the block AABB distance uses the shared helper (#6828).
                     let range =
                         g.common
-                            .interaction_range("minecraft:block_interaction_range", 4.5, 5.0)
+                            .interaction_range(&mut lp.common, "minecraft:block_interaction_range", 4.5, 5.0)
                             + 1.0;
                     let within = sunrise_sim::lan::guest::within_block_range(eye, range, p.pos);
                     if !g.within_interaction_range_of(
-                        g.server.pl.lan_acting_uuid,
+                        lp.pl.lan_acting_uuid,
                         p.pos,
                         1.0,
                         within,
@@ -1491,19 +1489,19 @@ impl crate::game::ServerGame<'_> {
                     }
                     // The block's item, a part's in its place, then the block
                     // entity's data on whichever won (addBlockDataToItem).
-                    let include_data = g.pl.creative && p.include_data;
-                    let mut stack = g.acting_clone_stack(p.pos, include_data)?;
+                    let include_data = lp.common.pl.creative && p.include_data;
+                    let mut stack = g.acting_clone_stack(lp, p.pos, include_data)?;
                     if include_data {
-                        g.add_block_data(p.pos, &mut stack);
+                        g.add_block_data(lp, p.pos, &mut stack);
                     }
                     Some(stack)
                 });
             }
             // handlePickItemFromEntity.
             S::PickItemFromEntity(p) => {
-                self.guest_pick_item(conn, true, [0; 3], p.id, |g, lp| {
-                    g.within_entity_range(p.id)
-                        .then(|| g.pick_result_of(p.id))
+                self.guest_pick_item(lp, conn, true, [0; 3], p.id, |g, lp| {
+                    g.within_entity_range(lp, p.id)
+                        .then(|| g.pick_result_of(lp, p.id))
                         .flatten()
                 });
             }
@@ -1513,7 +1511,7 @@ impl crate::game::ServerGame<'_> {
     /// `ServerLevel.getEntity(id)`'s `Entity.saveWithoutId`: the player or
     /// other entity of the level in place with that network id.
     pub(in crate::game::server_side) fn level_entity_tag(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: i32,
     ) -> Option<sunrise_core::nbt::Tag> {
         use crate::game::commands::Target;
@@ -1526,11 +1524,11 @@ impl crate::game::ServerGame<'_> {
             .map(|g| g.conn);
         let mut tag = match player {
             Some(player) => self
-                .as_guest(player, |g, lp| g.command_target_nbt(Target::Player))
+                .as_guest(lp, player, |g, lp| g.command_target_nbt(lp, Target::Player))
                 .flatten()?,
             None => {
-                let target = self.level_entity(id)?;
-                self.command_target_nbt(target)?
+                let target = self.level_entity(lp, id)?;
+                self.command_target_nbt(lp, target)?
             }
         };
         if let sunrise_core::nbt::Tag::Compound(c) = &mut tag {
@@ -1581,17 +1579,15 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ServerGamePacketListenerImpl.wasBlockPlacementAttempt`: a block item,
     /// or a bucket with something in it, that is not cooling down.
-    pub(in crate::game::server_side) fn was_block_placement_attempt(&mut self, hand: Hand) -> bool {
-        let Some(stack) = self.with_hand(hand, |g, lp| g.held().cloned()) else {
+    pub(in crate::game::server_side) fn was_block_placement_attempt(&mut self, lp: &mut crate::game::server_side::ServerTurn, hand: Hand) -> bool {
+        let Some(stack) = self.with_hand(lp, hand, |g, lp| g.held(&lp.common).cloned()) else {
             return false;
         };
         let Some(info) = self.items().get(&stack.item).cloned() else {
             return false;
         };
         (info.block.is_some() || sunrise_items::items::bucket_contents(&stack.item).is_some())
-            && !self
-                .common
-                .pl
+            && !lp.common.pl
                 .cooldowns
                 .is_on_cooldown(&sunrise_items::cooldowns::group(
                     &stack,

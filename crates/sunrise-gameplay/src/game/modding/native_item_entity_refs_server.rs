@@ -8,34 +8,34 @@ use sunrise_sim::lan::playerdata::{ints_uuid, uuid_ints};
 impl crate::game::ServerGame<'_> {
     /// `ItemEntity.playerTouch(player)` now: see `ItemEntitiesBackendMut::player_touch_item`.
     pub(in crate::game) fn player_touch_item(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: mod_api::PlayerRef,
         item: ItemEntityRef,
     ) -> Result<u32, mod_api::PickupError> {
         use mod_api::PickupError;
         let turn = self.native_touch_turn(player)?;
-        self.native_item_entity_index(item, None)
+        self.native_item_entity_index(lp, item, None)
             .ok_or(PickupError::Stale)?;
         let id = item.entity().id();
         let mut taken = 0;
-        turn.run(self, |game| taken = game.native_touch_item_now(id))
+        turn.run(lp, self, |game| taken = game.native_touch_item_now(lp, id))
             .ok_or(PickupError::Stale)?;
         Ok(taken)
     }
 
     /// `ExperienceOrb.playerTouch(player)` now: see `ItemEntitiesBackendMut::player_touch_orb`.
     pub(in crate::game) fn player_touch_orb(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: mod_api::PlayerRef,
         orb: mod_api::ExperienceOrbRef,
     ) -> Result<bool, mod_api::PickupError> {
         use mod_api::PickupError;
         let turn = self.native_touch_turn(player)?;
-        self.native_orb_mut(orb.entity())
+        self.native_orb_mut(lp, orb.entity())
             .map_err(|_| PickupError::Stale)?;
         let id = orb.entity().id();
         let mut taken = false;
-        turn.run(self, |game| taken = game.native_touch_orb_now(id))
+        turn.run(lp, self, |game| taken = game.native_touch_orb_now(lp, id))
             .ok_or(PickupError::Stale)?;
         Ok(taken)
     }
@@ -66,43 +66,40 @@ impl crate::game::ServerGame<'_> {
 
     /// Resolve the stable item identity, reusing the caller's known slot while it still matches.
     pub(in crate::game) fn native_item_entity_index(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         item: ItemEntityRef,
         hint: Option<usize>,
     ) -> Option<usize> {
         let (Target::Item(_), Some(location)) =
-            self.native_entity_target_with_location(item.entity())?
+            self.native_entity_target_with_location(lp, item.entity())?
         else {
             return None;
         };
         hint.filter(|&i| {
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .dropped
                 .get(i)
                 .is_some_and(|row| row.core.join == location.join)
         })
-        .or_else(|| self.common.lv.entities.dropped.locate(location.join))
+        .or_else(|| lp.common.lv.entities.dropped.locate(location.join))
     }
 
-    pub(in crate::game) fn server_item_entity(&self, entity: EntityRef) -> Option<ItemEntityRef> {
+    pub(in crate::game) fn server_item_entity(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<ItemEntityRef> {
         let item = ItemEntityRef::new(entity);
-        self.native_item_entity_index(item, None).map(|_| item)
+        self.native_item_entity_index(lp, item, None).map(|_| item)
     }
 
     /// Lend `ItemEntity.getItem`. Encode components only when the reader projects the view.
     pub(in crate::game) fn item_entity_stack(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         item: ItemEntityRef,
         read: &mut dyn for<'a> FnMut(ItemStackView<'a>),
     ) -> Option<()> {
-        let stack = &self
-            .common
-            .lv
+        let stack = &lp.common.lv
             .entities
             .dropped
-            .get(self.native_item_entity_index(item, None)?)?
+            .get(self.native_item_entity_index(lp, item, None)?)?
             .stack;
         let metadata = stack_read_metadata(stack).ok()?;
         let project = |metadata| project_stack(stack, metadata).ok();
@@ -112,11 +109,11 @@ impl crate::game::ServerGame<'_> {
 
     /// Writes a stack using `ItemEntity.setItem`; None clears it.
     pub(in crate::game) fn item_entity_set_stack(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         item: ItemEntityRef,
         stack: Option<ItemStack>,
     ) -> bool {
-        let Some(index) = self.native_item_entity_index(item, None) else {
+        let Some(index) = self.native_item_entity_index(lp, item, None) else {
             return false;
         };
         self.journal_set_item_entity_at(index, stack);
@@ -124,100 +121,96 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The signed pickup delay; the infinite sentinel reads as vanilla's 32767.
-    pub(in crate::game) fn item_entity_pickup_delay(&self, item: ItemEntityRef) -> Option<i32> {
+    pub(in crate::game) fn item_entity_pickup_delay(&self, lp: &crate::game::server_side::ServerTurn, item: ItemEntityRef) -> Option<i32> {
         Some(
-            self.common.lv.entities.dropped[self.native_item_entity_index(item, None)?]
+            lp.common.lv.entities.dropped[self.native_item_entity_index(lp, item, None)?]
                 .pickup_delay,
         )
     }
 
     /// `ItemEntity.setPickUpDelay`.
     pub(in crate::game) fn item_entity_set_pickup_delay(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         item: ItemEntityRef,
         ticks: i32,
     ) -> bool {
-        let Some(index) = self.native_item_entity_index(item, None) else {
+        let Some(index) = self.native_item_entity_index(lp, item, None) else {
             return false;
         };
-        self.journal_set_item_pickup_delay(index, ticks);
+        self.journal_set_item_pickup_delay(lp, index, ticks);
         true
     }
 
     /// `ItemEntity.setDefaultPickUpDelay`: ten ticks.
     pub(in crate::game) fn item_entity_set_default_pickup_delay(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         item: ItemEntityRef,
     ) -> bool {
-        self.item_entity_set_pickup_delay(item, 10)
+        self.item_entity_set_pickup_delay(lp, item, 10)
     }
 
     /// `ItemEntity.setNoPickUpDelay`.
-    pub(in crate::game) fn item_entity_set_no_pickup_delay(&mut self, item: ItemEntityRef) -> bool {
-        self.item_entity_set_pickup_delay(item, 0)
+    pub(in crate::game) fn item_entity_set_no_pickup_delay(&mut self, lp: &mut crate::game::server_side::ServerTurn, item: ItemEntityRef) -> bool {
+        self.item_entity_set_pickup_delay(lp, item, 0)
     }
 
     /// `ItemEntity.setNeverPickUp`: the infinite-delay sentinel 32767.
-    pub(in crate::game) fn item_entity_set_never_pickup(&mut self, item: ItemEntityRef) -> bool {
-        self.item_entity_set_pickup_delay(
+    pub(in crate::game) fn item_entity_set_never_pickup(&mut self, lp: &mut crate::game::server_side::ServerTurn, item: ItemEntityRef) -> bool {
+        self.item_entity_set_pickup_delay(lp, 
             item,
             sunrise_sim::entities::ItemEntity::INFINITE_PICKUP_DELAY,
         )
     }
 
     /// `ItemEntity.getAge`, including negative lifetime sentinels.
-    pub(in crate::game) fn item_entity_age(&self, item: ItemEntityRef) -> Option<i32> {
+    pub(in crate::game) fn item_entity_age(&self, lp: &crate::game::server_side::ServerTurn, item: ItemEntityRef) -> Option<i32> {
         Some(
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .dropped
-                .get(self.native_item_entity_index(item, None)?)?
+                .get(self.native_item_entity_index(lp, item, None)?)?
                 .age,
         )
     }
 
     /// The UUID set by `ItemEntity.setTarget`, limiting pickup to that player.
-    pub(in crate::game) fn item_entity_target(&self, item: ItemEntityRef) -> Option<u128> {
-        self.common
-            .lv
+    pub(in crate::game) fn item_entity_target(&self, lp: &crate::game::server_side::ServerTurn, item: ItemEntityRef) -> Option<u128> {
+        lp.common.lv
             .entities
             .dropped
-            .get(self.native_item_entity_index(item, None)?)?
+            .get(self.native_item_entity_index(lp, item, None)?)?
             .target
             .map(ints_uuid)
     }
 
     /// `ItemEntity.setTarget`; None allows any player to pick it up.
     pub(in crate::game) fn item_entity_set_target(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         item: ItemEntityRef,
         target: Option<u128>,
     ) -> bool {
-        let Some(index) = self.native_item_entity_index(item, None) else {
+        let Some(index) = self.native_item_entity_index(lp, item, None) else {
             return false;
         };
-        self.journal_set_item_target(index, target.map(uuid_ints));
+        self.journal_set_item_target(lp, index, target.map(uuid_ints));
         true
     }
 
     /// `ItemEntity.getOwner`: the thrower as a resolved entity, not the pickup target.
-    pub(in crate::game) fn item_entity_owner(&self, item: ItemEntityRef) -> Option<EntityRef> {
-        let uuid = self
-            .common
-            .lv
+    pub(in crate::game) fn item_entity_owner(&self, lp: &crate::game::server_side::ServerTurn, item: ItemEntityRef) -> Option<EntityRef> {
+        let uuid = lp.common.lv
             .entities
             .dropped
-            .get(self.native_item_entity_index(item, None)?)?
+            .get(self.native_item_entity_index(lp, item, None)?)?
             .thrower?;
-        let target = self.target_by_uuid(ints_uuid(uuid))?;
-        if self.target_level(target) != self.common.lv.dim {
+        let target = self.target_by_uuid(lp, ints_uuid(uuid))?;
+        if self.target_level(lp, target) != lp.common.lv.dim {
             return None;
         }
         let id = sunrise_gameplay_common::game::entity_ids::entity_id_bits(
-            self.network_entity_id(target)?,
+            self.network_entity_id(lp, target)?,
         );
-        self.entity(id)
+        self.entity(lp, id)
     }
 }
 

@@ -63,24 +63,24 @@ impl crate::game::CommonGame<'_> {
 
 pub trait GameModeCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `AbstractClientPlayer.gameMode()` on a client (`PlayerInfo.getGameMode()`), or `self.mode` on a server.
-    fn player_info_game_mode(&self) -> Option<GameMode> {
-        self.side_player_info_game_mode()
+    fn player_info_game_mode(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<GameMode> {
+        self.side_player_info_game_mode(lp)
     }
     /// `Player.isSpectator()`: reads `PlayerInfo` on a client and `self.mode` on a server.
-    fn own_player_is_spectator(&self) -> bool {
-        self.player_info_game_mode() == Some(GameMode::Spectator)
+    fn own_player_is_spectator(&self, lp: &crate::game::Turn<Self::TurnSide>) -> bool {
+        self.player_info_game_mode(lp) == Some(GameMode::Spectator)
     }
     /// `Player.isCreative()`: reads `PlayerInfo` on a client and `self.mode` on a server.
-    fn own_player_is_creative(&self) -> bool {
-        self.player_info_game_mode() == Some(GameMode::Creative)
+    fn own_player_is_creative(&self, lp: &crate::game::Turn<Self::TurnSide>) -> bool {
+        self.player_info_game_mode(lp) == Some(GameMode::Creative)
     }
     /// `Abilities.mayBuild`.
-    fn may_build(&self) -> bool {
-        self.side_may_build()
+    fn may_build(&self, lp: &crate::game::Turn<Self::TurnSide>) -> bool {
+        self.side_may_build(lp)
     }
     /// `Abilities.instabuild`. A client reads its live `Remote::abilities`.
-    fn instabuild(&self) -> bool {
-        self.side_instabuild()
+    fn instabuild(&self, lp: &crate::game::Turn<Self::TurnSide>) -> bool {
+        self.side_instabuild(lp)
     }
     /// `Player.getAbilities`; Paper `Player#getAllowFlight/isFlying/getFlySpeed/getWalkSpeed`.
     fn player_abilities(&self, player: PlayerRef) -> Option<PlayerAbilities> {
@@ -176,7 +176,7 @@ pub trait GameModeCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if self.spectator(&lp.common) {
             return true;
         }
-        !self.may_build() && !self.can_break_in_adventure(lp, pos)
+        !self.may_build(lp) && !self.can_break_in_adventure(lp, pos)
     }
     /// `ItemStack.canBreakBlockInAdventureMode`.
     fn can_break_in_adventure(&self, lp: &crate::game::Turn<Self::TurnSide>, pos: [i32; 3]) -> bool {
@@ -206,8 +206,8 @@ pub trait GameModeCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.side_apply_item_splash(splash);
     }
     /// `Level.getMinY`: the current dimension type's minimum y.
-    fn level_min_y(&self) -> i32 {
-        self.side_level_min_y()
+    fn level_min_y(&self, lp: &crate::game::Turn<Self::TurnSide>) -> i32 {
+        self.side_level_min_y(lp)
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> GameModeCommonGameExt1<'__sg> for G {}

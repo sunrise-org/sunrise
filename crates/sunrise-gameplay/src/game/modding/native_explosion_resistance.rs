@@ -13,7 +13,7 @@ impl crate::game::ServerGame<'_> {
     /// meet in the cell at `pos`. `Unavailable` for a stale level or source, a chunk that isn't
     /// loaded or an unknown state.
     pub(in crate::game) fn level_explosion_resistance(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         source: Option<EntityRef>,
@@ -29,7 +29,7 @@ impl crate::game::ServerGame<'_> {
             fire,
             interaction,
         };
-        self.explosion_resistances_of(level, [pos].into_iter(), 1, &blast, None)
+        self.explosion_resistances_of(lp, level, [pos].into_iter(), 1, &blast, None)
             .ok()
             .map(|out| out[0])
     }
@@ -37,7 +37,7 @@ impl crate::game::ServerGame<'_> {
     /// `level_explosion_resistance` for every cell of `cells`, in its order. Refused, with
     /// nothing read, for an inverted area or more than `ResistanceCells::MAX` cells.
     pub(in crate::game) fn level_explosion_resistances(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         cells: &ResistanceCells,
         source: Option<EntityRef>,
@@ -61,7 +61,7 @@ impl crate::game::ServerGame<'_> {
                 let positions = (min[1]..=max[1]).flat_map(move |y| {
                     (min[2]..=max[2]).flat_map(move |z| (min[0]..=max[0]).map(move |x| [x, y, z]))
                 });
-                self.explosion_resistances_of(level, positions, count, &blast, Some(&mut answers))?
+                self.explosion_resistances_of(lp, level, positions, count, &blast, Some(&mut answers))?
             }
             ResistanceCells::Columns {
                 columns,
@@ -72,7 +72,7 @@ impl crate::game::ServerGame<'_> {
                 let positions = columns
                     .iter()
                     .flat_map(move |&(x, z)| (min_y..=max_y).map(move |y| [x, y, z]));
-                self.explosion_resistances_of(level, positions, count, &blast, Some(&mut answers))?
+                self.explosion_resistances_of(lp, level, positions, count, &blast, Some(&mut answers))?
             }
             _ => unreachable!("ResistanceCells: unhandled variant"),
         };
@@ -92,7 +92,7 @@ impl crate::game::ServerGame<'_> {
     /// source and cause are set as `native_explode` sets them while the cells are read, and the
     /// enclosing blast's are put back after.
     fn explosion_resistances_of(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         positions: impl Iterator<Item = [i32; 3]>,
         count: usize,
@@ -102,12 +102,12 @@ impl crate::game::ServerGame<'_> {
         let mut out = Vec::new();
         out.try_reserve_exact(count)
             .map_err(|_| ResistanceCellsError::Overflow)?;
-        if !self.level_in_place(level) {
+        if !self.level_in_place(lp, level) {
             out.resize(count, ExplosionResistance::Unavailable);
             return Ok(out);
         }
         let source = match blast.source {
-            Some(entity) => match self.native_explosion_source(entity) {
+            Some(entity) => match self.native_explosion_source(lp, entity) {
                 Some(source) => Some(source),
                 None => {
                     out.resize(count, ExplosionResistance::Unavailable);
@@ -118,18 +118,18 @@ impl crate::game::ServerGame<'_> {
         };
         let id = source.map(|(id, _)| id);
         let interaction = self.native_blast_interaction(blast.interaction, id);
-        let outer = self.take_blast_state();
+        let outer = self.take_blast_state(lp);
         if let Some((id, target)) = source {
-            self.attribute_native_blast(id, target);
-            self.native_blast_calculator(id, target);
+            self.attribute_native_blast(lp, id, target);
+            self.native_blast_calculator(lp, id, target);
         }
         // The calculator `level.explode` would have: the same selection, read the same way.
-        let rules = self.blast_rules(None, false);
+        let rules = self.blast_rules(lp, None, false);
         let damage_type = sunrise_gameplay_common::game::creatures::damage_type(
             DamageKind::Explosion,
-            self.blast_attacker().is_some(),
+            self.blast_attacker(lp).is_some(),
         );
-        let start = self.explosion_start(
+        let start = self.explosion_start(lp, 
             blast.center,
             blast.radius,
             interaction,
@@ -137,14 +137,12 @@ impl crate::game::ServerGame<'_> {
             damage_type,
         );
         let (min_y, max_y) = (
-            self.common.lv.world.bottom_y(),
-            self.common.lv.world.top_y(),
+            lp.common.lv.world.bottom_y(),
+            lp.common.lv.world.top_y(),
         );
         for pos in positions {
             // Reads never load a column.
-            if !self
-                .common
-                .lv
+            if !lp.common.lv
                 .world
                 .chunks
                 .contains_key(&(pos[0] >> 4, pos[2] >> 4))
@@ -157,19 +155,19 @@ impl crate::game::ServerGame<'_> {
                 out.push(ExplosionResistance::NoResistance);
                 continue;
             }
-            let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+            let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
             if self.common.pack.assets.registry.state(state).is_none() {
                 out.push(ExplosionResistance::Unavailable);
                 continue;
             }
             let (resistance, _) =
-                self.cell_explosion_resistance(pos, &rules, &start, answers.as_deref_mut());
+                self.cell_explosion_resistance(lp, pos, &rules, &start, answers.as_deref_mut());
             out.push(resistance.map_or(
                 ExplosionResistance::NoResistance,
                 ExplosionResistance::Resists,
             ));
         }
-        self.restore_blast_state(outer);
+        self.restore_blast_state(lp, outer);
         Ok(out)
     }
 }

@@ -27,16 +27,16 @@ use mod_api::Pose;
 
 impl ServerGame<'_> {
     /// The server's mobs whose pose or size changed since they were last asked.
-    pub(in crate::game) fn native_mob_sizes(&mut self) {
+    pub(in crate::game) fn native_mob_sizes(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         if !mod_api::__private::listened(mod_api::HookId::EntitySize) {
             return;
         }
-        for i in 0..self.common.lv.entities.mobs.len() {
-            let m = &self.common.lv.entities.mobs[i];
+        for i in 0..lp.common.lv.entities.mobs.len() {
+            let m = &lp.common.lv.entities.mobs[i];
             let (id, pose, vanilla, previous) =
                 (m.core.id, m.pose(), m.vanilla_dims(), m.size_answer);
-            if let Some(answer) = self.ask_entity_size(id, pose, vanilla, previous)
-                && let Some(m) = self.common.lv.entities.mobs.get_mut(i)
+            if let Some(answer) = self.ask_entity_size(lp, id, pose, vanilla, previous)
+                && let Some(m) = lp.common.lv.entities.mobs.get_mut(i)
                 && m.core.id == id
             {
                 m.size_answer = Some(answer);
@@ -46,46 +46,44 @@ impl ServerGame<'_> {
 
     /// The server's entities other than mobs whose vanilla size changed since they were last
     /// asked, or that were never asked (the constructor's call), standing.
-    pub(in crate::game) fn native_entity_sizes(&mut self) {
+    pub(in crate::game) fn native_entity_sizes(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         if !mod_api::__private::listened(mod_api::HookId::EntitySize) {
             return;
         }
-        for handle in self.entity_handles() {
-            let asked = with_entity!(self, handle, e => {
+        for handle in self.entity_handles(&lp.common) {
+            let asked = with_entity!(lp.common, handle, e => {
                 e.vanilla_dimensions()
                     .map(|vanilla| (e.id(), vanilla, e.size_answer()))
             });
             if let Some((id, vanilla, previous)) = asked
-                && let Some(answer) = self.ask_entity_size(id, Pose::Standing, vanilla, previous)
+                && let Some(answer) = self.ask_entity_size(lp, id, Pose::Standing, vanilla, previous)
             {
-                with_entity_mut!(self, handle, e => e.set_size_answer(answer));
+                with_entity_mut!(lp.common, handle, e => e.set_size_answer(answer));
             }
         }
-        for i in 0..self.server.lv.others.0.len() {
-            let e = &self.server.lv.others.0[i];
+        for i in 0..lp.lv.others.0.len() {
+            let e = &lp.lv.others.0[i];
             let (id, previous) = (e.id, e.size_answer);
             let Some(vanilla) = e.vanilla_dimensions() else {
                 continue;
             };
-            if let Some(answer) = self.ask_entity_size(id, Pose::Standing, vanilla, previous) {
-                self.server
-                    .lv
+            if let Some(answer) = self.ask_entity_size(lp, id, Pose::Standing, vanilla, previous) {
+                lp.lv
                     .others
                     .0
                     .update(i, |e| e.size_answer = Some(answer));
             }
         }
-        for i in 0..self.common.lv.entities.crystals.len() {
-            let c = &self.common.lv.entities.crystals[i];
+        for i in 0..lp.common.lv.entities.crystals.len() {
+            let c = &lp.common.lv.entities.crystals[i];
             // A crystal no server tracks yet has no entity id to name.
             let (id, previous) = (c.id, c.size_answer);
             if id == 0 {
                 continue;
             }
             let vanilla = sunrise_gameplay_common::game::dragon_common::Crystal::DIMENSIONS;
-            if let Some(answer) = self.ask_entity_size(id, Pose::Standing, vanilla, previous) {
-                self.common
-                    .lv
+            if let Some(answer) = self.ask_entity_size(lp, id, Pose::Standing, vanilla, previous) {
+                lp.common.lv
                     .entities
                     .crystals
                     .update(i, |c| c.size_answer = Some(answer));
@@ -94,7 +92,7 @@ impl ServerGame<'_> {
     }
 
     /// Each guest's body on the server, once a tick.
-    pub(in crate::game::server_side) fn native_guest_sizes(&mut self) {
+    pub(in crate::game::server_side) fn native_guest_sizes(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         if !mod_api::__private::listened(mod_api::HookId::EntitySize) {
             return;
         }
@@ -108,11 +106,11 @@ impl ServerGame<'_> {
             .iter()
             .filter_map(|guest| {
                 let body = guest.motion.as_deref()?;
-                let answer = self.ask_body_size(guest.entity_id as u32, body);
+                let answer = self.ask_body_size(lp, guest.entity_id as u32, body);
                 Some((
                     guest.conn,
                     answer,
-                    self.body_fit_sizes(guest.entity_id as u32, body, answer.or(body.size_answer)),
+                    self.body_fit_sizes(lp, guest.entity_id as u32, body, answer.or(body.size_answer)),
                 ))
             })
             .collect();

@@ -804,7 +804,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
             }
             Target::Other(id) => {
                 crate::game::side_ops::player::SideOps::side_other_entity_rotation(
-                    self.side_state(),
+                    self.side_state(),lp, 
                     id,
                 )
                 .unwrap_or([0.0; 2])
@@ -838,11 +838,11 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     fn target_with_uuid(&self, lp: &crate::game::Turn<Self::TurnSide>, uuid: [i32; 4]) -> Option<Target> {
         if is_player_in_place(
             uuid,
-            crate::game::Side::lan_acting_uuid(self.side_state()),
+            crate::game::Side::lan_acting_uuid(self.side_state(), lp),
             self.level.player_uuid,
         ) {
             if crate::game::Side::native_command_filter(self.side_state()) {
-                return <Self::State as crate::game::side_ops::player::SideOps>::side_filtered_command_player_target(self, uuid);
+                return <Self::State as crate::game::side_ops::player::SideOps>::side_filtered_command_player_target(lp, self, uuid);
             }
             return Some(Target::Player);
         }
@@ -888,19 +888,19 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
 
     /// The name of the player the game acts for: a guest's own while their
     /// command or action runs (`Player.getName`).
-    fn acting_player_name<'__loan>(&'__loan self) -> &'__loan str
+    fn acting_player_name<'__loan>(&'__loan self, lp: &crate::game::Turn<Self::TurnSide>) -> &'__loan str
     where
         '__sg: '__loan,
     {
-        crate::game::Side::lan_acting_name(self.side_state()).unwrap_or(PLAYER_NAME)
+        crate::game::Side::lan_acting_name(self.side_state(), lp).unwrap_or(PLAYER_NAME)
     }
 
     /// Entity.getDisplayName.
     fn target_name(&self, lp: &crate::game::Turn<Self::TurnSide>, t: Target) -> Text {
         match t {
             Target::Player => {
-                let name = self.acting_player_name();
-                if let Some(uuid) = crate::game::Side::lan_acting_uuid(self.side_state()) {
+                let name = self.acting_player_name(lp);
+                if let Some(uuid) = crate::game::Side::lan_acting_uuid(self.side_state(), lp) {
                     return self.player_text(name, uuid);
                 }
                 match self.score.board.players_team(name) {
@@ -924,7 +924,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     where
         '__sg: '__loan,
     {
-        let acting = crate::game::Side::lan_acting(self.side_state());
+        let acting = crate::game::Side::lan_acting(self.side_state(), lp);
         crate::game::side_ops::lan::SideOps::side_command_players(self.side_state())
             .filter(move |g| Some(g.conn) != acting && self.native_command_player_available(lp, g))
     }
@@ -939,7 +939,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     /// `EntitySelector.findEntities` with a UUID: the player with it, else
     /// the entity.
     fn target_by_uuid(&self, lp: &crate::game::Turn<Self::TurnSide>, uuid: u128) -> Option<Target> {
-        let own = crate::game::Side::lan_acting_uuid(self.side_state()).or_else(|| {
+        let own = crate::game::Side::lan_acting_uuid(self.side_state(), lp).or_else(|| {
             self.level.player_uuid.map(|[a, b, c, d]| {
                 (u128::from(a as u32) << 96)
                     | (u128::from(b as u32) << 64)
@@ -948,7 +948,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
             })
         });
         if lp.common.pl.player.is_some() && own == Some(uuid) {
-            return (!crate::game::Side::lan_acting_fake(self.side_state()))
+            return (!crate::game::Side::lan_acting_fake(self.side_state(), lp))
                 .then_some(Target::Player);
         }
         if let Some(g) = self.command_players(lp).find(|g| g.uuid == uuid) {
@@ -1007,7 +1007,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 .find(|c| c.core.id == id)
                 .map_or_else(|| "minecraft:minecart".into(), |c| c.kind.id().into()),
             Target::Other(id) => crate::game::side_ops::player::SideOps::side_other_entity_kind(
-                self.side_state(),
+                self.side_state(),lp, 
                 id,
             )
             .map_or_else(String::new, str::to_owned),
@@ -1032,7 +1032,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     /// else the entity's type name, free of team formatting, hover or insertion.
     fn target_base_name(&self, lp: &crate::game::Turn<Self::TurnSide>, t: Target) -> Text {
         match t {
-            Target::Player => Text::literal(self.acting_player_name()),
+            Target::Player => Text::literal(self.acting_player_name(lp)),
             Target::Guest(conn) => self
                 .command_guest(conn)
                 .map_or_else(Text::empty, |g| Text::literal(&g.name)),

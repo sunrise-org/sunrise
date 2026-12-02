@@ -4,8 +4,8 @@ use super::*;
 impl crate::game::ServerGame<'_> {
     /// `tickDeath`: rising for 200 ticks, explosions, experience, then the
     /// exit portal, the egg and a gateway.
-    pub fn tick_dragon_death(&mut self) {
-        let Some(d) = self.common.lv.entities.dragon.as_mut() else {
+    pub fn tick_dragon_death(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let Some(d) = lp.common.lv.entities.dragon.as_mut() else {
             return;
         };
         d.death_time += 1;
@@ -13,8 +13,8 @@ impl crate::game::ServerGame<'_> {
             // A vetoed death expires quietly after 20 ticks if the dragon stays unhealed.
             if d.death_time >= 20 {
                 let id = d.id;
-                if let Some(&uuid) = self.common.lv.persist.uuids.get(&id)
-                    && let Some(set) = self.common.lv.persist.dragon_death_canceled.as_mut()
+                if let Some(&uuid) = lp.common.lv.persist.uuids.get(&id)
+                    && let Some(set) = lp.common.lv.persist.dragon_death_canceled.as_mut()
                 {
                     set.remove(&uuid);
                 }
@@ -24,7 +24,7 @@ impl crate::game::ServerGame<'_> {
                     "minecraft:ender_dragon",
                     Some("killed")
                 );
-                self.discard_resident_dragon();
+                self.discard_resident_dragon(lp);
             }
             return;
         }
@@ -39,7 +39,7 @@ impl crate::game::ServerGame<'_> {
         // Only the fight's own dragon has a fight (`dragonFight`): elsewhere
         // (`/summon`), or summoned in the End after the fight is won, a
         // dragon is worth 500 and its death ends nothing.
-        let fight = self.is_fight_dragon();
+        let fight = self.is_fight_dragon(lp);
         let first_kill = fight && !self.server.fight.previously_killed;
         let xp = if first_kill { 12000 } else { 500 };
         let drops = self
@@ -48,15 +48,15 @@ impl crate::game::ServerGame<'_> {
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::MOB_DROPS);
         if t > 150 && t % 5 == 0 && drops {
-            self.spawn_orbs([p.x, p.y, p.z], (xp as f32 * 0.08) as u32);
+            self.spawn_orbs(lp, [p.x, p.y, p.z], (xp as f32 * 0.08) as u32);
         }
-        if t == 1 && !self.dragon_silent() {
+        if t == 1 && !self.dragon_silent(lp) {
             // EnderDragon.tickDeath: global level event 1028, the death
             // roar, heard everywhere, unless the dragon is silent.
             let at = [p.x, p.y, p.z].map(|v| v.floor() as i32);
-            self.global_level_event(1028, at, 0);
+            self.global_level_event(lp, 1028, at, 0);
         }
-        if let Some(d) = self.common.lv.entities.dragon.as_mut() {
+        if let Some(d) = lp.common.lv.entities.dragon.as_mut() {
             // deathMove is new Vec3(0.0, 0.1F, 0.0): the float widened.
             let rise = f64::from(0.1_f32);
             d.position.y += rise;
@@ -66,11 +66,9 @@ impl crate::game::ServerGame<'_> {
         }
         if t >= 200 {
             if drops {
-                self.spawn_orbs([p.x, p.y, p.z], (xp as f32 * 0.2) as u32);
+                self.spawn_orbs(lp, [p.x, p.y, p.z], (xp as f32 * 0.2) as u32);
             }
-            let (id, at) = self
-                .common
-                .lv
+            let (id, at) = lp.common.lv
                 .entities
                 .dragon
                 .as_ref()
@@ -84,13 +82,13 @@ impl crate::game::ServerGame<'_> {
                     Some("killed")
                 );
             }
-            self.discard_resident_dragon();
+            self.discard_resident_dragon(lp);
             if fight {
-                self.dragon_killed();
+                self.dragon_killed(lp);
             }
             // remove, then gameEvent(ENTITY_DIE): with no health left,
             // `Warden.canTargetEntity` refuses the dragon, so no warden hears it.
-            self.dragon_died_event(id, at, false);
+            self.dragon_died_event(lp, id, at, false);
         }
     }
     /// `Entity.gameEvent(GameEvent.ENTITY_DIE)` for the removed dragon: sculk
@@ -98,7 +96,7 @@ impl crate::game::ServerGame<'_> {
     /// catalyst blooms (`CatalystListener`). It takes no experience: the
     /// dragon's `xpReward` is 0, its orbs come from `tickDeath`.
     pub(in crate::game::server_side) fn dragon_died_event(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         at: Vec3,
         targetable: bool,
@@ -110,7 +108,7 @@ impl crate::game::ServerGame<'_> {
             living: true,
             ..Default::default()
         };
-        self.post_game_event("minecraft:entity_die", at, ctx);
-        self.catalyst_takes_experience(at, |_, lp| 0);
+        self.post_game_event(lp, "minecraft:entity_die", at, ctx);
+        self.catalyst_takes_experience(lp, at, |_, lp| 0);
     }
 }

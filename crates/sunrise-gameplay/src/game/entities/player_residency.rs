@@ -27,9 +27,9 @@ impl SpecializedSource<'_> {
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn current_player_resident_location(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
     ) -> Option<Location> {
-        match self.server.pl.lan_acting {
+        match lp.pl.lan_acting {
             Some(conn) => self.command_guest(conn)?.residency.location(),
             None => self.common.resident_entities.local_player.location(),
         }
@@ -38,20 +38,20 @@ impl crate::game::ServerGame<'_> {
     /// Engine UUID consumers retain a specialized owner's immutable identity
     /// even through a real loan. Public I access applies its policy beforehand.
     pub(in crate::game) fn known_resident_entity_uuid_at(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         dimension: mod_api::DimensionKey,
         id: u32,
     ) -> Option<[i32; 4]> {
         let mut table = self.common.resident_entities.table.borrow_mut();
         let (at, _, details) =
-            table.server_admitted_identity(id, |at| self.locate_server_resident_owner(at))?;
+            table.server_admitted_identity(id, |at| self.locate_server_resident_owner(lp, at))?;
         let uuid = details.known_uuid;
         (at.owner.dimension == dimension).then_some(uuid).flatten()
     }
 
-    pub fn resident_target_id(&self, target: Target) -> Option<u32> {
+    pub fn resident_target_id(&self, lp: &crate::game::server_side::ServerTurn, target: Target) -> Option<u32> {
         match target {
-            Target::Player => match self.server.pl.lan_acting {
+            Target::Player => match lp.pl.lan_acting {
                 Some(conn) => self
                     .command_guest(conn)?
                     .residency
@@ -74,10 +74,9 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn acting_player_join(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
     ) -> sunrise_sim::join_seq::JoinSeq {
-        self.server
-            .pl
+        lp.pl
             .lan_acting
             .and_then(|conn| self.command_guest(conn))
             .map_or_else(
@@ -86,37 +85,35 @@ impl crate::game::ServerGame<'_> {
             )
     }
 
-    pub fn install_fishing_hook(&mut self, mut hook: Hook) {
-        hook.caster = self.server.pl.lan_acting;
-        hook.caster_generation = self.acting_player_join();
-        self.common.pl.hook.discard();
-        self.bind_current_hook_residency();
-        self.common.pl.hook.replace(hook);
+    pub fn install_fishing_hook(&mut self, lp: &mut crate::game::server_side::ServerTurn, mut hook: Hook) {
+        hook.caster = lp.pl.lan_acting;
+        hook.caster_generation = self.acting_player_join(lp);
+        lp.common.pl.hook.discard();
+        self.bind_current_hook_residency(lp);
+        lp.common.pl.hook.replace(hook);
     }
 
-    pub(in crate::game::server_side) fn bind_current_hook_residency(&mut self) {
+    pub(in crate::game::server_side) fn bind_current_hook_residency(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let journal = self.common.resident_entities.table.borrow().producer();
-        let (owner, source) = self
-            .common
-            .pl
+        let (owner, source) = lp.common.pl
             .hook
             .resident_location()
             .map(|at| (at.owner, at.source))
             .unwrap_or_else(|| {
                 let dimension = self
-                    .current_player_resident_location()
-                    .map_or(self.common.lv.dim.key(), |at| at.owner.dimension);
+                    .current_player_resident_location(lp)
+                    .map_or(lp.common.lv.dim.key(), |at| at.owner.dimension);
                 (
                     Owner {
                         dimension,
                         kind: Kind::Hook,
                     },
                     Source::Hook {
-                        caster: self.server.pl.lan_acting,
+                        caster: lp.pl.lan_acting,
                     },
                 )
             });
-        self.common.pl.hook.bind_residency_specialized(
+        lp.common.pl.hook.bind_residency_specialized(
             &journal,
             owner,
             |hook| (hook.id(), hook.join_seq()),
@@ -127,17 +124,15 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn bind_specialized_resident_owners(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         journal: &Journal,
     ) {
         self.common.resident_entities.local_player.rebind(journal);
-        let body_id = self
-            .common
-            .pl
+        let body_id = lp.common.pl
             .player
             .as_ref()
             .map(|player| player.entity_id as u32);
-        if self.server.pl.lan_acting.is_some()
+        if lp.pl.lan_acting.is_some()
             || self
                 .common
                 .resident_entities
@@ -147,14 +142,14 @@ impl crate::game::ServerGame<'_> {
         {
             self.common.resident_entities.local_player.extract();
         }
-        self.bind_current_hook_residency();
-        if self.common.pl.hook.resident_location().is_some_and(|at| {
+        self.bind_current_hook_residency(lp);
+        if lp.common.pl.hook.resident_location().is_some_and(|at| {
             at.source
                 != (Source::Hook {
-                    caster: self.server.pl.lan_acting,
+                    caster: lp.pl.lan_acting,
                 })
         }) {
-            self.common.pl.hook.begin_loan();
+            lp.common.pl.hook.begin_loan();
         }
         if let Some(host) = &mut self.server.lan {
             host.hub
@@ -163,7 +158,7 @@ impl crate::game::ServerGame<'_> {
             for &conn in &self.server.lan_guest_swaps {
                 if let Some(index) = host.hub.guests.connection_index(conn) {
                     let guest = &host.hub.guests[index];
-                    if self.server.pl.lan_acting != Some(conn)
+                    if lp.pl.lan_acting != Some(conn)
                         || body_id != Some(guest.entity_id as u32)
                     {
                         guest.residency.extract();
@@ -204,7 +199,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn with_specialized_resident_slot<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         at: Location,
         visit: impl FnOnce(&mut sunrise_mod_runtime::attachments::AttachmentLifetime) -> R,
     ) -> super::entity_residency::SlotAccess<R> {
@@ -212,12 +207,12 @@ impl crate::game::ServerGame<'_> {
         use sunrise_mod_runtime::attachments::HasAttachmentLifetime;
         match at.source {
             Source::LocalPlayer => SlotAccess::Done(visit(
-                self.common.pl.player_attachments.attachment_lifetime(),
+                lp.common.pl.player_attachments.attachment_lifetime(),
             )),
             Source::Guest(conn) => {
-                if self.server.pl.lan_acting == Some(conn) {
+                if lp.pl.lan_acting == Some(conn) {
                     return SlotAccess::Done(visit(
-                        self.common.pl.player_attachments.attachment_lifetime(),
+                        lp.common.pl.player_attachments.attachment_lifetime(),
                     ));
                 }
                 let Some(attachments) = self
@@ -231,8 +226,8 @@ impl crate::game::ServerGame<'_> {
                 SlotAccess::Done(visit(attachments.attachment_lifetime()))
             }
             Source::Hook { caster } => {
-                let hook = if caster == self.server.pl.lan_acting {
-                    self.common.pl.hook.as_mut()
+                let hook = if caster == lp.pl.lan_acting {
+                    lp.common.pl.hook.as_mut()
                 } else {
                     caster.and_then(|conn| {
                         self.server
@@ -256,18 +251,18 @@ impl crate::game::ServerGame<'_> {
 }
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn specialized_resident_source(
-        &self,
+    pub(in crate::game) fn specialized_resident_source<'a>(
+        &self, lp: &'a crate::game::server_side::ServerTurn,
         at: Location,
     ) -> Option<SourceEntity<(SpecializedSource<'_>, Target)>> {
         let (source, id, target) = match (at.owner.kind, at.source) {
             (Kind::Player, Source::LocalPlayer) => {
-                if sunrise_gameplay_common::game::Side::lan_acting(&self.server).is_some()
+                if sunrise_gameplay_common::game::Side::lan_acting(&self.server, lp).is_some()
                     || self.common.resident_entities.local_player.location() != Some(at)
                 {
                     return None;
                 }
-                let player = self.common.pl.player.as_ref()?;
+                let player = lp.common.pl.player.as_ref()?;
                 if self
                     .common
                     .resident_entities
@@ -291,8 +286,8 @@ impl crate::game::ServerGame<'_> {
                 if guest.residency.location() != Some(at) || guest.released {
                     return None;
                 }
-                if sunrise_gameplay_common::game::Side::lan_acting(&self.server) == Some(conn) {
-                    let player = self.common.pl.player.as_ref()?;
+                if sunrise_gameplay_common::game::Side::lan_acting(&self.server, lp) == Some(conn) {
+                    let player = lp.common.pl.player.as_ref()?;
                     if player.entity_id != guest.entity_id {
                         return None;
                     }
@@ -317,10 +312,10 @@ impl crate::game::ServerGame<'_> {
             (Kind::Hook, Source::Hook { caster }) => {
                 let hook = match caster {
                     None => {
-                        if sunrise_gameplay_common::game::Side::lan_acting(&self.server).is_some() {
+                        if sunrise_gameplay_common::game::Side::lan_acting(&self.server, lp).is_some() {
                             return None;
                         }
-                        let hook = self.common.pl.hook.as_ref()?;
+                        let hook = lp.common.pl.hook.as_ref()?;
                         if hook.caster_generation
                             != self.common.resident_entities.local_player.join()
                         {
@@ -335,10 +330,10 @@ impl crate::game::ServerGame<'_> {
                             .guests
                             .connection_index(conn)
                             .map(|index| &host.hub.guests[index]);
-                        let hook = if sunrise_gameplay_common::game::Side::lan_acting(&self.server)
+                        let hook = if sunrise_gameplay_common::game::Side::lan_acting(&self.server, lp)
                             == Some(conn)
                         {
-                            self.common.pl.hook.as_ref()?
+                            lp.common.pl.hook.as_ref()?
                         } else {
                             if sunrise_gameplay_common::game::Side::lan_guest_swaps(&self.server)
                                 .contains(&conn)
@@ -373,16 +368,16 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn locate_specialized_resident_owner(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         at: Location,
     ) -> Option<SourceEntity<(Target, bool)>> {
-        let source = self.specialized_resident_source(at)?;
+        let source = self.specialized_resident_source(lp, at)?;
         let (_, target) = source.value;
         Some(SourceEntity {
             id: source.value.0.id(),
             value: (
                 target,
-                self.resident_source_target_visible(at.owner.dimension, target),
+                self.resident_source_target_visible(lp, at.owner.dimension, target),
             ),
         })
     }

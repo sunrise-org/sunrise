@@ -9,21 +9,21 @@ impl crate::game::ServerGame<'_> {
     /// The Respawn button for a dead player (`handleClientCommand`'s `PERFORM_RESPAWN`), outside
     /// every player's hook. Each refusal is a variant of [`RespawnRefusal`], checked in its order.
     pub(in crate::game) fn player_respawn(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Result<(), RespawnRefusal> {
         if !self.common.is_logical_server() {
             return Err(RespawnRefusal::Client);
         }
-        if self.server.pl.lan_acting.is_some()
+        if lp.pl.lan_acting.is_some()
             || !self.common.player_state.cloning_players.is_empty()
         {
             return Err(RespawnRefusal::InPlayerHook);
         }
-        let (conn, has_health, won_game) = match self.player_handle_read(player) {
+        let (conn, has_health, won_game) = match self.player_handle_read(lp, player) {
             None => {
                 let guest = self
-                    .online_player_record(player)
+                    .online_player_record(lp, player)
                     .filter(|g| g.respawning)
                     .ok_or(RespawnRefusal::Stale)?;
                 (guest.conn, guest.health > 0.0, guest.won_game)
@@ -39,7 +39,7 @@ impl crate::game::ServerGame<'_> {
         if has_health && !won_game {
             return Err(RespawnRefusal::Alive);
         }
-        self.guest_respawn(conn);
+        self.guest_respawn(lp, conn);
         Ok(())
     }
 
@@ -50,21 +50,21 @@ impl crate::game::ServerGame<'_> {
     /// level is gone (`TeleportTransition.createDefault`). Each level it reads is put in place
     /// for the read, and the caller's back before it returns.
     pub(in crate::game) fn player_respawn_target(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Result<RespawnTarget, RespawnTargetUnavailable> {
         let saved = match self
-            .player_handle_read(player)
+            .player_handle_read(lp, player)
             .ok_or(RespawnTargetUnavailable::Stale)?
         {
-            PlayerRead::Acting { .. } => self.server.pl.respawn_config.map(|c| c.saved()),
+            PlayerRead::Acting { .. } => lp.pl.respawn_config.map(|c| c.saved()),
             PlayerRead::Guest(guest) => guest.respawn_elsewhere.clone(),
         };
         let config = saved.as_ref().and_then(RespawnConfig::from_saved);
-        let back = self.common.lv.dim;
-        let found = self.in_level_for_read(back, config.map(|c| c.dim), |game, lp| {
+        let back = lp.common.lv.dim;
+        let found = self.in_level_for_read(lp, back, config.map(|c| c.dim), |game, lp| {
             let c = config.expect("a level only with a point");
-            Ok(game.respawn_point_target(c))
+            Ok(game.respawn_point_target(lp, c))
         });
         let missing = match found {
             Some(Ok(Some(target))) => return Ok(target),
@@ -73,8 +73,8 @@ impl crate::game::ServerGame<'_> {
             None => false,
         };
         let spawn = self.world_spawn_level();
-        self.in_level_for_read(back, Some(spawn), |game, lp| {
-            game.world_spawn_target(spawn, missing)
+        self.in_level_for_read(lp, back, Some(spawn), |game, lp| {
+            game.world_spawn_target(lp, spawn, missing)
         })
         .expect("a level is named")
     }
@@ -89,18 +89,18 @@ impl crate::game::ServerGame<'_> {
         read: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> Result<T, RespawnTargetUnavailable>,
     ) -> Option<Result<T, RespawnTargetUnavailable>> {
         let dim = dim?;
-        if dim != self.common.lv.dim
-            && (self.server.pl.lan_acting.is_some()
+        if dim != lp.common.lv.dim
+            && (lp.pl.lan_acting.is_some()
                 || !self.common.player_state.cloning_players.is_empty())
         {
             return Some(Err(RespawnTargetUnavailable::InPlayerHook));
         }
-        if let Err(e) = self.enter_level(dim) {
+        if let Err(e) = self.enter_level(lp, dim) {
             log::error!("could not open {} for a respawn target: {e}", dim.id());
             return Some(Err(RespawnTargetUnavailable::Stale));
         }
         let answer = read(self, lp);
-        if let Err(e) = self.enter_level(back) {
+        if let Err(e) = self.enter_level(lp, back) {
             log::error!("could not reopen {} after a respawn target: {e}", back.id());
         }
         Some(answer)
@@ -109,17 +109,17 @@ impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.findRespawnAndUseSpawnBlock(level, config, false)` with the point's level in
     /// place: `Level.getBlockState` loads its column to FULL first (not outside the level's
     /// height, where it reads air without loading).
-    fn respawn_point_target(&mut self, c: RespawnConfig) -> Option<RespawnTarget> {
+    fn respawn_point_target(&mut self, lp: &mut crate::game::server_side::ServerTurn, c: RespawnConfig) -> Option<RespawnTarget> {
         let [x, y, z] = c.pos;
-        if self.common.lv.world.shape.contains_y(y)
-            && let Err(e) = self.load_full_chunk(None, (x >> 4, z >> 4))
+        if lp.common.lv.world.shape.contains_y(y)
+            && let Err(e) = self.load_full_chunk(lp, None, (x >> 4, z >> 4))
         {
             log::warn!(
                 "the respawn point's chunk at {:?} did not load: {e:?}",
                 c.pos
             );
         }
-        let found = self.find_respawn_and_use(c, false).unwrap_or_else(|e| {
+        let found = self.find_respawn_and_use(lp, c, false).unwrap_or_else(|e| {
             log::error!("reading the respawn point at {:?} failed: {e}", c.pos);
             None
         });
@@ -131,17 +131,16 @@ impl crate::game::ServerGame<'_> {
     /// in place: `findAdjustedSharedSpawnPos` (the spawn search around the world spawn, which
     /// holds a `SPAWN_SEARCH` ticket on the chunk it waits for) and the world spawn's angle.
     fn world_spawn_target(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         spawn: Dim,
         missing: bool,
     ) -> Result<RespawnTarget, RespawnTargetUnavailable> {
         let [x, y, z] = self.world_spawn_position();
         let at = if self.common.level.world_spawn.is_some() {
-            match self.search_spawn([x, y, z].map(|v| v.floor() as i32), &mut None) {
+            match self.search_spawn(lp, [x, y, z].map(|v| v.floor() as i32), &mut None) {
                 Ok(at) => at,
                 Err(chunk) => {
-                    self.server
-                        .lv
+                    lp.lv
                         .chunk_ticking
                         .tickets
                         .add_spawn(chunk, sunrise_sim::ticket_levels::SpawnTicketKind::Search);

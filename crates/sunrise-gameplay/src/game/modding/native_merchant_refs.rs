@@ -20,31 +20,31 @@ fn registry_index(id: &str, names: &[&str]) -> Option<u8> {
 }
 
 impl crate::game::ServerGame<'_> {
-    fn native_merchant_index(&self, merchant: MerchantRef) -> Option<usize> {
-        let Target::Mob(id) = self.native_entity_target(merchant.entity())? else {
+    fn native_merchant_index(&self, lp: &crate::game::server_side::ServerTurn, merchant: MerchantRef) -> Option<usize> {
+        let Target::Mob(id) = self.native_entity_target(lp, merchant.entity())? else {
             return None;
         };
-        self.common.lv.entities.mobs.iter().position(|m| {
+        lp.common.lv.entities.mobs.iter().position(|m| {
             m.core.id == id
                 && !m.removed
                 && matches!(m.species(), Species::Villager | Species::WanderingTrader)
         })
     }
 
-    fn native_villager_index(&self, merchant: MerchantRef) -> Option<usize> {
-        let index = self.native_merchant_index(merchant)?;
-        (self.common.lv.entities.mobs[index].species() == Species::Villager).then_some(index)
+    fn native_villager_index(&self, lp: &crate::game::server_side::ServerTurn, merchant: MerchantRef) -> Option<usize> {
+        let index = self.native_merchant_index(lp, merchant)?;
+        (lp.common.lv.entities.mobs[index].species() == Species::Villager).then_some(index)
     }
 
     /// Reads the offers, experience and level (1 for a trader) of the mob at
     /// `index`: from a guest's open trading screen if there is one, whose copy
     /// is newer until it closes. A trader whose offers are not rolled yet has none.
     fn merchant_read<T>(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         index: usize,
         read: impl FnOnce(&[MerchantOffer], i32, i32) -> T,
     ) -> T {
-        self.merchant_read_lent(&self.common.lv.entities.mobs[index], read)
+        self.merchant_read_lent(&lp.common.lv.entities.mobs[index], read)
     }
 
     /// The same read while an AI tick lends this mob out of `self.entities.mobs`.
@@ -85,11 +85,11 @@ impl crate::game::ServerGame<'_> {
     /// the mob. False when a trade is open somewhere this cannot reach (the host
     /// window, or inside a hook of that trade's own click), or `edit` refused.
     fn merchant_write(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         edit: impl FnOnce(&mut Vec<MerchantOffer>, &mut i32, &mut i32) -> bool,
     ) -> bool {
-        let mob = &self.common.lv.entities.mobs[index];
+        let mob = &lp.common.lv.entities.mobs[index];
         if mob.species() == Species::Villager
             && self
                 .stations()
@@ -112,11 +112,11 @@ impl crate::game::ServerGame<'_> {
             });
             return sent && done;
         }
-        if self.common.lv.entities.mobs[index].extra.flag2 {
+        if lp.common.lv.entities.mobs[index].extra.flag2 {
             return false;
         }
-        self.journal_merchant_mob(id);
-        let mob = &mut self.common.lv.entities.mobs[index];
+        self.journal_merchant_mob(lp, id);
+        let mob = &mut lp.common.lv.entities.mobs[index];
         let trader = mob.extra.trade.get_or_insert_with(|| {
             Box::new(Trader {
                 unset: true,
@@ -133,35 +133,35 @@ impl crate::game::ServerGame<'_> {
 
     /// Narrows an entity to a villager or wandering trader, or None for
     /// another kind, a stale handle, or a client.
-    pub fn merchant(&self, entity: EntityRef) -> Option<MerchantRef> {
+    pub fn merchant(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<MerchantRef> {
         let merchant = MerchantRef::new(entity);
-        self.native_merchant_index(merchant).map(|_| merchant)
+        self.native_merchant_index(lp, merchant).map(|_| merchant)
     }
 
     /// `AbstractVillager.getOffers`, as they are now (a copy). Offers not
     /// rolled yet read as empty: they are rolled when a player first trades,
     /// or by `add_offer`; reading never draws a random.
     pub(in crate::game) fn merchant_offers(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         merchant: MerchantRef,
     ) -> Option<Vec<MerchantOffer>> {
-        let index = self.native_merchant_index(merchant)?;
-        Some(self.merchant_read(index, |offers, _, _| offers.to_vec()))
+        let index = self.native_merchant_index(lp, merchant)?;
+        Some(self.merchant_read(lp, index, |offers, _, _| offers.to_vec()))
     }
 
     /// Replaces offer `index` (a player trading with it is sent the new
     /// offers). False for an index past the end, a stale handle, or an offer
     /// without a real item in `base_cost_a` or `result` (or `cost_b` when set).
     pub(in crate::game) fn merchant_set_offer(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         merchant: MerchantRef,
         index: u32,
         offer: MerchantOffer,
     ) -> bool {
-        let Some(mob) = self.native_merchant_index(merchant) else {
+        let Some(mob) = self.native_merchant_index(lp, merchant) else {
             return false;
         };
-        self.merchant_write(mob, |offers, _, _| {
+        self.merchant_write(lp, mob, |offers, _, _| {
             let Some(slot) = offers.get_mut(index as usize) else {
                 return false;
             };
@@ -175,21 +175,21 @@ impl crate::game::ServerGame<'_> {
     /// (this draws the trade set's world random sequence, as that does).
     /// False for a stale handle or an invalid offer (see `set_offer`).
     pub(in crate::game) fn merchant_add_offer(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         merchant: MerchantRef,
         offer: MerchantOffer,
     ) -> bool {
-        let Some(mob) = self.native_merchant_index(merchant) else {
+        let Some(mob) = self.native_merchant_index(lp, merchant) else {
             return false;
         };
         if self
-            .lan_trade_conn(self.common.lv.entities.mobs[mob].core.id)
+            .lan_trade_conn(lp.common.lv.entities.mobs[mob].core.id)
             .is_none()
-            && !self.common.lv.entities.mobs[mob].extra.flag2
+            && !lp.common.lv.entities.mobs[mob].extra.flag2
         {
-            self.ensure_offers(mob);
+            self.ensure_offers(lp, mob);
         }
-        self.merchant_write(mob, |offers, _, _| {
+        self.merchant_write(lp, mob, |offers, _, _| {
             offers.push(offer);
             true
         })
@@ -198,14 +198,14 @@ impl crate::game::ServerGame<'_> {
     /// Removes offer `index`, the ones after it moving up. False for an index
     /// past the end or a stale handle.
     pub(in crate::game) fn merchant_remove_offer(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         merchant: MerchantRef,
         index: u32,
     ) -> bool {
-        let Some(mob) = self.native_merchant_index(merchant) else {
+        let Some(mob) = self.native_merchant_index(lp, merchant) else {
             return false;
         };
-        self.merchant_write(mob, |offers, _, _| {
+        self.merchant_write(lp, mob, |offers, _, _| {
             if index as usize >= offers.len() {
                 return false;
             }
@@ -217,18 +217,18 @@ impl crate::game::ServerGame<'_> {
     /// `Merchant.getTradingPlayer`: the player whose trading screen is open on
     /// it. None when nobody trades, or the screen is the host window's.
     pub(in crate::game) fn merchant_trading_player(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         merchant: MerchantRef,
     ) -> Option<PlayerRef> {
-        let index = self.native_merchant_index(merchant)?;
-        let conn = self.lan_trade_conn(self.common.lv.entities.mobs[index].core.id)?;
+        let index = self.native_merchant_index(lp, merchant)?;
+        let conn = self.lan_trade_conn(lp.common.lv.entities.mobs[index].core.id)?;
         self.player(self.lan_trade_player(conn)?)
     }
 
     /// `VillagerData.profession`, a registry id (`minecraft:farmer`; none is
     /// `minecraft:none`). None for a wandering trader.
-    pub(in crate::game) fn merchant_profession(&self, merchant: MerchantRef) -> Option<String> {
-        let mob = &self.common.lv.entities.mobs[self.native_villager_index(merchant)?];
+    pub(in crate::game) fn merchant_profession(&self, lp: &crate::game::server_side::ServerTurn, merchant: MerchantRef) -> Option<String> {
+        let mob = &lp.common.lv.entities.mobs[self.native_villager_index(lp, merchant)?];
         Some(mob.extra.profession.id())
     }
 
@@ -237,11 +237,11 @@ impl crate::game::ServerGame<'_> {
     /// new profession through entity data. False for an unknown id, a wandering
     /// trader, or a villager with a trading screen open.
     pub(in crate::game) fn merchant_set_profession(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         merchant: MerchantRef,
         profession: &str,
     ) -> bool {
-        let Some(index) = self.native_villager_index(merchant) else {
+        let Some(index) = self.native_villager_index(lp, merchant) else {
             return false;
         };
         let Some(profession) = Identifier::parse(profession)
@@ -250,27 +250,27 @@ impl crate::game::ServerGame<'_> {
         else {
             return false;
         };
-        let id = self.common.lv.entities.mobs[index].core.id;
+        let id = lp.common.lv.entities.mobs[index].core.id;
         if self
             .stations()
             .professions
-            .state_index(&self.common.lv.entities.mobs[index].extra.profession)
+            .state_index(&lp.common.lv.entities.mobs[index].extra.profession)
             .is_none()
-            || self.common.lv.entities.mobs[index].extra.flag2
+            || lp.common.lv.entities.mobs[index].extra.flag2
             || self.lan_trade_conn(id).is_some()
         {
             return false;
         }
-        self.journal_merchant_mob(id);
+        self.journal_merchant_mob(lp, id);
         let table = self.stations().professions.clone();
-        villager::set_profession(&mut self.common.lv.entities.mobs[index], &table, profession);
+        villager::set_profession(&mut lp.common.lv.entities.mobs[index], &table, profession);
         true
     }
 
     /// `VillagerData.level`, at least 1.
-    pub(in crate::game) fn merchant_level(&self, merchant: MerchantRef) -> Option<i32> {
-        let index = self.native_villager_index(merchant)?;
-        Some(self.merchant_read(index, |_, _, level| level.max(1)))
+    pub(in crate::game) fn merchant_level(&self, lp: &crate::game::server_side::ServerTurn, merchant: MerchantRef) -> Option<i32> {
+        let index = self.native_villager_index(lp, merchant)?;
+        Some(self.merchant_read(lp, index, |_, _, level| level.max(1)))
     }
 
     /// `VillagerData.withLevel`: `Math.max(1, level)`, with no upper limit in
@@ -278,23 +278,23 @@ impl crate::game::ServerGame<'_> {
     /// (a level past 5 can't level up). A trading guest's session follows,
     /// and gets the sequences a level-up from the new level needs.
     pub(in crate::game) fn merchant_set_level(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         merchant: MerchantRef,
         level: i32,
     ) -> bool {
-        let Some(index) = self.native_villager_index(merchant) else {
+        let Some(index) = self.native_villager_index(lp, merchant) else {
             return false;
         };
         let level = level.max(1);
-        self.merchant_write(index, |_, _, current| {
+        self.merchant_write(lp, index, |_, _, current| {
             *current = level;
             true
         })
     }
 
     /// `VillagerData.type`, a registry id (`minecraft:plains`).
-    pub(in crate::game) fn merchant_villager_type(&self, merchant: MerchantRef) -> Option<String> {
-        let mob = &self.common.lv.entities.mobs[self.native_villager_index(merchant)?];
+    pub(in crate::game) fn merchant_villager_type(&self, lp: &crate::game::server_side::ServerTurn, merchant: MerchantRef) -> Option<String> {
+        let mob = &lp.common.lv.entities.mobs[self.native_villager_index(lp, merchant)?];
         let name = VILLAGER_TYPES[mob.extra.variant as usize % VILLAGER_TYPES.len()];
         Some(format!("minecraft:{name}"))
     }
@@ -303,42 +303,42 @@ impl crate::game::ServerGame<'_> {
     /// rolls its next level-up offers with. False for an unknown id, a
     /// wandering trader, or a trade open where this can't reach.
     pub(in crate::game) fn merchant_set_villager_type(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         merchant: MerchantRef,
         kind: &str,
     ) -> bool {
-        let Some(index) = self.native_villager_index(merchant) else {
+        let Some(index) = self.native_villager_index(lp, merchant) else {
             return false;
         };
         let Some(kind) = registry_index(kind, &VILLAGER_TYPES) else {
             return false;
         };
-        let id = self.common.lv.entities.mobs[index].core.id;
+        let id = lp.common.lv.entities.mobs[index].core.id;
         if let Some(conn) = self.lan_trade_conn(id) {
             let variant = format!("minecraft:{}", VILLAGER_TYPES[kind as usize]);
             if !self.lan_trade_edit(conn, |session| session.variant = variant) {
                 return false;
             }
-        } else if self.common.lv.entities.mobs[index].extra.flag2 {
+        } else if lp.common.lv.entities.mobs[index].extra.flag2 {
             return false;
         }
-        self.journal_merchant_mob(id);
-        self.common.lv.entities.mobs[index].extra.variant = kind;
+        self.journal_merchant_mob(lp, id);
+        lp.common.lv.entities.mobs[index].extra.variant = kind;
         true
     }
 
     /// `Villager.getVillagerXp`.
-    pub(in crate::game) fn merchant_xp(&self, merchant: MerchantRef) -> Option<i32> {
-        let index = self.native_villager_index(merchant)?;
-        Some(self.merchant_read(index, |_, xp, _| xp))
+    pub(in crate::game) fn merchant_xp(&self, lp: &crate::game::server_side::ServerTurn, merchant: MerchantRef) -> Option<i32> {
+        let index = self.native_villager_index(lp, merchant)?;
+        Some(self.merchant_read(lp, index, |_, xp, _| xp))
     }
 
     /// `Villager.setVillagerXp`: assigned as given, as vanilla does.
-    pub(in crate::game) fn merchant_set_xp(&mut self, merchant: MerchantRef, xp: i32) -> bool {
-        let Some(index) = self.native_villager_index(merchant) else {
+    pub(in crate::game) fn merchant_set_xp(&mut self, lp: &mut crate::game::server_side::ServerTurn, merchant: MerchantRef, xp: i32) -> bool {
+        let Some(index) = self.native_villager_index(lp, merchant) else {
             return false;
         };
-        self.merchant_write(index, |_, current, _| {
+        self.merchant_write(lp, index, |_, current, _| {
             *current = xp;
             true
         })

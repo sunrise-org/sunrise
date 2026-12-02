@@ -46,7 +46,7 @@ struct LiveOpening {
 
 impl ServerGame<'_> {
     pub(in crate::game::server_side) fn server_mod_book_place(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         catalog: &sync::CatalogIdentity,
         display: &sync::DisplayId,
@@ -78,7 +78,7 @@ impl ServerGame<'_> {
         {
             return Err(R::UnknownDisplay);
         }
-        self.ensure_mod_book_displays();
+        self.ensure_mod_book_displays(lp);
         let index = self
             .common
             .recipe_tables
@@ -93,7 +93,7 @@ impl ServerGame<'_> {
             .placement(display.recipe.as_str())
             .map_err(refusal)?
             .clone();
-        let opening = self.mod_book_live_opening(conn, catalog)?;
+        let opening = self.mod_book_live_opening(lp, conn, catalog)?;
         let guest = self
             .server
             .lan
@@ -106,11 +106,11 @@ impl ServerGame<'_> {
         }
         let name = guest.name.clone();
         self.native_player_recipe_book_click(opening.uuid, &name, recipe, use_max);
-        self.apply_mod_book_plan(conn, catalog, display, &plan, use_max)
+        self.apply_mod_book_plan(lp, conn, catalog, display, &plan, use_max)
     }
 
     fn mod_book_live_opening(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         conn: u32,
         catalog: &sync::CatalogIdentity,
     ) -> Result<LiveOpening, sync::Refusal> {
@@ -145,7 +145,7 @@ impl ServerGame<'_> {
         if !host.hub.here(guest)
             || guest.spectator()
             || guest.dead
-            || !self.guest_menu_still_valid(conn)
+            || !self.guest_menu_still_valid(lp, conn)
         {
             return Err(R::Unavailable);
         }
@@ -163,7 +163,7 @@ impl ServerGame<'_> {
         if open.size != kind.slots {
             return Err(R::Unavailable);
         }
-        let hidden = open.unlinked_slots(&self.common.lv.world);
+        let hidden = open.unlinked_slots(&lp.common.lv.world);
         Ok(LiveOpening {
             gi,
             uuid: guest.uuid,
@@ -178,7 +178,7 @@ impl ServerGame<'_> {
     }
 
     pub fn apply_mod_book_plan(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         catalog: &sync::CatalogIdentity,
         display: &sync::DisplayId,
@@ -186,9 +186,9 @@ impl ServerGame<'_> {
         use_max: bool,
     ) -> Result<PostPlace, sync::Refusal> {
         use sync::Refusal as R;
-        let opening = self.mod_book_live_opening(conn, catalog)?;
+        let opening = self.mod_book_live_opening(lp, conn, catalog)?;
         if plan.awaits_grid() {
-            let answer = self.ask_mod_book_place(
+            let answer = self.ask_mod_book_place(lp, 
                 opening.uuid,
                 opening.kind.id,
                 display.recipe.as_str(),
@@ -196,7 +196,7 @@ impl ServerGame<'_> {
                 opening.creative,
             )?;
             let current = self
-                .mod_book_live_opening(conn, catalog)
+                .mod_book_live_opening(lp, conn, catalog)
                 .map_err(|_| R::Changed)?;
             if !same_opening(&current, &opening) {
                 return Err(R::Changed);
@@ -221,7 +221,7 @@ impl ServerGame<'_> {
                         &slots,
                         &clear,
                     )?;
-                    self.apply_resolved_mod_book_place(conn, catalog, &current, &grid_plan, use_max)
+                    self.apply_resolved_mod_book_place(lp, conn, catalog, &current, &grid_plan, use_max)
                         .inspect_err(|reason| {
                             if matches!(reason, R::Invalid | R::Unavailable) {
                                 log::warn!(
@@ -234,11 +234,11 @@ impl ServerGame<'_> {
                 }
             };
         }
-        self.apply_resolved_mod_book_place(conn, catalog, &opening, plan, use_max)
+        self.apply_resolved_mod_book_place(lp, conn, catalog, &opening, plan, use_max)
     }
 
     fn apply_resolved_mod_book_place(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         catalog: &sync::CatalogIdentity,
         opening: &LiveOpening,
@@ -247,18 +247,18 @@ impl ServerGame<'_> {
     ) -> Result<PostPlace, sync::Refusal> {
         match opening.slots {
             Slots::Block(pos) => {
-                self.apply_block_mod_book_place(conn, catalog, opening, pos, plan, use_max)
+                self.apply_block_mod_book_place(lp, conn, catalog, opening, pos, plan, use_max)
             }
             Slots::Native if opening.owned_slots => {
-                self.apply_owned_mod_book_place(conn, opening, plan, use_max)
+                self.apply_owned_mod_book_place(lp, conn, opening, plan, use_max)
             }
-            Slots::Native => self.apply_backed_mod_book_place(conn, opening, plan, use_max),
+            Slots::Native => self.apply_backed_mod_book_place(lp, conn, opening, plan, use_max),
             _ => Err(sync::Refusal::Unavailable),
         }
     }
 
     fn apply_block_mod_book_place(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         catalog: &sync::CatalogIdentity,
         opening: &LiveOpening,
@@ -267,24 +267,24 @@ impl ServerGame<'_> {
         use_max: bool,
     ) -> Result<PostPlace, sync::Refusal> {
         use sync::Refusal as R;
-        if !matches!(self.common.lv.world.block_entities.get(&pos), Some(BlockEntity::Mod(m)) if !m.id().is_empty())
+        if !matches!(lp.common.lv.world.block_entities.get(&pos), Some(BlockEntity::Mod(m)) if !m.id().is_empty())
         {
             return Err(R::Unavailable);
         }
         // The state the placement is calculated against is read before the listeners that may
         // write (`recipe_sources`), and must be the same after them: an opening or a backing slot
         // they changed without closing the window is not this placement's any more.
-        let state = self.block_book_state(opening)?;
-        let raw_sources = self.lan_recipe_sources(opening.gi, opening.kind, pos);
+        let state = self.block_book_state(lp, opening)?;
+        let raw_sources = self.lan_recipe_sources(lp, opening.gi, opening.kind, pos);
         let current = self
-            .mod_book_live_opening(conn, catalog)
+            .mod_book_live_opening(lp, conn, catalog)
             .map_err(|_| R::Changed)?;
         if !same_opening(&current, opening)
-            || !matches!(self.common.lv.world.block_entities.get(&pos), Some(BlockEntity::Mod(m)) if !m.id().is_empty())
+            || !matches!(lp.common.lv.world.block_entities.get(&pos), Some(BlockEntity::Mod(m)) if !m.id().is_empty())
         {
             return Err(R::Changed);
         }
-        if self.block_book_state(&current)? != state {
+        if self.block_book_state(lp, &current)? != state {
             return Err(R::Changed);
         }
         let opening = current;
@@ -305,7 +305,7 @@ impl ServerGame<'_> {
         let mut source_keys = Vec::with_capacity(raw_sources.len());
         let mut stocks = Vec::with_capacity(raw_sources.len());
         for (spos, items) in &raw_sources {
-            if self.common.lv.world.block_entities.get(spos).is_none() {
+            if lp.common.lv.world.block_entities.get(spos).is_none() {
                 return Err(R::Changed);
             }
             let mut keys = Vec::with_capacity(items.len());
@@ -337,7 +337,7 @@ impl ServerGame<'_> {
         menu.set_registry_id(Some(opening.kind.id));
         menu.sources = stocks;
         let placed = self
-            .guest_menu_edit(opening.gi, &mut menu, None, |menu, env| {
+            .guest_menu_edit(lp, opening.gi, &mut menu, None, |menu, env| {
                 menu.set_container_limits(limits);
                 for (slot, stack) in before_main.iter().enumerate() {
                     menu.load_slot(slot, stack.clone());
@@ -387,7 +387,7 @@ impl ServerGame<'_> {
         }
         let mut changed_blocks = BTreeSet::new();
         for ((bpos, bslot), stack) in updated_blocks {
-            if let Some(entity) = self.common.lv.world.block_entities.get_mut(&bpos) {
+            if let Some(entity) = lp.common.lv.world.block_entities.get_mut(&bpos) {
                 if let BlockEntity::Mod(m) = entity
                     && bpos == pos
                     && m.items.len() <= bslot
@@ -402,19 +402,19 @@ impl ServerGame<'_> {
             }
         }
         for bpos in changed_blocks {
-            self.container_changed(bpos);
+            self.container_changed(lp, bpos);
         }
         let effects = GuestMenuEffects::take(&mut menu);
         self.lan_mod_craft_settle_at(opening.gi, Some(pos), &mut menu);
         if let Some(host) = self.server.lan.as_mut() {
             *host.menus.entry(conn).or_default().crafting.machine = Some((opening.window, menu));
         }
-        self.publish_guest_menu_effects(conn, effects);
+        self.publish_guest_menu_effects(lp, conn, effects);
         Ok(post)
     }
 
     fn apply_owned_mod_book_place(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         opening: &LiveOpening,
         plan: &MenuPlacement,
@@ -435,7 +435,7 @@ impl ServerGame<'_> {
             let guest = host.hub.guests.get(opening.gi).ok_or(R::Changed)?;
             opening
                 .slots
-                .read(&self.common.lv.world, guest)
+                .read(&lp.common.lv.world, guest)
                 .filter(|items| items.len() == opening.kind.slots)
                 .ok_or(R::Unavailable)?
         };
@@ -455,7 +455,7 @@ impl ServerGame<'_> {
         menu.reset_mod_visibility(opening.hidden.iter().copied());
         menu.set_registry_id(Some(opening.kind.id));
         let placed = self
-            .guest_menu_edit(opening.gi, &mut menu, None, |menu, env| {
+            .guest_menu_edit(lp, opening.gi, &mut menu, None, |menu, env| {
                 for (slot, stack) in before_main.iter().enumerate() {
                     menu.load_slot(slot, stack.clone());
                 }
@@ -486,12 +486,12 @@ impl ServerGame<'_> {
         if let Some(host) = self.server.lan.as_mut() {
             host.menus.entry(conn).or_default().owned_menu = Some((opening.instance, menu));
         }
-        self.publish_guest_menu_effects(conn, effects);
+        self.publish_guest_menu_effects(lp, conn, effects);
         Ok(post)
     }
 
     fn apply_backed_mod_book_place(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         opening: &LiveOpening,
         plan: &MenuPlacement,
@@ -502,8 +502,8 @@ impl ServerGame<'_> {
             .native_menu_ref(opening.uuid, opening.window)
             .ok_or(R::Unavailable)?;
         let player = menu_ref.fields().player;
-        if !self.held_places_bound(conn, player) {
-            self.reply_menu_click(conn, ClickReply::Close(opening.window));
+        if !self.held_places_bound(lp, conn, player) {
+            self.reply_menu_click(lp, conn, ClickReply::Close(opening.window));
             return Err(R::Stale);
         }
         let places: Vec<Option<MenuSlotPlace>> = (0..opening.kind.slots)
@@ -524,7 +524,7 @@ impl ServerGame<'_> {
         // Read live handler stacks directly rather than the guest's cached native_menu mirror.
         let mut before_api = Vec::with_capacity(opening.kind.slots);
         {
-            let host: &mut dyn ServerHost = self;
+            let host: &mut dyn ServerHost = &mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp };
             for (slot, place) in places.iter().copied().enumerate() {
                 if opening.hidden.contains(&slot) {
                     before_api.push(None);
@@ -588,7 +588,7 @@ impl ServerGame<'_> {
         menu.reset_mod_visibility(opening.hidden.iter().copied());
         menu.set_registry_id(Some(opening.kind.id));
         let mut synced_places = false;
-        let placed = self.storage_transaction(|game, lp, tx| {
+        let placed = self.storage_transaction(lp, |game, lp, tx| {
             game.journal_parked_player(opening.gi);
             // Two phases. The planner first names the (slot, stack) pairs it will weigh, with no
             // host. The game then asks each backed slot's live handler what it takes of that stack
@@ -596,7 +596,7 @@ impl ServerGame<'_> {
             // takes those answers, so a handler that fits one stack gets one craft, not a plan it
             // would roll back whole.
             let candidates = game
-                .guest_menu_edit(opening.gi, &mut menu, None, |menu, env| {
+                .guest_menu_edit(lp, opening.gi, &mut menu, None, |menu, env| {
                     for (slot, stack) in before_main.iter().enumerate() {
                         menu.load_slot(slot, stack.clone());
                     }
@@ -610,7 +610,7 @@ impl ServerGame<'_> {
                     continue;
                 }
                 let api = prototype.try_into_api().map_err(|_| R::Unavailable)?;
-                let max = match game.menu_probe_slot_holds(menu_ref, slot, &api) {
+                let max = match game.menu_probe_slot_holds(lp, menu_ref, slot, &api) {
                     Ok(Some(max)) => max,
                     Ok(None) | Err(_) => return Err(R::Unavailable),
                 };
@@ -621,7 +621,7 @@ impl ServerGame<'_> {
                 });
             }
             let post = game
-                .guest_menu_edit(opening.gi, &mut menu, None, |menu, env| {
+                .guest_menu_edit(lp, opening.gi, &mut menu, None, |menu, env| {
                     for (slot, stack) in before_main.iter().enumerate() {
                         menu.load_slot(slot, stack.clone());
                     }
@@ -644,7 +644,7 @@ impl ServerGame<'_> {
                 writes.push((slot, backing, before_api[slot].clone(), after_api));
             }
             synced_places = !writes.is_empty();
-            let host: &mut dyn ServerHost = game;
+            let host: &mut dyn ServerHost = &mut crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp };
             for (slot, backing, before_stack, after_stack) in &writes {
                 if menu_ref.slot_backing(host, *slot) != Some(MenuSlotBacking::Place(*backing)) {
                     return Err(R::Changed);
@@ -684,20 +684,20 @@ impl ServerGame<'_> {
         if let Some(host) = self.server.lan.as_mut() {
             *host.menus.entry(conn).or_default().crafting.machine = Some((opening.window, menu));
         }
-        self.publish_guest_menu_effects(conn, effects);
+        self.publish_guest_menu_effects(lp, conn, effects);
         if synced_places {
-            self.publish_backed_menu_click(conn, opening.uuid, menu_ref, opening.window);
+            self.publish_backed_menu_click(lp, conn, opening.uuid, menu_ref, opening.window);
         }
         Ok(post)
     }
 
-    fn block_book_state(&self, opening: &LiveOpening) -> Result<BlockBookState, sync::Refusal> {
+    fn block_book_state(&self, lp: &crate::game::server_side::ServerTurn, opening: &LiveOpening) -> Result<BlockBookState, sync::Refusal> {
         use sync::Refusal as R;
         let host = self.server.lan.as_ref().ok_or(R::Changed)?;
         let guest = host.hub.guests.get(opening.gi).ok_or(R::Changed)?;
         let before_main = opening
             .slots
-            .read(&self.common.lv.world, guest)
+            .read(&lp.common.lv.world, guest)
             .filter(|items| items.len() == opening.kind.slots)
             .ok_or(R::Unavailable)?;
         let mut seen_main = BTreeSet::new();
@@ -706,16 +706,16 @@ impl ServerGame<'_> {
         for slot in 0..opening.kind.slots {
             match opening
                 .slots
-                .held_block_slot(&self.common.lv.world, guest, slot)
+                .held_block_slot(&lp.common.lv.world, guest, slot)
             {
                 Some((bpos, bslot)) => {
                     if !seen_main.insert((bpos, bslot))
-                        || self.common.lv.world.block_entities.get(&bpos).is_none()
+                        || lp.common.lv.world.block_entities.get(&bpos).is_none()
                     {
                         return Err(R::Unavailable);
                     }
                     main_backings.push(Some((bpos, bslot)));
-                    limits.push(self.common.lv.world.container_stack_limit(bpos));
+                    limits.push(lp.common.lv.world.container_stack_limit(bpos));
                 }
                 None => {
                     main_backings.push(None);

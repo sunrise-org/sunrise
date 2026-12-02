@@ -81,7 +81,7 @@ impl crate::game::ServerGame<'_> {
     /// A mod menu type supplies the live menu after `Slot.mayPickup`. `None` lets ordinary
     /// routing continue; `Some(false)` is a refusal, not a second route.
     pub(in crate::game::server_side) fn lan_mod_quick_move(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         p: &play::ContainerClick,
         live: Option<&Menu>,
@@ -111,7 +111,7 @@ impl crate::game::ServerGame<'_> {
         }
         let (size, window, menu_type) = (menu.size, menu.window, menu.mod_type);
         let generation = g.menu_generation;
-        let Some(BlockEntity::Mod(entity)) = self.common.lv.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::Mod(entity)) = lp.common.lv.world.block_entities.get(&pos) else {
             return None;
         };
         if !mod_api::__private::block_entity_type_listens(
@@ -121,7 +121,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         let kind = mod_api::__private::block_entity_type_key(entity.id())?;
-        let (subject, state) = self.resident_block_entity_target(pos)?;
+        let (subject, state) = self.resident_block_entity_target(lp, pos)?;
         let slot = p.slot as usize;
         let held = match (live, at) {
             (Some(menu), _) => menu.slot(slot).cloned(),
@@ -137,11 +137,11 @@ impl crate::game::ServerGame<'_> {
             .and_then(|t| t.links)
             .is_some_and(|link| link.slots().contains(&slot))
         {
-            let (pos, slot) = menu.linked_slots(&self.common.lv.world)?.backing(slot)??;
+            let (pos, slot) = menu.linked_slots(&lp.common.lv.world)?.backing(slot)??;
             Source::Linked {
                 pos,
                 slot,
-                generation: self.common.lv.world.block_entities.generation(&pos)?,
+                generation: lp.common.lv.world.block_entities.generation(&pos)?,
             }
         } else {
             match at {
@@ -150,9 +150,9 @@ impl crate::game::ServerGame<'_> {
             }
         };
         let quick_move = QuickMove { slot, source, held };
-        let admitted = Admitted::of(self, conn, pos, size, window)?;
-        let outcome = self.as_guest(conn, |game, lp| {
-            game.run_mod_quick_move(&admitted, menu_type, kind, (subject, state), quick_move)
+        let admitted = Admitted::of(lp, self, conn, pos, size, window)?;
+        let outcome = self.as_guest(lp, conn, |game, lp| {
+            game.run_mod_quick_move(lp, &admitted, menu_type, kind, (subject, state), quick_move)
         });
         if !self
             .server
@@ -164,15 +164,15 @@ impl crate::game::ServerGame<'_> {
             // The callback already replaced or closed this menu.
             return Some(false);
         }
-        if self.native_block_entity_write_key(subject).is_none() {
-            self.reply_menu_click(conn, ClickReply::Close(window));
+        if self.native_block_entity_write_key(lp, subject).is_none() {
+            self.reply_menu_click(lp, conn, ClickReply::Close(window));
             return Some(true);
         }
         match outcome {
             Some(QuickMoveOutcome::Handled) => {}
             Some(QuickMoveOutcome::Untaken) => return None,
             Some(QuickMoveOutcome::Rejected) | None => {
-                self.reply_menu_click(conn, ClickReply::Resend(window));
+                self.reply_menu_click(lp, conn, ClickReply::Resend(window));
                 return Some(false);
             }
         }
@@ -191,12 +191,12 @@ impl crate::game::ServerGame<'_> {
             *play.crafting.machine = None;
         }
         // sendAllDataToRemote: the client predicted the game's routing.
-        self.reply_menu_click(conn, ClickReply::Resend(window));
+        self.reply_menu_click(lp, conn, ClickReply::Resend(window));
         Some(true)
     }
 
     fn run_mod_quick_move(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         admitted: &Admitted,
         take_menu: Option<&'static ModMenuType>,
         kind: BlockEntityTypeKey,
@@ -216,10 +216,10 @@ impl crate::game::ServerGame<'_> {
             held: clicked,
         } = quick_move;
         let live = |game: &Self| {
-            let Some(open) = admitted.menu(game) else {
+            let Some(open) = admitted.menu(lp, game) else {
                 return false;
             };
-            if game.native_block_entity_write_key(subject) != Some(pos) {
+            if game.native_block_entity_write_key(lp, subject) != Some(pos) {
                 return false;
             }
             match source {
@@ -228,9 +228,9 @@ impl crate::game::ServerGame<'_> {
                     slot: link_slot,
                     generation,
                 } => {
-                    game.lv.world.block_entities.generation(&link_pos) == Some(generation)
+                    lp.common.lv.world.block_entities.generation(&link_pos) == Some(generation)
                         && open
-                            .linked_slots(&game.lv.world)
+                            .linked_slots(&lp.common.lv.world)
                             .and_then(|links| links.backing(slot))
                             .flatten()
                             == Some((link_pos, link_slot))
@@ -256,7 +256,7 @@ impl crate::game::ServerGame<'_> {
         let changed_menu = take_menu.filter(|menu| {
             mod_api::__private::menu_listens(mod_api::HookId::MenuSlotChanged, menu.id)
         });
-        let (result, notices) = self.collect_quick_move_notices(|game, lp| {
+        let (result, notices) = self.collect_quick_move_notices(lp, |game, lp| {
             game.storage_transaction(|game, lp, _| {
                 game.transactions.last_mut().unwrap().menu_click_active = Some(conn);
                 // Only a listening menu pays for the snapshot.
@@ -419,13 +419,13 @@ impl crate::game::ServerGame<'_> {
             Ok(take) => take,
             Err(outcome) => return outcome,
         };
-        self.publish_quick_move_notices(notices);
+        self.publish_quick_move_notices(lp, notices);
         if let Some((menu, take)) = take
-            && admitted.holds(self)
-            && self.native_block_entity_write_key(subject) == Some(pos)
+            && admitted.holds(lp, self)
+            && self.native_block_entity_write_key(lp, subject) == Some(pos)
         {
             let player = self.native_acting_id();
-            let _ = self.mod_menu_slot_take(Some(pos), player, menu, &take);
+            let _ = self.mod_menu_slot_take(lp, Some(pos), player, menu, &take);
         }
         QuickMoveOutcome::Handled
     }
@@ -471,7 +471,7 @@ pub struct Admitted {
 }
 
 impl Admitted {
-    pub fn of(
+    pub fn of(lp: &crate::game::server_side::ServerTurn, 
         game: &crate::game::ServerGame<'_>,
         conn: u32,
         pos: Pos,
@@ -486,18 +486,18 @@ impl Admitted {
             pos,
             size,
             menu_generation: guest.menu_generation,
-            generation: game.lv.world.block_entities.generation(&pos),
+            generation: lp.common.lv.world.block_entities.generation(&pos),
         })
     }
 
     /// Whether the same window, guest mode and original backing generation are still admitted.
     /// Callers separately check the level-bound holder before settling the clicked slot.
-    pub fn holds(&self, game: &crate::game::ServerGame<'_>) -> bool {
-        self.menu(game).is_some()
+    pub fn holds(&self, lp: &crate::game::server_side::ServerTurn, game: &crate::game::ServerGame<'_>) -> bool {
+        self.menu(lp, game).is_some()
     }
 
     fn menu<'a>(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         game: &'a crate::game::ServerGame<'_>,
     ) -> Option<&'a sunrise_sim::lan::menu::Menu> {
         let guest = game.server.lan.as_ref()?.hub.guest(self.conn)?;
@@ -509,8 +509,7 @@ impl Admitted {
             && open.drag.is_none()
             && !guest.spectator()
             && !guest.dead
-            && game
-                .lv
+            && lp.common.lv
                 .world
                 .block_entities
                 .generation(&self.pos)

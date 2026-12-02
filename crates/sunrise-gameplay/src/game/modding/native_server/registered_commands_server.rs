@@ -101,14 +101,14 @@ impl crate::game::ServerGame<'_> {
     }
     /// Send accepted display data, without rebuilding usages or exposing executor slots.
     /// Forced when vanilla itself changes, even if the accepted mod report did not.
-    pub(in crate::game::server_side) fn send_native_command_report(&mut self, force_resend: bool) {
+    pub(in crate::game::server_side) fn send_native_command_report(&mut self, lp: &mut crate::game::server_side::ServerTurn, force_resend: bool) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
         let state = &self.server.native_commands.0;
         if state.registered.is_none() {
             if force_resend {
-                self.send_placed_command_trees(false);
+                self.send_placed_command_trees(lp, false);
             }
             return;
         }
@@ -127,6 +127,6 @@ impl crate::game::ServerGame<'_> {
         } else if !force_resend {
             return;
         }
-        self.send_placed_command_trees(false);
+        self.send_placed_command_trees(lp, false);
     }
 }

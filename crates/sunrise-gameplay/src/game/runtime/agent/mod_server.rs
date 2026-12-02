@@ -2,7 +2,7 @@ use crate::game::ServerGame;
 
 impl ServerGame<'_> {
     #[inline(always)]
-    pub(in crate::game) fn shield_cooldown(&self) -> u32 {
-        self.server.pl.shield_cooldown
+    pub(in crate::game) fn shield_cooldown(&self, lp: &crate::game::server_side::ServerTurn) -> u32 {
+        lp.pl.shield_cooldown
     }
 }

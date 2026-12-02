@@ -21,20 +21,20 @@ pub trait NativeLifecycleCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.clear_world_parts();
     }
 
-    fn native_lifecycle_open_started(&mut self) {
-        self.native_lifecycle_open_at(fresh_epoch());
+    fn native_lifecycle_open_started(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        self.native_lifecycle_open_at(lp, fresh_epoch());
     }
 
-    fn native_lifecycle_open_at(&mut self, epoch: WorldEpoch) {
-        self.side_lifecycle_open_at(epoch);
+    fn native_lifecycle_open_at(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, epoch: WorldEpoch) {
+        self.side_lifecycle_open_at(lp, epoch);
     }
 
     fn native_lifecycle_world_ready(&mut self) {
         self.side_lifecycle_world_ready();
     }
 
-    fn native_lifecycle_world_closed(&mut self) {
-        self.side_lifecycle_world_closed();
+    fn native_lifecycle_world_closed(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        self.side_lifecycle_world_closed(lp);
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> NativeLifecycleCommonGameExt1<'__sg> for G {}

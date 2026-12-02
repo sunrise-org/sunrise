@@ -67,7 +67,7 @@ pub(in crate::game) fn compile_selector(
 impl crate::game::ServerGame<'_> {
     /// ComponentArgument with selectors resolved for the source
     /// (ComponentUtils.updateForEntity: names joined by ", ").
-    pub(in crate::game) fn component_arg(&mut self, ctx: &Context, name: &str) -> R<Text> {
+    pub(in crate::game) fn component_arg(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context, name: &str) -> R<Text> {
         let Some(Arg::Str(json)) = ctx.get(name) else {
             return Ok(Text::empty());
         };
@@ -106,9 +106,9 @@ impl crate::game::ServerGame<'_> {
         let mut resolved: Vec<(serde_json::Map<String, serde_json::Value>, Text)> = Vec::new();
         for o in nbt_values.into_inner() {
             let t = if o.contains_key("score") {
-                self.resolve_score_component(&o)?
+                self.resolve_score_component(lp, &o)?
             } else {
-                self.resolve_nbt_component(&o)
+                self.resolve_nbt_component(lp, &o)
             };
             resolved.push((o, t));
         }
@@ -122,13 +122,13 @@ impl crate::game::ServerGame<'_> {
             else {
                 return Text::literal(raw);
             };
-            let found = self.select(&sel);
+            let found = self.select(lp, &sel);
             let mut out = Text::empty();
             for (i, t) in found.into_iter().enumerate() {
                 if i > 0 {
                     out.push(Text::literal(", "));
                 }
-                out.push(self.target_name(t));
+                out.push(self.target_name(lp, t));
             }
             out
         };
@@ -146,7 +146,7 @@ impl crate::game::ServerGame<'_> {
     /// The text of a `score` component (ScoreContents.resolve): the named
     /// holder's score, `*` being the player the command runs for.
     pub(in crate::game::server_side) fn resolve_score_component(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         o: &serde_json::Map<String, serde_json::Value>,
     ) -> R<Text> {
         let score = o.get("score");
@@ -166,16 +166,16 @@ impl crate::game::ServerGame<'_> {
         if let Ok(Arg::Entity(sel)) = ty.parse(&mut reader, &self.common.ui.registries)
             && !reader.can_read()
         {
-            let found = self.select(&sel);
+            let found = self.select(lp, &sel);
             if found.len() > 1 {
                 return Err(err("argument.entity.toomany", &[]));
             }
-            if let Some(t) = found.first().and_then(|t| self.holder_name(*t)) {
+            if let Some(t) = found.first().and_then(|t| self.holder_name(lp, *t)) {
                 holder = t;
             }
         }
         if holder == "*" {
-            holder = self.acting_player_name().to_owned();
+            holder = self.acting_player_name(lp).to_owned();
         }
         let board = &self.common.score.board;
         let (Some(objective), Some(score)) =
@@ -193,7 +193,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// The text of an `nbt` component.
     pub(in crate::game::server_side) fn resolve_nbt_component(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         o: &serde_json::Map<String, serde_json::Value>,
     ) -> Text {
         use sunrise_core::nbt::Tag;
@@ -206,8 +206,8 @@ impl crate::game::ServerGame<'_> {
                 players: false,
             };
             if let Ok(Arg::Entity(s)) = ty.parse(&mut reader, &self.common.ui.registries) {
-                for t in self.select(&s) {
-                    if let Ok(tag) = self.data_of(&super::data::DataRef::Entity(t)) {
+                for t in self.select(lp, &s) {
+                    if let Ok(tag) = self.data_of(lp, &super::data::DataRef::Entity(t)) {
                         sources.push(tag);
                     }
                 }
@@ -225,7 +225,7 @@ impl crate::game::ServerGame<'_> {
                 .filter_map(|v| v.parse().ok())
                 .collect();
             if let [x, y, z] = p[..]
-                && let Ok(tag) = self.data_of(&super::data::DataRef::Block([x, y, z]))
+                && let Ok(tag) = self.data_of(lp, &super::data::DataRef::Block([x, y, z]))
             {
                 sources.push(tag);
             }
@@ -265,27 +265,27 @@ impl crate::game::ServerGame<'_> {
             .filter(|t| matches!(t, Target::Player | Target::Guest(_)))
             .collect())
     }
-    pub(in crate::game::server_side) fn cmd_tellraw(&mut self, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_tellraw(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
         let players = self.player_targets(ctx)?;
-        let message = self.component_arg(ctx, "message")?;
+        let message = self.component_arg(lp, ctx, "message")?;
         // Each player's chat (a guest's through the connection).
         for &t in &players {
-            self.for_player(t, |g, lp| g.server_system_message(message.clone()));
+            self.for_player(lp, t, |g, lp| g.server_system_message(lp, message.clone()));
         }
         Ok(players.len() as i32)
     }
-    pub(in crate::game::server_side) fn cmd_title(&mut self, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_title(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
         let players = self.player_targets(ctx)?;
         let n = players.len();
         let name = players
             .first()
-            .map_or_else(Text::empty, |t| self.target_name(*t));
+            .map_or_else(Text::empty, |t| self.target_name(lp, *t));
         let single = n == 1;
         let key = if ctx.has("clear") {
-            self.titles_or_packet(&players, C::ClearTitles(play::Bool1 { value: false }));
+            self.titles_or_packet(lp, &players, C::ClearTitles(play::Bool1 { value: false }));
             "cleared"
         } else if ctx.has("reset") {
-            self.titles_or_packet(&players, C::ClearTitles(play::Bool1 { value: true }));
+            self.titles_or_packet(lp, &players, C::ClearTitles(play::Bool1 { value: true }));
             "reset"
         } else if ctx.has("times") {
             let get = |k: &str| match ctx.get(k) {
@@ -293,7 +293,7 @@ impl crate::game::ServerGame<'_> {
                 _ => -1,
             };
             let (fade_in, stay, fade_out) = (get("fadeIn"), get("stay"), get("fadeOut"));
-            self.titles_or_packet(
+            self.titles_or_packet(lp, 
                 &players,
                 C::SetTitlesAnimation(play::TitlesAnimation {
                     fade_in,
@@ -303,18 +303,18 @@ impl crate::game::ServerGame<'_> {
             );
             "times"
         } else {
-            let text = self.component_arg(ctx, "title")?;
+            let text = self.component_arg(lp, ctx, "title")?;
             let sent = play::Text {
                 text: component_nbt(&text.component()),
             };
             if ctx.has("subtitle") {
-                self.titles_or_packet(&players, C::SetSubtitleText(sent));
+                self.titles_or_packet(lp, &players, C::SetSubtitleText(sent));
                 "show.subtitle"
             } else if ctx.has("actionbar") {
-                self.titles_or_packet(&players, C::SetActionBarText(sent));
+                self.titles_or_packet(lp, &players, C::SetActionBarText(sent));
                 "show.actionbar"
             } else {
-                self.titles_or_packet(&players, C::SetTitleText(sent));
+                self.titles_or_packet(lp, &players, C::SetTitleText(sent));
                 "show.title"
             }
         };
@@ -326,7 +326,7 @@ impl crate::game::ServerGame<'_> {
                 &[Text::literal(n.to_string())],
             )
         };
-        self.feedback(message);
+        self.feedback(lp, message);
         Ok(n as i32)
     }
 }

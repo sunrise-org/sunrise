@@ -57,12 +57,12 @@ fn publish_view_counts(counts: impl IntoIterator<Item = u64>) {
 impl ServerGame<'_> {
     /// How mobs see each guest in play with the guest swapped in.
     #[inline(always)]
-    pub fn lan_guest_views(&mut self) -> GuestViews {
-        self.collect_guest_views::<false>()
+    pub fn lan_guest_views(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> GuestViews {
+        self.collect_guest_views::<false>(lp)
     }
 
     #[inline(always)]
-    pub(in crate::game) fn resume_guest_views(&mut self) -> GuestViews {
+    pub(in crate::game) fn resume_guest_views(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> GuestViews {
         #[cfg(feature = "state-digest")]
         if crate::game::state_transcript::is_recording() {
             return self.lan_guest_views();
@@ -71,10 +71,10 @@ impl ServerGame<'_> {
         if FORCE_GUEST_VIEW_LOAN.get() {
             return self.lan_guest_views();
         }
-        self.collect_guest_views::<true>()
+        self.collect_guest_views::<true>(lp)
     }
 
-    fn collect_guest_views<const PARKED: bool>(&mut self) -> GuestViews {
+    fn collect_guest_views<const PARKED: bool>(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> GuestViews {
         let Some(host) = self.server.lan.as_ref() else {
             return Vec::new();
         };
@@ -92,14 +92,14 @@ impl ServerGame<'_> {
             return Vec::new();
         }
         if crate::tick_profile::guest_views_captured() {
-            self.project_guest_views::<true>(conns, PARKED)
+            self.project_guest_views::<true>(lp, conns, PARKED)
         } else {
-            self.project_guest_views::<false>(conns, PARKED)
+            self.project_guest_views::<false>(lp, conns, PARKED)
         }
     }
 
     fn project_guest_views<const CAPTURE: bool>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conns: Vec<(u32, u128, [f64; 3])>,
         parked: bool,
     ) -> GuestViews {
@@ -107,7 +107,7 @@ impl ServerGame<'_> {
         let mut counts = [0; 9];
         for (conn, uuid, moved) in conns {
             let view = if parked {
-                self.parked_guest_view(conn, uuid, moved)
+                self.parked_guest_view(lp, conn, uuid, moved)
             } else {
                 Err(ViewLoan::First)
             };
@@ -123,7 +123,7 @@ impl ServerGame<'_> {
             };
             #[cfg(test)]
             GUEST_VIEW_LOANS.set(GUEST_VIEW_LOANS.get() + 1);
-            let lent = self.as_guest(conn, |g, lp| g.player_view());
+            let lent = self.as_guest(lp, conn, |g, lp| g.player_view(lp));
             if CAPTURE {
                 counts[if lent.is_some() { reason as usize } else { 8 }] += 1;
             }
@@ -142,7 +142,7 @@ impl ServerGame<'_> {
         reason = "Exclude the helper from replacement without forcing inlining"
     )]
     fn parked_guest_view(
-        self: &Self,
+        self: &Self, lp: &crate::game::server_side::ServerTurn,
         conn: u32,
         uuid: u128,
         moved: [f64; 3],
@@ -154,7 +154,7 @@ impl ServerGame<'_> {
             join_seq::residency::{Kind, Source},
         };
 
-        if self.server.pl.lan_acting.is_some()
+        if lp.pl.lan_acting.is_some()
             || !self.server.lan_guest_swaps.is_empty()
             || super::lan_actions_server::BUILDING_CACHE.with_borrow(Option::is_some)
         {
@@ -171,7 +171,7 @@ impl ServerGame<'_> {
         let member = g.residency.identity().ok_or(ViewLoan::Other)?;
         let owner = g.residency.location().ok_or(ViewLoan::Other)?.owner;
         let border = p.border.as_ref().ok_or(ViewLoan::Border)?;
-        let level_border = self.common.lv.border.geometry();
+        let level_border = lp.common.lv.border.geometry();
         if border.status() != BorderStatus::Stationary
             || level_border.status() != BorderStatus::Stationary
             || border.center().map(f64::to_bits) != level_border.center().map(f64::to_bits)
@@ -184,7 +184,7 @@ impl ServerGame<'_> {
             || member.id.get() != g.entity_id as u32
             || member.source != Source::Guest(conn)
             || owner.kind != Kind::Player
-            || owner.dimension != self.common.lv.dim.key()
+            || owner.dimension != lp.common.lv.dim.key()
             || !g.participates_online()
             || !host.hub.here(g)
             || !g.placed
@@ -204,8 +204,8 @@ impl ServerGame<'_> {
         if (g.vehicle.is_none() && acting_rotation != [g.yaw, g.pitch])
             || acting_abilities != g.abilities
             || !self.server.interrupted_turns.is_empty()
-            || self.server.pl.ender_open.is_some()
-            || self.common.pl.hook.is_some()
+            || lp.pl.ender_open.is_some()
+            || lp.common.pl.hook.is_some()
             || play.common.hook.is_some()
             || (self.common.adv.remote_tree.is_none() && self.common.adv.tree.list.is_empty())
             || play.common.craft_grid.len() != 9
@@ -332,7 +332,7 @@ impl ServerGame<'_> {
             spectator: g.spectator(),
             gold_armor: self.piglin_safe_armor(&g.armor, |_, tagged| tagged),
             hurt_by: combat.last_hurt_by.as_ref().and_then(|((id, _), at)| {
-                (self.common.lv.world.game_time - at <= 100).then_some((Who::Mob(*id), *at))
+                (lp.common.lv.world.game_time - at <= 100).then_some((Who::Mob(*id), *at))
             }),
             last_hurt: p.health.last_hurt_mob,
             velocity: Vec3::new(moved[0], moved[1], moved[2]),
@@ -348,7 +348,7 @@ impl ServerGame<'_> {
             sleep_timer: g.sleep_timer,
             passenger: g.vehicle.is_some(),
             riding_vehicle: g.vehicle,
-            vehicle: g.vehicle.and_then(|id| self.mob_player_vehicle(id)),
+            vehicle: g.vehicle.and_then(|id| self.mob_player_vehicle(lp, id)),
         })
     }
 
@@ -368,7 +368,7 @@ impl ServerGame<'_> {
     /// Runs `f` as each guest in play here, for what strikes every player in
     /// an area (`Level.getEntities`), not only the window's own.
     pub(in crate::game::server_side) fn each_guest_hit(&mut self, lp: &mut crate::game::server_side::ServerTurn, f: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn)) {
-        self.each_guest_hit_except(None, f);
+        self.each_guest_hit_except(lp, None, f);
     }
 
     /// [`Self::each_guest_hit`] leaving out the guest `except` (the one a
@@ -389,25 +389,25 @@ impl ServerGame<'_> {
             .map(|g| g.conn)
             .collect();
         for conn in conns {
-            self.guest_hit_by(conn, &mut f);
+            self.guest_hit_by(lp, conn, &mut f);
         }
     }
 
     /// Mob events aimed at a guest, run as that guest (`guest_hit_by`).
-    pub(in crate::game) fn lan_guest_mob_events(&mut self, events: &mut Vec<(u32, u32, MobEvent)>) {
+    pub(in crate::game) fn lan_guest_mob_events(&mut self, lp: &mut crate::game::server_side::ServerTurn, events: &mut Vec<(u32, u32, MobEvent)>) {
         if events.is_empty() {
             return;
         }
         for (conn, mob, e) in
             sunrise_gameplay_common::game::creatures::RemainingActions::new(events)
         {
-            self.guest_hit_by(conn, |g, lp| g.guest_mob_event(mob, e));
+            self.guest_hit_by(lp, conn, |g, lp| g.guest_mob_event(lp, mob, e));
         }
     }
 
     /// One mob event, with the guest swapped in. A hit knows the mob that
     /// swung, so nothing guesses it from where the hit came from.
-    pub fn guest_mob_event(&mut self, mob: u32, e: MobEvent) {
+    pub fn guest_mob_event(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: u32, e: MobEvent) {
         if matches!(
             e,
             MobEvent::AttackPlayer(..)
@@ -417,11 +417,11 @@ impl ServerGame<'_> {
                     ..
                 }
         ) {
-            self.server.pl.combat.0.melee_mob = Some(mob);
+            lp.pl.combat.0.melee_mob = Some(mob);
         }
         let _ = self.handle_mob_events(vec![e]);
         // Used up by the hit; a blow that hurt nobody leaves it to no other.
-        self.server.pl.combat.0.melee_mob = None;
+        lp.pl.combat.0.melee_mob = None;
     }
 
     /// The guests' boxes for the blocks entities trigger (pressure plates,
@@ -474,7 +474,7 @@ impl ServerGame<'_> {
     /// A projectile that hit a guest: its hit runs as theirs. False when
     /// `id` is not a guest.
     pub(in crate::game::server_side) fn lan_projectile_hit(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         p: &Projectile,
         id: u32,
         at: Vec3,
@@ -489,12 +489,12 @@ impl ServerGame<'_> {
             .find(|g| g.entity_id as u32 == id)
             .map(|g| g.conn);
         if let Some(conn) = conn {
-            self.guest_hit_by(conn, |g, lp| {
+            self.guest_hit_by(lp, conn, |g, lp| {
                 let hit = Hit::Entity {
                     who: Who::Player,
                     at,
                 };
-                let _ = g.projectile_hit(p, hit);
+                let _ = g.projectile_hit(lp, p, hit);
             });
         }
         conn.is_some()
@@ -511,11 +511,11 @@ impl ServerGame<'_> {
         conn: u32,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
-        let (result, pushed) = self.as_guest(conn, |g, lp| {
-            let before = g.pl.player.as_ref().map(|p| p.velocity);
+        let (result, pushed) = self.as_guest(lp, conn, |g, lp| {
+            let before = lp.common.pl.player.as_ref().map(|p| p.velocity);
             let result = f(g, lp);
             let pushed =
-                g.pl.player
+                lp.common.pl.player
                     .as_ref()
                     .filter(|p| !p.health.sync_velocity && Some(p.velocity) != before)
                     .map(|p| p.velocity);
@@ -529,10 +529,10 @@ impl ServerGame<'_> {
     /// ServerPlayer): a hurt that marked the velocity sends it at once, and
     /// the server's copy goes back to the velocity it had before the hit.
     pub fn guest_struck_by<R>(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R) -> Option<R> {
-        let (result, sent) = self.as_guest(conn, |g, lp| {
-            let before = g.pl.player.as_ref().map(|p| p.velocity);
+        let (result, sent) = self.as_guest(lp, conn, |g, lp| {
+            let before = lp.common.pl.player.as_ref().map(|p| p.velocity);
             let result = f(g, lp);
-            let sent = g.pl.player.as_mut().zip(before).and_then(|(p, before)| {
+            let sent = lp.common.pl.player.as_mut().zip(before).and_then(|(p, before)| {
                 std::mem::take(&mut p.health.sync_velocity)
                     .then(|| std::mem::replace(&mut p.velocity, before))
             });
@@ -565,7 +565,7 @@ impl ServerGame<'_> {
 
 impl ServerGame<'_> {
     /// Every guest in the world (`ServerLevel.getPlayers` past the host).
-    pub fn lan_present(&self) -> Vec<Present> {
+    pub fn lan_present(&self, lp: &crate::game::server_side::ServerTurn) -> Vec<Present> {
         let guests = self
             .server
             .lan
@@ -576,8 +576,8 @@ impl ServerGame<'_> {
             .map(|g| {
                 let [x, y, z] = g.position;
                 // The acting guest's effects are on the game while their turn runs.
-                let effects = if self.server.pl.lan_acting == Some(g.conn) {
-                    &self.common.pl.potion_effects
+                let effects = if lp.pl.lan_acting == Some(g.conn) {
+                    &lp.common.pl.potion_effects
                 } else {
                     &g.effects
                 };
@@ -595,9 +595,8 @@ impl ServerGame<'_> {
             .collect()
     }
     /// The UUID of the player acting: the guest `as_guest` runs, else the host.
-    pub fn acting_uuid(&self) -> [i32; 4] {
-        self.server
-            .pl
+    pub fn acting_uuid(&self, lp: &crate::game::server_side::ServerTurn) -> [i32; 4] {
+        lp.pl
             .lan_acting_uuid
             .map(sunrise_sim::lan::playerdata::uuid_ints)
             .or(self.common.level.player_uuid)

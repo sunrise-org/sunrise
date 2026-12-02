@@ -675,12 +675,12 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     })
                     .map(|i| (i, 0.0, [0.0; 3]))
             }
-            None => self.mob_hit(),
+            None => self.mob_hit(lp),
         })?;
         // Only a client's own pick is stopped by a block: the range check passed.
         if target.is_none()
             && !self.side_uses_stored_pick()
-            && let Some(hit) = self.pick_unfiltered()
+            && let Some(hit) = self.pick_unfiltered(lp)
             && let Some(eye) = self.eye_position(&lp.common)
         {
             let d = ((hit.point[0] - eye[0]).powi(2)

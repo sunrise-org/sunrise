@@ -5,10 +5,8 @@ use sunrise_items::items::ItemStack;
 
 impl ServerGame<'_> {
     /// Sets an item place's stack. A drained place discards the item on commit.
-    pub(in crate::game) fn journal_set_item_entity(&mut self, id: u32, stack: ItemStack) -> bool {
-        let Some(index) = self
-            .common
-            .lv
+    pub(in crate::game) fn journal_set_item_entity(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, stack: ItemStack) -> bool {
+        let Some(index) = lp.common.lv
             .entities
             .dropped
             .iter()
@@ -16,31 +14,31 @@ impl ServerGame<'_> {
         else {
             return false;
         };
-        let Some(level) = self.common.transactions.level_frame(self.common.lv.dim) else {
-            return self.native_set_item_entity(index, stack);
+        let Some(level) = self.common.transactions.level_frame(lp.common.lv.dim) else {
+            return self.native_set_item_entity(lp, index, stack);
         };
         if stack.count == 0 {
             level.after.push(After::Emptied(id));
         }
-        self.journal_replace_item_stack(index, stack);
+        self.journal_replace_item_stack(lp, index, stack);
         true
     }
 
     /// `ItemEntity.setItem`: set the validated resident slot without the item-place
     /// removal action. An empty stack is discarded by `ItemEntity.tick` instead.
     pub(in crate::game) fn journal_set_item_entity_at(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         stack: Option<ItemStack>,
     ) {
         let stack = stack
             .filter(|stack| &*stack.item != "minecraft:air")
             .unwrap_or_else(|| ItemStack::new("minecraft:air", 0));
-        self.journal_replace_item_stack(index, stack);
+        self.journal_replace_item_stack(lp, index, stack);
     }
 
-    fn journal_replace_item_stack(&mut self, index: usize, stack: ItemStack) {
-        let (item, kept) = self.journal_item_fields(index);
+    fn journal_replace_item_stack(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, stack: ItemStack) {
+        let (item, kept) = self.journal_item_fields(lp, index);
         if let Some(kept) = kept {
             kept.stack
                 .get_or_insert_with(|| (item.stack.clone(), item.stack_revision));
@@ -50,24 +48,24 @@ impl ServerGame<'_> {
     }
 
     /// Lend an item in the active level and the first-write journal of its innermost open frame.
-    pub(in crate::game) fn journal_item_fields(
-        &mut self,
+    pub(in crate::game) fn journal_item_fields<'a>(
+        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         index: usize,
     ) -> (
-        &mut sunrise_sim::entities::ItemEntity,
-        Option<&mut KeptItemEntity>,
+        &'a mut sunrise_sim::entities::ItemEntity,
+        Option<&'a mut KeptItemEntity>,
     ) {
-        let item = &mut self.common.lv.entities.dropped[index];
+        let item = &mut lp.common.lv.entities.dropped[index];
         let kept = self
             .common
             .transactions
-            .level_frame(self.common.lv.dim)
+            .level_frame(lp.common.lv.dim)
             .map(|level| level.item_entities.entry(item.core.join).or_default());
         (item, kept)
     }
 
-    pub(in crate::game) fn journal_set_item_pickup_delay(&mut self, index: usize, ticks: i32) {
-        let (item, kept) = self.journal_item_fields(index);
+    pub(in crate::game) fn journal_set_item_pickup_delay(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, ticks: i32) {
+        let (item, kept) = self.journal_item_fields(lp, index);
         if let Some(kept) = kept {
             kept.pickup_delay.get_or_insert(item.pickup_delay);
         }
@@ -75,11 +73,11 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game) fn journal_set_item_target(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         target: Option<[i32; 4]>,
     ) {
-        let (item, kept) = self.journal_item_fields(index);
+        let (item, kept) = self.journal_item_fields(lp, index);
         if let Some(kept) = kept {
             kept.target.get_or_insert(item.target);
         }

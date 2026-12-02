@@ -28,19 +28,19 @@ impl ServerGame<'_> {
     /// included. False for an event that carries a block state (2001, 2014,
     /// 3008) when `data` isn't one.
     pub fn level_level_event(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         id: i32,
         pos: [i32; 3],
         data: i32,
     ) -> bool {
-        if !self.level_in_place(level) {
+        if !self.level_in_place(lp, level) {
             return false;
         }
         if !level_event_data_ok(id, data, self.common.res.facts().states.len()) {
             return false;
         }
-        self.emit_level_effect(
+        self.emit_level_effect(lp, 
             sunrise_gameplay_common::game::journal_level_effects::PendingWrite::Event {
                 level: super::Dim::from_id(level.dimension_id()),
                 id,
@@ -53,30 +53,30 @@ impl ServerGame<'_> {
     /// Plays the break effect of `state` at `pos` (`Level.levelEvent(2001, pos,
     /// Block.getId(state))`); the state's id is resolved here, never by the mod.
     pub fn level_block_break_effect(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         state: BlockStateId,
     ) -> bool {
-        self.level_level_event(level, 2001, pos, state.0 as i32)
+        self.level_level_event(lp, level, 2001, pos, state.0 as i32)
     }
     /// Plays level event `id` for every player on the server
     /// (`ServerLevel.globalLevelEvent`), or for the players near `pos` when the
     /// `global_sound_events` rule is off. Refuses what `level_level_event` refuses.
     pub fn level_global_level_event(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         id: i32,
         pos: [i32; 3],
         data: i32,
     ) -> bool {
-        if !self.level_in_place(level) {
+        if !self.level_in_place(lp, level) {
             return false;
         }
         if !level_event_data_ok(id, data, self.common.res.facts().states.len()) {
             return false;
         }
-        self.emit_level_effect(
+        self.emit_level_effect(lp, 
             sunrise_gameplay_common::game::journal_level_effects::PendingWrite::GlobalEvent {
                 level: super::Dim::from_id(level.dimension_id()),
                 id,
@@ -89,7 +89,7 @@ impl ServerGame<'_> {
     /// Sends game event `event` (`minecraft:block_change`...) from `at`, as
     /// `Level.gameEvent(event, at, context)`, with validated source and state.
     pub fn level_game_event(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         event: &str,
         at: [f64; 3],
@@ -98,10 +98,10 @@ impl ServerGame<'_> {
         let Some(event) = sunrise_level::sculk::intern(event) else {
             return false;
         };
-        if !self.level_in_place(level) || !in_bounds(at) {
+        if !self.level_in_place(lp, level) || !in_bounds(at) {
             return false;
         }
-        self.post_contextual_game_event(event, at, context)
+        self.post_contextual_game_event(lp, event, at, context)
     }
     /// Queues block event `a`, `b` for `block` at `pos` in the level in place
     /// (`ServerLevel.blockEvent`): `run_block_events` hands it to the block's
@@ -110,7 +110,7 @@ impl ServerGame<'_> {
     /// build height (it could never reach a block), a parked level, a stale
     /// handle or a client.
     pub(in crate::game) fn level_block_event(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         block: BlockKey,
@@ -123,11 +123,10 @@ impl ServerGame<'_> {
         ) else {
             return false;
         };
-        if !self.level_in_place(level) || !self.common.lv.world.shape.contains_y(pos[1]) {
+        if !self.level_in_place(lp, level) || !lp.common.lv.world.shape.contains_y(pos[1]) {
             return false;
         }
-        self.common
-            .lv
+        lp.common.lv
             .block_ticks
             .queue_block_event(BlockEventData {
                 pos: sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
@@ -145,7 +144,7 @@ impl ServerGame<'_> {
     /// `source` or one in another level, once the entity ids are exhausted, and as
     /// `native_explode` refuses.
     pub fn level_explode(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         source: Option<EntityRef>,
         center: [f64; 3],
@@ -157,17 +156,17 @@ impl ServerGame<'_> {
         if self.entity_ids_exhausted() {
             return Err(ExplodeError::Unavailable);
         }
-        if !self.level_in_place(level) {
+        if !self.level_in_place(lp, level) {
             return Err(ExplodeError::Unavailable);
         }
         let source = match source {
             Some(entity) => Some(
-                self.native_explosion_source(entity)
+                self.native_explosion_source(lp, entity)
                     .ok_or(ExplodeError::Unavailable)?,
             ),
             None => None,
         };
-        self.native_explode(source, center, radius, fire, interaction, settings)
+        self.native_explode(lp, source, center, radius, fire, interaction, settings)
     }
     /// Strikes lightning at `at`, as summoning a `minecraft:lightning_bolt`
     /// does: it sets fire, hurts and converts what it hits (a pig to a
@@ -176,16 +175,16 @@ impl ServerGame<'_> {
     /// `lightning_strike` hook hears it first with the cause `mod` and may
     /// cancel it. False for a chunk that isn't loaded or a canceled strike.
     pub(in crate::game) fn level_strike_lightning(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         at: [f64; 3],
         visual_only: bool,
     ) -> bool {
-        if !self.level_in_place(level) || !in_bounds(at) {
+        if !self.level_in_place(lp, level) || !in_bounds(at) {
             return false;
         }
         let chunk = ((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4);
-        if !self.common.lv.world.chunks.contains_key(&chunk) {
+        if !lp.common.lv.world.chunks.contains_key(&chunk) {
             return false;
         }
         let block = [
@@ -196,7 +195,7 @@ impl ServerGame<'_> {
         if !self.lightning_strike_allowed(None, block, "mod") {
             return false;
         }
-        self.spawn_bolt(at, visual_only);
+        self.spawn_bolt(lp, at, visual_only);
         true
     }
 }

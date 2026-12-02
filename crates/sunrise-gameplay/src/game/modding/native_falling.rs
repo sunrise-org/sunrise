@@ -16,14 +16,14 @@ impl crate::game::ServerGame<'_> {
     /// leaving its block at `pos` alone. Admission does not require a loaded
     /// chunk: `ServerLevel.addFreshEntity` does not use `/summon`'s placement checks.
     pub fn level_spawn_falling_block(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: mod_api::LevelRef,
         state: BlockStateId,
         pos: [f64; 3],
         velocity: [f64; 3],
         falling: mod_api::Falling,
     ) -> Result<Option<mod_api::EntityRef>, mod_api::LevelWriteError> {
-        self.native_level_world_result(level)?;
+        self.native_level_world_result(lp, level)?;
         if !pos.iter().chain(&velocity).all(|v| v.is_finite()) {
             return Ok(None);
         }
@@ -33,7 +33,7 @@ impl crate::game::ServerGame<'_> {
             mod_api::DimensionKey::END => Dim::End,
             key => Dim::Extra(key),
         };
-        self.with_level_in_place(dim, |game, lp| {
+        self.with_level_in_place(lp, dim, |game, lp| {
             let mut damage = sunrise_sim::falling_block::Damage::falling(
                 &game.common.res.facts().get(state).name,
             );
@@ -42,7 +42,7 @@ impl crate::game::ServerGame<'_> {
                 damage.per_distance = 2.0;
                 damage.max = 40;
             }
-            game.spawn_falling_block_entity(
+            game.spawn_falling_block_entity(lp, 
                 state,
                 Vec3::new(pos[0], pos[1], pos[2]),
                 Vec3::new(velocity[0], velocity[1], velocity[2]),

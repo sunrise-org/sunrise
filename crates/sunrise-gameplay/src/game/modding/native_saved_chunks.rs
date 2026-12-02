@@ -108,9 +108,9 @@ impl SavedChunkReaderBackend for EngineSavedChunkReader {
 }
 
 impl ServerGame<'_> {
-    fn level_save_dir(&self, dim: Dim) -> Option<&Arc<SaveDir>> {
-        let save = if dim == self.common.lv.dim {
-            &self.server.lv.save.0
+    fn level_save_dir<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, dim: Dim) -> Option<&'a Arc<SaveDir>> {
+        let save = if dim == lp.common.lv.dim {
+            &lp.lv.save.0
         } else {
             self.server.levels.0.parked_save_dir(dim)?
         };
@@ -124,15 +124,15 @@ impl ServerGame<'_> {
 
     /// Server-side backend for `LevelRef::saved_chunk_reader`.
     pub(in crate::game) fn level_saved_chunk_reader(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
     ) -> Option<SavedChunkReader> {
         if !self.common.is_logical_server() {
             return None;
         }
-        self.native_level_world(level)?;
+        self.native_level_world(lp, level)?;
         let dim = dim_of(level.dimension());
-        let save = self.level_save_dir(dim)?;
+        let save = self.level_save_dir(lp, dim)?;
         let states = api_values::block_state::current().ok()?;
         let biomes = world_biomes!(self).clone();
         let properties = self.common.pack.assets.properties.clone();

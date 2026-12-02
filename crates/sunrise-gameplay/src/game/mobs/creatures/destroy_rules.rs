@@ -6,12 +6,12 @@ impl crate::game::ServerGame<'_> {
     /// `vanilla`, the entity's own rule, unless the block's parts answer otherwise on a
     /// logical server. A panicking part is contained with a warning, and `vanilla` stands.
     pub(in crate::game) fn entity_may_destroy(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: u32,
         pos: [i32; 3],
         vanilla: bool,
     ) -> bool {
-        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         if !sunrise_gameplay_common::game::api_values::block_state::block_listens(
             mod_api::HookId::CanEntityDestroy,
             state,
@@ -34,13 +34,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `LivingDestroyBlockEvent` for the mob `id` about to destroy the block at
     /// `pos`: false when a mod canceled. Nothing is built when no mod is loaded.
-    pub(in crate::game) fn mob_may_destroy(&mut self, id: u32, pos: [i32; 3]) -> bool {
+    pub(in crate::game) fn mob_may_destroy(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, pos: [i32; 3]) -> bool {
         if !mod_api::__private::listened(mod_api::HookId::LivingDestroyBlock) {
             return true;
         }
-        let Some(kind) = self
-            .common
-            .lv
+        let Some(kind) = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -49,11 +47,11 @@ impl crate::game::ServerGame<'_> {
         else {
             return true;
         };
-        self.may_destroy(id, &kind, pos)
+        self.may_destroy(lp, id, &kind, pos)
     }
     /// Asks the mods whether the entity `id` of type `kind` may destroy the block at `pos`.
-    pub(in crate::game) fn may_destroy(&mut self, id: u32, kind: &str, pos: [i32; 3]) -> bool {
-        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+    pub(in crate::game) fn may_destroy(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, kind: &str, pos: [i32; 3]) -> bool {
+        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let mut cancel = false;
         self.native_living_destroy_block(id, kind, pos, state, &mut cancel);
         !cancel

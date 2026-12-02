@@ -40,32 +40,32 @@ thread_local! {
 impl crate::game::ServerGame<'_> {
     /// Server arm of [`Game::side_carry_pass`]: carries and shoves server-simulated
     /// entities (`MoveWho::Entity(_)`, excluding players and guests).
-    pub(in crate::game) fn server_carry_pass(&mut self, start: &Prepared) {
+    pub(in crate::game) fn server_carry_pass(&mut self, lp: &mut crate::game::server_side::ServerTurn, start: &Prepared) {
         if start.is_empty() || !self.server_any_collider_moved(start) {
             return;
         }
         let mut scratch = SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
-        let steps = self.push_step_heights();
+        let steps = self.push_step_heights(lp);
         scratch.riders.clear();
-        self.server_collider_riders(start, &steps, &mut scratch);
+        self.server_collider_riders(lp, start, &steps, &mut scratch);
         if !scratch.riders.is_empty() {
-            self.server_carry_in_order(start, &steps, &mut scratch);
+            self.server_carry_in_order(lp, start, &steps, &mut scratch);
             // A passenger that owns a collider moves with its vehicle too.
             self.position_riders();
         }
-        self.server_shove_pass(start, &steps, &scratch.riders);
+        self.server_shove_pass(lp, start, &steps, &scratch.riders);
         SCRATCH.with(|cell| *cell.borrow_mut() = scratch);
     }
 
-    fn server_any_collider_moved(&self, start: &Prepared) -> bool {
+    fn server_any_collider_moved(&self, lp: &crate::game::server_side::ServerTurn, start: &Prepared) -> bool {
         start.placed().any(|p| {
-            self.collider_now_frame(p.id)
+            self.collider_now_frame(lp, p.id)
                 .is_some_and(|now| now != p.collider.frame)
         })
     }
 
     fn server_carry_in_order(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         start: &Prepared,
         steps: &StepHeights,
         scratch: &mut Scratch,
@@ -94,10 +94,10 @@ impl crate::game::ServerGame<'_> {
         let mut at = 0;
         while at < scratch.order.len() {
             wave = wave.max(scratch.order[at].0);
-            let now = self.placed_moving_colliders();
+            let now = self.placed_moving_colliders(lp);
             {
                 let _scope =
-                    moving_colliders::Scope::enter_level(self.collider_level(), now.clone());
+                    moving_colliders::Scope::enter_level(self.collider_level(lp), now.clone());
                 while at < scratch.order.len() && scratch.order[at].0 <= wave {
                     let collider = scratch.order[at].1;
                     let first = scratch.riders.partition_point(|r| r.support < collider);
@@ -105,7 +105,7 @@ impl crate::game::ServerGame<'_> {
                         .iter()
                         .take_while(|r| r.support == collider)
                         .count();
-                    self.server_carry_riders_of(
+                    self.server_carry_riders_of(lp, 
                         collider,
                         start,
                         &now,
@@ -122,7 +122,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn server_collider_riders(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         start: &Prepared,
         steps: &StepHeights,
         scratch: &mut Scratch,
@@ -132,17 +132,17 @@ impl crate::game::ServerGame<'_> {
         scratch.ids.clear();
         scratch.ids.extend(start.placed().map(|p| p.id));
         scratch.ids.sort_unstable();
-        for target in self.push_targets() {
+        for target in self.push_targets(lp) {
             if !matches!(target, MoveWho::Entity(_)) {
                 continue;
             }
-            let Some(body) = self.push_body(target, None, steps) else {
+            let Some(body) = self.push_body(lp, target, None, steps) else {
                 continue;
             };
             if !body.on_ground {
                 continue;
             }
-            let (id, no_physics, rides) = self.server_carry_facts(target);
+            let (id, no_physics, rides) = self.server_carry_facts(lp, target);
             if no_physics || rides {
                 continue;
             }
@@ -165,23 +165,23 @@ impl crate::game::ServerGame<'_> {
 
     /// The entity id of a server-carried body, whether it has no physics, and whether it rides.
     pub(in crate::game::server_side) fn server_carry_facts(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         target: MoveWho,
     ) -> (u32, bool, bool) {
         match target {
             MoveWho::Entity(handle) => {
-                let (id, no_physics) = with_entity!(self, handle, entity => {
-                    let stored = self.lv.persist.no_physics.get(&entity.id()).copied();
+                let (id, no_physics) = with_entity!(lp.common, handle, entity => {
+                    let stored = lp.common.lv.persist.no_physics.get(&entity.id()).copied();
                     (entity.id(), entity.no_physics(stored))
                 });
-                (id, no_physics, self.push_root(target) != Some(id))
+                (id, no_physics, self.push_root(lp, target) != Some(id))
             }
             MoveWho::Player | MoveWho::Guest(_) => (0, true, false),
         }
     }
 
     fn server_carry_riders_of(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         collider: u32,
         start: &Prepared,
         now: &Prepared,
@@ -198,7 +198,7 @@ impl crate::game::ServerGame<'_> {
         };
         let turned = !before.collider.frame.same_turn(&after.collider.frame);
         for rider in &scratch.riders[riders] {
-            let Some(body) = self.push_body(rider.target, None, steps) else {
+            let Some(body) = self.push_body(lp, rider.target, None, steps) else {
                 continue;
             };
             let centre = body.bounds.center();
@@ -215,7 +215,7 @@ impl crate::game::ServerGame<'_> {
             };
             if carried.length_squared() >= 1.0e-18 {
                 let _shove = Shove::enter(rider.id, collider);
-                self.move_pushed_body(
+                self.move_pushed_body(lp, 
                     MoverType::Carried,
                     rider.target,
                     body,
@@ -225,31 +225,31 @@ impl crate::game::ServerGame<'_> {
                 );
             }
             let grounded = self
-                .push_body(rider.target, None, steps)
+                .push_body(lp, rider.target, None, steps)
                 .is_some_and(|after_body| {
-                    self.carried_body_grounded(rider.target, rider.id, after_body)
+                    self.carried_body_grounded(lp, rider.target, rider.id, after_body)
                 });
             if let MoveWho::Entity(handle) = rider.target {
-                with_entity_mut!(self, handle, entity => entity.set_piston_on_ground(grounded));
+                with_entity_mut!(lp.common, handle, entity => entity.set_piston_on_ground(grounded));
             }
         }
     }
 
     /// Collision inspection of the post-carry body and a downward support probe. A body that is
     /// already intersecting a block/entity/collider or has nothing under it is not grounded.
-    fn carried_body_grounded(&mut self, target: MoveWho, id: u32, body: Body) -> bool {
+    fn carried_body_grounded(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: MoveWho, id: u32, body: Body) -> bool {
         let entities = if target == MoveWho::Player {
-            self.entity_collisions(Mover::Player)
+            self.entity_collisions(lp, Mover::Player)
         } else {
-            self.pushed_entity_colliders(target)
+            self.pushed_entity_colliders(lp, target)
         };
         let mut collisions = EntityCollisions::with_border(
             SceneCollisions {
-                world: &self.common.lv.world,
+                world: &lp.common.lv.world,
                 binding: self.common.collision,
                 subject: None,
             },
-            self.common.lv.border.geometry(),
+            lp.common.lv.border.geometry(),
             [body.position.x, body.position.z],
         );
         collisions.entities = &entities;

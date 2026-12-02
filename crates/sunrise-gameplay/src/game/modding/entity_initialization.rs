@@ -13,39 +13,39 @@ use std::collections::HashSet;
 use sunrise_gameplay_common::game::entity_initialization_common::Construction;
 
 impl ServerGame<'_> {
-    pub(in crate::game) fn server_bind_constructed_entity_attachments(&mut self, id: u32) {
+    pub(in crate::game) fn server_bind_constructed_entity_attachments(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
         if self.native_authoritative()
             && self
                 .common
                 .entity_attachments
                 .get(&id)
                 .is_some_and(|map| map.has_index_entries())
-            && let Err(error) = self.bind_resident_entity_attachments(id)
+            && let Err(error) = self.bind_resident_entity_attachments(lp, id)
         {
             log::warn!("constructor attachment binding failed for entity {id}: {error:?}");
         }
     }
 
     /// Forget destroyed objects in this level before its UUID metadata is pruned.
-    pub fn prune_entity_initializations(&mut self, retained: &HashSet<u32>) {
+    pub fn prune_entity_initializations(&mut self, lp: &mut crate::game::server_side::ServerTurn, retained: &HashSet<u32>) {
         self.common
             .entity_initialization
             .initialized
             .retain(|holder| match holder {
                 Holder::Entity(id) => {
-                    !self.common.lv.persist.uuids.contains_key(id) || retained.contains(id)
+                    !lp.common.lv.persist.uuids.contains_key(id) || retained.contains(id)
                 }
                 _ => true,
             });
     }
 
     /// A LAN guest's player, its file just read for connection `conn`.
-    pub fn initialize_server_player(&mut self, uuid: u128, conn: u32) {
+    pub fn initialize_server_player(&mut self, lp: &mut crate::game::server_side::ServerTurn, uuid: u128, conn: u32) {
         if self.common.entity_initialization.players.insert(uuid, conn) != Some(conn) {
             self.common
-                .forget_entity_initialization(Holder::Player(uuid));
+                .forget_entity_initialization(&mut lp.common, Holder::Player(uuid));
         }
-        self.initialize_construction(
+        self.initialize_construction(lp, 
             Construction::ServerPlayer { uuid, conn },
             "minecraft:player",
         );
@@ -54,13 +54,13 @@ impl ServerGame<'_> {
     /// `PlayerList.respawn` constructs another `ServerPlayer` before `restoreFrom`,
     /// even though the replacement uses the same connection and UUID.
     pub(in crate::game::server_side) fn reinitialize_server_player(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         uuid: u128,
         conn: u32,
     ) {
         self.common
-            .forget_entity_initialization(Holder::Player(uuid));
-        self.initialize_construction(
+            .forget_entity_initialization(&mut lp.common, Holder::Player(uuid));
+        self.initialize_construction(lp, 
             Construction::ServerPlayer { uuid, conn },
             "minecraft:player",
         );
@@ -105,27 +105,27 @@ impl ServerGame<'_> {
     /// Inside a transaction the take is journaled: the map's writes in the action roll back
     /// wherever the map is, and the source level's index keeps its rows until the root closes
     /// (`defer_departure`). Travel itself is not undone, so the map stays with the entity.
-    pub fn take_transferred_entity_state(&mut self, id: u32) -> TransferredEntityState {
+    pub fn take_transferred_entity_state(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) -> TransferredEntityState {
         let journaled = (!self.common.transactions.is_empty()).then(|| {
-            self.journal_attachments(Holder::Entity(id));
+            self.journal_attachments(lp, Holder::Entity(id));
             id
         });
         let rollback = journaled.map(|id| self.common.journal_in_flight(id));
         let mut attachments = self.common.entity_attachments.remove(&id);
         if journaled.is_some() {
-            self.defer_departure(id, attachments.as_mut());
+            self.defer_departure(lp, id, attachments.as_mut());
         } else if let Some(map) = &mut attachments {
             map.unbind_index();
         }
         let accepted_hit = self
-            .mob_object_mut(id)
+            .mob_object_mut(lp, id)
             .and_then(|mob| mob.accepted_hit.take());
         let died = self.server.died.remove(&id);
         TransferredEntityState {
             attachments,
             accepted_hit,
             died,
-            transient: self.common.lv.persist.transient.remove(&id),
+            transient: lp.common.lv.persist.transient.remove(&id),
             journaled,
             rollback,
             source: id,
@@ -139,20 +139,20 @@ impl ServerGame<'_> {
 
     /// Install before `remember_uuid`: the destination is the same logical entity,
     /// so neither construction nor the saved overlay may replace its runtime values.
-    pub fn adopt_transferred_entity_state(&mut self, id: u32, state: TransferredEntityState) {
-        self.common.journal_arrival(id);
-        let level = self.common.lv.dim;
+    pub fn adopt_transferred_entity_state(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, state: TransferredEntityState) {
+        self.common.journal_arrival(&mut lp.common, id);
+        let level = lp.common.lv.dim;
         self.common.entity_attachments.move_collider(id, level);
         if let Some(source) = state.journaled {
             self.common.journal_travel(source, id);
         }
-        let now = self.common.lv.world.game_time;
+        let now = lp.common.lv.world.game_time;
         self.server.levels.0.note_travel(state.source, id, now);
         if state.died {
             self.server.died.insert(id);
         }
         if state.transient {
-            self.common.lv.persist.transient.insert(id);
+            lp.common.lv.persist.transient.insert(id);
         }
         // Even an empty map marks this as runtime state for `remember_uuid`.
         let mut map = state.attachments.unwrap_or_default();

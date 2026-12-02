@@ -162,7 +162,7 @@ pub trait NativeRegistryReads<'g>: crate::game::SideGame<'g> {
             return table.contains(id);
         }
         if registry == "minecraft:dimension" {
-            return self.level(id).is_some();
+            return self.level(lp, id).is_some();
         }
         if registry == "minecraft:trial_spawner" {
             return sunrise_sim::mobs::trial_spawner::registry_contains(id).unwrap_or(false);

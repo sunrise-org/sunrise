@@ -46,7 +46,7 @@ fn shown(user: &NameAndId) -> String {
 }
 
 impl ServerGame<'_> {
-    pub(super) fn management(&mut self, state: &mut ServerState, request: &str) -> Value {
+    pub(super) fn management(&mut self, lp: &mut crate::game::server_side::ServerTurn, state: &mut ServerState, request: &str) -> Value {
         let (connection, body) = request.split_once(' ').unwrap_or((request, "{}"));
         let rpc =
             |message: String| log("INFO", &format!("RPC Connection #{connection}: {message}"));
@@ -109,7 +109,7 @@ impl ServerGame<'_> {
                     "Game rule '{}' updated from '{current}' to '{value}'",
                     rule.name
                 ));
-                self.set_game_rule(&rule, value, None);
+                self.set_game_rule(lp, &rule, value, None);
                 return json!({ "value": typed_rule(&rule, value) });
             }
             "serversettings/autosave" => {
@@ -181,7 +181,7 @@ impl ServerGame<'_> {
                 ));
                 self.store_property("gamemode", value.to_owned());
                 state.game_mode = index as i32;
-                self.set_default_game_mode(state.game_mode);
+                self.set_default_game_mode(lp, state.game_mode);
                 return json!({ "value": GAME_MODES[state.game_mode as usize] });
             }
             "serversettings/entity_broadcast_range" => {
@@ -319,7 +319,7 @@ impl ServerGame<'_> {
                 ));
                 self.store_property("force-gamemode", force.to_string());
                 state.force_game_mode = force;
-                self.set_force_game_mode(force);
+                self.set_force_game_mode(lp, force);
                 return json!({ "value": state.force_game_mode });
             }
             "serversettings/spawn_protection_radius" => {
@@ -546,7 +546,7 @@ impl ServerGame<'_> {
                 // DedicatedServer.setDifficulty stores the property and then forces the world
                 // difficulty, including hardcore's always-hard rule and the player broadcast.
                 self.store_property("difficulty", value.to_owned());
-                self.set_difficulty_forced(if self.common.level.hardcore {
+                self.set_difficulty_forced(lp, if self.common.level.hardcore {
                     3
                 } else {
                     index as u8

@@ -31,7 +31,7 @@ pub trait ToolModificationGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
         let tool = mod_api::ToolUse::from(mod_api::__private::built::ToolUse {
             player: (by_player && lp.common.pl.player.is_some())
-                .then(|| self.own_entity_id() as u32),
+                .then(|| self.own_entity_id(lp) as u32),
             hand: self.common().hand,
             pos: hit.pos,
             face: hit.face,

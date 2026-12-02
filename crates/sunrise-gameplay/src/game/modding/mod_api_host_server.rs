@@ -31,24 +31,24 @@ fn saved_binding_target(target: super::commands::Target) -> bool {
 impl ServerGame<'_> {
     /// Attachment membership uses physical presence (except removed mobs), not the
     /// command resolver's pending-removal masks. Limit resolution to this level.
-    pub fn attachment_entity_exists(&self, id: u32) -> bool {
+    pub fn attachment_entity_exists(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
         use sunrise_sim::join_seq::residency::table::EntityLookup;
         matches!(
             self.resident_entities
                 .table
                 .borrow_mut()
-                .entity_lookup(&self.lv.dim.key(), id, |at| {
+                .entity_lookup(&lp.common.lv.dim.key(), id, |at| {
                     use sunrise_sim::join_seq::residency::Kind;
                     match at.owner.kind {
                         Kind::Hook | Kind::Player => self
-                            .locate_specialized_resident_owner(at)
+                            .locate_specialized_resident_owner(lp, at)
                             .map(|mut source| {
                                 // Hooks were counted by physical presence, regardless of pending
                                 // removals. Players were not, but must still validate their row.
                                 source.value.1 = at.owner.kind == Kind::Hook;
                                 source
                             }),
-                        _ => self.locate_resident_attachment_owner(at),
+                        _ => self.locate_resident_attachment_owner(at, lp),
                     }
                 }),
             EntityLookup::Found {
@@ -60,21 +60,19 @@ impl ServerGame<'_> {
 
     /// Object ownership for persistence cleanup, never a level-query membership set.
     pub(in crate::game::server_side) fn retained_entity_ids(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
     ) -> std::collections::HashSet<u32> {
-        let mut retained = self.live_entity_ids();
-        retained.extend(self.common.lv.persist.off_level.keys().copied());
+        let mut retained = self.live_entity_ids(lp);
+        retained.extend(lp.common.lv.persist.off_level.keys().copied());
         retained
     }
 
     /// The attachments of entities that left the level, dropped: each tick
     /// while any entity has some. Only those entities are looked at, and
     /// nothing else of the entities' memory changes.
-    pub fn prune_entity_attachments(&mut self) {
-        let alive = self.retained_entity_ids();
-        let gone: Vec<u32> = self
-            .common
-            .lv
+    pub fn prune_entity_attachments(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let alive = self.retained_entity_ids(lp);
+        let gone: Vec<u32> = lp.common.lv
             .persist
             .uuids
             .keys()
@@ -83,7 +81,7 @@ impl ServerGame<'_> {
             .collect();
         for id in gone {
             self.common
-                .forget_entity_initialization(mod_api::Holder::Entity(id));
+                .forget_entity_initialization(&mut lp.common, mod_api::Holder::Entity(id));
             self.common.entity_attachments.remove(&id);
         }
     }
@@ -104,16 +102,16 @@ impl ServerGame<'_> {
         self.side_attachment_map(holder, access)
     }
 
-    pub(in crate::game) fn attachment_map_read(
-        &mut self,
+    pub(in crate::game) fn attachment_map_read<'a>(
+        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         holder: mod_api::Holder,
-    ) -> Result<Option<&mod_api::Attachments>, mod_api::AttachmentError> {
+    ) -> Result<Option<&'a mod_api::Attachments>, mod_api::AttachmentError> {
         if !self.native_authoritative() {
             return Err(mod_api::AttachmentError::MissingHolder);
         }
-        match self.resolve_attachment_slot(holder)? {
+        match self.resolve_attachment_slot(lp, holder)? {
             LocalAttachmentSlot::Entity(id) => Ok(self.common.entity_attachments.get(&id)),
-            LocalAttachmentSlot::ActingPlayer => Ok(Some(&self.common.pl.player_attachments)),
+            LocalAttachmentSlot::ActingPlayer => Ok(Some(&lp.common.pl.player_attachments)),
             LocalAttachmentSlot::Guest(conn) => {
                 let guests = &self
                     .server
@@ -128,7 +126,7 @@ impl ServerGame<'_> {
                 Ok(Some(&guests[index].attachments))
             }
             LocalAttachmentSlot::World => {
-                super::mod_api_host::world_attachment_ref(&self.common.lv.world, holder)
+                super::mod_api_host::world_attachment_ref(&lp.common.lv.world, holder)
             }
         }
     }
@@ -136,33 +134,33 @@ impl ServerGame<'_> {
     /// `attachment_map` without recording the holder for the sync. Inside a transaction, the
     /// map is kept as it was on its first access, so an abort puts it back.
     pub fn attachment_map_quiet(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         holder: mod_api::Holder,
         access: AttachmentAccess,
     ) -> Result<&mut mod_api::Attachments, mod_api::AttachmentError> {
         if !self.native_authoritative() {
             return Err(mod_api::AttachmentError::MissingHolder);
         }
-        self.journal_attachments(holder);
-        self.attachment_slot(holder, access)
+        self.journal_attachments(lp, holder);
+        self.attachment_slot(lp, holder, access)
     }
 
     /// Bind first-store contents to their real owner, including writes made before
     /// insertion by EntityConstructing listeners. Never invent a temporary owner.
     pub fn bind_resident_entity_attachments(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Result<(), mod_api::AttachmentError> {
         use mod_api::AttachmentError;
         let id = std::num::NonZeroU32::new(id).ok_or(AttachmentError::MissingHolder)?;
         if matches!(
-            self.with_resident_slot(&self.lv.dim.key(), id, |slot| slot.is_bound()),
+            self.with_resident_slot(lp, &lp.common.lv.dim.key(), id, |slot| slot.is_bound()),
             super::entity_residency::SlotAccess::Done(true)
         ) {
             return Ok(());
         }
         if !matches!(
-            self.server_resident_entity(id.get()),
+            self.server_resident_entity(lp, id.get()),
             sunrise_sim::join_seq::residency::table::EntityLookup::Found {
                 value,
                 ..
@@ -175,23 +173,23 @@ impl ServerGame<'_> {
         }
         // Cleanup owns per-level UUID metadata, while attachment maps are global.
         // Record the actual part identity so its level alone retires its map.
-        if self.level_dragon_part(id.get()).is_some() {
-            let uuid = self.uuid_for(id.get());
-            self.common.lv.persist.uuids.insert(id.get(), uuid);
+        if self.level_dragon_part(lp, id.get()).is_some() {
+            let uuid = self.uuid_for(lp, id.get());
+            lp.common.lv.persist.uuids.insert(id.get(), uuid);
         }
         let level = self
-            .level(self.common.lv.dim.id())
+            .level(lp.common.lv.dim.id())
             .ok_or(AttachmentError::MissingHolder)?;
         let holder =
             mod_api::AttachmentHolder::Entity(mod_api::EntityRef::new(level.epoch(), id.get()));
         let index = self
             .common
             .attachment_indexes
-            .entry(self.common.lv.dim)
+            .entry(lp.common.lv.dim)
             .or_default()
             .clone();
         let mut map = self.common.entity_attachments.remove(&id.get()).unwrap();
-        self.with_resident_slot(&self.common.lv.dim.key(), id, |slot| {
+        self.with_resident_slot(lp, &lp.common.lv.dim.key(), id, |slot| {
             if !slot.is_bound() {
                 slot.bind(&mut map, &index, holder);
             }
@@ -202,7 +200,7 @@ impl ServerGame<'_> {
 
     /// The exact parked player addressed by a holder, including before placement. Shared
     /// with the journal so rollback restores the map used by the attachment operation.
-    pub(in crate::game) fn attachment_player_connection(&self, uuid: u128) -> Option<u32> {
+    pub(in crate::game) fn attachment_player_connection(&self, lp: &crate::game::server_side::ServerTurn, uuid: u128) -> Option<u32> {
         let conn = self
             .common
             .entity_initialization
@@ -210,7 +208,7 @@ impl ServerGame<'_> {
             .or_else(|| self.cloning_guest(uuid).map(|guest| guest.conn))
             .or_else(|| {
                 let host = self.server.lan.as_ref()?;
-                Some(host.hub.holder_guest(uuid, self.common.lv.dim.id())?.conn)
+                Some(host.hub.holder_guest(uuid, lp.common.lv.dim.id())?.conn)
             })?;
         (!self.server.lan_guest_swaps.contains(&conn)).then_some(conn)
     }
@@ -226,18 +224,16 @@ enum LocalAttachmentSlot {
 impl crate::game::ServerGame<'_> {
     /// Where `holder`'s attachment map lives now: an entity's by its object ID, a player's where
     /// their state is (swapped in for a guest's turn, or kept beside), the world's others.
-    pub fn attachment_slot(
-        &mut self,
+    pub fn attachment_slot<'a>(
+        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         holder: mod_api::Holder,
         access: AttachmentAccess,
-    ) -> Result<&mut mod_api::Attachments, mod_api::AttachmentError> {
+    ) -> Result<&'a mut mod_api::Attachments, mod_api::AttachmentError> {
         use mod_api::AttachmentError;
-        match self.resolve_attachment_slot(holder)? {
+        match self.resolve_attachment_slot(lp, holder)? {
             LocalAttachmentSlot::Entity(id) => {
                 if access == AttachmentAccess::Store {
-                    if self
-                        .common
-                        .lv
+                    if lp.common.lv
                         .persist
                         .removals
                         .contains(&super::commands::Target::Painting(id))
@@ -246,22 +242,22 @@ impl crate::game::ServerGame<'_> {
                     }
                     if !self.common.entity_initialization.is_constructing(holder) {
                         self.common.entity_attachments.entry(id).or_default();
-                        self.bind_resident_entity_attachments(id)?;
+                        self.bind_resident_entity_attachments(lp, id)?;
                     }
                 }
                 Ok(self.common.entity_attachments.entry(id).or_default())
             }
             LocalAttachmentSlot::ActingPlayer => {
                 if access == AttachmentAccess::Store
-                    && let Some(conn) = self.server.pl.lan_acting
+                    && let Some(conn) = lp.pl.lan_acting
                 {
-                    self.bind_player_attachments(conn, true);
+                    self.bind_player_attachments(lp, conn, true);
                 }
-                Ok(&mut self.common.pl.player_attachments)
+                Ok(&mut lp.common.pl.player_attachments)
             }
             LocalAttachmentSlot::Guest(conn) => {
                 if access == AttachmentAccess::Store {
-                    self.bind_player_attachments(conn, true);
+                    self.bind_player_attachments(lp, conn, true);
                 }
                 self.server
                     .lan
@@ -270,12 +266,12 @@ impl crate::game::ServerGame<'_> {
                     .map(|attachments| &mut **attachments)
                     .ok_or(AttachmentError::MissingHolder)
             }
-            LocalAttachmentSlot::World => world_attachments(&mut self.common.lv.world, holder),
+            LocalAttachmentSlot::World => world_attachments(&mut lp.common.lv.world, holder),
         }
     }
 
     fn resolve_attachment_slot(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         holder: mod_api::Holder,
     ) -> Result<LocalAttachmentSlot, mod_api::AttachmentError> {
         use mod_api::AttachmentError;
@@ -284,7 +280,7 @@ impl crate::game::ServerGame<'_> {
                 use super::entity_residency::SlotAccess;
                 use sunrise_sim::join_seq::residency::Kind;
                 let id = std::num::NonZeroU32::new(id).ok_or(AttachmentError::MissingHolder)?;
-                match self.with_resident_slot(&self.common.lv.dim.key(), id, |_| ()) {
+                match self.with_resident_slot(lp, &lp.common.lv.dim.key(), id, |_| ()) {
                     SlotAccess::Done(()) => {}
                     SlotAccess::Taken => return Err(AttachmentError::HolderBusy),
                     SlotAccess::Missing => return Err(AttachmentError::MissingHolder),
@@ -322,14 +318,13 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             if !self.common.entity_initialization.is_constructing(holder)
-                && !self.attachment_entity_exists(id)
+                && !self.attachment_entity_exists(lp, id)
             {
                 return Err(AttachmentError::MissingHolder);
             }
-            self.initialize_entity_on_access(holder);
+            self.initialize_entity_on_access(lp, holder);
             attachment_compound(
-                self.common
-                    .lv
+                lp.common.lv
                     .persist
                     .raw
                     .get(&id)
@@ -338,11 +333,11 @@ impl crate::game::ServerGame<'_> {
             return Ok(LocalAttachmentSlot::Entity(id));
         }
         if let mod_api::Holder::Player(uuid) = holder {
-            if self.server.pl.lan_acting_uuid == Some(uuid) {
+            if lp.pl.lan_acting_uuid == Some(uuid) {
                 return Ok(LocalAttachmentSlot::ActingPlayer);
             }
             let conn = self
-                .attachment_player_connection(uuid)
+                .attachment_player_connection(lp, uuid)
                 .ok_or(AttachmentError::MissingHolder)?;
             if self.server.lan_guest_swaps.contains(&conn) {
                 return Err(AttachmentError::MissingHolder);

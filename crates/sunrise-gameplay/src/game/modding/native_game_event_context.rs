@@ -3,7 +3,7 @@ use sunrise_gameplay_common::game::api_values::TryIntoEngine;
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn post_contextual_game_event(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         event: &'static str,
         at: [f64; 3],
         context: mod_api::GameEventContext,
@@ -17,11 +17,11 @@ impl crate::game::ServerGame<'_> {
             Err(_) => return false,
         };
         let Some(entity) = context.source_entity else {
-            let context = self.who_context(None, state);
-            self.post_game_event(event, at, context);
+            let context = self.who_context(lp, None, state);
+            self.post_game_event(lp, event, at, context);
             return true;
         };
-        let Some(target) = self.native_entity_target(entity) else {
+        let Some(target) = self.native_entity_target(lp, entity) else {
             return false;
         };
         if !self.native_entity_here(entity) {
@@ -33,17 +33,17 @@ impl crate::game::ServerGame<'_> {
             };
             // Capture and post inside the same guest scope: Who::Player and the
             // cause id must still identify the acting guest when listeners run.
-            return self.native_as_player(uuid, |game, lp| {
-                let context = game.player_context(state);
-                game.post_game_event(event, at, context);
+            return self.native_as_player(lp, uuid, |game, lp| {
+                let context = game.player_context(lp, state);
+                game.post_game_event(lp, event, at, context);
             });
         }
         let context = match target {
-            Target::Player => self.player_context(state),
-            Target::Mob(id) => self.mob_context(id, state),
-            _ => self.entity_event_context(entity.id(), state),
+            Target::Player => self.player_context(lp, state),
+            Target::Mob(id) => self.mob_context(lp, id, state),
+            _ => self.entity_event_context(lp, entity.id(), state),
         };
-        self.post_game_event(event, at, context);
+        self.post_game_event(lp, event, at, context);
         true
     }
 }

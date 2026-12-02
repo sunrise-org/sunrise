@@ -28,11 +28,11 @@ impl ServerGame<'_> {
     /// `GrowingPlantHeadBlock.getMaxAgeState` (age 25) with
     /// `block.growing_plant.crop`, the level hears a `block_change`, and the
     /// shears wear by one. True when it cropped (SUCCESS).
-    pub fn shears_crop(&mut self, pos: [i32; 3], stack: &ItemStack) -> Result<bool> {
-        if !self.stack_shears(stack, SHEARS_TRIM) {
+    pub fn shears_crop(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], stack: &ItemStack) -> Result<bool> {
+        if !self.stack_shears(lp, stack, SHEARS_TRIM) {
             return Ok(false);
         }
-        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let b = self.common.res.behaviours();
         // A head grows and carries `AGE_25`; the plant's body below it does not.
         if !b.data(state).is(Class::GrowingPlantHead) {
@@ -55,22 +55,22 @@ impl ServerGame<'_> {
             1.0,
         );
         self.level_set(pos, max_age)?;
-        self.post_block_game_event(
+        self.post_block_game_event(lp, 
             "minecraft:block_change",
             pos,
             self.sculk_actor(),
             Some(max_age),
         );
-        self.trigger_block("minecraft:item_used_on_block", pos, stack);
-        self.damage_held(1);
+        self.trigger_block(lp, "minecraft:item_used_on_block", pos, stack);
+        self.damage_held(lp, 1);
         // ItemStack.useOn: an item interaction counts as a use.
-        self.award_stat("used", &stack.item, 1);
+        self.award_stat(lp, "used", &stack.item, 1);
         self.swing_arm();
         Ok(true)
     }
     /// `BoneMealItem.useOn` for the targeted block.
     pub(in crate::game::server_side) fn use_bone_meal(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
     ) -> Result<bool> {
         if &*stack.item != "minecraft:bone_meal" {
@@ -89,12 +89,12 @@ impl ServerGame<'_> {
         };
         let pos = BlockPos::new(hit.pos[0], hit.pos[1], hit.pos[2]);
         let mut held = stack.clone();
-        let ask = self.bonemeal(pos, true, &mut held);
+        let ask = self.bonemeal(lp, pos, true, &mut held);
         if held != *stack {
-            if self.common.pl.creative {
+            if lp.common.pl.creative {
                 held.count = stack.count;
             }
-            *self.common.held_mut() = (held.count > 0).then(|| held.clone());
+            *self.common.held_mut(&lp.common) = (held.count > 0).then(|| held.clone());
         }
         let used = self.with_level(|b, level, ticks| {
             b.use_bone_meal(level, ticks, pos, face, ask.crop, ask.check)
@@ -105,18 +105,18 @@ impl ServerGame<'_> {
         // up (shrunk even in creative): an emptied stack has no use effects.
         if used
             && held.count > u32::from(consumed)
-            && let Some(p) = self.common.pl.player.as_ref().map(|p| p.position)
+            && let Some(p) = lp.common.pl.player.as_ref().map(|p| p.position)
         {
-            let ctx = self.player_context(None);
-            self.post_game_event("minecraft:item_interact_finish", [p.x, p.y, p.z], ctx);
+            let ctx = self.player_context(lp, None);
+            self.post_game_event(lp, "minecraft:item_interact_finish", [p.x, p.y, p.z], ctx);
         }
-        self.server_process_level_events()?;
+        self.server_process_level_events(lp)?;
         if used {
             self.swing_arm();
             // ItemStack.useOn: an item interaction counts as a use.
-            self.award_stat("used", &stack.item, 1);
+            self.award_stat(lp, "used", &stack.item, 1);
             if consumed {
-                self.consume_held();
+                self.consume_held(lp);
             }
         }
         Ok(used)

@@ -200,13 +200,13 @@ impl crate::game::ServerGame<'_> {
     /// guest sees it back. Server-side, for every player of the world (the
     /// helpers read the acting one).
     pub fn native_break_block(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         canceled: &mut bool,
         exp_to_drop: &mut Option<u32>,
     ) {
-        self.prepare_part_break_experience(pos, state, exp_to_drop);
+        self.prepare_part_break_experience(lp, pos, state, exp_to_drop);
         let initial = *exp_to_drop;
         self.fire_break_block(pos, state, canceled, exp_to_drop);
         *exp_to_drop = exp_to_drop.or(initial);
@@ -872,7 +872,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// An eligible connection is waiting for the server's pre-profile login decision.
     pub(in crate::game) fn native_player_handshake(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         requested_host: &mut String,
         requested_port: u16,
         protocol_version: i32,
@@ -882,7 +882,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         // Keep the reason typed until it crosses the login packet serialization boundary.
         mod_api::dispatch_player_handshake(
-            self,
+            &mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp },
             requested_host,
             requested_port,
             protocol_version,
@@ -1627,7 +1627,7 @@ impl crate::game::ServerGame<'_> {
     /// A custom entry of the effective consumable, with its pre-shrink stack
     /// and the living entity consuming it. Unclaimed kinds do nothing.
     pub fn native_consume_effect(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         effect: &sunrise_items::items::NativeConsumeEffect,
         stack: &ItemStack,
         user: mod_api::EntityRef,
@@ -1645,7 +1645,7 @@ impl crate::game::ServerGame<'_> {
                 return false;
             }
         };
-        mod_api::dispatch_consume_effect(self, &effect.kind, &effect.data, &stack, user, binding)
+        mod_api::dispatch_consume_effect(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, &effect.kind, &effect.data, &stack, user, binding)
     }
     /// A player opens one of the game's own menus (`ServerPlayer.openMenu`; the
     /// job of NeoForge's `PlayerContainerEvent.Open`, which comes after the
@@ -2192,7 +2192,7 @@ impl crate::game::ServerGame<'_> {
     /// Non-cancellable collect for one villager or wandering-trader take. True when a
     /// validated answer changed the offer; observing alone leaves the input untouched.
     pub(in crate::game) fn native_trade_with_villager(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         merchant: u32,
         kind: &str,
         offer: &mut MerchantOffer,
@@ -2206,7 +2206,7 @@ impl crate::game::ServerGame<'_> {
         }
         let original = offer.try_into_api().map_err(|_| InvalidReason::Plan)?;
         let mut answer = original.clone();
-        mod_api::dispatch_trade_with_villager(self, merchant, kind, &mut answer);
+        mod_api::dispatch_trade_with_villager(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, merchant, kind, &mut answer);
         if answer == original
             && answer.price_multiplier.to_bits() == original.price_multiplier.to_bits()
         {

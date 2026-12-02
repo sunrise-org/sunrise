@@ -5,7 +5,7 @@ use sunrise_core::nbt::Tag;
 impl crate::game::ServerGame<'_> {
     /// `PlaceCommand.checkLoaded`: every chunk of the inclusive range.
     pub(in crate::game::server_side) fn place_check_loaded(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         min: [i32; 2],
         max: [i32; 2],
     ) -> R<()> {
@@ -13,11 +13,11 @@ impl crate::game::ServerGame<'_> {
             .server
             .command_source
             .as_ref()
-            .map_or(self.common.lv.dim, |s| s.dimension);
+            .map_or(lp.common.lv.dim, |s| s.dimension);
         for cx in min[0]..=max[0] {
             for cz in min[1]..=max[1] {
-                if dimension != self.common.lv.dim
-                    || !self.common.lv.world.chunks.contains_key(&(cx, cz))
+                if dimension != lp.common.lv.dim
+                    || !lp.common.lv.world.chunks.contains_key(&(cx, cz))
                 {
                     return Err(err("argument.pos.unloaded", &[]));
                 }

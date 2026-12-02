@@ -60,7 +60,7 @@ impl ServerGame<'_> {
     /// `Hub::set_viewed_areas`. Refused, changing nothing, for a player not online, a level
     /// handle of an earlier open, a call outside a mod's hook, and what the hub refuses.
     pub(in crate::game) fn player_set_chunk_areas(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         areas: &[ChunkArea],
     ) -> Result<(), ChunkAreaRefusal> {
@@ -71,8 +71,8 @@ impl ServerGame<'_> {
             .native_lifecycle
             .epoch()
             .ok_or(ChunkAreaRefusal::NotOnline)?;
-        if self.online_player_record(player).is_none()
-            && self.native_acting_player() != Some(player)
+        if self.online_player_record(lp, player).is_none()
+            && self.native_acting_player(lp) != Some(player)
         {
             return Err(ChunkAreaRefusal::NotOnline);
         }

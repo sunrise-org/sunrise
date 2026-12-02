@@ -36,7 +36,7 @@ impl crate::game::ServerGame<'_> {
 
     /// A chunk pass for each idle level held by a view or a spawn preparation ticket.
     pub(in crate::game::server_side) fn run_view_passes(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         ticked: &[Dim],
         running: bool,
     ) -> Result<()> {
@@ -45,21 +45,21 @@ impl crate::game::ServerGame<'_> {
             .filter(|d| {
                 !ticked.contains(d)
                     && (self.needs_view_pass(*d)
-                        || self.has_spawn_tickets(*d)
+                        || self.has_spawn_tickets(lp, *d)
                         || self.has_async_chunk_requests(*d))
             })
             .collect();
         for dim in viewed {
             let _span = sunrise_level::spans::guard("view_pass");
-            self.enter_level(dim)?;
-            self.update_dedicated_streaming();
-            self.lan_update_streaming();
+            self.enter_level(lp, dim)?;
+            self.update_dedicated_streaming(lp);
+            self.lan_update_streaming(lp);
             // This is not a level tick: rebuilding its loading levels tells no listeners.
-            self.tick_spawn_tickets(running, false);
-            self.server_update_world();
+            self.tick_spawn_tickets(lp, running, false);
+            self.server_update_world(lp);
             // `LevelChunk.postProcessGeneration` comes before a chunk is sent
             // (`ChunkMap.prepareTickingChunk`, then `onChunkReadyToSend`), ticked or not.
-            self.postprocess_chunks()?;
+            self.postprocess_chunks(lp)?;
             // The level's incremental changes go first, as `ServerChunkCache.tick` broadcasts
             // them before the level's block entities tick: a block placed this tick goes with
             // the group it was given, before its new block entity's load can change it (#6142).
@@ -69,26 +69,24 @@ impl crate::game::ServerGame<'_> {
                 && let Some(host) = self.server.lan.as_mut()
             {
                 host.hub
-                    .viewed_broadcast_incremental(&mut self.common.lv.world);
+                    .viewed_broadcast_incremental(&mut lp.common.lv.world);
             }
             // Like LevelChunk.registerAllBlockEntitiesAfterLevelLoad, attaching a loaded
             // entity publishes it even when this level has no entity ticks.
             self.fire_pending_block_entity_loads();
             if self.needs_view_pass(dim) {
-                self.view_pass_send();
+                self.view_pass_send(lp);
             }
         }
         Ok(())
     }
 
     /// The hub's viewed-level sending for the level in place, without its tick.
-    fn view_pass_send(&mut self) {
-        let states = self.view_pass_states();
+    fn view_pass_send(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let states = self.view_pass_states(lp);
         let spawn = self.world_spawn_position();
         let clock_rate = self.network_clock_rate();
-        let sea_level = self
-            .common
-            .lv
+        let sea_level = lp.common.lv
             .end
             .locator()
             .map_or(63, |terrain| terrain.sea_level());
@@ -97,7 +95,7 @@ impl crate::game::ServerGame<'_> {
         };
         let mut ctx = TickCtx {
             sea_level,
-            world: &mut self.common.lv.world,
+            world: &mut lp.common.lv.world,
             entities: states.as_slice(),
             next_entity: &mut self.server.next_entity,
             spawn,
@@ -111,16 +109,16 @@ impl crate::game::ServerGame<'_> {
             tick_frozen: self.common.clock.frozen(),
             tick_steps: self.common.clock.step_state(),
             collision: Some(self.common.collision),
-            border: &self.common.lv.border,
-            streaming: Some(&self.server.lv.streaming),
-            ticking: Some(self.server.lv.chunk_ticking.tickets.levels()),
+            border: &lp.common.lv.border,
+            streaming: Some(&lp.lv.streaming),
+            ticking: Some(lp.lv.chunk_ticking.tickets.levels()),
         };
         host.hub.viewed_pass(&mut ctx);
     }
 
     /// The level's entities as `tick_lan` describes them for the tracking pass: nobody is in the
     /// level, so no player rides one.
-    fn view_pass_states(&mut self) -> sunrise_sim::lan::entity::States {
+    fn view_pass_states(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> sunrise_sim::lan::entity::States {
         let mut states = sunrise_sim::lan::entity::States::default();
         if !self
             .server
@@ -130,19 +128,19 @@ impl crate::game::ServerGame<'_> {
         {
             return states;
         }
-        self.lan_assign_ids();
+        self.lan_assign_ids(lp);
         let Some(host) = self.server.lan.as_mut() else {
             return states;
         };
         let mut riding = std::mem::take(&mut host.hub.riding);
-        self.lan_riding(&[], &mut riding);
+        self.lan_riding(lp, &[], &mut riding);
         if let Some(host) = self.server.lan.as_mut() {
             host.hub.riding = riding;
         }
-        self.lan_entities(&mut states, true, 0, None);
+        self.lan_entities(lp, &mut states, true, 0, None);
         self.lan_hook_states(&mut states);
-        self.lan_entity_uuids(&mut states);
-        self.lan_syncs_looked();
+        self.lan_entity_uuids(lp, &mut states);
+        self.lan_syncs_looked(lp);
         states
     }
 }

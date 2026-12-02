@@ -35,9 +35,9 @@ impl crate::game::ServerGame<'_> {
         save.install_codec_context(self.server_attachment_codec_context());
     }
 
-    pub fn refresh_attachment_codec_context(&mut self) {
+    pub fn refresh_attachment_codec_context(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let codec = self.server_attachment_codec_context();
-        self.server.lv.save.0.install_codec_context(codec.clone());
+        lp.lv.save.0.install_codec_context(codec.clone());
         self.server
             .levels
             .0
@@ -63,14 +63,14 @@ impl crate::game::ServerGame<'_> {
 
     /// `ChunkMap.saveChunksEagerly`: snapshot only while the tick and writer
     /// have room. NBT encoding, compression and durable writes stay on workers.
-    pub fn save_chunks_eagerly(&mut self) {
-        self.save_chunks_eagerly_at(Instant::now());
+    pub fn save_chunks_eagerly(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        self.save_chunks_eagerly_at(lp, Instant::now());
     }
 
-    pub fn save_chunks_eagerly_at(&mut self, now: Instant) {
+    pub fn save_chunks_eagerly_at(&mut self, lp: &mut crate::game::server_side::ServerTurn, now: Instant) {
         // No world open (`world_root` is set by `finish_open_world`): the save
         // is `Game::new`'s placeholder under the working directory.
-        if self.common.lv.world.carrier_fences.is_broken()
+        if lp.common.lv.world.carrier_fences.is_broken()
             || self.server.world_root.as_os_str().is_empty()
             || self.server.hold_server
             || self.common.clock.sprinting()
@@ -90,15 +90,15 @@ impl crate::game::ServerGame<'_> {
             .server
             .server_tick_deadline
             .unwrap_or_else(|| Instant::now() + self.common.clock.tick_duration());
-        let mut modified = std::mem::take(&mut self.common.lv.world.modified);
+        let mut modified = std::mem::take(&mut lp.common.lv.world.modified);
         modified.save_eagerly(
             now,
-            || Instant::now() < deadline && self.server.lv.save.0.active_chunk_writes() < 128,
+            || Instant::now() < deadline && lp.lv.save.0.active_chunk_writes() < 128,
             // Only a lit column is a LevelChunk. An unlit one stays queued.
-            |key| self.common.lv.world.chunks.get(&key).map(|chunk| chunk.lit),
+            |key| lp.common.lv.world.chunks.get(&key).map(|chunk| chunk.lit),
             |key, _| {
-                let chunks = self.with_entities([&self.common.lv.world.chunks[&key]]);
-                match self.server.lv.save.0.save_later(
+                let chunks = self.with_entities(lp, [&lp.common.lv.world.chunks[&key]]);
+                match lp.lv.save.0.save_later(
                     &chunks,
                     self.common.pack.assets.registry,
                     world_biomes!(self),
@@ -111,6 +111,6 @@ impl crate::game::ServerGame<'_> {
                 }
             },
         );
-        self.common.lv.world.modified = modified;
+        lp.common.lv.world.modified = modified;
     }
 }

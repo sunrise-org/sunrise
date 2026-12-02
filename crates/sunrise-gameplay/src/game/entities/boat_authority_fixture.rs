@@ -35,7 +35,7 @@ struct Attack {
 impl ServerGame<'_> {
     /// Runs authoritative boat-attack cases on a server-role `Game`.
     pub(in crate::game::server_side) fn run_boat_authority_attacks(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         directory: &Path,
         out: &Arc<Mutex<Vec<(usize, serde_json::Value)>>>,
     ) -> Result<()> {
@@ -46,12 +46,12 @@ impl ServerGame<'_> {
             let Some(attack) = case.attack else {
                 continue;
             };
-            self.common.lv.entities.boats.clear();
+            lp.common.lv.entities.boats.clear();
             let mut boat = Boat::new(1, "oak".into(), Vec3::new(0.0, 100.0, 0.0), 0.0);
             let [x, y, z] = case.velocity;
             boat.core.velocity = Vec3::new(x, y, z);
             boat.delta_rotation = case.spin;
-            self.common.lv.entities.boats.push(boat);
+            lp.common.lv.entities.boats.push(boat);
             let mut player = sunrise_sim::motion::PlayerMotion::new(self.common.motion, Vec3::ZERO);
             player.velocity = Vec3::new(
                 attack.player_velocity[0],
@@ -59,26 +59,26 @@ impl ServerGame<'_> {
                 attack.player_velocity[2],
             );
             player.set_sprinting(attack.sprint)?;
-            self.common.pl.player = Some(Box::new(player));
-            self.common.pl.inventory.fill(None);
-            self.common.pl.selected = 0;
+            lp.common.pl.player = Some(Box::new(player));
+            lp.common.pl.inventory.fill(None);
+            lp.common.pl.selected = 0;
             if attack.knockback > 0 {
-                self.common.pl.inventory[0] = sunrise_items::item_data::parse_stack(&format!(
+                lp.common.pl.inventory[0] = sunrise_items::item_data::parse_stack(&format!(
                     r#"{{id:"minecraft:stick",count:1,components:{{"minecraft:enchantments":{{"minecraft:knockback":{}}}}}}}"#,
                     attack.knockback
                 ))?;
             }
-            self.common.pl.yaw = attack.yaw;
-            self.server.pl.attack_ticks = attack.ticks;
-            self.common.pl.creative = attack.creative;
-            self.strike_boat(0);
-            let player = self.common.pl.player.as_ref().unwrap();
+            lp.common.pl.yaw = attack.yaw;
+            lp.pl.attack_ticks = attack.ticks;
+            lp.common.pl.creative = attack.creative;
+            self.strike_boat(lp, 0);
+            let player = lp.common.pl.player.as_ref().unwrap();
             results.push((
                 index,
                 json!({
                     "name": case.name,
-                    "velocity": self.lv.entities.boats.first().map(|boat| boat.core.velocity.components().map(|v| format!("{:016x}", v.to_bits()))),
-                    "destroyed": self.lv.entities.boats.is_empty(),
+                    "velocity": lp.common.lv.entities.boats.first().map(|boat| boat.core.velocity.components().map(|v| format!("{:016x}", v.to_bits()))),
+                    "destroyed": lp.common.lv.entities.boats.is_empty(),
                     "player_velocity": player.velocity.components().map(|v| format!("{:016x}", v.to_bits())),
                     "sprint": player.sprinting,
                 }),

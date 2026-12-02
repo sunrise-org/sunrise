@@ -15,7 +15,7 @@ impl ServerGame<'_> {
     /// `Mob.doHurtTarget(level, target)` for `mob` on a player or a mob of its level, with each
     /// species' override and no swing: vanilla's `wasHurt`.
     pub(in crate::game) fn mob_do_hurt_target(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         mob: MobRef,
         target: EntityRef,
     ) -> Result<bool, AttackRefused> {
@@ -34,7 +34,7 @@ impl ServerGame<'_> {
         {
             return Err(AttackRefused::Busy);
         }
-        let id = match self.native_entity_target(entity) {
+        let id = match self.native_entity_target(lp, entity) {
             Some(Target::Mob(id)) => id,
             None if self.mob_in_other_level(entity.id()).is_some() => {
                 return Err(AttackRefused::OtherLevel);
@@ -42,19 +42,19 @@ impl ServerGame<'_> {
             // The dragon, which no melee goal strikes with.
             _ => return Err(AttackRefused::Stale),
         };
-        let conn = match self.native_entity_target(target) {
+        let conn = match self.native_entity_target(lp, target) {
             Some(Target::Mob(other)) if other == id => return Err(AttackRefused::Unsupported),
             Some(Target::Mob(other)) => {
                 // As a fake player's `perform_action`, beside a level tick listener's
                 // transaction.
-                return self.beside_listener_journal(|game, lp| {
+                return self.beside_listener_journal(lp, |game, lp| {
                     let _acting = Acting::start(&game.server.fake_action.0);
                     let (events, answer) = game
-                        .mob_strike(id, Who::Mob(other))
+                        .mob_strike(lp, id, Who::Mob(other))
                         .ok_or(AttackRefused::Stale)?;
-                    game.server.pl.combat.0.hit_landed = false;
+                    lp.pl.combat.0.hit_landed = false;
                     let _ = game.handle_mob_events(events);
-                    Ok(answer.unwrap_or(game.server.pl.combat.0.hit_landed))
+                    Ok(answer.unwrap_or(lp.pl.combat.0.hit_landed))
                 });
             }
             Some(Target::Guest(conn)) => conn,
@@ -77,20 +77,20 @@ impl ServerGame<'_> {
     /// Mob `id`'s strike on guest `conn`: it sees the guest as its player, and what it does to
     /// them runs as theirs, as the mob tick routes it (game/network/lan_mobs.rs), its other
     /// events first.
-    fn mob_strike_on_guest(&mut self, id: u32, conn: u32) -> Result<bool, AttackRefused> {
+    fn mob_strike_on_guest(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, conn: u32) -> Result<bool, AttackRefused> {
         let _acting = Acting::start(&self.server.fake_action.0);
         let (events, answer) = self
-            .as_guest(conn, |g, lp| g.mob_strike(id, Who::Player))
+            .as_guest(lp, conn, |g, lp| g.mob_strike(lp, id, Who::Player))
             .flatten()
             .ok_or(AttackRefused::Stale)?;
         let (on_player, events): (Vec<_>, Vec<_>) = events.into_iter().partition(acts_on_player);
         let _ = self.handle_mob_events(events);
-        let landed = self.guest_hit_by(conn, |g, lp| {
-            g.server.pl.combat.0.hit_landed = false;
+        let landed = self.guest_hit_by(lp, conn, |g, lp| {
+            lp.pl.combat.0.hit_landed = false;
             for e in on_player {
-                g.guest_mob_event(id, e);
+                g.guest_mob_event(lp, id, e);
             }
-            g.server.pl.combat.0.hit_landed
+            lp.pl.combat.0.hit_landed
         });
         Ok(answer.unwrap_or(landed == Some(true)))
     }
@@ -98,33 +98,29 @@ impl ServerGame<'_> {
     /// Mob `id`'s `doHurtTarget` on `who`, with the level lent as a goal's tick lends it: the
     /// events the strike made, and vanilla's answer when no hit decides it (a creeper's). None
     /// for a mob no longer here.
-    fn mob_strike(&mut self, id: u32, who: Who) -> Option<(Vec<MobEvent>, Option<bool>)> {
-        let index = self
-            .common
-            .lv
+    fn mob_strike(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, who: Who) -> Option<(Vec<MobEvent>, Option<bool>)> {
+        let index = lp.common.lv
             .entities
             .mobs
             .iter()
             .position(|m| m.core.id == id && !m.removed)?;
-        let snapshot: Vec<_> = self
-            .common
-            .lv
+        let snapshot: Vec<_> = lp.common.lv
             .entities
             .mobs
             .iter()
             .map(|m| seen(m, self.common.level.player_uuid, self.items()))
             .collect();
-        let (events, answer) = self.with_lifted_mobs(
+        let (events, answer) = self.with_lifted_mobs(lp, 
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
             |game, lp, lifted| {
-                let mut lent = sunrise_sim::health::LentLevel::take(&mut game.common.lv.world);
-                let mut w = game.mob_world_base(&snapshot);
+                let mut lent = sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world);
+                let mut w = game.mob_world_base(lp, &snapshot);
                 let pos = lifted[index].core.position;
-                w.difficulty = game.local_difficulty([pos.x, pos.y, pos.z]);
+                w.difficulty = game.local_difficulty(&lp.common, [pos.x, pos.y, pos.z]);
                 let mut events = Vec::new();
                 let answer = {
                     let mut level = sunrise_sim::health::DamageLevel::lent(
-                        &game.common.lv.world,
+                        &lp.common.lv.world,
                         game.common.pack.assets.registry,
                         &mut lent,
                         Some(world_items!(game)),
@@ -132,7 +128,7 @@ impl ServerGame<'_> {
                         &game.common.damage_hooks,
                     )
                     .with_variants(world_variants!(game))
-                    .with_mob_uuids(&game.common.lv.persist.uuids)
+                    .with_mob_uuids(&lp.common.lv.persist.uuids)
                     .with_reads(crate::game::entity_server::hit_reads_of!(lp; game));
                     let mut cx = Cx {
                         w: &w,
@@ -144,7 +140,7 @@ impl ServerGame<'_> {
                     answer
                 };
                 drop(w);
-                lent.give_back(&mut game.common.lv.world);
+                lent.give_back(&mut lp.common.lv.world);
                 (events, answer)
             },
         );

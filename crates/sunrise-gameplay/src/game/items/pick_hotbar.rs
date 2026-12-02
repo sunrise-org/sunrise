@@ -7,14 +7,14 @@ impl crate::game::ServerGame<'_> {
     /// `ServerGamePacketListenerImpl.tryPickItem` for the acting player (the host's own, or a
     /// guest swapped in): picks `stack` into the 36 main slots, `infinite` with infinite
     /// materials (creative). Returns whether anything changed.
-    pub fn pick_into_inventory(&mut self, stack: &ItemStack, infinite: bool) -> bool {
+    pub fn pick_into_inventory(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack, infinite: bool) -> bool {
         // With no such part, no player id is made and each hotbar stack costs nothing more.
         let player =
             mod_api::__private::has_part_hook(mod_api::HookId::IsNotReplaceableByPickAction)
                 .then(|| self.native_acting_id());
         let picked = sunrise_sim::pick_item::plan(
-            &self.common.pl.inventory[..36],
-            self.common.pl.selected,
+            &lp.common.pl.inventory[..36],
+            lp.common.pl.selected,
             stack,
             infinite,
             &mut |held, slot| self.pick_keeps(player, held, slot),
@@ -23,8 +23,8 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         sunrise_sim::pick_item::apply(
-            &mut self.common.pl.inventory[..36],
-            &mut self.common.pl.selected,
+            &mut lp.common.pl.inventory[..36],
+            &mut lp.common.pl.selected,
             stack,
             picked,
         );

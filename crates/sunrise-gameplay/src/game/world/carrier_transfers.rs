@@ -176,7 +176,7 @@ impl ServerGame<'_> {
     /// the flush barrier, the journal commits, the fences drop.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn carrier_assemble(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         uuid: u128,
         cells: &[BlockPos],
     ) -> Result<(), TransferError> {
@@ -191,7 +191,7 @@ impl ServerGame<'_> {
         if !self.common.is_logical_server() {
             return Err(TransferError::NotLogicalServer);
         }
-        if self.common.lv.world.carrier_fences.is_broken() {
+        if lp.common.lv.world.carrier_fences.is_broken() {
             return Err(TransferError::Store(
                 "a previous carrier transfer did not finish; reopen the world".into(),
             ));
@@ -214,15 +214,15 @@ impl ServerGame<'_> {
             .ok_or_else(|| TransferError::Io("no air in the registry".into()))?;
         for pos in cells {
             let (x, z) = (pos.x >> 4, pos.z >> 4);
-            if !self.common.lv.world.chunks.contains_key(&(x, z)) {
+            if !lp.common.lv.world.chunks.contains_key(&(x, z)) {
                 return Err(TransferError::CellNotLoaded([pos.x, pos.y, pos.z]));
             }
-            if self.common.lv.world.block(pos.x, pos.y, pos.z) == air {
+            if lp.common.lv.world.block(pos.x, pos.y, pos.z) == air {
                 return Err(TransferError::UnsupportedBlock([pos.x, pos.y, pos.z]));
             }
             // Saved-only entities have no carrier payload adapter yet.
             if sunrise_gameplay_common::game::spill_common::saved_entity(
-                &self.common.lv.world,
+                &lp.common.lv.world,
                 [pos.x, pos.y, pos.z],
             )
             .is_some()
@@ -233,9 +233,7 @@ impl ServerGame<'_> {
             // lifted: a block entity this slice does not carry (ticking
             // machines, world-dependent ones) refuses in preflight, with
             // the world untouched.
-            if let Some(entity) = self
-                .common
-                .lv
+            if let Some(entity) = lp.common.lv
                 .world
                 .block_entities
                 .get(&(pos.x, pos.y, pos.z))
@@ -265,7 +263,7 @@ impl ServerGame<'_> {
                 // this session does not pass for an old one.
                 Store::first_use_with_capacity(
                     &self.server.world_root,
-                    self.common.lv.world.carrier_data_existed_at_open,
+                    lp.common.lv.world.carrier_data_existed_at_open,
                     capacity,
                 )
                 .map_err(|e| TransferError::Store(e.to_string()))?
@@ -280,13 +278,11 @@ impl ServerGame<'_> {
         let mut operation_cells = Vec::with_capacity(cells.len());
         for pos in cells {
             let key = [pos.x, pos.y, pos.z];
-            let state = self.common.lv.world.block(pos.x, pos.y, pos.z);
+            let state = lp.common.lv.world.block(pos.x, pos.y, pos.z);
             let descriptor = registry
                 .state(state)
                 .ok_or(TransferError::UnsupportedBlock(key))?;
-            let entity = self
-                .common
-                .lv
+            let entity = lp.common.lv
                 .world
                 .block_entities
                 .get(&(key[0], key[1], key[2]))
@@ -406,7 +402,7 @@ impl ServerGame<'_> {
             kind: OpKind::Assemble,
             uuid,
             generation,
-            dimension: self.common.lv.dim.id().to_string(),
+            dimension: lp.common.lv.dim.id().to_string(),
             cells: operation_cells.clone(),
         };
         let encoded = encode_operation(&operation).map_err(|_| TransferError::Envelope)?;
@@ -417,14 +413,14 @@ impl ServerGame<'_> {
         store
             .check_admission(OpKind::Assemble, uuid, generation)
             .map_err(|e| TransferError::Store(e.to_string()))?;
-        self.save_affected(cells)
+        self.save_affected(lp, cells)
             .map_err(|e| TransferError::Io(e.to_string()))?;
 
         // Revalidation, before any intent is published: every cell must
         // still hold exactly the state and the entity the images were
         // built from. A mismatch refuses with the world and the store
         // untouched.
-        self.revalidate_cells(&operation_cells, registry)?;
+        self.revalidate_cells(lp, &operation_cells, registry)?;
 
         // From here the path runs forward to `committed`. The lift is
         // under #2488's obligation, fenced until the barrier confirms.
@@ -452,57 +448,54 @@ impl ServerGame<'_> {
             .write_operation(op_id, &encoded)
             .map_err(|e| TransferError::Store(e.to_string()))?;
         store
-            .begin(OpKind::Assemble, uuid, generation, self.common.lv.dim.id())
+            .begin(OpKind::Assemble, uuid, generation, lp.common.lv.dim.id())
             .map_err(|e| TransferError::Store(e.to_string()))?;
         for pos in cells {
-            let old = self.common.lv.world.block(pos.x, pos.y, pos.z);
+            let old = lp.common.lv.world.block(pos.x, pos.y, pos.z);
             // Owned removal without drops or notifications: the carrier
             // takes the entity whole, and the cell becomes air through
             // the level's own write path.
-            self.with_level(|_b, level, ticks| {
+            self.with_level(lp, |_b, level, ticks| {
                 level.remove_block_entity(*pos, old, false);
                 _b.set_block(level, ticks, *pos, air, 3);
             });
-            self.common
-                .lv
+            lp.common.lv
                 .world
                 .modified
                 .insert((pos.x >> 4, pos.z >> 4));
         }
         // Fence the world cells and the carrier until the barrier lifts.
         for pos in cells {
-            self.common
-                .lv
+            lp.common.lv
                 .world
                 .carrier_fences
                 .lock_cell([pos.x, pos.y, pos.z]);
         }
-        self.common.lv.world.carrier_fences.lock_carrier(uuid);
+        lp.common.lv.world.carrier_fences.lock_carrier(uuid);
         drop(_lease);
 
         // The application is this same synchronous call's own writes; a
         // cell that is not air here is a bug, not a refusal path.
         for pos in cells {
-            debug_assert_eq!(self.lv.world.block(pos.x, pos.y, pos.z), air);
+            debug_assert_eq!(lp.common.lv.world.block(pos.x, pos.y, pos.z), air);
         }
 
         // Forward only: an I/O failure past `prepared` keeps the fences,
         // marks the transfer broken and leaves the operation to
         // recovery at world open.
-        if let Err(error) = self.finish_assemble(&mut store, uuid, generation, cells) {
+        if let Err(error) = self.finish_assemble(lp, &mut store, uuid, generation, cells) {
             log::error!("carrier transfer did not finish: {error}");
-            self.common.lv.world.carrier_fences.mark_broken();
+            lp.common.lv.world.carrier_fences.mark_broken();
             carrier_stop_session(self, &error);
             return Err(error);
         }
         for pos in cells {
-            self.common
-                .lv
+            lp.common.lv
                 .world
                 .carrier_fences
                 .unlock_cell([pos.x, pos.y, pos.z]);
         }
-        self.common.lv.world.carrier_fences.unlock_carrier(uuid);
+        lp.common.lv.world.carrier_fences.unlock_carrier(uuid);
         Ok(())
     }
 
@@ -518,7 +511,7 @@ impl ServerGame<'_> {
     /// between `prepared` and `committed`.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn carrier_disassemble(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         uuid: u128,
         generation: u32,
         translation: [i32; 3],
@@ -538,7 +531,7 @@ impl ServerGame<'_> {
         if !self.common.is_logical_server() {
             return Err(TransferError::NotLogicalServer);
         }
-        if self.common.lv.world.carrier_fences.is_broken() {
+        if lp.common.lv.world.carrier_fences.is_broken() {
             return Err(TransferError::Store(
                 "a previous carrier transfer did not finish; reopen the world".into(),
             ));
@@ -606,26 +599,22 @@ impl ServerGame<'_> {
                     .checked_add(offset[2])
                     .ok_or(TransferError::LocalRange)?,
             ];
-            if !self
-                .common
-                .lv
+            if !lp.common.lv
                 .world
                 .chunks
                 .contains_key(&(world[0] >> 4, world[2] >> 4))
             {
                 return Err(TransferError::CellNotLoaded(world));
             }
-            let state = self.common.lv.world.block(world[0], world[1], world[2]);
-            let occupied = self
-                .common
-                .lv
+            let state = lp.common.lv.world.block(world[0], world[1], world[2]);
+            let occupied = lp.common.lv
                 .world
                 .block_entities
                 .contains_key(&(world[0], world[1], world[2]));
             let replaceable =
-                self.with_level(|b, _level, _ticks| b.facts(state).flags & REPLACEABLE != 0);
+                self.with_level(lp, |b, _level, _ticks| b.facts(state).flags & REPLACEABLE != 0);
             if sunrise_gameplay_common::game::spill_common::saved_entity(
-                &self.common.lv.world,
+                &lp.common.lv.world,
                 world,
             )
             .is_some()
@@ -698,7 +687,7 @@ impl ServerGame<'_> {
             kind: OpKind::Disassemble,
             uuid,
             generation,
-            dimension: self.common.lv.dim.id().to_string(),
+            dimension: lp.common.lv.dim.id().to_string(),
             cells: operation_cells.clone(),
         };
         let encoded = sunrise_sim::save::carrier::encode_operation(&operation)
@@ -707,9 +696,9 @@ impl ServerGame<'_> {
         store
             .check_admission(OpKind::Disassemble, uuid, generation)
             .map_err(|e| TransferError::Store(e.to_string()))?;
-        self.save_affected(&cells)
+        self.save_affected(lp, &cells)
             .map_err(|e| TransferError::Io(e.to_string()))?;
-        self.revalidate_destinations(&operation_cells)?;
+        self.revalidate_destinations(lp, &operation_cells)?;
 
         let _lease = PassLease::enter();
         store
@@ -720,7 +709,7 @@ impl ServerGame<'_> {
                 OpKind::Disassemble,
                 uuid,
                 generation,
-                self.common.lv.dim.id(),
+                lp.common.lv.dim.id(),
             )
             .map_err(|e| TransferError::Store(e.to_string()))?;
         for cell in &operation_cells {
@@ -744,11 +733,10 @@ impl ServerGame<'_> {
             // The block through the level's own write path — neighbour
             // updates included — then the entity from the carrier's
             // payload.
-            self.with_level(|_b, level, ticks| {
+            self.with_level(lp, |_b, level, ticks| {
                 _b.set_block(level, ticks, pos, state, 3);
             });
-            self.common
-                .lv
+            lp.common.lv
                 .world
                 .modified
                 .insert((pos.x >> 4, pos.z >> 4));
@@ -759,21 +747,21 @@ impl ServerGame<'_> {
             }
         }
         for cell in &operation_cells {
-            self.common.lv.world.carrier_fences.lock_cell(cell.world);
+            lp.common.lv.world.carrier_fences.lock_cell(cell.world);
         }
-        self.common.lv.world.carrier_fences.lock_carrier(uuid);
+        lp.common.lv.world.carrier_fences.lock_carrier(uuid);
         drop(_lease);
 
-        if let Err(error) = self.finish_disassemble(&mut store, uuid, generation, &cells) {
+        if let Err(error) = self.finish_disassemble(lp, &mut store, uuid, generation, &cells) {
             log::error!("carrier transfer did not finish: {error}");
-            self.common.lv.world.carrier_fences.mark_broken();
+            lp.common.lv.world.carrier_fences.mark_broken();
             carrier_stop_session(self, &error);
             return Err(error);
         }
         for cell in &operation_cells {
-            self.common.lv.world.carrier_fences.unlock_cell(cell.world);
+            lp.common.lv.world.carrier_fences.unlock_cell(cell.world);
         }
-        self.common.lv.world.carrier_fences.unlock_carrier(uuid);
+        lp.common.lv.world.carrier_fences.unlock_carrier(uuid);
         Ok(())
     }
 
@@ -781,13 +769,13 @@ impl ServerGame<'_> {
     /// `committed` — whose tombstone holds until the carrier file's
     /// deletion proves durable at a later open.
     fn finish_disassemble(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         store: &mut Store,
         uuid: u128,
         generation: u32,
         cells: &[BlockPos],
     ) -> Result<(), TransferError> {
-        self.save_affected(cells)
+        self.save_affected(lp, cells)
             .map_err(|e| TransferError::Io(e.to_string()))?;
         #[cfg(any(test, feature = "test-support"))]
         if self.common.lv.world.carrier_fences.fail_flush {
@@ -795,8 +783,7 @@ impl ServerGame<'_> {
                 "injected: the flush barrier failed after prepared".into(),
             ));
         }
-        self.server
-            .lv
+        lp.lv
             .save
             .0
             .flush()
@@ -821,21 +808,19 @@ impl ServerGame<'_> {
     /// Whether every destination still holds what the images recorded:
     /// replaceable, with no block entity.
     pub fn revalidate_destinations(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         cells: &[sunrise_sim::save::carrier::OperationCell],
     ) -> Result<(), TransferError> {
         for cell in cells {
             let pos = cell.world;
-            let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+            let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
             let replaceable =
-                self.with_level(|b, _level, _ticks| b.facts(state).flags & REPLACEABLE != 0);
-            let entity = self
-                .common
-                .lv
+                self.with_level(lp, |b, _level, _ticks| b.facts(state).flags & REPLACEABLE != 0);
+            let entity = lp.common.lv
                 .world
                 .block_entities
                 .contains_key(&(pos[0], pos[1], pos[2]));
-            if sunrise_gameplay_common::game::spill_common::saved_entity(&self.common.lv.world, pos)
+            if sunrise_gameplay_common::game::spill_common::saved_entity(&lp.common.lv.world, pos)
                 .is_some()
             {
                 return Err(TransferError::SavedBlockEntity(pos));
@@ -850,14 +835,14 @@ impl ServerGame<'_> {
     /// The commit tail: the carrier file, the affected chunks and the
     /// flush barrier, then `committed`.
     fn finish_assemble(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         store: &mut Store,
         uuid: u128,
         generation: u32,
         cells: &[BlockPos],
     ) -> Result<(), TransferError> {
         let _ = (uuid, generation);
-        self.save_affected(cells)
+        self.save_affected(lp, cells)
             .map_err(|e| TransferError::Io(e.to_string()))?;
         #[cfg(any(test, feature = "test-support"))]
         if self.common.lv.world.carrier_fences.fail_flush {
@@ -865,8 +850,7 @@ impl ServerGame<'_> {
                 "injected: the flush barrier failed after prepared".into(),
             ));
         }
-        self.server
-            .lv
+        lp.lv
             .save
             .0
             .flush()
@@ -880,18 +864,18 @@ impl ServerGame<'_> {
     /// Whether every cell still holds exactly its image's state and
     /// entity, read straight from the live world.
     pub fn revalidate_cells(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         cells: &[sunrise_sim::save::carrier::OperationCell],
         registry: &sunrise_world::registry::BlockRegistry,
     ) -> Result<(), TransferError> {
         for cell in cells {
             let pos = cell.world;
-            if sunrise_gameplay_common::game::spill_common::saved_entity(&self.common.lv.world, pos)
+            if sunrise_gameplay_common::game::spill_common::saved_entity(&lp.common.lv.world, pos)
                 .is_some()
             {
                 return Err(TransferError::SavedBlockEntity(pos));
             }
-            let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+            let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
             let descriptor = registry
                 .state(state)
                 .ok_or(TransferError::Revalidation(pos))?;
@@ -904,9 +888,7 @@ impl ServerGame<'_> {
             if !same_state {
                 return Err(TransferError::Revalidation(pos));
             }
-            let found_entity = self
-                .common
-                .lv
+            let found_entity = lp.common.lv
                 .world
                 .block_entities
                 .get(&(pos[0], pos[1], pos[2]));
@@ -940,20 +922,20 @@ impl ServerGame<'_> {
     /// does not pass for an old one — and a transfer that never
     /// finished recovers before the first tick and any player. A
     /// refusal fails the open, and no save runs after it.
-    pub fn carrier_world_opened(&mut self) -> sunrise_game_data::Result<()> {
-        self.common.lv.world.carrier_data_existed_at_open =
+    pub fn carrier_world_opened(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> sunrise_game_data::Result<()> {
+        lp.common.lv.world.carrier_data_existed_at_open =
             self.server.world_root.join("data").is_dir();
         self.server.carrier_retention_snapshot = match Store::open(&self.server.world_root) {
             Ok(sunrise_sim::save::carrier::Opened::Live(store)) => store.retention_snapshot(),
             Ok(sunrise_sim::save::carrier::Opened::NeverUsed) => Vec::new(),
             Err(error) => {
-                self.common.lv.world.carrier_fences.mark_broken();
+                lp.common.lv.world.carrier_fences.mark_broken();
                 return Err(format!("world load refused: {error}").into());
             }
         };
-        let result = self.carrier_recover_all_levels();
+        let result = self.carrier_recover_all_levels(lp);
         if result.is_err() {
-            self.common.lv.world.carrier_fences.mark_broken();
+            lp.common.lv.world.carrier_fences.mark_broken();
         }
         result
     }
@@ -961,13 +943,13 @@ impl ServerGame<'_> {
     /// `Game::break_block` behind the carrier fence: a cell held
     /// between prepared and committed refuses before the break runs.
     pub(in crate::game::server_side) fn carrier_break_block(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
     ) -> sunrise_game_data::Result<()> {
-        if self.common.lv.world.carrier_fences.locks_cell(&pos) {
+        if lp.common.lv.world.carrier_fences.locks_cell(&pos) {
             return Err("a carrier transfer holds this cell".into());
         }
-        self.player_break_block(pos, None).map(|_| ())
+        self.player_break_block(lp, pos, None).map(|_| ())
     }
 
     /// Recovers the world's carrier store at open, before any chunk
@@ -976,7 +958,7 @@ impl ServerGame<'_> {
     /// autosave uses. A refusal fails the world's load with a clear
     /// message — and nothing saves after it: the open itself aborts,
     /// while the store stays exactly as recovery found it.
-    pub fn carrier_recover_all_levels(&mut self) -> sunrise_game_data::Result<()> {
+    pub fn carrier_recover_all_levels(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> sunrise_game_data::Result<()> {
         // No pending operation: no level is touched at all.
         let dimension = match sunrise_sim::save::carrier::Store::open(&self.server.world_root) {
             Ok(sunrise_sim::save::carrier::Opened::Live(store)) => {
@@ -1014,15 +996,15 @@ impl ServerGame<'_> {
                 }
             },
         };
-        let back = self.common.lv.dim;
+        let back = lp.common.lv.dim;
         if target != back {
-            self.enter_level(target).map_err(|e| {
+            self.enter_level(lp, target).map_err(|e| {
                 format!("world load refused: carrier recovery could not enter {dimension}: {e}")
             })?;
         }
-        let recovered = self.carrier_recover_current();
+        let recovered = self.carrier_recover_current(lp);
         if target != back {
-            self.enter_level(back).map_err(|e| {
+            self.enter_level(lp, back).map_err(|e| {
                 format!("world load refused: recovery could not return from {dimension}: {e}")
             })?;
         }
@@ -1051,7 +1033,7 @@ impl ServerGame<'_> {
     /// Recovers the level in place: no store means nothing to do; a live
     /// store's in-progress operation replays against this level's region
     /// directory, and only if the operation names this level.
-    fn carrier_recover_current(&mut self) -> Result<(), String> {
+    fn carrier_recover_current(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<(), String> {
         let mut store = match sunrise_sim::save::carrier::Store::open(&self.server.world_root) {
             Ok(sunrise_sim::save::carrier::Opened::Live(store)) => store,
             Ok(sunrise_sim::save::carrier::Opened::NeverUsed) => return Ok(()),
@@ -1062,10 +1044,10 @@ impl ServerGame<'_> {
         }
         // SaveDir::root is the dimension folder; the regions live in its
         // region/ child.
-        let region = self.server.lv.save.0.root.join("region");
+        let region = lp.lv.save.0.root.join("region");
         let states =
             sunrise_sim::save::carrier::RegistryStates::new(self.common.pack.assets.registry);
-        sunrise_sim::save::carrier::recover(&mut store, &region, &states, self.common.lv.dim.id())
+        sunrise_sim::save::carrier::recover(&mut store, &region, &states, lp.common.lv.dim.id())
             .map(|_| ())
             .map_err(|e| e.to_string())
     }
@@ -1073,7 +1055,7 @@ impl ServerGame<'_> {
     /// Saves every affected chunk and waits for the writer's barrier, so
     /// the sectors are on disk with the regions synced.
     #[cfg_attr(not(test), allow(dead_code))]
-    fn save_affected(&mut self, cells: &[BlockPos]) -> sunrise_game_data::Result<()> {
+    fn save_affected(&mut self, lp: &mut crate::game::server_side::ServerTurn, cells: &[BlockPos]) -> sunrise_game_data::Result<()> {
         let mut keys = Vec::new();
         for pos in cells {
             let key = (pos.x >> 4, pos.z >> 4);
@@ -1083,17 +1065,17 @@ impl ServerGame<'_> {
         }
         let chunks = keys
             .iter()
-            .filter_map(|key| self.common.lv.world.chunks.get(key).cloned())
+            .filter_map(|key| lp.common.lv.world.chunks.get(key).cloned())
             .collect::<Vec<_>>();
         if chunks.is_empty() {
             return Ok(());
         }
-        self.server.lv.save.0.save_later(
+        lp.lv.save.0.save_later(
             &chunks,
             self.common.pack.assets.registry,
             world_biomes!(self),
         )?;
-        self.server.lv.save.0.flush()
+        lp.lv.save.0.flush()
     }
 }
 

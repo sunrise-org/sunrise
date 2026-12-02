@@ -30,24 +30,24 @@ impl DurabilityWorld for World<'_, '_> {
         error
     }
     fn infinite_materials(&mut self, _: &mut DurabilityStack) -> Result<bool, Infallible> {
-        Ok(self.game.pl.creative)
+        Ok(self.lp.common.pl.creative)
     }
     fn process_enchantments(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         _: &mut DurabilityStack,
         amount: i32,
     ) -> Result<i32, Infallible> {
         let loss = self
             .game
-            .durability_loss(self.original, amount as u32, self.wearer);
+            .durability_loss(lp, self.original, amount as u32, self.wearer);
         Ok(loss.min(i32::MAX as u32) as i32)
     }
     fn durability_changed(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         _: &mut DurabilityStack,
         damage: i32,
     ) -> Result<(), Infallible> {
-        self.game.trigger_item_durability(self.original, damage);
+        self.game.trigger_item_durability(lp, self.original, damage);
         Ok(())
     }
     fn broken(&mut self, _: &mut DurabilityStack, copy: DurabilityStack) -> Result<(), Infallible> {

@@ -54,13 +54,13 @@ pub(in crate::game) enum PlayerTurn {
 
 impl PlayerTurn {
     pub(in crate::game) fn run<'a, R>(
-        self,
+        self, lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'a>,
         f: impl FnOnce(&mut crate::game::ServerGame<'a>) -> R,
     ) -> Option<R> {
         match self {
             Self::Acting => Some(f(game)),
-            Self::Parked(conn) => game.as_guest(conn, f),
+            Self::Parked(conn) => game.as_guest(lp, conn, f),
         }
     }
 }
@@ -70,15 +70,15 @@ impl crate::game::ServerGame<'_> {
     /// record's, also when a hook of another level borrows them into its turn. A raw throw,
     /// equip sound or block break requires that level in place; `/give`'s effects replay in
     /// that level separately.
-    pub(in crate::game) fn acting_in_level_in_place(&self) -> bool {
-        let Some(conn) = self.server.pl.lan_acting else {
+    pub(in crate::game) fn acting_in_level_in_place(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
+        let Some(conn) = lp.pl.lan_acting else {
             return true;
         };
         self.server
             .lan
             .as_ref()
             .and_then(|host| host.hub.guest(conn))
-            .is_none_or(|g| g.dimension == self.common.lv.dim.id())
+            .is_none_or(|g| g.dimension == lp.common.lv.dim.id())
     }
     /// Discard state belonging to an already removed connectionless guest.
     pub(in crate::game) fn cleanup_fake_player(
@@ -92,7 +92,7 @@ impl crate::game::ServerGame<'_> {
         host.mob_players.retain(|_, conn| *conn != guest.conn);
     }
     pub(in crate::game) fn fake_action_actor(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
         action: PlayerAction,
     ) -> Result<(usize, u32), ActionRefused> {
@@ -112,7 +112,7 @@ impl crate::game::ServerGame<'_> {
             Some(_) => return Err(ActionRefused::NotFake),
             // Not in the hub's list as itself: the acting player, or gone.
             None => {
-                return Err(match self.player_is_fake(player) {
+                return Err(match self.player_is_fake(lp, player) {
                     Some(false) => ActionRefused::NotFake,
                     Some(true) => ActionRefused::Busy,
                     None => ActionRefused::Stale,
@@ -147,16 +147,16 @@ impl crate::game::ServerGame<'_> {
     /// Whether `effect` must not start because the player acting is a fake one: true stops it,
     /// and, inside `perform_action`, records it for the action's answer. The one check every
     /// effect a fake can't take part in makes where it starts.
-    pub fn fake_blocks(&self, effect: FakeEffect) -> bool {
-        if !self.server.pl.lan_acting_fake {
+    pub fn fake_blocks(&self, lp: &crate::game::server_side::ServerTurn, effect: FakeEffect) -> bool {
+        if !lp.pl.lan_acting_fake {
             return false;
         }
         self.server.fake_action.0.block(effect);
         true
     }
     /// Create or retrieve a connectionless player for the level currently in place.
-    pub fn fake_player(&mut self, level: LevelRef, uuid: u128, name: &str) -> Option<PlayerRef> {
-        if !self.level_in_place(level)
+    pub fn fake_player(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: LevelRef, uuid: u128, name: &str) -> Option<PlayerRef> {
+        if !self.level_in_place(lp, level)
             || !self.server.lan_guest_swaps.is_empty()
             || !sunrise_sim::offline_name::valid_name(name)
         {
@@ -219,16 +219,16 @@ impl crate::game::ServerGame<'_> {
     /// swapped in (command executors, `native_right_click_block`,
     /// `native_use_on`, `native_break_block`...): None outside such a
     /// hook.
-    pub fn native_acting_player(&self) -> Option<PlayerRef> {
-        self.common.pl.player.as_ref()?;
-        self.server.pl.lan_acting_name.as_ref()?;
-        self.server.pl.lan_acting_permission?;
+    pub fn native_acting_player(&self, lp: &crate::game::server_side::ServerTurn) -> Option<PlayerRef> {
+        lp.common.pl.player.as_ref()?;
+        lp.pl.lan_acting_name.as_ref()?;
+        lp.pl.lan_acting_permission?;
         Some(mod_api::__private::game::player_ref(
             mod_api::EntityRef::new(
                 self.common.native_lifecycle.epoch()?,
-                self.native_acting_entity(),
+                self.native_acting_entity(lp),
             ),
-            self.server.pl.lan_acting_uuid?,
+            lp.pl.lan_acting_uuid?,
         ))
     }
     /// Runs `f` with the player `uuid`'s state in place, against the level in place: theirs
@@ -242,18 +242,18 @@ impl crate::game::ServerGame<'_> {
         uuid: u128,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) -> bool {
-        if self.server.pl.lan_acting_uuid == Some(uuid) {
-            return self.native_as_acting(f);
+        if lp.pl.lan_acting_uuid == Some(uuid) {
+            return self.native_as_acting(lp, f);
         }
         // With no guest's turn running, `native_acting_id` is the world's owner: on a server
         // thread that owner is a guest too, whose state is theirs, not the `Game`'s own.
         let conn = self
-            .native_player_holder(uuid)
+            .native_player_holder(lp, uuid)
             .filter(|g| !g.dead)
             .map(|g| g.conn);
         match conn {
-            Some(conn) => self.as_guest(conn, f).is_some(),
-            None if uuid == self.native_acting_id() => self.native_as_acting(f),
+            Some(conn) => self.as_guest(lp, conn, f).is_some(),
+            None if uuid == self.native_acting_id() => self.native_as_acting(lp, f),
             None => false,
         }
     }
@@ -264,32 +264,32 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) -> bool {
-        self.player_handle_turn(player, true)
-            .and_then(|turn| turn.run(self, f))
+        self.player_handle_turn(lp, player, true)
+            .and_then(|turn| turn.run(lp, self, f))
             .is_some()
     }
 
     /// Resolve a server setter's receiver. Dead players still have a writable record.
     pub(in crate::game) fn native_resident_player_turn(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Result<PlayerTurn, PlayerDataRefusal> {
         if !self.common.is_logical_server() {
             return Err(PlayerDataRefusal::Client);
         }
-        self.player_handle_turn(player, false)
+        self.player_handle_turn(lp, player, false)
             .ok_or(PlayerDataRefusal::Stale)
     }
 
     /// `native_resident_player_turn` for a living player only: a dead one is `Stale`.
     pub(in crate::game) fn native_living_player_turn(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Result<PlayerTurn, PlayerDataRefusal> {
         if !self.common.is_logical_server() {
             return Err(PlayerDataRefusal::Client);
         }
-        self.player_handle_turn(player, true)
+        self.player_handle_turn(lp, player, true)
             .ok_or(PlayerDataRefusal::Stale)
     }
 
@@ -300,19 +300,19 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         self.native_resident_player_turn(player)
             .ok()
-            .and_then(|turn| turn.run(self, f))
+            .and_then(|turn| turn.run(lp, self, f))
             .is_some()
     }
 
     pub(in crate::game) fn player_handle_turn(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
         require_living: bool,
     ) -> Option<PlayerTurn> {
-        match self.player_handle_read(player)? {
+        match self.player_handle_read(lp, player)? {
             PlayerRead::Acting { body, .. } => {
                 if require_living {
-                    self.native_live_acting_body()?;
+                    self.native_live_acting_body(lp)?;
                 } else {
                     body?;
                 }
@@ -326,7 +326,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// Resolve the source once at the command boundary, retaining its output origin.
     pub fn native_command_origin(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         permission: u8,
     ) -> super::commands::R<mod_api::CommandSource> {
         use super::commands::err;
@@ -336,9 +336,9 @@ impl crate::game::ServerGame<'_> {
             .server
             .command_source
             .clone()
-            .unwrap_or_else(|| self.player_source());
+            .unwrap_or_else(|| self.player_source(lp));
         use crate::game::state_seam::CommandOrigin;
-        let origin = match CommandOrigin::read(self, &source) {
+        let origin = match CommandOrigin::read(lp, self, &source) {
             CommandOrigin::Function(id) => CommandSource::Function {
                 id: mod_api::Identifier::parse(id).map_err(|_| err("command.failed", &[]))?,
                 permission,
@@ -350,12 +350,12 @@ impl crate::game::ServerGame<'_> {
             },
             CommandOrigin::Cart(id) => {
                 let entity = self
-                    .with_source(
+                    .with_source(lp, 
                         super::commands::execute::Source {
                             dimension: source.origin_dimension,
                             ..source
                         },
-                        |game, lp| game.entity(id),
+                        |game, lp| game.entity(lp, id),
                     )
                     .ok_or_else(|| err("argument.entity.notfound.entity", &[]))?;
                 CommandSource::CommandBlockMinecart { entity, permission }
@@ -365,7 +365,7 @@ impl crate::game::ServerGame<'_> {
                 crate::game::state_seam::tests::record_command_actor(actor);
                 let _ = actor;
                 let player = self
-                    .native_acting_player()
+                    .native_acting_player(lp)
                     .ok_or_else(|| err("argument.entity.notfound.player", &[]))?;
                 CommandSource::Player { player, permission }
             }
@@ -376,18 +376,18 @@ impl crate::game::ServerGame<'_> {
     /// `CommandSourceStack.sendFailure` for a mod's executor: the red line to the originating
     /// source, using vanilla's silence and block/cart track-output rules. The command's result
     /// is whatever the executor returns.
-    pub(in crate::game) fn native_failure(&mut self, line: Text) {
+    pub(in crate::game) fn native_failure(&mut self, lp: &mut crate::game::server_side::ServerTurn, line: Text) {
         let source = self
             .server
             .command_source
             .clone()
-            .unwrap_or_else(|| self.player_source());
-        self.with_source(
+            .unwrap_or_else(|| self.player_source(lp));
+        self.with_source(lp, 
             super::commands::execute::Source {
                 dimension: source.origin_dimension,
                 ..source
             },
-            |game, lp| game.command_failure(line),
+            |game, lp| game.command_failure(lp, line),
         );
     }
     /// A command's success feedback: `CommandSourceStack.sendSuccess(line,
@@ -395,19 +395,19 @@ impl crate::game::ServerGame<'_> {
     /// originating source and, with `broadcast_to_admins`, the other operators
     /// and the log (`send_success`). The executing level is in place: the
     /// entity's name is read there, the origin block or minecart in its own.
-    pub fn native_feedback(&mut self, line: Text, broadcast_to_admins: bool) {
+    pub fn native_feedback(&mut self, lp: &mut crate::game::server_side::ServerTurn, line: Text, broadcast_to_admins: bool) {
         let source = self
             .server
             .command_source
             .clone()
-            .unwrap_or_else(|| self.player_source());
-        self.with_source(source, |game, lp| game.send_success(line, broadcast_to_admins));
+            .unwrap_or_else(|| self.player_source(lp));
+        self.with_source(lp, source, |game, lp| game.send_success(lp, line, broadcast_to_admins));
     }
     /// Asks the mods what root commands each player's tree keeps
     /// (`native_player_commands_sent`) and stores the answer in the hub,
     /// Commands.sendCommands: build this recipient's tree once, let the installed
     /// listeners select exclusions, then encode and send that same tree.
-    pub fn send_player_command_tree(&mut self, conn: u32) {
+    pub fn send_player_command_tree(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
@@ -449,9 +449,9 @@ impl crate::game::ServerGame<'_> {
                     answers: &mut answers,
                 });
             };
-            if !guest.placed && self.server.pl.lan_acting != Some(conn) {
+            if !guest.placed && lp.pl.lan_acting != Some(conn) {
                 // The joining body exists but is not in the online player list yet.
-                if let Err(error) = self.as_guest_at(i, conn, |game, lp| dispatch(game)) {
+                if let Err(error) = self.as_guest_at(lp, i, conn, |game, lp| dispatch(game)) {
                     log::error!(
                         "player_commands_sent: cannot lend the joining player for connection {conn}: {error:?}"
                     );
@@ -470,16 +470,16 @@ impl crate::game::ServerGame<'_> {
     }
     /// Resolve a UUID-based item place in the acting state or a parked guest's own record.
     /// Unlike a write, a read never initializes a body or the level owner's UUID.
-    pub(in crate::game::server_side) fn native_item_place_player(
-        &self,
+    pub(in crate::game::server_side) fn native_item_place_player<'a>(
+        &self, lp: &'a crate::game::server_side::ServerTurn,
         uuid: u128,
     ) -> Option<PlayerRead<'_>> {
-        if self.server.pl.lan_acting_uuid != Some(uuid) {
-            if let Some(guest) = self.native_player_holder(uuid) {
+        if lp.pl.lan_acting_uuid != Some(uuid) {
+            if let Some(guest) = self.native_player_holder(lp, uuid) {
                 return (!guest.dead && !self.server.lan_guest_swaps.contains(&guest.conn))
                     .then_some(PlayerRead::Guest(guest));
             }
-            if self.server.pl.lan_acting_uuid.is_some()
+            if lp.pl.lan_acting_uuid.is_some()
                 || self
                     .common
                     .level
@@ -491,9 +491,9 @@ impl crate::game::ServerGame<'_> {
             }
         }
         Some(PlayerRead::Acting {
-            mode: Some(self.common.mode_id()),
-            body: Some(self.native_live_acting_body()?),
-            abilities: self.server.pl.acting_abilities,
+            mode: Some(self.common.mode_id(&lp.common)),
+            body: Some(self.native_live_acting_body(lp)?),
+            abilities: lp.pl.acting_abilities,
             last_death: self.common.level.last_death.as_ref(),
         })
     }
@@ -528,7 +528,7 @@ impl crate::game::ServerGame<'_> {
             .collect()
     }
     pub(in crate::game) fn perform_fake_action(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         conn: u32,
         action: PlayerAction,
@@ -543,22 +543,22 @@ impl crate::game::ServerGame<'_> {
                     point: hit.point,
                     inside: hit.inside,
                 };
-                self.guest_use_item_on(conn, gi, hit, hand, None)
+                self.guest_use_item_on(lp, conn, gi, hit, hand, None)
             }
-            PlayerAction::UseItem { hand } => self.guest_use_item(conn, gi, hand, None),
+            PlayerAction::UseItem { hand } => self.guest_use_item(lp, conn, gi, hand, None),
             PlayerAction::InteractOn {
                 hand,
                 target,
                 location,
             } => {
                 let id = sunrise_gameplay_common::game::entity_ids::wire_entity_id(target.id());
-                self.guest_interact(conn, gi, id, hand, location)
+                self.guest_interact(lp, conn, gi, id, hand, location)
             }
             PlayerAction::Attack { target } => {
                 let id = sunrise_gameplay_common::game::entity_ids::wire_entity_id(target.id());
-                self.guest_attack(conn, gi, id)
+                self.guest_attack(lp, conn, gi, id)
             }
-            PlayerAction::BreakBlock { pos } => self.guest_break_block(conn, gi, pos),
+            PlayerAction::BreakBlock { pos } => self.guest_break_block(lp, conn, gi, pos),
         };
         // FAIL ends the click, but is not a consuming InteractionResult.
         let consumed = consumed.map(|used| used && !self.server.use_failed);
@@ -573,7 +573,7 @@ impl crate::game::ServerGame<'_> {
     /// A guest's command for the mods, inside their swap (`run_guest_command`).
     /// `None` leaves dispatch to the caller; `Some(false)` is a handled failure.
     pub fn perform_native_command(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         permission: u8,
         line: &str,
@@ -586,9 +586,9 @@ impl crate::game::ServerGame<'_> {
         host.hub.guest(conn)?;
         let previous = std::mem::replace(&mut self.common.ui.registries.permission, permission);
         let ok = if quiet {
-            self.run_command_quietly(line)
+            self.run_command_quietly(lp, line)
         } else {
-            self.run_command(line)
+            self.run_command(lp, line)
         };
         self.common.ui.registries.permission = previous;
         Some(ok)
@@ -597,48 +597,48 @@ impl crate::game::ServerGame<'_> {
     /// (`native_register_commands`). The console is level 4, so a registered
     /// usage is always allowed; a command no mod takes answers as vanilla's
     /// unknown command.
-    pub fn perform_native_console_command(&mut self, line: &str) -> bool {
+    pub fn perform_native_console_command(&mut self, lp: &mut crate::game::server_side::ServerTurn, line: &str) -> bool {
         if self.server.lan.is_none() || self.server.native_commands.0.level(line).is_none() {
             return false;
         }
-        self.as_console_in_spawn_level(|game, lp| {
+        self.as_console_in_spawn_level(lp, |game, lp| {
             let previous = game
                 .server
                 .command_source
                 .replace(super::commands::execute::Source {
                     silent: false,
-                    ..game.server_source()
+                    ..game.server_source(lp)
                 });
-            game.run_command(line);
+            game.run_command(lp, line);
             game.server.command_source = previous;
         });
         true
     }
-    pub(in crate::game) fn server_player(&self, uuid: u128) -> Option<PlayerRef> {
+    pub(in crate::game) fn server_player(&self, lp: &crate::game::server_side::ServerTurn, uuid: u128) -> Option<PlayerRef> {
         let epoch = self.common.native_lifecycle.epoch()?;
-        let (_, id) = self.player_lookup(uuid)?;
+        let (_, id) = self.player_lookup(lp, uuid)?;
         Some(mod_api::__private::game::player_ref(
             mod_api::EntityRef::new(epoch, id),
             uuid,
         ))
     }
     pub(in crate::game) fn server_player_read_both(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<PlayerRead<'_>> {
-        self.player_handle_read(player)
+        self.player_handle_read(lp, player)
     }
-    pub(in crate::game) fn server_player_client_brand(&self, player: PlayerRef) -> Option<&str> {
-        if let Some(guest) = self.player_connection_record(player) {
+    pub(in crate::game) fn server_player_client_brand(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&str> {
+        if let Some(guest) = self.player_connection_record(lp, player) {
             return Some(&guest.brand);
         }
-        (self.native_acting_player() == Some(player)).then_some("")
+        (self.native_acting_player(lp) == Some(player)).then_some("")
     }
     pub(in crate::game) fn server_player_collision_flags(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Result<Option<mod_api::CollisionFlags>, mod_api::LevelReadError> {
-        Ok(self.player_handle_read(player).and_then(|read| {
+        Ok(self.player_handle_read(lp, player).and_then(|read| {
             // A connected player's position reports do not retain collision
             // flags, even when its body is swapped in for a server guest turn.
             let PlayerRead::Acting {
@@ -647,7 +647,7 @@ impl crate::game::ServerGame<'_> {
             else {
                 return None;
             };
-            if self.server.pl.lan_acting.is_some() {
+            if lp.pl.lan_acting.is_some() {
                 return None;
             }
             let flags = body.collision;
@@ -662,47 +662,47 @@ impl crate::game::ServerGame<'_> {
     /// Whether `SleepStatus.update` counts the player: not a spectator, not a
     /// fake, and not an ignored player who is out of bed (`sleep_counts`'s
     /// own rule). None for a stale or unavailable player.
-    pub(in crate::game) fn player_counts_for_sleep(&self, player: PlayerRef) -> Option<bool> {
+    pub(in crate::game) fn player_counts_for_sleep(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<bool> {
         let ignored = |game: &Self| {
             game.server
                 .lan
                 .as_ref()
                 .is_some_and(|host| host.sleep_ignored.contains(&player.uuid()))
         };
-        Some(match self.player_handle_read(player)? {
+        Some(match self.player_handle_read(lp, player)? {
             // The player in place: the host's own, or a guest in their turn.
             PlayerRead::Acting { .. } => {
-                !self.server.pl.lan_acting_fake
-                    && !self.common.spectator()
-                    && (self.common.pl.sleeping.is_some() || !ignored(self))
+                !lp.pl.lan_acting_fake
+                    && !self.common.spectator(&lp.common)
+                    && (lp.common.pl.sleeping.is_some() || !ignored(self))
             }
             PlayerRead::Guest(guest) => self.guest_counts_for_sleep(guest),
         })
     }
     /// Server arm for the dimension key of an online player (`ServerPlayer.level().dimension()`).
     pub(in crate::game) fn server_player_dimension_key(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<mod_api::DimensionKey> {
         let epoch = self.common.native_lifecycle.epoch()?;
         if epoch != player.fields().entity.epoch() {
             return None;
         }
-        if self.native_acting_player() == Some(player) {
-            let dim = match self.server.pl.lan_acting {
+        if self.native_acting_player(lp) == Some(player) {
+            let dim = match lp.pl.lan_acting {
                 Some(conn) => {
                     let g = self.command_guest(conn)?;
                     Dim::from_id(&g.dimension).key()
                 }
-                None => self.common.lv.dim.key(),
+                None => lp.common.lv.dim.key(),
             };
             return Some(dim);
         }
-        if let Some(guest) = self.online_player_record(player) {
+        if let Some(guest) = self.online_player_record(lp, player) {
             return Some(Dim::from_id(&guest.dimension).key());
         }
         if self.server.serving.is_some()
-            && self.server_player(player.uuid()) == Some(player)
+            && self.server_player(lp, player.uuid()) == Some(player)
             && self
                 .common
                 .level
@@ -710,35 +710,35 @@ impl crate::game::ServerGame<'_> {
                 .map(sunrise_sim::lan::playerdata::ints_uuid)
                 == Some(player.uuid())
         {
-            return Some(self.common.lv.dim.key());
+            return Some(lp.common.lv.dim.key());
         }
         None
     }
     /// Whether a live player handle names a connectionless actor.
-    pub fn player_is_fake(&self, player: PlayerRef) -> Option<bool> {
-        match self.player_handle_read(player)? {
-            PlayerRead::Acting { .. } => Some(self.server.pl.lan_acting_fake),
+    pub fn player_is_fake(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<bool> {
+        match self.player_handle_read(lp, player)? {
+            PlayerRead::Acting { .. } => Some(lp.pl.lan_acting_fake),
             PlayerRead::Guest(guest) => Some(guest.is_fake()),
         }
     }
     /// The stable name of a connected or acting player. None for a stale or
     /// unavailable player; displaced online players retain their identity.
-    pub(in crate::game) fn player_name(&self, player: PlayerRef) -> Option<&str> {
-        if self.native_acting_player() == Some(player) {
-            return self.server.pl.lan_acting_name.as_deref();
+    pub(in crate::game) fn player_name(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&str> {
+        if self.native_acting_player(lp) == Some(player) {
+            return lp.pl.lan_acting_name.as_deref();
         }
-        Some(&self.online_player_record(player)?.name)
+        Some(&self.online_player_record(lp, player)?.name)
     }
     /// A machine's one use on the persistent actor, with its private state put back even
     /// when the action refuses. Only the existing guest turn runs gameplay and its hooks.
     pub fn player_perform_action_scoped(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         action: PlayerAction,
         setup: PlayerActionSetup,
     ) -> Result<ScopedActionResult, ActionRefused> {
-        let (gi, conn) = self.fake_action_actor(player, action)?;
-        self.beside_listener_journal(|game, lp| game.perform_scoped(gi, conn, action, setup))
+        let (gi, conn) = self.fake_action_actor(lp, player, action)?;
+        self.beside_listener_journal(lp, |game, lp| game.perform_scoped(lp, gi, conn, action, setup))
     }
 
     /// Runs a fake player's action outside the level tick listener's own transaction.
@@ -761,7 +761,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn perform_scoped(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         conn: u32,
         action: PlayerAction,
@@ -781,14 +781,14 @@ impl crate::game::ServerGame<'_> {
         let menus = host.menus.insert(conn, Default::default());
         // This body is created with the setup's equipment and never reaches a body tick.
         // Install its modifiers before the first action or calculation of attack charge.
-        let initialized = self.as_guest_at(gi, conn, |game, lp| {
-            game.put_equipment_modifiers();
+        let initialized = self.as_guest_at(lp, gi, conn, |game, lp| {
+            game.put_equipment_modifiers(lp);
             if full_attack_charge {
-                game.charge_attack_fully();
+                game.charge_attack_fully(lp);
             }
         });
         let outcome = if initialized.is_ok() {
-            self.perform_fake_action(gi, conn, action)
+            self.perform_fake_action(lp, gi, conn, action)
         } else {
             Err(ActionRefused::Busy)
         };
@@ -833,8 +833,8 @@ impl crate::game::ServerGame<'_> {
             Ok(stack) => Some(stack),
             Err(_) => {
                 // ItemEntity.setDefaultPickUpDelay.
-                self.push_item_entity(stack, position, None, 10, None);
-                if self.join_item_entity(self.server.next_entity, position) {
+                self.push_item_entity(lp, stack, position, None, 10, None);
+                if self.join_item_entity(lp, self.server.next_entity, position) {
                     unrepresentable += 1;
                 }
                 None
@@ -878,11 +878,11 @@ impl crate::game::ServerGame<'_> {
     /// `Some(None)` when they have none. None for a stale or unavailable
     /// player, or a dimension key the API can't name.
     pub(in crate::game) fn player_respawn_config(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<Option<PlayerRespawnConfig>> {
-        let saved = match self.player_handle_read(player)? {
-            PlayerRead::Acting { .. } => self.server.pl.respawn_config.map(|c| c.saved()),
+        let saved = match self.player_handle_read(lp, player)? {
+            PlayerRead::Acting { .. } => lp.pl.respawn_config.map(|c| c.saved()),
             PlayerRead::Guest(guest) => guest.respawn_elsewhere.clone(),
         };
         let Some((dimension, [x, y, z], yaw, _pitch, forced)) = saved else {
@@ -899,7 +899,7 @@ impl crate::game::ServerGame<'_> {
     /// player's game mode changes (`GameType.updatePlayerAbilities`), and are
     /// saved with the player. Both speeds are stored as supplied. False for stale, unavailable or displaced outer players.
     pub fn player_set_abilities(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         abilities: mod_api::PlayerAbilities,
     ) -> bool {
@@ -912,16 +912,16 @@ impl crate::game::ServerGame<'_> {
             flying_speed: abilities.fly_speed,
             walking_speed: abilities.walk_speed,
         };
-        if self.player_handle_read(player).is_none() {
+        if self.player_handle_read(lp, player).is_none() {
             return false;
         }
         let mut stored_here = false;
-        self.native_as_player_handle(player, |game, lp| {
-            let Some(slot) = game.server.pl.acting_abilities.as_mut() else {
+        self.native_as_player_handle(lp, player, |game, lp| {
+            let Some(slot) = lp.pl.acting_abilities.as_mut() else {
                 return;
             };
             *slot = stored;
-            if let Some(body) = game.pl.player.as_mut() {
+            if let Some(body) = lp.common.pl.player.as_mut() {
                 body.invulnerable = stored.invulnerable;
                 body.may_fly = stored.may_fly;
                 body.flying = stored.flying;
@@ -934,25 +934,23 @@ impl crate::game::ServerGame<'_> {
     /// player holds and a guest's client is told (`SetHeldSlot`). A new slot ends a main-hand use,
     /// as `handleSetCarriedItem` does, without `player_switch_hotbar_slot_pre`, which is for the
     /// player's own input. False for a slot past 8 or an unavailable player.
-    pub fn player_set_selected_slot(&mut self, player: PlayerRef, slot: usize) -> bool {
+    pub fn player_set_selected_slot(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: PlayerRef, slot: usize) -> bool {
         if slot >= 9 {
             return false;
         }
         // The guest turn stores the selected slot back but sends nothing. Tell the same
         // connection after the turn, whether the player was parked or already acting.
         let mut conn = None;
-        if !self.native_as_resident_player(player, |game, lp| {
-            conn = game.server.pl.lan_acting;
-            if game.common.pl.selected != slot
-                && game
-                    .common
-                    .pl
+        if !self.native_as_resident_player(lp, player, |game, lp| {
+            conn = lp.pl.lan_acting;
+            if lp.common.pl.selected != slot
+                && lp.common.pl
                     .using
                     .is_some_and(|(held, _)| held != crate::game::shield::OFFHAND_SLOT)
             {
-                game.stop_active_item_use();
+                game.stop_active_item_use(lp);
             }
-            game.common.pl.selected = slot;
+            lp.common.pl.selected = slot;
         }) {
             return false;
         }
@@ -985,13 +983,13 @@ impl crate::game::ServerGame<'_> {
     /// call (`ChunkTickets::take_changes`), told to the mods in order as
     /// `chunk_ticket_level_updated`, with no player's state swapped in. The
     /// tickets keep them only while a mod listens (`update_chunk_tickets`).
-    pub(in crate::game::server_side) fn run_chunk_ticket_level_updates(&mut self) {
+    pub(in crate::game::server_side) fn run_chunk_ticket_level_updates(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         use sunrise_sim::ticket_levels::UNLOADED;
-        let changes = self.server.lv.chunk_ticking.tickets.take_changes();
+        let changes = lp.lv.chunk_ticking.tickets.take_changes();
         if changes.is_empty() {
             return;
         }
-        let Some(level) = self.level(self.common.lv.dim.id()) else {
+        let Some(level) = self.level(lp.common.lv.dim.id()) else {
             return;
         };
         let told = |level| match level {
@@ -1044,7 +1042,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// The shared command-node executor, also reached by functions and `execute`.
-    pub fn run_native_command(&mut self, context: Context) -> super::commands::R<i32> {
+    pub fn run_native_command(&mut self, lp: &mut crate::game::server_side::ServerTurn, context: Context) -> super::commands::R<i32> {
         use super::commands::err;
         use mod_api::__private::RetainedFailure;
         // Argument resolution uses node IDs from the parse. Never use them against a
@@ -1065,14 +1063,14 @@ impl crate::game::ServerGame<'_> {
             .ok_or_else(|| err("command.unknown.command", &[]))?;
         let callback = executor.callback.clone();
         let call = Arc::clone(&executor.call);
-        let command = self.resolve_native_command(context)?;
-        let origin = self.native_command_origin(self.common.ui.registries.permission)?;
+        let command = self.resolve_native_command(lp, context)?;
+        let origin = self.native_command_origin(lp, self.common.ui.registries.permission)?;
         // Isolate journaled writes when the caller already has a transaction. An ordinary
         // command is not implicitly transactional, and writes outside the journal stay put.
         let result = if self.has_open_transaction() {
-            self.storage_transaction(|game, lp, _| callback.call(|| call(game, &origin, &command)))
+            self.storage_transaction(lp, |game, lp, _| callback.call(|| call(&mut crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }, &origin, &command)))
         } else {
-            callback.call(|| call(self, &origin, &command))
+            callback.call(|| call(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, &origin, &command))
         };
         match result {
             Ok(Ok(value)) => Ok(value),
@@ -1095,26 +1093,26 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn player_perform_action(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         action: PlayerAction,
     ) -> Result<ActionOutcome, ActionRefused> {
-        let (gi, conn) = self.fake_action_actor(player, action)?;
-        self.beside_listener_journal(|game, lp| game.perform_fake_action(gi, conn, action))
+        let (gi, conn) = self.fake_action_actor(lp, player, action)?;
+        self.beside_listener_journal(lp, |game, lp| game.perform_fake_action(lp, gi, conn, action))
     }
 
-    pub fn player_set_game_mode(&mut self, player: PlayerRef, mode: GameMode) -> bool {
-        if self.player_handle_read(player).is_none() {
+    pub fn player_set_game_mode(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: PlayerRef, mode: GameMode) -> bool {
+        if self.player_handle_read(lp, player).is_none() {
             return false;
         }
         let mut changed = false;
-        self.native_as_player_handle(player, |game, lp| {
-            changed = game.set_game_mode(mode);
+        self.native_as_player_handle(lp, player, |game, lp| {
+            changed = game.set_game_mode(lp, mode);
         }) && changed
     }
 
     pub fn player_drop_stack(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         stack: ItemStack,
         thrown_by_player: bool,
@@ -1127,8 +1125,8 @@ impl crate::game::ServerGame<'_> {
         }
         let copy = stack.clone();
         let mut dropped = false;
-        let ran = self.native_as_player_handle(player, |game, lp| {
-            if game.acting_in_level_in_place() {
+        let ran = self.native_as_player_handle(lp, player, |game, lp| {
+            if game.acting_in_level_in_place(lp) {
                 dropped = game.drop_stack_from_eyes(stack, thrown_by_player).is_some();
             }
         });
@@ -1150,81 +1148,81 @@ impl crate::game::ServerGame<'_> {
         ))
     }
 
-    fn player_connection_record(&self, player: PlayerRef) -> Option<&Guest> {
+    fn player_connection_record(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&Guest> {
         (self.common.native_lifecycle.epoch()? == player.entity().epoch()).then_some(())?;
         let guests = &self.server.lan.as_ref()?.hub.guests;
         let guest = guests.get(guests.identity_index(player.uuid(), player.entity().id())?)?;
         (guest.participates_online()
-            && (guest.joined() || self.server.pl.lan_acting == Some(guest.conn)))
+            && (guest.joined() || lp.pl.lan_acting == Some(guest.conn)))
         .then_some(guest)
     }
 
-    pub(in crate::game) fn online_player_record(&self, player: PlayerRef) -> Option<&Guest> {
-        self.player_connection_record(player)
+    pub(in crate::game) fn online_player_record(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&Guest> {
+        self.player_connection_record(lp, player)
             .filter(|guest| guest.joined())
     }
 
-    pub(in crate::game) fn player_address(&self, player: PlayerRef) -> Option<&str> {
-        if let Some(guest) = self.player_connection_record(player) {
+    pub(in crate::game) fn player_address(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&str> {
+        if let Some(guest) = self.player_connection_record(lp, player) {
             return Some(guest.ip_address());
         }
-        (self.native_acting_player() == Some(player)).then_some("")
+        (self.native_acting_player(lp) == Some(player)).then_some("")
     }
 
-    pub(in crate::game) fn player_virtual_host(&self, player: PlayerRef) -> Option<&VirtualHost> {
+    pub(in crate::game) fn player_virtual_host(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&VirtualHost> {
         if !self.common.is_logical_server() {
             return None;
         }
-        self.online_player_record(player)?.sender.virtual_host()
+        self.online_player_record(lp, player)?.sender.virtual_host()
     }
 
     pub(in crate::game) fn player_announced_channels(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<Arc<[String]>> {
         static EMPTY: LazyLock<Arc<[String]>> = LazyLock::new(Arc::default);
-        if let Some(guest) = self.player_connection_record(player) {
+        if let Some(guest) = self.player_connection_record(lp, player) {
             return Some(guest.sender.announced.list());
         }
-        (self.native_acting_player() == Some(player)).then(|| Arc::clone(&EMPTY))
+        (self.native_acting_player(lp) == Some(player)).then(|| Arc::clone(&EMPTY))
     }
 
     pub(in crate::game) fn player_connection_type(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<mod_api::ConnectionType> {
-        self.player_connection_record(player)?
+        self.player_connection_record(lp, player)?
             .sender
             .payload_transport()
             .connection_type()
     }
 
-    pub(in crate::game) fn message_player_uuid(&self, player: PlayerRef) -> Option<u128> {
-        (self.native_acting_player() == Some(player) || self.online_player_record(player).is_some())
+    pub(in crate::game) fn message_player_uuid(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<u128> {
+        (self.native_acting_player(lp) == Some(player) || self.online_player_record(lp, player).is_some())
             .then_some(player.uuid())
     }
 
-    pub(in crate::game) fn player_tell(&mut self, player: PlayerRef, line: Text) -> bool {
-        let Some(uuid) = self.message_player_uuid(player) else {
+    pub(in crate::game) fn player_tell(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: PlayerRef, line: Text) -> bool {
+        let Some(uuid) = self.message_player_uuid(lp, player) else {
             return false;
         };
-        self.native_send(uuid, system_chat(&line))
+        self.native_send(lp, uuid, system_chat(&line))
     }
 
-    pub(in crate::game) fn player_action_bar(&mut self, player: PlayerRef, line: Text) -> bool {
-        let Some(uuid) = self.message_player_uuid(player) else {
+    pub(in crate::game) fn player_action_bar(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: PlayerRef, line: Text) -> bool {
+        let Some(uuid) = self.message_player_uuid(lp, player) else {
             return false;
         };
         let packet = C::SystemChat(play::SystemChat {
             content: component_nbt(&line.component()),
             overlay: true,
         });
-        self.native_send(uuid, packet)
+        self.native_send(lp, uuid, packet)
     }
 
-    pub(in crate::game) fn native_send(&mut self, uuid: u128, packet: C) -> bool {
-        if self.server.pl.lan_acting_uuid == Some(uuid) && !self.server.pl.lan_acting_fake {
-            self.server.pl.guest_packets.push(packet);
+    pub(in crate::game) fn native_send(&mut self, lp: &mut crate::game::server_side::ServerTurn, uuid: u128, packet: C) -> bool {
+        if lp.pl.lan_acting_uuid == Some(uuid) && !lp.pl.lan_acting_fake {
+            lp.pl.guest_packets.push(packet);
             return true;
         }
         let Some(host) = &self.server.lan else {
@@ -1238,11 +1236,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn player_set_sidebar(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         sidebar: Option<Sidebar>,
     ) -> Result<bool, TextFormError> {
-        let Some(conn) = self.online_player_record(player).map(|guest| guest.conn) else {
+        let Some(conn) = self.online_player_record(lp, player).map(|guest| guest.conn) else {
             return Ok(false);
         };
         let contents = sidebar
@@ -1251,26 +1249,26 @@ impl crate::game::ServerGame<'_> {
                 SidebarContents::prepare(sidebar, &|item| items.contains_key(item)).map(Box::new)
             })
             .transpose()?;
-        self.after_commit(
+        self.after_commit(lp, 
             sunrise_gameplay_common::game::transactions::After::PersonalSidebar(conn, contents),
         );
         Ok(true)
     }
 
     pub(in crate::game) fn player_tab_list(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         header: &Text,
         footer: &Text,
     ) -> bool {
-        let Some(uuid) = self.message_player_uuid(player) else {
+        let Some(uuid) = self.message_player_uuid(lp, player) else {
             return false;
         };
         let packet = C::TabList(play::TabList {
             header: component_nbt(&header.component()),
             footer: component_nbt(&footer.component()),
         });
-        self.native_send(uuid, packet)
+        self.native_send(lp, uuid, packet)
     }
 
     pub(in crate::game) fn player_set_sleep_ignored(
@@ -1292,8 +1290,8 @@ impl crate::game::ServerGame<'_> {
         true
     }
 
-    pub(in crate::game) fn sleep_list_uuid(&self, player: PlayerRef) -> Option<u128> {
-        let uuid = self.message_player_uuid(player)?;
+    pub(in crate::game) fn sleep_list_uuid(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<u128> {
+        let uuid = self.message_player_uuid(lp, player)?;
         self.server
             .lan
             .as_ref()?
@@ -1308,24 +1306,24 @@ impl crate::game::ServerGame<'_> {
         Some(self.server.lan.as_ref()?.sleep_ignored.contains(&uuid))
     }
 
-    pub(in crate::game) fn player_sleep_timer(&self, player: PlayerRef) -> Option<i32> {
-        Some(match self.player_handle_read(player)? {
-            PlayerRead::Acting { .. } => self.common.pl.sleep_timer,
+    pub(in crate::game) fn player_sleep_timer(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<i32> {
+        Some(match self.player_handle_read(lp, player)? {
+            PlayerRead::Acting { .. } => lp.common.pl.sleep_timer,
             PlayerRead::Guest(guest) => guest.sleep_timer,
         })
     }
 
     pub(in crate::game) fn player_set_sleep_timer(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         ticks: i32,
     ) -> bool {
         if !self.common.is_logical_server() {
             return false;
         }
-        match self.player_handle_read(player) {
+        match self.player_handle_read(lp, player) {
             Some(PlayerRead::Acting { .. }) => {
-                self.common.pl.sleep_timer = ticks;
+                lp.common.pl.sleep_timer = ticks;
                 true
             }
             Some(PlayerRead::Guest(guest)) => {
@@ -1343,22 +1341,22 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(in crate::game) fn player_text_filtering(&self, player: PlayerRef) -> Option<bool> {
-        if let Some(guest) = self.online_player_record(player) {
+    pub(in crate::game) fn player_text_filtering(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<bool> {
+        if let Some(guest) = self.online_player_record(lp, player) {
             return Some(guest.info.text_filtering);
         }
-        (self.native_acting_player() == Some(player)).then_some(false)
+        (self.native_acting_player(lp) == Some(player)).then_some(false)
     }
 
-    pub(in crate::game) fn player_language(&self, player: PlayerRef) -> Option<&str> {
-        if let Some(guest) = self.online_player_record(player) {
+    pub(in crate::game) fn player_language(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&str> {
+        if let Some(guest) = self.online_player_record(lp, player) {
             return Some(guest.info.language.as_str());
         }
-        (self.native_acting_player() == Some(player)).then_some("en_us")
+        (self.native_acting_player(lp) == Some(player)).then_some("en_us")
     }
 
     pub fn player_set_respawn_config(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         config: Option<PlayerRespawnConfig>,
     ) -> bool {
@@ -1378,10 +1376,10 @@ impl crate::game::ServerGame<'_> {
             }
             None => None,
         };
-        match self.player_handle_read(player) {
+        match self.player_handle_read(lp, player) {
             Some(PlayerRead::Acting { .. }) => {
                 let mut set = false;
-                self.native_as_acting(|game, lp| set = game.set_respawn_point(stored)) && set
+                self.native_as_acting(lp, |game, lp| set = game.set_respawn_point(lp, stored)) && set
             }
             Some(PlayerRead::Guest(guest))
                 if !guest.dead
@@ -1390,38 +1388,38 @@ impl crate::game::ServerGame<'_> {
                         .is_some_and(|original| original.conn == guest.conn) =>
             {
                 let conn = guest.conn;
-                self.as_guest(conn, |game, lp| game.set_respawn_point(stored)) == Some(true)
+                self.as_guest(lp, conn, |game, lp| game.set_respawn_point(lp, stored)) == Some(true)
             }
             _ => false,
         }
     }
 
     pub(in crate::game) fn player_latency(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Result<i32, mod_api::PlayerWorldRefusal> {
         use mod_api::PlayerWorldRefusal as Refusal;
         if !self.common.is_logical_server() {
             return Err(Refusal::Client);
         }
-        if let Some(guest) = self.online_player_record(player) {
+        if let Some(guest) = self.online_player_record(lp, player) {
             return Ok(guest.latency.load(Ordering::Relaxed));
         }
-        (self.native_acting_player() == Some(player) || self.player_handle_read(player).is_some())
+        (self.native_acting_player(lp) == Some(player) || self.player_handle_read(lp, player).is_some())
             .then_some(0)
             .ok_or(Refusal::Stale)
     }
 
     pub(in crate::game) fn player_send_ping(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         id: i32,
     ) -> Result<(), mod_api::PlayerPingRefusal> {
         use mod_api::PlayerPingRefusal as Refusal;
-        let Some(guest) = self.online_player_record(player) else {
+        let Some(guest) = self.online_player_record(lp, player) else {
             return Err(
-                if self.native_acting_player() == Some(player)
-                    || self.player_handle_read(player).is_some()
+                if self.native_acting_player(lp) == Some(player)
+                    || self.player_handle_read(lp, player).is_some()
                 {
                     Refusal::NoConnection
                 } else {
@@ -1455,14 +1453,14 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn player_nickname(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Result<Option<&str>, mod_api::PlayerWorldRefusal> {
         use mod_api::PlayerWorldRefusal as Refusal;
         if !self.common.is_logical_server() {
             return Err(Refusal::Client);
         }
-        let uuid = self.message_player_uuid(player).ok_or(Refusal::Stale)?;
+        let uuid = self.message_player_uuid(lp, player).ok_or(Refusal::Stale)?;
         let hub = &self.server.lan.as_ref().ok_or(Refusal::Stale)?.hub;
         if !hub.online_players().any(|g| g.uuid == uuid) {
             return Err(Refusal::Stale);
@@ -1486,11 +1484,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn player_set_nickname(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         nickname: Option<&str>,
     ) -> bool {
-        let Some(uuid) = self.message_player_uuid(player) else {
+        let Some(uuid) = self.message_player_uuid(lp, player) else {
             return false;
         };
         let Some(host) = &mut self.server.lan else {
@@ -1533,10 +1531,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Resolves `entity` to a live experience orb in the active or any parked server level.
-    pub(in crate::game) fn native_orb_ref(
-        &self,
+    pub(in crate::game) fn native_orb_ref<'a>(
+        &self, lp: &'a crate::game::server_side::ServerTurn,
         entity: EntityRef,
-    ) -> Result<&sunrise_sim::entities::ExperienceOrb, LevelReadError> {
+    ) -> Result<&'a sunrise_sim::entities::ExperienceOrb, LevelReadError> {
         if !self.common.is_logical_server() {
             return Err(LevelReadError::Unavailable);
         }
@@ -1547,15 +1545,13 @@ impl crate::game::ServerGame<'_> {
         }
         let id = entity.id();
         let target = super::commands::Target::Orb(id);
-        if let Some(orb) = self
-            .common
-            .lv
+        if let Some(orb) = lp.common.lv
             .entities
             .orbs
             .iter()
             .find(|o| o.core.id == id)
         {
-            return if self.resident_source_target_visible(self.common.lv.dim.key(), target) {
+            return if self.resident_source_target_visible(lp, lp.common.lv.dim.key(), target) {
                 Ok(orb)
             } else {
                 Err(LevelReadError::Stale)
@@ -1563,7 +1559,7 @@ impl crate::game::ServerGame<'_> {
         }
         for (dim, parked) in &self.server.levels.0.parked {
             if let Some(orb) = parked.lv.entities.orbs.iter().find(|o| o.core.id == id) {
-                return if self.resident_source_target_visible(dim.key(), target) {
+                return if self.resident_source_target_visible(lp, dim.key(), target) {
                     Ok(orb)
                 } else {
                     Err(LevelReadError::Stale)
@@ -1574,10 +1570,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Resolves `entity` to a mutable live experience orb in the active or any parked server level.
-    pub(in crate::game) fn native_orb_mut(
-        &mut self,
+    pub(in crate::game) fn native_orb_mut<'a>(
+        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
-    ) -> Result<&mut sunrise_sim::entities::ExperienceOrb, ExperienceOrbWriteError> {
+    ) -> Result<&'a mut sunrise_sim::entities::ExperienceOrb, ExperienceOrbWriteError> {
         if !self.common.is_logical_server() {
             return Err(ExperienceOrbWriteError::Unavailable);
         }
@@ -1588,13 +1584,11 @@ impl crate::game::ServerGame<'_> {
         }
         let id = entity.id();
         let target = super::commands::Target::Orb(id);
-        if self.common.lv.entities.orbs.iter().any(|o| o.core.id == id) {
-            if !self.resident_source_target_visible(self.common.lv.dim.key(), target) {
+        if lp.common.lv.entities.orbs.iter().any(|o| o.core.id == id) {
+            if !self.resident_source_target_visible(lp, lp.common.lv.dim.key(), target) {
                 return Err(ExperienceOrbWriteError::Stale);
             }
-            return self
-                .common
-                .lv
+            return lp.common.lv
                 .entities
                 .orbs
                 .iter_mut()
@@ -1619,7 +1613,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return Err(ExperienceOrbWriteError::Stale);
         };
-        if !self.resident_source_target_visible(dim.key(), target) {
+        if !self.resident_source_target_visible(lp, dim.key(), target) {
             return Err(ExperienceOrbWriteError::Stale);
         }
         self.server
@@ -1633,10 +1627,10 @@ impl crate::game::ServerGame<'_> {
 
     /// Narrows `entity` to an [`ExperienceOrbRef`] across active and parked server levels.
     pub fn experience_orb(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: EntityRef,
     ) -> Result<Option<ExperienceOrbRef>, LevelReadError> {
-        match self.native_orb_ref(entity) {
+        match self.native_orb_ref(lp, entity) {
             Ok(_) => Ok(Some(ExperienceOrbRef::new(entity))),
             Err(LevelReadError::Stale) => Ok(None),
             Err(err) => Err(err),
@@ -1646,18 +1640,18 @@ impl crate::game::ServerGame<'_> {
     /// Visits experience orbs in `level` (active or parked) whose bounding box meets `min`..`max`
     /// in level order without allocating a list.
     pub(in crate::game) fn level_visit_experience_orbs(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         min: [f64; 3],
         max: [f64; 3],
         visit: &mut dyn FnMut(ExperienceOrbRef) -> core::ops::ControlFlow<()>,
     ) -> Result<core::ops::ControlFlow<()>, LevelReadError> {
-        self.native_level_world_result(level)?;
+        self.native_level_world_result(lp, level)?;
         let (min, max) = ordered_box(min, max).ok_or(LevelReadError::Unavailable)?;
         let epoch = level.epoch();
         let dimension = level.dimension();
-        let orbs = if dimension == self.common.lv.dim.key() {
-            &self.common.lv.entities.orbs
+        let orbs = if dimension == lp.common.lv.dim.key() {
+            &lp.common.lv.entities.orbs
         } else {
             &self
                 .server
@@ -1672,7 +1666,7 @@ impl crate::game::ServerGame<'_> {
         for o in orbs.iter() {
             if o.count == 0
                 || self.server.held_out.contains(&o.core.id)
-                || !self.resident_source_target_visible(
+                || !self.resident_source_target_visible(lp, 
                     dimension,
                     super::commands::Target::Orb(o.core.id),
                 )
@@ -1693,45 +1687,45 @@ impl crate::game::ServerGame<'_> {
 
     /// Reads `ExperienceOrb.getValue()` (`DATA_VALUE`, full `i32`).
     pub(in crate::game) fn experience_orb_value(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         orb: ExperienceOrbRef,
     ) -> Result<i32, LevelReadError> {
-        self.native_orb_ref(orb.entity()).map(|o| o.value)
+        self.native_orb_ref(lp, orb.entity()).map(|o| o.value)
     }
 
     /// Reads `ExperienceOrb.count`.
     pub(in crate::game) fn experience_orb_count(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         orb: ExperienceOrbRef,
     ) -> Result<u32, LevelReadError> {
-        self.native_orb_ref(orb.entity()).map(|o| o.count)
+        self.native_orb_ref(lp, orb.entity()).map(|o| o.count)
     }
 
     /// Reads `ExperienceOrb.age` (full signed `i32`).
     pub(in crate::game) fn experience_orb_age(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         orb: ExperienceOrbRef,
     ) -> Result<i32, LevelReadError> {
-        self.native_orb_ref(orb.entity()).map(|o| o.age)
+        self.native_orb_ref(lp, orb.entity()).map(|o| o.age)
     }
 
     /// Writes `ExperienceOrb.DATA_VALUE` (full `i32`; save truncates to `(short)`).
     pub(in crate::game) fn experience_orb_set_value(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         orb: ExperienceOrbRef,
         value: i32,
     ) -> Result<(), ExperienceOrbWriteError> {
-        self.native_orb_mut(orb.entity())?.value = value;
+        self.native_orb_mut(lp, orb.entity())?.value = value;
         Ok(())
     }
 
     /// Writes `ExperienceOrb.count`, rejecting `0` and values above `i32::MAX` (`ExtraCodecs.POSITIVE_INT`).
     pub(in crate::game) fn experience_orb_set_count(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         orb: ExperienceOrbRef,
         count: u32,
     ) -> Result<(), ExperienceOrbWriteError> {
-        let orb = self.native_orb_mut(orb.entity())?;
+        let orb = self.native_orb_mut(lp, orb.entity())?;
         if count == 0 || count > sunrise_sim::orb_limits::MAX_COUNT {
             return Err(ExperienceOrbWriteError::InvalidCount);
         }
@@ -1741,26 +1735,26 @@ impl crate::game::ServerGame<'_> {
 
     /// Writes `ExperienceOrb.age` (full signed `i32`; save truncates to `(short)`).
     pub(in crate::game) fn experience_orb_set_age(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         orb: ExperienceOrbRef,
         age: i32,
     ) -> Result<(), ExperienceOrbWriteError> {
-        self.native_orb_mut(orb.entity())?.age = age;
+        self.native_orb_mut(lp, orb.entity())?.age = age;
         Ok(())
     }
 
-    pub(in crate::game) fn native_player_holder(&self, uuid: u128) -> Option<&Guest> {
+    pub(in crate::game) fn native_player_holder(&self, lp: &crate::game::server_side::ServerTurn, uuid: u128) -> Option<&Guest> {
         self.cloning_guest(uuid).or_else(|| {
             self.server
                 .lan
                 .as_ref()?
                 .hub
-                .holder_guest(uuid, self.common.lv.dim.id())
+                .holder_guest(uuid, lp.common.lv.dim.id())
         })
     }
 
-    pub fn native_live_acting_body(&self) -> Option<&PlayerMotion> {
-        let body = self.common.pl.player.as_ref()?;
+    pub fn native_live_acting_body<'a>(&self, lp: &'a crate::game::server_side::ServerTurn) -> Option<&'a PlayerMotion> {
+        let body = lp.common.pl.player.as_ref()?;
         if body.health.health() <= 0.0 {
             return None;
         }
@@ -1768,24 +1762,24 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn native_as_acting(&mut self, lp: &mut crate::game::server_side::ServerTurn, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn)) -> bool {
-        if self.native_live_acting_body().is_none() {
+        if self.native_live_acting_body(lp).is_none() {
             return false;
         }
         f(self, lp);
         true
     }
 
-    pub fn resend_commands_filtered(&mut self) {
+    pub fn resend_commands_filtered(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
         host.hub.refresh_permissions();
-        self.send_placed_command_trees(true);
+        self.send_placed_command_trees(lp, true);
     }
 
     /// `Commands.sendCommands` sends only display data; `PlayerList.sendPlayerPermissionLevel`
     /// also sends the permission event before that data.
-    pub(in crate::game) fn send_placed_command_trees(&mut self, send_permission: bool) {
+    pub(in crate::game) fn send_placed_command_trees(&mut self, lp: &mut crate::game::server_side::ServerTurn, send_permission: bool) {
         let Some(count) = self.server.lan.as_ref().map(|host| host.hub.guests.len()) else {
             return;
         };
@@ -1799,20 +1793,20 @@ impl crate::game::ServerGame<'_> {
                 if send_permission {
                     host.hub.send_permission_level(i);
                 }
-                self.send_player_command_tree(conn);
+                self.send_player_command_tree(lp, conn);
             }
         }
     }
 
     pub(in crate::game) fn native_command_player_target(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         target: super::commands::Target,
     ) -> Option<PlayerRef> {
         use super::commands::Target;
         match target {
-            Target::Player => self.native_acting_player(),
-            Target::Guest(conn) if self.server.pl.lan_acting == Some(conn) => {
-                self.native_acting_player()
+            Target::Player => self.native_acting_player(lp),
+            Target::Guest(conn) if lp.pl.lan_acting == Some(conn) => {
+                self.native_acting_player(lp)
             }
             // The selected guest's own identity, a fake player's too (`execute on origin` of
             // its projectile). `player_handle_read` keeps the checks: a real guest must be
@@ -1827,21 +1821,21 @@ impl crate::game::ServerGame<'_> {
                     ),
                     guest.uuid,
                 );
-                self.player_handle_read(player).map(|_| player)
+                self.player_handle_read(lp, player).map(|_| player)
             }
             _ => None,
         }
     }
 
     pub(in crate::game) fn native_command_entity_target(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         target: super::commands::Target,
     ) -> Option<mod_api::EntityRef> {
-        if let Some(player) = self.native_command_player_target(target) {
+        if let Some(player) = self.native_command_player_target(lp, target) {
             return Some(player.entity());
         }
         let id = sunrise_gameplay_common::game::commands_common::target_id(target)?;
-        self.in_target_level(target, |game, lp| game.entity(id))
+        self.in_target_level(lp, target, |game, lp| game.entity(lp, id))
             .flatten()
     }
 
@@ -1889,7 +1883,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn resolve_native_command(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         context: Context,
     ) -> Result<mod_api::CommandInvocation, sunrise_command::CommandError> {
         use super::commands::err;
@@ -1899,7 +1893,7 @@ impl crate::game::ServerGame<'_> {
             let ty = parsed_type(&self.common.ui.dispatcher.0, &context.nodes, argument.range);
             let value = match argument.value {
                 value if matches!(ty, Some(ArgType::GameProfile)) => {
-                    Value::GameProfiles(self.mod_game_profiles(&value)?)
+                    Value::GameProfiles(self.mod_game_profiles(lp, &value)?)
                 }
                 Arg::Entity(selector) => {
                     let (single, players) = context
@@ -1918,7 +1912,7 @@ impl crate::game::ServerGame<'_> {
                             }
                         })
                         .expect("parsed entity argument has its dispatcher node");
-                    let targets = self.resolve_entity_argument(&selector, players)?;
+                    let targets = self.resolve_entity_argument(lp, &selector, players)?;
                     if single && targets.len() > 1 {
                         return Err(err(
                             if players {
@@ -1932,14 +1926,14 @@ impl crate::game::ServerGame<'_> {
                     if players {
                         if single {
                             Value::Player(
-                                self.native_command_player_target(targets[0])
+                                self.native_command_player_target(lp, targets[0])
                                     .ok_or_else(|| err("argument.entity.notfound.player", &[]))?,
                             )
                         } else {
                             let selected = targets
                                 .into_iter()
                                 .map(|target| {
-                                    self.native_command_player_target(target)
+                                    self.native_command_player_target(lp, target)
                                         .ok_or_else(|| err("argument.entity.notfound.player", &[]))
                                 })
                                 .collect::<Result<Vec<_>, _>>()?;
@@ -1947,13 +1941,13 @@ impl crate::game::ServerGame<'_> {
                         }
                     } else if single {
                         Value::Entity(
-                            self.native_command_entity_target(targets[0])
+                            self.native_command_entity_target(lp, targets[0])
                                 .ok_or_else(|| err("argument.entity.notfound.entity", &[]))?,
                         )
                     } else {
                         let selected: Vec<_> = targets
                             .into_iter()
-                            .filter_map(|target| self.native_command_entity_target(target))
+                            .filter_map(|target| self.native_command_entity_target(lp, target))
                             .collect();
                         if selected.is_empty() {
                             return Err(err("argument.entity.notfound.entity", &[]));
@@ -1967,13 +1961,13 @@ impl crate::game::ServerGame<'_> {
                 other => self.resolve_client_safe_argument(
                     ty,
                     other,
-                    |coordinates| self.resolve_coords(coordinates),
-                    self.source_rotation(),
+                    |coordinates| self.resolve_coords(lp, coordinates),
+                    self.source_rotation(lp),
                 )?,
             };
             arguments.push(CommandArgument::new(argument.name, value));
         }
-        Ok(self.native_invocation(context.literals, arguments))
+        Ok(self.native_invocation(lp, context.literals, arguments))
     }
 
     pub(in crate::game) fn server_crafting_remainder_hook(
@@ -1998,26 +1992,26 @@ impl crate::game::ServerGame<'_> {
             .map(|tables| &tables.items)
     }
 
-    pub(in crate::game) fn server_lid_openers(&self) -> Option<&HashMap<(i32, i32, i32), i32>> {
-        Some(&self.server.lv.lid_openers)
+    pub(in crate::game) fn server_lid_openers<'a>(&self, lp: &'a crate::game::server_side::ServerTurn) -> Option<&'a HashMap<(i32, i32, i32), i32>> {
+        Some(&lp.lv.lid_openers)
     }
 
     pub(in crate::game) fn server_signal_capability_site(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         at: mod_api::BlockSide,
     ) -> Option<mod_api::BlockCapabilitySite> {
         let [x, y, z] = at.pos;
-        self.containers()
-            .capability_site(at, self.common.lv.world.block(x, y, z), false)
+        self.containers(lp)
+            .capability_site(at, lp.common.lv.world.block(x, y, z), false)
     }
 
-    pub(in crate::game) fn signal_level_mobs(
-        &self,
+    pub(in crate::game) fn signal_level_mobs<'a>(
+        &self, lp: &'a crate::game::server_side::ServerTurn,
         level: LevelRef,
-    ) -> Option<&[sunrise_sim::mobs::Mob]> {
+    ) -> Option<&'a [sunrise_sim::mobs::Mob]> {
         let dimension = level.dimension();
-        if dimension == self.common.lv.dim.key() {
-            Some(&self.common.lv.entities.mobs)
+        if dimension == lp.common.lv.dim.key() {
+            Some(&lp.common.lv.entities.mobs)
         } else {
             self.server
                 .levels
@@ -2027,56 +2021,56 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_signal_container_size(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         world: &World,
         at: mod_api::BlockSide,
     ) -> Option<usize> {
-        self.level_container_size(world, self.signal_level_mobs(at.level)?, at)
+        self.level_container_size(world, self.signal_level_mobs(lp, at.level)?, at)
     }
 
     pub(in crate::game) fn server_signal_lend_container_stack(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         world: &World,
         at: mod_api::BlockSide,
         slot: usize,
         read: &mut dyn for<'a> FnMut(mod_api::ItemStackView<'a>),
     ) {
-        if let Some(mobs) = self.signal_level_mobs(at.level) {
+        if let Some(mobs) = self.signal_level_mobs(lp, at.level) {
             self.level_lend_container_stack(world, mobs, at, slot, read);
         }
     }
 
     pub(in crate::game) fn server_level_block_face_sturdy(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         face: mod_api::BlockFace,
         support: mod_api::SupportType,
     ) -> Option<bool> {
-        self.level_block_face_sturdy(level, pos, face, support)
+        self.level_block_face_sturdy(lp, level, pos, face, support)
     }
 
     pub(in crate::game) fn server_signal_block_entity(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<mod_api::BlockEntityRef> {
-        self.block_entity(level, pos)
+        self.block_entity(lp, level, pos)
     }
 
     pub(in crate::game) fn server_signal_block_entity_data(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: mod_api::BlockEntityRef,
     ) -> Option<mod_api::Compound> {
-        self.block_entity_data(entity)
+        self.block_entity_data(lp, entity)
     }
 
     pub(in crate::game) fn server_level_is_raining_at(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<bool> {
-        self.level_is_raining_at(level, pos)
+        self.level_is_raining_at(lp, level, pos)
     }
 }
 
@@ -2096,22 +2090,22 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    pub(in crate::game) fn player_handle_read(&self, player: PlayerRef) -> Option<PlayerRead<'_>> {
+    pub(in crate::game) fn player_handle_read(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<PlayerRead<'_>> {
         (self.common.native_lifecycle.epoch()? == player.fields().entity.epoch()).then_some(())?;
-        if sunrise_gameplay_common::game::Side::lan_acting_fake(&self.server)
-            && sunrise_gameplay_common::game::Side::lan_acting_uuid(&self.server)
+        if sunrise_gameplay_common::game::Side::lan_acting_fake(&self.server, lp)
+            && sunrise_gameplay_common::game::Side::lan_acting_uuid(&self.server, lp)
                 == Some(player.fields().uuid)
-            && sunrise_gameplay_common::game::Side::lan_acting_entity(&self.server)
+            && sunrise_gameplay_common::game::Side::lan_acting_entity(&self.server, lp)
                 == Some(player.fields().entity.id())
         {
             return Some(PlayerRead::Acting {
-                mode: Some(self.common.mode_id()),
-                body: self.common.pl.player.as_deref(),
-                abilities: sunrise_gameplay_common::game::Side::acting_abilities(&self.server),
+                mode: Some(self.common.mode_id(&lp.common)),
+                body: lp.common.pl.player.as_deref(),
+                abilities: sunrise_gameplay_common::game::Side::acting_abilities(&self.server, lp),
                 last_death: self.common.level.last_death.as_ref(),
             });
         }
-        if let Some((read, id)) = self.player_lookup(player.fields().uuid)
+        if let Some((read, id)) = self.player_lookup(lp, player.fields().uuid)
             && id == player.fields().entity.id()
         {
             return Some(read);
@@ -2129,18 +2123,18 @@ impl crate::game::ServerGame<'_> {
         Some(PlayerRead::Guest(guest))
     }
 
-    pub(in crate::game) fn player_lookup(&self, uuid: u128) -> Option<(PlayerRead<'_>, u32)> {
-        if sunrise_gameplay_common::game::Side::lan_acting_uuid(&self.server) == Some(uuid)
-            && !sunrise_gameplay_common::game::Side::lan_acting_fake(&self.server)
+    pub(in crate::game) fn player_lookup<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, uuid: u128) -> Option<(PlayerRead<'_>, u32)> {
+        if sunrise_gameplay_common::game::Side::lan_acting_uuid(&self.server, lp) == Some(uuid)
+            && !sunrise_gameplay_common::game::Side::lan_acting_fake(&self.server, lp)
         {
             return Some((
                 PlayerRead::Acting {
-                    mode: Some(self.common.mode_id()),
-                    body: self.common.pl.player.as_deref(),
-                    abilities: sunrise_gameplay_common::game::Side::acting_abilities(&self.server),
+                    mode: Some(self.common.mode_id(&lp.common)),
+                    body: lp.common.pl.player.as_deref(),
+                    abilities: sunrise_gameplay_common::game::Side::acting_abilities(&self.server, lp),
                     last_death: self.common.level.last_death.as_ref(),
                 },
-                sunrise_gameplay_common::game::Side::lan_acting_entity(&self.server)?,
+                sunrise_gameplay_common::game::Side::lan_acting_entity(&self.server, lp)?,
             ));
         }
         if let Some(guest) = self.cloning_guest(uuid).or_else(|| {
@@ -2155,7 +2149,7 @@ impl crate::game::ServerGame<'_> {
         }) {
             return Some((PlayerRead::Guest(guest), guest.entity_id as u32));
         }
-        if sunrise_gameplay_common::game::Side::lan_acting_uuid(&self.server).is_none()
+        if sunrise_gameplay_common::game::Side::lan_acting_uuid(&self.server, lp).is_none()
             && self.server.serving.is_some()
             && self
                 .common
@@ -2164,12 +2158,12 @@ impl crate::game::ServerGame<'_> {
                 .map(sunrise_sim::lan::playerdata::ints_uuid)
                 == Some(uuid)
         {
-            let body = self.common.pl.player.as_ref()?;
+            let body = lp.common.pl.player.as_ref()?;
             return Some((
                 PlayerRead::Acting {
-                    mode: Some(self.common.mode_id()),
+                    mode: Some(self.common.mode_id(&lp.common)),
                     body: Some(body),
-                    abilities: sunrise_gameplay_common::game::Side::acting_abilities(&self.server),
+                    abilities: sunrise_gameplay_common::game::Side::acting_abilities(&self.server, lp),
                     last_death: self.common.level.last_death.as_ref(),
                 },
                 body.entity_id as u32,

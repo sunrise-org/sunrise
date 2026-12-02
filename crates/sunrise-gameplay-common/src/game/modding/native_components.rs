@@ -213,20 +213,20 @@ pub trait NativeComponentsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         target: mod_api::EntityRef,
         base_damage: f32,
     ) -> Option<f32> {
-        let (_, _, fall, flying) = self.item_combat_actor(attacker)?;
-        if self.entity_level(attacker.entity())?.dimension() != lp.common.lv.dim.key()
-            || self.entity_level(target)?.dimension() != lp.common.lv.dim.key()
+        let (_, _, fall, flying) = self.item_combat_actor(lp, attacker)?;
+        if self.entity_level(lp, attacker.entity())?.dimension() != lp.common.lv.dim.key()
+            || self.entity_level(lp, target)?.dimension() != lp.common.lv.dim.key()
         {
             return None;
         }
         self.native_entity_read_target(lp, target)?;
         let target = self
-            .entity_kind(target)?
+            .entity_kind(lp, target)?
             .id(crate::game::SideAtRef::as_host(&self.at_ref(lp)))?;
         let actor = self
-            .entity_kind(attacker.entity())?
+            .entity_kind(lp, attacker.entity())?
             .id(crate::game::SideAtRef::as_host(&self.at_ref(lp)))?;
-        let source = self.item_resource_damage_source(stack, attacker)?;
+        let source = self.item_resource_damage_source(lp, stack, attacker)?;
         let source = source.damage_type.to_string();
         let effective = self.item_combat_stack(stack);
         let ctx = sunrise_items::enchant::EffectContext {
@@ -248,27 +248,27 @@ pub trait NativeComponentsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         ))
     }
     /// Actor state shared by detached stack queries, without swapping equipment or players.
-    fn item_combat_actor(&self, actor: mod_api::LivingRef) -> Option<(bool, bool, f64, bool)> {
-        self.side_item_combat_actor(actor)
+    fn item_combat_actor(&self, lp: &crate::game::Turn<Self::TurnSide>, actor: mod_api::LivingRef) -> Option<(bool, bool, f64, bool)> {
+        self.side_item_combat_actor(lp, actor)
     }
     fn item_resource_entity_attack_range(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         stack: &ItemStack,
         attacker: mod_api::LivingRef,
     ) -> Option<mod_api::ItemAttackRange> {
         self.items().get(&stack.item)?;
-        let (player, creative, _, _) = self.item_combat_actor(attacker)?;
+        let (player, creative, _, _) = self.item_combat_actor(lp, attacker)?;
         let default =
-            self.living_attribute_value(attacker, "minecraft:entity_interaction_range")?;
+            self.living_attribute_value(lp, attacker, "minecraft:entity_interaction_range")?;
         Some(self.stack_attack_range(Some(stack), player, creative, default))
     }
     fn item_resource_damage_source(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         stack: &ItemStack,
         attacker: mod_api::LivingRef,
     ) -> Option<mod_api::ItemDamageSource> {
         self.items().get(&stack.item)?;
-        let (player, _, fall, flying) = self.item_combat_actor(attacker)?;
+        let (player, _, fall, flying) = self.item_combat_actor(lp, attacker)?;
         let name = self.stack_melee_damage_type(Some(stack), (fall, flying), player);
         self.health_resources.damage.id(&name)?;
         Some(mod_api::ItemDamageSource {

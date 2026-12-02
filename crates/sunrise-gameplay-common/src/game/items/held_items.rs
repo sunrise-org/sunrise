@@ -531,18 +531,18 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `Player.resetAttackStrengthTicker`.
-    fn reset_attack_strength(&mut self) {
-        self.side_reset_attack_strength();
+    fn reset_attack_strength(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        self.side_reset_attack_strength(lp);
     }
 
     /// `Attributes.ATTACK_SPEED` with main-hand and haste/fatigue modifiers.
-    fn main_hand_attack_speed(&self) -> f64 {
-        self.side_main_hand_attack_speed()
+    fn main_hand_attack_speed(&self, lp: &crate::game::Turn<Self::TurnSide>) -> f64 {
+        self.side_main_hand_attack_speed(lp)
     }
 
     /// `ServerPlayer.getKnownMovement` of the acting or window player.
-    fn known_player_movement(&self) -> Vec3 {
-        self.side_known_player_movement()
+    fn known_player_movement(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Vec3 {
+        self.side_known_player_movement(lp)
     }
 
     /// Equipment attribute modifiers (`LivingEntity.collectEquipmentChanges`).
@@ -623,7 +623,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let range = self
             .held(&lp.common)
             .and_then(|stack| self.attack_range_component(stack));
-        range.is_none_or(|r| attack_range_contains(&r, distance, self.own_player_is_creative()))
+        range.is_none_or(|r| attack_range_contains(&r, distance, self.own_player_is_creative(lp)))
     }
 
     /// The stack's `blocks_attacks`, gated by `shield_block` item abilities.
@@ -708,7 +708,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         state: sunrise_world::registry::BlockStateId,
         harvest: &mut bool,
     ) {
-        let player = self.own_entity_id() as u32;
+        let player = self.own_entity_id(lp) as u32;
         let _dispatching = HarvestDispatch::enter();
         self.native_can_harvest_block(lp, player, pos, state, harvest);
         if mod_api::__private::listened(mod_api::HookId::PlayerHarvestCheck) {
@@ -751,7 +751,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 mod_api::HookId::DestroyProgress,
                 state,
             )
-            && let Some(player) = self.side_destroy_progress_player_ref()
+            && let Some(player) = self.side_destroy_progress_player_ref(lp)
         {
             let mut answer = None;
             let _dispatching = DestroyProgressDispatch::enter();
@@ -787,7 +787,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if mod_api::__private::listened(mod_api::HookId::PlayerBreakSpeed) {
             let _dispatching = BreakSpeedDispatch::enter();
             self.native_player_break_speed(lp, 
-                self.own_entity_id() as u32,
+                self.own_entity_id(lp) as u32,
                 pos,
                 state.0,
                 speed,
@@ -811,12 +811,12 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `Consumable.emitParticlesAndSounds(user.getRandom(), user, stack, count)`.
     fn emit_consume(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         consumable: &super::item_use_common::ItemConsumable,
         stack: &ItemStack,
         count: i32,
     ) {
-        self.side_emit_consume(consumable, stack, count);
+        self.side_emit_consume(lp, consumable, stack, count);
     }
 
     /// Resolve an item's animation once for the caller's rendering decision.
@@ -887,7 +887,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let own = self.use_duration(lp, &stack);
         let (mut duration, mut canceled) = (own, false);
         let hand = self.hand;
-        let __own = self.own_entity_id();
+        let __own = self.own_entity_id(lp);
         self.native_living_entity_use_item_start(&mut *lp, 
             &stack,
             Some(__own),
@@ -963,7 +963,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let before = super::item_use_common::ticks_left(lp.common.pl.use_duration, ticks);
         let (mut remaining, mut canceled) = (before, false);
         let hand = self.used_hand(&lp.common).unwrap_or(self.hand);
-        let __own = self.own_entity_id();
+        let __own = self.own_entity_id(lp);
         self.native_living_entity_use_item_tick(&mut *lp, 
             stack,
             Some(__own),
@@ -987,7 +987,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let using = lp.common.pl.using;
         let remaining = super::item_use_common::ticks_left(lp.common.pl.use_duration, ticks);
         if remaining > 0 {
-            let __own = self.own_entity_id();
+            let __own = self.own_entity_id(lp);
             self.native_on_use_tick(&mut *lp, stack, Some(__own), remaining);
         }
         lp.common.pl.using == using
@@ -1006,7 +1006,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let mut canceled = false;
         let remaining = super::item_use_common::ticks_left(lp.common.pl.use_duration, ticks);
         let hand = self.hand;
-        let __own = self.own_entity_id();
+        let __own = self.own_entity_id(lp);
         self.native_living_entity_use_item_stop(&mut *lp, 
             stack,
             Some(__own),
@@ -1021,7 +1021,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn mod_release_using(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, stack: &ItemStack, ticks: u32) {
         let mut used = false;
         let remaining = super::item_use_common::ticks_left(lp.common.pl.use_duration, ticks);
-        let __own = self.own_entity_id();
+        let __own = self.own_entity_id(lp);
         self.native_release_using(&mut *lp, stack, Some(__own), remaining, &mut used);
         if used {
             self.side_apply_use_cooldown(stack);
@@ -1039,7 +1039,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if !mod_api::__private::enabled_listened(mod_api::HookId::CanEat) {
             return vanilla;
         }
-        let Some(player) = self.side_acting_player_ref() else {
+        let Some(player) = self.side_acting_player_ref(lp) else {
             return vanilla;
         };
         let mut answer = None;
@@ -1082,7 +1082,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `getPlayerPOVHitResult(level, player, SOURCE_ONLY)` for an empty bucket.
     fn bucket_hit(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<Hit> {
-        let origin = self.aim().map_or([0.0; 3], |(origin, _)| origin);
+        let origin = self.aim(lp).map_or([0.0; 3], |(origin, _)| origin);
         let distance = |p: [f64; 3]| {
             (p[0] - origin[0]).powi(2) + (p[1] - origin[1]).powi(2) + (p[2] - origin[2]).powi(2)
         };
@@ -1127,7 +1127,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     fn bucket_liquid_user(&self, lp: &crate::game::Turn<Self::TurnSide>) -> sunrise_world::level::LiquidUser {
         sunrise_world::level::LiquidUser {
-            entity_id: self.side_bucket_liquid_user_entity_id(),
+            entity_id: self.side_bucket_liquid_user_entity_id(lp),
             creative: lp.common.pl.creative,
         }
     }
@@ -1219,9 +1219,9 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
         let epoch = self.native_lifecycle.epoch()?;
         let server = self.is_logical_server();
-        let level = self.side_current_level_ref()?;
+        let level = self.side_current_level_ref(lp)?;
         let caster = if own {
-            self.side_acting_player_ref()
+            self.side_acting_player_ref(lp)
         } else {
             None
         };
@@ -1376,7 +1376,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 position.y + moved.y,
                 position.z + moved.z,
             );
-            self.side_move_bobber_response(id, position, &mut ground, wanted, moved, &mut velocity);
+            self.side_move_bobber_response(lp, id, position, &mut ground, wanted, moved, &mut velocity);
             if state == State::Flying && (ground.on_ground || ground.horizontal_collision) {
                 velocity = Vec3::ZERO;
             }

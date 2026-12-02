@@ -145,7 +145,7 @@ pub trait CommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         };
         let root = root_owner(owner, pet_owner);
         Some(match self.target_by_uuid(lp, ints_uuid(root))? {
-            Target::Player => self.acting_player_name().to_owned(),
+            Target::Player => self.acting_player_name(lp).to_owned(),
             Target::Guest(conn) => self.command_guest(conn)?.name.clone(),
             Target::Mob(id) => self.scoreboard_name(id, root),
             _ => uuid_text(root),

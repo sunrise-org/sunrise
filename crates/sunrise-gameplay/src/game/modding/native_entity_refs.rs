@@ -64,11 +64,11 @@ impl crate::game::ServerGame<'_> {
     /// `ServerLevel.getEntity(UUID)` for [`LevelRef::entity_by_uuid`]: the level's UUID index,
     /// in place or parked, then the same resolution and visibility as any handle of that level.
     pub fn level_entity_by_uuid(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         uuid: mod_api::EntityUuid,
     ) -> Option<EntityRef> {
-        self.native_level_world(level)?;
+        self.native_level_world(lp, level)?;
         let dimension = level.dimension();
         let uuid = sunrise_sim::lan::playerdata::uuid_ints(uuid.0);
         let mut after = None;
@@ -82,9 +82,9 @@ impl crate::game::ServerGame<'_> {
             let entity = EntityRef::new(level.epoch(), id.get());
             // The level in place asks that the entity's section is accessible, as `entity` does;
             // a parked level's sections are not read here.
-            if let Ok((target, _)) = self.resolve_server_entity_in(entity, dimension)
-                && self.resident_source_target_visible(dimension, target)
-                && (dimension != self.lv.dim.key() || self.entity_target_accessible(target))
+            if let Ok((target, _)) = self.resolve_server_entity_in(lp, entity, dimension)
+                && self.resident_source_target_visible(lp, dimension, target)
+                && (dimension != lp.common.lv.dim.key() || self.entity_target_accessible(lp, target))
             {
                 return Some(entity);
             }
@@ -92,8 +92,8 @@ impl crate::game::ServerGame<'_> {
             after = Some(id);
         }
     }
-    pub(in crate::game::server_side) fn level_entity_candidates(
-        &self,
+    pub(in crate::game::server_side) fn level_entity_candidates<'a>(
+        &'a self, lp: &'a crate::game::server_side::ServerTurn,
         level: LevelRef,
     ) -> impl Iterator<Item = EntityRef> + '_ {
         let mut after = None;
@@ -109,13 +109,11 @@ impl crate::game::ServerGame<'_> {
             Some(key.1.get())
         })
         .filter(move |id| {
-            !self
-                .common
-                .lv
+            !lp.common.lv
                 .persist
                 .removals
                 .iter()
-                .chain(self.common.lv.persist.destroying_vehicles.iter())
+                .chain(lp.common.lv.persist.destroying_vehicles.iter())
                 .any(|target| target_id(*target) == Some(*id))
         })
         .map(move |id| EntityRef::new(level.epoch(), id))
@@ -123,24 +121,24 @@ impl crate::game::ServerGame<'_> {
 
     /// Visit lookup members of the active server level, without spatial filtering.
     pub(in crate::game) fn level_visit_all_entities(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         visit: &mut dyn FnMut(EntityRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, LevelReadError> {
         if !self.common.is_logical_server() {
             return Err(LevelReadError::Unavailable);
         }
-        if !self.level_handle_current(level) {
+        if !self.level_handle_current(lp, level) {
             return Err(LevelReadError::Stale);
         }
-        if level.dimension() != self.common.lv.dim.key() {
+        if level.dimension() != lp.common.lv.dim.key() {
             return Err(LevelReadError::Unavailable);
         }
 
-        for entity in self.level_entity_candidates(level) {
+        for entity in self.level_entity_candidates(lp, level) {
             if self
-                .native_entity_target(entity)
-                .is_some_and(|target| self.entity_target_accessible(target))
+                .native_entity_target(lp, entity)
+                .is_some_and(|target| self.entity_target_accessible(lp, target))
                 && visit(entity).is_break()
             {
                 return Ok(ControlFlow::Break(()));
@@ -167,16 +165,16 @@ impl crate::game::ServerGame<'_> {
 
     /// Where `entity` is resident on the server (`EntityPartState` / `EntityResidency`).
     pub(in crate::game) fn server_entity_residency(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: EntityRef,
     ) -> mod_api::EntityResidency {
         use mod_api::EntityResidency;
         if self.common.native_lifecycle.epoch() != Some(entity.epoch()) {
             return EntityResidency::Gone;
         }
-        match self.server_resident_entity(entity.id()) {
+        match self.server_resident_entity(lp, entity.id()) {
             EntityLookup::Found { location, .. } => {
-                if location.owner.dimension == self.common.lv.dim.key() {
+                if location.owner.dimension == lp.common.lv.dim.key() {
                     EntityResidency::InPlace
                 } else {
                     EntityResidency::OtherLevel
@@ -187,8 +185,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(in crate::game) fn entity_position_accessible(&self, pos: [f64; 3]) -> bool {
-        entity_section_accessible(&self.common.lv.world.chunks, pos)
+    pub(in crate::game) fn entity_position_accessible(&self, lp: &crate::game::server_side::ServerTurn, pos: [f64; 3]) -> bool {
+        entity_section_accessible(&lp.common.lv.world.chunks, pos)
     }
 
     /// Whether `target` is discoverable through `LevelEntityGetter`
@@ -196,31 +194,31 @@ impl crate::game::ServerGame<'_> {
     /// `EntitySectionStorage.getEntities`): players are always ticking
     /// (`Player.isAlwaysTicking`), while other entities require an accessible
     /// section.
-    pub(in crate::game) fn entity_target_accessible(&self, target: Target) -> bool {
+    pub(in crate::game) fn entity_target_accessible(&self, lp: &crate::game::server_side::ServerTurn, target: Target) -> bool {
         match target {
             Target::Player | Target::Guest(_) => true,
-            Target::DragonPart(_) => self.common.lv.entities.dragon.as_ref().is_some_and(|d| {
-                self.entity_position_accessible([d.position.x, d.position.y, d.position.z])
+            Target::DragonPart(_) => lp.common.lv.entities.dragon.as_ref().is_some_and(|d| {
+                self.entity_position_accessible(lp, [d.position.x, d.position.y, d.position.z])
             }),
             _ => self
-                .target_position(target)
-                .is_some_and(|pos| self.entity_position_accessible(pos)),
+                .target_position(lp, target)
+                .is_some_and(|pos| self.entity_position_accessible(lp, pos)),
         }
     }
 
     /// Visit intersecting, readable entities in `ServerLevel.getEntities` query order.
     pub(in crate::game) fn server_level_visit_entities_in(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         min: [f64; 3],
         max: [f64; 3],
         visit: &mut dyn FnMut(EntityRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, LevelReadError> {
-        if !self.level_handle_current(level) {
+        if !self.level_handle_current(lp, level) {
             return Err(LevelReadError::Stale);
         }
         if !min.iter().chain(&max).all(|v| v.is_finite())
-            || level.dimension() != self.common.lv.dim.key()
+            || level.dimension() != lp.common.lv.dim.key()
         {
             return Err(LevelReadError::Unavailable);
         }
@@ -229,7 +227,7 @@ impl crate::game::ServerGame<'_> {
             Vec3::new(max[0], max[1], max[2]),
         );
         let search = SectionSearch::new(bounds);
-        self.file_server_section_members(level);
+        self.file_server_section_members(lp, level);
         let mut after = None;
         loop {
             let candidate = self
@@ -242,21 +240,21 @@ impl crate::game::ServerGame<'_> {
             after = Some(key);
             let (_, (_, id)) = key;
             let entity = EntityRef::new(level.epoch(), id.get());
-            if let Some((target, Some(at))) = self.native_entity_target_with_location(entity)
-                && self.entity_target_accessible(target)
+            if let Some((target, Some(at))) = self.native_entity_target_with_location(lp, entity)
+                && self.entity_target_accessible(lp, target)
                 && self
-                    .query_body(target, at.join, true)
+                    .query_body(lp, target, at.join, true)
                     .is_some_and(|body| bounds.intersects(body))
                 && visit(entity).is_break()
             {
                 return Ok(ControlFlow::Break(()));
             }
         }
-        Ok(self.visit_dragon_query_parts(bounds, &mut |id| {
+        Ok(self.visit_dragon_query_parts(lp, bounds, &mut |id| {
             let entity = EntityRef::new(level.epoch(), id);
             if self
-                .native_entity_target(entity)
-                .is_some_and(|target| self.entity_target_accessible(target))
+                .native_entity_target(lp, entity)
+                .is_some_and(|target| self.entity_target_accessible(lp, target))
             {
                 visit(entity)
             } else {
@@ -267,7 +265,7 @@ impl crate::game::ServerGame<'_> {
 
     /// File the rows admitted since the last query. One walk over the families files every
     /// member they hold at its position; only the rows no family walk reaches resolve one by one.
-    pub(in crate::game::server_side) fn file_server_section_members(&self, level: LevelRef) {
+    pub(in crate::game::server_side) fn file_server_section_members(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) {
         let table = &self.common.resident_entities.table;
         if !table
             .borrow_mut()
@@ -277,7 +275,7 @@ impl crate::game::ServerGame<'_> {
         }
         {
             let mut table = table.borrow_mut();
-            crate::game::server_side::pick_entity_server::visit_server_section_members(
+            crate::game::server_side::pick_entity_server::visit_server_section_members(lp, 
                 self,
                 &mut |_, _, id, position| {
                     if let Some(id) = std::num::NonZeroU32::new(id) {
@@ -294,8 +292,8 @@ impl crate::game::ServerGame<'_> {
             let Some(id) = next else { break };
             after = Some(id);
             let entity = EntityRef::new(level.epoch(), id.get());
-            if let Some(target) = self.native_entity_target(entity)
-                && let Some(position) = self.target_position(target)
+            if let Some(target) = self.native_entity_target(lp, entity)
+                && let Some(position) = self.target_position(lp, target)
             {
                 table.borrow_mut().file_section_member(id, position);
             }
@@ -303,18 +301,18 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn query_body(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         target: Target,
         join: JoinSeq,
         server: bool,
     ) -> Option<Aabb> {
         match target {
-            Target::Player if self.common.mode_id() != 3 => {
-                let guest = self.native_target_guest(target)?;
+            Target::Player if self.common.mode_id(&lp.common) != 3 => {
+                let guest = self.native_target_guest(lp, target)?;
                 if !guest.participates_in_player_simulation() || !guest.placed {
                     return None;
                 }
-                self.common.pl.player.as_ref().map(|p| p.bounds())
+                lp.common.pl.player.as_ref().map(|p| p.bounds())
             }
             Target::Guest(conn) => self
                 .command_guest(conn)
@@ -324,49 +322,41 @@ impl crate::game::ServerGame<'_> {
                         && guest.game_mode != 3
                 })
                 .map(|guest| guest.bounds()),
-            Target::Other(_) if server => self
-                .server
-                .lv
+            Target::Other(_) if server => lp.lv
                 .others
                 .0
-                .get(self.server.lv.others.0.locate(join)?)?
+                .get(lp.lv.others.0.locate(join)?)?
                 .display_marker_or_interaction_bounds(),
             Target::Hook(id) if server => self
-                .fishing_hooks_here()
+                .fishing_hooks_here(lp)
                 .find_map(|(hook, _)| (hook.id() == id).then(|| hook.bounds())),
-            Target::Dragon(_) => self
-                .common
-                .lv
+            Target::Dragon(_) => lp.common.lv
                 .entities
                 .dragon
                 .as_ref()
                 .map(|d| d.body_bounds()),
-            Target::Frame(_) => self
-                .common
-                .lv
+            Target::Frame(_) => lp.common.lv
                 .entities
                 .item_frames
-                .get(self.common.lv.entities.item_frames.locate(join)?)
+                .get(lp.common.lv.entities.item_frames.locate(join)?)
                 .map(|f| aabb_extents(f.bounds())),
-            Target::Painting(_) => self
-                .common
-                .lv
+            Target::Painting(_) => lp.common.lv
                 .entities
                 .paintings
-                .get(self.common.lv.entities.paintings.locate(join)?)
+                .get(lp.common.lv.entities.paintings.locate(join)?)
                 .map(|p| aabb_extents(p.bounds())),
-            Target::Mob(_) => list_query_body(&self.common.lv.entities.mobs, join),
-            Target::Item(_) => list_query_body(&self.common.lv.entities.dropped, join),
-            Target::Orb(_) => list_query_body(&self.common.lv.entities.orbs, join),
-            Target::Boat(_) => list_query_body(&self.common.lv.entities.boats, join),
-            Target::Cart(_) => list_query_body(&self.common.lv.entities.carts, join),
-            Target::Stand(_) => list_query_body(&self.common.lv.entities.armor_stands, join),
-            Target::Tnt(_) => list_query_body(&self.common.lv.entities.tnts, join),
-            Target::Falling(_) => list_query_body(&self.common.lv.entities.falling, join),
-            Target::Projectile(_) => list_query_body(&self.common.lv.entities.projectiles, join),
-            Target::Rocket(_) => list_query_body(&self.common.lv.entities.rockets, join),
-            Target::Trident(_) => list_query_body(&self.common.lv.entities.tridents, join),
-            Target::General(_) => list_query_body(&self.common.lv.entities.general.rows, join),
+            Target::Mob(_) => list_query_body(&lp.common.lv.entities.mobs, join),
+            Target::Item(_) => list_query_body(&lp.common.lv.entities.dropped, join),
+            Target::Orb(_) => list_query_body(&lp.common.lv.entities.orbs, join),
+            Target::Boat(_) => list_query_body(&lp.common.lv.entities.boats, join),
+            Target::Cart(_) => list_query_body(&lp.common.lv.entities.carts, join),
+            Target::Stand(_) => list_query_body(&lp.common.lv.entities.armor_stands, join),
+            Target::Tnt(_) => list_query_body(&lp.common.lv.entities.tnts, join),
+            Target::Falling(_) => list_query_body(&lp.common.lv.entities.falling, join),
+            Target::Projectile(_) => list_query_body(&lp.common.lv.entities.projectiles, join),
+            Target::Rocket(_) => list_query_body(&lp.common.lv.entities.rockets, join),
+            Target::Trident(_) => list_query_body(&lp.common.lv.entities.tridents, join),
+            Target::General(_) => list_query_body(&lp.common.lv.entities.general.rows, join),
             _ => None,
         }
     }
@@ -399,7 +389,7 @@ impl crate::game::ServerGame<'_> {
     /// as vanilla's roll does. None for a refused write, a stale or parked handle, a client, an
     /// unloaded or out-of-height position, and an `entity` that names nothing.
     pub(in crate::game) fn level_block_drops(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         tool: Option<&ItemStack>,
@@ -408,17 +398,17 @@ impl crate::game::ServerGame<'_> {
         if self.entity_ids_exhausted() {
             return None;
         }
-        if !self.native_level_write_allowed(level, pos)
-            || self.common.lv.dim.key() != level.dimension()
+        if !self.native_level_write_allowed(lp, level, pos)
+            || lp.common.lv.dim.key() != level.dimension()
         {
             return None;
         }
         if let Some(entity) = entity {
-            self.native_entity_target(entity)?;
+            self.native_entity_target(lp, entity)?;
         }
-        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let at = sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]);
-        Some(self.with_level(|_, level, _| {
+        Some(self.with_level(lp, |_, level, _| {
             crate::game::server_side::spill::block_drops_of(level, at, state, tool, entity)
         }))
     }
@@ -429,7 +419,7 @@ impl crate::game::ServerGame<'_> {
     /// missing table, a stale handle or one of a parked level, a client, and an `entity` that
     /// names nothing.
     pub fn level_roll_loot(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         table: &str,
         origin: [f64; 3],
@@ -437,62 +427,62 @@ impl crate::game::ServerGame<'_> {
         entity: Option<EntityRef>,
     ) -> Option<Vec<ItemStack>> {
         if !self.common.is_logical_server()
-            || !self.level_handle_current(level)
-            || self.common.lv.dim.key() != level.dimension()
+            || !self.level_handle_current(lp, level)
+            || lp.common.lv.dim.key() != level.dimension()
             || !world_items!(self).has_loot_table(table)
         {
             return None;
         }
         let this = match entity {
             Some(entity) => {
-                let target = self.native_entity_target(entity)?;
-                Some(self.target_loot_entity(target))
+                let target = self.native_entity_target(lp, entity)?;
+                Some(self.target_loot_entity(lp, target))
             }
             None => None,
         };
-        self.roll_table_at(table, Some(origin), tool, this.as_ref())
+        self.roll_table_at(lp, table, Some(origin), tool, this.as_ref())
     }
     /// Set a block through Level.setBlock. Typed errors distinguish stale/unavailable
     /// levels; Ok(false) preserves vanilla's position/no-change refusal.
     pub fn level_set_block(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         state: BlockStateId,
         flags: BlockUpdateFlags,
     ) -> Result<bool, mod_api::LevelWriteError> {
-        if !self.native_level_write_position(level, pos)? {
+        if !self.native_level_write_position(lp, level, pos)? {
             return Ok(false);
         }
-        if let Some(mut host) = super::journal_level_write::JournalLevelWrite::new(self, level) {
-            return Ok(host.write_block(pos, state, flags.bits()));
+        if let Some(mut host) = super::journal_level_write::JournalLevelWrite::new(lp, self, level) {
+            return Ok(host.write_block(lp, pos, state, flags.bits()));
         }
-        Ok(self.native_set_block(level.dimension_id(), pos, state, flags.bits()))
+        Ok(self.native_set_block(lp, level.dimension_id(), pos, state, flags.bits()))
     }
     /// Set or clear the mod-published connection group at `pos`.
     /// Returns `Ok(true)` if changed, `Ok(false)` if unchanged, unloaded, out of height, or
     /// fenced, and `Err(LevelWriteError::Stale | Unavailable)` for stale or non-writable levels.
     pub(in crate::game) fn level_set_connection_group(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         group: Option<u64>,
     ) -> Result<bool, mod_api::LevelWriteError> {
-        if !self.native_level_write_position(level, pos)? {
+        if !self.native_level_write_position(lp, level, pos)? {
             return Ok(false);
         }
-        Ok(self.journal_edit_connection_cell(pos, CellEdit::Group(group)))
+        Ok(self.journal_edit_connection_cell(lp, pos, CellEdit::Group(group)))
     }
     /// Set or clear the mod-published appearance at `pos`, in the cell the connection group
     /// lives in. Returns as [`Self::level_set_connection_group`]; a state the game does not
     /// know is refused with `Ok(false)`.
     pub(in crate::game) fn level_set_appearance(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         appearance: Option<mod_api::Appearance>,
     ) -> Result<bool, mod_api::LevelWriteError> {
-        if !self.native_level_write_position(level, pos)? {
+        if !self.native_level_write_position(lp, level, pos)? {
             return Ok(false);
         }
         use sunrise_gameplay_common::game::api_values::TryIntoEngine as _;
@@ -508,28 +498,28 @@ impl crate::game::ServerGame<'_> {
             }
             None => None,
         };
-        Ok(self.journal_edit_connection_cell(pos, CellEdit::Appearance(appearance)))
+        Ok(self.journal_edit_connection_cell(lp, pos, CellEdit::Appearance(appearance)))
     }
 
     pub(in crate::game) fn level_set_block_property(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         key: &str,
         value: &str,
         flags: BlockUpdateFlags,
     ) -> Result<bool, LevelWriteError> {
-        self.with_server_level_mut(
+        self.with_server_level_mut(lp, 
             level,
             LevelWriteError::Unavailable,
             LevelWriteError::Stale,
             Some(LevelWriteError::InTransaction),
             |game, lp| {
-                if !game.native_level_write_position(level, pos)? {
+                if !game.native_level_write_position(lp, level, pos)? {
                     return Ok(false);
                 }
                 let [x, y, z] = pos;
-                let state = game.lv.world.block(x, y, z);
+                let state = lp.common.lv.world.block(x, y, z);
                 let Some(id) = sunrise_gameplay_common::game::native_hooks::property_change(
                     game.pack.assets.registry,
                     state,
@@ -538,7 +528,7 @@ impl crate::game::ServerGame<'_> {
                 ) else {
                     return Ok(false);
                 };
-                game.level_set_block(level, pos, id, flags)
+                game.level_set_block(lp, level, pos, id, flags)
             },
         )
     }
@@ -546,33 +536,33 @@ impl crate::game::ServerGame<'_> {
     /// fitted to the loaded blocks around it. A position that is not loaded or outside the
     /// world gives `state` back.
     pub fn level_update_from_neighbour_shapes(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         state: BlockStateId,
     ) -> Result<BlockStateId, mod_api::LevelWriteError> {
-        if !self.native_level_write_position(level, pos)? {
+        if !self.native_level_write_position(lp, level, pos)? {
             return Ok(state);
         }
         let at = sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]);
         let fitted = self
-            .with_level(|b, level, ticks| b.update_from_neighbour_shapes(level, ticks, at, state));
-        let _ = self.server_process_level_events();
+            .with_level(lp, |b, level, ticks| b.update_from_neighbour_shapes(level, ticks, at, state));
+        let _ = self.server_process_level_events(lp);
         Ok(fitted)
     }
     /// Remove a block in place (`Level.removeBlock`), preserving its fluid.
-    pub fn level_remove_block(&mut self, level: LevelRef, pos: [i32; 3], moved: bool) -> bool {
-        if !self.native_level_write_allowed(level, pos)
-            || self.common.lv.dim.key() != level.dimension()
+    pub fn level_remove_block(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: LevelRef, pos: [i32; 3], moved: bool) -> bool {
+        if !self.native_level_write_allowed(lp, level, pos)
+            || lp.common.lv.dim.key() != level.dimension()
         {
             return false;
         }
-        if let Some(mut host) = super::journal_level_write::JournalLevelWrite::new(self, level) {
+        if let Some(mut host) = super::journal_level_write::JournalLevelWrite::new(lp, self, level) {
             return mod_api::LevelWriteHost::remove_block(&mut host, pos, moved);
         }
-        let (state, flags) = self.level_removal_write(pos, moved);
+        let (state, flags) = self.level_removal_write(lp, pos, moved);
         let changed = self.set_block_live(pos, state, flags, false);
-        let _ = self.server_process_level_events();
+        let _ = self.server_process_level_events(lp);
         changed
     }
     /// Tell the neighbours of `pos` that a block changed there, as vanilla's own writes do:
@@ -584,20 +574,20 @@ impl crate::game::ServerGame<'_> {
     /// the one that changed. False, with nothing done, off the level in place, for a position
     /// that isn't loaded, or for a `source` that is no block state.
     pub(in crate::game) fn level_update_neighbors(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         source: BlockStateId,
         update: NeighbourUpdate,
     ) -> Result<bool, mod_api::LevelWriteError> {
-        if !self.native_level_write_position(level, pos)? {
+        if !self.native_level_write_position(lp, level, pos)? {
             return Ok(false);
         }
         let at = sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]);
-        self.with_level(|b, level, ticks| {
+        self.with_level(lp, |b, level, ticks| {
             b.neighbour_update(level, ticks, at, b.block(source), update)
         });
-        let _ = self.server_process_level_events();
+        let _ = self.server_process_level_events(lp);
         Ok(true)
     }
     /// Tell the block at `pos` that `source`'s block beside it changed (`Level.neighborChanged`),
@@ -605,17 +595,17 @@ impl crate::game::ServerGame<'_> {
     /// with nothing done, as for `update_neighbors`: off the level in place, for a position that
     /// isn't loaded, or for a `source` that is no block state.
     pub(in crate::game) fn level_neighbor_changed(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         source: BlockStateId,
     ) -> Result<bool, mod_api::LevelWriteError> {
-        if !self.native_level_write_position(level, pos)? {
+        if !self.native_level_write_position(lp, level, pos)? {
             return Ok(false);
         }
         let at = sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]);
-        self.with_level(|b, level, ticks| b.neighbor_changed_at(level, ticks, at, b.block(source)));
-        let _ = self.server_process_level_events();
+        self.with_level(lp, |b, level, ticks| b.neighbor_changed_at(level, ticks, at, b.block(source)));
+        let _ = self.server_process_level_events(lp);
         Ok(true)
     }
     /// Loaded server levels in `MinecraftServer.getAllLevels` dimension order.
@@ -645,7 +635,7 @@ impl crate::game::ServerGame<'_> {
     /// None means nothing broke: air, a refused write, a stale handle, a client, an
     /// unloaded/out-of-height position, or a parked level.
     pub fn level_destroy_block(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         drop: bool,
@@ -653,20 +643,20 @@ impl crate::game::ServerGame<'_> {
         breaker: Option<EntityRef>,
         collect: bool,
     ) -> Option<Vec<ItemStack>> {
-        if !self.native_level_write_position(level, pos).ok()? {
+        if !self.native_level_write_position(lp, level, pos).ok()? {
             return None;
         }
         if let Some(entity) = breaker
-            && (self.native_entity_target(entity).is_none() || !self.native_entity_here(entity))
+            && (self.native_entity_target(lp, entity).is_none() || !self.native_entity_here(entity))
         {
             return None;
         }
         let [x, y, z] = pos;
         let at = sunrise_core::position::BlockPos::new(x, y, z);
-        if let Some(mut write) = super::journal_level_write::JournalLevelWrite::new(self, level) {
-            return write.destroy_block(pos, drop, tool, breaker, collect);
+        if let Some(mut write) = super::journal_level_write::JournalLevelWrite::new(lp, self, level) {
+            return write.destroy_block(lp, pos, drop, tool, breaker, collect);
         }
-        let (changed, drops) = self.with_level(|b, level, ticks| {
+        let (changed, drops) = self.with_level(lp, |b, level, ticks| {
             level.drop_tool = Some(((pos[0], pos[1], pos[2]), tool.cloned()));
             level.drop_entity = breaker;
             level.drop_breaker_at = breaker.map(|_| at);
@@ -679,17 +669,17 @@ impl crate::game::ServerGame<'_> {
                 pos: event_pos,
                 event: "minecraft:block_destroy",
                 state: Some(state),
-            }) = self.common.lv.level_events.last()
+            }) = lp.common.lv.level_events.last()
             && event_pos == at
         {
-            self.common.lv.level_events.pop();
+            lp.common.lv.level_events.pop();
             Some(state)
         } else {
             None
         };
-        let _ = self.server_process_level_events();
+        let _ = self.server_process_level_events(lp);
         if let Some(state) = destroyed_state {
-            self.post_destroy_block_game_event(pos, state, breaker);
+            self.post_destroy_block_game_event(lp, pos, state, breaker);
         }
         changed.then_some(drops)
     }
@@ -700,31 +690,31 @@ impl crate::game::ServerGame<'_> {
     /// particles, the removal or the `block_destroy` game event. With `collect`, the stacks
     /// come back instead of spawning. None for air and where `level_destroy_block` refuses.
     pub fn level_drop_resources(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         tool: Option<&ItemStack>,
         breaker: Option<EntityRef>,
         collect: bool,
     ) -> Option<Vec<ItemStack>> {
-        if !self.native_level_write_position(level, pos).ok()? {
+        if !self.native_level_write_position(lp, level, pos).ok()? {
             return None;
         }
         if let Some(entity) = breaker
-            && (self.native_entity_target(entity).is_none() || !self.native_entity_here(entity))
+            && (self.native_entity_target(lp, entity).is_none() || !self.native_entity_here(entity))
         {
             return None;
         }
         let [x, y, z] = pos;
-        let state = self.common.lv.world.block(x, y, z);
+        let state = lp.common.lv.world.block(x, y, z);
         if self.common.res.behaviours().is_air(state) {
             return None;
         }
-        if let Some(mut write) = super::journal_level_write::JournalLevelWrite::new(self, level) {
-            return Some(write.drop_resources(pos, state, tool, breaker, collect));
+        if let Some(mut write) = super::journal_level_write::JournalLevelWrite::new(lp, self, level) {
+            return Some(write.drop_resources(lp, pos, state, tool, breaker, collect));
         }
         let at = sunrise_core::position::BlockPos::new(x, y, z);
-        let drops = self.with_level(|b, level, ticks| {
+        let drops = self.with_level(lp, |b, level, ticks| {
             level.drop_tool = Some(((x, y, z), tool.cloned()));
             level.drop_entity = breaker;
             level.drop_breaker_at = breaker.map(|_| at);
@@ -732,12 +722,12 @@ impl crate::game::ServerGame<'_> {
             b.drop_resources(level, ticks, at, state);
             level.drop_into.take().unwrap_or_default()
         });
-        let _ = self.server_process_level_events();
+        let _ = self.server_process_level_events(lp);
         Some(drops)
     }
 
     pub(in crate::game) fn post_destroy_block_game_event(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         breaker: Option<EntityRef>,
@@ -753,62 +743,61 @@ impl crate::game::ServerGame<'_> {
                 source_entity: breaker,
                 affected_state: Some(api_state),
             };
-            if self.post_contextual_game_event("minecraft:block_destroy", at, context) {
+            if self.post_contextual_game_event(lp, "minecraft:block_destroy", at, context) {
                 return;
             }
         }
         // If a deferred transaction's breaker left before commit, still emit block_destroy without a source.
-        self.post_block_game_event("minecraft:block_destroy", pos, None, Some(state));
+        self.post_block_game_event(lp, "minecraft:block_destroy", pos, None, Some(state));
     }
 
     /// Send `ServerLevel.destroyBlockProgress` in this level: stages 0..9 show a crack,
     /// any other stage removes it. A machine uses a stable negative breaker id.
     pub(in crate::game) fn level_set_break_progress(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         breaker: i32,
         pos: [i32; 3],
         progress: i32,
     ) -> bool {
-        if !self.native_level_write_allowed(level, pos)
-            || self.common.lv.dim.key() != level.dimension()
+        if !self.native_level_write_allowed(lp, level, pos)
+            || lp.common.lv.dim.key() != level.dimension()
         {
             return false;
         }
-        self.after_commit(After::BreakProgress(breaker, pos, progress));
+        self.after_commit(lp, After::BreakProgress(breaker, pos, progress));
         true
     }
     /// `Level.sendBlockUpdated`: queue the block at `pos` to be sent to the clients again.
-    pub fn level_send_block_updated(&mut self, level: LevelRef, pos: [i32; 3]) -> bool {
-        if !self.native_level_write_allowed(level, pos)
-            || self.common.lv.dim.key() != level.dimension()
+    pub fn level_send_block_updated(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: LevelRef, pos: [i32; 3]) -> bool {
+        if !self.native_level_write_allowed(lp, level, pos)
+            || lp.common.lv.dim.key() != level.dimension()
         {
             return false;
         }
-        self.common.notify_block_clients((pos[0], pos[1], pos[2]));
+        self.common.notify_block_clients(&mut lp.common, (pos[0], pos[1], pos[2]));
         true
     }
     /// Apply bone meal to the block at `pos` as a dispenser does (`BoneMealItem.growCrop`, then
     /// `growWaterPlant`): the mods' `bonemeal` hook first, level event 1505 when something grew.
     /// False for a refused write, a stale or parked handle, a client, and a block that did not
     /// grow.
-    pub fn level_bone_meal(&mut self, level: LevelRef, pos: [i32; 3]) -> bool {
-        if !self.native_level_write_allowed(level, pos)
-            || self.common.lv.dim.key() != level.dimension()
+    pub fn level_bone_meal(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: LevelRef, pos: [i32; 3]) -> bool {
+        if !self.native_level_write_allowed(lp, level, pos)
+            || lp.common.lv.dim.key() != level.dimension()
         {
             return false;
         }
         let at = sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]);
         let mut stack = sunrise_items::items::ItemStack::new("minecraft:bone_meal", 1);
-        let ask = self.bonemeal(at, false, &mut stack);
-        let grown = self.with_level(|b, level, ticks| {
+        let ask = self.bonemeal(lp, at, false, &mut stack);
+        let grown = self.with_level(lp, |b, level, ticks| {
             ask.crop
                 .unwrap_or_else(|| b.grow_crop(level, ticks, at, ask.check))
                 || b.grow_water_plant(level, ticks, at, None)
         });
         if grown {
-            self.common
-                .lv
+            lp.common.lv
                 .level_events
                 .push(sunrise_world::level::LevelEvent::LevelEvent {
                     id: 1505,
@@ -817,50 +806,50 @@ impl crate::game::ServerGame<'_> {
                     source: None,
                 });
         }
-        let _ = self.server_process_level_events();
+        let _ = self.server_process_level_events(lp);
         grown
     }
     /// Set the biome of the cell holding `pos` to `biome` (`/fillbiome` for one cell). False for a
     /// refused write, a stale or parked handle, a client, an unknown biome and an unchanged cell.
-    pub fn level_set_biome(&mut self, level: LevelRef, pos: [i32; 3], biome: &str) -> bool {
-        if !self.native_level_write_allowed(level, pos)
-            || self.common.lv.dim.key() != level.dimension()
+    pub fn level_set_biome(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: LevelRef, pos: [i32; 3], biome: &str) -> bool {
+        if !self.native_level_write_allowed(lp, level, pos)
+            || lp.common.lv.dim.key() != level.dimension()
         {
             return false;
         }
-        self.set_biome_at(pos, biome)
+        self.set_biome_at(lp, pos, biome)
     }
     /// One residency boundary for state-bearing block writes; position refusal is vanilla.
     pub(in crate::game) fn native_level_write_position(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Result<bool, mod_api::LevelWriteError> {
-        let world = self.native_level_world_result(level)?;
-        if self.common.lv.dim.key() != level.dimension() {
+        let world = self.native_level_world_result(lp, level)?;
+        if lp.common.lv.dim.key() != level.dimension() {
             return Err(mod_api::LevelWriteError::Unavailable);
         }
-        Ok(!self.common.lv.world.carrier_fences.locks_cell(&pos)
+        Ok(!lp.common.lv.world.carrier_fences.locks_cell(&pos)
             && world.loaded(pos[0], pos[2])
             && world.shape.contains_y(pos[1]))
     }
-    pub fn native_level_write_allowed(&self, level: LevelRef, pos: [i32; 3]) -> bool {
+    pub fn native_level_write_allowed(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef, pos: [i32; 3]) -> bool {
         // A carrier transfer fence holds this cell: every mod write
         // through the level gate refuses while the operation runs.
-        !self.common.lv.world.carrier_fences.locks_cell(&pos)
+        !lp.common.lv.world.carrier_fences.locks_cell(&pos)
             && self.common.is_logical_server()
-            && self.level_handle_current(level)
-            && self.common.lv.world.loaded(pos[0], pos[2])
-            && self.common.lv.world.shape.contains_y(pos[1])
+            && self.level_handle_current(lp, level)
+            && lp.common.lv.world.loaded(pos[0], pos[2])
+            && lp.common.lv.world.shape.contains_y(pos[1])
     }
 
     /// Server-side `Entity.getType`: `minecraft:zombie`. API 373.
     pub(in crate::game) fn server_entity_kind(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: EntityRef,
     ) -> Option<mod_api::EntityTypeKey> {
-        match self.native_entity_read_target(entity) {
-            Some(target) => self.native_entity_kind_key(target),
+        match self.native_entity_read_target(lp, entity) {
+            Some(target) => self.native_entity_kind_key(lp, target),
             None => {
                 if self.common.native_lifecycle.epoch() == Some(entity.epoch())
                     && let Some((_, mob)) = self.mob_in_other_level(entity.id())
@@ -875,7 +864,7 @@ impl crate::game::ServerGame<'_> {
     /// entity that has none yet gets it now, as a new vanilla entity does.
     /// On a client, the one the server added it with (a player's is its
     /// profile's). API 373.
-    pub fn entity_uuid(&mut self, entity: EntityRef) -> Option<u128> {
+    pub fn entity_uuid(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<u128> {
         if self.common.native_lifecycle.epoch() == Some(entity.epoch())
             && self.mob_in_other_level(entity.id()).is_some()
         {
@@ -887,22 +876,22 @@ impl crate::game::ServerGame<'_> {
                 .resident_uuid(entity.id())
                 .map(uuid_from_words);
         }
-        let words = match self.native_entity_target(entity)? {
+        let words = match self.native_entity_target(lp, entity)? {
             Target::Player => {
-                let dimension = self.current_player_resident_location()?.owner.dimension;
+                let dimension = self.current_player_resident_location(lp)?.owner.dimension;
                 return self
-                    .known_resident_entity_uuid_at(dimension, entity.id())
+                    .known_resident_entity_uuid_at(lp, dimension, entity.id())
                     .map(uuid_from_words);
             }
             Target::Guest(conn) => return self.command_guest(conn).map(|g| g.uuid),
-            _ => self.uuid_for(entity.id()),
+            _ => self.uuid_for(lp, entity.id()),
         };
         Some(uuid_from_words(words))
     }
     /// The level the entity is in on the server (`Entity.level`).
-    pub(in crate::game) fn server_entity_level(&self, entity: EntityRef) -> Option<LevelRef> {
-        let key = match self.native_entity_target(entity) {
-            Some(t) => self.target_level(t).key(),
+    pub(in crate::game) fn server_entity_level(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<LevelRef> {
+        let key = match self.native_entity_target(lp, entity) {
+            Some(t) => self.target_level(lp, t).key(),
             None if self.common.native_lifecycle.epoch() == Some(entity.epoch()) => {
                 self.mob_in_other_level(entity.id())?.0.key()
             }

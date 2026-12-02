@@ -189,7 +189,7 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
             world: &lp.common.lv.world,
             properties: &self.pack.assets.properties,
             biomes: || world_biomes!(self).as_ref(),
-            biome_zoom: || self.side_state().streaming_state().biome_zoom,
+            biome_zoom: || self.side_state().streaming_state(lp).biome_zoom,
             sea_level: || self.weather_sea_level(lp),
             rain: || weather_flags(self.weather_levels(lp, 1.0)).0,
         };

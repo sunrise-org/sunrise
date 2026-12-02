@@ -4,13 +4,13 @@ use sunrise_core::position::BlockPos;
 impl crate::game::ServerGame<'_> {
     /// `Player.canGlide`: not flying, airborne, not riding, no levitation, and
     /// a glider that its next point of wear won't break.
-    pub(in crate::game::server_side) fn guest_can_glide(&mut self, conn: u32) -> Option<bool> {
+    pub(in crate::game::server_side) fn guest_can_glide(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) -> Option<bool> {
         let g = self.server.lan.as_ref()?.hub.guest(conn)?;
         if g.abilities.flying || g.on_ground || g.vehicle.is_some() {
             return Some(false);
         }
-        self.as_guest(conn, |game, lp| {
-            game.glider_worn() && game.pl.potion_effects.get("levitation").is_none()
+        self.as_guest(lp, conn, |game, lp| {
+            game.glider_worn(&lp.common) && lp.common.pl.potion_effects.get("levitation").is_none()
         })
     }
     /// `LivingEntity.updateFallFlying` on the server, once a tick for a
@@ -18,7 +18,7 @@ impl crate::game::ServerGame<'_> {
     /// 20th tick wears the glider by one, and every 10th is an
     /// `elytra_glide` game event. Entity.checkFallDistanceAccumulation runs
     /// first: a glide that isn't diving keeps the fall distance at 1.
-    pub fn guest_glide_tick(&mut self, conn: u32, fell: f64) {
+    pub fn guest_glide_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, fell: f64) {
         let Some(creative) = self.server.lan.as_mut().and_then(|host| {
             host.hub
                 .update_guest(conn, |g| {
@@ -41,14 +41,14 @@ impl crate::game::ServerGame<'_> {
         }) else {
             return;
         };
-        if self.guest_can_glide(conn) != Some(true) {
+        if self.guest_can_glide(lp, conn) != Some(true) {
             if let Some(host) = self.server.lan.as_mut() {
                 let _ = host.hub.update_guest(conn, |g| g.fall_flying = false);
             }
             return;
         }
-        self.as_guest(conn, |game, lp| {
-            let Some(p) = game.pl.player.as_mut() else {
+        self.as_guest(lp, conn, |game, lp| {
+            let Some(p) = lp.common.pl.player.as_mut() else {
                 return;
             };
             // updateFallFlying: last tick's count plus one; LivingEntity.tick
@@ -62,8 +62,8 @@ impl crate::game::ServerGame<'_> {
             if (next / 10) % 2 == 0 && !creative {
                 game.wear_glider(1);
             }
-            let ctx = game.player_context(None);
-            game.post_game_event("minecraft:elytra_glide", at, ctx);
+            let ctx = game.player_context(lp, None);
+            game.post_game_event(lp, "minecraft:elytra_glide", at, ctx);
         });
     }
     /// `Entity.isInWall`: a suffocating block in the box at the eyes as wide
@@ -72,7 +72,7 @@ impl crate::game::ServerGame<'_> {
     /// (`BlockBehaviour.isSuffocating`'s default; glass and the like opt
     /// out), as the mobs' check has it. A block sharing volume with one of
     /// guest `conn`'s collision exclusions is no wall (#3717).
-    pub fn in_wall(&self, conn: u32, at: [f64; 3], body: Dimensions) -> bool {
+    pub fn in_wall(&self, lp: &crate::game::server_side::ServerTurn, conn: u32, at: [f64; 3], body: Dimensions) -> bool {
         let y = (at[1] + f64::from(body.eye_height)).floor() as i32;
         let [xs, zs] = eye_columns(at, body);
         let guest = self
@@ -89,7 +89,7 @@ impl crate::game::ServerGame<'_> {
                     .common
                     .res
                     .facts()
-                    .get(self.common.lv.world.block(x, y, z));
+                    .get(lp.common.lv.world.block(x, y, z));
                 f.full_collision && f.solid_render && !spared(x, z)
             })
         });
@@ -123,7 +123,7 @@ impl crate::game::ServerGame<'_> {
     /// ServerGamePacketListenerImpl.handlePlayerCommand START_FALL_FLYING:
     /// `Player.tryToStartFallFlying`, or else `stopFallFlying` (a second
     /// start while gliding ends the glide, as in vanilla).
-    pub(in crate::game::server_side) fn lan_start_gliding(&mut self, conn: u32) {
+    pub(in crate::game::server_side) fn lan_start_gliding(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
         let Some(g) = self
             .server
             .lan
@@ -132,10 +132,10 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        let start = !g.fall_flying && self.guest_can_glide(conn) == Some(true);
+        let start = !g.fall_flying && self.guest_can_glide(lp, conn) == Some(true);
         let in_liquid = self
-            .as_guest(conn, |game, lp| {
-                game.pl
+            .as_guest(lp, conn, |game, lp| {
+                lp.common.pl
                     .player
                     .as_ref()
                     .is_some_and(|p| p.fluids.was_touching_water || p.is_in_lava())
@@ -162,12 +162,12 @@ impl crate::game::ServerGame<'_> {
     /// and slides on the rider's keys, a camel dashes — and the sound vanilla's
     /// server plays is broadcast to the players near the mount, the rider
     /// included (their own client plays none).
-    pub(in crate::game::server_side) fn lan_start_riding_jump(&mut self, conn: u32, data: i32) {
-        let index = self.as_guest(conn, |g, lp| g.mount_index());
+    pub(in crate::game::server_side) fn lan_start_riding_jump(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, data: i32) {
+        let index = self.as_guest(lp, conn, |g, lp| g.mount_index(&lp.common));
         let Some(Some(index)) = index else {
             return;
         };
-        let m = &mut self.common.lv.entities.mobs[index];
+        let m = &mut lp.common.lv.entities.mobs[index];
         let camel = sunrise_sim::mobs::camel::is_camel(m.species()).then_some(m.core.id);
         let Some((sound, volume)) = crate::game::mounts::start_riding_jump(m, data) else {
             return;
@@ -176,12 +176,12 @@ impl crate::game::ServerGame<'_> {
         // LivingEntity.getSoundSource: a mob's sounds are in the neutral source.
         // `Entity.playSound`: at the mount's position, not bound to it.
         let name = format!("minecraft:{sound}");
-        self.send_level_sound(
+        self.send_level_sound(lp, 
             LevelSound::new(&name, at, volume, 1.0).in_source(SoundSource::Neutral),
             None,
         );
         if let Some(id) = camel {
-            self.post_entity_event("minecraft:entity_action", sunrise_sim::mobs::Who::Mob(id));
+            self.post_entity_event(lp, "minecraft:entity_action", sunrise_sim::mobs::Who::Mob(id));
         }
     }
 }

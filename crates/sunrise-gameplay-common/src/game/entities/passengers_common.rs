@@ -181,13 +181,13 @@ pub trait PassengersCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `Entity.positionRider` for every passenger on the active side.
-    fn position_riders(&mut self) {
-        self.side_position_riders();
+    fn position_riders(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        self.side_position_riders(lp);
     }
 
     /// `Entity.positionRider` for a general passenger, whose own vehicle attachment is zero.
-    fn general_passenger_position(&self, vehicle: u32, rider: u32) -> Option<Vec3> {
-        self.side_general_passenger_position(vehicle, rider)
+    fn general_passenger_position(&self, lp: &crate::game::Turn<Self::TurnSide>, vehicle: u32, rider: u32) -> Option<Vec3> {
+        self.side_general_passenger_position(lp, vehicle, rider)
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> PassengersCommonGameExt1<'__sg> for G {}
@@ -216,10 +216,10 @@ pub trait PassengersCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     /// any, comes from the hub's list) or, outside a guest turn, this game's own player.
     fn riding_player(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<(u32, i64)> {
         match (
-            crate::game::Side::lan_acting_entity(self.side_state()),
-            crate::game::Side::lan_acting(self.side_state()),
+            crate::game::Side::lan_acting_entity(self.side_state(), lp),
+            crate::game::Side::lan_acting(self.side_state(), lp),
         ) {
-            (Some(id), _) if crate::game::Side::lan_acting_uuid(self.side_state()).is_some() => {
+            (Some(id), _) if crate::game::Side::lan_acting_uuid(self.side_state(), lp).is_some() => {
                 Some((id, i64::MIN))
             }
             (_, None) => lp.common.pl.player.as_ref().map(|p| {

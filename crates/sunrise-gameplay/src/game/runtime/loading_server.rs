@@ -10,7 +10,7 @@ use sunrise_sim::control;
 /// The post-load setup for a dedicated server run: builds `ServerGame` with no window,
 /// renderer, client reload, or audio device, runs `run_dedicated`, and shuts down.
 #[allow(clippy::too_many_arguments)]
-pub fn start_dedicated_game(
+pub fn start_dedicated_game(lp: &mut crate::game::server_side::ServerTurn, 
     res: &Arc<Resources>,
     pack: PackResources,
     options: Options,
@@ -47,7 +47,7 @@ pub fn start_dedicated_game(
     if game.options.benchmark.is_none() {
         game.start_mods();
     }
-    game.refresh_loop_context()?;
+    game.refresh_loop_context(lp)?;
     game.start_server_agent_control()?;
     if let Some(scenario) = game.options.benchmark.clone() {
         let control = game
@@ -75,8 +75,8 @@ pub fn start_dedicated_game(
             keep_benchmark,
         );
     }
-    let result = game.run_dedicated();
-    game.native_game_shutting_down();
+    let result = game.run_dedicated(lp);
+    game.native_game_shutting_down(lp);
     result
 }
 

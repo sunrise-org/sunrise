@@ -5,14 +5,14 @@ impl crate::game::ServerGame<'_> {
     /// Then setItemInHand for the off hand, then the main hand. The stacks are
     /// copied only for a listener: `heard` holds the old main and off hands.
     #[allow(dead_code)]
-    pub fn own_swap_hands(&mut self) {
-        if self.common.spectator() {
+    pub fn own_swap_hands(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        if self.common.spectator(&lp.common) {
             return;
         }
         let heard = mod_api::__private::listened(mod_api::HookId::PlayerSwapHands).then(|| {
             (
-                self.common.pl.inventory[self.common.pl.selected].clone(),
-                self.common.pl.offhand.clone(),
+                lp.common.pl.inventory[lp.common.pl.selected].clone(),
+                lp.common.pl.offhand.clone(),
             )
         });
         if let Some((old_main, old_off)) = &heard {
@@ -23,28 +23,28 @@ impl crate::game::ServerGame<'_> {
                 return;
             }
             (
-                self.common.pl.inventory[self.common.pl.selected],
-                self.common.pl.offhand,
+                lp.common.pl.inventory[lp.common.pl.selected],
+                lp.common.pl.offhand,
             ) = (to_main, to_off);
         } else {
             std::mem::swap(
-                &mut self.common.pl.offhand,
-                &mut self.common.pl.inventory[self.common.pl.selected],
+                &mut lp.common.pl.offhand,
+                &mut lp.common.pl.inventory[lp.common.pl.selected],
             );
         }
         let (offhand, main) = (
-            self.common.pl.offhand.clone(),
-            self.common.pl.inventory[self.common.pl.selected].clone(),
+            lp.common.pl.offhand.clone(),
+            lp.common.pl.inventory[lp.common.pl.selected].clone(),
         );
         let (old_main, old_off) = match &heard {
             Some((old_main, old_off)) => (old_main.as_ref(), old_off.as_ref()),
             None => (offhand.as_ref(), main.as_ref()),
         };
-        self.player_on_equip("offhand", old_off, offhand.as_ref());
-        self.player_on_equip("mainhand", old_main, main.as_ref());
+        self.player_on_equip(lp, "offhand", old_off, offhand.as_ref());
+        self.player_on_equip(lp, "mainhand", old_main, main.as_ref());
         // handlePlayerAction ends with stopUsingItem.
-        if self.common.pl.using.is_some() {
-            self.stop_active_item_use();
+        if lp.common.pl.using.is_some() {
+            self.stop_active_item_use(lp);
         }
     }
 }

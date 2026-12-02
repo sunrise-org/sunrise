@@ -97,14 +97,14 @@ impl AsyncChunkRequests {
 }
 
 impl ServerGame<'_> {
-    fn native_server_level_dim(&self, level: LevelRef) -> Option<Dim> {
-        self.native_level_world(level)?;
+    fn native_server_level_dim(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> Option<Dim> {
+        self.native_level_world(lp, level)?;
         Some(dim_of(level.dimension()))
     }
 
-    fn level_streaming_and_world(&self, dim: Dim) -> Option<(&ChunkStreamer, &World)> {
-        if dim == self.common.lv.dim {
-            Some((&self.server.lv.streaming, &self.common.lv.world))
+    fn level_streaming_and_world<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, dim: Dim) -> Option<(&'a ChunkStreamer, &'a World)> {
+        if dim == lp.common.lv.dim {
+            Some((&lp.lv.streaming, &lp.common.lv.world))
         } else {
             self.server
                 .levels
@@ -115,9 +115,9 @@ impl ServerGame<'_> {
         }
     }
 
-    fn level_streaming_mut(&mut self, dim: Dim) -> Option<&mut ChunkStreamer> {
-        if dim == self.common.lv.dim {
-            Some(&mut self.server.lv.streaming)
+    fn level_streaming_mut<'a>(&mut self, lp: &'a mut crate::game::server_side::ServerTurn, dim: Dim) -> Option<&'a mut ChunkStreamer> {
+        if dim == lp.common.lv.dim {
+            Some(&mut lp.lv.streaming)
         } else {
             self.server
                 .levels
@@ -135,7 +135,7 @@ impl ServerGame<'_> {
 
     /// Enqueue a non-blocking server chunk request (`LevelRef::request_chunk`).
     pub(in crate::game) fn level_request_chunk(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 2],
     ) -> Result<ChunkRequestRef, ChunkLoadError> {
@@ -145,12 +145,12 @@ impl ServerGame<'_> {
         if mod_is_disabled(mod_id) {
             return Err(ChunkLoadError::Unloaded);
         }
-        let Some(dim) = self.native_server_level_dim(level) else {
+        let Some(dim) = self.native_server_level_dim(lp, level) else {
             return Err(ChunkLoadError::Unloaded);
         };
         let chunk = (pos[0], pos[1]);
         let status = {
-            let Some((streaming, world)) = self.level_streaming_and_world(dim) else {
+            let Some((streaming, world)) = self.level_streaming_and_world(lp, dim) else {
                 return Err(ChunkLoadError::Unloaded);
             };
             streaming.check_async_request(world, chunk)
@@ -169,7 +169,7 @@ impl ServerGame<'_> {
             .max(1);
         let id = self.server.async_chunk_requests.next_id;
         let first_holder = self.server.async_chunk_requests.add_holder(dim, chunk);
-        if first_holder && let Some(streaming) = self.level_streaming_mut(dim) {
+        if first_holder && let Some(streaming) = self.level_streaming_mut(lp, dim) {
             streaming.add_async_request(chunk);
         }
         let handle = mod_api::__private::game::chunk_request_ref(level, id);
@@ -199,11 +199,11 @@ impl ServerGame<'_> {
 
     /// Drain all completed or failed chunk requests owned by the calling mod on `level`.
     pub(in crate::game) fn level_drain_chunk_requests(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
     ) -> Option<Vec<CompletedChunkRequest>> {
         let mod_id = calling_mod()?;
-        self.native_server_level_dim(level)?;
+        self.native_server_level_dim(lp, level)?;
         self.prune_disabled_async_chunk_requests();
         if mod_is_disabled(mod_id) {
             return None;
@@ -219,12 +219,12 @@ impl ServerGame<'_> {
 
     /// Cancel a pending or undrained chunk request owned by the calling mod and release its
     /// level-33 ticket immediately if no other request still holds that chunk.
-    pub(in crate::game) fn chunk_request_cancel(&mut self, request: ChunkRequestRef) -> bool {
+    pub(in crate::game) fn chunk_request_cancel(&mut self, lp: &mut crate::game::server_side::ServerTurn, request: ChunkRequestRef) -> bool {
         let Some(mod_id) = calling_mod() else {
             return false;
         };
         let level = request.level();
-        let Some(dim) = self.native_server_level_dim(level) else {
+        let Some(dim) = self.native_server_level_dim(lp, level) else {
             return false;
         };
         self.prune_disabled_async_chunk_requests();
@@ -241,11 +241,11 @@ impl ServerGame<'_> {
                 .remove(&(dim, request));
             self.server.async_chunk_requests.dec_active(dim);
             if self.server.async_chunk_requests.release_holder(dim, pos) {
-                if let Some(streaming) = self.level_streaming_mut(dim) {
+                if let Some(streaming) = self.level_streaming_mut(lp, dim) {
                     streaming.remove_async_request(pos);
                 }
-                if dim == self.common.lv.dim {
-                    self.rebuild_chunk_tickets(false);
+                if dim == lp.common.lv.dim {
+                    self.rebuild_chunk_tickets(lp, false);
                 }
             }
             if !self.server.async_chunk_requests.has_pending_in(dim) {
@@ -274,16 +274,16 @@ impl ServerGame<'_> {
 
     /// Drop pending and undrained requests owned by any mod that has been disabled, releasing
     /// their level-33 tickets immediately. O(1) when no mod was toggled since the last check.
-    pub(in crate::game) fn prune_disabled_async_chunk_requests(&mut self) {
+    pub(in crate::game) fn prune_disabled_async_chunk_requests(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let switched = mod_api::__private::mods_switched();
         if self.server.async_chunk_requests.last_mods_switched == switched {
             return;
         }
         self.server.async_chunk_requests.last_mods_switched = switched;
-        self.prune_async_chunk_requests_where(mod_is_disabled);
+        self.prune_async_chunk_requests_where(lp, mod_is_disabled);
     }
 
-    fn prune_async_chunk_requests_where(&mut self, is_disabled: impl Fn(&str) -> bool) {
+    fn prune_async_chunk_requests_where(&mut self, lp: &mut crate::game::server_side::ServerTurn, is_disabled: impl Fn(&str) -> bool) {
         if self.server.async_chunk_requests.pending.is_empty()
             && self.server.async_chunk_requests.completed.is_empty()
         {
@@ -323,7 +323,7 @@ impl ServerGame<'_> {
         }
         for (dim, pos) in released {
             if self.server.async_chunk_requests.release_holder(dim, pos)
-                && let Some(streaming) = self.level_streaming_mut(dim)
+                && let Some(streaming) = self.level_streaming_mut(lp, dim)
             {
                 streaming.remove_async_request(pos);
             }
@@ -335,7 +335,7 @@ impl ServerGame<'_> {
     }
 
     /// Drop all pending and undrained requests for a closing level and clear its streaming tickets.
-    pub(in crate::game) fn clear_async_chunk_requests_for_dim(&mut self, dim: Dim) {
+    pub(in crate::game) fn clear_async_chunk_requests_for_dim(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: Dim) {
         self.server.async_chunk_requests.pending.remove(&dim);
         self.server
             .async_chunk_requests
@@ -351,19 +351,19 @@ impl ServerGame<'_> {
             .async_chunk_requests
             .completed
             .retain(|&(_, level), _| level.dimension() != key);
-        if let Some(streaming) = self.level_streaming_mut(dim) {
+        if let Some(streaming) = self.level_streaming_mut(lp, dim) {
             streaming.clear_async_requests();
         }
     }
 
     /// Drop all pending and undrained async chunk requests across every dimension.
-    pub(in crate::game) fn clear_all_async_chunk_requests(&mut self) {
+    pub(in crate::game) fn clear_all_async_chunk_requests(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         self.server.async_chunk_requests.pending.clear();
         self.server.async_chunk_requests.pending_by_handle.clear();
         self.server.async_chunk_requests.active_counts.clear();
         self.server.async_chunk_requests.holders.clear();
         self.server.async_chunk_requests.completed.clear();
-        self.server.lv.streaming.clear_async_requests();
+        lp.lv.streaming.clear_async_requests();
         for parked in self.server.levels.0.parked.values_mut() {
             parked.server.streaming.clear_async_requests();
         }
@@ -372,9 +372,9 @@ impl ServerGame<'_> {
     /// Capture ready (or failed) pending async chunk requests for the level in place (`self.common.dim`)
     /// during spare tick time (`server_has_time()`), releasing their level-33 tickets once
     /// captured so the chunks unload and save through vanilla's ordinary path.
-    pub(in crate::game) fn process_async_chunk_requests(&mut self) {
+    pub(in crate::game) fn process_async_chunk_requests(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         self.prune_disabled_async_chunk_requests();
-        let dim = self.common.lv.dim;
+        let dim = lp.common.lv.dim;
         if !self.server.async_chunk_requests.has_pending_in(dim) {
             return;
         }
@@ -388,7 +388,7 @@ impl ServerGame<'_> {
         let Some(mut queue) = self.server.async_chunk_requests.pending.remove(&dim) else {
             return;
         };
-        if self.server.lv.streaming.is_aborted() {
+        if lp.lv.streaming.is_aborted() {
             let mut released_any = false;
             while let Some(req) = queue.pop_front() {
                 let handle = mod_api::__private::game::chunk_request_ref(req.level, req.id);
@@ -407,7 +407,7 @@ impl ServerGame<'_> {
                     .async_chunk_requests
                     .release_holder(dim, req.pos)
                 {
-                    self.server.lv.streaming.remove_async_request(req.pos);
+                    lp.lv.streaming.remove_async_request(req.pos);
                     released_any = true;
                 }
                 self.server
@@ -422,7 +422,7 @@ impl ServerGame<'_> {
                     ));
             }
             if released_any {
-                self.rebuild_chunk_tickets(false);
+                self.rebuild_chunk_tickets(lp, false);
             }
             return;
         }
@@ -446,7 +446,7 @@ impl ServerGame<'_> {
                 // Cancelled lazily via `chunk_request_cancel`.
                 continue;
             }
-            if self.server.lv.streaming.full_column_failed(req.pos) {
+            if lp.lv.streaming.full_column_failed(req.pos) {
                 self.server
                     .async_chunk_requests
                     .pending_by_handle
@@ -467,8 +467,8 @@ impl ServerGame<'_> {
                 if !self.server_has_time() {
                     break;
                 }
-            } else if full_column_ready(&self.common.lv.world, req.pos)
-                && let Some(column) = self.common.lv.world.chunks.get(&req.pos)
+            } else if full_column_ready(&lp.common.lv.world, req.pos)
+                && let Some(column) = lp.common.lv.world.chunks.get(&req.pos)
             {
                 self.server
                     .async_chunk_requests
@@ -478,7 +478,7 @@ impl ServerGame<'_> {
                 let has_light = column.lit || column.light_loaded;
                 let snapshot = EngineChunkSnapshot::from_chunk(
                     column,
-                    self.common.lv.world.shape,
+                    lp.common.lv.world.shape,
                     states.clone(),
                     biomes.clone(),
                     properties.clone(),
@@ -513,12 +513,12 @@ impl ServerGame<'_> {
         let mut released_any = false;
         for pos in released_chunks {
             if self.server.async_chunk_requests.release_holder(dim, pos) {
-                self.server.lv.streaming.remove_async_request(pos);
+                lp.lv.streaming.remove_async_request(pos);
                 released_any = true;
             }
         }
         if released_any {
-            self.rebuild_chunk_tickets(false);
+            self.rebuild_chunk_tickets(lp, false);
         }
     }
 }

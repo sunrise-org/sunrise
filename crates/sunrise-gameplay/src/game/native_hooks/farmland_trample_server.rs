@@ -5,7 +5,7 @@ use sunrise_world::block_landing::FarmlandTrample;
 impl crate::game::ServerGame<'_> {
     /// Apply the owning-host decision inside `FarmlandBlock.fallOn`, while the
     /// landing is paused. The caller resumes fall damage even when this refuses.
-    pub(crate) fn trample_farmland(&mut self, entity: u32, player: bool, trample: FarmlandTrample) {
+    pub(crate) fn trample_farmland(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: u32, player: bool, trample: FarmlandTrample) {
         let FarmlandTrample {
             position: pos,
             state,
@@ -14,31 +14,31 @@ impl crate::game::ServerGame<'_> {
             ..
         } = trample;
         let at = [pos.x, pos.y, pos.z];
-        let dimension = self.common.lv.dim;
+        let dimension = lp.common.lv.dim;
         let still = |game: &Self| {
-            game.lv.dim == dimension
+            lp.common.lv.dim == dimension
                 && !game.server.world_debug
-                && game.lv.world.is_loaded_at(pos.x, pos.y, pos.z)
-                && !game.lv.world.carrier_fences.locks_cell(&at)
-                && game.lv.world.block(pos.x, pos.y, pos.z) == state
+                && lp.common.lv.world.is_loaded_at(pos.x, pos.y, pos.z)
+                && !lp.common.lv.world.carrier_fences.locks_cell(&at)
+                && lp.common.lv.world.block(pos.x, pos.y, pos.z) == state
         };
         if !still(self) {
             return;
         }
         let applied = if mod_api::__private::listened(mod_api::HookId::FarmlandTrample) {
-            let Some(living) = self.entity(entity).and_then(|e| self.living(e)) else {
+            let Some(living) = self.entity(lp, entity).and_then(|e| self.living(e)) else {
                 return;
             };
-            self.storage_transaction_settled(|game, _| {
+            self.storage_transaction_settled(lp, |game, _| {
                 let mut cancel = false;
                 game.native_farmland_trample(living, pos, state, distance, &mut cancel);
                 if cancel {
                     return Ok::<bool, ()>(false);
                 }
                 let valid =
-                    |game: &Self| game.entity(entity) == Some(living.entity()) && still(game);
+                    |game: &Self| game.entity(lp, entity) == Some(living.entity()) && still(game);
                 let applied = game
-                    .storage_transaction(|game, lp, _| {
+                    .storage_transaction(lp, |game, lp, _| {
                         game.apply_farmland_trample(trample, valid, true)
                             .then_some(())
                             .ok_or(())
@@ -56,7 +56,7 @@ impl crate::game::ServerGame<'_> {
             } else {
                 Who::Mob(entity)
             };
-            self.after_commit(
+            self.after_commit(lp, 
                 sunrise_gameplay_common::game::transactions::After::BlockGameEvent(
                     "minecraft:block_change",
                     at,

@@ -6,12 +6,10 @@ use crate::game::native_hooks::mob_kind;
 use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game::server_side) fn retire_vehicle_registration(&self, target: Target) {
+    pub(in crate::game::server_side) fn retire_vehicle_registration(&self, lp: &crate::game::server_side::ServerTurn, target: Target) {
         match target {
             Target::Boat(id) => {
-                if let Some(boat) = self
-                    .common
-                    .lv
+                if let Some(boat) = lp.common.lv
                     .entities
                     .boats
                     .iter()
@@ -21,9 +19,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Cart(id) => {
-                if let Some(cart) = self
-                    .common
-                    .lv
+                if let Some(cart) = lp.common.lv
                     .entities
                     .carts
                     .iter()
@@ -43,10 +39,8 @@ impl crate::game::ServerGame<'_> {
         target: Target,
         effects: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) -> Option<()> {
-        if self.target_removed(&target)
-            || !self
-                .common
-                .lv
+        if self.target_removed(lp, &target)
+            || !lp.common.lv
                 .persist
                 .preparing_vehicle_removals
                 .insert(target)
@@ -54,8 +48,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| effects(self, lp)));
-        self.common
-            .lv
+        lp.common.lv
             .persist
             .preparing_vehicle_removals
             .remove(&target);
@@ -71,8 +64,8 @@ impl crate::game::ServerGame<'_> {
         effects: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
         remove: impl FnOnce(&mut Self) -> R,
     ) -> Option<R> {
-        self.with_removal_preparation(target, effects)?;
-        self.with_destroying_vehicle(target, remove)
+        self.with_removal_preparation(lp, target, effects)?;
+        self.with_destroying_vehicle(lp, target, remove)
     }
 
     /// `Entity.setRemoved` makes a vehicle invisible before notifying riders.
@@ -82,26 +75,24 @@ impl crate::game::ServerGame<'_> {
         target: Target,
         action: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
-        let id = self.network_entity_id(target)? as u32;
-        let y = self.target_position(target)?[1];
-        if self
-            .common
-            .lv
+        let id = self.network_entity_id(lp, target)? as u32;
+        let y = self.target_position(lp, target)?[1];
+        if lp.common.lv
             .persist
             .preparing_vehicle_removals
             .contains(&target)
-            || !self.common.lv.persist.destroying_vehicles.insert(target)
+            || !lp.common.lv.persist.destroying_vehicles.insert(target)
         {
             return None;
         }
-        self.retire_vehicle_registration(target);
+        self.retire_vehicle_registration(lp, target);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if !self.common.lv.persist.notified_vehicle_removals.remove(&id) {
-                self.dismount_removed_passengers(id, y);
+            if !lp.common.lv.persist.notified_vehicle_removals.remove(&id) {
+                self.dismount_removed_passengers(lp, id, y);
             }
             action(self, lp)
         }));
-        self.common.lv.persist.destroying_vehicles.remove(&target);
+        lp.common.lv.persist.destroying_vehicles.remove(&target);
         match result {
             Ok(value) => Some(value),
             Err(payload) => std::panic::resume_unwind(payload),
@@ -116,9 +107,9 @@ impl crate::game::ServerGame<'_> {
 
     /// The entity id of the acting player: a guest's while their action runs (kept with the
     /// action, as the hub is often out of `lan` then), else none (0).
-    pub(in crate::game) fn native_acting_entity(&self) -> u32 {
-        match self.server.pl.lan_acting {
-            Some(conn) => self.server.pl.lan_acting_entity.unwrap_or_else(|| {
+    pub(in crate::game) fn native_acting_entity(&self, lp: &crate::game::server_side::ServerTurn) -> u32 {
+        match lp.pl.lan_acting {
+            Some(conn) => lp.pl.lan_acting_entity.unwrap_or_else(|| {
                 let guests = self.lan_guest_entities();
                 guests.iter().find(|g| g.0 == conn).map_or(0, |g| g.1)
             }),
@@ -127,35 +118,33 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The type of the vehicle with entity id `id`.
-    fn native_vehicle_kind(&self, id: u32) -> String {
-        if let Some(b) = self.boat_object(id) {
+    fn native_vehicle_kind(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> String {
+        if let Some(b) = self.boat_object(lp, id) {
             b.entity_type()
-        } else if let Some(c) = self.cart_object(id) {
+        } else if let Some(c) = self.cart_object(lp, id) {
             c.kind.id().into()
-        } else if let Some(vehicle) = self.common.lv.persist.removed_vehicles.get(&id) {
+        } else if let Some(vehicle) = lp.common.lv.persist.removed_vehicles.get(&id) {
             vehicle.kind()
-        } else if self.common.lv.entities.cushions.iter().any(|c| c.id == id) {
+        } else if lp.common.lv.entities.cushions.iter().any(|c| c.id == id) {
             "minecraft:cushion".into()
-        } else if let Some(m) = self.common.mob_object(id) {
+        } else if let Some(m) = self.common.mob_object(&lp.common, id) {
             mob_kind(m)
-        } else if self.common.lv.entities.tnts.iter().any(|t| t.core.id == id) {
+        } else if lp.common.lv.entities.tnts.iter().any(|t| t.core.id == id) {
             "minecraft:tnt".into()
-        } else if self
-            .common
-            .lv
+        } else if lp.common.lv
             .entities
             .armor_stands
             .iter()
             .any(|a| a.core.id == id)
         {
-            self.target_type(Target::Stand(id))
-        } else if self.server.lv.others.0.iter().any(|o| o.id == id) {
-            self.target_type(Target::Other(id))
-        } else if let Some(row) = self.common.general_object(id) {
+            self.target_type(lp, Target::Stand(id))
+        } else if lp.lv.others.0.iter().any(|o| o.id == id) {
+            self.target_type(lp, Target::Other(id))
+        } else if let Some(row) = self.common.general_object(&lp.common, id) {
             super::general::general_type_catalog()
                 .key(row.type_slot)
                 .to_owned()
-        } else if self.player_vehicle(id).is_some() {
+        } else if self.player_vehicle(lp, id).is_some() {
             "minecraft:player".into()
         } else {
             String::new()
@@ -164,19 +153,17 @@ impl crate::game::ServerGame<'_> {
 
     /// `native_entity_mount` for `rider` (the acting player when `None`) and `vehicle`: whether
     /// the mounting or dismounting goes ahead.
-    fn native_mount_allowed(&mut self, rider: Option<u32>, vehicle: u32, mounting: bool) -> bool {
+    fn native_mount_allowed(&mut self, lp: &mut crate::game::server_side::ServerTurn, rider: Option<u32>, vehicle: u32, mounting: bool) -> bool {
         if !self.native_hears_mounts()
             || !mod_api::__private::listened(mod_api::HookId::EntityMount)
         {
             return true;
         }
-        let entity = rider.unwrap_or_else(|| self.native_acting_entity());
+        let entity = rider.unwrap_or_else(|| self.native_acting_entity(lp));
         let notification = (entity, vehicle, mounting);
         // A callback can discard the vehicle before this edge is unlinked.
         // Its cleanup must not dispatch the identical in-flight request again.
-        if !self
-            .common
-            .lv
+        if !lp.common.lv
             .persist
             .mount_notifications
             .insert(notification)
@@ -184,10 +171,10 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let kind = match rider {
-            Some(id) => self.common.mob_object(id).map_or_else(
+            Some(id) => self.common.mob_object(&lp.common, id).map_or_else(
                 || {
                     self.common
-                        .general_object(id)
+                        .general_object(&lp.common, id)
                         .map_or_else(String::new, |row| {
                             super::general::general_type_catalog()
                                 .key(row.type_slot)
@@ -198,10 +185,10 @@ impl crate::game::ServerGame<'_> {
             ),
             None => "minecraft:player".into(),
         };
-        let vehicle_kind = self.native_vehicle_kind(vehicle);
+        let vehicle_kind = self.native_vehicle_kind(lp, vehicle);
         let mut canceled = false;
         self.native_entity_mount(mod_api::__private::EntityMountCall {
-            dimension: self.common.lv.dim.id(),
+            dimension: lp.common.lv.dim.id(),
             entity,
             kind: &kind,
             vehicle,
@@ -209,8 +196,7 @@ impl crate::game::ServerGame<'_> {
             mounting,
             canceled: &mut canceled,
         });
-        self.common
-            .lv
+        lp.common.lv
             .persist
             .mount_notifications
             .remove(&notification);
@@ -218,28 +204,28 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The acting player is about to board `vehicle`: false when a mod canceled it.
-    pub fn native_may_board(&mut self, vehicle: u32) -> bool {
+    pub fn native_may_board(&mut self, lp: &mut crate::game::server_side::ServerTurn, vehicle: u32) -> bool {
         // A fake player boards nothing: every boarding path asks here first.
-        if self.fake_blocks(mod_api::FakeEffect::Ride) {
+        if self.fake_blocks(lp, mod_api::FakeEffect::Ride) {
             return false;
         }
-        self.native_mount_allowed(None, vehicle, true)
+        self.native_mount_allowed(lp, None, vehicle, true)
     }
 
     /// The acting player is about to get off `vehicle`: false when a mod canceled it.
-    pub(in crate::game) fn native_may_leave(&mut self, vehicle: u32) -> bool {
-        self.native_mount_allowed(None, vehicle, false)
+    pub(in crate::game) fn native_may_leave(&mut self, lp: &mut crate::game::server_side::ServerTurn, vehicle: u32) -> bool {
+        self.native_mount_allowed(lp, None, vehicle, false)
     }
 
     /// The non-player `rider` is about to board (`mounting`) or leave `vehicle`: false when a mod
     /// canceled it.
     pub(in crate::game::server_side) fn native_mob_may_ride(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         rider: u32,
         vehicle: u32,
         mounting: bool,
     ) -> bool {
-        self.native_mount_allowed(Some(rider), vehicle, mounting)
+        self.native_mount_allowed(lp, Some(rider), vehicle, mounting)
     }
 }
 

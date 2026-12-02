@@ -106,7 +106,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn begin_server_capture(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         side: &mut ServerSide,
         target: Target,
     ) -> Result<PathBuf, String> {
@@ -124,7 +124,7 @@ impl crate::game::ServerGame<'_> {
             Target::Join(_) => None,
             Target::Own { viewer, .. } => *viewer,
         };
-        let capture = self.server_capture_options(&options, trigger);
+        let capture = self.server_capture_options(lp, &options, trigger);
         let t = side.now();
         let was_on = spans::record_here_with_cpu();
         let (began, window) = match target {
@@ -162,7 +162,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// What a capture of this server records as it starts.
-    fn server_capture_options(&self, options: &StartOptions, trigger: Trigger) -> CaptureOptions {
+    fn server_capture_options(&self, lp: &crate::game::server_side::ServerTurn, options: &StartOptions, trigger: Trigger) -> CaptureOptions {
         let (view, simulation, max_players, players) =
             self.server.lan.as_ref().map_or((0, 0, 1, 0), |h| {
                 let c = &h.hub.config;
@@ -206,7 +206,7 @@ impl crate::game::ServerGame<'_> {
                 all_threads: options.threads == Threads::All,
             },
             block_names: self.block_names(),
-            levels: self.level_counts(),
+            levels: self.level_counts(lp),
             wire: self.wire_bytes(),
             gpu: GpuMode::Unspecified,
             timeline: options.timeline.then(Default::default),
@@ -235,7 +235,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Writes the spans, workers and world and hands the file off to finish; false when no capture runs here.
-    fn end_server_capture(&self, side: &mut ServerSide, reason: StopReason) -> bool {
+    fn end_server_capture(&self, lp: &crate::game::server_side::ServerTurn, side: &mut ServerSide, reason: StopReason) -> bool {
         if !side.perf.capturing() {
             return false;
         }
@@ -244,7 +244,7 @@ impl crate::game::ServerGame<'_> {
         let end = side
             .recording
             .take()
-            .map_or_else(CaptureEnd::default, |r| self.capture_end(&r));
+            .map_or_else(CaptureEnd::default, |r| self.capture_end(lp, &r));
         spans::restore_here(side.spans_were_on);
         side.window = None;
         let t = side.now();
@@ -274,7 +274,7 @@ impl crate::game::ServerGame<'_> {
 
     /// One tick of the server thread, timed for the health history and the capture.
     pub(in crate::game::server_side) fn tick_server_measured(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         paused: bool,
     ) -> sunrise_game_data::Result<()> {
         self.serve_perf_asked();
@@ -307,7 +307,7 @@ impl crate::game::ServerGame<'_> {
             t,
             wall_ms,
             detail,
-            || self.perf_world_counts(),
+            || self.perf_world_counts(lp),
             || self.wire_bytes(),
         );
         if let Some((end, reason)) = side.window

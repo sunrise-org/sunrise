@@ -1842,15 +1842,15 @@ impl sunrise_gameplay_common::game::Side for ServerState {
     type Nominal<'g> = crate::game::ServerGame<'g>;
 
     #[inline(always)]
-    fn streaming_state(&self) -> &sunrise_level::chunk_streamer::ChunkState {
-        self.lv.streaming.state()
+    fn streaming_state<'a>(&self, lp: &'a crate::game::server_side::ServerTurn) -> &'a sunrise_level::chunk_streamer::ChunkState {
+        lp.lv.streaming.state()
     }
 
     #[inline(always)]
-    fn shulkers(
-        &self,
-    ) -> &sunrise_level::fast_hash::FxHashMap<[i32; 3], sunrise_level::shulker_box::Shulker> {
-        &self.lv.anims.shulkers
+    fn shulkers<'a>(
+        &self, lp: &'a crate::game::server_side::ServerTurn,
+    ) -> &'a sunrise_level::fast_hash::FxHashMap<[i32; 3], sunrise_level::shulker_box::Shulker> {
+        &lp.lv.anims.shulkers
     }
 
     #[inline(always)]
@@ -1882,8 +1882,8 @@ impl sunrise_gameplay_common::game::Side for ServerState {
     fn world_tables(&self) -> Option<&sunrise_gameplay_common::game::WorldTables> {
         self.world_tables.0.as_ref()
     }
-    fn lan_acting_uuid(&self) -> Option<u128> {
-        self.pl.lan_acting_uuid
+    fn lan_acting_uuid(&self, lp: &crate::game::server_side::ServerTurn) -> Option<u128> {
+        lp.pl.lan_acting_uuid
     }
     fn levels_generation(&self, id: &str) -> u32 {
         self.levels.0.runtime.generation_of(id)
@@ -1909,20 +1909,20 @@ impl sunrise_gameplay_common::game::Side for ServerState {
     fn held_out(&self) -> &[u32] {
         &self.held_out
     }
-    fn lan_acting(&self) -> Option<u32> {
-        self.pl.lan_acting
+    fn lan_acting(&self, lp: &crate::game::server_side::ServerTurn) -> Option<u32> {
+        lp.pl.lan_acting
     }
-    fn lan_acting_entity(&self) -> Option<u32> {
-        self.pl.lan_acting_entity
+    fn lan_acting_entity(&self, lp: &crate::game::server_side::ServerTurn) -> Option<u32> {
+        lp.pl.lan_acting_entity
     }
-    fn lan_acting_fake(&self) -> bool {
-        self.pl.lan_acting_fake
+    fn lan_acting_fake(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
+        lp.pl.lan_acting_fake
     }
     fn lan_guest_swaps(&self) -> &[u32] {
         &self.lan_guest_swaps
     }
-    fn acting_abilities(&self) -> Option<sunrise_sim::lan::abilities::PlayerAbilities> {
-        self.pl.acting_abilities
+    fn acting_abilities(&self, lp: &crate::game::server_side::ServerTurn) -> Option<sunrise_sim::lan::abilities::PlayerAbilities> {
+        lp.pl.acting_abilities
     }
     fn native_command_filter(&self) -> bool {
         self.native_command_filter
@@ -1930,8 +1930,8 @@ impl sunrise_gameplay_common::game::Side for ServerState {
     fn riding_order(&self) -> i64 {
         self.riding_order
     }
-    fn lan_acting_name(&self) -> Option<&str> {
-        self.pl.lan_acting_name.as_deref()
+    fn lan_acting_name<'a>(&self, lp: &'a crate::game::server_side::ServerTurn) -> Option<&'a str> {
+        lp.pl.lan_acting_name.as_deref()
     }
     fn server_tick_deadline(&self) -> Option<std::time::Instant> {
         self.server_tick_deadline
@@ -2113,7 +2113,7 @@ impl<'a> ServerGame<'a> {
     }
 
     #[inline(never)]
-    fn finish_construct(
+    fn finish_construct(lp: &crate::game::server_side::ServerTurn, 
         res: &'a Arc<Resources>,
         prep: Box<ServerConstructPrep>,
         effects: Box<ServerConstructEffects>,
@@ -2131,7 +2131,7 @@ impl<'a> ServerGame<'a> {
             lv,
             pl,
         });
-        game.reset_entity_residency();
+        game.reset_entity_residency(lp);
         game
     }
 }

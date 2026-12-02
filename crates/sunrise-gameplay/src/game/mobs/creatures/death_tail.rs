@@ -10,13 +10,13 @@ impl crate::game::ServerGame<'_> {
     /// `source` is the blow `living_death` heard; a death it cancelled never
     /// reaches here.
     pub(in crate::game) fn finish_mob_death(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         m: &Mob,
         dying: &mut Mob,
         source: Option<(&'static str, u32)>,
         credited_player: Option<u128>,
     ) {
-        self.create_wither_rose(m);
+        self.create_wither_rose(lp, m);
         if m.species() == Species::CopperGolem {
             // CopperGolem.dropEquipment: the preserved equipment too.
             self.golem_drop_equipment(dying);

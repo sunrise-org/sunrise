@@ -18,11 +18,12 @@ pub(in crate::game) struct ListenedRolls<'g, 'a, 'h> {
     source: &'h HurtSource<'h>,
     /// `LootContextParams.ATTACKING_ENTITY`.
     attacker: Option<EntityRef>,
+    pub lp: &'g mut crate::game::server_side::ServerTurn,
 }
 
 impl<'g, 'a, 'h> ListenedRolls<'g, 'a, 'h> {
     /// A death's rolls: its attacker is the blow's causing entity.
-    pub(in crate::game::server_side) fn new(
+    pub(in crate::game::server_side) fn new(lp: &crate::game::server_side::ServerTurn, 
         game: &'g mut crate::game::ServerGame<'a>,
         entity: LivingRef,
         source: &'h HurtSource<'h>,
@@ -35,7 +36,7 @@ impl<'g, 'a, 'h> ListenedRolls<'g, 'a, 'h> {
             game,
             entity,
             source,
-            attacker,
+            attacker, lp: &mut *lp
         }
     }
 }
@@ -44,8 +45,8 @@ impl DeathRolls for ListenedRolls<'_, '_, '_> {
     fn sequences(&mut self) -> &mut RandomSequences {
         &mut self.game.server.rand_sequences
     }
-    fn level_random(&mut self) -> &mut LegacyRandom {
-        &mut self.game.lv.world.random
+    fn level_random<'a>(&mut self) -> &'a mut LegacyRandom {
+        &mut self.lp.common.lv.world.random
     }
     fn asks_enchanted_level(&self) -> bool {
         true
@@ -83,7 +84,7 @@ pub(in crate::game) struct KillRoll<'a> {
 impl ServerGame<'_> {
     /// The entity `/loot ... kill` names, with a mod to ask: `EnchantedEntityLootEvent`
     /// needs a `LivingEntity`, and a table of any other entity is not asked about.
-    fn listened_kill_target(&self, target: Target) -> Option<LivingRef> {
+    fn listened_kill_target(&self, lp: &crate::game::server_side::ServerTurn, target: Target) -> Option<LivingRef> {
         if !mod_api::__private::listened(mod_api::HookId::EnchantedEntityLoot) {
             return None;
         }
@@ -91,14 +92,14 @@ impl ServerGame<'_> {
         else {
             return None;
         };
-        self.effect_living_ref(Some(self.network_entity_id(target)?))
+        self.effect_living_ref(Some(self.network_entity_id(lp, target)?))
     }
     /// The drops of `/loot ... kill`, from the table's random sequence, else
     /// the level random. It reads levels as a death does, and a mod listening
     /// to `enchanted_entity_loot` is asked: the damage is `magic()`, as
     /// vanilla's, whose source names nobody, so the attacker is the command's.
     pub(in crate::game::server_side) fn roll_kill_loot(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         kill: KillRoll<'_>,
     ) -> Vec<ItemStack> {
         let KillRoll {
@@ -112,14 +113,12 @@ impl ServerGame<'_> {
         } = kill;
         // LootCommand.dropKillLoot supplies the selected live mob as THIS_ENTITY.
         let live_target = match target {
-            Target::Mob(id) => self
-                .common
-                .lv
+            Target::Mob(id) => lp.common.lv
                 .entities
                 .mobs
                 .iter()
                 .any(|mob| mob.core.id == id)
-                .then(|| self.target_loot_entity(target)),
+                .then(|| self.target_loot_entity(lp, target)),
             _ => None,
         };
         let loot = live_target
@@ -135,7 +134,7 @@ impl ServerGame<'_> {
             .common
             .server_items
             .clone()
-            .zip(self.listened_kill_target(target));
+            .zip(self.listened_kill_target(lp, target));
         let sequence = server_world_items!(self).loot_sequence(table);
         let Some((items, entity)) = listened else {
             let items = server_world_items!(self);
@@ -158,7 +157,7 @@ impl ServerGame<'_> {
                             held,
                             target,
                             &matcher,
-                            &mut self.common.lv.world.random,
+                            &mut lp.common.lv.world.random,
                             keep_empty,
                         )
                     } else {
@@ -166,7 +165,7 @@ impl ServerGame<'_> {
                             kind,
                             by_player,
                             held,
-                            &mut self.common.lv.world.random,
+                            &mut lp.common.lv.world.random,
                             keep_empty,
                         )
                     }
@@ -175,7 +174,7 @@ impl ServerGame<'_> {
         };
         let epoch = entity.entity().epoch();
         let attacker = killer
-            .and_then(|t| self.network_entity_id(t))
+            .and_then(|t| self.network_entity_id(lp, t))
             .map(|id| EntityRef::new(epoch, id as u32));
         let seed = self.common.level.seed;
         let source = death_hurt_source("minecraft:magic", 0);
@@ -183,7 +182,7 @@ impl ServerGame<'_> {
             game: self,
             entity,
             source: &source,
-            attacker,
+            attacker, lp: &mut *lp
         };
         let items: &Items = &items;
         match sequence {
@@ -237,14 +236,14 @@ impl ServerGame<'_> {
     /// A roll's `origin` (None when its parameter set has none) and `tool`,
     /// taken before the roll borrows the game.
     pub(in crate::game::server_side) fn caller_loot(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         origin: Option<[f64; 3]>,
         tool: Option<sunrise_world::loot::LootStack>,
     ) -> CallerLoot {
         CallerLoot {
             place: sunrise_world::loot::LootPlace {
                 origin,
-                ..self.common.loot_place_at([0.0; 3], None)
+                ..self.common.loot_place_at(&lp.common, [0.0; 3], None)
             },
             query: std::rc::Rc::new(sunrise_world::loot::query::LootQuery::new(None, tool)),
         }
@@ -253,30 +252,28 @@ impl ServerGame<'_> {
     /// What a loot table reads of `target` as `THIS_ENTITY`: a mob's facts, a
     /// player's worn and held items, and the entity's type for the rest.
     pub(in crate::game::server_side) fn target_loot_entity(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         target: Target,
     ) -> sunrise_world::loot::LootEntity {
         let mut entity = match target {
-            Target::Mob(id) => self
-                .common
-                .lv
+            Target::Mob(id) => lp.common.lv
                 .entities
                 .mobs
                 .iter()
                 .find(|mob| mob.core.id == id)
                 .map(|mob| {
                     // EntityPredicate's `vehicle`: the entity it rides, as at its death.
-                    let vehicle = mob.extra.mount.and_then(|id| self.vehicle_loot_entity(id));
+                    let vehicle = mob.extra.mount.and_then(|id| self.vehicle_loot_entity(lp, id));
                     sunrise_sim::mobs::drops::loot_entity_with_variants(
                         mob,
                         vehicle,
                         Some(self.world_variants()),
                     )
                 })
-                .unwrap_or_else(|| sunrise_world::loot::LootEntity::new(&self.target_type(target))),
+                .unwrap_or_else(|| sunrise_world::loot::LootEntity::new(&self.target_type(lp, target))),
             _ => {
                 let mut entity = sunrise_world::loot::LootEntity {
-                    kind: self.target_type(target),
+                    kind: self.target_type(lp, target),
                     living: target.is_living(),
                     ..Default::default()
                 };
@@ -285,7 +282,7 @@ impl ServerGame<'_> {
                         .into_iter()
                         .zip(sunrise_world::loot::EQUIPMENT_SLOTS)
                         .filter_map(|(slot, name)| {
-                            let stack = self.equipment_stack_for(target, slot)?;
+                            let stack = self.equipment_stack_for(lp, target, slot)?;
                             Some((name.to_owned(), to_loot(&stack.project())))
                         })
                         .collect();
@@ -301,7 +298,7 @@ impl ServerGame<'_> {
                 .get()
                 .is_some_and(|data| data.copies_entity_nbt())
         {
-            entity.nbt = self.command_target_nbt(target).map(std::sync::Arc::new);
+            entity.nbt = self.command_target_nbt(lp, target).map(std::sync::Arc::new);
         }
         entity
     }
@@ -312,7 +309,7 @@ impl ServerGame<'_> {
     /// sequence, else the level random. The stacks come split to their stack
     /// sizes; None for a missing table.
     pub(in crate::game::server_side) fn roll_table_at(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         table: &str,
         origin: Option<[f64; 3]>,
         held: Option<&ItemStack>,
@@ -329,11 +326,11 @@ impl ServerGame<'_> {
                 &matcher as &dyn Fn(&serde_json::Value, &sunrise_world::loot::LootEntity) -> bool,
             )
         });
-        self.caller_loot(origin, None).with(|| {
-            let mut random = self.common.lv.world.random.clone();
+        self.caller_loot(lp, origin, None).with(|| {
+            let mut random = lp.common.lv.world.random.clone();
             let mut sequences = std::mem::take(&mut self.server.rand_sequences);
             let drops = {
-                let level = crate::game::advancements::View(&*self);
+                let level = crate::game::advancements::View(&*self, &*lp);
                 let read = |predicate: &serde_json::Value, at: [f64; 3]| {
                     sunrise_sim::advancements::location(predicate, at, &level)
                 };
@@ -347,7 +344,7 @@ impl ServerGame<'_> {
                     None => items.roll_loot_table(table, held, this, location, &mut random),
                 }
             };
-            self.common.lv.world.random = random;
+            lp.common.lv.world.random = random;
             self.server.rand_sequences = sequences;
             drops
         })

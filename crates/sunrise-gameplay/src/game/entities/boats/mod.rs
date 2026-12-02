@@ -38,18 +38,18 @@ pub(in crate::game::server_side) fn saved_fire(tag: &Tag) -> i32 {
     i32::from(sunrise_sim::save::number(tag.get("Fire")).unwrap_or(0) as i16)
 }
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn record_boat_lid_movement(&mut self, i: usize, delta: Vec3) {
-        self.record_driven_boat_lid_movement(i, delta);
+    pub(in crate::game) fn record_boat_lid_movement(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize, delta: Vec3) {
+        self.record_driven_boat_lid_movement(lp, i, delta);
     }
 
     /// `Entity.lavaHurt`'s sound once the hurt went through.
-    pub(in crate::game) fn lava_hurt_sound(&mut self, at: [f64; 3]) {
-        let pitch = 2.0 + self.common.lv.world.random.next_float() * 0.4;
+    pub(in crate::game) fn lava_hurt_sound(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: [f64; 3]) {
+        let pitch = 2.0 + lp.common.lv.world.random.next_float() * 0.4;
         self.server_play_sound("minecraft:entity.generic.burn", at, 0.4, pitch);
     }
 
-    pub fn server_tick_boat_leash(&mut self, b: &mut Boat) {
-        self.tick_boat_leash(b);
+    pub fn server_tick_boat_leash(&mut self, lp: &mut crate::game::server_side::ServerTurn, b: &mut Boat) {
+        self.tick_boat_leash(lp, b);
     }
 
     pub(in crate::game) fn server_boat_can_simulate_movement(&self, id: u32) -> bool {
@@ -62,14 +62,14 @@ impl crate::game::ServerGame<'_> {
         })
     }
     /// Every boat but the ridden one (which ticks with its rider).
-    pub fn tick_boats(&mut self) {
-        self.vehicles_ticking(true);
-        self.tick_boats_now();
-        self.vehicles_ticking(false);
+    pub fn tick_boats(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        self.vehicles_ticking(lp, true);
+        self.tick_boats_now(lp);
+        self.vehicles_ticking(lp, false);
     }
-    pub(in crate::game::server_side) fn tick_boats_now(&mut self) {
+    pub(in crate::game::server_side) fn tick_boats_now(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         // ServerLevel.tick: only entities in entity-ticking chunks tick.
-        let ticking = self.entity_ticking_area();
+        let ticking = self.entity_ticking_area(lp);
         let mut round = self.native_tick_round();
         // A server player's boat is driven by its client (lan_vehicles.rs).
         let driven = self.guest_vehicles();
@@ -80,12 +80,12 @@ impl crate::game::ServerGame<'_> {
 
         // after this one by its id, so none is skipped or ticked twice.
         let mut i = 0;
-        while i < self.common.lv.entities.boats.len() {
-            let id = self.common.lv.entities.boats[i].core.id;
+        while i < lp.common.lv.entities.boats.len() {
+            let id = lp.common.lv.entities.boats[i].core.id;
 
             'boat: {
-                let p = self.common.lv.entities.boats[i].core.position;
-                if Some(id) == self.common.pl.riding
+                let p = lp.common.lv.entities.boats[i].core.position;
+                if Some(id) == lp.common.pl.riding
                     || driven.contains(&id)
                     || !ticking(p.x.floor() as i32, p.z.floor() as i32)
                 {
@@ -99,49 +99,46 @@ impl crate::game::ServerGame<'_> {
                             None
                         );
                         if driven.contains(&id) {
-                            self.common
-                                .lv
+                            lp.common.lv
                                 .entities
                                 .boats
                                 .update(i, |b| b.wear_off_hurt());
                         }
-                        if self.boat_fire_tick(i) || self.boat_below_world(i) {
+                        if self.boat_fire_tick(lp, i) || self.boat_below_world(lp, i) {
                             break 'boat;
                         }
                     }
                     // The lead still ticks too.
                     if ticking(p.x.floor() as i32, p.z.floor() as i32) {
-                        self.with_entity_held_out(id, |game, lp| {
-                            let mut b = game.lv.entities.boats[i].clone();
-                            game.tick_boat_leash(&mut b);
-                            game.store_boat_back(i, b);
+                        self.with_entity_held_out(lp, id, |game, lp| {
+                            let mut b = lp.common.lv.entities.boats[i].clone();
+                            game.tick_boat_leash(lp, &mut b);
+                            game.store_boat_back(&mut lp.common, i, b);
                         });
                     }
-                    self.boat_server_passes(id, &driven, &ticking, &round);
+                    self.boat_server_passes(lp, id, &driven, &ticking, &round);
                     break 'boat;
                 }
                 let kind = if round.told_listening() {
-                    self.common.lv.entities.boats[i].entity_type()
+                    lp.common.lv.entities.boats[i].entity_type()
                 } else {
                     String::new()
                 };
-                if !self.native_tick_pre_one(&mut round, id, &kind) {
-                    self.boat_server_passes(id, &driven, &ticking, &round);
+                if !self.native_tick_pre_one(lp, &mut round, id, &kind) {
+                    self.boat_server_passes(lp, id, &driven, &ticking, &round);
                     break 'boat;
                 }
                 // The hook may have removed boats.
                 let Some(i) = Some(i)
                     .filter(|&i| {
-                        self.common
-                            .lv
+                        lp.common.lv
                             .entities
                             .boats
                             .get(i)
                             .is_some_and(|b| b.core.id == id)
                     })
                     .or_else(|| {
-                        self.common
-                            .lv
+                        lp.common.lv
                             .entities
                             .boats
                             .iter()
@@ -156,38 +153,35 @@ impl crate::game::ServerGame<'_> {
                     self.common.lv.entities.boats[i].entity_type_name(),
                     None
                 );
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .boats
                     .update(i, |b| b.wear_off_hurt());
                 // Entity.baseTick burns it before it moves; the fire may break it.
-                if !self.boat_fire_tick(i) && !self.boat_below_world(i) {
-                    let section_step = self.with_entity_held_out(id, |game, lp| {
-                        let b = game.lv.entities.boats[i].clone();
+                if !self.boat_fire_tick(lp, i) && !self.boat_below_world(lp, i) {
+                    let section_step = self.with_entity_held_out(lp, id, |game, lp| {
+                        let b = lp.common.lv.entities.boats[i].clone();
                         let from = b.core.position;
-                        let b = game.tick_boat(b, false);
+                        let b = game.tick_boat(lp, b, false);
                         let to = b.core.position;
-                        let stored = game.store_boat_back(i, b);
+                        let stored = game.store_boat_back(&mut lp.common, i, b);
                         stored.then_some((from, to))
                     });
                     // A contact hurt lands on the stored row, not the clone:
                     // applying it before the store would lose its wear.
-                    if self.apply_vehicle_contact_hurts(super::commands::Target::Boat(id)) {
+                    if self.apply_vehicle_contact_hurts(lp, super::commands::Target::Boat(id)) {
                         break 'boat;
                     }
                     if let Some((from, to)) = section_step {
-                        self.entity_section_step(id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
+                        self.entity_section_step(lp, id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
                     }
-                    self.boat_server_passes(id, &driven, &ticking, &round);
+                    self.boat_server_passes(lp, id, &driven, &ticking, &round);
                 }
-                self.native_tick_post_one(&round, id, &kind);
+                self.native_tick_post_one(lp, &round, id, &kind);
             }
-            i = match self.common.lv.entities.boats.get(i) {
+            i = match lp.common.lv.entities.boats.get(i) {
                 Some(b) if b.core.id == id => i + 1,
-                _ => self
-                    .common
-                    .lv
+                _ => lp.common.lv
                     .entities
                     .boats
                     .iter()
@@ -201,15 +195,13 @@ impl crate::game::ServerGame<'_> {
     /// at once), the passengers of one under water too long get out, and it
     /// picks up or pushes what it touches.
     pub(in crate::game::server_side) fn boat_server_passes(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         driven: &[u32],
         ticking: &impl Fn(i32, i32) -> bool,
         round: &super::native_ticks::TickRound,
     ) {
-        let Some(i) = self
-            .common
-            .lv
+        let Some(i) = lp.common.lv
             .entities
             .boats
             .iter()
@@ -217,38 +209,36 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        let p = self.common.lv.entities.boats[i].core.position;
+        let p = lp.common.lv.entities.boats[i].core.position;
         if !ticking(p.x.floor() as i32, p.z.floor() as i32) || round.canceled(id) {
             return;
         }
-        if Some(id) != self.common.pl.riding && self.boat_lava_tick(i) {
+        if Some(id) != lp.common.pl.riding && self.boat_lava_tick(lp, i) {
             return;
         }
-        if self.boat_fire_passes(i) {
+        if self.boat_fire_passes(lp, i) {
             return;
         }
-        self.boat_powder_snow_snowflakes(i);
+        self.boat_powder_snow_snowflakes(lp, i);
         // `AbstractBoat.tick` counts submersion on the server even when
         // its controlling client owns the boat's movement. Its
         // `applyEffectsFromBlocks` still runs here: a cobweb or powder snow
         // resets the fall of the boat the guest drives.
         if driven.contains(&id) {
-            let mut b = self.common.lv.entities.boats[i].clone();
+            let mut b = lp.common.lv.entities.boats[i].clone();
             self.boat_step_on(&mut b);
-            self.common.boat_stuck_in_blocks(&mut b);
-            self.common.lv.entities.boats.update(i, |boat| {
+            self.common.boat_stuck_in_blocks(&lp.common, &mut b);
+            lp.common.lv.entities.boats.update(i, |boat| {
                 boat.stuck = b.stuck;
                 boat.fall_distance = b.fall_distance;
                 boat.core.velocity = b.core.velocity;
                 boat.fire_ticks = b.fire_ticks;
             });
-            if self.apply_vehicle_contact_hurts(super::commands::Target::Boat(id)) {
+            if self.apply_vehicle_contact_hurts(lp, super::commands::Target::Boat(id)) {
                 return;
             }
             // A hook may have removed an earlier boat and shifted this one.
-            let Some(i) = self
-                .common
-                .lv
+            let Some(i) = lp.common.lv
                 .entities
                 .boats
                 .iter()
@@ -256,18 +246,16 @@ impl crate::game::ServerGame<'_> {
             else {
                 return;
             };
-            self.refresh_boat_status(i);
+            self.refresh_boat_status(lp, i);
         }
-        if self.common.lv.entities.boats[i].out_of_control >= 60.0 {
-            self.eject_boat_riders(i);
+        if lp.common.lv.entities.boats[i].out_of_control >= 60.0 {
+            self.eject_boat_riders(lp, i);
         }
         // A breaking second `step_on` removes the boat: no later pass may index it.
-        if !self.boat_bubble_tick(i) {
+        if !self.boat_bubble_tick(lp, i) {
             return;
         }
-        let Some(i) = self
-            .common
-            .lv
+        let Some(i) = lp.common.lv
             .entities
             .boats
             .iter()
@@ -275,51 +263,50 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        self.boat_contacts(i);
+        self.boat_contacts(lp, i);
     }
     /// `AbstractBoat.onAboveBubbleColumn`: on the server (this window
     /// simulates the boat) the column is remembered, the countdown starts and
     /// the splash's game event goes to the listeners (its sound and particle
     /// are the client's).
     pub(in crate::game::server_side) fn boat_above_bubble_column(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         i: usize,
         drag_down: bool,
     ) {
-        self.common.lv.entities.boats.update(i, |b| {
+        lp.common.lv.entities.boats.update(i, |b| {
             b.above_bubble_column = true;
             b.bubble_down = drag_down;
             if b.bubble_time == 0 {
                 b.bubble_time = BUBBLE_TIME;
             }
         });
-        if !self.common.boat_splash_roll(i) {
+        if !self.common.boat_splash_roll(&mut lp.common, i) {
             return;
         }
         let (id, p) = (
-            self.common.lv.entities.boats[i].core.id,
-            self.common.lv.entities.boats[i].core.position,
+            lp.common.lv.entities.boats[i].core.id,
+            lp.common.lv.entities.boats[i].core.position,
         );
         // Entity.gameEvent(SPLASH, getControllingPassenger()): the window's
         // own player when it drives the boat.
-        let ctx = if self.common.pl.riding == Some(id) && self.common.pl.player.is_some() {
-            self.player_context(None)
+        let ctx = if lp.common.pl.riding == Some(id) && lp.common.pl.player.is_some() {
+            self.player_context(lp, None)
         } else {
-            self.who_context(None, None)
+            self.who_context(lp, None, None)
         };
-        self.post_game_event("minecraft:splash", [p.x, p.y, p.z], ctx);
+        self.post_game_event(lp, "minecraft:splash", [p.x, p.y, p.z], ctx);
     }
     /// `Entity.ejectPassengers`: the mobs get out here, this window's player
     /// gets out, and a server's player is asked to
     /// (`guest_vehicle_tick` lets it out through its client).
-    pub fn eject_boat_riders(&mut self, i: usize) {
-        self.eject_boat_mobs(i);
-        let id = self.common.lv.entities.boats[i].core.id;
-        if self.common.pl.riding == Some(id) && self.common.pl.player.is_some() {
-            self.dismount(i);
+    pub fn eject_boat_riders(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) {
+        self.eject_boat_mobs(lp, i);
+        let id = lp.common.lv.entities.boats[i].core.id;
+        if lp.common.pl.riding == Some(id) && lp.common.pl.player.is_some() {
+            self.dismount(lp, i);
         } else if self.guest_rides(id) {
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .boats
                 .update(i, |b| b.eject_riders = true);
@@ -328,17 +315,15 @@ impl crate::game::ServerGame<'_> {
     /// `AbstractBoat.tickBubbleColumn`: on the server, a boat that stays over
     /// a column for `BUBBLE_TIME` ticks is thrown up or pulled down (a down
     /// column lets the riders out first), and every client is told.
-    pub(in crate::game::server_side) fn tick_boat_bubble_column(&mut self, i: usize) {
-        if let Some(down) = self
-            .common
-            .lv
+    pub(in crate::game::server_side) fn tick_boat_bubble_column(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) {
+        if let Some(down) = lp.common.lv
             .entities
             .boats
             .update(i, Boat::tick_bubble_countdown)
         {
             let (id, p) = (
-                self.common.lv.entities.boats[i].core.id,
-                self.common.lv.entities.boats[i].core.position,
+                lp.common.lv.entities.boats[i].core.id,
+                lp.common.lv.entities.boats[i].core.position,
             );
             let event = if down {
                 BUBBLE_DOWN_EVENT
@@ -346,44 +331,42 @@ impl crate::game::ServerGame<'_> {
                 BUBBLE_UP_EVENT
             };
             if down {
-                self.eject_boat_riders(i);
+                self.eject_boat_riders(lp, i);
             }
-            self.lan_entity_event(id as i32, event, [p.x, p.y, p.z]);
-            self.handle_bubble_column_effect(i, down);
+            self.lan_entity_event(lp, id as i32, event, [p.x, p.y, p.z]);
+            self.handle_bubble_column_effect(lp, i, down);
         }
     }
     /// `AbstractBoat.tick`: the end of it on the server for boat `i`, the two
     /// `applyEffectsFromBlocks` that reach bubble columns (the lava is
     /// `boat_lava_tick`'s), then `tickBubbleColumn`; and the wobble when this
     /// window is its own client.
-    pub(in crate::game::server_side) fn boat_bubble_tick(&mut self, i: usize) -> bool {
-        let id = self.common.lv.entities.boats[i].core.id;
+    pub(in crate::game::server_side) fn boat_bubble_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) -> bool {
+        let id = lp.common.lv.entities.boats[i].core.id;
         // An ejection nobody took (its player left the boat first) is void.
         if !self.guest_rides(id) {
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .boats
                 .update(i, |b| b.eject_riders = false);
         }
-        let touches = self.common.boat_bubble_columns(i);
+        let touches = self.common.boat_bubble_columns(&lp.common, i);
         // AbstractBoat.tick calls applyEffectsFromBlocks twice.
         for pass in 0..2 {
-            if pass == 1 && self.boat_second_step(i) {
+            if pass == 1 && self.boat_second_step(lp, i) {
                 return false;
             }
             for &column in &touches {
                 if column.surface {
-                    self.boat_above_bubble_column(i, column.drag);
+                    self.boat_above_bubble_column(lp, i, column.drag);
                 } else {
-                    self.boat_inside_bubble_column(i, column);
+                    self.boat_inside_bubble_column(lp, i, column);
                 }
             }
         }
-        self.tick_boat_bubble_column(i);
+        self.tick_boat_bubble_column(lp, i);
         if self.common.options.execution_role.is_client() {
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .boats
                 .update(i, Boat::tick_bubble_wobble);
@@ -392,8 +375,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `PowderSnowBlock.entityInside` for a boat: the powder snow cells its box, and the box it
     /// had before its move, reach into (`Entity.checkInsideBlocks` along the move).
-    pub(in crate::game::server_side) fn boat_powder_snow_cells(&self, b: &Boat) -> Vec<[i32; 3]> {
-        self.boat_reached_cells(b, |p| self.common.is_powder_snow(p))
+    pub(in crate::game::server_side) fn boat_powder_snow_cells(&self, lp: &crate::game::server_side::ServerTurn, b: &Boat) -> Vec<[i32; 3]> {
+        self.boat_reached_cells(b, |p| self.common.is_powder_snow(&lp.common, p))
     }
     /// The cells a boat's box, and the box it had before its move, reach into
     /// (`Entity.checkInsideBlocks` along the move), in x, y, z order.
@@ -413,12 +396,12 @@ impl crate::game::ServerGame<'_> {
         cells
     }
     /// `BaseFireBlock.fireDamage` of a fire block at `p`.
-    pub(in crate::game::server_side) fn fire_damage_at(&self, p: [i32; 3]) -> Option<f32> {
+    pub(in crate::game::server_side) fn fire_damage_at(&self, lp: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> Option<f32> {
         match &*self
             .common
             .res
             .facts()
-            .get(self.common.lv.world.block(p[0], p[1], p[2]))
+            .get(lp.common.lv.world.block(p[0], p[1], p[2]))
             .name
         {
             "minecraft:fire" => Some(1.0),
@@ -429,18 +412,17 @@ impl crate::game::ServerGame<'_> {
     /// `Entity.baseTick` on the server: a burning boat takes 1 fire damage
     /// every 20 ticks (none in lava) and burns a tick down. True when the fire
     /// broke it.
-    pub(in crate::game::server_side) fn boat_fire_tick(&mut self, i: usize) -> bool {
-        if self.common.lv.entities.boats[i].fire_ticks <= 0 {
+    pub(in crate::game::server_side) fn boat_fire_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) -> bool {
+        if lp.common.lv.entities.boats[i].fire_ticks <= 0 {
             return false;
         }
-        let burn = self.common.lv.entities.boats[i].fire_ticks % 20 == 0
-            && !self.in_lava(self.common.lv.entities.boats[i].bounds());
-        self.common
-            .lv
+        let burn = lp.common.lv.entities.boats[i].fire_ticks % 20 == 0
+            && !self.in_lava(lp, lp.common.lv.entities.boats[i].bounds());
+        lp.common.lv
             .entities
             .boats
             .update(i, |b| b.fire_ticks -= 1);
-        burn && self.burn_boat(i, 1.0, "minecraft:on_fire")
+        burn && self.burn_boat(lp, i, 1.0, "minecraft:on_fire")
     }
     /// The fire of the two `applyEffectsFromBlocks` in `AbstractBoat.tick`.
     /// `Entity.checkInsideBlocks` meets the blocks of the box the boat started
@@ -450,8 +432,8 @@ impl crate::game::ServerGame<'_> {
     /// (with `mob_griefing`) and water and powder snow put it out. Rain puts
     /// it out too, and a boat neither burning nor lit has its cooldown
     /// cleared. True when the fire broke it.
-    pub(in crate::game::server_side) fn boat_fire_passes(&mut self, i: usize) -> bool {
-        let b = &self.common.lv.entities.boats[i];
+    pub(in crate::game::server_side) fn boat_fire_passes(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) -> bool {
+        let b = &lp.common.lv.entities.boats[i];
         let mut steps = vec![b.bounds_at(b.previous)];
         if b.previous != b.core.position {
             steps.push(b.bounds());
@@ -460,9 +442,9 @@ impl crate::game::ServerGame<'_> {
         // water reaches it down to the lower of its two bottoms.
         let low = b.previous.y.min(b.core.position.y);
         let (at, top) = (b.core.position, b.bounds().max_position().y);
-        let rain = self.in_rain(at, top);
+        let rain = self.in_rain(lp, at, top);
         for _ in 0..2 {
-            let before = self.common.lv.entities.boats[i].fire_ticks;
+            let before = lp.common.lv.entities.boats[i].fire_ticks;
             let mut in_snow = false;
             let mut seen = Vec::new();
             for &bounds in &steps {
@@ -470,10 +452,10 @@ impl crate::game::ServerGame<'_> {
                 seen.extend_from_slice(&cells);
                 let fires: Vec<f32> = cells
                     .iter()
-                    .filter_map(|&p| self.fire_damage_at(p))
+                    .filter_map(|&p| self.fire_damage_at(lp, p))
                     .collect();
                 if !fires.is_empty() {
-                    self.common.lv.entities.boats.update(i, |b| {
+                    lp.common.lv.entities.boats.update(i, |b| {
                         if b.fire_ticks < 0 {
                             b.fire_ticks += 1;
                         }
@@ -483,19 +465,19 @@ impl crate::game::ServerGame<'_> {
                         }
                     });
                     for &damage in &fires {
-                        if self.burn_boat(i, damage, "minecraft:in_fire") {
+                        if self.burn_boat(lp, i, damage, "minecraft:in_fire") {
                             return true;
                         }
                     }
                 }
-                let water = cells.iter().any(|&p| self.water_reaches(p, low));
+                let water = cells.iter().any(|&p| self.water_reaches(lp, p, low));
                 let snow: Vec<[i32; 3]> = cells
                     .iter()
                     .copied()
-                    .filter(|&p| self.common.is_powder_snow(p))
+                    .filter(|&p| self.common.is_powder_snow(&lp.common, p))
                     .collect();
                 in_snow |= !snow.is_empty();
-                if self.common.lv.entities.boats[i].fire_ticks > 0
+                if lp.common.lv.entities.boats[i].fire_ticks > 0
                     && self
                         .common
                         .ui
@@ -503,19 +485,18 @@ impl crate::game::ServerGame<'_> {
                         .bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING)
                 {
                     for &cell in &snow {
-                        self.powder_snow_melt(BlockPos::new(cell[0], cell[1], cell[2]));
+                        self.powder_snow_melt(lp, BlockPos::new(cell[0], cell[1], cell[2]));
                     }
                 }
                 if water || !snow.is_empty() {
                     // clearFire
-                    self.common
-                        .lv
+                    lp.common.lv
                         .entities
                         .boats
                         .update(i, |b| b.fire_ticks = b.fire_ticks.min(0));
                 }
             }
-            let now = self.common.lv.entities.boats.update(i, |b| {
+            let now = lp.common.lv.entities.boats.update(i, |b| {
                 if in_snow {
                     b.ticks_frozen = (b.ticks_frozen + 1)
                         .min(sunrise_sim::motion::PlayerMotion::TICKS_REQUIRED_TO_FREEZE);
@@ -537,22 +518,22 @@ impl crate::game::ServerGame<'_> {
     }
     /// Whether the water at cell `p` reaches a box whose bottom is `low`
     /// (`Entity.collidedWithFluid`).
-    pub(in crate::game::server_side) fn water_reaches(&self, p: [i32; 3], low: f64) -> bool {
+    pub(in crate::game::server_side) fn water_reaches(&self, lp: &crate::game::server_side::ServerTurn, p: [i32; 3], low: f64) -> bool {
         self.common
-            .fluid_height_of(p[0], p[1], p[2], Some(Fluid::Water))
+            .fluid_height_of(&lp.common, p[0], p[1], p[2], Some(Fluid::Water))
             .is_some_and(|(height, _)| low + 1.0e-5 < f64::from(p[1]) + f64::from(height))
     }
     /// `VehicleEntity.hurtServer` for fire (`inFire`, `onFire`), which an
     /// `Invulnerable` boat ignores. True when the boat broke.
     pub(in crate::game::server_side) fn burn_boat(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         i: usize,
         damage: f32,
         damage_type: &str,
     ) -> bool {
-        let id = self.common.lv.entities.boats[i].core.id;
-        let invulnerable = self.saved_refuses_damage(id, damage_type, false);
-        let kind = self.common.lv.entities.boats[i].entity_type();
+        let id = lp.common.lv.entities.boats[i].core.id;
+        let invulnerable = self.saved_refuses_damage(lp, id, damage_type, false);
+        let kind = lp.common.lv.entities.boats[i].entity_type();
         let source = sunrise_sim::health::HurtSource {
             damage_type,
             causing: 0,
@@ -560,15 +541,15 @@ impl crate::game::ServerGame<'_> {
             position: None,
             direct_type: None,
         };
-        !self.native_nonliving_invulnerable(id, &kind, source, invulnerable)
-            && self.hurt_boat(i, damage, false)
+        !self.native_nonliving_invulnerable(lp, id, &kind, source, invulnerable)
+            && self.hurt_boat(lp, i, damage, false)
     }
     /// `PowderSnowBlock.entityInside`'s `ServerLevel.sendParticles`: a boat that moved
     /// horizontally in powder snow throws snowflakes the players around see. `AbstractBoat.tick`
     /// calls `applyEffectsFromBlocks` twice.
-    pub(in crate::game::server_side) fn boat_powder_snow_snowflakes(&mut self, i: usize) {
-        let b = &self.common.lv.entities.boats[i];
-        let cells = self.boat_powder_snow_cells(b);
+    pub(in crate::game::server_side) fn boat_powder_snow_snowflakes(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) {
+        let b = &lp.common.lv.entities.boats[i];
+        let cells = self.boat_powder_snow_cells(lp, b);
         if cells.is_empty() {
             return;
         }
@@ -576,7 +557,7 @@ impl crate::game::ServerGame<'_> {
         let (x, z) = (b.core.position.x, b.core.position.z);
         for _ in 0..2 {
             for cell in &cells {
-                if let Some(velocity) = snowflake_velocity(known, &mut self.common.lv.world.random)
+                if let Some(velocity) = snowflake_velocity(known, &mut lp.common.lv.world.random)
                 {
                     self.lan_snowflake([x, f64::from(cell[1] + 1), z], velocity);
                 }
@@ -587,18 +568,18 @@ impl crate::game::ServerGame<'_> {
     /// `applyEffectsFromBlocks` calls in `AbstractBoat.tick`: twice 40
     /// damage, so lava breaks a boat on its first tick inside, and the fire
     /// `lavaIgnite` lights never gets to burn it. True when the boat broke.
-    pub(in crate::game::server_side) fn boat_lava_tick(&mut self, i: usize) -> bool {
-        if !self.in_lava(self.common.lv.entities.boats[i].bounds()) {
+    pub(in crate::game::server_side) fn boat_lava_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) -> bool {
+        if !self.in_lava(lp, lp.common.lv.entities.boats[i].bounds()) {
             return false;
         }
         for _ in 0..2 {
-            let p = self.common.lv.entities.boats[i].core.position;
-            let id = self.common.lv.entities.boats[i].core.id;
-            let kind = self.common.lv.entities.boats[i].entity_type();
-            let vanilla = self.saved_refuses_damage(id, "minecraft:lava", false);
+            let p = lp.common.lv.entities.boats[i].core.position;
+            let id = lp.common.lv.entities.boats[i].core.id;
+            let kind = lp.common.lv.entities.boats[i].entity_type();
+            let vanilla = self.saved_refuses_damage(lp, id, "minecraft:lava", false);
             let broke =
-                !self.refuses_lava_hurt(id, &kind, vanilla) && self.hurt_boat(i, 4.0, false);
-            self.lava_hurt_sound([p.x, p.y, p.z]);
+                !self.refuses_lava_hurt(lp, id, &kind, vanilla) && self.hurt_boat(lp, i, 4.0, false);
+            self.lava_hurt_sound(lp, [p.x, p.y, p.z]);
             if broke {
                 return true;
             }
@@ -607,14 +588,14 @@ impl crate::game::ServerGame<'_> {
     }
     /// Whether a vehicle's box, deflated by 1e-5, reaches into lava below its
     /// surface (`Entity.collidedWithFluid`).
-    pub(in crate::game) fn in_lava(&self, bb: Aabb) -> bool {
+    pub(in crate::game) fn in_lava(&self, lp: &crate::game::server_side::ServerTurn, bb: Aabb) -> bool {
         let (lo, hi) = (bb.min_position(), bb.max_position());
         let e = 1.0e-5;
         for x in (lo.x + e).floor() as i32..=(hi.x - e).floor() as i32 {
             for y in (lo.y + e).floor() as i32..=(hi.y - e).floor() as i32 {
                 for z in (lo.z + e).floor() as i32..=(hi.z - e).floor() as i32 {
                     if let Some((height, _)) =
-                        self.common.fluid_height_of(x, y, z, Some(Fluid::Lava))
+                        self.common.fluid_height_of(&lp.common, x, y, z, Some(Fluid::Lava))
                         && lo.y + e < f64::from(y) + f64::from(height)
                     {
                         return true;
@@ -628,13 +609,12 @@ impl crate::game::ServerGame<'_> {
     /// and whether it is underwater, for `Entity.getFluidInteractionBox`. A boat
     /// keeps only the part of the passenger's box above its own top, so a boat
     /// bobbing on water never sinks the passenger's eyes or body.
-    pub(in crate::game::server_side) fn riding_boat_fluid_box(&self) -> Option<RiddenBoat> {
-        self.common
-            .lv
+    pub(in crate::game::server_side) fn riding_boat_fluid_box(&self, lp: &crate::game::server_side::ServerTurn) -> Option<RiddenBoat> {
+        lp.common.lv
             .entities
             .boats
             .iter()
-            .find(|b| Some(b.core.id) == self.common.pl.riding)
+            .find(|b| Some(b.core.id) == lp.common.pl.riding)
             .map(|b| RiddenBoat {
                 under_water: b.under_water(),
                 max_y: b.bounds().max_position().y,
@@ -642,48 +622,46 @@ impl crate::game::ServerGame<'_> {
     }
     /// `getDismountLocationForPassenger`: in front of the player if there is
     /// floor there, else on top of the boat.
-    pub(in crate::game::server_side) fn dismount(&mut self, i: usize) {
-        let id = self.common.lv.entities.boats[i].core.id;
-        if self.common.pl.riding == Some(id) && !self.native_may_leave(id) {
+    pub(in crate::game::server_side) fn dismount(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) {
+        let id = lp.common.lv.entities.boats[i].core.id;
+        if lp.common.pl.riding == Some(id) && !self.native_may_leave(lp, id) {
             return;
         }
-        self.common.pl.riding = None;
+        lp.common.pl.riding = None;
         // `AbstractBoat.tick`'s non-authoritative branch: the copy of a boat
         // that no player of this side drives drops its cached motion
         // (`setDeltaMovement(Vec3.ZERO)`, `deltaRotation = 0`) and is not
         // moved, so a boat is at a standstill when its rider gets out instead
         // of coasting on the velocity of the ride that just ended.
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .boats
             .update(i, |b| b.core.velocity = Vec3::ZERO);
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .boats
             .update(i, |b| b.delta_rotation = 0.0);
-        if self.dismount_in_portal(self.common.lv.entities.boats[i].core.position) {
+        if self.dismount_in_portal(lp, lp.common.lv.entities.boats[i].core.position) {
             return;
         }
-        let target = self.boat_player_dismount_target(i, self.common.pl.yaw);
-        if let Some(p) = self.common.pl.player.as_mut() {
+        let target = self.boat_player_dismount_target(lp, i, lp.common.pl.yaw);
+        if let Some(p) = lp.common.pl.player.as_mut() {
             p.position = target;
             p.velocity = Vec3::ZERO;
         }
     }
     /// Where the boat at `i` lets a player facing `yaw` off.
     pub(in crate::game::server_side) fn boat_player_dismount_target(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         i: usize,
         yaw: f32,
     ) -> Vec3 {
         // The player's bbWidth, a float.
-        self.boat_dismount_target(&self.common.lv.entities.boats[i], f64::from(0.6_f32), yaw)
+        self.boat_dismount_target(lp, &lp.common.lv.entities.boats[i], f64::from(0.6_f32), yaw)
     }
     /// `AbstractBoat.getDismountLocationForPassenger` for a passenger `width` wide (its float `getBbWidth()`,
     /// widened) facing `yaw`: the escape vector from a box `getBbWidth() * Mth.SQRT_OF_TWO` wide, in float.
-    pub(in crate::game) fn boat_dismount_target(&self, b: &Boat, width: f64, yaw: f32) -> Vec3 {
+    pub(in crate::game) fn boat_dismount_target(&self, lp: &crate::game::server_side::ServerTurn, b: &Boat, width: f64, yaw: f32) -> Vec3 {
         let sqrt_of_two = 2.0_f64.sqrt() as f32;
         let escape = sunrise_world::living_air::escape_vector(
             f64::from(WIDTH as f32 * sqrt_of_two),
@@ -697,12 +675,12 @@ impl crate::game::ServerGame<'_> {
             .common
             .res
             .facts()
-            .get(self.common.lv.world.block(bx, by - 1, bz));
+            .get(lp.common.lv.world.block(bx, by - 1, bz));
         let here = self
             .common
             .res
             .facts()
-            .get(self.common.lv.world.block(bx, by, bz));
+            .get(lp.common.lv.world.block(bx, by, bz));
         if below.fluid != Fluid::Water
             && !here.full_collision
             && (below.full_collision || below.legacy_solid)
@@ -713,24 +691,22 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `Entity.setYRot` on a boat just made (its old rotation moves with it).
-    pub(in crate::game::server_side) fn set_boat_yaw(&mut self, id: u32, yaw: f32) {
-        if let Some(i) = self
-            .common
-            .lv
+    pub(in crate::game::server_side) fn set_boat_yaw(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, yaw: f32) {
+        if let Some(i) = lp.common.lv
             .entities
             .boats
             .iter()
             .position(|b| b.core.id == id)
         {
-            self.common.lv.entities.boats.update(i, |b| {
+            lp.common.lv.entities.boats.update(i, |b| {
                 b.yaw = yaw;
                 b.previous_yaw = yaw;
             });
         }
     }
     /// `BoatItem.use`: aim at a block or the water surface.
-    pub(in crate::game::server_side) fn place_boat(&mut self, stack: &ItemStack) -> bool {
-        let Some(mut boat) = self.boat_to_place(stack) else {
+    pub(in crate::game::server_side) fn place_boat(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack) -> bool {
+        let Some(mut boat) = self.boat_to_place(lp, stack) else {
             return false;
         };
         boat.core.id = commit_next_entity_id(&mut self.server.next_entity);
@@ -738,16 +714,15 @@ impl crate::game::ServerGame<'_> {
             boat.core.position.x.floor() as i32 >> 4,
             boat.core.position.z.floor() as i32 >> 4,
         );
-        self.common.lv.world.modified.insert(key);
+        lp.common.lv.world.modified.insert(key);
         let (id, kind, yaw) = (boat.core.id, boat.entity_type(), boat.yaw);
-        self.common.lv.entities.boats.push(boat);
-        self.apply_item_stack_config(super::commands::Target::Boat(id), &kind, stack, true);
+        lp.common.lv.entities.boats.push(boat);
+        self.apply_item_stack_config(lp, super::commands::Target::Boat(id), &kind, stack, true);
         // BoatItem.use: setYRot(player.getYRot()) after the stack's config.
-        self.set_boat_yaw(id, yaw);
+        self.set_boat_yaw(lp, id, yaw);
         if self.server.serving.is_some() || self.common.options.dedicated.is_some() {
             self.native_vehicle_create(
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .boats
                     .last()
@@ -755,8 +730,7 @@ impl crate::game::ServerGame<'_> {
                     .entity_type()
                     .as_str(),
                 [
-                    self.common
-                        .lv
+                    lp.common.lv
                         .entities
                         .boats
                         .last()
@@ -764,8 +738,7 @@ impl crate::game::ServerGame<'_> {
                         .core
                         .position
                         .x,
-                    self.common
-                        .lv
+                    lp.common.lv
                         .entities
                         .boats
                         .last()
@@ -773,8 +746,7 @@ impl crate::game::ServerGame<'_> {
                         .core
                         .position
                         .y,
-                    self.common
-                        .lv
+                    lp.common.lv
                         .entities
                         .boats
                         .last()
@@ -786,33 +758,31 @@ impl crate::game::ServerGame<'_> {
             );
         }
         // BoatItem.use: ENTITY_PLACE at the hit (the boat's position), by the player.
-        let at = self
-            .common
-            .lv
+        let at = lp.common.lv
             .entities
             .boats
             .last()
             .map(|b| [b.core.position.x, b.core.position.y, b.core.position.z]);
         if let Some(at) = at {
-            let ctx = self.player_context(None);
-            self.post_game_event("minecraft:entity_place", at, ctx);
+            let ctx = self.player_context(lp, None);
+            self.post_game_event(lp, "minecraft:entity_place", at, ctx);
         }
-        if !self.common.pl.creative {
-            self.consume_held();
+        if !lp.common.pl.creative {
+            self.consume_held(lp);
         }
-        self.award_stat("used", &stack.item, 1);
+        self.award_stat(lp, "used", &stack.item, 1);
         self.swing_arm();
         true
     }
     /// `AbstractBoat.interact`: board the boat under the crosshair, or the one
     /// a guest's interact packet named.
     pub(in crate::game::server_side) fn interact_boat(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         target: Option<InteractTarget>,
     ) -> bool {
         let Some((i, d)) = (match target {
             Some(t) => sunrise_gameplay_common::game::item_actions::named_entity(
-                &self.common.lv.entities.boats,
+                &lp.common.lv.entities.boats,
                 t.id,
                 |b| b.core.id,
             )
@@ -821,32 +791,32 @@ impl crate::game::ServerGame<'_> {
         }) else {
             return false;
         };
-        let sneaking = self.server_acting_sneak();
+        let sneaking = self.server_acting_sneak(lp);
         // Only a client's own pick is stopped by a block: the range check passed.
         if target.is_none() && !self.before_block(d) {
             return false;
         }
         // AbstractBoat.interact starts with Entity.interact: the lead.
-        if self.interact_boat_leash(i) {
+        if self.interact_boat_leash(lp, i) {
             self.swing_arm();
             return true;
         }
         // ChestBoat.interact: sneaking (or a full seat) opens the chest.
-        if self.common.lv.entities.boats[i].chest
-            && (sneaking || self.common.pl.riding.is_some() || !self.boat_has_room(i))
+        if lp.common.lv.entities.boats[i].chest
+            && (sneaking || lp.common.pl.riding.is_some() || !self.boat_has_room(i))
         {
-            self.open_chest_boat_container(i);
+            self.open_chest_boat_container(lp, i);
             self.swing_arm();
             return true;
         }
         if sneaking
-            || self.common.lv.entities.boats[i].out_of_control >= 60.0
-            || self.common.pl.riding.is_some()
+            || lp.common.lv.entities.boats[i].out_of_control >= 60.0
+            || lp.common.pl.riding.is_some()
             || !self.boat_has_room(i)
         {
             return false;
         }
-        let id = self.common.lv.entities.boats[i].core.id;
+        let id = lp.common.lv.entities.boats[i].core.id;
         self.start_riding_target(
             super::commands::Target::Player,
             super::commands::Target::Boat(id),
@@ -859,8 +829,8 @@ impl crate::game::ServerGame<'_> {
     /// server hands them to the player as a `ChestMenu` (`as_guest` ->
     /// `lan_open_container`). `AbstractChestBoat.interact` fires
     /// `CONTAINER_OPEN` and angers the piglins that see it.
-    pub(in crate::game::server_side) fn open_chest_boat_container(&mut self, i: usize) {
-        let b = &self.common.lv.entities.boats[i];
+    pub(in crate::game::server_side) fn open_chest_boat_container(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) {
+        let b = &lp.common.lv.entities.boats[i];
         let key = (
             i32::MAX - 15,
             super::minecarts::CART_KEY_Y,
@@ -870,29 +840,26 @@ impl crate::game::ServerGame<'_> {
         let items = b.items.clone();
         // `startOpen` shares one container, it does not reset it: a stand-in
         // another player's menu is still editing over stays as it is.
-        if !self.common.lv.world.block_entities.contains_key(&key) {
-            self.common
-                .lv
+        if !lp.common.lv.world.block_entities.contains_key(&key) {
+            lp.common.lv
                 .world
                 .block_entities
                 .insert(key, sunrise_level::containers::BlockEntity::Chest(items));
         }
-        self.common.pl.container = Some(key);
-        self.server_set_acting_use(false);
-        let ctx = self.player_context(None);
-        self.post_game_event("minecraft:container_open", at, ctx);
-        self.anger_piglins(true);
+        lp.common.pl.container = Some(key);
+        self.server_set_acting_use(lp, false);
+        let ctx = self.player_context(lp, None);
+        self.post_game_event(lp, "minecraft:container_open", at, ctx);
+        self.anger_piglins(lp, true);
     }
     /// `AbstractChestBoat.openCustomInventoryScreen` (`HasCustomInventoryScreen`),
     /// the inventory key while riding a chest boat: its chest opens, not the
     /// player's inventory.
-    pub(in crate::game::server_side) fn open_ridden_chest_boat(&mut self) -> bool {
-        let Some(id) = self.common.pl.riding else {
+    pub(in crate::game::server_side) fn open_ridden_chest_boat(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {
+        let Some(id) = lp.common.pl.riding else {
             return false;
         };
-        let Some(i) = self
-            .common
-            .lv
+        let Some(i) = lp.common.lv
             .entities
             .boats
             .iter()
@@ -900,35 +867,35 @@ impl crate::game::ServerGame<'_> {
         else {
             return false;
         };
-        if !self.common.lv.entities.boats[i].chest {
+        if !lp.common.lv.entities.boats[i].chest {
             return false;
         }
-        self.open_chest_boat_container(i);
+        self.open_chest_boat_container(lp, i);
         true
     }
     /// `VehicleEntity.hurtServer` from the player's attack.
-    pub(in crate::game::server_side) fn attack_boat(&mut self) -> bool {
+    pub(in crate::game::server_side) fn attack_boat(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {
         let Some((i, d)) = self.boat_hit() else {
             return false;
         };
         if !self.before_block(d) || self.mob_hit().is_some_and(|m| m.1 < d) {
             return false;
         }
-        self.strike_boat(i);
+        self.strike_boat(lp, i);
         self.swing_arm();
         true
     }
     /// The accepted boat target, shared by aimed attacks and headless parity.
-    pub(in crate::game) fn strike_boat(&mut self, i: usize) {
-        let area = self.common.lv.entities.boats[i].bounds();
+    pub(in crate::game) fn strike_boat(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) {
+        let area = lp.common.lv.entities.boats[i].bounds();
         // Player.attack's full damage against the boat's entity type.
         let (kind, id) = (
-            self.common.lv.entities.boats[i].entity_type(),
-            self.common.lv.entities.boats[i].core.id as i32,
+            lp.common.lv.entities.boats[i].entity_type(),
+            lp.common.lv.entities.boats[i].core.id as i32,
         );
-        let (damage, scale, _, magic) = self.melee_damage(&kind, false, Some(id as u32));
-        let sweep = self.sweep_before_hit(&kind, false);
-        let chest = self.common.lv.entities.boats[i].chest;
+        let (damage, scale, _, magic) = self.melee_damage(lp, &kind, false, Some(id as u32));
+        let sweep = self.sweep_before_hit(lp, &kind, false);
+        let chest = lp.common.lv.entities.boats[i].chest;
         let attacker = self.own_entity_id();
         let source = sunrise_sim::health::HurtSource {
             damage_type: "minecraft:player_attack",
@@ -937,14 +904,14 @@ impl crate::game::ServerGame<'_> {
             position: None,
             direct_type: None,
         };
-        let vanilla = self.saved_refuses_damage(
+        let vanilla = self.saved_refuses_damage(lp, 
             id as u32,
             "minecraft:player_attack",
-            self.common.pl.creative,
+            lp.common.pl.creative,
         );
         let invulnerable = crate::game::entity_server::damage_level_of!(lp; 
             self,
-            self.server.pl.combat.0.attack(),
+            lp.pl.combat.0.attack(),
             no_push,
             None
         )
@@ -955,52 +922,51 @@ impl crate::game::ServerGame<'_> {
         let hurt = if invulnerable {
             None
         } else {
-            self.hurt_boat_result(i, damage, self.common.pl.creative)
+            self.hurt_boat_result(lp, i, damage, lp.common.pl.creative)
         };
         // AbstractChestBoat.destroy -> ContainerEntity.chestVehicleDestroyed:
         // with entity_drops on, a player whose hit breaks a chest boat (not a
         // creative discard) angers the piglins that see it.
         if chest
             && hurt == Some(true)
-            && !self.common.pl.creative
+            && !lp.common.pl.creative
             && self
                 .common
                 .ui
                 .rules
                 .bool_at(sunrise_game_data::gamerules::vanilla::ENTITY_DROPS)
         {
-            self.anger_piglins(true);
+            self.anger_piglins(lp, true);
         }
-        self.vehicle_attack_sounds(area, sweep, magic.then_some(id));
+        self.vehicle_attack_sounds(lp, area, sweep, magic.then_some(id));
         if damage > 0.0
             && let Some(destroyed) = hurt
         {
             let (knockback, _) =
-                self.extra_knockback(&kind, id as u32, scale, Some("minecraft:player_attack"));
+                self.extra_knockback(lp, &kind, id as u32, scale, Some("minecraft:player_attack"));
             if knockback > 0.0 {
                 // Player.causeExtraKnockback uses Entity.push for a boat,
                 // not LivingEntity.knockback (no resistance or velocity halving).
                 if !destroyed {
-                    let (x, z) = self.extra_knockback_direction();
-                    self.common.lv.entities.boats.update(i, |b| {
+                    let (x, z) = self.extra_knockback_direction(lp);
+                    lp.common.lv.entities.boats.update(i, |b| {
                         b.core.velocity.x += f64::from(-(x as f32) * knockback)
                     });
-                    self.common
-                        .lv
+                    lp.common.lv
                         .entities
                         .boats
                         .update(i, |b| b.core.velocity.y += 0.1);
-                    self.common.lv.entities.boats.update(i, |b| {
+                    lp.common.lv.entities.boats.update(i, |b| {
                         b.core.velocity.z += f64::from(-(z as f32) * knockback)
                     });
                 }
-                self.special_attack_slowdown(knockback);
+                self.special_attack_slowdown(lp, knockback);
             }
-            self.remember_player_target(None);
-            self.special_attack_exhaustion();
+            self.remember_player_target(lp, None);
+            self.special_attack_exhaustion(lp);
         }
         // Player.onAttack: the hit starts the attack strength again.
-        self.server.pl.attack_ticks = 0;
+        lp.pl.attack_ticks = 0;
     }
     /// `VehicleEntity.hurtServer`: wobble, add the damage and break past 40
     /// (`creative`: a creative player's hit discards it straight away).
@@ -1008,39 +974,35 @@ impl crate::game::ServerGame<'_> {
     /// reason that destroys the boat (DISCARDED included), while the boat item
     /// itself only drops on the death path (`VehicleEntity.destroy`), not when
     /// a creative hit discards it. True when the boat was removed.
-    pub fn hurt_boat(&mut self, i: usize, damage: f32, creative: bool) -> bool {
-        self.hurt_boat_result(i, damage, creative).unwrap_or(false)
+    pub fn hurt_boat(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize, damage: f32, creative: bool) -> bool {
+        self.hurt_boat_result(lp, i, damage, creative).unwrap_or(false)
     }
     /// Whether a spectator must be refused this boat's menu.
-    pub(in crate::game) fn boat_loot_pending(&self, id: u32) -> bool {
+    pub(in crate::game) fn boat_loot_pending(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
         matches!(
-            self.lv.persist.raw.get(&id),
+            lp.common.lv.persist.raw.get(&id),
             Some(sunrise_core::nbt::Tag::Compound(map)) if map.contains_key(&"LootTable".into())
         )
     }
 
     /// Existing boat access routes all use the shared unpack operation.
-    pub fn unpack_boat_loot(&mut self, i: usize, player: bool) {
-        let player = player.then(|| self.native_acting_player()).flatten();
-        self.unpack_loot(
+    pub fn unpack_boat_loot(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize, player: bool) {
+        let player = player.then(|| self.native_acting_player(lp)).flatten();
+        self.unpack_loot(lp, 
             sunrise_gameplay_common::game::container_loot_level::LootTarget::Boat(
-                self.common.lv.entities.boats[i].core.id,
+                lp.common.lv.entities.boats[i].core.id,
             ),
             player,
         );
     }
 
-    pub fn hurt_boat_result(&mut self, i: usize, mut damage: f32, creative: bool) -> Option<bool> {
-        let id = self.common.lv.entities.boats[i].core.id;
-        if self
-            .common
-            .lv
+    pub fn hurt_boat_result(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize, mut damage: f32, creative: bool) -> Option<bool> {
+        let id = lp.common.lv.entities.boats[i].core.id;
+        if lp.common.lv
             .persist
             .destroying_vehicles
             .contains(&super::commands::Target::Boat(id))
-            || self
-                .common
-                .lv
+            || lp.common.lv
                 .persist
                 .preparing_vehicle_removals
                 .contains(&super::commands::Target::Boat(id))
@@ -1052,18 +1014,16 @@ impl crate::game::ServerGame<'_> {
         if cancel {
             return None;
         }
-        let Some(i) = self.common.lv.entities.boats.iter().position(|b| {
+        let Some(i) = lp.common.lv.entities.boats.iter().position(|b| {
             b.core.id == id
-                && !self
-                    .common
-                    .lv
+                && !lp.common.lv
                     .persist
                     .removals
                     .contains(&crate::game::commands::Target::Boat(id))
         }) else {
             return Some(true);
         };
-        let (destroyed, at) = self.common.lv.entities.boats.update(i, |b| {
+        let (destroyed, at) = lp.common.lv.entities.boats.update(i, |b| {
             b.hurt_dir = -b.hurt_dir;
             b.hurt_time = 10;
             b.damage += damage * 10.0;
@@ -1074,9 +1034,7 @@ impl crate::game::ServerGame<'_> {
         });
         if destroyed {
             self.native_vehicle_destroy("boat", at);
-            let Some(b) = self
-                .common
-                .lv
+            let Some(b) = lp.common.lv
                 .entities
                 .boats
                 .iter()
@@ -1086,7 +1044,7 @@ impl crate::game::ServerGame<'_> {
             };
             let item = b.entity_type();
             let slots = b.items.len();
-            if !self.kill_vehicle_object(super::commands::Target::Boat(id)) {
+            if !self.kill_vehicle_object(lp, super::commands::Target::Boat(id)) {
                 return Some(true);
             }
             // `VehicleEntity.destroy(level, dropItem)`: `kill` (the boat's own
@@ -1118,7 +1076,7 @@ impl crate::game::ServerGame<'_> {
                 // AbstractChestBoat.destroy: `chestVehicleDestroyed` drops the
                 // emptied chest again, which only draws each slot's spot.
                 if slots != 0 {
-                    self.drop_vehicle_contents(at, &vec![None; slots]);
+                    self.drop_vehicle_contents(lp, at, &vec![None; slots]);
                 }
             }
         }

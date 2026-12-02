@@ -3,7 +3,7 @@ use super::*;
 use sunrise_gameplay_common::game::lan_mob_metadata::mob_freeze_meta;
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn fill_mob_state(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         m: &Mob,
         hub: &Hub,
         player_entity: Option<i32>,
@@ -14,7 +14,7 @@ impl crate::game::ServerGame<'_> {
             m,
             hub,
             player_entity,
-            self.common.lv.world.game_time,
+            lp.common.lv.world.game_time,
             &mut e.meta,
             &mut e.defaults,
             &self.stations().professions,

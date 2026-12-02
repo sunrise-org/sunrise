@@ -18,6 +18,7 @@ use sunrise_world::food::Difficulty;
 /// `Game` seen by a finalizeSpawn `Ctx`.
 pub(in crate::game) struct FinalizeGame<'a, 'g> {
     pub(in crate::game) game: &'a mut crate::game::ServerGame<'g>,
+    pub lp: &'a mut crate::game::server_side::ServerTurn,
 }
 
 /// A finalizeSpawn biome lookup with its chunk not loaded: the plains' id,
@@ -28,13 +29,13 @@ pub(in crate::game::server_side) fn biome_or_plains(name: Option<String>) -> Str
 
 impl FinalizeGame<'_, '_> {
     /// The biome id at a block, when its chunk is loaded.
-    fn biome_name(&self, pos: [i32; 3]) -> Option<String> {
+    fn biome_name(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3]) -> Option<String> {
         // `LevelReader.getBiome`: the noise cell the biome zoom picks, perhaps in a neighbouring chunk.
         let game: &crate::game::ServerGame<'_> = &*self.game;
         let biome =
-            game.lv
+            lp.common.lv
                 .world
-                .biome_at(game.server.lv.streaming.biome_zoom, pos[0], pos[1], pos[2])?;
+                .biome_at(lp.lv.streaming.biome_zoom, pos[0], pos[1], pos[2])?;
         Some(world_biomes!(game).get(biome).name.clone())
     }
 }
@@ -45,10 +46,10 @@ impl finalize::FinalizeLevel for FinalizeGame<'_, '_> {
     }
     fn biome(&self, pos: [i32; 3]) -> String {
         // A spawn site without its chunk (a loaded marker mob) is neutral.
-        biome_or_plains(self.biome_name(pos))
+        biome_or_plains(self.biome_name(self.lp, pos))
     }
     fn biome_tag(&self, tag: &str, pos: [i32; 3]) -> bool {
-        self.biome_name(pos).is_some_and(|b| {
+        self.biome_name(self.lp, pos).is_some_and(|b| {
             if let Some(tags) = self
                 .game
                 .server
@@ -63,7 +64,7 @@ impl finalize::FinalizeLevel for FinalizeGame<'_, '_> {
         })
     }
     fn structures_with_piece_at(&self, pos: [i32; 3]) -> Vec<String> {
-        self.game.structures_at(pos)
+        self.game.structures_at(&self.lp.common, pos)
     }
     fn structure_tag(&self, tag: &str, structure: &str) -> bool {
         if let Some(tags) = self
@@ -81,22 +82,20 @@ impl finalize::FinalizeLevel for FinalizeGame<'_, '_> {
         self.game.structure_tag(tag).iter().any(|m| m == structure)
     }
     fn moon_phase(&self, _: [i32; 3]) -> usize {
-        self.game.finalize_moon_phase()
+        self.game.finalize_moon_phase(self.lp)
     }
     fn spawning_monsters(&self) -> bool {
         self.game.spawning_monsters()
     }
     fn no_collision(&self, bounds: Aabb) -> bool {
         self.game
-            .no_spawn_collision(bounds, |query| self.game.live_spawn_mob_collision(query))
+            .no_spawn_collision(self.lp, bounds, |query| self.game.live_spawn_mob_collision(self.lp, query))
     }
     fn free_chicken(&self, bounds: Aabb) -> Option<u32> {
-        self.game.finalize_free_chicken(bounds)
+        self.game.finalize_free_chicken(self.lp, bounds)
     }
     fn ride_chicken(&mut self, chicken: u32, rider: u32) {
-        if let Some(c) = self
-            .game
-            .lv
+        if let Some(c) = self.lp.common.lv
             .entities
             .mobs
             .iter_mut()
@@ -107,7 +106,7 @@ impl finalize::FinalizeLevel for FinalizeGame<'_, '_> {
         }
     }
     fn game_time(&self) -> i64 {
-        self.game.finalize_game_time()
+        self.game.finalize_game_time(self.lp)
     }
     fn halloween(&self) -> bool {
         self.game.finalize_halloween()
@@ -115,11 +114,11 @@ impl finalize::FinalizeLevel for FinalizeGame<'_, '_> {
     /// `EntityType.create(level, reason)` over the live level: a new id and
     /// the type's own table entry, or None where the type cannot exist.
     fn spawn_event(&mut self, mob: &mut Mob, reason: Reason) -> finalize::SpawnEvent {
-        self.game.finalize_spawn_event_result(mob, reason)
+        self.game.finalize_spawn_event_result(&*self.lp, mob, reason)
     }
     fn create(&mut self, kind: &str, _: Reason) -> Option<Mob> {
         let t = self.game.res.mob_types().get(kind)?;
-        if self.game.lv.world.health_rules.difficulty == Difficulty::Peaceful
+        if self.lp.common.lv.world.health_rules.difficulty == Difficulty::Peaceful
             && !t.allowed_in_peaceful()
         {
             return None;
@@ -135,24 +134,21 @@ impl finalize::FinalizeLevel for FinalizeGame<'_, '_> {
 
 impl ServerGame<'_> {
     /// `DimensionType.moonPhase` at the level's day time.
-    pub(in crate::game::server_side) fn finalize_moon_phase(&self) -> usize {
-        (self
-            .common
-            .lv
+    pub(in crate::game::server_side) fn finalize_moon_phase(&self, lp: &crate::game::server_side::ServerTurn) -> usize {
+        (lp.common.lv
             .world
             .day_time
             .div_euclid(24000)
             .rem_euclid(8)) as usize
     }
     /// The level's game time (`Level.getDayTime`).
-    pub(in crate::game::server_side) fn finalize_game_time(&self) -> i64 {
-        self.common.lv.world.day_time
+    pub(in crate::game::server_side) fn finalize_game_time(&self, lp: &crate::game::server_side::ServerTurn) -> i64 {
+        lp.common.lv.world.day_time
     }
     /// The first free chicken a jockey can take: alive, unhindered, inside
     /// the bounds.
-    pub(in crate::game::server_side) fn finalize_free_chicken(&self, bounds: Aabb) -> Option<u32> {
-        self.common
-            .lv
+    pub(in crate::game::server_side) fn finalize_free_chicken(&self, lp: &crate::game::server_side::ServerTurn, bounds: Aabb) -> Option<u32> {
+        lp.common.lv
             .entities
             .mobs
             .iter()
@@ -198,37 +194,37 @@ impl ServerGame<'_> {
     /// The mod event half of a finalizeSpawn, mapped to the `Ctx`'s outcome:
     /// the level decides, and the game carries it out.
     pub(in crate::game::server_side) fn finalize_spawn_event_result(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         mob: &mut Mob,
         reason: Reason,
     ) -> finalize::SpawnEvent {
         // A mob finalization makes starts without group data, and the
         // finalization that follows reads none.
-        self.finalize_spawn_event(mob, reason, None, &mut None).0
+        self.finalize_spawn_event(lp, mob, reason, None, &mut None).0
     }
     /// The game's own finalization of a mob, with no event: the same
     /// `finalize::Ctx` world generation runs, over the live level, with the
     /// level's random (`world.random`). Mobs the call made (jockeys and
     /// mounts) join the level beside it.
     pub fn finalize_plain(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         mob: &mut Mob,
         difficulty: &spawning::LocalDifficulty,
         reason: Reason,
     ) {
-        self.finalize_grouped(mob, difficulty, reason, None);
+        self.finalize_grouped(lp, mob, difficulty, reason, None);
     }
     /// [`Game::finalize_plain`] with the pack's group data, as a listener of
     /// `finalize_spawn` left it.
     pub(in crate::game) fn finalize_grouped(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         mob: &mut Mob,
         difficulty: &spawning::LocalDifficulty,
         reason: Reason,
         group: Option<finalize::Group>,
     ) {
-        let mut random = self.common.lv.world.random.clone();
-        let mut level = FinalizeGame { game: self };
+        let mut random = lp.common.lv.world.random.clone();
+        let mut level = FinalizeGame { game: self, lp: &mut *lp };
         let mut cx = finalize::Ctx {
             level: &mut level,
             random: &mut random,
@@ -240,10 +236,10 @@ impl ServerGame<'_> {
         let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
         let created = std::mem::take(&mut cx.created);
         let game = level.game;
-        game.lv.world.random = random;
+        lp.common.lv.world.random = random;
         for m in created {
-            game.lv.entities.mobs.push(m);
-            game.admit_new_mobs(game.lv.entities.mobs.len() - 1);
+            lp.common.lv.entities.mobs.push(m);
+            game.admit_new_mobs(lp, lp.common.lv.entities.mobs.len() - 1);
         }
     }
 }

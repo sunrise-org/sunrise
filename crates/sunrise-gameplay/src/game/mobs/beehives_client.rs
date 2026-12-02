@@ -7,26 +7,26 @@ use sunrise_sim::{
 };
 
 impl HiveHost for GameHive<'_, '_> {
-    fn random(&mut self) -> &mut LegacyRandom {
-        &mut self.game.lv.world.random
+    fn random<'a>(&mut self) -> &'a mut LegacyRandom {
+        &mut self.lp.common.lv.world.random
     }
     fn bees_stay_in_hive(&self, _at: [i32; 3]) -> bool {
         if let Some(stay) = self.stay.get() {
             return stay;
         }
-        let stay = bee::bees_stay_in_hive(&self.game.mob_world_base(&[]));
+        let stay = bee::bees_stay_in_hive(&self.game.mob_world_base(self.lp, &[]));
         self.stay.set(Some(stay));
         stay
     }
     fn blocked(&self, at: [i32; 3]) -> bool {
         !self
             .game
-            .mob_world_base(&[])
+            .mob_world_base(self.lp, &[])
             .block_collision_boxes(at[0], at[1], at[2])
             .is_empty()
     }
     fn set_honey_level(&mut self, at: [i32; 3], level: i32) {
-        let state = self.game.lv.world.block(at[0], at[1], at[2]);
+        let state = self.lp.common.lv.world.block(at[0], at[1], at[2]);
         if let Some(state) = self.game.hive_with_honey(state, level) {
             let _ = self.game.level_set(at, state);
         }
@@ -40,17 +40,15 @@ impl HiveHost for GameHive<'_, '_> {
             return None;
         }
         let id = self.game.load_mob(tag.clone(), None)?;
-        let i = self
-            .game
-            .lv
+        let i = self.lp.common.lv
             .entities
             .mobs
             .iter()
             .position(|m| m.core.id == id)?;
-        Some(self.game.lv.entities.mobs.remove(i))
+        Some(self.lp.common.lv.entities.mobs.remove(i))
     }
     fn add(&mut self, m: Mob) -> bool {
-        self.game.lv.entities.mobs.push(m);
+        self.lp.common.lv.entities.mobs.push(m);
         true
     }
     fn sound(&mut self, name: &'static str, at: [f64; 3]) {
@@ -58,7 +56,7 @@ impl HiveHost for GameHive<'_, '_> {
             .server_play_sound(&format!("minecraft:{name}"), at, 1.0, 1.0);
     }
     fn set_changed(&mut self, at: [i32; 3]) {
-        self.game.lv.world.modified.insert((at[0] >> 4, at[2] >> 4));
+        self.lp.common.lv.world.modified.insert((at[0] >> 4, at[2] >> 4));
     }
 }
 

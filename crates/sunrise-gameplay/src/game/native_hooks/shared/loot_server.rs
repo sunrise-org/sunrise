@@ -3,7 +3,7 @@ use super::*;
 impl crate::game::ServerGame<'_> {
     /// The mods' say on a broken block's drops (`native_loot_drops`).
     pub(in crate::game) fn native_block_loot(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         player: Option<u128>,
@@ -29,7 +29,7 @@ impl crate::game::ServerGame<'_> {
             weapon: None,
             damage_source: None,
             table: table.as_deref().unwrap_or_default(),
-            dimension: self.common.lv.dim.id(),
+            dimension: lp.common.lv.dim.id(),
             origin: pos.map(|c| f64::from(c) + 0.5),
             block: Some((pos, state)),
             entity: None,
@@ -46,7 +46,7 @@ impl crate::game::ServerGame<'_> {
     /// is the loot table rolled, if any, and `player` the user, none for a
     /// dispenser.
     pub(in crate::game) fn native_use_drops(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         table: &str,
         origin: [f64; 3],
         block: Option<([i32; 3], BlockStateId)>,
@@ -71,7 +71,7 @@ impl crate::game::ServerGame<'_> {
             weapon: None,
             damage_source: None,
             table,
-            dimension: self.common.lv.dim.id(),
+            dimension: lp.common.lv.dim.id(),
             origin,
             block,
             entity,

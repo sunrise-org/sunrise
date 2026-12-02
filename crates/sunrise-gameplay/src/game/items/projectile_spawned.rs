@@ -82,9 +82,9 @@ impl crate::game::ServerGame<'_> {
     /// to the level, then runs `applyOnProjectileSpawned` with `stack`, the
     /// item it was made from (the held or dispensed stack, an arrow's ammo).
     /// The projectile's id.
-    pub fn spawn_projectile(&mut self, projectile: Projectile, stack: &ItemStack) -> Option<u32> {
-        let id = self.add_fresh_projectile(projectile)?;
-        self.apply_on_projectile_spawned(id, stack);
+    pub fn spawn_projectile(&mut self, lp: &mut crate::game::server_side::ServerTurn, projectile: Projectile, stack: &ItemStack) -> Option<u32> {
+        let id = self.add_fresh_projectile(lp, projectile)?;
+        self.apply_on_projectile_spawned(lp, id, stack);
         Some(id)
     }
 
@@ -92,11 +92,11 @@ impl crate::game::ServerGame<'_> {
     /// ammo, the mobs' other projectiles from fresh stacks with no
     /// enchantments. `Projectile.tick` posts on the first tick, through the
     /// shared arrow-state continuation for ordinary arrows and tridents.
-    pub fn spawn_mob_projectile(&mut self, projectile: Projectile) {
+    pub fn spawn_mob_projectile(&mut self, lp: &mut crate::game::server_side::ServerTurn, projectile: Projectile) {
         let ammo = projectile.arrow.as_ref().map(|a| a.pickup_item.clone());
-        let id = self.add_fresh_projectile(projectile);
+        let id = self.add_fresh_projectile(lp, projectile);
         if let (Some(id), Some(ammo)) = (id, ammo) {
-            self.apply_on_projectile_spawned(id, &ammo);
+            self.apply_on_projectile_spawned(lp, id, &ammo);
         }
     }
 
@@ -105,19 +105,19 @@ impl crate::game::ServerGame<'_> {
     /// it was fired from (its own copy, `AbstractArrow.getWeaponItem`) when
     /// that is another item than `stack`.
     pub(in crate::game::server_side) fn apply_on_projectile_spawned(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         stack: &ItemStack,
     ) {
-        self.on_projectile_spawned(id, stack);
+        self.on_projectile_spawned(lp, id, stack);
         let weapon = self
-            .spawned_projectile(id)
+            .spawned_projectile(lp, id)
             .and_then(|p| p.arrow.as_ref())
             .and_then(|a| a.fired_from_weapon.as_ref())
             .filter(|w| w.count > 0 && &*w.item != "minecraft:air" && w.item != stack.item)
             .cloned();
         if let Some(weapon) = weapon {
-            self.on_projectile_spawned(id, &weapon);
+            self.on_projectile_spawned(lp, id, &weapon);
         }
     }
 
@@ -162,7 +162,7 @@ impl crate::game::ServerGame<'_> {
     /// with the level's random (the loot context has no seed of its own); an
     /// effect draws from the projectile's own random.
     pub(in crate::game::server_side) fn on_projectile_spawned(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         stack: &ItemStack,
     ) {
@@ -189,7 +189,7 @@ impl crate::game::ServerGame<'_> {
                     );
                     continue;
                 }
-                let Some(projectile) = self.spawned_projectile(id) else {
+                let Some(projectile) = self.spawned_projectile(lp, id) else {
                     return;
                 };
                 let kind = projectile.entity_type();
@@ -197,7 +197,7 @@ impl crate::game::ServerGame<'_> {
                 let holder = match projectile.owner {
                     Some(Who::Mob(id)) => Some(id),
                     Some(Who::Player) => self
-                        .player_entity_id_by_connection(projectile.guest)
+                        .player_entity_id_by_connection(lp, projectile.guest)
                         .map(|id| id as u32),
                     None => None,
                 };
@@ -207,7 +207,7 @@ impl crate::game::ServerGame<'_> {
                     ..Default::default()
                 };
                 if conditional.get("requirements").is_none_or(|r| {
-                    table.condition(r, level, &ctx, &mut self.common.lv.world.random)
+                    table.condition(r, level, &ctx, &mut lp.common.lv.world.random)
                 }) {
                     if let Some(bound) = bound {
                         let invocation = EntityEffectUse {
@@ -219,20 +219,19 @@ impl crate::game::ServerGame<'_> {
                             position: Some(position),
                             attack: None,
                         };
-                        self.apply_bound_entity_effect(bound, &invocation, &mut |game, lp, effect| {
-                            game.apply_spawned_effect(id, effect, level)
+                        self.apply_bound_entity_effect(lp, bound, &invocation, &mut |game, lp, effect| {
+                            game.apply_spawned_effect(lp, id, effect, level)
                         });
                     } else {
-                        self.apply_spawned_effect(id, &conditional["effect"], level);
+                        self.apply_spawned_effect(lp, id, &conditional["effect"], level);
                     }
                 }
             }
         }
     }
 
-    pub(in crate::game::server_side) fn spawned_projectile(&self, id: u32) -> Option<&Projectile> {
-        self.common
-            .lv
+    pub(in crate::game::server_side) fn spawned_projectile<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, id: u32) -> Option<&'a Projectile> {
+        lp.common.lv
             .entities
             .projectiles
             .iter()
@@ -242,7 +241,7 @@ impl crate::game::ServerGame<'_> {
     /// `EnchantmentEntityEffect.apply` on the new projectile `id`, at its
     /// position.
     pub(in crate::game::server_side) fn apply_spawned_effect(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         effect: &Value,
         level: u32,
@@ -252,13 +251,11 @@ impl crate::game::ServerGame<'_> {
         };
         if let SpawnedEffect::AllOf = kind {
             for e in effect["effects"].as_array().into_iter().flatten() {
-                self.apply_spawned_effect(id, e, level);
+                self.apply_spawned_effect(lp, id, e, level);
             }
             return;
         }
-        let Some(index) = self
-            .common
-            .lv
+        let Some(index) = lp.common.lv
             .entities
             .projectiles
             .iter()
@@ -266,9 +263,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        let sound = self
-            .common
-            .lv
+        let sound = lp.common.lv
             .entities
             .projectiles
             .update(index, |p| match kind {

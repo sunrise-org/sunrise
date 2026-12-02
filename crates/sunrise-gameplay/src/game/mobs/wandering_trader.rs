@@ -32,8 +32,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `WanderingTraderSpawner.tick`.
-    pub(in crate::game::server_side) fn tick_wandering_trader(&mut self) {
-        if self.common.lv.dim != Dim::Overworld
+    pub(in crate::game::server_side) fn tick_wandering_trader(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        if lp.common.lv.dim != Dim::Overworld
             || !self
                 .common
                 .ui
@@ -46,18 +46,17 @@ impl crate::game::ServerGame<'_> {
         let Some(chance) = self.server.trader.due() else {
             return;
         };
-        if roll(self, chance) {
+        if roll(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, chance) {
             self.server.trader.spawned();
         }
     }
 }
 impl TraderLevel for crate::game::server_side::ServerAt<'_, '_> {
     fn motion_top(&self, x: i32, z: i32) -> i32 {
-        sunrise_gameplay_common::game::CommonGame::motion_top(self.g, x, z)
+        sunrise_gameplay_common::game::CommonGame::motion_top(self.g,&self.lp.common,  x, z)
     }
     fn chunk_biome_has(&self, tag: &str, pos: [i32; 3]) -> bool {
-        self.g.common
-            .lv
+        self.lp.common.lv
             .world
             .chunks
             .get(&(pos[0] >> 4, pos[2] >> 4))

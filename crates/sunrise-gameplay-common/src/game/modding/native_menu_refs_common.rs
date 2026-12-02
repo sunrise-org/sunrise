@@ -41,13 +41,13 @@ pub trait NativeMenuRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Carried (cursor) stack; outer None means unavailable.
-    fn menu_carried(&self, menu: MenuRef) -> Option<Option<ItemStack>> {
-        self.side_menu_carried(menu)
+    fn menu_carried(&self, lp: &crate::game::Turn<Self::TurnSide>, menu: MenuRef) -> Option<Option<ItemStack>> {
+        self.side_menu_carried(lp, menu)
     }
 
     /// Full stack at a menu index; outer None means unavailable or out of range.
-    fn menu_slot(&self, menu: MenuRef, slot: usize) -> Option<Option<ItemStack>> {
-        self.side_menu_slot(menu, slot)
+    fn menu_slot(&self, lp: &crate::game::Turn<Self::TurnSide>, menu: MenuRef, slot: usize) -> Option<Option<ItemStack>> {
+        self.side_menu_slot(lp, menu, slot)
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> NativeMenuRefsCommonGameExt1<'__sg> for G {}

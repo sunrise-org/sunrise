@@ -18,18 +18,16 @@ use sunrise_sim::mobs::{Species, riders};
 
 impl crate::game::ServerGame<'_> {
     /// The entity id a player target has: the vehicle id its passengers keep.
-    pub(in crate::game::server_side) fn player_vehicle_id(&self, player: Target) -> Option<u32> {
+    pub(in crate::game::server_side) fn player_vehicle_id(&self, lp: &crate::game::server_side::ServerTurn, player: Target) -> Option<u32> {
         match player {
-            Target::Player => self
-                .common
-                .pl
+            Target::Player => lp.common.pl
                 .player
                 .as_ref()
                 .map(|_| self.own_entity_id() as u32)
                 .filter(|&id| id != 0),
             Target::Guest(conn) => self
                 .command_guest(conn)
-                .filter(|g| g.dimension == self.common.lv.dim.id())
+                .filter(|g| g.dimension == lp.common.lv.dim.id())
                 .map(|g| g.entity_id as u32),
             _ => None,
         }
@@ -39,22 +37,22 @@ impl crate::game::ServerGame<'_> {
     /// refusal named. The mount itself is `start_riding_target`'s, the path
     /// every other vehicle takes.
     pub fn entity_ride_player(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         player: EntityRef,
         force: bool,
     ) -> Result<(), RidePlayerRefusal> {
         let rider = self
-            .native_entity_target(entity)
+            .native_entity_target(lp, entity)
             .ok_or(RidePlayerRefusal::NoEntity)?;
         let vehicle = self
-            .native_entity_target(player)
+            .native_entity_target(lp, player)
             .ok_or(RidePlayerRefusal::NoEntity)?;
         if !matches!(vehicle, Target::Player | Target::Guest(_)) {
             return Err(RidePlayerRefusal::NotAPlayer);
         }
         let vehicle_id = self
-            .player_vehicle_id(vehicle)
+            .player_vehicle_id(lp, vehicle)
             .ok_or(RidePlayerRefusal::NoEntity)?;
         if entity.id() == player.id() {
             return Err(RidePlayerRefusal::SameEntity);
@@ -64,9 +62,7 @@ impl crate::game::ServerGame<'_> {
             Target::Player | Target::Guest(_) => return Err(RidePlayerRefusal::PlayerRider),
             _ => return Err(RidePlayerRefusal::UnsupportedRider),
         };
-        let mob = self
-            .common
-            .lv
+        let mob = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -77,7 +73,7 @@ impl crate::game::ServerGame<'_> {
         }
         let cannot_ride = mob.extra.boarding_cooldown > 0
             || matches!(mob.species(), Species::Warden | Species::Wither);
-        if self.player_rides(vehicle, id) {
+        if self.player_rides(lp, vehicle, id) {
             return Err(RidePlayerRefusal::Cycle);
         }
         if !force {
@@ -89,7 +85,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         if self
-            .try_start_riding_with(rider, vehicle, force, true)
+            .try_start_riding_with(lp, rider, vehicle, force, true)
             .is_ok()
         {
             Ok(())
@@ -103,10 +99,8 @@ impl crate::game::ServerGame<'_> {
     /// carries nothing with it. Each mob gets off as `stop_riding` takes it off (`entity_mount`
     /// hears it); one a listener kept on is taken off anyway. Nothing to do, and nothing
     /// allocated, while no mob rides a player, which is every vanilla game.
-    pub(in crate::game) fn eject_player_riders(&mut self, vehicle: Option<u32>) {
-        let own = self
-            .common
-            .pl
+    pub(in crate::game) fn eject_player_riders(&mut self, lp: &mut crate::game::server_side::ServerTurn, vehicle: Option<u32>) {
+        let own = lp.common.pl
             .player
             .as_ref()
             .map(|_| self.own_entity_id() as u32);
@@ -120,9 +114,7 @@ impl crate::game::ServerGame<'_> {
                         })
                 }
             };
-        if !self
-            .common
-            .lv
+        if !lp.common.lv
             .entities
             .mobs
             .iter()
@@ -130,9 +122,7 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         }
-        let riders: Vec<(u32, u32)> = self
-            .common
-            .lv
+        let riders: Vec<(u32, u32)> = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -145,28 +135,28 @@ impl crate::game::ServerGame<'_> {
             })
             .collect();
         for (id, v) in riders {
-            self.dismount_mob(id);
+            self.dismount_mob(lp, id);
             if self
                 .common
-                .mob_object(id)
+                .mob_object(&lp.common, id)
                 .is_some_and(|m| m.extra.mount == Some(v))
             {
-                self.dismount_mob_reentrant(id);
+                self.dismount_mob_reentrant(lp, id);
             }
         }
     }
 
     /// Whether `player` rides the mob `rider`, through any number of vehicles.
-    fn player_rides(&self, player: Target, rider: u32) -> bool {
-        let mut current = self.native_player_vehicle_id(player);
-        for _ in 0..=self.riding_link_limit() {
+    fn player_rides(&self, lp: &crate::game::server_side::ServerTurn, player: Target, rider: u32) -> bool {
+        let mut current = self.native_player_vehicle_id(lp, player);
+        for _ in 0..=self.riding_link_limit(lp) {
             let Some(id) = current else {
                 return false;
             };
             if id == rider {
                 return true;
             }
-            current = self.vehicle_of_any(id);
+            current = self.vehicle_of_any(lp, id);
         }
         true
     }
@@ -175,11 +165,11 @@ impl crate::game::ServerGame<'_> {
     /// box for its pose (`Player`'s default passenger attachment, unrotated
     /// as it lies on the axis), less the mob's own vehicle attachment. False,
     /// changing nothing, when `vehicle` is no player of this level.
-    pub(in crate::game) fn seat_player_passenger(&mut self, index: usize, vehicle: u32) -> bool {
-        if self.player_vehicle(vehicle).is_none() {
+    pub(in crate::game) fn seat_player_passenger(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, vehicle: u32) -> bool {
+        if self.player_vehicle(lp, vehicle).is_none() {
             return false;
         }
-        let Some(player) = self.entity(vehicle) else {
+        let Some(player) = self.entity(lp, vehicle) else {
             return false;
         };
         let (Some([x, _, z]), Some([low, high])) = (
@@ -193,7 +183,7 @@ impl crate::game::ServerGame<'_> {
             Vec3::new(low[0], low[1], low[2]),
             Vec3::new(high[0], high[1], high[2]),
         );
-        let m = &mut self.common.lv.entities.mobs[index];
+        let m = &mut lp.common.lv.entities.mobs[index];
         let offset = riders::vehicle_attachment(m, width);
         m.seated(vehicle, offset, player_box);
         m.previous = m.core.position;
@@ -252,13 +242,13 @@ impl crate::game::ServerGame<'_> {
 impl crate::game::ServerGame<'_> {
     /// The server player whose entity id is `id`, in the level in place: the
     /// player in place or a guest here. None on a client, or for any other id.
-    pub(in crate::game) fn player_vehicle(&self, id: u32) -> Option<Target> {
+    pub(in crate::game) fn player_vehicle(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<Target> {
         let entity = EntityRef::new(self.common.native_lifecycle.epoch()?, id);
-        match self.native_entity_target(entity)? {
-            Target::Player => self.common.pl.player.as_ref().map(|_| Target::Player),
+        match self.native_entity_target(lp, entity)? {
+            Target::Player => lp.common.pl.player.as_ref().map(|_| Target::Player),
             Target::Guest(conn) => self
                 .command_guest(conn)
-                .filter(|g| g.dimension == self.common.lv.dim.id())
+                .filter(|g| g.dimension == lp.common.lv.dim.id())
                 .map(|_| Target::Guest(conn)),
             _ => None,
         }
@@ -266,16 +256,16 @@ impl crate::game::ServerGame<'_> {
 
     /// What `id` rides, when `id` may be a player: the next link of a
     /// vehicle walk that can pass through a player carrying a mob.
-    pub(in crate::game) fn vehicle_of_any(&self, id: u32) -> Option<u32> {
-        match self.player_vehicle(id) {
-            Some(player) => self.native_player_vehicle_id(player),
-            None => crate::game::server_side::boarding::non_player_vehicle_of(self, id),
+    pub(in crate::game) fn vehicle_of_any(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<u32> {
+        match self.player_vehicle(lp, id) {
+            Some(player) => self.native_player_vehicle_id(lp, player),
+            None => crate::game::server_side::boarding::non_player_vehicle_of(lp, self, id),
         }
     }
 
-    fn native_player_vehicle_id(&self, player: Target) -> Option<u32> {
+    fn native_player_vehicle_id(&self, lp: &crate::game::server_side::ServerTurn, player: Target) -> Option<u32> {
         match player {
-            Target::Player => self.common.pl.riding,
+            Target::Player => lp.common.pl.riding,
             Target::Guest(conn) => self.command_guest(conn)?.vehicle,
             _ => None,
         }

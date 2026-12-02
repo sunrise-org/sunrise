@@ -13,21 +13,21 @@ use sunrise_world::moving_colliders::{self, Prepared, Shove};
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn server_shove_pass(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         start: &Prepared,
         steps: &StepHeights,
         riders: &[Rider],
     ) {
-        let end = self.placed_moving_colliders();
+        let end = self.placed_moving_colliders(lp);
         let sweeps = collect_sweeps(start, &end);
         if sweeps.is_empty() {
             return;
         }
 
         let targets: Vec<_> = self
-            .push_targets()
+            .push_targets(lp)
             .filter(|target| matches!(target, MoveWho::Entity(_)))
-            .filter_map(|target| self.stable_push_target(target))
+            .filter_map(|target| self.stable_push_target(lp, target))
             .collect();
         let mut current = end.clone();
         let mut stand_grid = None;
@@ -45,27 +45,27 @@ impl crate::game::ServerGame<'_> {
                 {
                     continue;
                 }
-                let Some(target) = self.resolve_push_target(selected) else {
+                let Some(target) = self.resolve_push_target(lp, selected) else {
                     continue;
                 };
-                let Some(body) = self.push_body(target, None, steps) else {
+                let Some(body) = self.push_body(lp, target, None, steps) else {
                     continue;
                 };
                 if !swept.intersects(body.bounds) {
                     continue;
                 }
-                let (_, no_physics, rides) = self.server_carry_facts(target);
+                let (_, no_physics, rides) = self.server_carry_facts(lp, target);
                 if no_physics || rides {
                     continue;
                 }
                 if let Some(movement) = sweep_displacement(&after.collider, kind, body.bounds) {
                     {
                         let _scope = moving_colliders::Scope::enter_level(
-                            self.collider_level(),
+                            self.collider_level(lp),
                             current.clone(),
                         );
                         let _shove = Shove::enter(selected.id, source);
-                        self.move_pushed_body(
+                        self.move_pushed_body(lp, 
                             MoverType::Carried,
                             target,
                             body,
@@ -75,13 +75,13 @@ impl crate::game::ServerGame<'_> {
                         );
                     }
                     shoved = true;
-                    if let Some(MoveWho::Entity(handle)) = self.resolve_push_target(selected) {
-                        let moved = with_entity!(self, handle, entity => entity.position())
+                    if let Some(MoveWho::Entity(handle)) = self.resolve_push_target(lp, selected) {
+                        let moved = with_entity!(lp.common, handle, entity => entity.position())
                             .subtract(body.position);
                         if moved != Vec3::ZERO {
                             let rise = after.collider.frame.origin.y - kind.before().frame.origin.y;
                             let normal = movement.normalize();
-                            with_entity_mut!(self, handle, entity => {
+                            with_entity_mut!(lp.common, handle, entity => {
                                 let velocity = cancel_shove_velocity(
                                     *entity.velocity_mut(),
                                     normal,
@@ -96,7 +96,7 @@ impl crate::game::ServerGame<'_> {
                         // This body owns a collider, or is the vehicle of a holder. Its
                         // new pose is an obstacle to later shoves, not another sweep.
                         self.position_riders();
-                        current = self.placed_moving_colliders();
+                        current = self.placed_moving_colliders(lp);
                     }
                 }
             }

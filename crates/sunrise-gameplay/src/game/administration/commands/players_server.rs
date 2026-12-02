@@ -13,21 +13,21 @@ impl crate::game::ServerGame<'_> {
             Target::Player => return Some(f(self, lp)),
             // Their body is already in place, but a nested call can reach here in another
             // level than theirs: run in theirs, with no second body swap.
-            Target::Guest(conn) if self.server.pl.lan_acting == Some(conn) => {
-                let back = self.common.lv.dim;
+            Target::Guest(conn) if lp.pl.lan_acting == Some(conn) => {
+                let back = lp.common.lv.dim;
                 let theirs = super::super::Dim::from_id(
                     &self.server.lan.as_ref()?.hub.guest(conn)?.dimension,
                 );
                 if theirs == back {
                     return Some(f(self, lp));
                 }
-                if let Err(e) = self.enter_level(theirs) {
+                if let Err(e) = self.enter_level(lp, theirs) {
                     log::error!("could not open {}: {e}", theirs.id());
                     return None;
                 }
                 let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, lp)));
-                if self.common.lv.dim != back
-                    && let Err(e) = self.enter_level(back)
+                if lp.common.lv.dim != back
+                    && let Err(e) = self.enter_level(lp, back)
                 {
                     log::error!("could not reopen {}: {e}", back.id());
                 }
@@ -39,7 +39,7 @@ impl crate::game::ServerGame<'_> {
             Target::Guest(conn) => conn,
             _ => return None,
         };
-        let back = self.common.lv.dim;
+        let back = lp.common.lv.dim;
         let theirs =
             super::super::Dim::from_id(&self.server.lan.as_ref()?.hub.guest(conn)?.dimension);
         // Opening a level or leaving the guest can itself fire hooks. Put the outer level
@@ -47,13 +47,13 @@ impl crate::game::ServerGame<'_> {
         let mut messages = Vec::new();
         let turn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if theirs != back
-                && let Err(e) = self.enter_level(theirs)
+                && let Err(e) = self.enter_level(lp, theirs)
             {
                 log::error!("could not open {}: {e}", theirs.id());
                 return None;
             }
-            self.with_guest_swap(conn, back, |game, lp| {
-                let (result, told) = game.capture_guest_messages(f);
+            self.with_guest_swap(lp, conn, back, |game, lp| {
+                let (result, told) = game.capture_guest_messages(lp, f);
                 messages = told;
                 if result.is_err() {
                     game.record_interrupted_turn(conn);
@@ -62,8 +62,8 @@ impl crate::game::ServerGame<'_> {
             })
         }));
         self.send_guest_messages(conn, messages);
-        if self.common.lv.dim != back
-            && let Err(e) = self.enter_level(back)
+        if lp.common.lv.dim != back
+            && let Err(e) = self.enter_level(lp, back)
         {
             log::error!("could not reopen {}: {e}", back.id());
         }
@@ -79,24 +79,22 @@ impl crate::game::ServerGame<'_> {
     /// (`isWorldLimited`); with only the `Entity::isAlive` ones when
     /// `alive_only` (the built-in `@e` and `@n`).
     pub(in crate::game::server_side) fn player_candidates(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         s: &Selector,
         alive_only: bool,
     ) -> Vec<Target> {
         let limited = s.distance.is_some()
             || s.pos.iter().any(Option::is_some)
             || s.delta.iter().any(Option::is_some);
-        let here = self.common.lv.dim.id();
-        let in_place = self
-            .server
-            .pl
+        let here = lp.common.lv.dim.id();
+        let in_place = lp.pl
             .lan_acting
-            .filter(|_| self.common.pl.player.is_some());
+            .filter(|_| lp.common.pl.player.is_some());
         self.server
             .lan
             .iter()
             .flat_map(|h| h.hub.online_players())
-            .filter(|g| self.native_command_player_available(g))
+            .filter(|g| self.native_command_player_available(lp, g))
             .filter(|g| !limited || g.dimension == here || Some(g.conn) == in_place)
             .filter(|g| !alive_only || (!g.dead && g.health > 0.0))
             .map(|g| {
@@ -113,17 +111,17 @@ impl crate::game::ServerGame<'_> {
     /// (`native_set_nickname`), a name no player has finds the player going
     /// by it, without its `~` or with it (quoted), so `/msg` and `/tell`
     /// reach a player by the name chat shows. No nickname, no change.
-    pub(in crate::game::server_side) fn player_named(&self, name: &str) -> Option<Target> {
-        if !self.server.pl.lan_acting_fake
-            && self.common.pl.player.is_some()
-            && name.eq_ignore_ascii_case(self.acting_player_name())
+    pub(in crate::game::server_side) fn player_named(&self, lp: &crate::game::server_side::ServerTurn, name: &str) -> Option<Target> {
+        if !lp.pl.lan_acting_fake
+            && lp.common.pl.player.is_some()
+            && name.eq_ignore_ascii_case(self.acting_player_name(lp))
         {
             return Some(Target::Player);
         }
-        self.command_players()
+        self.command_players(lp)
             .find(|g| g.name.eq_ignore_ascii_case(name))
             .map(|g| Target::Guest(g.conn))
-            .or_else(|| self.player_nicknamed(name))
+            .or_else(|| self.player_nicknamed(lp, name))
     }
     /// The name of the server's own source: "Rcon" for a command an RCON client sent
     /// (`RconConsoleSource`), "Server" otherwise (`MinecraftServer.createCommandSourceStack`).
@@ -137,13 +135,13 @@ impl crate::game::ServerGame<'_> {
     /// `CommandSourceStack.getDisplayName`: the executing entity's name, the
     /// command block's or minecart's own name when the source has no entity,
     /// or the server's.
-    pub(in crate::game::server_side) fn source_display_name(&self) -> Text {
+    pub(in crate::game::server_side) fn source_display_name(&self, lp: &crate::game::server_side::ServerTurn) -> Text {
         match &self.server.command_source {
             Some(source) => match source.entity {
-                Some(target) => self.target_name(target),
+                Some(target) => self.target_name(lp, target),
                 None => source
                     .block
-                    .and_then(|pos| match self.common.lv.world.block_entities.get(&pos) {
+                    .and_then(|pos| match lp.common.lv.world.block_entities.get(&pos) {
                         Some(sunrise_level::containers::BlockEntity::CommandBlock(block)) => {
                             Some(block.name())
                         }
@@ -151,8 +149,7 @@ impl crate::game::ServerGame<'_> {
                     })
                     .or_else(|| {
                         source.cart.and_then(|id| {
-                            self.common
-                                .lv
+                            lp.common.lv
                                 .entities
                                 .carts
                                 .iter()
@@ -162,16 +159,16 @@ impl crate::game::ServerGame<'_> {
                     })
                     .unwrap_or_else(|| self.server_name()),
             },
-            None => self.player_display_name(),
+            None => self.player_display_name(lp),
         }
     }
     /// The entity the command runs as (`CommandSourceStack.getEntity`): a
     /// command typed by the player in place runs as them, the server
     /// console's as nobody.
-    pub fn source_entity(&self) -> Option<Target> {
+    pub fn source_entity(&self, lp: &crate::game::server_side::ServerTurn) -> Option<Target> {
         match &self.server.command_source {
             Some(s) => s.entity,
-            None => self.common.pl.player.is_some().then_some(Target::Player),
+            None => lp.common.pl.player.is_some().then_some(Target::Player),
         }
     }
 }

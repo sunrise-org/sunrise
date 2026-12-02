@@ -4,27 +4,27 @@ impl crate::game::ServerGame<'_> {
     /// Finish the menu handoff after the guest's use. As in
     /// `ChestBlock.useWithoutItem`, the block has already decided its use
     /// result independently of what `ServerPlayer.openMenu` does.
-    pub fn lan_open_container(&mut self, conn: u32, pos: (i32, i32, i32)) -> MenuOpen {
+    pub fn lan_open_container(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, pos: (i32, i32, i32)) -> MenuOpen {
         if pos.1 == sunrise_gameplay_common::game::minecarts::CART_KEY_Y {
-            return self.lan_open_vehicle_container(conn, pos);
+            return self.lan_open_vehicle_container(lp, conn, pos);
         }
-        self.open_block_menu(conn, pos)
+        self.open_block_menu(lp, conn, pos)
     }
 
     /// Install the block menu for a guest's use or a direct BlockEntityRef open.
-    pub fn open_block_menu(&mut self, conn: u32, pos: (i32, i32, i32)) -> MenuOpen {
-        let generation = self.common.lv.world.block_entities.generation(&pos);
+    pub fn open_block_menu(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, pos: (i32, i32, i32)) -> MenuOpen {
+        let generation = lp.common.lv.world.block_entities.generation(&pos);
         let name = &self
             .common
             .res
             .facts()
-            .get(self.common.lv.world.block(pos.0, pos.1, pos.2))
+            .get(lp.common.lv.world.block(pos.0, pos.1, pos.2))
             .name;
         let block = name.to_string();
         let (menu, slots) = if &**name == "minecraft:ender_chest" {
             // EnderChestBlock.useWithoutItem: the player's own inventory.
             ("minecraft:generic_9x3", Slots::Ender)
-        } else if let Some(BlockEntity::Furnace(f)) = self.common.lv.world.block_entities.get(&pos)
+        } else if let Some(BlockEntity::Furnace(f)) = lp.common.lv.world.block_entities.get(&pos)
         {
             // AbstractFurnaceBlock.openContainer: FurnaceMenu, BlastFurnaceMenu, SmokerMenu.
             let menu = match f.kind.recipe_type() {
@@ -33,15 +33,15 @@ impl crate::game::ServerGame<'_> {
                 _ => "minecraft:furnace",
             };
             (menu, Slots::Block(pos))
-        } else if let Some(BlockEntity::Crafter(_)) = self.common.lv.world.block_entities.get(&pos)
+        } else if let Some(BlockEntity::Crafter(_)) = lp.common.lv.world.block_entities.get(&pos)
         {
             // CrafterBlock.useWithoutItem: CrafterMenu over the block entity.
             ("minecraft:crafter_3x3", Slots::Block(pos))
-        } else if let Some(BlockEntity::Brewing(_)) = self.common.lv.world.block_entities.get(&pos)
+        } else if let Some(BlockEntity::Brewing(_)) = lp.common.lv.world.block_entities.get(&pos)
         {
             // BrewingStandBlock.useWithoutItem: BrewingStandMenu.
             ("minecraft:brewing_stand", Slots::Block(pos))
-        } else if let Some((other, right)) = self.common.chest_partner(pos) {
+        } else if let Some((other, right)) = self.common.chest_partner(&lp.common, pos) {
             // ChestBlock.combine: the right half's slots come first.
             let halves = if right {
                 Slots::Double(pos, other)
@@ -49,10 +49,10 @@ impl crate::game::ServerGame<'_> {
                 Slots::Double(other, pos)
             };
             ("minecraft:generic_9x6", halves)
-        } else if let Some(menu) = self.common.mod_menu_at(pos) {
+        } else if let Some(menu) = self.common.mod_menu_at(&lp.common, pos) {
             (menu, Slots::Block(pos))
         } else {
-            let Some(BlockEntity::Chest(items)) = self.common.lv.world.block_entities.get(&pos)
+            let Some(BlockEntity::Chest(items)) = lp.common.lv.world.block_entities.get(&pos)
             else {
                 return MenuOpen::NoProvider;
             };
@@ -73,7 +73,7 @@ impl crate::game::ServerGame<'_> {
         }
         // The menu provider's getDisplayName: a container's custom name
         // (BaseContainerBlockEntity.getName) or its default name.
-        let custom = |k: (i32, i32, i32)| self.common.block_name_plain(k);
+        let custom = |k: (i32, i32, i32)| self.common.block_name_plain(&lp.common, k);
         let title = match slots {
             Slots::Ender => sunrise_protocol::text::translatable("container.enderchest", &[]),
             Slots::Double(first, second) => sunrise_level::containers::double_chest_name(
@@ -85,7 +85,7 @@ impl crate::game::ServerGame<'_> {
                 // (`Block.getDescriptionId`).
                 let key = match sunrise_level::containers::default_name_key(name) {
                     Some(key) => key.to_owned(),
-                    None if self.common.mod_menu_at(k).is_some() => {
+                    None if self.common.mod_menu_at(&lp.common, k).is_some() => {
                         format!("block.{}", name.replace(':', "."))
                     }
                     None => return MenuOpen::NoProvider,
@@ -101,7 +101,7 @@ impl crate::game::ServerGame<'_> {
         if host
             .hub
             .guest(conn)
-            .and_then(|g| slots.read(&self.common.lv.world, g))
+            .and_then(|g| slots.read(&lp.common.lv.world, g))
             .is_none()
         {
             return MenuOpen::Refused;
@@ -132,8 +132,8 @@ impl crate::game::ServerGame<'_> {
         };
         // A mod container's table waits for `RandomizableContainerBlockEntity.createMenu`;
         // a vanilla container's rolled in its block's use.
-        let loot = matches!(slots, Slots::Block(k) if self.common.mod_menu_at(k).is_some()
-            && self.block_loot_pending(k));
+        let loot = matches!(slots, Slots::Block(k) if self.common.mod_menu_at(&lp.common, k).is_some()
+            && self.block_loot_pending(lp, k));
         // RandomizableContainerBlockEntity.canOpen: no spectator while a table waits, before
         // the lock is asked; ServerPlayer.openMenu tells them in red on the action bar.
         if loot && spectator {
@@ -154,7 +154,7 @@ impl crate::game::ServerGame<'_> {
         }
         let mut locked = false;
         for key in halves.iter().flatten().copied() {
-            let mut check = self.container_locked_for(key, spectator, hand.as_ref());
+            let mut check = self.container_locked_for(lp, key, spectator, hand.as_ref());
             self.native_block_lock_check(uuid, &name, [key.0, key.1, key.2], &mut check);
             locked |= check;
         }
@@ -185,7 +185,7 @@ impl crate::game::ServerGame<'_> {
                 _ => [0.0; 3],
             };
             let name = "minecraft:block.chest.locked";
-            self.send_level_sound(LevelSound::new(name, at, 1.0, 1.0), None);
+            self.send_level_sound(lp, LevelSound::new(name, at, 1.0, 1.0), None);
             return MenuOpen::Refused;
         }
         // A mod menu type only for a client that has it and negotiated the
@@ -201,7 +201,7 @@ impl crate::game::ServerGame<'_> {
             return MenuOpen::Refused;
         }
         let sends_menu_extra =
-            matches!(slots, Slots::Block(k) if self.common.mod_menu_at(k).is_some());
+            matches!(slots, Slots::Block(k) if self.common.mod_menu_at(&lp.common, k).is_some());
         let required_rev = if let Some(kind) = sunrise_level::containers::mod_menu_type(menu) {
             if !kind.player_inventory || kind.slots == 0 {
                 sunrise_protocol::menu_extra::LIVE_DATA_REVISION
@@ -217,7 +217,7 @@ impl crate::game::ServerGame<'_> {
             return MenuOpen::Refused;
         }
         // The mods may stop the menu; the click is spent.
-        match self.guest_may_open(conn, menu, Some([pos.0, pos.1, pos.2])) {
+        match self.guest_may_open(lp, conn, menu, Some([pos.0, pos.1, pos.2])) {
             Some(true) => {}
             Some(false) => return MenuOpen::Cancelled,
             None => return MenuOpen::Refused,
@@ -231,7 +231,7 @@ impl crate::game::ServerGame<'_> {
         let previous_window = self.server.lan.as_ref().and_then(|host| {
             super::super::native_menus::open_menu_of(host, conn).map(|(window, ..)| window)
         });
-        self.guest_replace_menu_then(
+        self.guest_replace_menu_then(lp, 
             conn,
             false,
             |game, lp| {
@@ -239,17 +239,17 @@ impl crate::game::ServerGame<'_> {
                 // state (their luck, `THIS_ENTITY` and advancements), then the menu reads the slots.
                 if loot {
                     let roll = |game: &mut Self| {
-                        let player = game.native_acting_player();
-                        game.unpack_loot(
+                        let player = game.native_acting_player(lp);
+                        game.unpack_loot(lp, 
                             sunrise_gameplay_common::game::container_loot_level::LootTarget::Block(
                                 pos,
                             ),
                             player,
                         );
                     };
-                    if game.server.pl.lan_acting == Some(conn) {
+                    if lp.pl.lan_acting == Some(conn) {
                         roll(game);
-                    } else if game.as_guest(conn, roll).is_none() {
+                    } else if game.as_guest(lp, conn, roll).is_none() {
                         return Err(MenuOpen::Refused);
                     }
                 }
@@ -258,7 +258,7 @@ impl crate::game::ServerGame<'_> {
                     .lan
                     .as_ref()
                     .and_then(|host| host.hub.guest(conn))
-                    .and_then(|g| slots.read(&game.common.lv.world, g))
+                    .and_then(|g| slots.read(&lp.common.lv.world, g))
                 else {
                     return Err(MenuOpen::Refused);
                 };
@@ -266,14 +266,14 @@ impl crate::game::ServerGame<'_> {
                 // mod writes (`openMenu` with an extra-data writer); a stock menu
                 // sends nothing more.
                 let extra = match slots {
-                    Slots::Block(k) if game.common.mod_menu_at(k).is_some() => {
+                    Slots::Block(k) if game.common.mod_menu_at(&lp.common, k).is_some() => {
                         let mut data = None;
                         game.native_menu_extra_data(uuid, menu, &block, [k.0, k.1, k.2], &mut data);
                         Some(data.unwrap_or_default())
                     }
                     _ => None,
                 };
-                if game.common.lv.world.block_entities.generation(&pos) != generation {
+                if lp.common.lv.world.block_entities.generation(&pos) != generation {
                     if let Some(container) = previous_window
                         && let Some(host) = game.server.lan.as_mut()
                         && super::super::native_menus::open_menu_of(host, conn).is_none()
@@ -288,7 +288,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 // Park the opener's window-0 cursor and build the first contents from
                 // their inventory, even when an open through BlockEntityRef runs in their turn.
-                let Some(menu_generation) = game.with_own_record(gi, |host, _, world| {
+                let Some(menu_generation) = game.with_own_record(lp, gi, |host, _, world| {
                     if host
                         .hub
                         .open_menu_window(world, conn, menu, title, Some(pos), slots, items, extra)
@@ -349,22 +349,18 @@ impl crate::game::ServerGame<'_> {
     /// `ChestMenu` for a chest boat or a chest minecart, a `HopperMenu` for a
     /// hopper minecart - titled with the vehicle's name.
     pub(in crate::game) fn lan_open_vehicle_container(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         pos: (i32, i32, i32),
     ) -> MenuOpen {
-        let entity_type = if let Some(cart) = self
-            .common
-            .lv
+        let entity_type = if let Some(cart) = lp.common.lv
             .entities
             .carts
             .iter()
             .find(|c| c.core.id as i32 == pos.2)
         {
             cart.kind.id().to_owned()
-        } else if let Some(boat) = self
-            .common
-            .lv
+        } else if let Some(boat) = lp.common.lv
             .entities
             .boats
             .iter()
@@ -396,16 +392,14 @@ impl crate::game::ServerGame<'_> {
         // later transfer finds them. A stand-in another guest's menu still
         // backs is not this use's to remove: the close is only for the one
         // nobody is looking at.
-        let boat = self
-            .common
-            .lv
+        let boat = lp.common.lv
             .entities
             .boats
             .iter()
             .position(|b| b.core.id as i32 == pos.2 && b.chest);
         let spectator_pending = boat.is_some_and(|i| {
             host.hub.guest(conn).is_some_and(|g| g.spectator())
-                && self.boat_loot_pending(self.common.lv.entities.boats[i].core.id)
+                && self.boat_loot_pending(lp, lp.common.lv.entities.boats[i].core.id)
         });
         let denied = if spectator_pending {
             // ServerPlayer.openMenu: the refused spectator's action bar, red.
@@ -421,7 +415,7 @@ impl crate::game::ServerGame<'_> {
             );
             Some(MenuOpen::Refused)
         } else {
-            match self.guest_may_open(conn, menu, None) {
+            match self.guest_may_open(lp, conn, menu, None) {
                 Some(true) => None,
                 Some(false) => Some(MenuOpen::Cancelled),
                 None => Some(MenuOpen::Refused),
@@ -440,19 +434,17 @@ impl crate::game::ServerGame<'_> {
                     })
             });
             if !viewed {
-                self.close_cart_container(pos);
+                self.close_cart_container(lp, pos);
             }
             return denied;
         }
         if let Some(i) = boat
-            && self.boat_loot_pending(self.common.lv.entities.boats[i].core.id)
+            && self.boat_loot_pending(lp, lp.common.lv.entities.boats[i].core.id)
         {
-            let id = self.common.lv.entities.boats[i].core.id;
-            self.unpack_boat_loot(i, true);
+            let id = lp.common.lv.entities.boats[i].core.id;
+            self.unpack_boat_loot(lp, i, true);
             // Advancement rewards can remove the boat while generating its loot.
-            if !self
-                .common
-                .lv
+            if !lp.common.lv
                 .entities
                 .boats
                 .iter()
@@ -466,16 +458,16 @@ impl crate::game::ServerGame<'_> {
             .lan
             .as_ref()
             .and_then(|host| host.hub.guest(conn))
-            .and_then(|g| slots.read(&self.common.lv.world, g))
+            .and_then(|g| slots.read(&lp.common.lv.world, g))
         else {
             return MenuOpen::Refused;
         };
-        self.guest_replace_menu(conn, false, |game, lp| {
+        self.guest_replace_menu(lp, conn, false, |game, lp| {
             let Some(gi) = game.guest_index(conn) else {
                 return MenuOpen::Refused;
             };
             if game
-                .with_own_record(gi, |host, _, world| {
+                .with_own_record(lp, gi, |host, _, world| {
                     host.hub.open_menu_window(
                         world,
                         conn,
@@ -491,7 +483,7 @@ impl crate::game::ServerGame<'_> {
             {
                 return MenuOpen::Refused;
             }
-            game.player_menu_opening(conn);
+            game.player_menu_opening(lp, conn);
             MenuOpen::Opened
         })
     }
@@ -501,7 +493,7 @@ impl crate::game::ServerGame<'_> {
     /// sound is played for everyone around (`ChestBlockEntity.onClose`, a
     /// `playSound` with no player), the guest included, once the last opener
     /// has left.
-    pub(in crate::game) fn guest_container_closed(&mut self, conn: u32) {
+    pub(in crate::game) fn guest_container_closed(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
         let openers = self
             .server
             .lan
@@ -512,10 +504,10 @@ impl crate::game::ServerGame<'_> {
                 // A physical ender chest whose block entity was removed or replaced has
                 // no opener here any more: retiring it must not decrement the replacement's
                 // counter or play its close effects.
-                if menu.slots == Slots::Ender && !menu.active_chest_valid(&self.common.lv.world) {
+                if menu.slots == Slots::Ender && !menu.active_chest_valid(&lp.common.lv.world) {
                     return None;
                 }
-                let mut live = menu.live_opener_positions(&self.common.lv.world);
+                let mut live = menu.live_opener_positions(&lp.common.lv.world);
                 let first = live.next()?;
                 Some(match live.next() {
                     Some(second) if menu.pos == Some(second) => (second, Some(first)),
@@ -525,7 +517,7 @@ impl crate::game::ServerGame<'_> {
         let Some((pos, partner)) = openers else {
             return;
         };
-        self.guest_container_opener(conn, pos, partner, false);
+        self.guest_container_opener(lp, conn, pos, partner, false);
     }
 
     /// Closes whatever menu the guest has open, the way each `ContainerClose`
@@ -544,13 +536,13 @@ impl crate::game::ServerGame<'_> {
     /// Finish removal before saving or exporting a live guest. Neither menu's
     /// cursor nor the inventory crafting grid is part of the saved player.
     pub(in crate::game) fn guest_close_menus_for_save(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
     ) -> super::super::lan_menus::MenuOpenHold {
         self.journal_merchant_replacement(conn);
         let hold = self.hold_menu_opens(conn);
-        self.guest_remove_menus(conn, MenuRemoval::Live, false);
-        self.lan_crafting_removed(conn, Some(0), MenuRemoval::Live);
+        self.guest_remove_menus(lp, conn, MenuRemoval::Live, false);
+        self.lan_crafting_removed(lp, conn, Some(0), MenuRemoval::Live);
         hold
     }
 
@@ -576,7 +568,7 @@ impl crate::game::ServerGame<'_> {
         tell: bool,
         open: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> R {
-        self.guest_replace_menu_then(conn, tell, open, |_, lp, result| result)
+        self.guest_replace_menu_then(lp, conn, tell, open, |_, lp, result| result)
     }
 
     fn guest_replace_menu_then<T, R>(
@@ -588,7 +580,7 @@ impl crate::game::ServerGame<'_> {
     ) -> R {
         self.journal_merchant_replacement(conn);
         let hold = self.hold_menu_opens(conn);
-        self.guest_remove_menus(conn, MenuRemoval::Live, tell);
+        self.guest_remove_menus(lp, conn, MenuRemoval::Live, tell);
         let installed = install(self, lp);
         let hold = self.release_empty_menu_open_hold(hold);
         let result = notify(self, installed);
@@ -599,31 +591,31 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn close_guest_window(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         window: i32,
         generation: u64,
         tell: bool,
     ) {
-        self.in_menu_owner_level(conn, |game, lp| {
+        self.in_menu_owner_level(lp, conn, |game, lp| {
             if let Some(host) = game.server.lan.as_ref()
                 && host.hub.guest(conn).is_some_and(|guest| {
                     guest.menu_generation == generation && !guest.disconnect_pending
                 })
             {
                 if window == 0 {
-                    game.lan_crafting_removed(conn, Some(0), MenuRemoval::Live);
+                    game.lan_crafting_removed(lp, conn, Some(0), MenuRemoval::Live);
                 } else if super::super::native_menus::open_menu_of(host, conn)
                     .is_some_and(|(active, ..)| active == window)
                 {
-                    game.guest_replace_menu(conn, tell, |_, lp| ());
+                    game.guest_replace_menu(lp, conn, tell, |_, lp| ());
                 }
             }
         });
     }
 
     pub(in crate::game) fn guest_remove_menus(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         removal: MenuRemoval,
         tell: bool,
@@ -650,55 +642,55 @@ impl crate::game::ServerGame<'_> {
 
         // Player.remove removes the inventory menu before the open window.
         if removal != MenuRemoval::Live {
-            self.lan_crafting_removed(conn, Some(0), removal);
+            self.lan_crafting_removed(lp, conn, Some(0), removal);
         }
         if let Some(gi) = self.guest_index(conn) {
             if removal.drops_items() {
-                self.guest_drop_carried(gi);
+                self.guest_drop_carried(lp, gi);
             } else if let Some(host) = self.server.lan.as_mut() {
                 let returned = host.hub.take_closed_menu_cursors(conn).collect();
                 // Inputs of a processing menu the hub closed itself keep the drop decision made
                 // when it closed (a dead player's drop), even though this removal is live.
                 let (to_return, to_drop) = host.hub.take_closed_processing_inputs(conn);
-                self.lan_place_back(gi, returned);
+                self.lan_place_back(lp, gi, returned);
                 if let Some(gi) = self.guest_index(conn) {
-                    self.lan_place_back(gi, to_return);
+                    self.lan_place_back(lp, gi, to_return);
                 }
                 if !to_drop.is_empty()
                     && let Some(gi) = self.guest_index(conn)
                 {
-                    self.drop_guest_items(gi, to_drop);
+                    self.drop_guest_items(lp, gi, to_drop);
                 }
             }
         }
         if let Some((window, slots)) = hub_menu {
-            self.guest_container_closed(conn);
+            self.guest_container_closed(lp, conn);
             if let Slots::Block(key) = slots
                 && key.1 == sunrise_gameplay_common::game::minecarts::CART_KEY_Y
             {
-                self.close_guest_vehicle_menu(conn, key);
+                self.close_guest_vehicle_menu(lp, conn, key);
             }
             // Returning a cursor and closing a container can call listeners that
             // remove another player, shifting the guest list.
             if let Some(gi) = self.guest_index(conn)
-                && let Some((closed, removed)) = self.with_own_record(gi, |host, _, _| {
+                && let Some((closed, removed)) = self.with_own_record(lp, gi, |host, _, _| {
                     host.hub.remove_container_menu(conn, window)
                 })
             {
-                self.settle_closed_hub_menu(conn, closed, removal);
+                self.settle_closed_hub_menu(lp, conn, closed, removal);
                 if let Some(removed) = removed {
                     self.deliver_menu_removed(removed);
                 }
             }
         }
-        self.lan_merchant_removed(conn, window, removal);
-        self.lan_crafting_removed(conn, window, removal);
-        self.lan_station_removed(conn, window, removal);
+        self.lan_merchant_removed(lp, conn, window, removal);
+        self.lan_crafting_removed(lp, conn, window, removal);
+        self.lan_station_removed(lp, conn, window, removal);
         self.lan_mount_removed(conn, window);
         // `PlayerContainerEvent.Close`, after the menu's `removed` and before
         // `containerMenu = inventoryMenu`.
         if let Some(window) = window {
-            self.player_menu_closing(conn, window, generation);
+            self.player_menu_closing(lp, conn, window, generation);
         }
         if hub_menu.is_some()
             && let Some(host) = self.server.lan.as_mut()
@@ -722,7 +714,7 @@ impl crate::game::ServerGame<'_> {
     /// back to the inventory, dropping what does not fit. A processing menu's results are
     /// already discarded.
     pub(in crate::game) fn settle_closed_hub_menu(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         closed: sunrise_sim::lan::containers::ClosedHubMenu,
         removal: MenuRemoval,
@@ -735,9 +727,9 @@ impl crate::game::ServerGame<'_> {
                 continue;
             };
             if removal.drops_items() {
-                self.drop_guest_items(gi, stacks);
+                self.drop_guest_items(lp, gi, stacks);
             } else {
-                self.lan_place_back(gi, stacks);
+                self.lan_place_back(lp, gi, stacks);
             }
         }
     }
@@ -749,32 +741,28 @@ impl crate::game::ServerGame<'_> {
     /// the closing player as the source. A hopper minecart keeps
     /// `Container.stopOpen`'s no-op. Called by the close packet and by the
     /// `ServerPlayer.tick` reach/destroyed close.
-    pub(in crate::game) fn close_guest_vehicle_menu(&mut self, conn: u32, key: (i32, i32, i32)) {
+    pub(in crate::game) fn close_guest_vehicle_menu(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, key: (i32, i32, i32)) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
         let other_viewers = sunrise_gameplay_common::game::CommonGame::vehicle_has_other_viewers(
-            self.common.pl.container,
+            lp.common.pl.container,
             &host.hub.guests,
             Some(conn),
             key,
         );
-        self.common.store_cart_items(key);
+        self.common.store_cart_items(&mut lp.common, key);
         if !other_viewers {
-            self.common.lv.world.block_entities.remove(&key);
+            lp.common.lv.world.block_entities.remove(&key);
         }
-        let at = if let Some(b) = self
-            .common
-            .lv
+        let at = if let Some(b) = lp.common.lv
             .entities
             .boats
             .iter()
             .find(|b| b.core.id as i32 == key.2)
         {
             Some([b.core.position.x, b.core.position.y, b.core.position.z])
-        } else if let Some(c) = self
-            .common
-            .lv
+        } else if let Some(c) = lp.common.lv
             .entities
             .carts
             .iter()
@@ -803,27 +791,27 @@ impl crate::game::ServerGame<'_> {
                 player: true,
                 ..Default::default()
             };
-            self.post_game_event("minecraft:container_close", at, ctx);
+            self.post_game_event(lp, "minecraft:container_close", at, ctx);
         }
     }
 
     /// `ServerPlayer.closeContainer`: the client is told to close each window first, and
     /// then every menu the guest has open closes through `guest_close_all` (the lid,
     /// stand-ins, the cursor stack back to the inventory, `PlayerContainerEvent.Close`), once.
-    pub(in crate::game) fn guest_close_menus_and_tell(&mut self, conn: u32) {
+    pub(in crate::game) fn guest_close_menus_and_tell(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
         if let Some(window) = self.server.lan.as_ref().and_then(|host| {
             super::super::native_menus::open_menu_of(host, conn).map(|(window, ..)| window)
         }) {
-            self.reply_menu_click(
+            self.reply_menu_click(lp, 
                 conn,
                 sunrise_gameplay_common::game::lan_menu_data::ClickReply::Close(window),
             );
         }
     }
 
-    pub(in crate::game) fn guest_close_menus(&mut self, conn: u32, removal: MenuRemoval) {
+    pub(in crate::game) fn guest_close_menus(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, removal: MenuRemoval) {
         let hold = self.hold_menu_opens(conn);
-        self.guest_remove_menus(conn, removal, true);
+        self.guest_remove_menus(lp, conn, removal, true);
         self.resume_menu_opens(hold);
     }
 }

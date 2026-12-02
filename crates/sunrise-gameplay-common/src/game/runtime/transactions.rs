@@ -1314,23 +1314,24 @@ pub struct StorageScope<'a, 'g, S: crate::game::SideGame<'g>> {
     pub game: &'a mut S,
     pub(in crate::game) frame: Option<TransactionFrame>,
     resource: std::marker::PhantomData<fn(&'g ()) -> &'g ()>,
+    pub lp: &'a mut crate::game::Turn<S::TurnSide>,
 }
 
 impl<'g, S: crate::game::SideGame<'g>> StorageScope<'_, 'g, S> {
-    pub fn close(mut self, commit: bool) -> Option<StorageSettlement> {
+    pub fn close(mut self, lp: &mut crate::game::Turn<S::TurnSide>, commit: bool) -> Option<StorageSettlement> {
         self.frame
             .take()
-            .and_then(|frame| self.game.close_storage_frame(frame, commit))
+            .and_then(|frame| self.game.close_storage_frame(lp, frame, commit))
     }
 }
 
 impl<'a, 'g, S: crate::game::SideGame<'g>> StorageScope<'a, 'g, S> {
     #[inline(always)]
-    pub(in crate::game) fn new(game: &'a mut S, frame: Option<TransactionFrame>) -> Self {
+    pub(in crate::game) fn new(lp: &mut 'a crate::game::Turn<S::TurnSide>, game: &'a mut S, frame: Option<TransactionFrame>) -> Self {
         Self {
             game,
             frame,
-            resource: std::marker::PhantomData,
+            resource: std::marker::PhantomData, lp: &mut *lp
         }
     }
 }
@@ -1338,7 +1339,7 @@ impl<'a, 'g, S: crate::game::SideGame<'g>> StorageScope<'a, 'g, S> {
 impl<'g, S: crate::game::SideGame<'g>> Drop for StorageScope<'_, 'g, S> {
     fn drop(&mut self) {
         if let Some(frame) = self.frame.take() {
-            let _ = self.game.close_storage_frame(frame, false);
+            let _ = self.game.close_storage_frame(self.lp, frame, false);
         }
     }
 }
@@ -1406,7 +1407,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// Closes `frame`, first aborting every transaction opened inside it and left open, so a
     /// scope closing its own is never stranded behind an abandoned child.
     fn close_storage_frame(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         frame: TransactionFrame,
         commit: bool,
     ) -> Option<StorageSettlement> {
@@ -1419,15 +1420,15 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
                 log::warn!("Sunrise: aborted a transaction left open inside the one being closed");
             }
             while self.transactions.len() > at + 1 {
-                let _ = self.close_storage_transaction(false);
+                let _ = self.close_storage_transaction(lp, false);
             }
-            self.close_storage_transaction(commit)
+            self.close_storage_transaction(lp, commit)
         })
     }
     /// An engine batch opens a frame only when it has a callback to journal.
-    fn storage_scope_guard(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, open: bool) -> StorageScope<'_, 'g, Self> {
+    fn storage_scope_guard<'a>(&mut self, lp: &'a mut crate::game::Turn<Self::TurnSide>, open: bool) -> StorageScope<'_, 'g, Self> {
         let frame = open.then(|| self.open_storage_transaction(lp));
-        StorageScope::new(self, frame)
+        StorageScope::new(lp, self, frame)
     }
 
     /// The trident tick opens a frame at contact, then closes it after applying the
@@ -1452,9 +1453,9 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         f: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>, TransactionFrame) -> (R, bool),
     ) -> (R, StorageSettlement) {
         let frame = self.open_storage_transaction(lp);
-        let guard = StorageScope::new(self, Some(frame));
+        let guard = StorageScope::new(lp, self, Some(frame));
         let (out, commit) = f(&mut *guard.game, lp, frame);
-        let settled = guard.close(commit).unwrap_or(if commit {
+        let settled = guard.close(lp, commit).unwrap_or(if commit {
             StorageSettlement::Refused
         } else {
             StorageSettlement::Aborted
@@ -1540,14 +1541,14 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             .any(|level| level.dimension == Some(lp.common.lv.dim))
     }
     /// Closes the innermost transaction, delegating to the active role's handler.
-    fn close_storage_transaction(&mut self, commit: bool) -> Option<StorageSettlement> {
-        self.side_tx_close_storage_transaction(commit)
+    fn close_storage_transaction(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, commit: bool) -> Option<StorageSettlement> {
+        self.side_tx_close_storage_transaction(lp, commit)
     }
     /// Aborts abandoned frames before the next operation can join them. Call only when
     /// there is no caller-owned frame; the tick start also uses this as a backstop.
     fn abort_open_transactions(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
         while !self.transactions.is_empty() {
-            let _ = self.close_storage_transaction(false);
+            let _ = self.close_storage_transaction(lp, false);
         }
         // If called during a root close, the enclosing close still owns retirement.
         if self.transactions.closing.is_none() {
@@ -1624,8 +1625,8 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     }
 
     /// Keeps the block entity at `pos` as it is if a transaction is open.
-    fn journal_block_entity(&mut self, pos: Pos) {
-        self.side_tx_journal_block_entity(pos);
+    fn journal_block_entity(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: Pos) {
+        self.side_tx_journal_block_entity(lp, pos);
     }
     /// Puts back a removed block entity and its generation where none stands there now.
     fn restore_removed_block_entity(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: Pos, entity: BlockEntity, generation: u64) {
@@ -1648,7 +1649,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         pos: Pos,
         effects: RemovedBlockEntityEffects,
     ) -> bool {
-        self.journal_block_entity(pos);
+        self.journal_block_entity(lp, pos);
         let common = self.common_mut();
         let Some(level) = entities::open_in(&mut common.transactions, lp.common.lv.dim) else {
             return false;
@@ -1660,7 +1661,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// Hides the block entity from tentative reads. The first-write journal can undo all edits;
     /// the removed row itself still contains the edits that matter to removal at commit.
     fn journal_remove_block_entity(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: Pos) {
-        self.journal_block_entity(pos);
+        self.journal_block_entity(lp, pos);
         let common = self.common_mut();
         let Some(level) = entities::open_in(&mut common.transactions, lp.common.lv.dim) else {
             lp.common.lv.world.block_entities.remove(&pos);
@@ -1705,7 +1706,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         if entity.is_none_or(|entity| slot >= entity.slots().len())
             || matches!(entity, Some(BlockEntity::Mod(m)) if m.has_opaque_item_slot(slot))
         {
-            return self.journal_block_entity(pos);
+            return self.journal_block_entity(lp, pos);
         }
         let Some(level) = entities::open_in(&mut common.transactions, lp.common.lv.dim) else {
             return;
@@ -1719,12 +1720,12 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         });
     }
     /// Keeps the inventory of `uuid` on its first write in the open frame.
-    fn journal_player(&mut self, uuid: u128) {
-        self.side_tx_journal_player(uuid);
+    fn journal_player(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, uuid: u128) {
+        self.side_tx_journal_player(lp, uuid);
     }
     /// Keeps `player`'s menu storage as it is if a transaction is open.
-    fn journal_menus(&mut self, player: mod_api::PlayerRef) {
-        self.side_tx_journal_menus(player);
+    fn journal_menus(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, player: mod_api::PlayerRef) {
+        self.side_tx_journal_menus(lp, player);
     }
 
     fn journal_mount_drag(&mut self, window: MountClickWindow, before: QuickCraftDrag) {
@@ -1734,8 +1735,8 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     }
 
     /// Keeps entity `id`'s inventory as it is, if a transaction is open and hasn't yet.
-    fn journal_entity(&mut self, id: u32) {
-        self.side_journal_entity(id);
+    fn journal_entity(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, id: u32) {
+        self.side_journal_entity(lp, id);
     }
     /// Keeps the scoreboard as it is, if a transaction is open and hasn't yet: a copy of the
     /// whole board, taken on the transaction's first scoreboard write and never otherwise, so a
@@ -1778,11 +1779,11 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     }
     /// `drop_plain` by the player whose state is in `Game` now, `uuid`: at once, or at the root
     /// commit inside a transaction.
-    fn drop_after_commit(&mut self, uuid: u128, stack: ItemStack) {
+    fn drop_after_commit(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, uuid: u128, stack: ItemStack) {
         match self.transactions.last_mut() {
             Some(level) => level.after.push(After::PlayerDrop(uuid, stack)),
             None => {
-                self.drop_plain(stack);
+                self.drop_plain(lp, stack);
             }
         }
     }
@@ -1826,7 +1827,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         let placement = self.captures_placement(lp);
         let common = self.common_mut();
         let Some(level) = entities::open_in(&mut common.transactions, lp.common.lv.dim) else {
-            return self.level_set_with_flags(pos, state, flags).is_ok();
+            return self.level_set_with_flags(lp, pos, state, flags).is_ok();
         };
         let key = (pos[0], pos[1], pos[2]);
         let old = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
@@ -1891,7 +1892,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         if placement {
             lp.common.lv.world.block_names.remove(&pos);
             lp.common.lv.world.forget_block_entity_source(pos);
-            self.side_tx_invalidate_placement_hopper(pos);
+            self.side_tx_invalidate_placement_hopper(lp, pos);
         }
         let common = self.common_mut();
         let Some(level) = entities::open_in(&mut common.transactions, lp.common.lv.dim) else {
@@ -1911,7 +1912,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
 
     fn journal_stage_block_entity(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: Pos, entity: Option<BlockEntity>) {
         if let Some(entity) = entity {
-            self.journal_block_entity(pos);
+            self.journal_block_entity(lp, pos);
             lp.common.lv.world.block_names.remove(&pos);
             lp.common.lv.world.forget_block_entity_source_unmodified(pos);
             lp.common.lv.world.block_entities.insert(pos, entity);
@@ -2021,7 +2022,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
                 let Some(epoch) = self.native_lifecycle.epoch() else {
                     return;
                 };
-                let Some(level_ref) = self.side_active_level_ref(epoch) else {
+                let Some(level_ref) = self.side_active_level_ref(lp, epoch) else {
                     return;
                 };
                 Some(level_ref)
@@ -2097,13 +2098,13 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// Journal a container notice already bound to the row that received the write.
     fn after_holder_changed(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, holder: BlockEntityIdentity) {
         let [x, y, z] = holder.position;
-        self.after_commit(lp, self.side_tx_container_change_effect((x, y, z), Some(holder)));
+        self.after_commit(lp, self.side_tx_container_change_effect(lp, (x, y, z), Some(holder)));
     }
 
     /// Runs `after` at once, or at the root commit inside a transaction.
     fn after_commit(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, after: After) {
         let after = match after {
-            After::Changed(pos) => self.side_tx_container_change_effect(pos, None),
+            After::Changed(pos) => self.side_tx_container_change_effect(lp, pos, None),
             after => after,
         };
         let common = self.common_mut();
@@ -2114,7 +2115,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         };
         match frame {
             Some(level) => level.after.push(after),
-            None => self.side_tx_run_after(after),
+            None => self.side_tx_run_after(lp, after),
         }
     }
     fn pending_menu_data(&self, key: (u32, u64, usize)) -> Option<i32> {

@@ -25,13 +25,13 @@ impl crate::game::ServerGame<'_> {
     /// Why a `give_stack` action is refused before it starts: a client, a handle
     /// with no online player, or a dead player.
     pub(in crate::game) fn player_write_gate(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Result<(), PlayerWriteRefusal> {
         if !self.common.is_logical_server() {
             return Err(PlayerWriteRefusal::Client);
         }
-        match self.player_handle_read(player) {
+        match self.player_handle_read(lp, player) {
             None => Err(PlayerWriteRefusal::Stale),
             Some(PlayerRead::Guest(g)) if g.dead => Err(PlayerWriteRefusal::Dead),
             Some(_) => Ok(()),
@@ -40,7 +40,7 @@ impl crate::game::ServerGame<'_> {
 
     /// `Inventory.setItem`, in the player's turn: the tick's inventory sync tells the client.
     pub(in crate::game) fn player_set_inventory_slot(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         slot: u32,
         stack: Option<ItemStack>,
@@ -50,10 +50,10 @@ impl crate::game::ServerGame<'_> {
             slot,
             last: SLOTS - 1,
         })?;
-        let set = turn.run(self, |game| {
-            let set = game.slot_set(&target, stack.filter(|s| s.count > 0));
-            if set && game.pl.player.is_some() {
-                game.after_commit(
+        let set = turn.run(lp, self, |game| {
+            let set = game.slot_set(lp, &target, stack.filter(|s| s.count > 0));
+            if set && lp.common.pl.player.is_some() {
+                game.after_commit(lp, 
                     sunrise_gameplay_common::game::transactions::After::InventoryTrigger(
                         player.uuid(),
                     ),

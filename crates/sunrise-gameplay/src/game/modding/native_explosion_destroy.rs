@@ -16,7 +16,7 @@ impl ServerGame<'_> {
     /// loaded, or outside the level's height, are skipped and not counted. The number of blocks
     /// destroyed.
     pub(in crate::game) fn level_explosion_destroy_blocks(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         positions: &[[i32; 3]],
         source: Option<EntityRef>,
@@ -28,12 +28,12 @@ impl ServerGame<'_> {
         if !(center.iter().all(|v| v.is_finite()) && radius.is_finite()) {
             return Err(ExplosionDestroyError::InvalidBlast);
         }
-        if !self.level_in_place(level) {
+        if !self.level_in_place(lp, level) {
             return Err(ExplosionDestroyError::Unavailable);
         }
         let source = match source {
             Some(entity) => Some(
-                self.native_explosion_source(entity)
+                self.native_explosion_source(lp, entity)
                     .ok_or(ExplosionDestroyError::Unavailable)?,
             ),
             None => None,
@@ -42,19 +42,19 @@ impl ServerGame<'_> {
         let interaction = self.native_blast_interaction(interaction, id);
         // The blast's source and cause, as `native_explode` sets them, and the enclosing
         // blast's put back after.
-        let outer = self.take_blast_state();
+        let outer = self.take_blast_state(lp);
         if let Some((id, target)) = source {
-            self.attribute_native_blast(id, target);
+            self.attribute_native_blast(lp, id, target);
         }
-        let destroyed = self.destroy_listed_blocks(positions, center, radius, fire, interaction);
-        self.restore_blast_state(outer);
+        let destroyed = self.destroy_listed_blocks(lp, positions, center, radius, fire, interaction);
+        self.restore_blast_state(lp, outer);
         Ok(destroyed)
     }
 
     /// The hooks and the block step of `level_explosion_destroy_blocks`, with the blast's state
     /// in place.
     fn destroy_listed_blocks(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         positions: &[[i32; 3]],
         center: [f64; 3],
         radius: f32,
@@ -63,9 +63,9 @@ impl ServerGame<'_> {
     ) -> u32 {
         let damage_type = sunrise_gameplay_common::game::creatures::damage_type(
             DamageKind::Explosion,
-            self.blast_attacker().is_some(),
+            self.blast_attacker(lp).is_some(),
         );
-        let start = self.explosion_start(center, radius, interaction, fire, damage_type);
+        let start = self.explosion_start(lp, center, radius, interaction, fire, damage_type);
         if self.explosion_start_cancelled(&start) {
             return 0;
         }
@@ -83,7 +83,7 @@ impl ServerGame<'_> {
             // block positions (`ExplosionEvent.Detonate`), and the resulting list is kept in
             // order with multiplicity intact for `interactWithBlocks` and `createFire`.
             self.native_explosion_detonate(
-                self.common.lv.dim.id(),
+                lp.common.lv.dim.id(),
                 center,
                 &mut targets,
                 &mut Vec::new(),
@@ -91,19 +91,17 @@ impl ServerGame<'_> {
         }
         // Unlike the reference's rays, a mod's list never loads terrain.
         let (min_y, max_y) = (
-            self.common.lv.world.bottom_y(),
-            self.common.lv.world.top_y(),
+            lp.common.lv.world.bottom_y(),
+            lp.common.lv.world.top_y(),
         );
         targets.retain(|p| {
             (min_y..max_y).contains(&p[1])
-                && self
-                    .common
-                    .lv
+                && lp.common.lv
                     .world
                     .chunks
                     .contains_key(&(p[0] >> 4, p[2] >> 4))
         });
-        match self.explosion_block_step(&mut targets, radius, interaction, fire, &start) {
+        match self.explosion_block_step(lp, &mut targets, radius, interaction, fire, &start) {
             Ok(hit) => hit as u32,
             Err(error) => {
                 log::warn!("explosion_destroy_blocks: {error}");

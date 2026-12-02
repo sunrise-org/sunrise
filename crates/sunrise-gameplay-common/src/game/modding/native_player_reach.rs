@@ -11,21 +11,21 @@ pub trait NativePlayerReachGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// or for an attack the main hand's attack range (`Player.isWithinAttackRange`). None for a
     /// stale player or entity, one without a box, or one in another level.
     fn player_within_entity_reach(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         player: PlayerRef,
         entity: EntityRef,
         reach: EntityReach,
     ) -> Option<bool> {
         let me = player.entity();
-        if self.entity_level(me)? != self.entity_level(entity)? {
+        if self.entity_level(lp, me)? != self.entity_level(lp, entity)? {
             return None;
         }
         let v = |[x, y, z]: [f64; 3]| Vec3::new(x, y, z);
-        let [lo, hi] = self.entity_bounding_box(entity)?;
-        let eye = v(self.entity_eye_position(me)?);
+        let [lo, hi] = self.entity_bounding_box(lp, entity)?;
+        let eye = v(self.entity_eye_position(lp, me)?);
         let distance_squared = Aabb::new(v(lo), v(hi)).distance_squared_to_point(eye);
         let living = LivingRef::new(me);
-        let range = self.living_attribute_value(living, "minecraft:entity_interaction_range")?;
+        let range = self.living_attribute_value(lp, living, "minecraft:entity_interaction_range")?;
         // The server's buffers: 3.0 on its interact and attack checks, 4.0 for a container an
         // entity holds (`ContainerEntity.isChestVehicleStillValid`, the mount inventory).
         let within = |buffer: f64| distance_squared < (range + buffer) * (range + buffer);

@@ -20,8 +20,8 @@ fn snap_use_item_rotation(yaw: &mut f32, pitch: &mut f32, target_yaw: f32, targe
 }
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn guest_drop_carried(&mut self, gi: usize) {
-        let carried = self.with_own_record(gi, |host, _, _| {
+    pub(in crate::game) fn guest_drop_carried(&mut self, lp: &mut crate::game::server_side::ServerTurn, gi: usize) {
+        let carried = self.with_own_record(lp, gi, |host, _, _| {
             let conn = host.hub.guests[gi].conn;
             let mut stacks = host.hub.take_closed_menu_cursors(conn).collect::<Vec<_>>();
             let (to_return, to_drop) = host.hub.take_closed_processing_inputs(conn);
@@ -33,11 +33,11 @@ impl crate::game::ServerGame<'_> {
             Some(stacks)
         });
         if let Some(carried) = carried.filter(|stacks| !stacks.is_empty()) {
-            self.drop_guest_items(gi, carried);
+            self.drop_guest_items(lp, gi, carried);
         }
     }
 
-    pub(in crate::game) fn drop_guest_items(&mut self, gi: usize, stacks: Vec<ItemStack>) {
+    pub(in crate::game) fn drop_guest_items(&mut self, lp: &mut crate::game::server_side::ServerTurn, gi: usize, stacks: Vec<ItemStack>) {
         if stacks.is_empty() {
             return;
         }
@@ -58,7 +58,7 @@ impl crate::game::ServerGame<'_> {
         // Emit toss/join directly without opening a guest turn so listeners may remove guests.
         for stack in stacks {
             let v = sunrise_sim::entities::drop_motion(&mut r, yaw, pitch, false);
-            self.push_item_entity(stack, eye, Some(v), 40, None);
+            self.push_item_entity(lp, stack, eye, Some(v), 40, None);
             let id = self.server.next_entity;
             if mod_api::__private::listened(mod_api::HookId::ItemToss)
                 && let Some(item) = self.native_item_handle(id)
@@ -68,37 +68,33 @@ impl crate::game::ServerGame<'_> {
                 self.native_item_toss(uuid, item, &mut canceled);
                 self.common.native_lifecycle.held_joins.pop();
                 if canceled {
-                    if let Some(at) = self
-                        .common
-                        .lv
+                    if let Some(at) = lp.common.lv
                         .entities
                         .dropped
                         .iter()
                         .rposition(|d| d.core.id == id)
                     {
-                        self.remove_dropped(at);
+                        self.remove_dropped(lp, at);
                     }
-                    self.forget_entity(id);
-                    self.native_joins_flush(false, 0);
+                    self.forget_entity(lp, id);
+                    self.native_joins_flush(lp, false, 0);
                     continue;
                 }
             }
-            let _ = self.join_item_entity(id, eye);
+            let _ = self.join_item_entity(lp, id, eye);
         }
     }
 
     /// Server-side box and interaction origin of a non-mob object or general row.
     pub(in crate::game) fn server_object_target(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         id: i32,
     ) -> Option<([f64; 3], [f64; 3], [f64; 3])> {
         use sunrise_gameplay_common::game::lan_common::corners;
         let at = |v: Vec3| [v.x, v.y, v.z];
         let centre = |p: [i32; 3]| p.map(|v| f64::from(v) + 0.5);
         let id = u32::try_from(id).ok()?;
-        if let Some(b) = self
-            .common
-            .lv
+        if let Some(b) = lp.common.lv
             .entities
             .boats
             .iter()
@@ -107,9 +103,7 @@ impl crate::game::ServerGame<'_> {
             let (lo, hi) = corners(b.bounds());
             return Some((lo, hi, at(b.core.position)));
         }
-        if let Some(c) = self
-            .common
-            .lv
+        if let Some(c) = lp.common.lv
             .entities
             .carts
             .iter()
@@ -118,9 +112,7 @@ impl crate::game::ServerGame<'_> {
             let (lo, hi) = corners(c.bounds());
             return Some((lo, hi, at(c.core.position)));
         }
-        if let Some(a) = self
-            .common
-            .lv
+        if let Some(a) = lp.common.lv
             .entities
             .armor_stands
             .iter()
@@ -129,16 +121,14 @@ impl crate::game::ServerGame<'_> {
             let (lo, hi) = corners(a.bounds());
             return Some((lo, hi, at(a.core.position)));
         }
-        if let Some(c) = self.common.lv.entities.cushions.iter().find(|c| c.id == id) {
+        if let Some(c) = lp.common.lv.entities.cushions.iter().find(|c| c.id == id) {
             let (lo, hi) = corners(Aabb::new(
                 Vec3::new(c.position.x - 0.5, c.position.y, c.position.z - 0.5),
                 Vec3::new(c.position.x + 0.5, c.position.y + 0.25, c.position.z + 0.5),
             ));
             return Some((lo, hi, at(c.position)));
         }
-        if let Some(f) = self
-            .common
-            .lv
+        if let Some(f) = lp.common.lv
             .entities
             .item_frames
             .iter()
@@ -147,9 +137,7 @@ impl crate::game::ServerGame<'_> {
             let (lo, hi) = f.bounds();
             return Some((lo, hi, centre(f.pos)));
         }
-        if let Some(p) = self
-            .common
-            .lv
+        if let Some(p) = lp.common.lv
             .entities
             .paintings
             .iter()
@@ -158,9 +146,7 @@ impl crate::game::ServerGame<'_> {
             let (lo, hi) = p.bounds();
             return Some((lo, hi, centre(p.pos)));
         }
-        if let Some(t) = self
-            .common
-            .lv
+        if let Some(t) = lp.common.lv
             .entities
             .tnts
             .iter()
@@ -169,9 +155,7 @@ impl crate::game::ServerGame<'_> {
             let (lo, hi) = corners(t.bounds());
             return Some((lo, hi, at(t.core.position)));
         }
-        if let Some(f) = self
-            .common
-            .lv
+        if let Some(f) = lp.common.lv
             .entities
             .falling
             .iter()
@@ -180,14 +164,14 @@ impl crate::game::ServerGame<'_> {
             let (lo, hi) = corners(f.bounds());
             return Some((lo, hi, at(f.core.position)));
         }
-        let row = self.common.general_row(id)?;
+        let row = self.common.general_row(&lp.common, id)?;
         let (lo, hi) = corners(sunrise_gameplay_common::game::entity::Entity::bounds(row));
         Some((lo, hi, at(row.core.position)))
     }
 
     /// Whether a block outline occludes the straight line from `eye` to `point`.
     pub(in crate::game::server_side) fn block_between(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         eye: [f64; 3],
         point: [f64; 3],
     ) -> bool {
@@ -197,7 +181,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let dir = [d[0] / dist, d[1] / dist, d[2] / dist];
-        self.clip_ray(eye, dir, dist).is_some_and(|h| {
+        self.clip_ray(lp, eye, dir, dist).is_some_and(|h| {
             let hd = [
                 h.point[0] - eye[0],
                 h.point[1] - eye[1],
@@ -212,7 +196,7 @@ impl crate::game::ServerGame<'_> {
     /// `Player.attack` for a player, a mob or another entity, and the deflection of a fireball,
     /// a wind charge or a shulker bullet. True when the blow landed. A fake player's
     /// `PlayerRef::perform_action` runs it as the packet does.
-    pub fn guest_attack(&mut self, conn: u32, gi: usize, id: i32) -> Result<bool, ActionRefused> {
+    pub fn guest_attack(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, gi: usize, id: i32) -> Result<bool, ActionRefused> {
         let Some(host) = self.server.lan.as_ref() else {
             return Err(ActionRefused::Stale);
         };
@@ -222,22 +206,22 @@ impl crate::game::ServerGame<'_> {
         // handleAttack: a target inside the world border, then
         // `isWithinAttackRange(mainHandItem, box, 3.0)` before anything else, players,
         // mobs, objects and fireballs alike.
-        if let Some(target) = self.guest_target_box(gi, id) {
-            if !self.inside_border(&target) {
+        if let Some(target) = self.guest_target_box(lp, gi, id) {
+            if !self.inside_border(lp, &target) {
                 return Err(ActionRefused::Protected);
             }
-            if self.as_guest_at(gi, conn, |g, lp| g.within_attack_range(&target)) != Ok(true) {
+            if self.as_guest_at(lp, gi, conn, |g, lp| g.within_attack_range(&mut lp.common, &target)) != Ok(true) {
                 return Err(ActionRefused::OutOfReach);
             }
         }
-        if self.guest_attack_stops(gi, id) {
+        if self.guest_attack_stops(lp, gi, id) {
             return Ok(false);
         }
-        Ok(self.guest_player_attack(conn, gi, id, true)? == Struck::Landed)
+        Ok(self.guest_player_attack(lp, conn, gi, id, true)? == Struck::Landed)
     }
 
     pub(in crate::game) fn guest_player_attack(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         gi: usize,
         id: i32,
@@ -258,39 +242,39 @@ impl crate::game::ServerGame<'_> {
             Some(("minecraft:player".to_owned(), g.position))
         } else {
             // The mod hooks hear no natural fence knot (#13036).
-            self.level_entity(id)
+            self.level_entity(lp, id)
                 .filter(|t| !matches!(t, crate::game::commands::Target::Knot(_)))
                 .map(|t| {
                     (
-                        self.target_type(t),
-                        self.target_position(t).unwrap_or_default(),
+                        self.target_type(lp, t),
+                        self.target_position(lp, t).unwrap_or_default(),
                     )
                 })
         };
         if let Some((kind, at)) = aimed
-            && self.as_guest_at(gi, conn, |g, lp| {
+            && self.as_guest_at(lp, gi, conn, |g, lp| {
                 let mut canceled = false;
                 g.native_attack_entity(id, &kind, at, &mut canceled);
-                canceled || g.native_left_click_entity_event(id, &kind)
+                canceled || g.native_left_click_entity_event(lp, id, &kind)
             }) == Ok(true)
         {
             return Ok(Struck::Stopped);
         }
-        if self.cannot_attack(id) {
+        if self.cannot_attack(lp, id) {
             return Ok(Struck::Stopped);
         }
         if let Some(victim) = self.pvp_victim(conn, id) {
-            let Ok(Some(strike)) = self.as_guest_at(gi, conn, |g, lp| g.pvp_strike(id as u32)) else {
+            let Ok(Some(strike)) = self.as_guest_at(lp, gi, conn, |g, lp| g.pvp_strike(lp, id as u32)) else {
                 return Ok(Struck::Stopped);
             };
-            let Some(stops_sprint) = self.pvp_land(victim, &strike) else {
+            let Some(stops_sprint) = self.pvp_land(lp, victim, &strike) else {
                 return Ok(Struck::Spent);
             };
             let on_ground = self.pvp_victim_on_ground(victim);
             let sent = self
-                .as_guest_at(gi, conn, |g, lp| {
-                    g.remember_player_target(Some(id as u32));
-                    g.pvp_hit_after(id as u32, on_ground, stops_sprint, &strike)
+                .as_guest_at(lp, gi, conn, |g, lp| {
+                    g.remember_player_target(lp, Some(id as u32));
+                    g.pvp_hit_after(lp, id as u32, on_ground, stops_sprint, &strike)
                 })
                 .ok()
                 .flatten();
@@ -301,23 +285,23 @@ impl crate::game::ServerGame<'_> {
         // own view (ServerGamePacketListenerImpl.handleInteract, then
         // Player.attack's `deflectProjectile`, tried before any damage). A
         // shulker bullet outside the tag is hurt instead.
-        if let Some(i) = self.lv.entities.projectiles.iter().position(|p| {
+        if let Some(i) = lp.common.lv.entities.projectiles.iter().position(|p| {
             p.core.id != 0 && p.core.id as i32 == id && self.projectile_is_pickable(p)
         }) {
-            let deflected = self.as_guest_at(gi, conn, |g, lp| {
-                if packet && !g.within_interaction_range(i) {
+            let deflected = self.as_guest_at(lp, gi, conn, |g, lp| {
+                if packet && !g.within_interaction_range(lp, i) {
                     return false;
                 }
-                let p = &g.common.lv.entities.projectiles[i];
+                let p = &lp.common.lv.entities.projectiles[i];
                 if !g.projectile_redirectable(p)
                     && matches!(
                         p.kind,
                         sunrise_sim::projectiles::ProjectileKind::ShulkerBullet { .. }
                     )
                 {
-                    g.hit_shulker_bullet(i);
+                    g.hit_shulker_bullet(lp, i);
                 } else {
-                    g.deflect(i);
+                    g.deflect(lp, i);
                 }
                 true
             }) == Ok(true);
@@ -327,15 +311,13 @@ impl crate::game::ServerGame<'_> {
                 Struck::Stopped
             });
         }
-        if let Some(index) = self
-            .lv
+        if let Some(index) = lp.common.lv
             .entities
             .mobs
             .iter()
             .position(|m| m.core.id as i32 == id && m.alive())
             .filter(|_| {
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .dragon
                     .as_ref()
@@ -345,22 +327,20 @@ impl crate::game::ServerGame<'_> {
             let Some(host) = self.server.lan.as_ref() else {
                 return Err(ActionRefused::Stale);
             };
-            if host.hub.guests[gi].vehicle == Some(self.common.lv.entities.mobs[index].core.id) {
+            if host.hub.guests[gi].vehicle == Some(lp.common.lv.entities.mobs[index].core.id) {
                 return Ok(Struck::Stopped);
             }
             // A mace's smash sets the attacker's velocity and sends it at once, before the
             // Wind Burst's push (MaceItem.hurtEnemy, then the post-attack effects).
             let sent = self
-                .as_guest_at(gi, conn, |g, lp| {
-                    let marked = g
-                        .common
-                        .pl
+                .as_guest_at(lp, gi, conn, |g, lp| {
+                    let marked = lp.common.pl
                         .player
                         .as_mut()
                         .is_some_and(|p| std::mem::take(&mut p.health.sync_velocity));
-                    g.attack_mob(index);
+                    g.attack_mob(lp, index);
                     g.swing_arm();
-                    let p = g.common.pl.player.as_mut()?;
+                    let p = lp.common.pl.player.as_mut()?;
                     let sent = std::mem::replace(&mut p.health.sync_velocity, marked);
                     sent.then_some(p.velocity)
                 })
@@ -380,16 +360,12 @@ impl crate::game::ServerGame<'_> {
             return Err(ActionRefused::Stale);
         };
         let (old_yaw, old_pitch) = (host.hub.guests[gi].yaw, host.hub.guests[gi].pitch);
-        let boat = self
-            .common
-            .lv
+        let boat = lp.common.lv
             .entities
             .boats
             .iter()
             .position(|boat| boat.core.id as i32 == id);
-        let tnt = self
-            .common
-            .lv
+        let tnt = lp.common.lv
             .entities
             .tnts
             .iter()
@@ -397,7 +373,7 @@ impl crate::game::ServerGame<'_> {
             .map(|tnt| tnt.core.id);
         let general = match u32::try_from(id)
             .ok()
-            .and_then(|id| self.common.general_row(id))
+            .and_then(|id| self.common.general_row(&lp.common, id))
         {
             Some(row) => {
                 let catalog = sunrise_gameplay_common::game::general::general_type_catalog();
@@ -413,31 +389,29 @@ impl crate::game::ServerGame<'_> {
         if boat.is_none()
             && tnt.is_none()
             && general.is_none()
-            && self.look_at_entity(gi, id, None).is_none()
+            && self.look_at_entity(lp, gi, id, None).is_none()
         {
             return Err(ActionRefused::InvalidTarget);
         }
         // A mace's smash sets the attacker's velocity and sends it at once, before the
         // Wind Burst's push (MaceItem.hurtEnemy, then the post-attack effects).
         let sent = self
-            .as_guest_at(gi, conn, |g, lp| {
-                let marked = g
-                    .common
-                    .pl
+            .as_guest_at(lp, gi, conn, |g, lp| {
+                let marked = lp.common.pl
                     .player
                     .as_mut()
                     .is_some_and(|p| std::mem::take(&mut p.health.sync_velocity));
                 if let Some(index) = boat {
-                    g.strike_boat(index);
+                    g.strike_boat(lp, index);
                     g.swing_arm();
                 } else if let Some(tnt_id) = tnt {
-                    g.strike_general_row(tnt_id, "minecraft:tnt");
+                    g.strike_general_row(lp, tnt_id, "minecraft:tnt");
                 } else if let Some((id, kind)) = general {
-                    g.strike_general_row(id, kind);
+                    g.strike_general_row(lp, id, kind);
                 } else {
-                    g.attack();
+                    g.attack(lp);
                 }
-                let p = g.common.pl.player.as_mut()?;
+                let p = lp.common.pl.player.as_mut()?;
                 let sent = std::mem::replace(&mut p.health.sync_velocity, marked);
                 sent.then_some(p.velocity)
             })
@@ -470,19 +444,19 @@ impl crate::game::ServerGame<'_> {
     /// `ServerGamePacketListenerImpl.handleInteract`'s entity use for a guest or the persistent fake: the border and
     /// interaction range, then that entity and hand only, never an air-use fallback.
     pub fn guest_interact(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         gi: usize,
         id: i32,
         hand: Hand,
         location: [f64; 3],
     ) -> Result<bool, ActionRefused> {
-        if let Some(target) = self.guest_target_box(gi, id) {
-            if !self.inside_border(&target) {
+        if let Some(target) = self.guest_target_box(lp, gi, id) {
+            if !self.inside_border(lp, &target) {
                 return Err(ActionRefused::Protected);
             }
-            if self.as_guest_at(gi, conn, |g, lp| {
-                g.within_entity_interaction_range(&target, 3.0)
+            if self.as_guest_at(lp, gi, conn, |g, lp| {
+                g.within_entity_interaction_range(&mut lp.common, &target, 3.0)
             }) != Ok(true)
             {
                 return Err(ActionRefused::OutOfReach);
@@ -491,17 +465,17 @@ impl crate::game::ServerGame<'_> {
             return Err(ActionRefused::InvalidTarget);
         }
         // LeashFenceKnotEntity.interact: a knot has no entity here, only its fence.
-        if let Some(knot) = self.knot_at_id(id) {
+        if let Some(knot) = self.knot_at_id(lp, id) {
             let used = self
-                .as_guest_at(gi, conn, |g, lp| {
-                    let swings = g.pl.swings_started;
-                    let consumed = g.with_hand(hand, |g, lp| g.use_knot(knot, true));
+                .as_guest_at(lp, gi, conn, |g, lp| {
+                    let swings = lp.common.pl.swings_started;
+                    let consumed = g.with_hand(lp, hand, |g, lp| g.use_knot(lp, knot, true));
                     reset_use_attack_strength(
-                        &mut g.server.pl.attack_ticks,
+                        &mut lp.pl.attack_ticks,
                         swings,
-                        g.common.pl.swings_started,
+                        lp.common.pl.swings_started,
                     );
-                    (g.pl.swings_started != swings, consumed)
+                    (lp.common.pl.swings_started != swings, consumed)
                 })
                 .ok();
             self.lan_swing_back(conn, used.map(|u| u.0));
@@ -511,35 +485,35 @@ impl crate::game::ServerGame<'_> {
         let before = host.hub.guests[gi].vehicle;
         // Packet interactions aim the server's ray at the clicked entity. A fake already
         // supplies its own viewpoint; its explicit target must not change that rotation.
-        if !host.hub.guests[gi].is_fake() && self.look_at_entity(gi, id, Some(location)).is_none() {
+        if !host.hub.guests[gi].is_fake() && self.look_at_entity(lp, gi, id, Some(location)).is_none() {
             return Ok(false);
         }
         let target = InteractTarget { id, location };
         let used = self
-            .as_guest_at(gi, conn, |g, lp| {
+            .as_guest_at(lp, gi, conn, |g, lp| {
                 let saved = g.server.guest_use;
                 let failed = std::mem::replace(&mut g.server.use_failed, false);
                 g.server.guest_use = Some(GuestUse::Entity(hand, target));
-                let swings = g.pl.swings_started;
-                let consumed = matches!(g.use_item(), Ok(Some(_))) && !g.server.use_failed;
+                let swings = lp.common.pl.swings_started;
+                let consumed = matches!(g.use_item(lp), Ok(Some(_))) && !g.server.use_failed;
                 g.server.guest_use = saved;
                 g.server.use_failed = failed;
                 reset_use_attack_strength(
-                    &mut g.server.pl.attack_ticks,
+                    &mut lp.pl.attack_ticks,
                     swings,
-                    g.common.pl.swings_started,
+                    lp.common.pl.swings_started,
                 );
-                (g.pl.swings_started != swings, consumed)
+                (lp.common.pl.swings_started != swings, consumed)
             })
             .ok();
         self.lan_swing_back(conn, used.map(|u| u.0));
-        self.guest_boarded(conn, before);
+        self.guest_boarded(lp, conn, before);
         Ok(used.is_some_and(|u| u.1))
     }
     /// `ServerGamePacketListenerImpl.handlePlayerAction` for STAB: the spear in
     /// the guest's main hand jabs once its charge allows it (with five ticks
     /// of tolerance). The guest's client is sent the dash Lunge gave them.
-    pub(in crate::game::server_side) fn guest_jab(&mut self, conn: u32) {
+    pub(in crate::game::server_side) fn guest_jab(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
@@ -549,25 +523,25 @@ impl crate::game::ServerGame<'_> {
         let at = g.position;
         let players = self.stab_players_for(conn);
         let sound = self
-            .guest_hit_by(conn, |g, lp| {
-                if g.cannot_attack_with_item(g.server.pl.attack_ticks, 5) {
+            .guest_hit_by(lp, conn, |g, lp| {
+                if g.cannot_attack_with_item(lp, lp.pl.attack_ticks, 5) {
                     None
                 } else {
                     let outer = std::mem::replace(&mut g.server.stab_players, players);
-                    let sound = g.jab();
+                    let sound = g.jab(lp);
                     g.server.stab_players = outer;
                     sound
                 }
             })
             .flatten();
-        self.land_player_stabs();
+        self.land_player_stabs(lp);
         // PiercingWeapon.makeSound: `playSound(causer, ...)`, so the guest's
         // own client plays it.
         if let Some(name) = sound {
-            self.send_level_sound(LevelSound::new(name, at, 1.0, 1.0), Some(conn));
+            self.send_level_sound(lp, LevelSound::new(name, at, 1.0, 1.0), Some(conn));
         }
     }
-    pub(in crate::game) fn guest_target_box(&self, gi: usize, id: i32) -> Option<Aabb> {
+    pub(in crate::game) fn guest_target_box(&self, lp: &crate::game::server_side::ServerTurn, gi: usize, id: i32) -> Option<Aabb> {
         let host = self.server.lan.as_ref()?;
         let conn = host.hub.guests[gi].conn;
         if let Some(g) = host
@@ -578,9 +552,7 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(g.bounds());
         }
-        if let Some(m) = self
-            .common
-            .lv
+        if let Some(m) = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -588,16 +560,16 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(m.bounds());
         }
-        if let Some((lo, hi, _)) = self.server_object_target(id) {
+        if let Some((lo, hi, _)) = self.server_object_target(lp, id) {
             return Some(Aabb::new(
                 Vec3::new(lo[0], lo[1], lo[2]),
                 Vec3::new(hi[0], hi[1], hi[2]),
             ));
         }
-        if let Some(b) = self.tracked_special_box(id) {
+        if let Some(b) = self.tracked_special_box(lp, id) {
             return Some(b);
         }
-        if let Some(knot) = self.knot_at_id(id) {
+        if let Some(knot) = self.knot_at_id(lp, id) {
             let knot = sunrise_sim::mobs::leash::knot_state(knot);
             let p = knot.position;
             let half = knot.width / 2.0;
@@ -606,9 +578,7 @@ impl crate::game::ServerGame<'_> {
                 Vec3::new(p.x + half, p.y + knot.height, p.z + half),
             ));
         }
-        if let Some(p) = self
-            .common
-            .lv
+        if let Some(p) = lp.common.lv
             .entities
             .projectiles
             .iter()
@@ -618,9 +588,7 @@ impl crate::game::ServerGame<'_> {
         }
         // Tridents and firework rockets live in their own lists, not the projectile list.
         let id = u32::try_from(id).ok().filter(|&id| id != 0)?;
-        if let Some(t) = self
-            .common
-            .lv
+        if let Some(t) = lp.common.lv
             .entities
             .tridents
             .iter()
@@ -628,15 +596,14 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(sunrise_gameplay_common::game::entity::Entity::bounds(t));
         }
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .rockets
             .iter()
             .find(|r| r.core.id == id)
             .map(sunrise_gameplay_common::game::entity::Entity::bounds)
     }
-    pub(in crate::game::server_side) fn guest_tick_death(&mut self, gi: usize) {
+    pub(in crate::game::server_side) fn guest_tick_death(&mut self, lp: &mut crate::game::server_side::ServerTurn, gi: usize) {
         let removed = self.server.lan.as_mut().and_then(|host| {
             host.hub.guests.update(gi, |guest| {
                 if !guest.tick_death() || guest.death_time != 20 {
@@ -652,9 +619,9 @@ impl crate::game::ServerGame<'_> {
             })
         });
         if let Some((entity, position, _dimensions, death_canceled)) = removed {
-            self.lan_entity_event(entity, 60, position);
+            self.lan_entity_event(lp, entity, 60, position);
             if !death_canceled {
-                self.guest_drop_carried(gi);
+                self.guest_drop_carried(lp, gi);
             }
         }
     }
@@ -664,7 +631,7 @@ impl crate::game::ServerGame<'_> {
     /// True when the use consumed (`InteractionResult` a success or a consume). A fake player's
     /// `PlayerRef::perform_action` runs it as the packet does, with no rotation.
     pub(in crate::game::server_side) fn guest_use_item(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         gi: usize,
         hand: Hand,
@@ -708,7 +675,7 @@ impl crate::game::ServerGame<'_> {
         // SpawnEggItem.use calls ServerLevel.mayInteract at its own fluid ray's position.
         if spawn_egg {
             let hit = self
-                .as_guest_at(gi, conn, |g, lp| g.with_hand(hand, |g, lp| g.spawn_egg_fluid_hit()))
+                .as_guest_at(lp, gi, conn, |g, lp| g.with_hand(lp, hand, |g, lp| g.spawn_egg_fluid_hit(lp)))
                 .ok()
                 .flatten();
             if hit.is_some_and(|h| self.under_spawn_protection(gi, h.pos)) {
@@ -717,23 +684,23 @@ impl crate::game::ServerGame<'_> {
         }
         let heard = self.server.pending_sounds.len();
         let used = self
-            .as_guest_at(gi, conn, |g, lp| {
+            .as_guest_at(lp, gi, conn, |g, lp| {
                 // A horn's sound, inline instruments included.
-                let horn = g.with_hand(hand, |g, lp| {
-                    let held = g.held()?;
+                let horn = g.with_hand(lp, hand, |g, lp| {
+                    let held = g.held(&lp.common)?;
                     g.items().instrument(held).map(|i| i.sound)
                 });
                 let saved = g.server.guest_use;
                 g.server.guest_use = Some(GuestUse::Item(hand));
-                let swings = g.pl.swings_started;
-                let consumed = matches!(g.use_item(), Ok(Some(_)));
+                let swings = lp.common.pl.swings_started;
+                let consumed = matches!(g.use_item(lp), Ok(Some(_)));
                 g.server.guest_use = saved;
                 reset_use_attack_strength(
-                    &mut g.server.pl.attack_ticks,
+                    &mut lp.pl.attack_ticks,
                     swings,
-                    g.common.pl.swings_started,
+                    lp.common.pl.swings_started,
                 );
-                (g.pl.swings_started != swings, horn, consumed)
+                (lp.common.pl.swings_started != swings, horn, consumed)
             })
             .ok();
         let (swung, horn, consumed) = match used {
@@ -741,7 +708,7 @@ impl crate::game::ServerGame<'_> {
             None => (None, None, false),
         };
         self.lan_swing_back(conn, swung);
-        self.guest_instrument_sound(conn, heard, horn);
+        self.guest_instrument_sound(lp, conn, heard, horn);
         Ok(consumed)
     }
     /// `ServerGamePacketListenerImpl.handleUseItemOn` for guest `conn` (at `gi`) clicking
@@ -752,7 +719,7 @@ impl crate::game::ServerGame<'_> {
     /// their block updates. The packet handler answers refusals. A fake player's
     /// `PlayerRef::perform_action` runs it as the packet does.
     pub fn guest_use_item_on(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         gi: usize,
         hit: Hit,
@@ -767,7 +734,7 @@ impl crate::game::ServerGame<'_> {
             }
         };
         let (mut consumed, mut block_fell_through) = (false, false);
-        let level = LevelId::loaded(self, self.common.lv.dim);
+        let level = LevelId::loaded(lp, self, lp.common.lv.dim);
         let Some(host) = self.server.lan.as_mut() else {
             return Err(ActionRefused::Stale);
         };
@@ -811,7 +778,7 @@ impl crate::game::ServerGame<'_> {
             let (min, max) = level.build_limits();
             (spectator, min, max)
         } else {
-            let (min, max) = LevelView::resume(self, level).build_limits();
+            let (min, max) = LevelView::resume(lp, self, level).build_limits();
             (false, min, max)
         };
         let face = hit.face;
@@ -832,24 +799,24 @@ impl crate::game::ServerGame<'_> {
         if self.under_spawn_protection(gi, hit.pos) {
             self.spawn_protection_message(conn, hit.pos);
             refused = Some(ActionRefused::Protected);
-        } else if LevelView::resume(self, level)
+        } else if LevelView::resume(lp, self, level)
             .contains(f64::from(hit.pos[0]), f64::from(hit.pos[2]))
         {
-            if spectator && self.spectator_use_portal(conn, gi, hit.pos) {
+            if spectator && self.spectator_use_portal(lp, conn, gi, hit.pos) {
                 reply(self, UseOnOutcome::default());
                 return Ok(true);
             }
-            let logged = self.common.lv.world.block_log.as_ref().map_or(0, Vec::len);
+            let logged = lp.common.lv.world.block_log.as_ref().map_or(0, Vec::len);
             let heard = self.server.pending_sounds.len();
             let action = |g: &mut Self| {
-                let attempt = g.was_block_placement_attempt(hand);
+                let attempt = g.was_block_placement_attempt(lp, hand);
                 let saved = (g.server.forced_hit, g.server.guest_use);
                 g.server.forced_hit = Some(hit);
                 g.server.guest_use = Some(GuestUse::on_block(hand));
-                let swings = g.pl.swings_started;
+                let swings = lp.common.pl.swings_started;
                 let predicted = g.server.predicted_swings;
-                let result = g.with_block_use_original(hand, |g, lp| {
-                    let result = g.use_item();
+                let result = g.with_block_use_original(lp, hand, |g, lp| {
+                    let result = g.use_item(lp);
                     if matches!(result, Ok(Some(_))) && !g.server.use_failed {
                         g.finish_block_use(hit.pos, hand);
                     }
@@ -864,27 +831,27 @@ impl crate::game::ServerGame<'_> {
                 );
                 (g.server.forced_hit, g.server.guest_use) = saved;
                 reset_use_attack_strength(
-                    &mut g.server.pl.attack_ticks,
+                    &mut lp.pl.attack_ticks,
                     swings,
-                    g.common.pl.swings_started,
+                    lp.common.pl.swings_started,
                 );
                 (
-                    g.pl.swings_started != swings && g.server.predicted_swings == predicted,
+                    lp.common.pl.swings_started != swings && g.server.predicted_swings == predicted,
                     result.map(|used| used.is_some()),
                     attempt,
                     fell_through,
                 )
             };
             let used = match actor {
-                Some(actor) => actor.with_guest(self, gi, conn, action),
-                None => self.as_guest_at(gi, conn, action),
+                Some(actor) => actor.with_guest(lp, self, gi, conn, action),
+                None => self.as_guest_at(lp, gi, conn, action),
             };
             let (swung, result, attempt, fell_through) = used.map_err(|_| ActionRefused::Stale)?;
             block_fell_through = fell_through;
             self.lan_swing_back(conn, Some(swung));
             #[cfg(test)]
             crate::game::state_seam::tests::record_pending_placement_sounds(self, conn, heard);
-            self.guest_use_sounds(conn, logged, heard);
+            self.guest_use_sounds(lp, conn, logged, heard);
             // A placement that did nothing at the top or bottom of the
             // world says why. Vanilla asks twice for the top (once
             // before the swing, once in the check that also has the
@@ -922,7 +889,7 @@ impl crate::game::ServerGame<'_> {
         }
         // The client predicted a result: correct it with what really is.
         let level = actor.map_or_else(
-            || LevelView::resume(self, level),
+            || LevelView::resume(lp, self, level),
             |actor| actor.resume_level(self),
         );
         let Some(host) = self.server.lan.as_ref() else {
@@ -939,17 +906,15 @@ impl crate::game::ServerGame<'_> {
     /// have (the handlers then find nothing either).
     /// `WorldBorder.isWithinBounds(target.blockPosition())` for an entity of this box:
     /// the block its feet are in (the box's bottom centre).
-    pub(in crate::game::server_side) fn inside_border(&self, target: &Aabb) -> bool {
+    pub(in crate::game::server_side) fn inside_border(&self, lp: &crate::game::server_side::ServerTurn, target: &Aabb) -> bool {
         let feet = target.bottom_center();
-        self.common
-            .lv
+        lp.common.lv
             .border
             .contains(feet.x.floor(), feet.z.floor())
     }
     /// The fence of the knot whose entity id is `id` (`lan_assign_ids`).
-    pub(in crate::game::server_side) fn knot_at_id(&self, id: i32) -> Option<[i32; 3]> {
-        self.server
-            .lv
+    pub(in crate::game::server_side) fn knot_at_id(&self, lp: &crate::game::server_side::ServerTurn, id: i32) -> Option<[i32; 3]> {
+        lp.lv
             .knot_state
             .knot_ids
             .iter()
@@ -961,7 +926,7 @@ impl crate::game::ServerGame<'_> {
     /// the point the client hit (the interact packet's location) when that
     /// is on it, else at its centre.
     pub(in crate::game::server_side) fn look_at_entity(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         id: i32,
         location: Option<[f64; 3]>,
@@ -971,15 +936,15 @@ impl crate::game::ServerGame<'_> {
             [g.position[0], g.position[1] + g.eye_height(), g.position[2]]
         };
         let object = || {
-            let (lo, hi, origin) = self.server_object_target(id)?;
+            let (lo, hi, origin) = self.server_object_target(lp, id)?;
             let middle = [0, 1, 2].map(|k| (lo[k] + hi[k]) / 2.0);
             let Some(l) = location else {
                 // A boat's mobs sit over its middle: aim low at its near
                 // side, so the ray meets the boat before them (the server
                 // attacks the entity it is sent).
                 let carries = u32::try_from(id).is_ok_and(|v| {
-                    self.common.lv.entities.boats.iter().any(|b| b.core.id == v)
-                        && !self.boat_mobs(v).is_empty()
+                    lp.common.lv.entities.boats.iter().any(|b| b.core.id == v)
+                        && !self.boat_mobs(lp, v).is_empty()
                 });
                 if carries {
                     let near = |k: usize| eye[k].clamp(lo[k] + 0.01, hi[k] - 0.01);
@@ -996,9 +961,7 @@ impl crate::game::ServerGame<'_> {
             let on = (0..3).all(|k| (point[k] - inside[k]).abs() < 0.1);
             Some(if on { inside } else { middle })
         };
-        let mob_box = self
-            .common
-            .lv
+        let mob_box = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -1009,11 +972,11 @@ impl crate::game::ServerGame<'_> {
                 ([mn.x, mn.y, mn.z], [mx.x, mx.y, mx.z])
             });
         let centre = match mob_box {
-            Some((lo, hi)) => visible_aim_point(eye, lo, hi, |p| self.block_between(eye, p)),
-            None if self.server_object_target(id).is_some() => object()?,
+            Some((lo, hi)) => visible_aim_point(eye, lo, hi, |p| self.block_between(lp, eye, p)),
+            None if self.server_object_target(lp, id).is_some() => object()?,
             // A dragon part or an end crystal (game/mobs/dragon.rs).
             None => {
-                let b = self.tracked_special_box(id)?;
+                let b = self.tracked_special_box(lp, id)?;
                 let (lo, hi) = (b.min_position(), b.max_position());
                 [
                     (lo.x + hi.x) / 2.0,

@@ -16,7 +16,7 @@ impl ServerGame<'_> {
     /// is not written. A reference read back that names nothing in the level
     /// yet (`ai.last_hurt_by_ref`) is written as it is. This is not
     /// `baseTick`'s cleanup itself, the AI's record, or `#no_anger`.
-    pub fn put_last_hurt_by_mob(&self, m: &Mob, tag: &mut Tag) {
+    pub fn put_last_hurt_by_mob(&self, lp: &crate::game::server_side::ServerTurn, m: &Mob, tag: &mut Tag) {
         let Tag::Compound(c) = tag else { return };
         // A reference read back and not resolved yet (its attacker is not in
         // the level) is kept as it is, for ever: `baseTick` cannot resolve it,
@@ -31,7 +31,7 @@ impl ServerGame<'_> {
         }
         let since = (m.age as i32).wrapping_sub(m.ai.last_hurt_by_time);
         let reference = match m.ai.last_hurt_by {
-            Some(Who::Mob(attacker)) if since <= 100 => self.credited_mob_uuid(attacker),
+            Some(Who::Mob(attacker)) if since <= 100 => self.credited_mob_uuid(lp, attacker),
             _ => None,
         };
         match reference {
@@ -48,18 +48,16 @@ impl ServerGame<'_> {
     /// The UUID of the living mob a kill credit recorded as `attacker` names
     /// now: that mob in the level, or in another loaded level, where the
     /// dimension changes since took it (`Levels::travelled`).
-    fn credited_mob_uuid(&self, attacker: u32) -> Option<[i32; 4]> {
+    fn credited_mob_uuid(&self, lp: &crate::game::server_side::ServerTurn, attacker: u32) -> Option<[i32; 4]> {
         let mut id = attacker;
         loop {
-            if self
-                .common
-                .lv
+            if lp.common.lv
                 .entities
                 .mobs
                 .iter()
                 .any(|a| a.core.id == id && a.alive())
             {
-                return self.common.lv.persist.uuid_of(id);
+                return lp.common.lv.persist.uuid_of(id);
             }
             if let Some((_, mob)) = self.mob_in_other_level(id) {
                 if !mob.alive() {
@@ -82,10 +80,8 @@ impl ServerGame<'_> {
     /// One naming nothing loaded stays a bare UUID, still saved. A reference to
     /// the mob itself resolves like any other (`getEntity` looks up the UUID
     /// and does not exclude the holder).
-    pub fn resolve_last_hurt_by_refs(&mut self) {
-        let resolved: Vec<(usize, Who)> = self
-            .common
-            .lv
+    pub fn resolve_last_hurt_by_refs(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let resolved: Vec<(usize, Who)> = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -93,13 +89,13 @@ impl ServerGame<'_> {
             .filter_map(|(i, m)| {
                 let uuid = m.ai.last_hurt_by_ref?;
                 let who = self
-                    .who_by_uuid(uuid)
+                    .who_by_uuid(lp, uuid)
                     .or_else(|| self.mob_by_uuid_elsewhere(uuid).map(Who::Mob))?;
                 Some((i, who))
             })
             .collect();
         for (i, who) in resolved {
-            let ai = &mut self.common.lv.entities.mobs[i].ai;
+            let ai = &mut lp.common.lv.entities.mobs[i].ai;
             ai.last_hurt_by = Some(who);
             ai.last_hurt_by_ref = None;
         }

@@ -24,74 +24,73 @@ use sunrise_world::{
 pub struct JournalLevelWrite<'g, 'a> {
     game: &'g mut crate::game::ServerGame<'a>,
     level: LevelRef,
+    pub lp: &'g mut crate::game::server_side::ServerTurn,
 }
 
 impl<'g, 'a> JournalLevelWrite<'g, 'a> {
-    pub fn new(game: &'g mut crate::game::ServerGame<'a>, level: LevelRef) -> Option<Self> {
-        (game.level_in_place(level) && game.has_level_transaction()).then_some(Self { game, level })
+    pub fn new(lp: &mut crate::game::server_side::ServerTurn, game: &'g mut crate::game::ServerGame<'a>, level: LevelRef) -> Option<Self> {
+        (game.level_in_place(lp, level) && game.has_level_transaction(lp)).then_some(Self { game, level, lp: &mut *lp })
     }
 
-    fn read(&self) -> ReadLevel<'_, 'a, ServerGame<'a>> {
-        ReadLevel::new(&*self.game, self.level, &self.game.lv.world)
+    fn read<'b>(&self, lp: &'b crate::game::server_side::ServerTurn) -> ReadLevel<'_, 'a, ServerGame<'a>> {
+        ReadLevel::new(lp, &*self.game, self.level, &lp.common.lv.world)
     }
 
     pub(in crate::game::server_side) fn write_block(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         flags: i32,
     ) -> bool {
-        let old = self.game.lv.world.block(pos[0], pos[1], pos[2]);
-        self.can_replace_block(pos, old, state) && self.replace_block(pos, old, state, flags)
+        let old = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
+        self.can_replace_block(lp, pos, old, state) && self.replace_block(lp, pos, old, state, flags)
     }
 
-    fn can_replace_block(&self, pos: [i32; 3], old: BlockStateId, state: BlockStateId) -> bool {
+    fn can_replace_block(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3], old: BlockStateId, state: BlockStateId) -> bool {
         let [x, y, z] = pos;
         old != state
             && !self.game.server.world_debug
             && (-30_000_000..30_000_000).contains(&x)
             && (-30_000_000..30_000_000).contains(&z)
-            && self.game.lv.world.shape.contains_y(y)
-            && self
-                .game
-                .lv
+            && lp.common.lv.world.shape.contains_y(y)
+            && lp.common.lv
                 .world
                 .chunks
                 .get(&(x >> 4, z >> 4))
                 .is_some_and(|chunk| chunk.section_index(y).is_some())
-            && !self.game.lv.world.carrier_fences.locks_cell(&pos)
+            && !lp.common.lv.world.carrier_fences.locks_cell(&pos)
             && self.game.pack.assets.registry.state(state).is_some()
     }
 
     fn replace_block(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         old: BlockStateId,
         state: BlockStateId,
         flags: i32,
     ) -> bool {
-        if !self.game.journal_set_block_flags(pos, state, flags, true) {
+        if !self.game.journal_set_block_flags(lp, pos, state, flags, true) {
             return false;
         }
         let [x, y, z] = pos;
         let key = (x, y, z);
         let replaces_entity = !self.game.res.behaviours().keeps_block_entity(old, state);
-        if replaces_entity && self.game.lv.world.block_entities.contains_key(&key) {
-            self.game.journal_block_replacement(key);
+        if replaces_entity && lp.common.lv.world.block_entities.contains_key(&key) {
+            self.game.journal_block_replacement(lp, key);
         }
-        if self.game.captures_placement() && !self.game.lv.world.block_entities.contains_key(&key) {
-            self.game.ensure_stateful_entity_table();
+        if self.game.captures_placement(lp) && !lp.common.lv.world.block_entities.contains_key(&key) {
+            self.game.ensure_stateful_entity_table(lp);
             let entity = self.game.with_placement_preview_level(|_, level, _| {
                 level.new_block_entity_for_state(state)
             });
-            self.game.journal_stage_block_entity(key, entity);
+            self.game.journal_stage_block_entity(lp, key, entity);
         } else if replaces_entity {
-            self.game.ensure_stateful_entity_table();
-            if !self.game.lv.world.block_entities.stateful_entity(state.0)
+            self.game.ensure_stateful_entity_table(lp);
+            if !lp.common.lv.world.block_entities.stateful_entity(state.0)
                 && self.game.res.facts().get(old).name != self.game.res.facts().get(state).name
-                && let Some(entity) = self.game.new_block_entity_for_state(state)
+                && let Some(entity) = self.game.new_block_entity_for_state(lp, state)
             {
-                self.game.journal_stage_block_entity(key, Some(entity));
+                self.game.journal_stage_block_entity(lp, key, Some(entity));
             }
         }
         true
@@ -100,7 +99,7 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
     /// `Level.destroyBlock` in this level's journal. Resolve the loot and experience while
     /// the old state and block entity are still visible; publication follows vanilla order.
     pub(in crate::game::server_side) fn destroy_block(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         drop: bool,
         tool: Option<&sunrise_items::items::ItemStack>,
@@ -108,30 +107,30 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
         collect: bool,
     ) -> Option<Vec<sunrise_items::items::ItemStack>> {
         let [x, y, z] = pos;
-        let old = self.game.lv.world.block(x, y, z);
+        let old = lp.common.lv.world.block(x, y, z);
         let behaviours = self.game.res.behaviours();
         let replacement = behaviours.legacy_block(behaviours.fluid(old));
-        if behaviours.is_air(old) || !self.can_replace_block(pos, old, replacement) {
+        if behaviours.is_air(old) || !self.can_replace_block(lp, pos, old, replacement) {
             return None;
         }
         if let Some(id) = behaviours.destroy_particle_event(old) {
-            self.queue(PendingWrite::Event {
-                level: self.game.lv.dim,
+            self.queue(lp, PendingWrite::Event {
+                level: lp.common.lv.dim,
                 id,
                 pos,
                 data: old.0 as i32,
             });
         }
         let collected = if drop {
-            self.drop_resources(pos, old, tool, breaker, collect)
+            self.drop_resources(lp, pos, old, tool, breaker, collect)
         } else {
             Vec::new()
         };
         // Only storage (not listeners) is touched by this already-validated write.
-        if !self.replace_block(pos, old, replacement, flags::UPDATE_ALL) {
+        if !self.replace_block(lp, pos, old, replacement, flags::UPDATE_ALL) {
             return None;
         }
-        self.game.after_commit(After::DestroyBlockGameEvent {
+        self.game.after_commit(lp, After::DestroyBlockGameEvent {
             pos,
             state: old,
             breaker,
@@ -144,7 +143,7 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
     /// spawn at commit. Nothing under `doTileDrops` false. With `collect`, the stacks come
     /// back instead of spawning.
     pub(in crate::game::server_side) fn drop_resources(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         old: BlockStateId,
         tool: Option<&sunrise_items::items::ItemStack>,
@@ -154,26 +153,24 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
         let [x, y, z] = pos;
         let mut collected = Vec::new();
         if self.game.level_rules().block_drops {
-            self.game.journal_block_loot_random();
+            self.game.journal_block_loot_random(lp);
             // First access to container loot can fill the inventory and consume its loot table.
             let key = (x, y, z);
-            if self.game.lv.world.block_entities.contains_key(&key)
-                && self
-                    .game
-                    .lv
+            if lp.common.lv.world.block_entities.contains_key(&key)
+                && lp.common.lv
                     .world
                     .chunks
                     .get(&(x >> 4, z >> 4))
                     .and_then(|chunk| chunk.saved.as_ref())
                     .is_some_and(|saved| saved.pending_loot.contains_key(&key))
             {
-                self.game.journal_attachments(
+                self.game.journal_attachments(lp, 
                     sunrise_mod_runtime::attachments::Holder::BlockEntity(pos),
                 );
             }
-            self.game.ensure_stateful_entity_table();
+            self.game.ensure_stateful_entity_table(lp);
             let at = sunrise_core::position::BlockPos::new(x, y, z);
-            let (kept, items, orbs) = self.game.with_level_access(false, |b, level, ticks| {
+            let (kept, items, orbs) = self.game.with_level_access(lp, false, |b, level, ticks| {
                 let items = level.spill.spawns.len();
                 let orbs = level.spill.orbs.len();
                 level.drop_tool = Some((key, tool.cloned()));
@@ -189,14 +186,14 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
             });
             collected = kept;
             if !items.is_empty() || !orbs.is_empty() {
-                self.game.after_commit(After::BlockDropSpawns(items, orbs));
+                self.game.after_commit(lp, After::BlockDropSpawns(items, orbs));
             }
         }
         collected
     }
 
-    fn queue(&mut self, write: PendingWrite) -> bool {
-        self.game.after_commit(After::LevelWrite(Box::new(write)));
+    fn queue(&mut self, lp: &mut crate::game::server_side::ServerTurn, write: PendingWrite) -> bool {
+        self.game.after_commit(lp, After::LevelWrite(Box::new(write)));
         true
     }
 }
@@ -260,27 +257,27 @@ impl LevelHost for JournalLevelWrite<'_, '_> {
     }
     #[inline]
     fn block_entity_data(&self, entity: BlockEntityRef) -> Option<Compound> {
-        self.game.block_entity_data(entity)
+        self.game.block_entity_data(self.lp, entity)
     }
     #[inline]
     fn signal(&self, pos: [i32; 3], direction: Direction) -> Option<i32> {
-        self.game.level_signal(self.level, pos, direction)
+        self.game.level_signal(&*self.lp, self.level, pos, direction)
     }
     #[inline]
     fn direct_signal(&self, pos: [i32; 3], direction: Direction) -> Option<i32> {
-        self.game.level_direct_signal(self.level, pos, direction)
+        self.game.level_direct_signal(&*self.lp, self.level, pos, direction)
     }
     #[inline]
     fn direct_signal_to(&self, pos: [i32; 3]) -> Option<i32> {
-        self.game.level_direct_signal_to(self.level, pos)
+        self.game.level_direct_signal_to(&*self.lp, self.level, pos)
     }
     #[inline]
     fn best_neighbor_signal(&self, pos: [i32; 3]) -> Option<i32> {
-        self.game.level_best_neighbor_signal(self.level, pos)
+        self.game.level_best_neighbor_signal(&*self.lp, self.level, pos)
     }
     #[inline]
     fn has_neighbor_signal(&self, pos: [i32; 3]) -> Option<bool> {
-        Some(self.game.level_has_neighbor_signal(self.level, pos))
+        Some(self.game.level_has_neighbor_signal(&*self.lp, self.level, pos))
     }
     #[inline]
     fn collision_shape(&self, pos: [i32; 3]) -> Option<mod_api::VoxelShape> {
@@ -288,8 +285,8 @@ impl LevelHost for JournalLevelWrite<'_, '_> {
             let [x, y, z] = pos;
             mod_api::__private::voxel_shape_from_core(super::native_state_shapes::collision_shape(
                 self.game.collision,
-                &self.game.lv.world,
-                self.game.lv.world.block(x, y, z),
+                &self.lp.common.lv.world,
+                self.lp.common.lv.world.block(x, y, z),
                 pos,
             ))
         })
@@ -300,16 +297,16 @@ impl LevelRandomHost for JournalLevelWrite<'_, '_> {
     #[inline]
     fn container_signal(&mut self, pos: [i32; 3]) -> Option<i32> {
         self.is_loaded(pos)
-            .then(|| self.game.stored_container_signal((pos[0], pos[1], pos[2])))
+            .then(|| self.game.stored_container_signal(&*self.lp, (pos[0], pos[1], pos[2])))
     }
     #[inline]
-    fn attachments(&mut self) -> &mut dyn AttachmentStore {
-        self.game
+    fn attachments<'a>(&mut self) -> &'a mut dyn AttachmentStore {
+        &mut crate::game::server_side::ServerAt { g: &mut *self.game, lp: &mut *self.lp }
     }
     #[inline]
     fn lend_random(&mut self, draw: RandomDraw<'_>) {
         sunrise_gameplay_common::game::api_values::with_live_level_random(
-            &mut self.game.lv.world.random,
+            &mut self.lp.common.lv.world.random,
             draw,
         );
     }
@@ -342,8 +339,8 @@ impl LevelTicksHost for JournalLevelWrite<'_, '_> {
         };
         let level = super::Dim::from_id(self.level.dimension_id());
         let priority = sunrise_gameplay_common::game::api_values::engine_tick_priority(priority);
-        self.game.lv.block_ticks.blocks.chunk(pos.chunk()).is_some()
-            && self.queue(PendingWrite::BlockTick(level, pos, block, delay, priority))
+        self.lp.common.lv.block_ticks.blocks.chunk(pos.chunk()).is_some()
+            && self.queue(lp, PendingWrite::BlockTick(level, pos, block, delay, priority))
     }
     /// `scheduleTick(pos, fluid, delay, priority)`, queued when the transaction commits.
     fn schedule_fluid_tick_with_priority(
@@ -354,7 +351,7 @@ impl LevelTicksHost for JournalLevelWrite<'_, '_> {
         priority: mod_api::TickPriority,
     ) -> bool {
         FluidKind::from_name(fluid)
-            .is_some_and(|fluid| self.schedule_fluid_kind_tick(pos, fluid, delay, priority))
+            .is_some_and(|fluid| self.schedule_fluid_kind_tick(self.lp, pos, fluid, delay, priority))
     }
 }
 
@@ -362,7 +359,7 @@ impl JournalLevelWrite<'_, '_> {
     /// `scheduleTick(pos, fluid, delay, priority)` of an engine fluid, queued when the transaction
     /// commits; the delay counts from the commit. False for a chunk with no tick container.
     pub(super) fn schedule_fluid_kind_tick(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         [x, y, z]: [i32; 3],
         fluid: FluidKind,
         delay: i32,
@@ -371,8 +368,8 @@ impl JournalLevelWrite<'_, '_> {
         let pos = BlockPos::new(x, y, z);
         let level = super::Dim::from_id(self.level.dimension_id());
         let priority = sunrise_gameplay_common::game::api_values::engine_tick_priority(priority);
-        self.game.lv.block_ticks.fluids.chunk(pos.chunk()).is_some()
-            && self.queue(PendingWrite::FluidTick(level, pos, fluid, delay, priority))
+        lp.common.lv.block_ticks.fluids.chunk(pos.chunk()).is_some()
+            && self.queue(lp, PendingWrite::FluidTick(level, pos, fluid, delay, priority))
     }
 }
 
@@ -381,15 +378,15 @@ impl LevelWriteHost for JournalLevelWrite<'_, '_> {
     fn set_block(&mut self, pos: [i32; 3], state: BlockState, flags: BlockUpdateFlags) -> bool {
         state
             .try_into_engine(&())
-            .is_ok_and(|state| self.write_block(pos, state, flags.bits()))
+            .is_ok_and(|state| self.write_block(self.lp, pos, state, flags.bits()))
     }
     #[inline]
     fn remove_block(&mut self, pos: [i32; 3], moved: bool) -> bool {
         if !self.is_loaded(pos) {
             return false;
         }
-        let (replacement, flags) = self.game.level_removal_write(pos, moved);
-        self.write_block(pos, replacement, flags)
+        let (replacement, flags) = self.game.level_removal_write(self.lp, pos, moved);
+        self.write_block(self.lp, pos, replacement, flags)
     }
     #[inline]
     fn set_block_property(
@@ -402,11 +399,11 @@ impl LevelWriteHost for JournalLevelWrite<'_, '_> {
         let [x, y, z] = pos;
         sunrise_gameplay_common::game::native_hooks::with_property(
             self.game.pack.assets.registry,
-            self.game.lv.world.block(x, y, z),
+            self.lp.common.lv.world.block(x, y, z),
             key,
             value,
         )
-        .is_some_and(|state| self.write_block(pos, state, flags.bits()))
+        .is_some_and(|state| self.write_block(lp, pos, state, flags.bits()))
     }
     #[inline]
     fn play_sound(
@@ -422,7 +419,7 @@ impl LevelWriteHost for JournalLevelWrite<'_, '_> {
         {
             return false;
         }
-        self.game.emit_level_effect(PendingWrite::Sound {
+        self.game.emit_level_effect(self.lp, PendingWrite::Sound {
             sound: NativeSound {
                 dimension: self.level.dimension_id(),
                 sound: sound.to_owned(),
@@ -474,7 +471,7 @@ impl LevelWriteHost for JournalLevelWrite<'_, '_> {
         else {
             return false;
         };
-        self.queue(PendingWrite::Particles(ServerQueuedParticle {
+        self.queue(self.lp, PendingWrite::Particles(ServerQueuedParticle {
             dimension: self.level.dimension_id(),
             particle,
             at,
@@ -491,7 +488,7 @@ impl LevelWriteHost for JournalLevelWrite<'_, '_> {
             id,
             data,
             self.game.res.facts().states.len(),
-        ) && self.queue(PendingWrite::Event {
+        ) && self.queue(self.lp, PendingWrite::Event {
             level: super::Dim::from_id(self.level.dimension_id()),
             id,
             pos,
@@ -502,14 +499,14 @@ impl LevelWriteHost for JournalLevelWrite<'_, '_> {
 
 impl ServerGame<'_> {
     pub(in crate::game::server_side) fn level_removal_write(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         moved: bool,
     ) -> (BlockStateId, i32) {
         let [x, y, z] = pos;
         let at = BlockPos::new(x, y, z);
-        let state = self.common.lv.world.block(x, y, z);
-        let replacement = self.with_level(|b, level, _| {
+        let state = lp.common.lv.world.block(x, y, z);
+        let replacement = self.with_level(lp, |b, level, _| {
             level.adjust_remove_block(at, state, moved, b.legacy_block(b.fluid(state)))
         });
         let flags = flags::UPDATE_ALL
@@ -529,7 +526,7 @@ impl ServerGame<'_> {
         level: super::Dim,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
-        if self.common.lv.dim == level {
+        if lp.common.lv.dim == level {
             return Some(f(self, lp));
         }
         if self.common.options.execution_role.is_client()
@@ -537,8 +534,8 @@ impl ServerGame<'_> {
         {
             return None;
         }
-        let back = self.common.lv.dim;
-        if let Err(e) = self.enter_level(level) {
+        let back = lp.common.lv.dim;
+        if let Err(e) = self.enter_level(lp, level) {
             log::error!("could not switch to {} for effect replay: {e}", level.id());
             return None;
         }
@@ -548,8 +545,8 @@ impl ServerGame<'_> {
         }
         impl Drop for Restore<'_, '_> {
             fn drop(&mut self) {
-                if self.game.lv.dim != self.back
-                    && let Err(e) = self.game.enter_level(self.back)
+                if self.lp.common.lv.dim != self.back
+                    && let Err(e) = self.game.enter_level(lp, self.back)
                 {
                     log::error!(
                         "could not restore {} after effect replay: {e}",
@@ -569,10 +566,10 @@ impl ServerGame<'_> {
     /// For transactional sounds, `play_level_sound_at_*` hooks run synchronously here inside the
     /// open transaction so listeners can edit/cancel the sound and have their own writes journaled;
     /// only the resolved packet record is deferred to commit.
-    pub(in crate::game::server_side) fn emit_level_effect(&mut self, write: PendingWrite) {
-        if self.has_level_transaction() {
+    pub(in crate::game::server_side) fn emit_level_effect(&mut self, lp: &mut crate::game::server_side::ServerTurn, write: PendingWrite) {
+        if self.has_level_transaction(lp) {
             let write = match write {
-                PendingWrite::Sound { sound, seed } => match self.resolve_native_sound(sound) {
+                PendingWrite::Sound { sound, seed } => match self.resolve_native_sound(lp, sound) {
                     Some(resolved) => PendingWrite::Sound {
                         sound: resolved,
                         seed,
@@ -581,28 +578,28 @@ impl ServerGame<'_> {
                 },
                 other => other,
             };
-            self.after_commit(
+            self.after_commit(lp, 
                 sunrise_gameplay_common::game::transactions::After::LevelWrite(Box::new(write)),
             );
             return;
         }
-        self.publish_level_effect(write, false);
+        self.publish_level_effect(lp, write, false);
     }
 
-    pub(in crate::game) fn commit_level_write(&mut self, write: PendingWrite) {
-        self.publish_level_effect(write, true);
+    pub(in crate::game) fn commit_level_write(&mut self, lp: &mut crate::game::server_side::ServerTurn, write: PendingWrite) {
+        self.publish_level_effect(lp, write, true);
     }
 
     /// Shared publication path for immediate calls (`deliver_now = false`) and pure root-commit
     /// replay (`deliver_now = true`). When `deliver_now` is true, each effect replays in its
     /// recorded `Dim` and writes packets directly in journal order without running mod callbacks
     /// or draining unrelated queued effects.
-    fn publish_level_effect(&mut self, write: PendingWrite, deliver_now: bool) {
+    fn publish_level_effect(&mut self, lp: &mut crate::game::server_side::ServerTurn, write: PendingWrite, deliver_now: bool) {
         match write {
             PendingWrite::BlockTick(level, pos, block, delay, priority) => {
-                let _ = self.with_effect_level(level, |game, lp| {
-                    game.common.lv.block_ticks.schedule_block(
-                        game.common.lv.world.game_time,
+                let _ = self.with_effect_level(lp, level, |game, lp| {
+                    lp.common.lv.block_ticks.schedule_block(
+                        lp.common.lv.world.game_time,
                         pos,
                         block,
                         delay,
@@ -611,9 +608,9 @@ impl ServerGame<'_> {
                 });
             }
             PendingWrite::FluidTick(level, pos, fluid, delay, priority) => {
-                let _ = self.with_effect_level(level, |game, lp| {
-                    game.common.lv.block_ticks.schedule_fluid_with_priority(
-                        game.common.lv.world.game_time,
+                let _ = self.with_effect_level(lp, level, |game, lp| {
+                    lp.common.lv.block_ticks.schedule_fluid_with_priority(
+                        lp.common.lv.world.game_time,
                         pos,
                         fluid,
                         delay,
@@ -629,7 +626,7 @@ impl ServerGame<'_> {
                     if deliver_now {
                         self.send_resolved_native_sound(&sound);
                     } else if self.common.creatures.asking_level_sound {
-                        if let Some(resolved) = self.resolve_native_sound(sound) {
+                        if let Some(resolved) = self.resolve_native_sound(lp, sound) {
                             self.send_resolved_native_sound(&resolved);
                         }
                     } else {
@@ -650,11 +647,11 @@ impl ServerGame<'_> {
                 pos,
                 data,
             } => {
-                let _ = self.with_effect_level(level, |game, lp| {
+                let _ = self.with_effect_level(lp, level, |game, lp| {
                     if deliver_now {
-                        game.deliver_level_event(id, pos, data);
+                        game.deliver_level_event(lp, id, pos, data);
                     } else {
-                        game.server_level_event_at(id, pos, data);
+                        game.server_level_event_at(lp, id, pos, data);
                     }
                 });
             }
@@ -664,11 +661,11 @@ impl ServerGame<'_> {
                 pos,
                 data,
             } => {
-                let _ = self.with_effect_level(level, |game, lp| {
+                let _ = self.with_effect_level(lp, level, |game, lp| {
                     if deliver_now {
-                        game.deliver_global_level_event(id, pos, data);
+                        game.deliver_global_level_event(lp, id, pos, data);
                     } else {
-                        game.global_level_event(id, pos, data);
+                        game.global_level_event(lp, id, pos, data);
                     }
                 });
             }
@@ -678,11 +675,11 @@ impl ServerGame<'_> {
                 event,
                 at,
             } => {
-                let _ = self.with_effect_level(level, |game, lp| {
+                let _ = self.with_effect_level(lp, level, |game, lp| {
                     if deliver_now {
-                        game.deliver_entity_event(entity_id, event, at);
+                        game.deliver_entity_event(lp, entity_id, event, at);
                     } else {
-                        game.lan_entity_event(entity_id, event, at);
+                        game.lan_entity_event(lp, entity_id, event, at);
                     }
                 });
             }
@@ -695,12 +692,12 @@ impl ServerGame<'_> {
                 volume,
                 pitch,
             } => {
-                let _ = self.with_effect_level(level, |game, lp| {
-                    let Some(target) = game.native_player_sound_target(player) else {
+                let _ = self.with_effect_level(lp, level, |game, lp| {
+                    let Some(target) = game.native_player_sound_target(lp, player) else {
                         return;
                     };
-                    let seed = game.lv.world.random.next_long();
-                    game.deliver_player_sound(target, &sound, at, volume, pitch, source, seed);
+                    let seed = lp.common.lv.world.random.next_long();
+                    game.deliver_player_sound(lp, target, &sound, at, volume, pitch, source, seed);
                 });
             }
             PendingWrite::PlayerStopSound {
@@ -709,11 +706,11 @@ impl ServerGame<'_> {
                 sound,
                 source,
             } => {
-                let _ = self.with_effect_level(level, |game, lp| {
-                    let Some(target) = game.native_player_sound_target(player) else {
+                let _ = self.with_effect_level(lp, level, |game, lp| {
+                    let Some(target) = game.native_player_sound_target(lp, player) else {
                         return;
                     };
-                    game.deliver_player_stop_sound(target, sound.as_deref(), source);
+                    game.deliver_player_stop_sound(lp, target, sound.as_deref(), source);
                 });
             }
         }
@@ -722,14 +719,14 @@ impl ServerGame<'_> {
     /// `LiquidBlockContainer.placeLiquid`: what the part writes stays in the ambient transaction
     /// whatever it answers. A panicking part's scope aborts with it.
     pub(in crate::game::server_side) fn journalled_place_liquid(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         write: &FluidWrite,
     ) -> Option<bool> {
         if !sunrise_gameplay_common::game::api_values::block_state::block_listens(
             mod_api::HookId::PlaceLiquid,
             write.from,
-        ) || !self.native_level_write_allowed(level, [write.pos.x, write.pos.y, write.pos.z])
+        ) || !self.native_level_write_allowed(lp, level, [write.pos.x, write.pos.y, write.pos.z])
         {
             return None;
         }
@@ -742,8 +739,8 @@ impl ServerGame<'_> {
             // For a player bucket this can be the root scope; the fluid
             // utility already has an outer transaction. Unwinding aborts this
             // scope before the owner dispatcher catches a Part panic.
-            self.storage_scope(|game, lp, _| {
-                let reply = JournalLevelWrite::new(game, level)
+            self.storage_scope(lp, |game, lp, _| {
+                let reply = JournalLevelWrite::new(lp, game, level)
                     .and_then(|mut host| part.place_liquid(&mut host, event));
                 (reply, true)
             })

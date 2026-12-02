@@ -99,7 +99,7 @@ impl crate::game::ServerGame<'_> {
     /// entity's name, read where `execute in` put the command (`source.dimension`,
     /// in place); a command-block minecart executing as itself, and a command
     /// block's own name, in the origin's level; the server's for the console.
-    pub(in crate::game::server_side) fn admin_display_name(&mut self) -> Text {
+    pub(in crate::game::server_side) fn admin_display_name(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Text {
         let Some((entity, own_cart)) = self.server.command_source.as_ref().map(|source| {
             (
                 source.entity,
@@ -109,12 +109,12 @@ impl crate::game::ServerGame<'_> {
             return if self.server.console_broadcast.is_some() || self.native_console_source() {
                 self.server_name()
             } else {
-                self.source_display_name()
+                self.source_display_name(lp)
             };
         };
         match entity {
-            Some(_) if !own_cart => self.source_display_name(),
-            _ => self.in_origin_level(|g, lp| g.source_display_name()),
+            Some(_) if !own_cart => self.source_display_name(lp),
+            _ => self.in_origin_level(lp, |g, lp| g.source_display_name(lp)),
         }
     }
     /// `CommandSourceStack.broadcastToAdmins` when the origin informs the
@@ -125,8 +125,8 @@ impl crate::game::ServerGame<'_> {
     /// `send_admin_feedback` sends it). Under `log_admin_commands` the server's
     /// log gets it, unless the server's console is the source. Neither rule
     /// gates the other.
-    pub(in crate::game::server_side) fn broadcast_to_admins(&mut self, message: Text) {
-        if !self.should_inform_admins() {
+    pub(in crate::game::server_side) fn broadcast_to_admins(&mut self, lp: &mut crate::game::server_side::ServerTurn, message: Text) {
+        if !self.should_inform_admins(lp) {
             return;
         }
         let rules = &self.common.ui.rules;
@@ -140,7 +140,7 @@ impl crate::game::ServerGame<'_> {
         if !ops && !log {
             return;
         }
-        let who = self.admin_display_name();
+        let who = self.admin_display_name(lp);
         let line = Text::translate("chat.type.admin", &[who, message])
             .with_color(text::GRAY)
             .italic();
@@ -157,7 +157,7 @@ impl crate::game::ServerGame<'_> {
                     .as_ref()
                     .is_none_or(|s| s.origin_player);
             let source = if origin_is_player {
-                self.server.pl.lan_acting
+                lp.pl.lan_acting
             } else {
                 None
             };
@@ -165,7 +165,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game::server_side) fn clone_between(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         ctx: &Context,
         a: [i32; 3],
         b: [i32; 3],
@@ -193,7 +193,7 @@ impl crate::game::ServerGame<'_> {
             return Err(err("commands.clone.toobig", &[&limit, &area]));
         }
         // CloneCommands.clone: every column of both boxes must be loaded, in each level.
-        self.clone_boxes_loaded([(from_dim, a, b), (to_dim, dest, dmax)])?;
+        self.clone_boxes_loaded(lp, [(from_dim, a, b), (to_dim, dest, dmax)])?;
         // CloneCommands.clone: the destination level being a Debug world fails it.
         if self.server.world_debug {
             return Err(err("commands.clone.failed", &[]));
@@ -203,17 +203,17 @@ impl crate::game::ServerGame<'_> {
             _ => None,
         };
         let masked = ctx.has("masked");
-        self.clone_enter(from_dim)?;
+        self.clone_enter(lp, from_dim)?;
         let mut copies = Vec::new();
         for y in min[1]..=max[1] {
             for z in min[2]..=max[2] {
                 for x in min[0]..=max[0] {
-                    let s = self.common.lv.world.block(x, y, z);
+                    let s = lp.common.lv.world.block(x, y, z);
                     if masked && self.common.res.facts().is_air(s) {
                         continue;
                     }
                     if let Some(f) = &filter
-                        && !self.block_matches(f, [x, y, z])
+                        && !self.block_matches(lp, f, [x, y, z])
                     {
                         continue;
                     }
@@ -225,17 +225,17 @@ impl crate::game::ServerGame<'_> {
                             dest[2] + z - min[2],
                         ],
                         s,
-                        self.clone_block_payload((x, y, z)),
+                        self.clone_block_payload(lp, (x, y, z)),
                     ));
                 }
             }
         }
         if moving {
             for (from, ..) in &copies {
-                self.place_state(*from, self.common.lv.world.air, true, false)?;
+                self.place_state(lp, *from, lp.common.lv.world.air, true, false)?;
             }
         }
-        self.clone_enter(to_dim)?;
+        self.clone_enter(lp, to_dim)?;
         let strict = ctx.has("strict");
         // CloneCommands.clone sets every destination to a barrier first, so
         // each copied state but a barrier counts as placed.
@@ -247,20 +247,20 @@ impl crate::game::ServerGame<'_> {
             .default_state("minecraft:barrier");
         let mut count = 0;
         for (_, to, s, payload) in copies {
-            self.discard_clone_loot(to);
-            self.place_state(to, s, strict, false)?;
+            self.discard_clone_loot(lp, to);
+            self.place_state(lp, to, s, strict, false)?;
             // CloneCommands.clone counts a block only when Level.setBlock returned true.
-            if self.clone_writable(to) && Some(s) != barrier {
+            if self.clone_writable(lp, to) && Some(s) != barrier {
                 count += 1;
             }
-            self.apply_clone_payload(to, payload);
+            self.apply_clone_payload(lp, to, payload);
         }
         // LevelTicks.copyAreaFrom: the block ticks pending anywhere in the
         // source box go to the same offset in the destination, before the
         // command can fail on an empty count.
         {
             use sunrise_core::position::BlockPos;
-            self.common.lv.block_ticks.blocks.copy_area(
+            lp.common.lv.block_ticks.blocks.copy_area(
                 sunrise_core::ticks::TickArea::new(
                     BlockPos::new(min[0], min[1], min[2]),
                     BlockPos::new(max[0], max[1], max[2]),
@@ -273,19 +273,19 @@ impl crate::game::ServerGame<'_> {
         }
         Ok(count)
     }
-    pub(in crate::game) fn clone_levels(&mut self, ctx: &Context) -> R<i32> {
-        let here = self.common.lv.dim;
+    pub(in crate::game) fn clone_levels(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+        let here = lp.common.lv.dim;
         let source_level = self
             .server
             .command_source
             .as_ref()
-            .map_or(self.common.lv.dim, |s| s.dimension);
+            .map_or(lp.common.lv.dim, |s| s.dimension);
         // The coordinates, from the command's own source, before any level moves.
         let position = |name: &str| -> R<[i32; 3]> {
             let c = self
                 .coords(ctx, name)
                 .ok_or_else(|| err("argument.pos.missing.int", &[]))?;
-            Ok(self.resolve_coords(&c).map(|v| v.floor() as i32))
+            Ok(self.resolve_coords(lp, &c).map(|v| v.floor() as i32))
         };
         let (a, b, dest) = (
             position("begin")?,
@@ -293,11 +293,11 @@ impl crate::game::ServerGame<'_> {
             position("destination")?,
         );
         let from_dim = self.clone_dimension(ctx, "sourceDimension")?;
-        self.clone_loaded(from_dim, here, source_level, a)?;
-        self.clone_loaded(from_dim, here, source_level, b)?;
+        self.clone_loaded(lp, from_dim, here, source_level, a)?;
+        self.clone_loaded(lp, from_dim, here, source_level, b)?;
         let to_dim = self.clone_dimension(ctx, "targetDimension")?;
-        self.clone_loaded(to_dim, here, source_level, dest)?;
-        self.clone_between(
+        self.clone_loaded(lp, to_dim, here, source_level, dest)?;
+        self.clone_between(lp, 
             ctx,
             a,
             b,
@@ -306,9 +306,9 @@ impl crate::game::ServerGame<'_> {
             to_dim.unwrap_or(here),
         )
     }
-    pub(in crate::game::server_side) fn cmd_fill(&mut self, ctx: &Context) -> R<i32> {
-        let a = self.block_pos_arg(ctx, "from")?;
-        let b = self.block_pos_arg(ctx, "to")?;
+    pub(in crate::game::server_side) fn cmd_fill(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+        let a = self.block_pos_arg(lp, ctx, "from")?;
+        let b = self.block_pos_arg(lp, ctx, "to")?;
         let Some(Arg::Block(block)) = ctx.get("block").cloned() else {
             return Ok(0);
         };
@@ -360,7 +360,7 @@ impl crate::game::ServerGame<'_> {
         for y in min[1]..=max[1] {
             for z in min[2]..=max[2] {
                 for x in min[0]..=max[0] {
-                    let current = self.common.lv.world.block(x, y, z);
+                    let current = lp.common.lv.world.block(x, y, z);
                     if keep && !self.common.res.facts().is_air(current) {
                         continue;
                     }
@@ -373,7 +373,7 @@ impl crate::game::ServerGame<'_> {
                     if let Some(f) = &filter {
                         // (a filter with NBT reads each block's own block entity)
                         let ok = if f.nbt.is_some() {
-                            self.block_matches(f, [x, y, z])
+                            self.block_matches(lp, f, [x, y, z])
                         } else {
                             match matched.get(&current) {
                                 Some(&ok) => ok,
@@ -396,7 +396,7 @@ impl crate::game::ServerGame<'_> {
                         || z == max[2];
                     let mut affected = false;
                     if destroy && !self.common.res.facts().is_air(current) {
-                        self.destroy_block_dropping([x, y, z])?;
+                        self.destroy_block_dropping(lp, [x, y, z])?;
                         affected = true;
                     }
                     let core = (outline || hollow) && !edge;
@@ -407,17 +407,17 @@ impl crate::game::ServerGame<'_> {
                             }
                             continue;
                         }
-                        self.common.lv.world.air
+                        lp.common.lv.world.air
                     } else {
                         state
                     };
                     let target = if normalize_note && target == state {
-                        self.block_input_state([x, y, z], &block, target, strict)?
+                        self.block_input_state(lp, [x, y, z], &block, target, strict)?
                     } else {
                         target
                     };
-                    let previous = self.common.lv.world.block(x, y, z);
-                    let placed = self.place_state([x, y, z], target, strict, true)?;
+                    let previous = lp.common.lv.world.block(x, y, z);
+                    let placed = self.place_state(lp, [x, y, z], target, strict, true)?;
                     // BlockInput.place loads the tag into the block entity now
                     // there; a tag that changed it counts the block as placed.
                     // A hollow fill's core is plain air.
@@ -425,7 +425,7 @@ impl crate::game::ServerGame<'_> {
                         && block
                             .nbt
                             .as_deref()
-                            .is_some_and(|nbt| self.load_block_entity_nbt([x, y, z], nbt));
+                            .is_some_and(|nbt| self.load_block_entity_nbt(lp, [x, y, z], nbt));
                     if placed || loaded {
                         count += 1;
                         if !strict {
@@ -439,15 +439,15 @@ impl crate::game::ServerGame<'_> {
         }
         // FillCommand.fillBlocks: every block is in before any neighbour hears of one.
         for (pos, previous) in updated {
-            self.update_neighbours_on_block_set(pos, previous)?;
+            self.update_neighbours_on_block_set(lp, pos, previous)?;
         }
         if count == 0 {
             return Err(err("commands.fill.failed", &[]));
         }
-        self.feedback(Text::tr("commands.fill.success", &[&count]));
+        self.feedback(lp, Text::tr("commands.fill.success", &[&count]));
         Ok(count)
     }
-    pub fn cmd_gamerule(&mut self, ctx: &Context) -> R<i32> {
+    pub fn cmd_gamerule(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
         let Some(name) = ctx.literals.get(1).cloned() else {
             return Ok(0);
         };
@@ -461,7 +461,7 @@ impl crate::game::ServerGame<'_> {
             Some(Arg::Bool(b)) => Value::Bool(*b),
             Some(Arg::Int(i)) => Value::Int(*i),
             _ => {
-                self.feedback_unbroadcast(Text::tr(
+                self.feedback_unbroadcast(lp, Text::tr(
                     "commands.gamerule.query",
                     &[&rule_id, &current],
                 ));
@@ -476,18 +476,18 @@ impl crate::game::ServerGame<'_> {
         }
         let actor = self.common.native_lifecycle.epoch().and_then(|epoch| {
             Some(mod_api::__private::game::player_ref(
-                mod_api::EntityRef::new(epoch, self.server.pl.lan_acting_entity?),
-                self.server.pl.lan_acting_uuid?,
+                mod_api::EntityRef::new(epoch, lp.pl.lan_acting_entity?),
+                lp.pl.lan_acting_uuid?,
             ))
         });
-        self.set_game_rule(&rule, value, actor);
-        self.feedback(Text::tr("commands.gamerule.set", &[&rule_id, &value]));
+        self.set_game_rule(lp, &rule, value, actor);
+        self.feedback(lp, Text::tr("commands.gamerule.set", &[&rule_id, &value]));
         Ok(match value {
             Value::Bool(b) => i32::from(b),
             Value::Int(i) => i,
         })
     }
-    pub(in crate::game::server_side) fn cmd_give(&mut self, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_give(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
         let Some(Arg::Item(ItemInput { id, components, .. })) = ctx.get("item").cloned() else {
             return Ok(0);
         };
@@ -526,7 +526,7 @@ impl crate::game::ServerGame<'_> {
             // The player's UUID, which an item they could not hold is set to.
             let conn = match t {
                 Target::Guest(conn) => Some(conn),
-                _ => self.server.pl.lan_acting,
+                _ => lp.pl.lan_acting,
             };
             let uuid = match conn {
                 Some(conn) => self
@@ -534,18 +534,18 @@ impl crate::game::ServerGame<'_> {
                     .map(|g| sunrise_sim::lan::playerdata::uuid_ints(g.uuid)),
                 None => Some(self.common.level.ensure_player_uuid()),
             };
-            self.for_player(t, |g, lp| {
+            self.for_player(lp, t, |g, lp| {
                 // An acting player in another level than the command's (`execute in`) gets
                 // what does not fit dropped, and the trigger's rewards, in their own.
                 let theirs = conn
                     .and_then(|conn| g.command_guest(conn))
                     .map(|guest| Dim::from_id(&guest.dimension));
-                let back = theirs.and_then(|dim| g.enter_command_level(dim));
+                let back = theirs.and_then(|dim| g.enter_command_level(lp, dim));
                 let mut remaining = count;
                 while remaining > 0 {
                     let size = remaining.min(max_stack);
                     remaining -= size;
-                    let rest = g.give_acting_stack(
+                    let rest = g.give_acting_stack(lp, 
                         ItemStack {
                             count: size as u32,
                             ..prototype.clone()
@@ -556,11 +556,11 @@ impl crate::game::ServerGame<'_> {
                 }
                 // containerMenu.broadcastChanges: InventoryChangeTrigger
                 // (and its announcement) comes before the command's message.
-                if g.pl.player.is_some() {
-                    g.check_inventory_trigger();
+                if lp.common.pl.player.is_some() {
+                    g.check_inventory_trigger(lp);
                 }
                 if let Some(back) = back {
-                    g.enter_command_level(back);
+                    g.enter_command_level(lp, back);
                 }
             });
         }
@@ -571,7 +571,7 @@ impl crate::game::ServerGame<'_> {
                 &[
                     Text::literal(count.to_string()),
                     name,
-                    self.target_name(targets[0]),
+                    self.target_name(lp, targets[0]),
                 ],
             )
         } else {
@@ -584,23 +584,21 @@ impl crate::game::ServerGame<'_> {
                 ]),
             )
         };
-        self.feedback(message);
+        self.feedback(lp, message);
         Ok(targets.len() as i32)
     }
     /// `SayCommand.register`: resolve the source name and broadcast unsigned announcements.
-    pub(in crate::game::server_side) fn cmd_say(&mut self, id: &str, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_say(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
         let raw = match ctx.get(if id == "me" { "action" } else { "message" }) {
             Some(Arg::Str(s)) => s.clone(),
             _ => String::new(),
         };
         match id {
             "say" | "me" => {
-                let message = self.resolve_chat_message(&raw);
-                let name = self.source_display_name();
-                let sender = match self.source_entity() {
-                    Some(Target::Player) => self
-                        .server
-                        .pl
+                let message = self.resolve_chat_message(lp, &raw);
+                let name = self.source_display_name(lp);
+                let sender = match self.source_entity(lp) {
+                    Some(Target::Player) => lp.pl
                         .lan_acting_uuid
                         .unwrap_or_else(|| self.own_uuid()),
                     Some(Target::Guest(conn)) => {
@@ -614,8 +612,8 @@ impl crate::game::ServerGame<'_> {
                 Ok(1)
             }
             _ => {
-                let message = self.expand_selectors(&raw);
-                let name = self.source_display_name();
+                let message = self.expand_selectors(lp, &raw);
+                let name = self.source_display_name(lp);
                 let targets = self.entities(ctx, "targets", true)?;
                 let count = targets.len() as i32;
                 // ChatType.bind throws for a missing type before anything is sent.
@@ -633,8 +631,8 @@ impl crate::game::ServerGame<'_> {
                 };
                 for target in targets {
                     let target_name = match target {
-                        Target::Player => self.player_display_name(),
-                        other => self.target_name(other),
+                        Target::Player => self.player_display_name(lp),
+                        other => self.target_name(lp, other),
                     };
                     let out = Text::translate(
                         "commands.message.display.outgoing",
@@ -645,7 +643,7 @@ impl crate::game::ServerGame<'_> {
                     // MsgCommand.sendMessage -> CommandSourceStack.sendChatMessage:
                     // a non-player source receives the decorated outgoing line via
                     // sendSystemMessage; a player source receives it as its own message.
-                    self.command_system_message(out);
+                    self.command_system_message(lp, out);
                     let incoming = Text::translate(
                         "commands.message.display.incoming",
                         &[name.clone(), message.clone()],
@@ -654,11 +652,11 @@ impl crate::game::ServerGame<'_> {
                     .italic();
                     let conn = match target {
                         Target::Guest(conn) => Some(conn),
-                        Target::Player => self.server.pl.lan_acting,
+                        Target::Player => lp.pl.lan_acting,
                         _ => None,
                     };
                     if let Some(conn) = conn {
-                        if self.server.pl.lan_acting == Some(conn)
+                        if lp.pl.lan_acting == Some(conn)
                             && let Some(capture) = self.server.chat_capture.as_mut()
                         {
                             capture.push(incoming);
@@ -690,7 +688,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// `CommandSourceStack.sendSystemMessage`: no success-feedback rule. Unlike `sendSuccess`
     /// and `sendFailure`, it addresses the executing player when there is one.
-    pub(in crate::game) fn command_system_message(&mut self, message: Text) {
+    pub(in crate::game) fn command_system_message(&mut self, lp: &mut crate::game::server_side::ServerTurn, message: Text) {
         if self
             .server
             .command_source
@@ -700,11 +698,11 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         if self.native_console_source() {
-            let conn = match self.source_entity() {
-                Some(Target::Player) => self.server.pl.lan_acting,
+            let conn = match self.source_entity(lp) {
+                Some(Target::Player) => lp.pl.lan_acting,
                 Some(Target::Guest(conn)) => Some(conn),
                 _ => {
-                    self.send_command_output(CommandFeedback::System, message);
+                    self.send_command_output(lp, CommandFeedback::System, message);
                     return;
                 }
             };
@@ -716,23 +714,23 @@ impl crate::game::ServerGame<'_> {
                     );
                 }
             } else {
-                self.server_system_message(message);
+                self.server_system_message(lp, message);
             }
             return;
         }
-        self.send_command_output(CommandFeedback::System, message);
+        self.send_command_output(lp, CommandFeedback::System, message);
     }
     /// `MessageArgument.resolveChatMessage`: only sources with entity selector permission
     /// resolve selectors. Other players' text remains literal.
-    pub(in crate::game) fn resolve_chat_message(&mut self, raw: &str) -> Text {
+    pub(in crate::game) fn resolve_chat_message(&mut self, lp: &mut crate::game::server_side::ServerTurn, raw: &str) -> Text {
         if self.common.ui.registries.permission >= 2 {
-            self.expand_selectors(raw)
+            self.expand_selectors(lp, raw)
         } else {
             Text::literal(raw)
         }
     }
-    pub(in crate::game::server_side) fn cmd_setblock(&mut self, ctx: &Context) -> R<i32> {
-        let pos = self.block_pos_arg(ctx, "pos")?;
+    pub(in crate::game::server_side) fn cmd_setblock(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+        let pos = self.block_pos_arg(lp, ctx, "pos")?;
         let Some(Arg::Block(b)) = ctx.get("block").cloned() else {
             return Ok(0);
         };
@@ -741,39 +739,39 @@ impl crate::game::ServerGame<'_> {
         if self.server.world_debug {
             return Err(err("commands.setblock.failed", &[]));
         }
-        let current = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+        let current = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         if ctx.has("keep") && !self.common.res.facts().is_air(current) {
             return Err(err("commands.setblock.failed", &[]));
         }
         // SetBlockCommand.setBlock skips placement when destruction already
         // leaves an air state and the requested state is also air.
         let place_needed = if ctx.has("destroy") {
-            self.destroy_block_dropping(pos)?;
-            let remaining = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+            self.destroy_block_dropping(lp, pos)?;
+            let remaining = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
             !(self.common.res.facts().is_air(state) && self.common.res.facts().is_air(remaining))
         } else {
             true
         };
         if place_needed {
-            let state = self.block_input_state(pos, &b, state, ctx.has("strict"))?;
+            let state = self.block_input_state(lp, pos, &b, state, ctx.has("strict"))?;
             // SetBlockCommand.setBlock reads the old state after a destroy.
-            let old_state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
-            let placed = self.place_state(pos, state, ctx.has("strict"), true)?;
+            let old_state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
+            let placed = self.place_state(lp, pos, state, ctx.has("strict"), true)?;
             let loaded = match &b.nbt {
-                Some(nbt) => self.load_block_entity_nbt(pos, nbt),
+                Some(nbt) => self.load_block_entity_nbt(lp, pos, nbt),
                 None => false,
             };
             if !placed && !loaded {
                 return Err(err("commands.setblock.failed", &[]));
             }
             if !ctx.has("strict") {
-                self.update_neighbours_on_block_set(pos, old_state)?;
+                self.update_neighbours_on_block_set(lp, pos, old_state)?;
             }
         } else if !ctx.has("strict") {
             // ServerLevel.updateNeighboursOnBlockSet still runs when placing
             // air was unnecessary. The unchanged air has no analog output or
             // removal side effects, so only its neighbours need notification.
-            let remaining = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+            let remaining = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
             self.with_level(|b, level, ticks| {
                 b.update_neighbors_at(
                     level,
@@ -782,21 +780,21 @@ impl crate::game::ServerGame<'_> {
                     b.block(remaining),
                 );
             });
-            self.server_process_level_events()
+            self.server_process_level_events(lp)
                 .map_err(|e| CommandError::new(Text::literal(e.to_string())))?;
         }
-        self.feedback(Text::tr(
+        self.feedback(lp, Text::tr(
             "commands.setblock.success",
             &[&pos[0], &pos[1], &pos[2]],
         ));
         Ok(1)
     }
-    pub(in crate::game::server_side) fn cmd_setworldspawn(&mut self, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_setworldspawn(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
         // SetWorldSpawnCommand: BlockPosArgument.getSpawnablePos, in the source's level.
         let pos = if ctx.get("pos").is_some() {
             self.spawnable_pos_arg(ctx, "pos")?
         } else {
-            let p = self.source_position();
+            let p = self.source_position(lp);
             [
                 p[0].floor() as i32,
                 p[1].floor() as i32,
@@ -804,15 +802,15 @@ impl crate::game::ServerGame<'_> {
             ]
         };
         let rot = match ctx.get("rotation") {
-            Some(Arg::Coords(c)) => c.rotation(self.source_rotation()),
+            Some(Arg::Coords(c)) => c.rotation(self.source_rotation(lp)),
             _ => [0.0, 0.0],
         };
         let dimension = self
             .server
             .command_source
             .as_ref()
-            .map_or(self.common.lv.dim, |s| s.dimension);
-        let [yaw, pitch] = self.set_world_spawn(dimension, pos, rot);
+            .map_or(lp.common.lv.dim, |s| s.dimension);
+        let [yaw, pitch] = self.set_world_spawn(lp, dimension, pos, rot);
         let args = [
             Text::literal(pos[0].to_string()),
             Text::literal(pos[1].to_string()),
@@ -821,12 +819,12 @@ impl crate::game::ServerGame<'_> {
             Text::literal(float_to_string(pitch)),
             Text::literal(dimension.id()),
         ];
-        self.feedback(Text::translate("commands.setworldspawn.success", &args));
+        self.feedback(lp, Text::translate("commands.setworldspawn.success", &args));
         Ok(1)
     }
     /// `SummonCommand.createEntity`: Peaceful admission uses the entity-type
     /// policy for both forms, independently of the mob category.
-    pub fn cmd_summon(&mut self, ctx: &Context) -> R<i32> {
+    pub fn cmd_summon(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
         let Some(Arg::Resource(kind)) = ctx.get("entity").cloned() else {
             return Ok(0);
         };
@@ -839,24 +837,24 @@ impl crate::game::ServerGame<'_> {
         }
         let pos = self
             .position_arg(ctx, "pos")
-            .unwrap_or(self.source_position());
+            .unwrap_or(self.source_position(lp));
         Self::check_summon_bounds(pos)?;
         let mob_type = self.common.res.mob_types().get(&kind);
-        if self.difficulty_id() == 0 && mob_type.is_some_and(|t| !t.allowed_in_peaceful()) {
+        if self.difficulty_id(lp) == 0 && mob_type.is_some_and(|t| !t.allowed_in_peaceful()) {
             return Err(err("commands.summon.failed.peaceful", &[]));
         }
         let short = kind.trim_start_matches("minecraft:").to_owned();
         if let Some(Arg::Str(nbt)) = ctx.get("nbt").cloned() {
             // With an NBT argument the entity is built from it, unfinalized.
-            let before = self.spawned_mark();
-            let name = match self.summon_with_nbt(&kind, pos, &nbt)? {
-                Some(target) => self.target_name(target),
+            let before = self.spawned_mark(lp);
+            let name = match self.summon_with_nbt(lp, &kind, pos, &nbt)? {
+                Some(target) => self.target_name(lp, target),
                 // Spawned as a kind no command target stands for (primed
                 // TNT, falling blocks, projectiles): its type's name.
-                None if self.spawned_mark() != before => data::summon_type_name(&kind),
+                None if self.spawned_mark(lp) != before => data::summon_type_name(&kind),
                 None => return Err(err("commands.summon.failed", &[])),
             };
-            self.feedback(Text::translate("commands.summon.success", &[name]));
+            self.feedback(lp, Text::translate("commands.summon.success", &[name]));
             return Ok(1);
         }
         let name;
@@ -870,7 +868,7 @@ impl crate::game::ServerGame<'_> {
                     ),
                 )
                 .ok_or_else(|| err("commands.summon.failed.uuid", &[]))?;
-            name = self.target_name(Target::Mob(id));
+            name = self.target_name(lp, Target::Mob(id));
         } else {
             match short.as_str() {
                 "experience_orb" => {
@@ -880,21 +878,21 @@ impl crate::game::ServerGame<'_> {
                     let uuid = sunrise_sim::save::insecure_uuid(
                         &mut sunrise_level::random_source::entity(),
                     );
-                    self.common.lv.persist.uuids.insert(id, uuid);
+                    lp.common.lv.persist.uuids.insert(id, uuid);
                     let at = Vec3::new(pos[0], pos[1], pos[2]);
                     let orb = sunrise_sim::entities::ExperienceOrb::new(id, at, Vec3::ZERO, 0);
-                    self.common.lv.entities.orbs.push(orb);
+                    lp.common.lv.entities.orbs.push(orb);
                     // tryAddFreshEntityWithPassengers refused: ERROR_DUPLICATE_UUID.
-                    if !self.native_joins_flush(false, id) {
+                    if !self.native_joins_flush(lp, false, id) {
                         return Err(err("commands.summon.failed.uuid", &[]));
                     }
-                    name = self.target_name(Target::Orb(id));
+                    name = self.target_name(lp, Target::Orb(id));
                 }
                 "lightning_bolt" => {
                     let target = self
-                        .summon_with_nbt(&kind, pos, "{}")?
+                        .summon_with_nbt(lp, &kind, pos, "{}")?
                         .ok_or_else(|| err("commands.summon.failed", &[]))?;
-                    name = self.target_name(target);
+                    name = self.target_name(lp, target);
                 }
                 "end_crystal" => {
                     // EndCrystal's constructor takes an id from the entity
@@ -903,7 +901,7 @@ impl crate::game::ServerGame<'_> {
                     let at = Vec3::new(pos[0], pos[1], pos[2]);
                     let (drawn, uuid) =
                         sunrise_gameplay_common::game::dragon_common::Crystal::own_draws();
-                    self.common.lv.persist.uuids.insert(id, uuid);
+                    lp.common.lv.persist.uuids.insert(id, uuid);
                     let time = sunrise_gameplay_common::game::dragon_common::Crystal::start_time(
                         at,
                         drawn,
@@ -912,12 +910,12 @@ impl crate::game::ServerGame<'_> {
                     let crystal = sunrise_gameplay_common::game::dragon_common::Crystal::new(
                         id, at, true, time,
                     );
-                    self.common.lv.entities.crystals.push(crystal);
+                    lp.common.lv.entities.crystals.push(crystal);
                     // tryAddFreshEntityWithPassengers refused: ERROR_DUPLICATE_UUID.
-                    if !self.native_joins_flush(false, id) {
+                    if !self.native_joins_flush(lp, false, id) {
                         return Err(err("commands.summon.failed.uuid", &[]));
                     }
-                    name = self.target_name(Target::Crystal(id));
+                    name = self.target_name(lp, Target::Crystal(id));
                 }
                 _ if super::minecarts::CartKind::from_id(&kind).is_some() => {
                     let cart_kind = super::minecarts::CartKind::from_id(&kind)
@@ -940,63 +938,63 @@ impl crate::game::ServerGame<'_> {
                     let uuid = sunrise_sim::save::insecure_uuid(
                         &mut sunrise_level::random_source::entity(),
                     );
-                    self.common.lv.persist.uuids.insert(id, uuid);
-                    self.common.lv.entities.carts.push(cart);
-                    if !self.native_joins_flush(false, id) {
+                    lp.common.lv.persist.uuids.insert(id, uuid);
+                    lp.common.lv.entities.carts.push(cart);
+                    if !self.native_joins_flush(lp, false, id) {
                         return Err(err("commands.summon.failed.uuid", &[]));
                     }
-                    name = self.target_name(Target::Cart(id));
+                    name = self.target_name(lp, Target::Cart(id));
                 }
                 // SummonCommand.createEntity: any other type from an empty compound.
                 _ => {
-                    let before = self.spawned_mark();
-                    name = match self.summon_with_nbt(&kind, pos, "{}")? {
-                        Some(target) => self.target_name(target),
+                    let before = self.spawned_mark(lp);
+                    name = match self.summon_with_nbt(lp, &kind, pos, "{}")? {
+                        Some(target) => self.target_name(lp, target),
                         // Spawned as a kind no command target stands for
                         // (primed TNT, falling blocks, projectiles).
-                        None if self.spawned_mark() != before => data::summon_type_name(&kind),
+                        None if self.spawned_mark(lp) != before => data::summon_type_name(&kind),
                         None => return Err(err("commands.summon.failed", &[])),
                     };
                 }
             }
         }
-        self.feedback(Text::translate("commands.summon.success", &[name]));
+        self.feedback(lp, Text::translate("commands.summon.success", &[name]));
         Ok(1)
     }
-    pub(in crate::game::server_side) fn cmd_teleport(&mut self, id: &str, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_teleport(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
         let targets = if id.starts_with("teleport.targets") {
             without_knots(self.entities(ctx, "targets", false)?)?
         } else {
             vec![
-                self.source_entity()
+                self.source_entity(lp)
                     .ok_or_else(|| err("permissions.requires.entity", &[]))?,
             ]
         };
         if id.ends_with("destination") {
             let dest = self.entities(ctx, "destination", false)?[0];
             let (pos, level, rotation, destination_name) = self
-                .in_target_level(dest, |game, lp| {
+                .in_target_level(lp, dest, |game, lp| {
                     (
-                        game.target_position(dest).unwrap_or(game.source_position()),
-                        game.target_level(dest),
-                        Some(game.target_rotation(dest).map(wrap_degrees)),
-                        game.target_name(dest),
+                        game.target_position(lp, dest).unwrap_or(game.source_position(lp)),
+                        game.target_level(lp, dest),
+                        Some(game.target_rotation(lp, dest).map(wrap_degrees)),
+                        game.target_name(lp, dest),
                     )
                 })
                 .ok_or_else(|| err("argument.entity.notfound.entity", &[]))?;
             let target_name = (targets.len() == 1).then(|| {
-                self.in_target_level(targets[0], |game, lp| game.target_name(targets[0]))
+                self.in_target_level(lp, targets[0], |game, lp| game.target_name(lp, targets[0]))
                     .unwrap_or_else(Text::empty)
             });
             for &t in &targets {
-                let Some(pos) = self.teleport_command_target(t, level, pos) else {
+                let Some(pos) = self.teleport_command_target(lp, t, level, pos) else {
                     continue;
                 };
-                if !self.teleport_across(t, level, pos, rotation, true, TeleportMotion::Stop)? {
+                if !self.teleport_across(lp, t, level, pos, rotation, true, TeleportMotion::Stop)? {
                     // TeleportCommand.teleportToEntity: the destination's angles,
                     // which the riders turn to as well.
-                    self.teleport_to(t, pos, rotation, true);
-                    self.tp_lands(t);
+                    self.teleport_to(lp, t, pos, rotation, true);
+                    self.tp_lands(lp, t);
                 }
             }
             let message = if targets.len() == 1 {
@@ -1010,12 +1008,12 @@ impl crate::game::ServerGame<'_> {
                     &[Text::literal(targets.len().to_string()), destination_name],
                 )
             };
-            self.feedback(message);
+            self.feedback(lp, message);
             return Ok(targets.len() as i32);
         }
         let pos = self
             .position_arg(ctx, "location")
-            .unwrap_or(self.source_position());
+            .unwrap_or(self.source_position(lp));
         if !(-30_000_000.0..30_000_000.0).contains(&pos[0])
             || !(-30_000_000.0..30_000_000.0).contains(&pos[2])
             || !(-20_000_000.0..20_000_000.0).contains(&pos[1])
@@ -1029,7 +1027,7 @@ impl crate::game::ServerGame<'_> {
         };
         let rotation = match ctx.get("rotation") {
             Some(Arg::Coords(c @ Coordinates::World(axes))) => Some((
-                c.rotation(self.source_rotation()),
+                c.rotation(self.source_rotation(lp)),
                 [axes[0].relative, axes[1].relative],
             )),
             _ => None,
@@ -1050,11 +1048,11 @@ impl crate::game::ServerGame<'_> {
                 let eyes = matches!(ctx.get("facingAnchor"), Some(Arg::Anchor(true)));
                 facing_entity = Some((e, eyes));
                 let eye_height = if eyes {
-                    self.server_target_eye_height(e)
+                    self.server_target_eye_height(lp, e)
                 } else {
                     0.0
                 };
-                self.target_position(e)
+                self.target_position(lp, e)
                     .map(|p| [p[0], p[1] + eye_height, p[2]])
             }
             _ => None,
@@ -1065,7 +1063,7 @@ impl crate::game::ServerGame<'_> {
         let look_at = |this: &Self, t: Target, at: [f64; 3]| {
             let f = facing?;
             let eye = if anchored_eyes {
-                at[1] + this.server_target_eye_height(t)
+                at[1] + this.server_target_eye_height(lp, t)
             } else {
                 at[1]
             };
@@ -1076,15 +1074,15 @@ impl crate::game::ServerGame<'_> {
         // into another level), after the command.
         let source_level = match self.server.command_source.as_ref().and_then(|s| s.level) {
             Some(level) => level,
-            None if self.source_entity().is_none() => super::Dim::Overworld,
-            None => self.common.lv.dim,
+            None if self.source_entity(lp).is_none() => super::Dim::Overworld,
+            None => lp.common.lv.dim,
         };
         let target_name = (targets.len() == 1).then(|| {
-            self.in_target_level(targets[0], |game, lp| game.target_name(targets[0]))
+            self.in_target_level(lp, targets[0], |game, lp| game.target_name(lp, targets[0]))
                 .unwrap_or_else(Text::empty)
         });
         for &t in &targets {
-            let Some(pos) = self.teleport_command_target(t, source_level, pos) else {
+            let Some(pos) = self.teleport_command_target(lp, t, source_level, pos) else {
                 continue;
             };
             let looked = look_at(self, t, pos);
@@ -1092,7 +1090,7 @@ impl crate::game::ServerGame<'_> {
             let rotation = looked.or_else(|| {
                 let (angles, relative) = rotation?;
                 let current = self
-                    .in_target_level(t, |game, lp| game.target_rotation(t))
+                    .in_target_level(lp, t, |game, lp| game.target_rotation(lp, t))
                     .unwrap_or([0.0, 0.0]);
                 // performTeleport wraps relative deltas before calculateAbsolute
                 // adds them back; wrapping the resolved pitch changes its clamp.
@@ -1104,7 +1102,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }))
             });
-            if self.teleport_across(
+            if self.teleport_across(lp, 
                 t,
                 source_level,
                 pos,
@@ -1114,12 +1112,12 @@ impl crate::game::ServerGame<'_> {
             )? {
                 continue;
             }
-            self.teleport_to_relative(t, pos, rotation, relative, turn_riders);
+            self.teleport_to_relative(lp, t, pos, rotation, relative, turn_riders);
             // LookAt.perform after a successful teleportTo.
             if let Some(f) = facing {
-                self.send_player_look_at(t, anchored_eyes, f, facing_entity);
+                self.send_player_look_at(lp, t, anchored_eyes, f, facing_entity);
             }
-            self.tp_lands(t);
+            self.tp_lands(lp, t);
         }
         let [x, y, z] = pos.map(|v| Text::literal(format_double(v)));
         let message = if targets.len() == 1 {
@@ -1133,11 +1131,11 @@ impl crate::game::ServerGame<'_> {
                 &[Text::literal(targets.len().to_string()), x, y, z],
             )
         };
-        self.feedback(message);
+        self.feedback(lp, message);
         Ok(targets.len() as i32)
     }
     /// CommandSourceStack.sendFailure: red text.
-    pub(in crate::game) fn command_failure(&mut self, message: Text) {
+    pub(in crate::game) fn command_failure(&mut self, lp: &mut crate::game::server_side::ServerTurn, message: Text) {
         if self
             .server
             .command_source
@@ -1147,116 +1145,116 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         if let Some(block) = self.server.command_source.as_ref().and_then(|s| s.block) {
-            self.command_block_output(block, |timestamp| {
+            self.command_block_output(lp, block, |timestamp| {
                 formatted_command_failure(message, Some(timestamp))
             });
             return;
         }
         if let Some(cart) = self.server.command_source.as_ref().and_then(|s| s.cart) {
-            self.cart_command_output(cart, |timestamp| {
+            self.cart_command_output(lp, cart, |timestamp| {
                 formatted_command_failure(message, Some(timestamp))
             });
             return;
         }
-        self.send_command_output(
+        self.send_command_output(lp, 
             CommandFeedback::Failure,
             formatted_command_failure(message, None),
         );
     }
     pub(in crate::game::server_side) fn execute_command(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: &str,
         ctx: &Context,
     ) -> R<i32> {
         match id {
-            "native_mod_command" => self.run_native_command(ctx.clone()),
+            "native_mod_command" => self.run_native_command(lp, ctx.clone()),
             "help" => self.cmd_help(ctx),
-            "gamemode" => self.cmd_gamemode(ctx),
+            "gamemode" => self.cmd_gamemode(lp, ctx),
             "defaultgamemode" => {
                 let Some(Arg::GameMode(m)) = ctx.get("gamemode") else {
                     return Ok(0);
                 };
-                self.set_default_game_mode(match m {
+                self.set_default_game_mode(lp, match m {
                     sunrise_command::args::GameMode::Survival => 0,
                     sunrise_command::args::GameMode::Creative => 1,
                     sunrise_command::args::GameMode::Adventure => 2,
                     sunrise_command::args::GameMode::Spectator => 3,
                 });
-                self.feedback(Text::translate(
+                self.feedback(lp, Text::translate(
                     "commands.defaultgamemode.success",
                     &[Text::translate(&format!("gameMode.{}", m.name()), &[])],
                 ));
                 Ok(0)
             }
-            "give" => self.cmd_give(ctx),
+            "give" => self.cmd_give(lp, ctx),
             "teleport.location"
             | "teleport.destination"
             | "teleport.targets.location"
-            | "teleport.targets.destination" => self.cmd_teleport(id, ctx),
-            id if id.starts_with("time.") => self.cmd_time(id, ctx),
-            id if id.starts_with("raid.") => self.cmd_raid(id, ctx),
-            "weather" => self.cmd_weather(ctx),
-            "kill" => self.cmd_kill(ctx),
-            "summon" => self.cmd_summon(ctx),
-            "effect.give" => self.cmd_effect_give(ctx),
-            "effect.clear" => self.cmd_effect_clear(ctx),
-            "enchant" => self.cmd_enchant(ctx),
-            "tellraw" => self.cmd_tellraw(ctx),
-            "title" => self.cmd_title(ctx),
-            "setblock" => self.cmd_setblock(ctx),
-            "fill" => self.cmd_fill(ctx),
-            "clone" => self.cmd_clone(ctx),
-            "experience" => self.cmd_experience(ctx),
-            "advancement" => self.cmd_advancement(ctx),
-            "gamerule" => self.cmd_gamerule(ctx),
-            "difficulty" => self.cmd_difficulty(ctx),
+            | "teleport.targets.destination" => self.cmd_teleport(lp, id, ctx),
+            id if id.starts_with("time.") => self.cmd_time(lp, id, ctx),
+            id if id.starts_with("raid.") => self.cmd_raid(lp, id, ctx),
+            "weather" => self.cmd_weather(lp, ctx),
+            "kill" => self.cmd_kill(lp, ctx),
+            "summon" => self.cmd_summon(lp, ctx),
+            "effect.give" => self.cmd_effect_give(lp, ctx),
+            "effect.clear" => self.cmd_effect_clear(lp, ctx),
+            "enchant" => self.cmd_enchant(lp, ctx),
+            "tellraw" => self.cmd_tellraw(lp, ctx),
+            "title" => self.cmd_title(lp, ctx),
+            "setblock" => self.cmd_setblock(lp, ctx),
+            "fill" => self.cmd_fill(lp, ctx),
+            "clone" => self.cmd_clone(lp, ctx),
+            "experience" => self.cmd_experience(lp, ctx),
+            "advancement" => self.cmd_advancement(lp, ctx),
+            "gamerule" => self.cmd_gamerule(lp, ctx),
+            "difficulty" => self.cmd_difficulty(lp, ctx),
             "seed" => {
                 let seed = self.common.level.seed.to_string();
                 let value = Text::copyable(seed);
-                self.feedback_unbroadcast(Text::translate("commands.seed.success", &[value]));
+                self.feedback_unbroadcast(lp, Text::translate("commands.seed.success", &[value]));
                 Ok(self.common.level.seed as i32)
             }
-            "spawnpoint" => self.cmd_spawnpoint(ctx),
-            "setworldspawn" => self.cmd_setworldspawn(ctx),
-            "clear" => self.cmd_clear(ctx),
-            "item" => self.cmd_item(ctx),
-            "item.modify" => self.cmd_item_modify(ctx),
-            "spectate" => self.cmd_spectate(ctx),
-            id if id.starts_with("waypoint.") => self.cmd_waypoint(id, ctx),
-            id if id.starts_with("dialog.") => self.cmd_dialog(id, ctx),
-            id if id.starts_with("posteffect.") => self.cmd_posteffect(id, ctx),
-            "kick" => self.cmd_kick(ctx),
-            "op" | "deop" | "ban" | "pardon" => self.cmd_profiles(id, ctx),
-            "ban-ip" | "pardon-ip" => self.cmd_ip_bans(id, ctx),
+            "spawnpoint" => self.cmd_spawnpoint(lp, ctx),
+            "setworldspawn" => self.cmd_setworldspawn(lp, ctx),
+            "clear" => self.cmd_clear(lp, ctx),
+            "item" => self.cmd_item(lp, ctx),
+            "item.modify" => self.cmd_item_modify(lp, ctx),
+            "spectate" => self.cmd_spectate(lp, ctx),
+            id if id.starts_with("waypoint.") => self.cmd_waypoint(lp, id, ctx),
+            id if id.starts_with("dialog.") => self.cmd_dialog(lp, id, ctx),
+            id if id.starts_with("posteffect.") => self.cmd_posteffect(lp, id, ctx),
+            "kick" => self.cmd_kick(lp, ctx),
+            "op" | "deop" | "ban" | "pardon" => self.cmd_profiles(lp, id, ctx),
+            "ban-ip" | "pardon-ip" => self.cmd_ip_bans(lp, id, ctx),
             id if id.starts_with("banlist") => self.cmd_banlist(id),
-            id if id.starts_with("whitelist.") => self.cmd_whitelist(id, ctx),
+            id if id.starts_with("whitelist.") => self.cmd_whitelist(lp, id, ctx),
             "setidletimeout" => self.cmd_setidle_timeout(ctx),
             "stop" => self.cmd_stop(),
-            "save-all" => self.cmd_save_all(),
+            "save-all" => self.cmd_save_all(lp),
             "save-off" | "save-on" => self.cmd_auto_save(id == "save-on"),
-            "transfer" => self.cmd_transfer(ctx),
-            "fetchprofile" => self.cmd_fetchprofile(ctx),
+            "transfer" => self.cmd_transfer(lp, ctx),
+            "fetchprofile" => self.cmd_fetchprofile(lp, ctx),
             "publish" => self.cmd_publish(ctx),
             "unpublish" => self.cmd_unpublish(),
             id if id.starts_with("modprofile.") => self.cmd_modprofile(id),
             "debug" => self.cmd_debug(ctx),
             "jfr" => self.cmd_jfr(ctx),
-            "version" => self.cmd_version(),
-            id if id.starts_with("test.") => self.cmd_test(id, ctx),
-            "compute" => self.cmd_compute(ctx),
-            "place" => self.cmd_place(ctx),
+            "version" => self.cmd_version(lp),
+            id if id.starts_with("test.") => self.cmd_test(lp, id, ctx),
+            "compute" => self.cmd_compute(lp, ctx),
+            "place" => self.cmd_place(lp, ctx),
             "place.feature" | "place.jigsaw" | "place.structure" => {
-                self.cmd_place_generated(id, ctx)
+                self.cmd_place_generated(lp, id, ctx)
             }
-            "recipe.give" | "recipe.take" => self.cmd_recipe(id, ctx),
-            "damage" => self.cmd_damage(ctx),
-            "rotate" => self.cmd_rotate(ctx),
-            "swing" => self.cmd_swing(ctx),
-            "playsound" => self.cmd_playsound(ctx),
+            "recipe.give" | "recipe.take" => self.cmd_recipe(lp, id, ctx),
+            "damage" => self.cmd_damage(lp, ctx),
+            "rotate" => self.cmd_rotate(lp, ctx),
+            "swing" => self.cmd_swing(lp, ctx),
+            "playsound" => self.cmd_playsound(lp, ctx),
             "stopsound" => self.cmd_stopsound(ctx),
-            "particle" => self.cmd_particle(ctx),
+            "particle" => self.cmd_particle(lp, ctx),
             id if id.starts_with("attribute.") => {
-                let result = self.cmd_attribute(id, ctx);
+                let result = self.cmd_attribute(lp, id, ctx);
                 // AttributeInstance.setDirty: the entity reacts when it ticks.
                 if result.is_ok()
                     && matches!(ctx.get("attribute"), Some(Arg::Resource(a)) if a == "minecraft:waypoint_transmit_range")
@@ -1270,39 +1268,39 @@ impl crate::game::ServerGame<'_> {
                 }
                 result
             }
-            "ride.mount" | "ride.dismount" => self.cmd_ride(id, ctx),
-            "spreadplayers" => self.cmd_spreadplayers(ctx),
-            id if id.starts_with("forceload.") => self.cmd_forceload(id, ctx),
-            id if id.starts_with("pregen.") => self.cmd_pregen(id, ctx),
-            "fillbiome" => self.cmd_fillbiome(ctx),
-            id if id.starts_with("worldborder.") => self.cmd_worldborder(id, ctx),
-            id if id.starts_with("loot.") => self.cmd_loot(id, ctx),
-            "teammsg" => self.cmd_teammsg(ctx),
+            "ride.mount" | "ride.dismount" => self.cmd_ride(lp, id, ctx),
+            "spreadplayers" => self.cmd_spreadplayers(lp, ctx),
+            id if id.starts_with("forceload.") => self.cmd_forceload(lp, id, ctx),
+            id if id.starts_with("pregen.") => self.cmd_pregen(lp, id, ctx),
+            "fillbiome" => self.cmd_fillbiome(lp, ctx),
+            id if id.starts_with("worldborder.") => self.cmd_worldborder(lp, id, ctx),
+            id if id.starts_with("loot.") => self.cmd_loot(lp, id, ctx),
+            "teammsg" => self.cmd_teammsg(lp, ctx),
             id if id.starts_with("stopwatch.") => self.cmd_stopwatch(id, ctx),
             id if id.starts_with("tick.") => self.cmd_tick(id, ctx),
-            id if id.starts_with("random.") => self.cmd_random(id, ctx),
-            "function" => self.cmd_function(ctx),
+            id if id.starts_with("random.") => self.cmd_random(lp, id, ctx),
+            "function" => self.cmd_function(lp, ctx),
             "return.value" | "return.fail" => self.cmd_return(id, ctx),
-            "schedule.function" | "schedule.clear" => self.cmd_schedule(id, ctx),
+            "schedule.function" | "schedule.clear" => self.cmd_schedule(lp, id, ctx),
             "reload" => self.cmd_reload(),
-            id if id.starts_with("datapack.") => self.cmd_datapack(id, ctx),
+            id if id.starts_with("datapack.") => self.cmd_datapack(lp, id, ctx),
             id if id.starts_with("bossbar.") => self.cmd_bossbar(id, ctx),
-            id if id.starts_with("data.") => self.cmd_data(id, ctx),
-            id if id.starts_with("tag.") => self.cmd_tag(id, ctx),
+            id if id.starts_with("data.") => self.cmd_data(lp, id, ctx),
+            id if id.starts_with("tag.") => self.cmd_tag(lp, id, ctx),
             id if id.starts_with("scoreboard.")
                 || id.starts_with("team.")
                 || id.starts_with("trigger") =>
             {
                 self.cmd_scoreboard(id, ctx)
             }
-            "locate.structure" | "locate.biome" => self.cmd_locate(id, ctx),
-            "locate.poi" => self.cmd_locate_poi(ctx),
+            "locate.structure" | "locate.biome" => self.cmd_locate(lp, id, ctx),
+            "locate.poi" => self.cmd_locate_poi(lp, ctx),
             "warden_spawn_tracker.clear" | "warden_spawn_tracker.set" => {
                 let level = Self::int(ctx, "warning_level");
-                self.cmd_warden_spawn_tracker(level);
+                self.cmd_warden_spawn_tracker(lp, level);
                 Ok(1)
             }
-            "say" | "me" | "msg" => self.cmd_say(id, ctx),
+            "say" | "me" | "msg" => self.cmd_say(lp, id, ctx),
             "list" => self.cmd_list(ctx),
             _ => Err(err("command.failed", &[])),
         }
@@ -1318,18 +1316,16 @@ impl crate::game::ServerGame<'_> {
             .command_source
             .as_ref()
             .map(|s| s.origin_dimension);
-        let back = origin.and_then(|dim| self.enter_command_level(dim));
+        let back = origin.and_then(|dim| self.enter_command_level(lp, dim));
         let out = f(self, lp);
         if let Some(back) = back {
-            self.enter_command_level(back);
+            self.enter_command_level(lp, back);
         }
         out
     }
-    pub(in crate::game) fn can_kill_target_in_level(&self, t: Target) -> bool {
-        if self.target_removed(&t)
-            || self
-                .common
-                .lv
+    pub(in crate::game) fn can_kill_target_in_level(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> bool {
+        if self.target_removed(lp, &t)
+            || lp.common.lv
                 .persist
                 .preparing_vehicle_removals
                 .contains(&t)
@@ -1338,25 +1334,21 @@ impl crate::game::ServerGame<'_> {
         }
         match t {
             Target::DragonPart(_) => false,
-            Target::Player => self
-                .common
-                .pl
+            Target::Player => lp.common.pl
                 .player
                 .as_ref()
                 .is_some_and(|p| p.health.health() > 0.0),
             Target::Guest(conn) => self.command_guest(conn).is_some_and(|g| !g.dead),
-            Target::Mob(id) => self
-                .common
-                .lv
+            Target::Mob(id) => lp.common.lv
                 .entities
                 .mobs
                 .iter()
                 .any(|m| m.core.id == id && !m.removed && m.alive()),
-            _ => self.target_position(t).is_some(),
+            _ => self.target_position(lp, t).is_some(),
         }
     }
-    pub fn kill_target_in_level(&mut self, t: Target) -> bool {
-        if !self.can_kill_target_in_level(t) {
+    pub fn kill_target_in_level(&mut self, lp: &mut crate::game::server_side::ServerTurn, t: Target) -> bool {
+        if !self.can_kill_target_in_level(lp, t) {
             return false;
         }
         // Entity.kill (BlockAttachedEntity.kill; ArmorStand's generic_kill hit,
@@ -1374,17 +1366,15 @@ impl crate::game::ServerGame<'_> {
                 | Target::Crystal(_)
                 | Target::Dragon(_)
         ))
-        .then(|| self.target_position(t))
+        .then(|| self.target_position(lp, t))
         .flatten();
         let mut context = self
-            .network_entity_id(t)
-            .map(|id| self.entity_event_context(id as u32, None))
+            .network_entity_id(lp, t)
+            .map(|id| self.entity_event_context(lp, id as u32, None))
             .unwrap_or_default();
         context.living = matches!(t, Target::Stand(_));
         if let Target::Item(id) = t {
-            context.dampens = self
-                .common
-                .lv
+            context.dampens = lp.common.lv
                 .entities
                 .dropped
                 .iter()
@@ -1412,38 +1402,34 @@ impl crate::game::ServerGame<'_> {
         ))
         .then(|| {
             sunrise_gameplay_common::game::commands_common::target_id(t)
-                .and_then(|id| self.common.lv.persist.uuid_of(id).map(|uuid| (id, uuid)))
+                .and_then(|id| lp.common.lv.persist.uuid_of(id).map(|uuid| (id, uuid)))
         })
         .flatten();
         match t {
             Target::General(id) => {
-                let Some(entity) = self.entity(id) else {
+                let Some(entity) = self.entity(lp, id) else {
                     return false;
                 };
-                self.remove_target_now(entity, t);
+                self.remove_target_now(lp, entity, t);
             }
             Target::Guest(_) => {
                 return self
-                    .for_player(t, |g, lp| g.kill_target_in_level(Target::Player))
+                    .for_player(lp, t, |g, lp| g.kill_target_in_level(lp, Target::Player))
                     .unwrap_or(false);
             }
             Target::Player => {
-                if self
-                    .common
-                    .pl
+                if lp.common.pl
                     .player
                     .as_mut()
                     .is_none_or(|p| p.set_health(0.0, false).is_err())
                 {
                     return false;
                 }
-                self.common.pl.death_cause = Some("death.attack.genericKill".into());
+                lp.common.pl.death_cause = Some("death.attack.genericKill".into());
             }
             Target::Mob(id) => {
                 let mut killed = None;
-                if let Some(m) = self
-                    .common
-                    .lv
+                if let Some(m) = lp.common.lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -1468,10 +1454,8 @@ impl crate::game::ServerGame<'_> {
                 let Some(m) = killed.filter(|m| !m.removed && self.server.died.insert(id)) else {
                     return false;
                 };
-                self.mob_die(&m);
-                if self
-                    .common
-                    .lv
+                self.mob_die(lp, &m);
+                if lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -1481,9 +1465,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Item(id) => {
-                if let Some(i) = self
-                    .common
-                    .lv
+                if let Some(i) = lp.common.lv
                     .entities
                     .dropped
                     .iter()
@@ -1492,7 +1474,7 @@ impl crate::game::ServerGame<'_> {
                     #[cfg(feature = "state-digest")]
                     let _reason =
                         crate::game::state_transcript::override_departure_reason("killed");
-                    self.remove_dropped(i);
+                    self.remove_dropped(lp, i);
                 }
             }
             // Entity.kill removes the orb.
@@ -1508,19 +1490,17 @@ impl crate::game::ServerGame<'_> {
                         Some("killed"),
                     );
                 }
-                self.common.lv.entities.orbs.retain(|o| o.core.id != id);
+                lp.common.lv.entities.orbs.retain(|o| o.core.id != id);
             }
-            Target::Projectile(id) => self.remove_projectile(id),
+            Target::Projectile(id) => self.remove_projectile(lp, id),
             Target::Stand(id) => {
-                if !self.remove_armor_stand_after(id, |_, lp| {}) {
+                if !self.remove_armor_stand_after(lp, id, |_, lp| {}) {
                     return false;
                 }
             }
             Target::Frame(id) => {
                 // ItemFrame.onKilled.
-                if let Some(frame) = self
-                    .common
-                    .lv
+                if let Some(frame) = lp.common.lv
                     .entities
                     .item_frames
                     .iter()
@@ -1546,7 +1526,7 @@ impl crate::game::ServerGame<'_> {
                         Some("killed"),
                     );
                 }
-                self.common.lv.entities.item_frames.retain(|f| f.id != id);
+                lp.common.lv.entities.item_frames.retain(|f| f.id != id);
             }
             Target::Painting(id) => {
                 #[cfg(feature = "state-digest")]
@@ -1560,16 +1540,16 @@ impl crate::game::ServerGame<'_> {
                         Some("killed"),
                     );
                 }
-                self.common.lv.entities.paintings.retain(|p| p.id != id);
+                lp.common.lv.entities.paintings.retain(|p| p.id != id);
             }
             Target::Boat(_) | Target::Cart(_) => {
-                if !self.kill_vehicle_object(t) {
+                if !self.kill_vehicle_object(lp, t) {
                     return false;
                 }
             }
             Target::Other(id) => {
                 if self
-                    .with_destroying_vehicle(t, |game, lp| {
+                    .with_destroying_vehicle(lp, t, |game, lp| {
                         #[cfg(feature = "state-digest")]
                         if crate::game::state_transcript::is_recording()
                             && let Some(o) = game.server.lv.others.0.iter().find(|o| o.id == id)
@@ -1581,8 +1561,8 @@ impl crate::game::ServerGame<'_> {
                                 Some("killed"),
                             );
                         }
-                        game.server.lv.others.0.retain(|o| o.id != id);
-                        game.forget_entity(id);
+                        lp.lv.others.0.retain(|o| o.id != id);
+                        game.forget_entity(lp, id);
                     })
                     .is_none()
                 {
@@ -1608,17 +1588,17 @@ impl crate::game::ServerGame<'_> {
                         Some("killed"),
                     );
                 }
-                self.common.lv.entities.fangs.list.retain(|f| f.id != id);
+                lp.common.lv.entities.fangs.list.retain(|f| f.id != id);
             }
-            Target::Crystal(id) => self.kill_crystal(id),
-            Target::Dragon(id) => self.kill_dragon(id),
+            Target::Crystal(id) => self.kill_crystal(lp, id),
+            Target::Dragon(id) => self.kill_dragon(lp, id),
             Target::Tnt(id) => {
-                if self.take_removed_tnt(id).is_none() {
+                if self.take_removed_tnt(lp, id).is_none() {
                     return false;
                 }
             }
             Target::Cushion(id) => {
-                if self.take_removed_cushion(id).is_none() {
+                if self.take_removed_cushion(lp, id).is_none() {
                     return false;
                 }
             }
@@ -1640,7 +1620,7 @@ impl crate::game::ServerGame<'_> {
                         Some("killed"),
                     );
                 }
-                self.common.lv.entities.falling.retain(|f| f.core.id != id);
+                lp.common.lv.entities.falling.retain(|f| f.core.id != id);
             }
             Target::Rocket(id) => {
                 #[cfg(feature = "state-digest")]
@@ -1660,7 +1640,7 @@ impl crate::game::ServerGame<'_> {
                         Some("killed"),
                     );
                 }
-                self.common.lv.entities.rockets.retain(|r| r.core.id != id);
+                lp.common.lv.entities.rockets.retain(|r| r.core.id != id);
             }
             Target::Trident(id) => {
                 #[cfg(feature = "state-digest")]
@@ -1680,14 +1660,14 @@ impl crate::game::ServerGame<'_> {
                         Some("killed"),
                     );
                 }
-                self.common.lv.entities.tridents.retain(|t| t.core.id != id);
+                lp.common.lv.entities.tridents.retain(|t| t.core.id != id);
             }
-            Target::Spawner(id) => self.remove_ominous_spawner(id),
-            Target::Cloud(id) => self.remove_breath_cloud(id),
-            Target::Bolt(id) => self.remove_bolt(id),
-            Target::Hook(id) => self.remove_fishing_hook(id),
+            Target::Spawner(id) => self.remove_ominous_spawner(lp, id),
+            Target::Cloud(id) => self.remove_breath_cloud(lp, id),
+            Target::Bolt(id) => self.remove_bolt(lp, id),
+            Target::Hook(id) => self.remove_fishing_hook(lp, id),
             Target::Knot(id) => {
-                if !self.kill_natural_knot(id) {
+                if !self.kill_natural_knot(lp, id) {
                     return false;
                 }
             }
@@ -1695,12 +1675,12 @@ impl crate::game::ServerGame<'_> {
             Target::DragonPart(_) => return false,
         }
         if let Some((id, uuid)) = destroyed_score {
-            self.score_destroyed_entity_once(id, uuid);
+            self.score_destroyed_entity_once(lp, id, uuid);
         }
         if let Some(at) = died {
-            self.post_game_event("minecraft:entity_die", at, context);
+            self.post_game_event(lp, "minecraft:entity_die", at, context);
         }
-        self.native_leaves_flush();
+        self.native_leaves_flush(lp);
         true
     }
     /// The entities of the level in place a selector can find: one walk over
@@ -1711,42 +1691,38 @@ impl crate::game::ServerGame<'_> {
     /// `EntitySelectorParser` gives `@e` and `@n` that predicate, so a killed
     /// mob through its death animation, a stand or a dragon at no health is
     /// not among them.
-    pub fn level_candidates(&self, alive_only: bool) -> Vec<Target> {
+    pub fn level_candidates(&self, lp: &crate::game::server_side::ServerTurn, alive_only: bool) -> Vec<Target> {
         use super::entity::{Entity as _, entity_lists_of, for_each_entity};
         let mut candidates = Vec::new();
-        for_each_entity!(entity_lists_of!(self), entity => {
+        for_each_entity!(entity_lists_of!(lp.common), entity => {
             if !alive_only || entity.is_alive() {
                 candidates.extend(entity.selector_target());
             }
         });
         candidates.extend(
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .item_frames
                 .iter()
                 .map(|f| Target::Frame(f.id)),
         );
         candidates.extend(
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .paintings
                 .iter()
                 .map(|p| Target::Painting(p.id)),
         );
         candidates.extend(
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .cushions
                 .iter()
                 .map(|c| Target::Cushion(c.id)),
         );
-        candidates.extend(self.server.lv.others.0.iter().map(|o| Target::Other(o.id)));
+        candidates.extend(lp.lv.others.0.iter().map(|o| Target::Other(o.id)));
         candidates.extend(
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .fangs
                 .list
@@ -1756,30 +1732,27 @@ impl crate::game::ServerGame<'_> {
         // The End crystals and the dragon (EndCrystal and EnderDragon
         // are entities of their own).
         candidates.extend(
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .crystals
                 .iter()
                 .map(|c| Target::Crystal(c.id)),
         );
         // EnderDragon.isAlive is its health's, through the dying flight too.
-        if let Some(d) = self.common.lv.entities.dragon.as_ref()
+        if let Some(d) = lp.common.lv.entities.dragon.as_ref()
             && (!alive_only || d.health > 0.0)
         {
             candidates.push(Target::Dragon(d.id));
         }
         candidates.extend(
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .ominous_spawners
                 .iter()
                 .map(|s| Target::Spawner(s.id)),
         );
         candidates.extend(
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .breath_clouds
                 .iter()
@@ -1787,8 +1760,7 @@ impl crate::game::ServerGame<'_> {
                 .map(|c| Target::Cloud(c.id)),
         );
         candidates.extend(
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .bolts
                 .iter()
@@ -1797,30 +1769,30 @@ impl crate::game::ServerGame<'_> {
         );
         // The player in place keeps their hook across level swaps.
         let player_here = self
-            .current_player_resident_location()
-            .is_some_and(|location| location.owner.dimension == self.common.lv.dim.key());
+            .current_player_resident_location(lp)
+            .is_some_and(|location| location.owner.dimension == lp.common.lv.dim.key());
         candidates.extend(
-            self.fishing_hooks_here()
+            self.fishing_hooks_here(lp)
                 .filter(|(_, caster)| player_here || *caster != Target::Player)
                 .map(|(hook, _)| Target::Hook(hook.id())),
         );
-        candidates.extend(self.natural_knot_ids().into_iter().map(Target::Knot));
+        candidates.extend(self.natural_knot_ids(lp).into_iter().map(Target::Knot));
         // `isRemoved` from a mod's call on, though the sweep has not taken it out.
-        candidates.retain(|t| !self.target_removed(t));
+        candidates.retain(|t| !self.target_removed(lp, t));
         candidates
     }
     /// `ServerLevel.getEntity`: whether the level in place still holds the
     /// entity a target names. Discard removes mobs from lookup immediately.
-    pub(in crate::game) fn level_holds(&self, t: Target) -> bool {
-        let Some(id) = self.resident_target_id(t) else {
+    pub(in crate::game) fn level_holds(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> bool {
+        let Some(id) = self.resident_target_id(lp, t) else {
             return false;
         };
-        match self.server_resident_entity(id) {
+        match self.server_resident_entity(lp, id) {
             sunrise_sim::join_seq::residency::table::EntityLookup::Found { location, value }
-                if location.owner.dimension == self.common.lv.dim.key() =>
+                if location.owner.dimension == lp.common.lv.dim.key() =>
             {
                 value == t
-                    || matches!(t, Target::Guest(conn) if self.server.pl.lan_acting == Some(conn) && value == Target::Player)
+                    || matches!(t, Target::Guest(conn) if lp.pl.lan_acting == Some(conn) && value == Target::Player)
             }
             _ => false,
         }
@@ -1837,13 +1809,13 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `native_player_level_change` for a level that was `from` before an experience change.
-    pub(in crate::game) fn native_player_level_changed(&mut self, from: i32) {
-        let to = self.common.pl.experience.level;
+    pub(in crate::game) fn native_player_level_changed(&mut self, lp: &mut crate::game::server_side::ServerTurn, from: i32) {
+        let to = lp.common.pl.experience.level;
         if from != to
             && mod_api::__private::listened(mod_api::HookId::PlayerLevelChange)
             && let (Some(player), Some(name)) = (
-                self.server.pl.lan_acting_uuid,
-                self.server.pl.lan_acting_name.clone(),
+                lp.pl.lan_acting_uuid,
+                lp.pl.lan_acting_name.clone(),
             )
         {
             self.native_player_level_change(player, &name, from, to);
@@ -1859,22 +1831,22 @@ impl crate::game::ServerGame<'_> {
     /// unless the entity moves first.
     /// `Entity.getId` as the players' clients know it: a player's is the one the
     /// hub gave it, any other entity's is its own id.
-    pub fn network_entity_id(&self, t: Target) -> Option<i32> {
+    pub fn network_entity_id(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> Option<i32> {
         let host = self.server.lan.as_ref();
         match t {
-            Target::Player => self.player_entity_id_by_connection(self.server.pl.lan_acting),
+            Target::Player => self.player_entity_id_by_connection(lp, lp.pl.lan_acting),
             Target::Guest(conn) => host?.hub.guest(conn).map(|g| g.entity_id),
             other => targets::non_player_entity_id(other),
         }
     }
     /// Player.getDisplayName: the name (team-formatted), suggesting a
     /// `/tell`, showing the player on hover, inserting the name.
-    pub(in crate::game) fn player_display_name(&self) -> Text {
-        let name = self.acting_player_name();
-        if let Some(uuid) = self.server.pl.lan_acting_uuid {
+    pub(in crate::game) fn player_display_name(&self, lp: &crate::game::server_side::ServerTurn) -> Text {
+        let name = self.acting_player_name(lp);
+        if let Some(uuid) = lp.pl.lan_acting_uuid {
             return self.common.player_text(name, uuid);
         }
-        let mut displayname = self.target_name(Target::Player);
+        let mut displayname = self.target_name(lp, Target::Player);
         sunrise_sim::lan::hub::native_player_name_format(
             &self.common.loop_context,
             &Text::literal(name),
@@ -1901,16 +1873,16 @@ impl crate::game::ServerGame<'_> {
         (out, outcome)
     }
     /// LocalCoordinates use the anchored position; world coordinates the position.
-    pub(in crate::game) fn resolve_coords(&self, c: &Coordinates) -> [f64; 3] {
+    pub(in crate::game) fn resolve_coords(&self, lp: &crate::game::server_side::ServerTurn, c: &Coordinates) -> [f64; 3] {
         let origin = match (c, &self.server.command_source) {
-            (Coordinates::Local(_), Some(s)) => self.anchor_position(s),
-            _ => self.source_position(),
+            (Coordinates::Local(_), Some(s)) => self.anchor_position(lp, s),
+            _ => self.source_position(lp),
         };
-        c.position(origin, self.source_rotation())
+        c.position(origin, self.source_rotation(lp))
     }
     /// Commands.performCommand for a line without its slash. A client mod's
     /// `command` hook is the caller's: this also runs on a server.
-    pub fn run_command(&mut self, command: &str) -> bool {
+    pub fn run_command(&mut self, lp: &mut crate::game::server_side::ServerTurn, command: &str) -> bool {
         let d = self.common.ui.dispatcher.0.clone();
         let parse = d.parse(command, &self.common.ui.registries);
         let result = match parse.executable() {
@@ -1922,7 +1894,7 @@ impl crate::game::ServerGame<'_> {
                 let ctx = ctx.clone();
                 let root = parse.context.clone();
                 self.server.exec.0 = Default::default();
-                self.run_chain(&root, &ctx)
+                self.run_chain(lp, &root, &ctx)
             }
         };
         let ok = result.is_ok();
@@ -1930,30 +1902,30 @@ impl crate::game::ServerGame<'_> {
             if e.input.is_some() {
                 self.syntax_failure(&e, command);
             } else {
-                self.command_failure(e.message);
+                self.command_failure(lp, e.message);
             }
         }
         // InventoryChangeTrigger fires as slots change, not on the next tick.
-        if self.common.pl.player.is_some() {
-            self.check_inventory_trigger();
+        if lp.common.pl.player.is_some() {
+            self.check_inventory_trigger(lp);
         }
         ok
     }
     /// `run_command` with its output suppressed
     /// (`CommandSourceStack.withSuppressedOutput`): the player's own source,
     /// rights and checks, no feedback and no failure in the chat.
-    pub fn run_command_quietly(&mut self, command: &str) -> bool {
+    pub fn run_command_quietly(&mut self, lp: &mut crate::game::server_side::ServerTurn, command: &str) -> bool {
         let quiet = execute::Source {
             silent: true,
-            ..self.player_source()
+            ..self.player_source(lp)
         };
         let outer = self.server.command_source.replace(quiet);
-        let ok = self.run_command(command);
+        let ok = self.run_command(lp, command);
         self.server.command_source = outer;
         ok
     }
     pub(in crate::game::server_side) fn send_player_look_at(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         from_eyes: bool,
         target: [f64; 3],
@@ -1964,14 +1936,14 @@ impl crate::game::ServerGame<'_> {
             target,
             entity: entity.and_then(|(e, eyes)| {
                 Some(play::LookAtEntity {
-                    id: self.network_entity_id(e)?,
+                    id: self.network_entity_id(lp, e)?,
                     anchor: i32::from(eyes),
                 })
             }),
         });
         match t {
-            Target::Player if self.server.pl.lan_acting.is_some() => {
-                self.server.pl.guest_packets.push(packet)
+            Target::Player if lp.pl.lan_acting.is_some() => {
+                lp.pl.guest_packets.push(packet)
             }
             Target::Guest(conn) => {
                 if let Some(host) = self.server.lan.as_ref() {
@@ -1992,7 +1964,7 @@ impl crate::game::ServerGame<'_> {
     /// Runs with the executing level in place (`source.dimension`). A block or
     /// minecart origin is read in its own level (`source.origin_dimension`),
     /// which `execute in` does not move.
-    pub(in crate::game) fn send_success(&mut self, message: Text, broadcast: bool) {
+    pub(in crate::game) fn send_success(&mut self, lp: &mut crate::game::server_side::ServerTurn, message: Text, broadcast: bool) {
         if self
             .server
             .command_source
@@ -2003,36 +1975,36 @@ impl crate::game::ServerGame<'_> {
         }
         let admins = broadcast.then(|| message.clone());
         if let Some(block) = self.server.command_source.as_ref().and_then(|s| s.block) {
-            self.in_origin_level(|g, lp| g.command_block_success(block, message));
+            self.in_origin_level(lp, |g, lp| g.command_block_success(lp, block, message));
         } else if let Some(cart) = self.server.command_source.as_ref().and_then(|s| s.cart) {
-            self.in_origin_level(|g, lp| g.cart_command_success(cart, message));
+            self.in_origin_level(lp, |g, lp| g.cart_command_success(lp, cart, message));
         } else if self.accepts_success() {
-            self.send_command_output(CommandFeedback::Success, message);
+            self.send_command_output(lp, CommandFeedback::Success, message);
         }
         if let Some(message) = admins {
-            self.broadcast_to_admins(message);
+            self.broadcast_to_admins(lp, message);
         }
     }
-    pub fn set_game_mode(&mut self, mut mode: GameMode) -> bool {
-        if self.common.pl.mode == mode {
+    pub fn set_game_mode(&mut self, lp: &mut crate::game::server_side::ServerTurn, mut mode: GameMode) -> bool {
+        if lp.common.pl.mode == mode {
             return false;
         }
         // A server player's change is heard by the mods first, who may keep or redirect it.
-        if let Some(uuid) = self.server.pl.lan_acting_uuid {
-            let name = self.acting_player_name().to_owned();
+        if let Some(uuid) = lp.pl.lan_acting_uuid {
+            let name = self.acting_player_name(lp).to_owned();
             let mut cancel = false;
             self.native_player_game_mode_changed(
                 uuid,
                 &name,
-                self.common.pl.mode,
+                lp.common.pl.mode,
                 &mut mode,
                 &mut cancel,
             );
-            if cancel || self.common.pl.mode == mode {
+            if cancel || lp.common.pl.mode == mode {
                 return false;
             }
         }
-        self.set_mode(mode);
+        self.set_mode(lp, mode);
 
         true
     }
@@ -2042,7 +2014,7 @@ impl crate::game::ServerGame<'_> {
     /// the block itself: looked up in its own level); the console's
     /// `broadcast-console-to-ops` (`DedicatedServer`) and RCON's
     /// `broadcast-rcon-to-ops` (`RconConsoleSource`).
-    pub(in crate::game::server_side) fn should_inform_admins(&mut self) -> bool {
+    pub(in crate::game::server_side) fn should_inform_admins(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {
         let origin = self
             .server
             .command_source
@@ -2051,9 +2023,9 @@ impl crate::game::ServerGame<'_> {
         let Some(origin) = origin else {
             return self.server.console_broadcast.unwrap_or(true);
         };
-        let tracks = self.in_origin_level(|g, lp| match origin {
-            Ok(pos) => g.command_block(pos).is_some_and(|c| c.track_output),
-            Err(id) => g.lv.entities.carts.iter().any(|c| {
+        let tracks = self.in_origin_level(lp, |g, lp| match origin {
+            Ok(pos) => g.command_block(&lp.common, pos).is_some_and(|c| c.track_output),
+            Err(id) => lp.common.lv.entities.carts.iter().any(|c| {
                 c.core.id == id
                     && c.kind == super::minecarts::CartKind::CommandBlock
                     && c.command.track_output
@@ -2066,32 +2038,32 @@ impl crate::game::ServerGame<'_> {
                 .rules
                 .bool_at(sunrise_game_data::gamerules::vanilla::COMMAND_BLOCK_OUTPUT)
     }
-    pub(in crate::game) fn source_position(&self) -> [f64; 3] {
+    pub(in crate::game) fn source_position(&self, lp: &crate::game::server_side::ServerTurn) -> [f64; 3] {
         if let Some(s) = &self.server.command_source {
             return s.pos;
         }
-        match &self.common.pl.player {
+        match &lp.common.pl.player {
             Some(p) => [p.position.x, p.position.y, p.position.z],
-            None => self.server_position(),
+            None => self.server_position(lp),
         }
     }
-    pub(in crate::game) fn source_rotation(&self) -> [f32; 2] {
+    pub(in crate::game) fn source_rotation(&self, lp: &crate::game::server_side::ServerTurn) -> [f32; 2] {
         self.server
             .command_source
             .as_ref()
-            .map_or([self.common.pl.yaw, self.common.pl.pitch], |s| s.rot)
+            .map_or([lp.common.pl.yaw, lp.common.pl.pitch], |s| s.rot)
     }
     /// What changes when an entity spawns, kinds that take their id only
     /// when first tracked (primed TNT, falling blocks, projectiles)
     /// included: a summon compares it before and after.
-    pub(in crate::game::server_side) fn spawned_mark(&self) -> (u32, usize) {
+    pub(in crate::game::server_side) fn spawned_mark(&self, lp: &crate::game::server_side::ServerTurn) -> (u32, usize) {
         (
             self.server.next_entity,
-            self.common.lv.entities.tnts.len()
-                + self.common.lv.entities.falling.len()
-                + self.common.lv.entities.projectiles.len()
-                + self.common.lv.entities.rockets.len()
-                + self.common.lv.entities.tridents.len(),
+            lp.common.lv.entities.tnts.len()
+                + lp.common.lv.entities.falling.len()
+                + lp.common.lv.entities.projectiles.len()
+                + lp.common.lv.entities.rockets.len()
+                + lp.common.lv.entities.tridents.len(),
         )
     }
     /// The entries of a data pack tag of `registry`, nested tags expanded.
@@ -2150,7 +2122,7 @@ impl crate::game::ServerGame<'_> {
     /// after the command (ServerPlayer.teleport). False when `t` cannot
     /// change level or is already in `level`.
     pub fn teleport_across(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         level: super::Dim,
         pos: [f64; 3],
@@ -2158,7 +2130,7 @@ impl crate::game::ServerGame<'_> {
         turn_riders: bool,
         motion: TeleportMotion,
     ) -> R<bool> {
-        match self.teleport_target_across(t, level, pos, rotation, turn_riders, motion) {
+        match self.teleport_target_across(lp, t, level, pos, rotation, turn_riders, motion) {
             Ok(Some(moved)) => return Ok(moved),
             Ok(None) => {}
             Err(error) => {
@@ -2167,18 +2139,18 @@ impl crate::game::ServerGame<'_> {
             }
         }
         let conn = match t {
-            Target::Player => self.server.pl.lan_acting,
+            Target::Player => lp.pl.lan_acting,
             Target::Guest(conn) => Some(conn),
             _ => None,
         };
-        let at = self.target_level(t);
+        let at = self.target_level(lp, t);
         let Some(conn) = conn.filter(|_| at != level) else {
             return Ok(false);
         };
         // A fake player stays in its level. True: the teleport is taken, so no
         // same-level teleport stands in for it.
-        if Some(conn) == self.server.pl.lan_acting
-            && self.fake_blocks(mod_api::FakeEffect::ChangeDimension)
+        if Some(conn) == lp.pl.lan_acting
+            && self.fake_blocks(lp, mod_api::FakeEffect::ChangeDimension)
         {
             return Ok(true);
         }
@@ -2206,19 +2178,19 @@ impl crate::game::ServerGame<'_> {
     /// `/tp` and `/spreadplayers` call it: its transition has no motion and no
     /// relative delta, so `teleportSetPosition` leaves the moving entity still.
     /// (An end gateway's or a vehicle's transition carries its motion.)
-    pub(in crate::game) fn teleport_stops(&mut self, t: Target) {
-        let _ = self.in_target_level(t, |g, lp| {
+    pub(in crate::game) fn teleport_stops(&mut self, lp: &mut crate::game::server_side::ServerTurn, t: Target) {
+        let _ = self.in_target_level(lp, t, |g, lp| {
             target_entity_mut!(lp; g, t, e => *e.velocity_mut() = Vec3::ZERO);
             // The dragon's flight builds on the motion it carries.
             if let Target::Dragon(id) = t
-                && let Some(d) = g.lv.entities.dragon.as_mut().filter(|d| d.id == id)
+                && let Some(d) = lp.common.lv.entities.dragon.as_mut().filter(|d| d.id == id)
             {
                 d.teleport_motion([false; 3]);
             }
         });
     }
     pub(in crate::game) fn teleport_to_relative(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         pos: [f64; 3],
         rotation: Option<[f32; 2]>,
@@ -2226,8 +2198,8 @@ impl crate::game::ServerGame<'_> {
         turn_riders: bool,
     ) {
         // An entity in another level is teleported in the level that holds it.
-        let _ = self.in_target_level(t, |g, lp| {
-            g.teleport_to_in_level(t, pos, rotation, relative, turn_riders)
+        let _ = self.in_target_level(lp, t, |g, lp| {
+            g.teleport_to_in_level(lp, t, pos, rotation, relative, turn_riders)
         });
     }
     /// `TeleportCommand.performTeleport` after a successful `teleportTo` in
@@ -2235,14 +2207,14 @@ impl crate::game::ServerGame<'_> {
     /// vertical motion is zeroed and it is on the ground; a mob's navigation
     /// stops (`PathfinderMob`; the others hold no path). The players' own
     /// ground is their clients'.
-    pub(in crate::game::server_side) fn tp_lands(&mut self, t: Target) {
+    pub(in crate::game::server_side) fn tp_lands(&mut self, lp: &mut crate::game::server_side::ServerTurn, t: Target) {
         // Player placement already handles motion and fall-flying ground state.
         if matches!(t, Target::Player | Target::Guest(_)) {
             return;
         }
-        let _ = self.in_target_level(t, |g, lp| {
+        let _ = self.in_target_level(lp, t, |g, lp| {
             if let Target::Mob(id) = t
-                && let Some(m) = g.lv.entities.mobs.iter_mut().find(|m| m.core.id == id)
+                && let Some(m) = lp.common.lv.entities.mobs.iter_mut().find(|m| m.core.id == id)
             {
                 m.nav_stop();
                 if m.extra.fall_flying {
@@ -2258,7 +2230,7 @@ impl crate::game::ServerGame<'_> {
                     (None, Some(tables)) => &tables.items,
                     (None, None) => common.res.items(),
                 };
-                if matches!(e.update_retained_ground(&common.lv.world, common.collision, &items.entity_type_tags, true, None), Ok(false)) {
+                if matches!(e.update_retained_ground(&lp.common.lv.world, common.collision, &items.entity_type_tags, true, None), Ok(false)) {
                     e.set_on_ground(true);
                 }
             });
@@ -2266,20 +2238,18 @@ impl crate::game::ServerGame<'_> {
     }
     /// `PlayerXpEvent.XpChange` for a `Player.giveExperiencePoints` of `amount`
     /// points: the amount to give, or `None` when a mod cancelled it.
-    pub(in crate::game) fn xp_change(&mut self, amount: i32) -> Option<i32> {
+    pub(in crate::game) fn xp_change(&mut self, lp: &mut crate::game::server_side::ServerTurn, amount: i32) -> Option<i32> {
         if !mod_api::__private::listened(mod_api::HookId::PlayerXpChange) {
             return Some(amount);
         }
         let (Some(player), Some(name)) = (
-            self.server.pl.lan_acting_uuid,
-            self.server.pl.lan_acting_name.clone(),
+            lp.pl.lan_acting_uuid,
+            lp.pl.lan_acting_name.clone(),
         ) else {
             return Some(amount);
         };
         let (mut amount, mut cancel) = (amount, false);
-        let player_entity_id = self
-            .server
-            .pl
+        let player_entity_id = lp.pl
             .lan_acting_entity
             .map_or_else(|| self.own_entity_id(), |id| id as i32);
         self.native_player_xp_change(player, player_entity_id, &name, &mut amount, &mut cancel);

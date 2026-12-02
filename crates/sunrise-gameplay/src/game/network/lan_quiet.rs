@@ -125,7 +125,7 @@ impl crate::game::ServerGame<'_> {
     /// One line as `guest_command` would run it for `conn`, quietly. False
     /// when it is refused or fails. A command that carries a chat message
     /// (`say`, `msg`...) is refused: it would need the player's signature.
-    fn run_quiet_line(&mut self, conn: u32, line: &str) -> bool {
+    fn run_quiet_line(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, line: &str) -> bool {
         let allowed = self.common.options.dedicated.is_some() || self.common.allow_commands();
         let Some(host) = self.server.lan.as_ref() else {
             return false;
@@ -152,7 +152,7 @@ impl crate::game::ServerGame<'_> {
         if canceled {
             return false;
         }
-        self.run_guest_command(GuestCommand {
+        self.run_guest_command(lp, GuestCommand {
             conn,
             command: command.to_owned(),
             permission,

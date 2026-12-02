@@ -29,10 +29,8 @@ impl ServerGame<'_> {
     /// `Zombie.hurtServer` after the hit: on Hard, with the zombie's chance
     /// and monsters spawning, a copy of it appears out of sight and takes
     /// `target`; both then call less often.
-    pub(in crate::game::server_side) fn call_reinforcements(&mut self, caller: u32, target: Who) {
-        let Some(index) = self
-            .common
-            .lv
+    pub(in crate::game::server_side) fn call_reinforcements(&mut self, lp: &mut crate::game::server_side::ServerTurn, caller: u32, target: Who) {
+        let Some(index) = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -40,10 +38,10 @@ impl ServerGame<'_> {
         else {
             return;
         };
-        if self.common.lv.world.health_rules.difficulty != Difficulty::Hard {
+        if lp.common.lv.world.health_rules.difficulty != Difficulty::Hard {
             return;
         }
-        let zombie = &mut self.common.lv.entities.mobs[index];
+        let zombie = &mut lp.common.lv.entities.mobs[index];
         if f64::from(zombie.random.next_float()) >= zombie.attrs.spawn_reinforcements {
             return;
         }
@@ -69,18 +67,18 @@ impl ServerGame<'_> {
         ];
         let mut own = std::mem::replace(&mut zombie.random, LegacyRandom::new(0));
         let mut rules = std::mem::replace(
-            &mut self.common.lv.world.random,
+            &mut lp.common.lv.world.random,
             crate::rng_count::placeholder_level(LegacyRandom::new(0)),
         );
         let lent = crate::game::server_side::native_level_spawning::LevelRandomLent::start();
         let spot = self.reinforcement_spot(&kind, from, &mut own, &mut rules);
-        self.common.lv.entities.mobs[index].random = own;
+        lp.common.lv.entities.mobs[index].random = own;
         drop(lent);
-        self.common.lv.world.random = rules;
+        lp.common.lv.world.random = rules;
         let Some(spot) = spot else {
             return;
         };
-        let Some(id) = self.spawn_mob(
+        let Some(id) = self.spawn_mob(lp, 
             &kind.id,
             spot.map(f64::from),
             false,
@@ -95,11 +93,9 @@ impl ServerGame<'_> {
             .lan
             .as_ref()
             .and_then(|host| host.mob_players.get(&caller).copied())
-            .or(self.server.pl.lan_acting);
-        self.set_event_ai_target(id, Some(target), player);
-        if let Some(reinforcement) = self
-            .common
-            .lv
+            .or(lp.pl.lan_acting);
+        self.set_event_ai_target(lp, id, Some(target), player);
+        if let Some(reinforcement) = lp.common.lv
             .entities
             .mobs
             .iter_mut()
@@ -115,7 +111,7 @@ impl ServerGame<'_> {
             );
         }
         // The caller's charge grows by 0.05 each time it calls.
-        let caller = &mut self.common.lv.entities.mobs[index];
+        let caller = &mut lp.common.lv.entities.mobs[index];
         let charged = finalize::modifier_amount(
             caller,
             Attr::SpawnReinforcements,

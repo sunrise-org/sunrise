@@ -48,37 +48,37 @@ fn player_pose(pose: Pose) -> &'static str {
 }
 
 impl crate::game::ServerGame<'_> {
-    pub fn entity_is_sitting(&self, entity: EntityRef) -> Option<bool> {
-        match self.native_target_body(self.native_entity_read_target(entity)?)? {
+    pub fn entity_is_sitting(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<bool> {
+        match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
             Body::Mob(mob) => mob.sitting(),
             Body::Player(_) | Body::Other(_) => None,
         }
     }
     /// The player's body or the mob a handle names, or its target.
-    fn native_entity_body(&self, entity: EntityRef) -> Option<Body<'_>> {
-        self.native_target_body(self.native_entity_target(entity)?)
+    fn native_entity_body<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<Body<'_>> {
+        self.native_target_body(lp, self.native_entity_target(lp, entity)?)
     }
 
     pub(in crate::game) fn server_entity_is_shift_key_down(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: EntityRef,
     ) -> Option<bool> {
-        Some(match self.native_entity_body(entity)? {
+        Some(match self.native_entity_body(lp, entity)? {
             Body::Player(p) => p.shift_key_down,
             _ => false,
         })
     }
 
     pub(in crate::game) fn server_entity_main_arm(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: EntityRef,
     ) -> Option<mod_api::MainHand> {
-        let (target, location) = self.native_entity_target_with_location(entity)?;
+        let (target, location) = self.native_entity_target_with_location(lp, entity)?;
         let left = match target {
-            Target::Player => return self.guest_main_arm(self.server.pl.lan_acting?),
+            Target::Player => return self.guest_main_arm(lp.pl.lan_acting?),
             Target::Guest(conn) => return self.guest_main_arm(conn),
-            Target::Mob(_) => self.common.lv.entities.mobs
-                [self.common.lv.entities.mobs.locate(location?.join)?]
+            Target::Mob(_) => lp.common.lv.entities.mobs
+                [lp.common.lv.entities.mobs.locate(location?.join)?]
             .main_arm_left(),
             Target::Stand(_) | Target::Dragon(_) => false,
             _ => return None,
@@ -97,20 +97,20 @@ impl crate::game::ServerGame<'_> {
     }
     /// Whether the entity crouches (`Entity.isCrouching`: the crouching
     /// pose).
-    pub(in crate::game) fn entity_is_crouching(&self, entity: EntityRef) -> Option<bool> {
+    pub(in crate::game) fn entity_is_crouching(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<bool> {
         if !self.common.is_logical_server()
-            && self.native_entity_read_target(entity)? == Target::Player
+            && self.native_entity_read_target(lp, entity)? == Target::Player
         {
-            return Some(self.common.pl.player.as_ref()?.local_crouching);
+            return Some(lp.common.pl.player.as_ref()?.local_crouching);
         }
-        Some(self.entity_pose(entity)? == "crouching")
+        Some(self.entity_pose(lp, entity)? == "crouching")
     }
     /// Whether the entity sprints (`Entity.isSprinting`): a player, or a
     /// cat or ocelot dashing after its target (their shared sprinting flag);
     /// false for the other kinds.
-    pub fn entity_is_sprinting(&self, entity: EntityRef) -> Option<bool> {
+    pub fn entity_is_sprinting(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<bool> {
         Some(
-            match self.native_target_body(self.native_entity_read_target(entity)?)? {
+            match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
                 Body::Player(p) => p.sprinting,
                 Body::Mob(m) => m.extra.sprinting,
                 _ => false,
@@ -119,15 +119,15 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Entity.setSprinting` for a player (the flag and the speed modifier) or a mob (the
     /// flag, sent to the clients). False for other kinds, a stale handle and a client.
-    pub fn entity_set_sprinting(&mut self, entity: EntityRef, sprinting: bool) -> bool {
+    pub fn entity_set_sprinting(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef, sprinting: bool) -> bool {
         if !self.common.is_logical_server() {
             return false;
         }
-        match self.native_entity_target(entity) {
+        match self.native_entity_target(lp, entity) {
             // The acting body: a guest's turn writes its flag back from the guest row, so the
             // row (`Guest::sprinting`, what metadata publishes) is set with it.
             Some(Target::Player) => {
-                let Some(player) = self.common.pl.player.as_mut() else {
+                let Some(player) = lp.common.pl.player.as_mut() else {
                     return false;
                 };
                 if player.set_sprinting(sprinting).is_err() {
@@ -156,9 +156,7 @@ impl crate::game::ServerGame<'_> {
                 })
                 .flatten()
                 .is_some(),
-            Some(Target::Mob(id)) => self
-                .common
-                .lv
+            Some(Target::Mob(id)) => lp.common.lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -172,33 +170,31 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// Whether the entity is in lava (`Entity.isInLava`): players and mobs.
-    pub(in crate::game) fn entity_is_in_lava(&self, entity: EntityRef) -> Option<bool> {
-        match self.native_target_body(self.native_entity_read_target(entity)?)? {
+    pub(in crate::game) fn entity_is_in_lava(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<bool> {
+        match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
             Body::Player(p) => Some(p.is_in_lava()),
             Body::Mob(m) => Some(m.fluids.in_lava),
             Body::Other(Target::General(id)) => {
-                Some(self.common.lv.entities.general.row(id)?.fluids.in_lava)
+                Some(lp.common.lv.entities.general.row(id)?.fluids.in_lava)
             }
             Body::Other(_) => None,
         }
     }
 
     pub(in crate::game) fn entity_set_fire_immunity(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         immune: bool,
     ) -> bool {
-        self.native_entity_target(entity)
-            .is_some_and(|target| self.set_fire_immunity_for(target, immune))
+        self.native_entity_target(lp, entity)
+            .is_some_and(|target| self.set_fire_immunity_for(lp, target, immune))
     }
 
-    fn set_fire_immunity_for(&mut self, target: Target, immune: bool) -> bool {
+    fn set_fire_immunity_for(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: Target, immune: bool) -> bool {
         let server = self.common.is_logical_server();
         let (grant, ticks) = match target {
             Target::Mob(id) => {
-                let Some(mob) = self
-                    .common
-                    .lv
+                let Some(mob) = lp.common.lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -210,9 +206,7 @@ impl crate::game::ServerGame<'_> {
                 (&mut mob.mod_fire_immune, &mut mob.fire_ticks)
             }
             Target::Stand(id) => {
-                let Some(stand) = self
-                    .common
-                    .lv
+                let Some(stand) = lp.common.lv
                     .entities
                     .armor_stands
                     .iter_mut()
@@ -223,7 +217,7 @@ impl crate::game::ServerGame<'_> {
                 (&mut stand.mod_fire_immune, &mut stand.fire_ticks)
             }
             Target::Player | Target::Guest(_) => {
-                let Some(player) = self.native_player_body_mut(target) else {
+                let Some(player) = self.native_player_body_mut(lp, target) else {
                     return false;
                 };
                 (&mut player.mod_fire_immune, &mut player.fire_ticks)
@@ -240,25 +234,24 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The ticks the entity burns for (`Entity.getRemainingFireTicks`), for every kind.
-    pub(in crate::game) fn entity_fire_ticks(&self, entity: EntityRef) -> Option<i32> {
-        let target = self.native_entity_target(entity)?;
-        Some(self.read_entity_base(target)?.base.fire_ticks)
+    pub(in crate::game) fn entity_fire_ticks(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<i32> {
+        let target = self.native_entity_target(lp, entity)?;
+        Some(self.read_entity_base(lp, target)?.base.fire_ticks)
     }
     /// `Entity.getPortalCooldown`: a player's own portal state, the falling
     /// block's, a pearl's End gateway state, or the level's for the other
     /// kinds its portal walk carries (zero when it keeps no state for one).
-    pub(in crate::game) fn entity_portal_cooldown(&self, entity: EntityRef) -> Option<i32> {
-        let id = match self.native_entity_target(entity)? {
+    pub(in crate::game) fn entity_portal_cooldown(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<i32> {
+        let id = match self.native_entity_target(lp, entity)? {
             // The acting guest's state is in place for its turn (the entry of `guest_turn`).
-            Target::Player => return Some(self.common.pl.portal_player.cooldown),
+            Target::Player => return Some(lp.common.pl.portal_player.cooldown),
             Target::Guest(conn) => {
                 let play = self.server.lan.as_ref()?.play.get(&conn);
                 return Some(play.map_or(0, |p| p.common.portal_player.cooldown));
             }
             Target::Falling(id) => {
                 return Some(
-                    self.common
-                        .lv
+                    lp.common.lv
                         .entities
                         .falling
                         .iter()
@@ -268,9 +261,7 @@ impl crate::game::ServerGame<'_> {
                 );
             }
             Target::Projectile(id) => {
-                let p = self
-                    .common
-                    .lv
+                let p = lp.common.lv
                     .entities
                     .projectiles
                     .iter()
@@ -296,8 +287,7 @@ impl crate::game::ServerGame<'_> {
             _ => return None,
         };
         Some(
-            self.server
-                .lv
+            lp.lv
                 .portal_states
                 .entities
                 .get(&id)
@@ -318,18 +308,16 @@ impl crate::game::ServerGame<'_> {
     /// needs its own owner decision before it can reach them. False for a kind
     /// the read refuses or a stale handle.
     pub(in crate::game) fn entity_set_portal_cooldown(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         ticks: i32,
     ) -> bool {
         if ticks < 0 || !self.common.is_logical_server() {
             return false;
         }
-        match self.native_entity_target(entity) {
+        match self.native_entity_target(lp, entity) {
             Some(Target::Projectile(id)) => {
-                let Some(projectile) = self
-                    .common
-                    .lv
+                let Some(projectile) = lp.common.lv
                     .entities
                     .projectiles
                     .iter()
@@ -345,8 +333,7 @@ impl crate::game::ServerGame<'_> {
                 {
                     return false;
                 }
-                self.server
-                    .lv
+                lp.lv
                     .portal_states
                     .entities
                     .entry(id)
@@ -362,8 +349,7 @@ impl crate::game::ServerGame<'_> {
             | Some(Target::Tnt(id))
             | Some(Target::Rocket(id))
             | Some(Target::Trident(id)) => {
-                self.server
-                    .lv
+                lp.lv
                     .portal_states
                     .entities
                     .entry(id)
@@ -376,24 +362,24 @@ impl crate::game::ServerGame<'_> {
     }
     /// Sets the remaining fire ticks (`Entity.setRemainingFireTicks`), for every kind.
     pub(in crate::game) fn entity_set_remaining_fire_ticks(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         ticks: i32,
     ) -> bool {
-        self.native_entity_target(entity)
-            .is_some_and(|target| self.update_entity_base(target, |b| b.fire_ticks = ticks))
+        self.native_entity_target(lp, entity)
+            .is_some_and(|target| self.update_entity_base(lp, target, |b| b.fire_ticks = ticks))
     }
     /// Clears positive fire ticks while retaining fire immunity (`Entity.clearFire`).
-    pub(in crate::game) fn entity_clear_fire(&mut self, entity: EntityRef) -> bool {
-        let Some(ticks) = self.entity_fire_ticks(entity) else {
+    pub(in crate::game) fn entity_clear_fire(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef) -> bool {
+        let Some(ticks) = self.entity_fire_ticks(lp, entity) else {
             return false;
         };
-        self.entity_set_remaining_fire_ticks(entity, ticks.min(0))
+        self.entity_set_remaining_fire_ticks(lp, entity, ticks.min(0))
     }
     /// Sets the entity's air (`Entity.setAirSupply`).
-    pub(in crate::game) fn entity_set_air_supply(&mut self, entity: EntityRef, air: i32) -> bool {
-        match self.native_entity_target(entity) {
-            Some(Target::Player) => match self.common.pl.player.as_mut() {
+    pub(in crate::game) fn entity_set_air_supply(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef, air: i32) -> bool {
+        match self.native_entity_target(lp, entity) {
+            Some(Target::Player) => match lp.common.pl.player.as_mut() {
                 Some(player) => {
                     player.air = air;
                     true
@@ -412,9 +398,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 None => false,
             },
-            Some(Target::Mob(id)) => match self
-                .common
-                .lv
+            Some(Target::Mob(id)) => match lp.common.lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -431,21 +415,21 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// Whether the entity makes no sounds (`Entity.isSilent`, its `Silent` tag), for every kind.
-    pub(in crate::game) fn entity_is_silent(&self, entity: EntityRef) -> Option<bool> {
-        let target = self.native_entity_target(entity)?;
-        Some(self.read_entity_base(target)?.base.silent)
+    pub(in crate::game) fn entity_is_silent(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<bool> {
+        let target = self.native_entity_target(lp, entity)?;
+        Some(self.read_entity_base(lp, target)?.base.silent)
     }
     /// Silences the entity or lets it make sounds again (`Entity.setSilent`), for every kind.
-    pub(in crate::game) fn entity_set_silent(&mut self, entity: EntityRef, silent: bool) -> bool {
-        self.native_entity_target(entity)
-            .is_some_and(|target| self.update_entity_base(target, |b| b.silent = silent))
+    pub(in crate::game) fn entity_set_silent(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef, silent: bool) -> bool {
+        self.native_entity_target(lp, entity)
+            .is_some_and(|target| self.update_entity_base(lp, target, |b| b.silent = silent))
     }
     /// Whether the entity's model is hidden (`Entity.isInvisible`): the
     /// invisibility effect on a player or a mob, a mob's or an armor stand's
     /// flag.
-    pub fn entity_is_invisible(&self, entity: EntityRef) -> Option<bool> {
-        match self.native_entity_target(entity)? {
-            Target::Player => Some(self.common.pl.potion_effects.get("invisibility").is_some()),
+    pub fn entity_is_invisible(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<bool> {
+        match self.native_entity_target(lp, entity)? {
+            Target::Player => Some(lp.common.pl.potion_effects.get("invisibility").is_some()),
             Target::Guest(conn) => Some(
                 self.command_guest(conn)?
                     .effects
@@ -453,9 +437,7 @@ impl crate::game::ServerGame<'_> {
                     .is_some(),
             ),
             Target::Mob(id) => {
-                let m = self
-                    .common
-                    .lv
+                let m = lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -463,8 +445,7 @@ impl crate::game::ServerGame<'_> {
                 Some(m.is_invisible())
             }
             Target::Stand(id) => Some(
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .armor_stands
                     .iter()
@@ -472,8 +453,7 @@ impl crate::game::ServerGame<'_> {
                     .invisible,
             ),
             Target::Frame(id) => Some(
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .item_frames
                     .iter()
@@ -485,12 +465,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// Sets the entity's frozen ticks (`Entity.setTicksFrozen`).
     pub(in crate::game) fn entity_set_ticks_frozen(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         ticks: i32,
     ) -> bool {
-        match self.native_entity_target(entity) {
-            Some(Target::Player) => self.common.pl.player.as_mut().is_some_and(|p| {
+        match self.native_entity_target(lp, entity) {
+            Some(Target::Player) => lp.common.pl.player.as_mut().is_some_and(|p| {
                 p.ticks_frozen = ticks;
                 true
             }),
@@ -503,9 +483,7 @@ impl crate::game::ServerGame<'_> {
                     p.ticks_frozen = ticks;
                     true
                 }),
-            Some(Target::Mob(id)) => self
-                .common
-                .lv
+            Some(Target::Mob(id)) => lp.common.lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -519,36 +497,34 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// The persistent glowing tag (`Entity.hasGlowingTag`), for every kind.
-    pub(in crate::game) fn entity_glowing(&self, entity: EntityRef) -> Option<bool> {
-        let target = self.native_entity_target(entity)?;
-        Some(self.read_entity_base(target)?.base.glowing)
+    pub(in crate::game) fn entity_glowing(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<bool> {
+        let target = self.native_entity_target(lp, entity)?;
+        Some(self.read_entity_base(lp, target)?.base.glowing)
     }
     /// The no-gravity flag (`Entity.isNoGravity`), for every kind.
-    pub(in crate::game) fn entity_no_gravity(&self, entity: EntityRef) -> Option<bool> {
-        let target = self.native_entity_target(entity)?;
-        Some(self.read_entity_base(target)?.base.no_gravity)
+    pub(in crate::game) fn entity_no_gravity(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<bool> {
+        let target = self.native_entity_target(lp, entity)?;
+        Some(self.read_entity_base(lp, target)?.base.no_gravity)
     }
     /// Sets the persistent glowing tag (`Entity.setGlowingTag`), for every kind.
-    pub(in crate::game) fn entity_set_glowing(&mut self, entity: EntityRef, glowing: bool) -> bool {
-        self.native_entity_target(entity)
-            .is_some_and(|target| self.update_entity_base(target, |b| b.glowing = glowing))
+    pub(in crate::game) fn entity_set_glowing(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef, glowing: bool) -> bool {
+        self.native_entity_target(lp, entity)
+            .is_some_and(|target| self.update_entity_base(lp, target, |b| b.glowing = glowing))
     }
     /// Sets the no-gravity flag (`Entity.setNoGravity`), for every kind.
     pub(in crate::game) fn entity_set_no_gravity(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         no_gravity: bool,
     ) -> bool {
-        self.native_entity_target(entity)
-            .is_some_and(|target| self.update_entity_base(target, |b| b.no_gravity = no_gravity))
+        self.native_entity_target(lp, entity)
+            .is_some_and(|target| self.update_entity_base(lp, target, |b| b.no_gravity = no_gravity))
     }
     /// Sets the entity's shared invisibility flag (`Entity.setInvisible`) on a mob, an armor
     /// stand or an item frame. Returns false for players, guests and other kinds.
-    pub fn entity_set_invisible(&mut self, entity: EntityRef, invisible: bool) -> bool {
-        match self.native_entity_target(entity) {
-            Some(Target::Mob(id)) => self
-                .common
-                .lv
+    pub fn entity_set_invisible(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef, invisible: bool) -> bool {
+        match self.native_entity_target(lp, entity) {
+            Some(Target::Mob(id)) => lp.common.lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -558,9 +534,7 @@ impl crate::game::ServerGame<'_> {
                     m.needs_sync = true;
                     true
                 }),
-            Some(Target::Stand(id)) => self
-                .common
-                .lv
+            Some(Target::Stand(id)) => lp.common.lv
                 .entities
                 .armor_stands
                 .iter_mut()
@@ -571,9 +545,7 @@ impl crate::game::ServerGame<'_> {
                 }),
             // `ItemFrame` saves the flag with its chunk.
             Some(Target::Frame(id)) => {
-                let Some(frame) = self
-                    .common
-                    .lv
+                let Some(frame) = lp.common.lv
                     .entities
                     .item_frames
                     .iter_mut()
@@ -583,8 +555,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 frame.invisible = invisible;
                 let pos = frame.pos;
-                self.common
-                    .lv
+                lp.common.lv
                     .world
                     .modified
                     .insert((pos[0] >> 4, pos[2] >> 4));
@@ -596,9 +567,9 @@ impl crate::game::ServerGame<'_> {
     /// The entity's pose (`Entity.getPose`) as `Pose` names it: `standing`,
     /// `crouching`, `swimming`, `sleeping`, a warden's `roaring`... Kinds
     /// with no pose stand.
-    pub(in crate::game) fn entity_pose(&self, entity: EntityRef) -> Option<&'static str> {
+    pub(in crate::game) fn entity_pose(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<&'static str> {
         Some(
-            match self.native_target_body(self.native_entity_read_target(entity)?)? {
+            match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
                 Body::Player(p) => player_pose(p.pose),
                 Body::Mob(m) if &*m.kind.id == "minecraft:mannequin" => {
                     player_pose(m.extra.avatar_pose)

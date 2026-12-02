@@ -7,33 +7,33 @@ use sunrise_gameplay_common::game::fangs_common::{Fangs, fang_attack_pitch};
 use sunrise_sim::mobs::Species;
 
 impl ServerGame<'_> {
-    pub fn add_fangs(&mut self, at: [f64; 3], yaw: f32, delay: i32, owner: u32) {
+    pub fn add_fangs(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: [f64; 3], yaw: f32, delay: i32, owner: u32) {
         advance_entity_id_counter(&mut self.server.next_entity);
         self.common
-            .insert_fangs(self.server.next_entity, at, yaw, delay, owner);
+            .insert_fangs(&mut lp.common, self.server.next_entity, at, yaw, delay, owner);
     }
 
-    pub fn fangs_to_nbt(&self, f: &Fangs, uuid: [i32; 4]) -> sunrise_core::nbt::Tag {
+    pub fn fangs_to_nbt(&self, lp: &crate::game::server_side::ServerTurn, f: &Fangs, uuid: [i32; 4]) -> sunrise_core::nbt::Tag {
         sunrise_sim::entity_nbt::evoker_fangs_to_nbt(
             Vec3::new(f.pos[0], f.pos[1], f.pos[2]),
             f.motion,
             f.fire_ticks,
             f.yaw,
             f.warmup,
-            self.common.lv.persist.uuids.get(&f.owner).copied(),
+            lp.common.lv.persist.uuids.get(&f.owner).copied(),
             uuid,
-            self.common.lv.persist.raw.get(&f.id),
+            lp.common.lv.persist.raw.get(&f.id),
         )
     }
     pub(in crate::game::server_side) fn loaded_fangs_owner(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         tag: &sunrise_core::nbt::Tag,
     ) -> u32 {
         match tag.get("Owner") {
             Some(sunrise_core::nbt::Tag::IntArray(v)) => v.as_slice().try_into().ok(),
             _ => None,
         }
-        .and_then(|u| self.mob_by_uuid(u))
+        .and_then(|u| self.mob_by_uuid(lp, u))
         .unwrap_or(0)
     }
 
@@ -43,19 +43,19 @@ impl ServerGame<'_> {
         order: sunrise_sim::join_seq::RestoreOrder,
         work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut sunrise_sim::join_seq::ResidentList<Fangs>) -> R,
     ) -> R {
-        let mut list = self.common.lv.entities.fangs.list.lift();
+        let mut list = lp.common.lv.entities.fangs.list.lift();
         let result = work(self, &mut list);
-        self.common.lv.entities.fangs.list.restore(list, order);
+        lp.common.lv.entities.fangs.list.restore(list, order);
         result
     }
 
     /// `EvokerFangs.tick`.
-    pub fn tick_fangs(&mut self) {
+    pub fn tick_fangs(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         sunrise_threads::work::clear_work();
         // ServerLevel.tick: only entities in entity-ticking chunks that joined before the pass tick.
-        let ticking = self.entity_ticking_area();
+        let ticking = self.entity_ticking_area(lp);
         let through = self.server.ticked_entities_through;
-        self.with_lifted_fangs(
+        self.with_lifted_fangs(lp, 
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
             |game, lp, list| {
                 #[cfg(any(test, feature = "test-support"))]
@@ -68,7 +68,7 @@ impl ServerGame<'_> {
                         return true;
                     }
                     crate::game::record_turn!(dim, f.id, "minecraft:evoker_fangs", None);
-                    game.fangs_fluid_step(f);
+                    game.fangs_fluid_step(lp, f);
                     // Entity.baseTick: the fangs burn down; their hurt does nothing.
                     if f.fire_ticks > 0 {
                         f.fire_ticks -= 1;
@@ -79,11 +79,11 @@ impl ServerGame<'_> {
                         return true;
                     }
                     if f.warmup == -8 {
-                        game.fangs_bite(f);
+                        game.fangs_bite(lp, f);
                     }
                     if !f.started {
                         f.started = true;
-                        game.lan_entity_event(f.id as i32, 4, f.pos);
+                        game.lan_entity_event(lp, f.id as i32, 4, f.pos);
                         let _pitch = fang_attack_pitch(&mut f.random);
                     }
                     f.life -= 1;
@@ -103,7 +103,7 @@ impl ServerGame<'_> {
     }
     /// `Entity.baseTick`'s `updateFluidInteraction` for fangs (0.5F x 0.8F): the
     /// currents of the water and lava the box touches add to the motion.
-    pub(in crate::game::server_side) fn fangs_fluid_step(&self, f: &mut Fangs) {
+    pub(in crate::game::server_side) fn fangs_fluid_step(&self, lp: &crate::game::server_side::ServerTurn, f: &mut Fangs) {
         let at = Vec3::new(f.pos[0], f.pos[1], f.pos[2]);
         let bounds = sunrise_core::geometry::Aabb::new(
             Vec3::new(at.x - 0.25, at.y, at.z - 0.25),
@@ -116,14 +116,14 @@ impl ServerGame<'_> {
             at,
             eye,
             &mut f.motion,
-            &self.common.lv.world,
+            &lp.common.lv.world,
             &self.common.res.motion().fluids,
             &self.common.loop_context,
         );
     }
     /// `dealDamageTo` everything alive in the fangs' box (0.5 x 0.8,
     /// inflated 0.2 sideways) but the evoker's allies.
-    pub(in crate::game::server_side) fn fangs_bite(&mut self, f: &Fangs) {
+    pub(in crate::game::server_side) fn fangs_bite(&mut self, lp: &mut crate::game::server_side::ServerTurn, f: &Fangs) {
         let half = 0.25 + 0.2;
         let lo = Vec3::new(f.pos[0] - half, f.pos[1], f.pos[2] - half);
         let hi = Vec3::new(f.pos[0] + half, f.pos[1] + 0.8, f.pos[2] + half);
@@ -132,16 +132,14 @@ impl ServerGame<'_> {
         let pos = f.pos;
         // `EvokerFangs.dealDamageTo`: indirectMagic(fangs, owner) while the
         // owner lives, plain magic (nobody to name) once it is gone.
-        let owner = self
-            .common
-            .lv
+        let owner = lp.common.lv
             .entities
             .mobs
             .iter()
             .any(|m| m.core.id == f.owner && m.alive())
             .then_some(f.owner);
         let bite = move |g: &mut Self| {
-            if let Some(p) = g.player_view()
+            if let Some(p) = g.player_view(lp)
                 && p.alive
                 && p.bounds.intersects(b)
             {
@@ -153,13 +151,11 @@ impl ServerGame<'_> {
             }
         };
         bite(self);
-        self.each_guest_hit(bite);
+        self.each_guest_hit(lp, bite);
         // `Entity.isAlliedTo`: the owner's or the target's
         // `considersEntityAsAlly`, teams included.
-        let teams = self.mob_teams();
-        let illagers: Vec<u32> = self
-            .common
-            .lv
+        let teams = self.mob_teams(lp);
+        let illagers: Vec<u32> = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -170,8 +166,7 @@ impl ServerGame<'_> {
         let owner_known = illagers.contains(&f.owner);
         let team_of = |id: u32| teams.of(sunrise_sim::mobs::Who::Mob(id));
         let allies: Vec<u32> = if owner_known {
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -206,9 +201,7 @@ impl ServerGame<'_> {
         let attacker = owner.map(sunrise_sim::mobs::Who::Mob);
         // A hurt can run server hooks that change the mob list. Keep the selected
         // victims by identity, as `EvokerFangs.tick` does before `dealDamageTo`.
-        let victims: Vec<_> = self
-            .common
-            .lv
+        let victims: Vec<_> = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -221,18 +214,18 @@ impl ServerGame<'_> {
             let Some(index) = self
                 .common
                 .mob_index
-                .find(&self.common.lv.entities.mobs, id)
+                .find(&lp.common.lv.entities.mobs, id)
             else {
                 continue;
             };
-            if !self.common.lv.entities.mobs[index].alive() {
+            if !lp.common.lv.entities.mobs[index].alive() {
                 continue;
             }
             // So `living_knockback` sees who the fangs' owner is and what they hold.
-            let attack = self.attack_of_who(attacker);
-            let plan = self.prepare_knockback_credit(id as i32, attacker, &attack);
+            let attack = self.attack_of_who(lp, attacker);
+            let plan = self.prepare_knockback_credit(lp, id as i32, attacker, &attack);
             // The hit's causing entity, lent to its listeners beside the victim.
-            let causing = self.causer_id(attacker);
+            let causing = self.causer_id(lp, attacker);
             let decision = crate::game::entity_server::causer_decision!(lp; self, causing);
             let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
             let (victim, lend) =
@@ -254,13 +247,13 @@ impl ServerGame<'_> {
                     attacker_species: None,
                 },
             );
-            let Some((index, hurt)) = self.complete_mob_hurt(index, hurt) else {
+            let Some((index, hurt)) = self.complete_mob_hurt(lp, index, hurt) else {
                 continue;
             };
-            self.finish_mob_damage_at(index);
-            self.settle_mob_hurt(id);
+            self.finish_mob_damage_at(lp, index);
+            self.settle_mob_hurt(lp, id);
             if hurt && owner.is_some() {
-                self.mob_post_attack(
+                self.mob_post_attack(lp, 
                     id,
                     attacker,
                     Some((f.id, "minecraft:evoker_fangs")),

@@ -4,15 +4,15 @@ use sunrise_core::random::RandomSource;
 
 impl crate::game::ServerGame<'_> {
     /// EntitySelector.findEntities.
-    pub fn select(&mut self, s: &Selector) -> Vec<Target> {
+    pub fn select(&mut self, lp: &mut crate::game::server_side::ServerTurn, s: &Selector) -> Vec<Target> {
         if let Some(name) = &s.player_name {
-            return self.player_named(name).into_iter().collect();
+            return self.player_named(lp, name).into_iter().collect();
         }
         if let Some(uuid) = s.uuid {
-            return self.target_by_uuid(uuid).into_iter().collect();
+            return self.target_by_uuid(lp, uuid).into_iter().collect();
         }
         let origin = {
-            let p = self.source_position();
+            let p = self.source_position(lp);
             [
                 s.pos[0].unwrap_or(p[0]),
                 s.pos[1].unwrap_or(p[1]),
@@ -26,14 +26,12 @@ impl crate::game::ServerGame<'_> {
         match (s.kind, self.server.command_source.as_ref()) {
             // @s: the executing entity (none for a server source).
             ('s', Some(source)) => source_candidates.extend(source.entity),
-            ('s', None) => source_candidates.extend(self.source_entity()),
+            ('s', None) => source_candidates.extend(self.source_entity(lp)),
             // A guest in place is among the players, in join order.
-            _ if self.common.pl.player.is_some()
-                && self.server.pl.lan_acting.is_none()
+            _ if lp.common.pl.player.is_some()
+                && lp.pl.lan_acting.is_none()
                 && (!alive_only
-                    || self
-                        .common
-                        .pl
+                    || lp.common.pl
                         .player
                         .as_ref()
                         .is_some_and(|p| p.health.health() > 0.0)) =>
@@ -43,9 +41,9 @@ impl crate::game::ServerGame<'_> {
             _ => {}
         }
         if s.kind != 's' {
-            source_candidates.extend(self.player_candidates(s, alive_only));
+            source_candidates.extend(self.player_candidates(lp, s, alive_only));
         }
-        let source_dim = self.common.lv.dim;
+        let source_dim = lp.common.lv.dim;
         // A selector with a spatial constraint reaches the level the command
         // runs in only; an unbounded one reaches every loaded level
         // (EntitySelector.findEntities).
@@ -56,21 +54,21 @@ impl crate::game::ServerGame<'_> {
         };
         let mut out: Vec<(Target, f64)> = Vec::new();
         for dim in dims {
-            let back = self.enter_command_level(dim);
+            let back = self.enter_command_level(lp, dim);
             let mut candidates = Vec::new();
             if dim == source_dim {
                 candidates.append(&mut source_candidates);
             }
             if s.kind != 's' {
                 if s.kind == 'e' && matches!(s.sort, Sort::Arbitrary) && !s.world_limited() {
-                    candidates.extend(self.global_selector_candidates(alive_only));
+                    candidates.extend(self.global_selector_candidates(lp, alive_only));
                 } else {
-                    candidates.extend(self.level_candidates(alive_only));
+                    candidates.extend(self.level_candidates(lp, alive_only));
                 }
             }
-            out.extend(self.native_selector_kept(s, candidates, origin));
+            out.extend(self.native_selector_kept(lp, s, candidates, origin));
             if let Some(back) = back {
-                self.enter_command_level(back);
+                self.enter_command_level(lp, back);
             }
         }
         match s.sort {
@@ -78,9 +76,7 @@ impl crate::game::ServerGame<'_> {
             Sort::Furthest => out.sort_by(|a, b| b.1.total_cmp(&a.1)),
             Sort::Random => {
                 for i in (1..out.len()).rev() {
-                    let j = self
-                        .common
-                        .lv
+                    let j = lp.common.lv
                         .world
                         .random
                         .next_int_bound(i as i32 + 1)

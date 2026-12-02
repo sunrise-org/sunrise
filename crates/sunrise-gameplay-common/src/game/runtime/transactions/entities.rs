@@ -290,13 +290,13 @@ pub trait EntityRemovalGameExt<'g>: crate::game::SideGame<'g> {
 
     /// Whether an open transaction removes `target`, which reads as gone until it closes.
     fn removal_pending(&self, lp: &crate::game::Turn<Self::TurnSide>, target: &Target) -> bool {
-        self.removal_pending_in(lp.common.lv.dim, target)
+        self.removal_pending_in(lp, lp.common.lv.dim, target)
     }
 
     /// Transactions keep pending removals when their level is parked.
-    fn removal_pending_in(&self, dimension: Dim, target: &Target) -> bool {
+    fn removal_pending_in(&self, lp: &crate::game::Turn<Self::TurnSide>, dimension: Dim, target: &Target) -> bool {
         let Some(id) =
-            <Self::State as crate::game::side_ops::world::SideOps>::side_resident_target_id(
+            <Self::State as crate::game::side_ops::world::SideOps>::side_resident_target_id(lp, 
                 self, *target,
             )
         else {

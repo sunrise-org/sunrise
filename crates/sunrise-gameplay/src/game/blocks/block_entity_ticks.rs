@@ -114,8 +114,8 @@ pub struct BlockEntityTick<'g, 'a> {
 )]
 impl BlockEntityTick<'_, '_> {
     /// The visited block entity.
-    pub(crate) fn block_entity(&mut self) -> Option<&mut BlockEntity> {
-        self.game.lv.world.block_entities.get_mut(&self.pos)
+    pub(crate) fn block_entity<'a>(&mut self, lp: &'a mut crate::game::server_side::ServerTurn) -> Option<&'a mut BlockEntity> {
+        lp.common.lv.world.block_entities.get_mut(&self.pos)
     }
 }
 
@@ -280,8 +280,8 @@ impl ServerGame<'_> {
     /// still visited for its transfer state (cooldown and `tickedGameTime`) but is not handed
     /// to the slot: mod loop listeners see it again once something wakes it.
     #[sunrise_mod_api_macros::sunrise_loop(name = "block_entities.tick", side = "server")]
-    pub fn tick_block_entities(&mut self) -> Result<()> {
-        self.tick_block_entities_with(&mut ())
+    pub fn tick_block_entities(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
+        self.tick_block_entities_with(lp, &mut ())
     }
     /// `tick_block_entities` with `slot` asked before and after each block entity's tick. Generic
     /// over the slot only, so it has no replacement cell of its own: a mod build compiles it.
@@ -290,7 +290,7 @@ impl ServerGame<'_> {
     /// its own, the work after the loop included. It sets the enclosing pass's scratch (the item
     /// and mob caches, the spawners ticked so far) aside and puts it back when it ends, so the
     /// enclosing pass goes on with its own.
-    pub fn tick_block_entities_with<S: BlockEntityTickSlot>(&mut self, slot: &mut S) -> Result<()> {
+    pub fn tick_block_entities_with<S: BlockEntityTickSlot>(&mut self, lp: &mut crate::game::server_side::ServerTurn, slot: &mut S) -> Result<()> {
         // Only a pass in progress holds item columns: every pass drops them as it ends.
         let scratch = self.server.item_columns.is_some().then(|| {
             (
@@ -307,34 +307,34 @@ impl ServerGame<'_> {
         };
         let this = &mut *enclosing.game;
         this.fire_pending_block_entity_loads();
-        this.tick_craft_table();
-        this.tick_container_reach();
-        this.ensure_stateful_entity_table();
-        if !this.lv.world.block_entities.has_states() {
-            this.bind_server_ticking_states();
+        this.tick_craft_table(lp);
+        this.tick_container_reach(lp);
+        this.ensure_stateful_entity_table(lp);
+        if !lp.common.lv.world.block_entities.has_states() {
+            this.bind_server_ticking_states(lp);
             let containers = this.native_containers();
-            this.lv.world.block_entities.set_mod_containers(containers);
+            lp.common.lv.world.block_entities.set_mod_containers(containers);
             let fluids = this.native_fluid_tables();
-            this.lv.world.block_entities.set_mod_fluids(fluids);
+            lp.common.lv.world.block_entities.set_mod_fluids(fluids);
             let energy = this.native_energy_tables();
-            this.lv.world.block_entities.set_mod_energy(energy);
+            lp.common.lv.world.block_entities.set_mod_energy(energy);
         }
         // Only lingering cooldowns are dropped; a hopper that ticks checks
         // its own block. Once a second is soon enough for the rest.
-        if this.lv.world.game_time % 20 == 0 {
-            this.forget_gone_hoppers();
+        if lp.common.lv.world.game_time % 20 == 0 {
+            this.forget_gone_hoppers(lp);
         }
         // Items and vehicles have settled for this tick, mobs included: a
         // sleeping hopper they now reach (even one dropped after
         // `hoppers_catch_items`) wakes before the hoppers tick.
-        this.wake_hoppers_near_items();
-        this.wake_hoppers_near_vehicles();
-        let ticking = this.block_ticking_area();
+        this.wake_hoppers_near_items(lp);
+        this.wake_hoppers_near_vehicles(lp);
+        let ticking = this.block_ticking_area(lp);
         this.spawner_tick_positions.clear();
         this.trial_spawner_tick_positions.clear();
         this.server.item_columns = Some(Default::default());
         this.server.pass_mobs = Some(Default::default());
-        let tickers = this.lv.world.block_entity_tickers();
+        let tickers = lp.common.lv.world.block_entity_tickers();
         let mut last_chunk = (i32::MIN, i32::MIN);
         let mut last_chunk_ticking = false;
         // The sampler's id of the last kind's ticker name: a kind always has the same name.
@@ -352,17 +352,17 @@ impl ServerGame<'_> {
             if !chunk_ticking {
                 continue;
             }
-            let inside = this.lv.border.contains(f64::from(pos.0), f64::from(pos.2));
-            if this.lv.world.block_entities.is_asleep(&pos) {
+            let inside = lp.common.lv.border.contains(f64::from(pos.0), f64::from(pos.2));
+            if lp.common.lv.world.block_entities.is_asleep(&pos) {
                 // A sleeping hopper's slot still passes: its cooldown and
                 // `tickedGameTime` advance as vanilla's do, without a transfer
                 // attempt, but only where its ticker would run. The published
                 // loop therefore does not visit it.
                 if inside
-                    && this.lv.world.block_entities.is_live(ticker)
-                    && this.lv.world.block_entities.is_hopper_asleep(&pos)
+                    && lp.common.lv.world.block_entities.is_live(ticker)
+                    && lp.common.lv.world.block_entities.is_hopper_asleep(&pos)
                 {
-                    this.tick_sleeping_hopper(pos);
+                    this.tick_sleeping_hopper(lp, pos);
                 }
                 continue;
             }
@@ -371,7 +371,7 @@ impl ServerGame<'_> {
             }
             // Ticks before this one can remove it (`TickingBlockEntity.isRemoved`): one read of the
             // slot and the block entity.
-            let Some((entity, _)) = this.lv.world.block_entities.live_entity(ticker) else {
+            let Some((entity, _)) = lp.common.lv.world.block_entities.live_entity(ticker) else {
                 continue;
             };
             let Some((kind, mod_type)) = TickedKind::with_type(entity) else {
@@ -402,8 +402,7 @@ impl ServerGame<'_> {
             // `before` had the game: the entity it was asked about may be gone, another kind or a
             // mod's of another type.
             if S::RECHECK
-                && this
-                    .lv
+                && lp.common.lv
                     .world
                     .block_entities
                     .live_entity(ticker)
@@ -415,33 +414,33 @@ impl ServerGame<'_> {
             sunrise_threads::work::set_chunk(chunk.0, chunk.1);
             sunrise_threads::work::set_entity(entity_id);
             match kind {
-                TickedKind::Hopper => this.tick_hopper(pos),
-                TickedKind::Crafter => this.tick_crafter(pos),
-                TickedKind::Jukebox => this.tick_jukebox(pos),
-                TickedKind::Beacon => this.tick_beacon_at(pos),
-                TickedKind::CreakingHeart => this.tick_creaking_heart(pos)?,
+                TickedKind::Hopper => this.tick_hopper(lp, pos),
+                TickedKind::Crafter => this.tick_crafter(lp, pos),
+                TickedKind::Jukebox => this.tick_jukebox(lp, pos),
+                TickedKind::Beacon => this.tick_beacon_at(lp, pos),
+                TickedKind::CreakingHeart => this.tick_creaking_heart(lp, pos)?,
                 TickedKind::Spawner => {
-                    this.tick_spawner(pos)?;
+                    this.tick_spawner(lp, pos)?;
                     this.spawner_tick_positions.push(pos);
                 }
                 TickedKind::TrialSpawner => {
-                    this.tick_trial_spawner(pos)?;
+                    this.tick_trial_spawner(lp, pos)?;
                     this.trial_spawner_tick_positions.push(pos);
                 }
-                TickedKind::Vault => this.tick_vault(pos)?,
-                TickedKind::Beehive => this.tick_beehive(pos),
-                TickedKind::Furnace => this.tick_furnace(pos)?,
-                TickedKind::BrewingStand => this.tick_brewing_stand(pos)?,
-                TickedKind::DaylightDetector => this.tick_daylight_detector(pos),
-                TickedKind::EndGateway => this.tick_end_gateway(pos),
-                TickedKind::Campfire => this.tick_campfire(pos)?,
+                TickedKind::Vault => this.tick_vault(lp, pos)?,
+                TickedKind::Beehive => this.tick_beehive(lp, pos),
+                TickedKind::Furnace => this.tick_furnace(lp, pos)?,
+                TickedKind::BrewingStand => this.tick_brewing_stand(lp, pos)?,
+                TickedKind::DaylightDetector => this.tick_daylight_detector(lp, pos),
+                TickedKind::EndGateway => this.tick_end_gateway(lp, pos),
+                TickedKind::Campfire => this.tick_campfire(lp, pos)?,
                 TickedKind::Mod => {
-                    if !this.tick_mod_block_entity(pos) {
+                    if !this.tick_mod_block_entity(lp, pos) {
                         continue;
                     }
                 }
                 TickedKind::PotentSulfur => {
-                    this.tick_potent_sulfur(pos)?;
+                    this.tick_potent_sulfur(lp, pos)?;
                 }
             }
             slot.after(&mut BlockEntityTick {
@@ -455,15 +454,15 @@ impl ServerGame<'_> {
         // Items move between passes: the columns hold for this one only.
         this.server.item_columns = None;
         this.server.pass_mobs = None;
-        this.tick_sign_editors();
-        this.scan_for_hearts();
+        this.tick_sign_editors(lp);
+        this.scan_for_hearts(lp);
         // `ShulkerBoxBlockEntity.tick`: the lids of the boxes this level
         // animates. Their grown collision shape reaches the collision queries
         // through `World::shulkers`, and an opening lid pushes what it runs
         // into (`moveCollidedEntities`), as a moving piston does.
-        let pushes = this.tick_shulkers();
-        this.sync_shulkers();
-        this.push_shulker_entities(pushes);
+        let pushes = this.tick_shulkers(lp);
+        this.sync_shulkers(lp);
+        this.push_shulker_entities(lp, pushes);
         Ok(())
     }
     /// `ShulkerBoxBlockEntity.tick` for the boxes in block-ticking chunks, in
@@ -472,29 +471,25 @@ impl ServerGame<'_> {
     /// The boxes are those the level animates: a box opens (`start_open` and
     /// block event 1) before it has one, exactly as vanilla's block entity is
     /// there from the start.
-    pub(in crate::game) fn tick_shulkers(&mut self) -> Vec<super::piston_push::ShulkerPush> {
-        let ticking = self.block_ticking_area();
+    pub(in crate::game) fn tick_shulkers(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Vec<super::piston_push::ShulkerPush> {
+        let ticking = self.block_ticking_area(lp);
         let mut pushes = Vec::new();
         let mut gone = Vec::new();
-        let positions: Vec<[i32; 3]> = self.server.lv.anims.shulkers.keys().copied().collect();
+        let positions: Vec<[i32; 3]> = lp.lv.anims.shulkers.keys().copied().collect();
         for pos in positions {
-            let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+            let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
             let Some(Ticker::Shulker { facing }) = self.server.be_anims.ticker(state.0) else {
                 gone.push(pos);
                 continue;
             };
             if !ticking(pos[0], pos[2])
-                || !self
-                    .common
-                    .lv
+                || !lp.common.lv
                     .border
                     .contains(f64::from(pos[0]), f64::from(pos[2]))
             {
                 continue;
             }
-            let tick = self
-                .server
-                .lv
+            let tick = lp.lv
                 .anims
                 .shulkers
                 .get_mut(&pos)
@@ -504,9 +499,9 @@ impl ServerGame<'_> {
             // end of an opening or closing lid: the box's collision shape
             // moved, so the neighbours' shapes and their redstone updates run.
             for _ in 0..tick.neighbor_updates {
-                let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+                let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
                 let at = BlockPos::new(pos[0], pos[1], pos[2]);
-                self.with_level(|b, level, ticks| {
+                self.with_level(lp, |b, level, ticks| {
                     b.shulker_neighbor_updates(level, ticks, at, state)
                 });
             }
@@ -515,28 +510,28 @@ impl ServerGame<'_> {
             }
         }
         for pos in gone {
-            self.server.lv.anims.shulkers.remove(&pos);
+            lp.lv.anims.shulkers.remove(&pos);
         }
         pushes
     }
     /// Single-position read without copying the pending-entity set.
-    pub(in crate::game) fn block_ticking_at(&self, x: i32, z: i32) -> bool {
+    pub(in crate::game) fn block_ticking_at(&self, lp: &crate::game::server_side::ServerTurn, x: i32, z: i32) -> bool {
         block_ticking_at(
-            &self.server.lv.chunk_ticking.tickets.levels(),
-            &self.common.lv.world.entities_pending,
+            &lp.lv.chunk_ticking.tickets.levels(),
+            &lp.common.lv.world.entities_pending,
             x,
             z,
         )
     }
     /// `DaylightDetectorBlock.tickEntity` of the detector at `pos`.
-    pub(in crate::game) fn tick_daylight_detector(&mut self, pos: Pos) {
+    pub(in crate::game) fn tick_daylight_detector(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) {
         // It updates every 20 game ticks (the behaviour checks this too).
-        if self.common.lv.world.game_time % 20 != 0 {
+        if lp.common.lv.world.game_time % 20 != 0 {
             return;
         }
         let at = BlockPos::new(pos.0, pos.1, pos.2);
-        self.with_level(|b, level, ticks| b.tick_daylight_detector(level, ticks, at));
-        let _ = self.server_process_level_events();
+        self.with_level(lp, |b, level, ticks| b.tick_daylight_detector(level, ticks, at));
+        let _ = self.server_process_level_events(lp);
     }
 }
 

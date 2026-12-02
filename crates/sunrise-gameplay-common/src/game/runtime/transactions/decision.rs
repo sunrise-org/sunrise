@@ -437,12 +437,13 @@ struct ActionGuard<'a, H: ActionHost> {
     host: &'a mut H,
     savepoint: TransactionFrame,
     closed: bool,
+    pub lp: &'a mut crate::game::CommonTurn,
 }
 
 impl<H: ActionHost> Drop for ActionGuard<'_, H> {
     fn drop(&mut self) {
         if !self.closed {
-            self.host.close_action(self.savepoint, false);
+            self.host.close_action(self.lp, self.savepoint, false);
         }
     }
 }
@@ -474,7 +475,7 @@ pub fn run<H: ActionHost, T: ActionTarget<H>>(lp: &mut H::Turn,
     let guard = ActionGuard {
         host,
         savepoint,
-        closed: false,
+        closed: false, lp: &mut lp.common
     };
     let mut guard = guard;
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -515,7 +516,7 @@ pub fn run<H: ActionHost, T: ActionTarget<H>>(lp: &mut H::Turn,
     .unwrap_or(Outcome::ListenerFailed);
     guard
         .host
-        .close_action(savepoint, outcome == Outcome::Applied);
+        .close_action(&mut lp.common, savepoint, outcome == Outcome::Applied);
     guard.closed = true;
     Ok(outcome)
 }

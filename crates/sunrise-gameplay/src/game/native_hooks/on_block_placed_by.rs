@@ -15,7 +15,7 @@ impl crate::game::ServerGame<'_> {
     /// Dispatch only for this stack's subscribers, without converting an
     /// unobserved stack or constructing a placement event.
     pub(in crate::game) fn block_item_placed(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         placer: Option<mod_api::PlayerRef>,
         ctx: &PlacementContext,
@@ -23,12 +23,12 @@ impl crate::game::ServerGame<'_> {
         if !mod_api::__private::item_listens(mod_api::HookId::OnBlockPlacedBy, &stack.item) {
             return;
         }
-        let Some(level) = self.level(self.common.lv.dim.id()) else {
+        let Some(level) = self.level(lp.common.lv.dim.id()) else {
             return;
         };
         // setPlacedBy (for example a jukebox) can change the state again.
         let pos = ctx.pos;
-        let state = self.common.lv.world.block(pos.x, pos.y, pos.z);
+        let state = lp.common.lv.world.block(pos.x, pos.y, pos.z);
         let face = match ctx.face {
             Direction::Down => mod_api::BlockFace::Down,
             Direction::Up => mod_api::BlockFace::Up,

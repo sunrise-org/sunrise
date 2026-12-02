@@ -5,23 +5,21 @@ use sunrise_sim::mobs::{Mob, Species, Who, sniffer};
 
 impl ServerGame<'_> {
     /// A snifflet where the egg was.
-    pub(in crate::game) fn hatch_sniffer(&mut self, pos: [i32; 3]) {
+    pub(in crate::game) fn hatch_sniffer(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
         let at = [
             f64::from(pos[0]) + 0.5,
             f64::from(pos[1]) + 0.5,
             f64::from(pos[2]) + 0.5,
         ];
         if let Some(id) = self.spawn_mob_raw("minecraft:sniffer", at, true)
-            && let Some(m) = self
-                .common
-                .lv
+            && let Some(m) = lp.common.lv
                 .entities
                 .mobs
                 .iter_mut()
                 .find(|m| m.core.id == id)
         {
             m.extra.age = sniffer::BABY_START_AGE;
-            let yaw = self.common.lv.world.random.next_float() * 360.0 - 180.0;
+            let yaw = lp.common.lv.world.random.next_float() * 360.0 - 180.0;
             m.yaw = yaw;
             m.body_yaw = yaw;
             m.head_yaw = yaw;
@@ -41,7 +39,7 @@ impl ServerGame<'_> {
     }
     /// The sniffer's server-side digging effects: `Sniffer.onDiggingStart`
     /// entity event 63 and periodic `minecraft:entity_action` vibrations.
-    pub fn tick_sniffer_server(&mut self) {
+    pub fn tick_sniffer_server(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         assert!(
             self.is_logical_server(),
             "tick_sniffer_server called on Client role"
@@ -50,8 +48,8 @@ impl ServerGame<'_> {
         if players.is_empty() {
             return;
         }
-        for i in 0..self.common.lv.entities.mobs.len() {
-            let m = &self.common.lv.entities.mobs[i];
+        for i in 0..lp.common.lv.entities.mobs.len() {
+            let m = &lp.common.lv.entities.mobs[i];
             if m.species() != Species::Sniffer
                 || !m.alive()
                 || !players
@@ -70,12 +68,12 @@ impl ServerGame<'_> {
                 && ms == 0
             {
                 // Sniffer.onDiggingStart: broadcast entity event 63.
-                self.lan_entity_event(id as i32, 63, at);
+                self.lan_entity_event(lp, id as i32, 63, at);
             }
             // GameEvent.ENTITY_ACTION for the whole dig, outside the dust window.
             if age.is_multiple_of(10) {
-                let head = sniffer::head_block(&self.common.lv.entities.mobs[i]);
-                self.post_block_game_event(
+                let head = sniffer::head_block(&lp.common.lv.entities.mobs[i]);
+                self.post_block_game_event(lp, 
                     "minecraft:entity_action",
                     head,
                     Some(Who::Mob(id)),

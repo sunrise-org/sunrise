@@ -554,7 +554,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 b.core.position.y + moved.y,
                 b.core.position.z + moved.z,
             );
-            let side = game_side!(lp.common; self, self.side_game_side_fields());
+            let side = game_side!(lp.common; self, self.side_game_side_fields(lp));
             let motion = sunrise_sim::motion::BodyMotion {
                 world: &lp.common.lv.world,
                 collision: self.collision,
@@ -595,9 +595,9 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             );
             b.core.velocity = self.side_finish_body_restitution(entity, b.core.position, response);
         }
-        self.body_motion(&lp.common, &game_side!(lp.common; self, self.side_game_side_fields()))
+        self.body_motion(&lp.common, &game_side!(lp.common; self, self.side_game_side_fields(lp)))
             .apply_block_speed(b.core.position, &mut b.core.velocity);
-        self.boat_step_on(&mut b);
+        self.boat_step_on(lp, &mut b);
         self.boat_stuck_in_blocks(&lp.common, &mut b);
         b
     }
@@ -608,13 +608,13 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `AbstractBoat.canAddPassenger`: a seat is free and the boat is not under water.
-    fn boat_has_room(&self, i: usize) -> bool {
-        self.side_boat_has_room(i)
+    fn boat_has_room(&self, lp: &crate::game::Turn<Self::TurnSide>, i: usize) -> bool {
+        self.side_boat_has_room(lp, i)
     }
 
     /// Where the player in boat `i` sits: in the middle alone, in front of a mob.
-    fn player_boat_seat(&self, i: usize) -> Vec3 {
-        self.side_player_boat_seat(i)
+    fn player_boat_seat(&self, lp: &crate::game::Turn<Self::TurnSide>, i: usize) -> Vec3 {
+        self.side_player_boat_seat(lp, i)
     }
 
     /// `Entity.handleOnInsideBubbleColumn`.
@@ -642,9 +642,9 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         });
     }
 
-    fn boat_step_on(&mut self, boat: &mut Boat) {
+    fn boat_step_on(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, boat: &mut Boat) {
         let mut velocity = boat.core.velocity;
-        let writes = self.body_step_on(
+        let writes = self.body_step_on(lp, 
             (boat.core.id, boat.entity_type_name()),
             (boat.core.position, boat.bounds()),
             &boat.ground,
@@ -666,7 +666,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 (b.core.position, b.bounds()),
                 b.ground,
             );
-            let writes = self.body_step_on((id, &kind), footprint, &ground, &mut velocity);
+            let writes = self.body_step_on(lp, (id, &kind), footprint, &ground, &mut velocity);
             let (writes, hurts) = split_boat_contact_hurts(writes);
             lp.common.lv
                 .entities

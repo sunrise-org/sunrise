@@ -16,7 +16,7 @@ impl crate::game::ServerGame<'_> {
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn notify_block_exploded(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         explosion: &mod_api::ExplosionStart<'_>,
@@ -30,8 +30,8 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let block_entity = self
-            .level(self.common.lv.dim.id())
-            .and_then(|level| self.block_entity(level, pos));
+            .level(lp.common.lv.dim.id())
+            .and_then(|level| self.block_entity(lp, level, pos));
         self.contained_block_exploded(
             BlockPos::new(pos[0], pos[1], pos[2]),
             state,

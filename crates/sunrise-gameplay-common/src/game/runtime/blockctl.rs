@@ -58,7 +58,7 @@ pub trait BlockctlGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             .world
             .block_entities
             .remove(&(pos[0], pos[1], pos[2]));
-        self.level_set(pos, state)?;
+        self.level_set(lp, pos, state)?;
         if !lp.common.lv.world.block_entities.stateful_entity(state.0)
             && let Some(entity) = self.new_block_entity_for_state(lp, state)
         {

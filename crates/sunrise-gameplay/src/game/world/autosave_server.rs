@@ -59,12 +59,12 @@ impl crate::game::ServerGame<'_> {
             self.server.ticks_until_autosave = interval;
         }
     }
-    pub fn save_game_metadata(&mut self) -> Result<()> {
-        let owner_saved = self.save_placed_players();
-        self.save_world_metadata(owner_saved)
+    pub fn save_game_metadata(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
+        let owner_saved = self.save_placed_players(lp);
+        self.save_world_metadata(lp, owner_saved)
     }
 
-    pub(in crate::game) fn save_placed_players(&mut self) -> bool {
+    pub(in crate::game) fn save_placed_players(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {
         let mut owner_saved = false;
         if self
             .common
@@ -73,13 +73,13 @@ impl crate::game::ServerGame<'_> {
             .writes_singleplayer_player()
             && !self.server.crash_save.keep_owner_file
         {
-            let stored_owner = self.store_owner();
+            let stored_owner = self.store_owner(lp);
 
             if stored_owner.is_some()
-                || (self.server.lan.is_none() && self.common.pl.player.is_some())
+                || (self.server.lan.is_none() && lp.common.pl.player.is_some())
             {
                 if stored_owner.is_none() {
-                    self.sync_level();
+                    self.sync_level(lp);
                 }
 
                 let _ = self.finish_player_autosaves(true);
@@ -90,8 +90,8 @@ impl crate::game::ServerGame<'_> {
                 {
                     Ok(()) => {
                         owner_saved = true;
-                        self.save_stats();
-                        self.save_advancements();
+                        self.save_stats(lp);
+                        self.save_advancements(lp);
                         if let Some((uuid, name)) = stored_owner {
                             let directory =
                                 sunrise_sim::lan::playerdata::directory(&self.server.world_root);
@@ -121,7 +121,7 @@ impl crate::game::ServerGame<'_> {
                                 "advancement selector model raw: {}",
                                 serde_json::json!({"conn":g.conn,"name":g.name,
                                     "uuid":sunrise_protocol::crypto::uuid_string(g.uuid),
-                                    "game_time":self.common.lv.world.game_time,
+                                    "game_time":lp.common.lv.world.game_time,
                                     "progress":g.advancements.to_json(&self.common.adv.tree, sunrise_world::DATA_VERSION)})
                             );
                         }
@@ -151,7 +151,7 @@ impl crate::game::ServerGame<'_> {
         owner_saved
     }
 
-    pub(in crate::game) fn save_world_metadata(&mut self, owner_saved: bool) -> Result<()> {
+    pub(in crate::game) fn save_world_metadata(&mut self, lp: &mut crate::game::server_side::ServerTurn, owner_saved: bool) -> Result<()> {
         self.save_maps();
         self.save_random_sequences();
         self.save_fight();
@@ -161,7 +161,7 @@ impl crate::game::ServerGame<'_> {
         self.save_bossbars();
         self.save_schedule();
         self.save_warden_tracker();
-        self.sync_world_level_data();
+        self.sync_world_level_data(lp);
         if self
             .common
             .options
@@ -177,7 +177,7 @@ impl crate::game::ServerGame<'_> {
                 .level
                 .write_without_player(&self.server.world_root)?;
         }
-        self.save_world_state();
+        self.save_world_state(lp);
         Ok(())
     }
 }

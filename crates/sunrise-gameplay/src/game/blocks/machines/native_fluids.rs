@@ -175,15 +175,15 @@ fn write_tanks(nbt: &mut Compound, tanks: &[Tank]) {
 // Native mods use these; nothing in Sunrise does.
 impl ServerGame<'_> {
     /// What holds fluids at `pos` in the level in place: a mod block's tanks, or a cauldron.
-    fn native_fluid_at(&self, pos: [i32; 3]) -> Option<FluidAt> {
+    fn native_fluid_at(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3]) -> Option<FluidAt> {
         if !self.native_simulates() {
             return None;
         }
         let key = (pos[0], pos[1], pos[2]);
-        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
-        if let Some(tanks) = self.common.lv.world.block_entities.mod_fluids(state.0) {
+        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
+        if let Some(tanks) = lp.common.lv.world.block_entities.mod_fluids(state.0) {
             return matches!(
-                self.lv.world.block_entities.get(&key),
+                lp.common.lv.world.block_entities.get(&key),
                 Some(sunrise_level::containers::BlockEntity::Mod(_))
             )
             .then(|| FluidAt::Mod(Arc::clone(tanks)));
@@ -203,7 +203,7 @@ impl ServerGame<'_> {
         Some(FluidAt::Cauldron(CauldronFluids { contents, held }))
     }
     /// The cauldron at `pos` set to hold what `to` holds. Whether it changed.
-    fn cauldron_set(&mut self, pos: [i32; 3], to: &CauldronFluids) -> bool {
+    fn cauldron_set(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], to: &CauldronFluids) -> bool {
         let mut properties = std::collections::BTreeMap::new();
         let name = match to.held() {
             None | Some((_, 0)) => EMPTY_CAULDRON,
@@ -219,15 +219,13 @@ impl ServerGame<'_> {
             properties: properties.into(),
         };
         match self.common.pack.assets.registry.resolve(&state) {
-            Ok(id) => self.journal_set_block(pos, id),
+            Ok(id) => self.journal_set_block(lp, pos, id),
             Err(_) => false,
         }
     }
     /// The saved tanks of the mod block entity at `pos`, `n` of them.
-    pub fn tank_state(&self, pos: [i32; 3], n: usize) -> Option<Vec<Tank>> {
-        match self
-            .common
-            .lv
+    pub fn tank_state(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3], n: usize) -> Option<Vec<Tank>> {
+        match lp.common.lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))?
@@ -237,10 +235,8 @@ impl ServerGame<'_> {
         }
     }
     /// Read one tank directly from the authoritative NBT without copying its list.
-    fn tank_entry(&self, pos: [i32; 3], index: usize) -> Option<(Option<&JavaString>, i32)> {
-        let BlockEntity::Mod(entity) = self
-            .common
-            .lv
+    fn tank_entry<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, pos: [i32; 3], index: usize) -> Option<(Option<&'a JavaString>, i32)> {
+        let BlockEntity::Mod(entity) = lp.common.lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))?
@@ -276,40 +272,39 @@ impl ServerGame<'_> {
     }
 
     /// `tank_state`'s writer.
-    pub fn set_tank_state(&mut self, pos: [i32; 3], state: &[Tank]) {
+    pub fn set_tank_state(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], state: &[Tank]) {
         let key = (pos[0], pos[1], pos[2]);
         self.journal_block_entity(key);
-        if let Some(BlockEntity::Mod(m)) = self.common.lv.world.block_entities.get_mut(&key) {
+        if let Some(BlockEntity::Mod(m)) = lp.common.lv.world.block_entities.get_mut(&key) {
             write_tanks(&mut m.nbt, state);
-            self.common
-                .lv
+            lp.common.lv
                 .world
                 .modified
                 .insert((key.0 >> 4, key.2 >> 4));
         }
     }
     /// The tanks the game's own fluid capability reaches at `at`: in the level in place only.
-    fn capability_tanks(&self, at: BlockSide) -> Option<FluidAt> {
-        if !self.level_in_place(at.level) {
+    fn capability_tanks(&self, lp: &crate::game::server_side::ServerTurn, at: BlockSide) -> Option<FluidAt> {
+        if !self.level_in_place(lp, at.level) {
             return None;
         }
-        self.native_fluid_at(at.pos)
+        self.native_fluid_at(lp, at.pos)
     }
     /// How many tanks of the block at `at` in the level in place its side reaches
     /// (none: every tank), for the game's own fluid capability: a mod block's by its table, a
     /// cauldron's one. None where no tanks are.
-    pub(in crate::game) fn fluid_tank_count(&self, at: BlockSide) -> Option<usize> {
-        match self.capability_tanks(at)? {
+    pub(in crate::game) fn fluid_tank_count(&self, lp: &crate::game::server_side::ServerTurn, at: BlockSide) -> Option<usize> {
+        match self.capability_tanks(lp, at)? {
             FluidAt::Mod(tanks) => Some(side_tanks(&tanks, at.side).count()),
             FluidAt::Cauldron(_) => Some(1),
         }
     }
     /// What tank `tank` of those `at`'s side reaches holds (`fluid_tank_count`).
-    pub(in crate::game) fn fluid_tank(&self, at: BlockSide, tank: usize) -> Option<FluidStack> {
-        match self.capability_tanks(at)? {
+    pub(in crate::game) fn fluid_tank(&self, lp: &crate::game::server_side::ServerTurn, at: BlockSide, tank: usize) -> Option<FluidStack> {
+        match self.capability_tanks(lp, at)? {
             FluidAt::Mod(tanks) => {
                 let real = side_tanks(&tanks, at.side).nth(tank)?;
-                let (fluid, amount) = self.tank_entry(at.pos, real)?;
+                let (fluid, amount) = self.tank_entry(lp, at.pos, real)?;
                 let amount = u32::try_from(amount).ok().filter(|&amount| amount > 0)?;
                 let id = &fluid?.0;
                 let identity = fluid_identity(id)?;
@@ -335,12 +330,12 @@ impl ServerGame<'_> {
     /// full; none for another tank, a drain-only one, or a fluid the tanks there don't take:
     /// one with no cauldron content, or with components into a mod block's tanks.
     pub(in crate::game) fn fluid_tank_capacity(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         at: BlockSide,
         tank: usize,
         fluid: Option<&FluidStack>,
     ) -> u32 {
-        match self.capability_tanks(at) {
+        match self.capability_tanks(lp, at) {
             Some(at) if fluid.is_some_and(|fluid| !game_holds(fluid, &at)) => 0,
             Some(FluidAt::Mod(tanks)) => side_tanks(&tanks, at.side)
                 .nth(tank)
@@ -362,7 +357,7 @@ impl ServerGame<'_> {
     /// discarding the fluid's components. What didn't fit. The write is kept by
     /// transaction `tx`.
     pub(in crate::game) fn fluid_tank_insert(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         at: BlockSide,
         tank: usize,
         fluid: FluidStack,
@@ -375,7 +370,7 @@ impl ServerGame<'_> {
             return None;
         }
         let amount = mb(fluid.amount);
-        let took = match self.capability_tanks(at) {
+        let took = match self.capability_tanks(lp, at) {
             Some(at) if !game_holds(&fluid, &at) => 0,
             Some(FluidAt::Mod(tanks)) => {
                 let real = side_tanks(&tanks, at.side)
@@ -384,7 +379,7 @@ impl ServerGame<'_> {
                 let Some(real) = real else {
                     return Some(fluid);
                 };
-                let Some((held, current)) = self.tank_entry(at.pos, real) else {
+                let Some((held, current)) = self.tank_entry(lp, at.pos, real) else {
                     return Some(fluid);
                 };
                 if current > 0
@@ -397,14 +392,14 @@ impl ServerGame<'_> {
                 let room = i64::from(tanks.tanks[real].max(0)) - i64::from(current);
                 let add = room.clamp(0, i64::from(amount)) as i32;
                 if add > 0 {
-                    let Some(mut state) = self.tank_state(at.pos, tanks.tanks.len()) else {
+                    let Some(mut state) = self.tank_state(lp, at.pos, tanks.tanks.len()) else {
                         return Some(fluid);
                     };
                     state[real] = (
                         Some(mod_api::__private::fluid_identity_name(&fluid.fluid)),
                         current + add,
                     );
-                    self.set_tank_state(at.pos, &state);
+                    self.set_tank_state(lp, at.pos, &state);
                 }
                 add
             }
@@ -413,7 +408,7 @@ impl ServerGame<'_> {
                     .expect("resolved fluid key"),
                 amount,
             ) {
-                Some((took, to)) if self.cauldron_set(at.pos, &to) => took,
+                Some((took, to)) if self.cauldron_set(lp, at.pos, &to) => took,
                 _ => 0,
             },
             _ => 0,
@@ -425,7 +420,7 @@ impl ServerGame<'_> {
     /// drainable tank, a cauldron by its content's whole levels (water's thirds, lava only
     /// whole). What came out. The write is kept by transaction `tx`.
     pub(in crate::game) fn fluid_tank_extract(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         at: BlockSide,
         tank: usize,
         max: u32,
@@ -435,15 +430,15 @@ impl ServerGame<'_> {
             return None;
         }
         let max = mb(max);
-        match self.capability_tanks(at)? {
+        match self.capability_tanks(lp, at)? {
             FluidAt::Mod(tanks) => {
                 let real = side_tanks(&tanks, at.side)
                     .nth(tank)
                     .filter(|real| tanks.outputs.contains(real))?;
-                let (name, amount) = self.tank_entry(at.pos, real)?;
+                let (name, amount) = self.tank_entry(lp, at.pos, real)?;
                 let id = &name?.0;
                 let identity = fluid_identity(id)?;
-                let mut state = self.tank_state(at.pos, tanks.tanks.len())?;
+                let mut state = self.tank_state(lp, at.pos, tanks.tanks.len())?;
                 let entry = &mut state[real];
                 let take = amount.clamp(0, max);
                 if take == 0 {
@@ -453,7 +448,7 @@ impl ServerGame<'_> {
                 if entry.1 == 0 {
                     entry.0 = None;
                 }
-                self.set_tank_state(at.pos, &state);
+                self.set_tank_state(lp, at.pos, &state);
                 Some(FluidStack {
                     fluid: identity,
                     amount: take.unsigned_abs(),
@@ -463,7 +458,7 @@ impl ServerGame<'_> {
             FluidAt::Cauldron(cauldron) if tank == 0 => {
                 let (fluid, took, to) = cauldron.drain(max)?;
                 let key = mod_api::__private::fluid_key(fluid)?;
-                self.cauldron_set(at.pos, &to)
+                self.cauldron_set(lp, at.pos, &to)
                     .then(|| FluidStack::new(key, took.unsigned_abs()))
             }
             FluidAt::Cauldron(_) => None,

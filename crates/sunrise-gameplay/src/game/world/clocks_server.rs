@@ -4,7 +4,7 @@ use sunrise_gameplay_common::game::clocks::HubClockSnapshot;
 
 impl crate::game::ServerGame<'_> {
     /// Advance every world clock (`ServerClockManager.tick`) when `advance_time` allows it.
-    pub fn advance_clock(&mut self) {
+    pub fn advance_clock(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         if !self
             .common
             .ui
@@ -39,15 +39,15 @@ impl crate::game::ServerGame<'_> {
             state.partial += state.rate;
             let whole = state.partial.floor();
             state.partial -= whole;
-            let total = self.common.command_clock_time(&name) + whole as i64;
-            self.common.set_command_clock_time(&name, total);
+            let total = self.common.command_clock_time(&lp.common, &name) + whole as i64;
+            self.common.set_command_clock_time(&mut lp.common, &name, total);
         }
         self.sync_hub_clocks();
     }
     /// The LAN hub's time packets, read from the clocks without touching the hub.
-    pub(in crate::game::server_side) fn hub_clock_snapshot(&mut self) -> HubClockSnapshot {
+    pub(in crate::game::server_side) fn hub_clock_snapshot(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> HubClockSnapshot {
         let active = self.common.active_clock().to_owned();
-        let overworld = self.common.command_clock_time(OVERWORLD_CLOCK);
+        let overworld = self.common.command_clock_time(&lp.common, OVERWORLD_CLOCK);
         let advancing = self
             .common
             .ui
@@ -62,7 +62,7 @@ impl crate::game::ServerGame<'_> {
             }
         };
         let rate = guest_rate(self.common.command_clock_state(&active));
-        let end_total = self.common.command_clock_time("minecraft:the_end");
+        let end_total = self.common.command_clock_time(&lp.common, "minecraft:the_end");
         let others: Vec<(String, i64, f32)> = std::iter::once((
             "minecraft:the_end".to_owned(),
             end_total,

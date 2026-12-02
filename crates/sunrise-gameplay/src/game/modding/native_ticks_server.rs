@@ -9,32 +9,32 @@ pub(in crate::game) fn other_ticks(kind: &str) -> bool {
 }
 
 impl ServerGame<'_> {
-    pub(in crate::game) fn server_tick_uses_server_sections(&self) -> bool {
-        self.entity_section_scope().is_some()
+    pub(in crate::game) fn server_tick_uses_server_sections(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
+        self.entity_section_scope(lp).is_some()
     }
 
     /// The entity the server keeps unsimulated at `others[i]` (`other_ticks`), at its own place
     /// in the join order: its Pre, then its Post, as nothing of it moves in between. One the Pre
     /// canceled or took out of the level hears no Post.
-    pub(in crate::game) fn native_other_tick_alone(&mut self, told: Told, i: usize) {
+    pub(in crate::game) fn native_other_tick_alone(&mut self, lp: &mut crate::game::server_side::ServerTurn, told: Told, i: usize) {
         if !told.listening() {
             return;
         }
         let mut buffers = std::mem::take(&mut self.common.creatures.tick_hooks);
         let (id, join) = (
-            self.server.lv.others.0[i].id,
-            self.server.lv.others.0[i].join,
+            lp.lv.others.0[i].id,
+            lp.lv.others.0[i].join,
         );
         buffers.name.clear();
-        buffers.name.push_str(&self.server.lv.others.0[i].kind);
+        buffers.name.push_str(&lp.lv.others.0[i].kind);
         let mut round = TickRound {
             told,
             ..TickRound::default()
         };
-        if self.native_tick_pre_one(&mut round, id, &buffers.name)
-            && self.server.lv.others.0.locate(join).is_some()
+        if self.native_tick_pre_one(lp, &mut round, id, &buffers.name)
+            && lp.lv.others.0.locate(join).is_some()
         {
-            self.native_tick_post_one(&round, id, &buffers.name);
+            self.native_tick_post_one(lp, &round, id, &buffers.name);
         }
         buffers.name.clear();
         self.common.creatures.tick_hooks = buffers;

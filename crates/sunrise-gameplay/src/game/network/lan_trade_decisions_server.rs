@@ -20,24 +20,24 @@ use sunrise_sim::{
 impl crate::game::ServerGame<'_> {
     /// Install only the writes calculated by the plan.
     pub(in crate::game::server_side) fn apply_merchant_take(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         reads: &TakeReads,
         mut plan: TakePlan,
     ) {
         let conn = reads.conn;
         let mob = reads.identity.target.id();
-        self.journal_guest_merchant(conn);
+        self.journal_guest_merchant(lp, conn);
         // The crafted stats run in fire for a take and are already consumed in that case.
         let crafted = std::mem::take(&mut plan.menu.crafted_counts);
         if !crafted.is_empty() {
-            self.as_guest(conn, |g, lp| {
+            self.as_guest(lp, conn, |g, lp| {
                 for (item, count) in crafted {
-                    g.award_stat("crafted", &item, count);
+                    g.award_stat(lp, "crafted", &item, count);
                 }
             });
         }
-        self.register_exploration_maps(plan.made);
-        let (session, _) = self.merchant_apply(
+        self.register_exploration_maps(lp, plan.made);
+        let (session, _) = self.merchant_apply(lp, 
             plan.menu.merchant.take().expect("planned merchant"),
             Some(mob),
             sunrise_sim::merchant::TradeFeedback::Current,
@@ -65,11 +65,11 @@ impl crate::game::ServerGame<'_> {
         gm.slots = std::array::from_fn(|slot| plan.menu.slot(slot).cloned());
         gm.drag = plan.menu.quick_craft_state();
         gm.merchant.session = session;
-        self.merchant_drops(conn, std::mem::take(&mut plan.menu.dropped));
+        self.merchant_drops(lp, conn, std::mem::take(&mut plan.menu.dropped));
     }
-    pub(in crate::game) fn commit_merchant_effect(&mut self, effect: Effect) {
+    pub(in crate::game) fn commit_merchant_effect(&mut self, lp: &mut crate::game::server_side::ServerTurn, effect: Effect) {
         match effect {
-            Effect::Orb(at, value) => self.add_orb(at, value),
+            Effect::Orb(at, value) => self.add_orb(lp, at, value),
             Effect::Drops(conn, stacks) => {
                 if let Some(gi) = self
                     .server
@@ -77,11 +77,11 @@ impl crate::game::ServerGame<'_> {
                     .as_ref()
                     .and_then(|h| h.hub.guests.iter().position(|g| g.conn == conn))
                 {
-                    self.drop_guest_items(gi, stacks);
+                    self.drop_guest_items(lp, gi, stacks);
                 }
             }
             Effect::Reward(uuid, advancement) => {
-                self.native_as_player(uuid, |game, lp| game.commit_merchant_reward(&advancement));
+                self.native_as_player(lp, uuid, |game, lp| game.commit_merchant_reward(lp, &advancement));
             }
         }
     }
@@ -94,19 +94,19 @@ impl crate::game::ServerGame<'_> {
                 .get_or_insert_with(|| self.server.rand_sequences.clone());
         }
     }
-    pub fn lan_merchant_click(&mut self, conn: u32, p: &play::ContainerClick) -> bool {
+    pub fn lan_merchant_click(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, p: &play::ContainerClick) -> bool {
         let input = match (p.slot, p.input) {
             (2, 0) => Input::Pickup,
             (2, 1) => Input::QuickMove,
             (2, 2) => Input::Swap,
             (2, 4) => Input::Throw,
-            _ => return self.lan_merchant_click_plain(conn, p),
+            _ => return self.lan_merchant_click_plain(lp, conn, p),
         };
         if self.menu_click_in_progress(conn) {
             return true;
         }
         if !mod_api::__private::listened(mod_api::HookId::TradeWithVillager) {
-            return self.lan_merchant_click_plain(conn, p);
+            return self.lan_merchant_click_plain(lp, conn, p);
         }
         let Some(mob) = self.server.lan.as_ref().and_then(|host| {
             let gm = host.menus.get(&conn)?.merchant.as_ref()?;
@@ -115,11 +115,9 @@ impl crate::game::ServerGame<'_> {
                 .then_some(gm.merchant.mob)
                 .flatten()
         }) else {
-            return self.lan_merchant_click_plain(conn, p);
+            return self.lan_merchant_click_plain(lp, conn, p);
         };
-        if self
-            .common
-            .lv
+        if lp.common.lv
             .entities
             .mobs
             .iter()
@@ -132,7 +130,7 @@ impl crate::game::ServerGame<'_> {
                 )
             })
         {
-            return self.lan_merchant_click_plain(conn, p);
+            return self.lan_merchant_click_plain(lp, conn, p);
         }
         let Some(actor) = self.guest_actor(conn) else {
             self.resend_merchant_take(conn, p.container);
@@ -154,7 +152,7 @@ impl crate::game::ServerGame<'_> {
             .or_default()
             .merchant
             .id();
-        self.storage_scope(|game, lp, _| {
+        self.storage_scope(lp, |game, lp, _| {
             game.journal_guest_merchant(conn);
             let level = game.transactions.last_mut().unwrap();
             level.trades.active = Some(conn);
@@ -186,7 +184,7 @@ impl crate::game::ServerGame<'_> {
         self.send_merchant_take(conn, window, true);
     }
     pub(in crate::game::server_side) fn run_merchant_take(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         p: &play::ContainerClick,
         input: Input,
@@ -198,7 +196,7 @@ impl crate::game::ServerGame<'_> {
         let mut stacked = None::<StackedOutcome>;
         if input == Input::Pickup && sunrise_gameplay_common::game::stacked_listened() {
             let mut seen = None;
-            self.lan_merchant_op_with(
+            self.lan_merchant_op_with(lp, 
                 conn,
                 Some(p.container),
                 false,
@@ -213,7 +211,7 @@ impl crate::game::ServerGame<'_> {
                 let hub_generation = host.hub.guest(conn).expect("planned guest").menu_generation;
                 // The shared pickup decision checks its journal epoch as well as these stacks.
                 let (same, resolved_slot, primary) = (frozen.clone(), frozen.slot, frozen.primary);
-                if self.stacked_pickup(
+                if self.stacked_pickup(lp, 
                     route,
                     frozen,
                     |game, lp| {
@@ -231,7 +229,7 @@ impl crate::game::ServerGame<'_> {
                     },
                     |game, lp, carried, clicked| {
                         let mut took = false;
-                        let _ = game.lan_merchant_op_with(
+                        let _ = game.lan_merchant_op_with(lp, 
                             conn,
                             Some(p.container),
                             false,
@@ -290,7 +288,7 @@ impl crate::game::ServerGame<'_> {
                 .map_or(MerchantRun::Plain, |s| MerchantRun::Decided(Some(s)));
             let mut moved = None;
             let map_id = self.peek_map_id();
-            let Some((menu, made)) = self.read_merchant_menu(conn, gm, run, |menu, env| {
+            let Some((menu, made)) = self.read_merchant_menu(lp, conn, gm, run, |menu, env| {
                 moved =
                     menu.merchant_result_step(env, button, input, previous.as_ref(), throw_amount);
             }) else {
@@ -326,34 +324,33 @@ impl crate::game::ServerGame<'_> {
                 player_slots,
                 offhand,
             };
-            if !reads.fresh(self) {
+            if !reads.fresh(lp, self) {
                 return false;
             }
             let Some((index, offer)) = trade else {
                 // Untaken/handled cases can still have a cursor change, but no trade hook.
-                self.apply_merchant_take(&reads, plan);
+                self.apply_merchant_take(lp, &reads, plan);
                 break;
             };
             let plan = RefCell::new(Some(plan));
             let mut changed = false;
-            let accepted = self.decided_action_on(
+            let accepted = self.decided_action_on(lp, 
                 "trade_with_villager",
                 DecidedTarget { route, identity },
                 Epoch::Player,
-                |game| reads.fresh(game),
+                |game| reads.fresh(lp, game),
                 |game| {
                     let mut slot = plan.borrow_mut();
                     let plan = slot.as_mut().expect("frozen trade");
                     let crafted = std::mem::take(&mut plan.menu.crafted_counts);
                     if !crafted.is_empty() {
-                        game.as_guest(conn, |g, lp| {
+                        game.as_guest(lp, conn, |g, lp| {
                             for (item, count) in crafted {
-                                g.award_stat("crafted", &item, count);
+                                g.award_stat(lp, "crafted", &item, count);
                             }
                         });
                     }
-                    let kind = game
-                        .lv
+                    let kind = lp.common.lv
                         .entities
                         .mobs
                         .iter()
@@ -363,9 +360,9 @@ impl crate::game::ServerGame<'_> {
                         return Reply::Failed;
                     };
                     let mut answer = (*offer).clone();
-                    let Some(outcome) = game.as_guest(conn, |g, lp| {
-                        g.record_merchant_trade(Some(mob), &offer.result);
-                        g.native_trade_with_villager(mob, &kind, &mut answer)
+                    let Some(outcome) = game.as_guest(lp, conn, |g, lp| {
+                        g.record_merchant_trade(lp, Some(mob), &offer.result);
+                        g.native_trade_with_villager(lp, mob, &kind, &mut answer)
                     }) else {
                         return Reply::Failed;
                     };
@@ -387,7 +384,7 @@ impl crate::game::ServerGame<'_> {
                         Err(reason) => Reply::Invalid(reason),
                     }
                 },
-                |game| game.apply_merchant_take(&reads, plan.take().expect("one frozen take")),
+                |game| game.apply_merchant_take(lp, &reads, plan.take().expect("one frozen take")),
             );
             if !accepted {
                 return false;
@@ -431,7 +428,7 @@ impl crate::game::ServerGame<'_> {
     }
 }
 
-pub(in crate::game) fn rollback_trade_journal(
+pub(in crate::game) fn rollback_trade_journal(lp: &mut crate::game::server_side::ServerTurn, 
     journal: Journal,
     game: &mut crate::game::ServerGame<'_>,
 ) {
@@ -487,7 +484,7 @@ pub(in crate::game) fn rollback_trade_journal(
             variant,
             villager,
         } = *kept;
-        if let Some(m) = game.lv.entities.mobs.iter_mut().find(|m| m.core.id == id) {
+        if let Some(m) = lp.common.lv.entities.mobs.iter_mut().find(|m| m.core.id == id) {
             m.random = random;
             m.ambient_timer = timer;
             m.extra.trade = trade;
@@ -504,7 +501,7 @@ pub(in crate::game) fn rollback_trade_journal(
 }
 
 impl TakeReads {
-    pub(in crate::game) fn fresh(&self, game: &crate::game::ServerGame<'_>) -> bool {
+    pub(in crate::game) fn fresh(&self, lp: &crate::game::server_side::ServerTurn, game: &crate::game::ServerGame<'_>) -> bool {
         let Some(host) = game.server.lan.as_ref() else {
             return false;
         };
@@ -520,8 +517,7 @@ impl TakeReads {
                         .as_ref()
                         .is_some_and(|gm| gm.window == self.window && gm.merchant.mob == Some(mob))
             })
-            && game
-                .lv
+            && lp.common.lv
                 .entities
                 .mobs
                 .iter()

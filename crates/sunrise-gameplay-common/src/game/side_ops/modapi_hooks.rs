@@ -11,8 +11,8 @@ pub trait ModapiHooksSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_has_remote(self.side_state())
     }
 
-    fn side_fire_pending_block_entity_loads(&mut self) {
-        <Self::State as SideOps>::side_fire_pending_block_entity_loads(self)
+    fn side_fire_pending_block_entity_loads(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        <Self::State as SideOps>::side_fire_pending_block_entity_loads(lp, self)
     }
 
     fn side_creative_holders(&self) -> Option<Holders> {
@@ -40,28 +40,28 @@ pub trait ModapiHooksSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_sync_native_setting_ui_row(self, owner, spec, value);
     }
 
-    fn side_ask_swim_eligibility(&self, check: SwimmingCheck) -> Option<bool> {
-        <Self::State as SideOps>::side_ask_swim_eligibility(self, check)
+    fn side_ask_swim_eligibility(&self, lp: &crate::game::Turn<Self::TurnSide>, check: SwimmingCheck) -> Option<bool> {
+        <Self::State as SideOps>::side_ask_swim_eligibility(lp, self, check)
     }
 
     fn side_acting_id(&mut self) -> u128 {
         <Self::State as SideOps>::side_acting_id(self)
     }
 
-    fn side_clicker(&mut self) -> (u128, i32) {
-        <Self::State as SideOps>::side_clicker(self)
+    fn side_clicker(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) -> (u128, i32) {
+        <Self::State as SideOps>::side_clicker(lp, self)
     }
 
     fn side_acting_or_local_player(&self) -> Option<PlayerRef> {
         <Self::State as SideOps>::side_acting_or_local_player(self)
     }
 
-    fn side_chunks_loaded(&mut self) {
-        <Self::State as SideOps>::side_chunks_loaded(self)
+    fn side_chunks_loaded(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        <Self::State as SideOps>::side_chunks_loaded(lp, self)
     }
 
-    fn side_chunks_unloaded(&mut self, unloaded: &[Arc<Chunk>]) {
-        <Self::State as SideOps>::side_chunks_unloaded(self, unloaded)
+    fn side_chunks_unloaded(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, unloaded: &[Arc<Chunk>]) {
+        <Self::State as SideOps>::side_chunks_unloaded(lp, self, unloaded)
     }
 
     fn side_apply_after_use_components(&mut self, stack: &ItemStack) {
@@ -76,7 +76,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
 
     fn side_has_remote(&self) -> bool;
 
-    fn side_fire_pending_block_entity_loads(game: &mut Self::Game<'_>);
+    fn side_fire_pending_block_entity_loads(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
     fn side_creative_holders(game: &Self::Game<'_>) -> Option<Holders>;
     fn side_creative_catalog<'__side_g>(game: &'__side_g Self::Game<'_>)
     -> &'__side_g Arc<Catalog>;
@@ -88,11 +88,11 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         spec: &mod_api::SettingSpec,
         value: mod_api::SettingValue,
     );
-    fn side_ask_swim_eligibility(game: &Self::Game<'_>, check: SwimmingCheck) -> Option<bool>;
+    fn side_ask_swim_eligibility(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, check: SwimmingCheck) -> Option<bool>;
     fn side_acting_id(game: &mut Self::Game<'_>) -> u128;
-    fn side_clicker(game: &mut Self::Game<'_>) -> (u128, i32);
+    fn side_clicker(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>) -> (u128, i32);
     fn side_acting_or_local_player(game: &Self::Game<'_>) -> Option<PlayerRef>;
-    fn side_chunks_loaded(game: &mut Self::Game<'_>);
-    fn side_chunks_unloaded(game: &mut Self::Game<'_>, unloaded: &[Arc<Chunk>]);
+    fn side_chunks_loaded(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
+    fn side_chunks_unloaded(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, unloaded: &[Arc<Chunk>]);
     fn side_apply_after_use_components(game: &mut Self::Game<'_>, stack: &ItemStack);
 }

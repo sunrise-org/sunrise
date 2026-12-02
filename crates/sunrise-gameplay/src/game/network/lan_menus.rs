@@ -67,12 +67,12 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<R> {
         let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
         let dim = super::Dim::from_id(&guest.dimension);
-        if dim == self.common.lv.dim {
+        if dim == lp.common.lv.dim {
             return Some(run(self, lp));
         }
-        let back = self.enter_command_level(dim)?;
+        let back = self.enter_command_level(lp, dim)?;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(self, lp)));
-        self.enter_command_level(back);
+        self.enter_command_level(lp, back);
         match result {
             Ok(value) => Some(value),
             Err(payload) => std::panic::resume_unwind(payload),
@@ -80,7 +80,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn reply_predicted_menu_click(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         packet: &sunrise_protocol::packets::play::ContainerClick,
         changed: Vec<usize>,
@@ -88,20 +88,20 @@ impl crate::game::ServerGame<'_> {
         if self.common.transactions.is_empty() {
             if let Some(host) = self.server.lan.as_mut() {
                 host.hub
-                    .inventory_clicked(conn, packet, &self.common.lv.world, &changed);
+                    .inventory_clicked(conn, packet, &lp.common.lv.world, &changed);
             }
         } else {
-            self.reply_menu_click(conn, ClickReply::Predicted(packet.clone(), changed));
+            self.reply_menu_click(lp, conn, ClickReply::Predicted(packet.clone(), changed));
         }
     }
 
     pub(in crate::game) fn reply_menu_click_for(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         generation: u64,
         reply: ClickReply,
     ) {
-        self.after_commit(
+        self.after_commit(lp, 
             sunrise_gameplay_common::game::transactions::After::MenuClick(Box::new(
                 MenuClickReply {
                     conn,
@@ -112,20 +112,20 @@ impl crate::game::ServerGame<'_> {
         );
     }
 
-    pub(in crate::game) fn reply_menu_click(&mut self, conn: u32, reply: ClickReply) {
+    pub(in crate::game) fn reply_menu_click(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, reply: ClickReply) {
         if let Some(guest) = self
             .server
             .lan
             .as_ref()
             .and_then(|host| host.hub.guest(conn))
         {
-            self.reply_menu_click_for(conn, guest.menu_generation, reply);
+            self.reply_menu_click_for(lp, conn, guest.menu_generation, reply);
         }
     }
 
     /// Run `removed` only after the outermost commit. An abort keeps the current menu.
-    pub(in crate::game) fn request_menu_close(&mut self, conn: u32, window: i32, generation: u64) {
-        self.reply_menu_click_for(conn, generation, ClickReply::Close(window));
+    pub(in crate::game) fn request_menu_close(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, window: i32, generation: u64) {
+        self.reply_menu_click_for(lp, conn, generation, ClickReply::Close(window));
     }
 
     /// An open waits for its transaction or an older publication on the same connection.
@@ -133,13 +133,13 @@ impl crate::game::ServerGame<'_> {
         !self.common.transactions.is_empty() || self.server.menu_publications.contains_key(&conn)
     }
 
-    pub(in crate::game) fn defer_menu_open(&mut self, conn: u32, open: PendingMenuOpen) -> i32 {
+    pub(in crate::game) fn defer_menu_open(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, open: PendingMenuOpen) -> i32 {
         self.server.staged_menu_open = match self.server.staged_menu_open.checked_sub(1) {
             Some(next) if next < 0 => next,
             _ => -1,
         };
         let identity = self.server.staged_menu_open;
-        self.after_commit(
+        self.after_commit(lp, 
             sunrise_gameplay_common::game::transactions::After::MenuOpen(
                 conn,
                 identity,
@@ -162,7 +162,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn publish_menu_open(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         identity: i32,
         open: Box<PendingMenuOpen>,
@@ -176,7 +176,7 @@ impl crate::game::ServerGame<'_> {
                 open: Some(open),
             });
         }
-        self.drain_menu_opens(conn);
+        self.drain_menu_opens(lp, conn);
     }
 
     pub(in crate::game) fn hold_menu_opens(&mut self, conn: u32) -> MenuOpenHold {
@@ -199,20 +199,20 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The player is leaving: the opens held back never publish.
-    pub(in crate::game) fn discard_menu_opens(&mut self, MenuOpenHold(conn): MenuOpenHold) {
+    pub(in crate::game) fn discard_menu_opens(&mut self, lp: &mut crate::game::server_side::ServerTurn, MenuOpenHold(conn): MenuOpenHold) {
         if let Some(stream) = self.server.menu_publications.get_mut(&conn) {
             stream.queue.clear();
             stream.holds -= 1;
         }
-        self.drain_menu_opens(conn);
+        self.drain_menu_opens(lp, conn);
     }
 
-    pub(in crate::game) fn resume_menu_opens(&mut self, MenuOpenHold(conn): MenuOpenHold) {
+    pub(in crate::game) fn resume_menu_opens(&mut self, lp: &mut crate::game::server_side::ServerTurn, MenuOpenHold(conn): MenuOpenHold) {
         self.server.menu_publications.get_mut(&conn).unwrap().holds -= 1;
-        self.drain_menu_opens(conn);
+        self.drain_menu_opens(lp, conn);
     }
 
-    pub(in crate::game) fn drain_menu_opens(&mut self, conn: u32) {
+    pub(in crate::game) fn drain_menu_opens(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
         let Some(stream) = self.server.menu_publications.get_mut(&conn) else {
             return;
         };
@@ -240,7 +240,7 @@ impl crate::game::ServerGame<'_> {
                 .pop_front()
                 .and_then(|entry| entry.open)
                 .unwrap();
-            self.install_pending_menu_open(conn, *open);
+            self.install_pending_menu_open(lp, conn, *open);
         }
         let stream = self.server.menu_publications.get_mut(&conn).unwrap();
         stream.publishing = false;
@@ -249,7 +249,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(in crate::game) fn publish_menu_click(&mut self, reply: MenuClickReply) {
+    pub(in crate::game) fn publish_menu_click(&mut self, lp: &mut crate::game::server_side::ServerTurn, reply: MenuClickReply) {
         use sunrise_protocol::packets::play::{Clientbound as C, SetPlayerInventory};
         let MenuClickReply {
             conn,
@@ -257,7 +257,7 @@ impl crate::game::ServerGame<'_> {
             reply,
         } = reply;
         if let ClickReply::Close(window) | ClickReply::ClientClose(window) = reply {
-            self.close_guest_window(
+            self.close_guest_window(lp, 
                 conn,
                 window,
                 generation,
@@ -280,11 +280,11 @@ impl crate::game::ServerGame<'_> {
                 let window = host.hub.guests[i].menu.as_ref().map_or(0, |m| m.window);
                 if packet.container == window {
                     host.hub
-                        .inventory_clicked(conn, &packet, &self.common.lv.world, &changed);
+                        .inventory_clicked(conn, &packet, &lp.common.lv.world, &changed);
                 }
             }
             ClickReply::Resend(window) => {
-                self.with_own_record(i, |host, _, world| {
+                self.with_own_record(lp, i, |host, _, world| {
                     host.hub.resend_menu(conn, window, world);
                     Some(())
                 });

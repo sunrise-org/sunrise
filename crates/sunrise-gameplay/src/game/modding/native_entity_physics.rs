@@ -24,40 +24,36 @@ impl crate::game::ServerGame<'_> {
     /// constructor default (`true`) until then. An armor stand's is recomputed
     /// on load, so it keeps a written value only until then; a kind Sunrise
     /// does not simulate keeps it in its saved compound.
-    pub(in crate::game) fn entity_no_physics(&self, entity: EntityRef) -> Option<bool> {
-        match self.native_entity_target(entity)? {
-            Target::Player => Some(self.common.pl.player.as_ref()?.spectator),
+    pub(in crate::game) fn entity_no_physics(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<bool> {
+        match self.native_entity_target(lp, entity)? {
+            Target::Player => Some(lp.common.pl.player.as_ref()?.spectator),
             Target::Guest(conn) => Some(self.command_guest(conn)?.motion.as_deref()?.spectator),
             Target::Mob(id) => Some(
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .mobs
                     .iter()
                     .find(|m| m.core.id == id)?
                     .no_physics,
             ),
-            Target::General(id) => Some(self.lv.entities.general.row(id)?.no_physics),
+            Target::General(id) => Some(lp.common.lv.entities.general.row(id)?.no_physics),
             Target::Dragon(id) | Target::Cloud(id) | Target::Spawner(id) | Target::Bolt(id) => {
-                Some(self.stored_no_physics(id))
+                Some(self.stored_no_physics(lp, id))
             }
             Target::Projectile(id) => {
-                let p = self
-                    .common
-                    .lv
+                let p = lp.common.lv
                     .entities
                     .projectiles
                     .iter()
                     .find(|p| p.core.id == id)?;
                 match (&p.kind, &p.arrow) {
-                    (ProjectileKind::ShulkerBullet { .. }, _) => Some(self.stored_no_physics(id)),
+                    (ProjectileKind::ShulkerBullet { .. }, _) => Some(self.stored_no_physics(lp, id)),
                     (_, Some(arrow)) => Some(arrow.no_physics),
                     _ => None,
                 }
             }
             Target::Trident(id) => Some(
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .tridents
                     .iter()
@@ -65,9 +61,7 @@ impl crate::game::ServerGame<'_> {
                     .no_physics,
             ),
             Target::Stand(id) => {
-                let stand = self
-                    .common
-                    .lv
+                let stand = lp.common.lv
                     .entities
                     .armor_stands
                     .iter()
@@ -75,8 +69,7 @@ impl crate::game::ServerGame<'_> {
                 Some(stand.no_physics.unwrap_or(stand.marker || stand.no_gravity))
             }
             Target::Other(id) => Some(
-                self.common
-                    .lv
+                lp.common.lv
                     .persist
                     .raw
                     .get(&id)
@@ -89,9 +82,8 @@ impl crate::game::ServerGame<'_> {
     /// `Entity.noPhysics` for a kind that keeps no field of its own: the value
     /// a mod wrote, or the kind's constructor default (`true` for the dragon,
     /// an area-effect cloud, an ominous item spawner and a shulker bullet).
-    fn stored_no_physics(&self, id: u32) -> bool {
-        self.common
-            .lv
+    fn stored_no_physics(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
+        lp.common.lv
             .persist
             .no_physics
             .get(&id)
@@ -109,18 +101,16 @@ impl crate::game::ServerGame<'_> {
     /// dragon, an area-effect cloud, an ominous item spawner and a shulker
     /// bullet take the write, which replaces their constructor's `true`.
     pub(in crate::game) fn entity_set_no_physics(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         no_physics: bool,
     ) -> bool {
         if !self.common.is_logical_server() {
             return false;
         }
-        match self.native_entity_target(entity) {
+        match self.native_entity_target(lp, entity) {
             Some(Target::Mob(id)) => {
-                let Some(mob) = self
-                    .common
-                    .lv
+                let Some(mob) = lp.common.lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -134,20 +124,18 @@ impl crate::game::ServerGame<'_> {
                 mob.no_physics = no_physics;
                 true
             }
-            Some(Target::General(id)) => self.lv.entities.general.row_mut(id).is_some_and(|row| {
+            Some(Target::General(id)) => lp.common.lv.entities.general.row_mut(id).is_some_and(|row| {
                 row.no_physics = no_physics;
                 true
             }),
             Some(
                 Target::Dragon(id) | Target::Cloud(id) | Target::Spawner(id) | Target::Bolt(id),
             ) => {
-                self.common.lv.persist.no_physics.insert(id, no_physics);
+                lp.common.lv.persist.no_physics.insert(id, no_physics);
                 true
             }
             Some(Target::Projectile(id)) => {
-                let Some(index) = self
-                    .common
-                    .lv
+                let Some(index) = lp.common.lv
                     .entities
                     .projectiles
                     .iter()
@@ -156,21 +144,18 @@ impl crate::game::ServerGame<'_> {
                     return false;
                 };
                 if matches!(
-                    self.lv.entities.projectiles[index].kind,
+                    lp.common.lv.entities.projectiles[index].kind,
                     ProjectileKind::ShulkerBullet { .. }
                 ) {
-                    self.common.lv.persist.no_physics.insert(id, no_physics);
+                    lp.common.lv.persist.no_physics.insert(id, no_physics);
                     return true;
                 }
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .projectiles
                     .update(index, |p| p.set_no_physics(no_physics))
             }
-            Some(Target::Trident(id)) => self
-                .common
-                .lv
+            Some(Target::Trident(id)) => lp.common.lv
                 .entities
                 .tridents
                 .iter_mut()
@@ -179,9 +164,7 @@ impl crate::game::ServerGame<'_> {
                     t.set_no_physics(no_physics);
                     true
                 }),
-            Some(Target::Stand(id)) => self
-                .common
-                .lv
+            Some(Target::Stand(id)) => lp.common.lv
                 .entities
                 .armor_stands
                 .iter_mut()
@@ -191,11 +174,11 @@ impl crate::game::ServerGame<'_> {
                     true
                 }),
             Some(Target::Other(id)) => {
-                if !self.server.lv.others.0.iter().any(|o| o.id == id) {
+                if !lp.lv.others.0.iter().any(|o| o.id == id) {
                     return false;
                 }
                 use sunrise_core::nbt::Tag;
-                let mut compound = match self.common.lv.persist.raw.get(&id) {
+                let mut compound = match lp.common.lv.persist.raw.get(&id) {
                     Some(Tag::Compound(map)) => map.clone(),
                     _ => sunrise_core::nbt::Compound::new(),
                 };
@@ -204,8 +187,7 @@ impl crate::game::ServerGame<'_> {
                 } else {
                     compound.remove(&sunrise_core::nbt::JavaString::from("NoPhysics"));
                 }
-                self.common
-                    .lv
+                lp.common.lv
                     .persist
                     .raw
                     .insert(id, Tag::Compound(compound));
@@ -217,7 +199,7 @@ impl crate::game::ServerGame<'_> {
 
     /// `/kill` and the native discard drop a projectile from its list: the
     /// `noPhysics` write stored for a shulker bullet leaves with it.
-    pub(in crate::game::server_side) fn remove_projectile(&mut self, id: u32) {
+    pub(in crate::game::server_side) fn remove_projectile(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
         #[cfg(feature = "state-digest")]
         if crate::game::state_transcript::is_recording()
             && let Some(p) = self
@@ -235,26 +217,25 @@ impl crate::game::ServerGame<'_> {
                 None,
             );
         }
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .projectiles
             .retain(|p| p.core.id != id);
-        self.forget_entity(id);
+        self.forget_entity(lp, id);
     }
 
     /// A player's blow takes a projectile out at `i` (`hit_shulker_bullet`):
     /// the `noPhysics` write stored for a shulker bullet leaves with it.
-    pub(in crate::game::server_side) fn remove_projectile_at(&mut self, i: usize) -> Projectile {
-        let p = self.common.lv.entities.projectiles.remove(i);
+    pub(in crate::game::server_side) fn remove_projectile_at(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) -> Projectile {
+        let p = lp.common.lv.entities.projectiles.remove(i);
         crate::game::record_departure!(self.common.lv.dim, p.core.id, p.entity_type(), None);
-        self.forget_entity(p.core.id);
+        self.forget_entity(lp, p.core.id);
         p
     }
 
     /// A command drops an ominous item spawner: its stored `noPhysics` write
     /// leaves with it.
-    pub(in crate::game::server_side) fn remove_ominous_spawner(&mut self, id: u32) {
+    pub(in crate::game::server_side) fn remove_ominous_spawner(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
         #[cfg(feature = "state-digest")]
         if crate::game::state_transcript::is_recording()
             && self
@@ -272,17 +253,16 @@ impl crate::game::ServerGame<'_> {
                 None,
             );
         }
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .ominous_spawners
             .retain(|s| s.id != id);
-        self.forget_entity(id);
+        self.forget_entity(lp, id);
     }
 
     /// A command drops one breath cloud: its stored `noPhysics` write leaves
     /// with it.
-    pub(in crate::game::server_side) fn remove_breath_cloud(&mut self, id: u32) {
+    pub(in crate::game::server_side) fn remove_breath_cloud(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
         #[cfg(feature = "state-digest")]
         if crate::game::state_transcript::is_recording()
             && self
@@ -300,20 +280,20 @@ impl crate::game::ServerGame<'_> {
                 None,
             );
         }
-        self.common.lv.entities.breath_clouds.retain(|c| c.id != id);
-        self.forget_entity(id);
+        lp.common.lv.entities.breath_clouds.retain(|c| c.id != id);
+        self.forget_entity(lp, id);
     }
 
     /// Drop every breath cloud the predicate rejects and forget each one's
     /// stored `noPhysics` write (the dragon's flame going).
     pub(in crate::game::server_side) fn retain_breath_clouds(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         mut keep: impl FnMut(&sunrise_gameplay_common::game::dragon_common::Breath) -> bool,
     ) {
         #[cfg(feature = "state-digest")]
         let dim = self.common.lv.dim;
         let mut gone = Vec::new();
-        self.common.lv.entities.breath_clouds.retain(|c| {
+        lp.common.lv.entities.breath_clouds.retain(|c| {
             let kept = keep(c);
             if !kept {
                 crate::game::record_departure!(dim, c.id, "minecraft:area_effect_cloud", None);
@@ -322,21 +302,21 @@ impl crate::game::ServerGame<'_> {
             kept
         });
         for id in gone {
-            self.forget_entity(id);
+            self.forget_entity(lp, id);
         }
     }
 
     /// A breath cloud expiring inside a `retain_mut`: forget its stored
     /// `noPhysics` write and refuse it, in one call.
-    pub(in crate::game::server_side) fn forget_expired_cloud(&mut self, id: u32) -> bool {
-        self.forget_entity(id);
+    pub(in crate::game::server_side) fn forget_expired_cloud(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) -> bool {
+        self.forget_entity(lp, id);
         false
     }
 
     /// An ominous item spawner finishing inside a `retain_mut`: forget its
     /// stored `noPhysics` write and refuse it, in one call.
-    pub(in crate::game::server_side) fn forget_finished_spawner(&mut self, id: u32) -> bool {
-        self.forget_entity(id);
+    pub(in crate::game::server_side) fn forget_finished_spawner(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) -> bool {
+        self.forget_entity(lp, id);
         false
     }
 }

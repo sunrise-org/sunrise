@@ -5,15 +5,15 @@ use sunrise_gameplay_common::game::entity_sounds_common::saved_silent;
 
 impl ServerGame<'_> {
     pub(in crate::game) fn server_play_player_bound_sound(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         event: &str,
         source: usize,
         volume: f32,
         pitch: f32,
         except_actor: bool,
     ) {
-        let id = self.native_acting_entity();
-        let Some(state) = self.server_sound_entity_state(id) else {
+        let id = self.native_acting_entity(lp);
+        let Some(state) = self.server_sound_entity_state(lp, id) else {
             return;
         };
         let except = except_actor.then_some(id);
@@ -30,11 +30,11 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn server_sound_entity_state(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<SoundEntityState> {
-        if id == self.native_acting_entity()
-            && let Some(player) = self.common.pl.player.as_ref()
+        if id == self.native_acting_entity(lp)
+            && let Some(player) = lp.common.pl.player.as_ref()
         {
             return Some(SoundEntityState {
                 position: [player.position.x, player.position.y, player.position.z],
@@ -44,7 +44,7 @@ impl ServerGame<'_> {
         }
         if let Some(guest) = self.server.lan.as_ref().and_then(|host| {
             host.hub.guests.iter().find(|g| {
-                g.entity_id as u32 == id && g.placed && g.dimension == self.common.lv.dim.id()
+                g.entity_id as u32 == id && g.placed && g.dimension == lp.common.lv.dim.id()
             })
         }) {
             return Some(SoundEntityState {
@@ -53,9 +53,7 @@ impl ServerGame<'_> {
                 removed: false,
             });
         }
-        if let Some(t) = self
-            .common
-            .lv
+        if let Some(t) = lp.common.lv
             .entities
             .tridents
             .iter()
@@ -67,8 +65,7 @@ impl ServerGame<'_> {
                 removed: false,
             });
         }
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .mobs
             .iter()

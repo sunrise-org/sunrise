@@ -3,31 +3,25 @@ use super::to_loot;
 impl crate::game::ServerGame<'_> {
     /// The acting player as `INTERACTING_ENTITY`: [`Self::killer_loot_entity`]
     /// with the fire and vehicle state the loot predicates test.
-    pub(in crate::game) fn interacting_loot_entity(&mut self) -> sunrise_world::loot::LootEntity {
-        let mut entity = self.killer_loot_entity(None);
-        entity.on_fire = self
-            .common
-            .pl
+    pub(in crate::game) fn interacting_loot_entity(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> sunrise_world::loot::LootEntity {
+        let mut entity = self.killer_loot_entity(lp, None);
+        entity.on_fire = lp.common.pl
             .player
             .as_ref()
             .is_some_and(|p| sunrise_sim::motion::PlayerMotion::is_on_fire(p));
-        entity.vehicle = self
-            .common
-            .pl
+        entity.vehicle = lp.common.pl
             .riding
-            .and_then(|id| self.vehicle_loot_entity(id))
+            .and_then(|id| self.vehicle_loot_entity(lp, id))
             .map(Box::new);
         entity
     }
     /// The vehicle `id` (`Entity.getVehicle`) as loot predicates read it.
     pub(in crate::game) fn vehicle_loot_entity(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<sunrise_world::loot::LootEntity> {
         use sunrise_world::loot::LootEntity;
-        if let Some(mob) = self
-            .common
-            .lv
+        if let Some(mob) = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -36,16 +30,14 @@ impl crate::game::ServerGame<'_> {
             let vehicle = mob
                 .extra
                 .mount
-                .and_then(|mount| self.vehicle_loot_entity(mount));
+                .and_then(|mount| self.vehicle_loot_entity(lp, mount));
             return Some(sunrise_sim::mobs::drops::loot_entity_with_variants(
                 mob,
                 vehicle,
                 Some(self.world_variants()),
             ));
         }
-        if let Some(boat) = self
-            .common
-            .lv
+        if let Some(boat) = lp.common.lv
             .entities
             .boats
             .iter()
@@ -57,8 +49,7 @@ impl crate::game::ServerGame<'_> {
                 ..LootEntity::default()
             });
         }
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .carts
             .iter()
@@ -69,9 +60,8 @@ impl crate::game::ServerGame<'_> {
             })
     }
     /// `Player.getLuck`: the luck attribute (the Luck and Bad Luck effects).
-    pub(in crate::game) fn acting_luck(&mut self) -> f32 {
-        self.common
-            .pl
+    pub(in crate::game) fn acting_luck(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> f32 {
+        lp.common.pl
             .player
             .as_mut()
             .and_then(|p| p.attribute("minecraft:luck").ok())
@@ -82,7 +72,7 @@ impl crate::game::ServerGame<'_> {
     /// (on the server thread that is every player, the window's too), so
     /// Looting on their weapon counts.
     pub(in crate::game) fn killer_loot_entity(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         guest: Option<u32>,
     ) -> sunrise_world::loot::LootEntity {
         let capture_nbt = self
@@ -94,12 +84,12 @@ impl crate::game::ServerGame<'_> {
         let own = |g: &mut Self| {
             let mut e = sunrise_world::loot::LootEntity::new("minecraft:player");
             let slots = [
-                ("mainhand", g.stack_in(g.pl.selected)),
-                ("offhand", g.stack_in(crate::game::shield::OFFHAND_SLOT)),
-                ("head", g.pl.armor[0].as_ref()),
-                ("chest", g.pl.armor[1].as_ref()),
-                ("legs", g.pl.armor[2].as_ref()),
-                ("feet", g.pl.armor[3].as_ref()),
+                ("mainhand", g.stack_in(&lp.common, lp.common.pl.selected)),
+                ("offhand", g.stack_in(&lp.common, crate::game::shield::OFFHAND_SLOT)),
+                ("head", lp.common.pl.armor[0].as_ref()),
+                ("chest", lp.common.pl.armor[1].as_ref()),
+                ("legs", lp.common.pl.armor[2].as_ref()),
+                ("feet", lp.common.pl.armor[3].as_ref()),
             ];
             for (slot, stack) in slots {
                 if let Some(stack) = stack {
@@ -108,13 +98,13 @@ impl crate::game::ServerGame<'_> {
             }
             if capture_nbt {
                 e.nbt = g
-                    .command_target_nbt(crate::game::commands::Target::Player)
+                    .command_target_nbt(lp, crate::game::commands::Target::Player)
                     .map(std::sync::Arc::new);
             }
             e
         };
-        if let Some(conn) = guest.filter(|_| self.server.pl.lan_acting.is_none())
-            && let Some(entity) = self.as_guest(conn, |g, lp| own(g))
+        if let Some(conn) = guest.filter(|_| lp.pl.lan_acting.is_none())
+            && let Some(entity) = self.as_guest(lp, conn, |g, lp| own(g))
         {
             return entity;
         }

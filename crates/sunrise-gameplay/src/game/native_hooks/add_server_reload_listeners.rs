@@ -6,9 +6,9 @@ impl crate::game::ServerGame<'_> {
     /// host gives registry access at registration, as
     /// `AddServerReloadListenersEvent.getRegistryAccess` does.
     pub(in crate::game) fn native_add_server_reload_listeners(
-        &self,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         listeners: &mut mod_api::ServerListenerRegistry,
     ) {
-        native_add_server_reload_listeners(self, |listen| listeners.register_listener(listen));
+        native_add_server_reload_listeners(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, |listen| listeners.register_listener(listen));
     }
 }

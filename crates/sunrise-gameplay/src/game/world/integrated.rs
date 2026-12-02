@@ -144,7 +144,7 @@ impl crate::game::ServerGame<'_> {
     /// loading screen: the focus moves to the spawn chunk when the stage
     /// starts, the 7x7 chunks around it count as they are ready, and the
     /// status map around the focus follows (`ChunkLoadStatusView.get`).
-    pub(in crate::game::server_side) fn publish_load_view(&mut self) {
+    pub(in crate::game::server_side) fn publish_load_view(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let Some(serving) = self.server.serving.as_mut() else {
             return;
         };
@@ -155,7 +155,7 @@ impl crate::game::ServerGame<'_> {
         let focus = match serving.load.focus {
             Some(focus) => focus,
             None => {
-                let Some(spawn) = self.common.pl.spawn else {
+                let Some(spawn) = lp.common.pl.spawn else {
                     return;
                 };
                 let focus = ((spawn.x.floor() as i32) >> 4, (spawn.z.floor() as i32) >> 4);
@@ -166,7 +166,7 @@ impl crate::game::ServerGame<'_> {
         };
         let ready = (-3..=3)
             .flat_map(|dz| (-3..=3).map(move |dx| (focus.0 + dx, focus.1 + dz)))
-            .filter(|&(x, z)| self.server.lv.streaming.is_lit(x, z))
+            .filter(|&(x, z)| lp.lv.streaming.is_lit(x, z))
             .count();
         view.update(Stage::LoadPlayerChunks, ready, PLAYER_CHUNKS);
         let diameter = STATUS_RADIUS * 2 + 1;
@@ -174,8 +174,8 @@ impl crate::game::ServerGame<'_> {
             (0..diameter)
                 .flat_map(|x| (0..diameter).map(move |z| (x, z)))
                 .map(|(x, z)| {
-                    self.server.lv.streaming.latest_status(
-                        &self.common.lv.world,
+                    lp.lv.streaming.latest_status(
+                        &lp.common.lv.world,
                         focus.0 + x - STATUS_RADIUS,
                         focus.1 + z - STATUS_RADIUS,
                     )
@@ -193,7 +193,7 @@ impl crate::game::ServerGame<'_> {
     /// The server thread's loop (`MinecraftServer.runServer`): 20 ticks a
     /// second, the world held while the window is paused.
     pub(in crate::game::server_side) fn run_integrated(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         launch: Launch,
         flags: Arc<Flags>,
         tasks: Receiver<OwnerRequest>,
@@ -207,22 +207,22 @@ impl crate::game::ServerGame<'_> {
             launch.owner,
             launch.owner_profile.as_deref(),
         ));
-        let result = self.run_server_lifecycle(false, |game, lp| {
-            game.run_integrated_inner(launch, flags, tasks, ready, opening)
+        let result = self.run_server_lifecycle(lp, false, |game, lp| {
+            game.run_integrated_inner(lp, launch, flags, tasks, ready, opening)
         });
         self.finish_server_capture();
         result
     }
 
     pub(in crate::game::server_side) fn run_integrated_inner(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         launch: Launch,
         flags: Arc<Flags>,
         tasks: Receiver<OwnerRequest>,
         ready: &Sender<Ready>,
         opening: Opening,
     ) -> Result<super::server_lifecycle::ServerRunOutcome> {
-        let world_name = self.integrated_open(&launch, &flags, tasks, opening)?;
+        let world_name = self.integrated_open(lp, &launch, &flags, tasks, opening)?;
         // IntegratedServer.initServer ends with `ServerStartingEvent`, right before
         // `MinecraftServer.runServer` fires `ServerStartedEvent`.
         self.native_server_starting(false);
@@ -254,7 +254,7 @@ impl crate::game::ServerGame<'_> {
         ) {
             // The script owns the clock: connection setup and terrain loading
             // cannot add wall-clock-dependent world ticks to oracle output.
-            self.run_command_harness(script.as_ref(), output.as_ref())?;
+            self.run_command_harness(lp, script.as_ref(), output.as_ref())?;
             return Ok(super::server_lifecycle::ServerRunOutcome::Orderly);
         }
         let slow_ms = self
@@ -266,11 +266,11 @@ impl crate::game::ServerGame<'_> {
             .profile
             .server
             .get_or_insert_with(|| capture::ServerSide::new(slow_ms));
-        self.integrated_tick_loop(&flags)?;
+        self.integrated_tick_loop(lp, &flags)?;
         Ok(super::server_lifecycle::ServerRunOutcome::Orderly)
     }
 
-    pub fn integrated_tick_loop(&mut self, flags: &Flags) -> Result<()> {
+    pub fn integrated_tick_loop(&mut self, lp: &mut crate::game::server_side::ServerTurn, flags: &Flags) -> Result<()> {
         enum TickFailure {
             Error(Box<dyn std::error::Error>),
             Panic(Box<dyn std::any::Any + Send>),
@@ -280,11 +280,11 @@ impl crate::game::ServerGame<'_> {
         let mut smoothed_tick_ms = 0.0f32;
         let mut failure = None;
         while !flags.stop.load(Ordering::Relaxed) {
-            self.run_tasks();
+            self.run_tasks(lp);
             if self.server.hold_server {
                 // Keep servicing control requests so the fixture can release the barrier.
                 // Unlike /tick freeze, no player's queued packets are applied here.
-                self.wait_for_next_server_tick(&mut next, true);
+                self.wait_for_next_server_tick(lp, &mut next, true);
                 continue;
             }
             self.server.server_tick_deadline = Some(next + self.common.clock.tick_duration());
@@ -302,14 +302,14 @@ impl crate::game::ServerGame<'_> {
                         // everything (saveEverything, without flushing), as an
                         // autosave does.
                         log::info!("Saving and pausing game...");
-                        self.save_game_with(false)?;
+                        self.save_game_with(lp, false)?;
                     }
                     was_paused = paused;
                     if paused {
                         // Only the connections run.
-                        self.tick_server_measured(true)?;
+                        self.tick_server_measured(lp, true)?;
                     } else {
-                        self.tick_integrated_unpaused(flags, &mut smoothed_tick_ms)?;
+                        self.tick_integrated_unpaused(lp, flags, &mut smoothed_tick_ms)?;
                     }
                     Ok(())
                 }));
@@ -325,8 +325,8 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             self.apply_publish();
-            self.publish_load_view();
-            self.wait_for_next_server_tick(&mut next, paused);
+            self.publish_load_view(lp);
+            self.wait_for_next_server_tick(lp, &mut next, paused);
         }
         if let Some(failure) = failure {
             let finished = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -347,13 +347,13 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn tick_integrated_unpaused(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         flags: &Flags,
         smoothed_tick_ms: &mut f32,
     ) -> Result<()> {
         let cpu = sunrise_level::spans::thread_cpu();
         let started = Instant::now();
-        self.tick_server_measured(false)?;
+        self.tick_server_measured(lp, false)?;
         // MinecraftServer.tickServer's tick times, for /tick query.
         self.common.clock.record(started.elapsed());
         // Parallel Tick's Auto decides here, between ticks, how the next one runs.
@@ -368,9 +368,9 @@ impl crate::game::ServerGame<'_> {
             .smoothed_tick_ms
             .store(smoothed_tick_ms.to_bits(), Ordering::Relaxed);
         if let (Some(terrain), Ok(mut terrains)) =
-            (self.common.lv.end.locator(), flags.terrain.lock())
+            (lp.common.lv.end.locator(), flags.terrain.lock())
         {
-            terrains.insert(self.common.lv.dim.id(), terrain);
+            terrains.insert(lp.common.lv.dim.id(), terrain);
         }
         self.follow_distances(flags);
         Ok(())
@@ -378,7 +378,7 @@ impl crate::game::ServerGame<'_> {
 
     /// After the level of `dim` ticked: the window's debug entries' server
     /// lines, when they want them from this level.
-    pub(in crate::game::server_side) fn publish_server_debug(&self, dim: Dim) {
+    pub(in crate::game::server_side) fn publish_server_debug(&self, lp: &crate::game::server_side::ServerTurn, dim: Dim) {
         let Some(serving) = &self.server.serving else {
             return;
         };
@@ -386,7 +386,7 @@ impl crate::game::ServerGame<'_> {
         if let Some((at, feet)) = want
             && at == dim
         {
-            let lines = self.server_debug_lines(feet);
+            let lines = self.server_debug_lines(lp, feet);
             if let Ok(mut debug) = serving.flags.debug.lock() {
                 *debug = (debug.0.wrapping_add(1), lines);
             }
@@ -397,7 +397,7 @@ impl crate::game::ServerGame<'_> {
     /// from `load_world` through `settle_player_spawn`, whole so its failures are
     /// one open failure (`WorldOpenFailed`, the engine's own error text).
     pub(in crate::game::server_side) fn integrated_open(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         launch: &Launch,
         flags: &Arc<Flags>,
         tasks: Receiver<OwnerRequest>,
@@ -419,7 +419,7 @@ impl crate::game::ServerGame<'_> {
         startup::time("server.wait_rest", || self.common.join_world_rest())?;
         sunrise_level::spans::startup::arm("world.opening");
         let open_step = startup::step("server.open_world");
-        self.finish_open_world(prepared)?;
+        self.finish_open_world(lp, prepared)?;
         drop(open_step);
         if let Some(sync) = opening.sync {
             startup::time("server.sync_adopt", || sync.adopt(&self.pack_files()));
@@ -427,7 +427,7 @@ impl crate::game::ServerGame<'_> {
         let saved = Box::new(self.common.level.clone());
         // IntegratedServer runs the server mods; the window the client mods.
         startup::time("server.start_mods", || self.start_mods());
-        self.refresh_loop_context()?;
+        self.refresh_loop_context(lp)?;
         // Math.max(2, options.renderDistance): past vanilla's 32 when the
         // window's render distance is (Sunrise's options go to 64).
         let view_distance = self.server.settings.render_distance.max(2);
@@ -449,7 +449,7 @@ impl crate::game::ServerGame<'_> {
             hardcore: self.common.level.hardcore,
             view_distance,
             simulation_distance: self.server.settings.simulation_distance.max(2),
-            dimension: self.common.lv.dim.id().to_owned(),
+            dimension: lp.common.lv.dim.id().to_owned(),
             levels: self.server.level_shapes.clone(),
             level_seeds: self.server.levels.0.runtime.seeds(),
             seed: self.common.level.seed,
@@ -496,10 +496,10 @@ impl crate::game::ServerGame<'_> {
             guest_commands: false,
             force_game_mode: false,
         };
-        startup::time("server.lan_host", || self.lan_host(settings, net, config))?;
+        startup::time("server.lan_host", || self.lan_host(lp, settings, net, config))?;
         self.server.settings.render_distance =
             sunrise_sim::lan::hub::effective_view_distance(view_distance);
-        self.server.lv.streaming.radius = self.server.settings.render_distance;
+        lp.lv.streaming.radius = self.server.settings.render_distance;
         let commands = self.common.allow_commands();
         {
             let host = self
@@ -528,27 +528,27 @@ impl crate::game::ServerGame<'_> {
         // player's chunks come after.
         let view = &flags.load;
         view.start(Stage::LoadInitialChunks, 0);
-        startup::time("server.prepare_levels", || self.prepare_levels())?;
+        startup::time("server.prepare_levels", || self.prepare_levels(lp))?;
         view.finish(Stage::LoadInitialChunks);
-        startup::time("server.settle_spawn", || self.settle_player_spawn())?;
+        startup::time("server.settle_spawn", || self.settle_player_spawn(lp))?;
         startup::time("server.initial_save", || {
             if mod_api::__private::enabled_listened(mod_api::HookId::WorldSaveStart) {
-                self.begin_world_save(true)?;
+                self.begin_world_save(lp, true)?;
             }
-            self.save_world_after_players(false)
+            self.save_world_after_players(lp, false)
         })?;
         Ok(self.common.level.name.clone())
     }
 
     /// `MinecraftServer.stopServer`: the players are saved and sent away,
     /// then the world is saved.
-    pub(in crate::game::server_side) fn stop_integrated(&mut self, crashed: bool) -> Result<()> {
+    pub(in crate::game::server_side) fn stop_integrated(&mut self, lp: &mut crate::game::server_side::ServerTurn, crashed: bool) -> Result<()> {
         // Abort background terrain generation/decoration on shutdown, matching vanilla behavior.
-        self.server.lv.streaming.abort_generation();
+        lp.lv.streaming.abort_generation();
         self.server.levels.0.abort_parked_generation();
         // The close request: lifecycle observation stops.
         self.common.native_lifecycle.begin_close();
-        self.finish_server_save(false, crashed)
+        self.finish_server_save(lp, false, crashed)
     }
 }
 
@@ -572,7 +572,7 @@ impl crate::game::ServerGame<'_> {
     /// the owner's chat and is returned, with the command's outcome
     /// (`recording_command_outcome`; None when nothing ran).
     pub(in crate::game::server_side) fn owner_console_command(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         command: &str,
     ) -> (Vec<String>, Option<(bool, i32)>) {
         let Some(owner) = self.server.serving.as_ref().map(|s| s.owner) else {
@@ -586,12 +586,12 @@ impl crate::game::ServerGame<'_> {
         if let Some(g) = host.hub.guests.iter().find(|g| g.uuid == owner && g.placed) {
             let conn = g.conn;
             // Commands.performCommand runs in the player's level.
-            let (back, theirs) = (self.common.lv.dim, super::Dim::from_id(&g.dimension));
-            let entered = theirs == back || self.enter_level(theirs).is_ok();
+            let (back, theirs) = (lp.common.lv.dim, super::Dim::from_id(&g.dimension));
+            let entered = theirs == back || self.enter_level(lp, theirs).is_ok();
             if entered
-                && let Some((lines, ran)) = self.with_guest_swap(conn, back, |game, lp| {
+                && let Some((lines, ran)) = self.with_guest_swap(lp, conn, back, |game, lp| {
                     let command = command.strip_prefix('/').unwrap_or(command).to_owned();
-                    game.recording_command_outcome(|game, lp| {
+                    game.recording_command_outcome(lp, |game, lp| {
                         game.as_console(|g, lp| {
                             g.server.chat_capture = Some(Vec::new());
                             // A command a native mod registered goes to the mods
@@ -634,7 +634,7 @@ impl crate::game::ServerGame<'_> {
                 self.send_admin_feedback();
             }
             if theirs != back
-                && let Err(e) = self.enter_level(back)
+                && let Err(e) = self.enter_level(lp, back)
             {
                 log::error!("could not reopen {}: {e}", back.id());
             }
@@ -665,15 +665,15 @@ impl crate::game::ServerGame<'_> {
             .find(|g| g.uuid == owner && g.placed)
             .ok_or_else(|| "owner player is not present in the world".to_owned())?;
         let conn = guest.conn;
-        let (back, theirs) = (self.common.lv.dim, super::Dim::from_id(&guest.dimension));
+        let (back, theirs) = (lp.common.lv.dim, super::Dim::from_id(&guest.dimension));
         if theirs != back {
-            self.enter_level(theirs).map_err(|e| e.to_string())?;
+            self.enter_level(lp, theirs).map_err(|e| e.to_string())?;
         }
         let out = self
-            .with_guest_swap(conn, back, f)
+            .with_guest_swap(lp, conn, back, f)
             .ok_or_else(|| "owner player guest turn unavailable".to_owned());
         if theirs != back
-            && let Err(e) = self.enter_level(back)
+            && let Err(e) = self.enter_level(lp, back)
         {
             log::error!("could not reopen {}: {e}", back.id());
         }
@@ -691,17 +691,17 @@ impl crate::game::ServerGame<'_> {
             let g = h.hub.guests.iter().find(|g| Some(g.uuid) == owner)?;
             Some(super::Dim::from_id(&g.dimension))
         });
-        let back = dim.and_then(|d| self.enter_command_level(d));
+        let back = dim.and_then(|d| self.enter_command_level(lp, d));
         let out = f(self, lp);
         if let Some(back) = back {
-            self.enter_command_level(back);
+            self.enter_command_level(lp, back);
         }
         out
     }
 
     /// The window's requests, between two ticks.
-    pub(in crate::game::server_side) fn run_tasks(&mut self) {
-        self.drain_owner_tasks(Self::serve_owner_request);
+    pub(in crate::game::server_side) fn run_tasks(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        self.drain_owner_tasks(lp, Self::serve_owner_request);
     }
 
     #[inline(always)]
@@ -853,7 +853,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `IntegratedServer.setPersonalGameType`: the owner's game mode.
-    pub(in crate::game) fn set_owner_mode(&mut self, mode: i32) {
+    pub(in crate::game) fn set_owner_mode(&mut self, lp: &mut crate::game::server_side::ServerTurn, mode: i32) {
         let Some(owner) = self.server.serving.as_ref().map(|s| s.owner) else {
             return;
         };
@@ -868,7 +868,7 @@ impl crate::game::ServerGame<'_> {
             host.hub.set_game_mode(
                 conn,
                 mode,
-                &self.common.lv.world,
+                &lp.common.lv.world,
                 Some(self.common.collision),
             );
         }
@@ -894,7 +894,7 @@ impl crate::game::ServerGame<'_> {
 
 /// The server thread: a game of its own over the shared resources.
 #[expect(clippy::too_many_arguments)]
-pub fn serve_with_ticket_activation(
+pub fn serve_with_ticket_activation(lp: &crate::game::server_side::ServerTurn, 
     res: &Arc<Resources>,
     pack: PackResources,
     options: Options,
@@ -906,7 +906,7 @@ pub fn serve_with_ticket_activation(
     profile_resolver: ProfileResolverFactory,
     ticket_activation: &'static mod_api::__private::game::TicketActivation,
 ) -> Result<()> {
-    serve_inner(
+    serve_inner(lp, 
         res,
         pack,
         options,
@@ -948,7 +948,7 @@ pub fn serve(
 }
 
 #[expect(clippy::too_many_arguments)]
-fn serve_inner(
+fn serve_inner(lp: &mut crate::game::server_side::ServerTurn, 
     res: &Arc<Resources>,
     pack: PackResources,
     options: Options,
@@ -1000,7 +1000,7 @@ fn serve_inner(
         }
     };
     server.server.ticket_activation = ticket_activation;
-    server.run_integrated(launch, flags, tasks, ready, opening)
+    server.run_integrated(lp, launch, flags, tasks, ready, opening)
 }
 
 /// What `serve` starts beside the server's own Game.
@@ -1009,7 +1009,7 @@ pub(in crate::game) struct Opening {
     pub(in crate::game) sync: Option<SyncPreload>,
 }
 
-pub fn run_component_harness_on_server(
+pub fn run_component_harness_on_server(lp: &mut crate::game::server_side::ServerTurn, 
     res: Arc<Resources>,
     pack: PackResources,
     mut options: Options,
@@ -1026,11 +1026,11 @@ pub fn run_component_harness_on_server(
             let run = || -> Result<()> {
                 let mut server = server_game(&res, pack, options, settings, profile_resolver)?;
                 match fixture {
-                    ComponentHarness::Dispenser(spec) => server.dispense_fixture(&spec),
-                    ComponentHarness::Sculk(spec) => server.sculk_fixture(&spec),
-                    ComponentHarness::HotPaths(output) => server.hot_paths(&output),
+                    ComponentHarness::Dispenser(spec) => server.dispense_fixture(lp, &spec),
+                    ComponentHarness::Sculk(spec) => server.sculk_fixture(lp, &spec),
+                    ComponentHarness::HotPaths(output) => server.hot_paths(lp, &output),
                     ComponentHarness::BoatAuthorityAttacks(dir, out) => {
-                        server.run_boat_authority_attacks(&dir, &out)
+                        server.run_boat_authority_attacks(lp, &dir, &out)
                     }
                 }
             };

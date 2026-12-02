@@ -113,7 +113,7 @@ impl crate::game::ServerGame<'_> {
 
     /// Whether `conn` still has the exact open, valid mod menu identified by `(window, instance, menu)`.
     pub(in crate::game::server_side) fn mod_book_opening_matches(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         conn: u32,
         window: i32,
         instance: u64,
@@ -128,7 +128,7 @@ impl crate::game::ServerGame<'_> {
         if !host.hub.here(guest)
             || guest.spectator()
             || guest.dead
-            || !self.guest_menu_still_valid(conn)
+            || !self.guest_menu_still_valid(lp, conn)
         {
             return false;
         }
@@ -141,7 +141,7 @@ impl crate::game::ServerGame<'_> {
             && open.mod_type.is_some_and(|kind| kind.id == menu)
     }
     pub(in crate::game::server_side) fn server_mod_book_catalogue(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         frame: sync::Frame,
     ) -> Result<(sync::Frame, Vec<u8>), sync::Refusal> {
@@ -181,7 +181,7 @@ impl crate::game::ServerGame<'_> {
             if !host.hub.here(guest)
                 || guest.spectator()
                 || guest.dead
-                || !self.guest_menu_still_valid(conn)
+                || !self.guest_menu_still_valid(lp, conn)
             {
                 return Err(Refusal::Unavailable);
             }
@@ -194,7 +194,7 @@ impl crate::game::ServerGame<'_> {
             }
             (guest.menu_generation, guest.recipe_book.recipes.clone())
         };
-        self.ensure_mod_book_displays();
+        self.ensure_mod_book_displays(lp);
         let index = self
             .common
             .recipe_tables

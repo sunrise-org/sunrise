@@ -132,7 +132,7 @@ impl SpawnTree {
         })
     }
 
-    pub(in crate::game) fn install(self, game: &mut crate::game::ServerGame<'_>) -> u32 {
+    pub(in crate::game) fn install(self, lp: &mut crate::game::server_side::ServerTurn, game: &mut crate::game::ServerGame<'_>) -> u32 {
         let mut ids = Vec::with_capacity(self.0.len());
         for Member {
             node,
@@ -164,7 +164,7 @@ impl SpawnTree {
                             );
                         }
                     }
-                    let id = game.install_loaded_mob(
+                    let id = game.install_loaded_mob(lp, 
                         (*mob, uuid),
                         tag,
                         mount,
@@ -172,13 +172,13 @@ impl SpawnTree {
                         false,
                         Some(resident),
                     );
-                    if let Some(vehicle) = mount.and_then(|id| game.mob_object_mut(id)) {
+                    if let Some(vehicle) = mount.and_then(|id| game.mob_object_mut(lp, id)) {
                         vehicle.extra.rider.get_or_insert(id);
                     }
                     Some(id)
                 }
                 Node::General(slot, record) if resident => {
-                    Some(game.insert_general_row(slot, record, &tag, mount, None))
+                    Some(game.insert_general_row(lp, slot, record, &tag, mount, None))
                 }
                 // General rows have no off-level store. Still consider the
                 // duplicate's descendants independently, at their loaded pose.
@@ -192,7 +192,7 @@ impl SpawnTree {
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn install_generated_mobs(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pack: Vec<sunrise_sim::vanillagen::GeneratedMob>,
     ) {
         let mut ids = Vec::new();
@@ -210,9 +210,9 @@ impl crate::game::ServerGame<'_> {
             body.extra.rider = None;
             body.core.id = commit_next_entity_id(&mut self.server.next_entity);
             let id =
-                self.install_loaded_mob((body, uuid), Tag::Compound(tag), mount, None, false, None);
+                self.install_loaded_mob(lp, (body, uuid), Tag::Compound(tag), mount, None, false, None);
             ids.push((provisional, id));
-            if let Some(vehicle) = mount.and_then(|id| self.mob_object_mut(id)) {
+            if let Some(vehicle) = mount.and_then(|id| self.mob_object_mut(lp, id)) {
                 vehicle.extra.rider.get_or_insert(id);
             }
         }

@@ -172,7 +172,7 @@ pub struct PlacementAttempt {
 /// Server-side `can_take_item_through_face` query passed into portable container rules.
 pub trait TakeThroughFace {
     fn ask_take(
-        self,
+        self, lp: &mut crate::game::CommonTurn,
         pos: Pos,
         entity: &sunrise_level::containers::ModBlockEntity,
         slot: usize,
@@ -655,7 +655,7 @@ impl Containers<'_> {
     /// `Container.canTakeItem` for a hopper's slot of `source`: the vanilla
     /// shelf rule needs to know where the item is going.
     pub fn can_take_into<A: TakeThroughFace>(
-        &self,
+        &self, lp: &mut crate::game::CommonTurn,
         view: &View,
         slot: usize,
         stack: &ItemStack,
@@ -674,10 +674,10 @@ impl Containers<'_> {
                 }
             });
         }
-        self.can_take(view, slot, stack, face, ask)
+        self.can_take(lp, view, slot, stack, face, ask)
     }
     pub fn can_take<A: TakeThroughFace>(
-        &self,
+        &self, lp: &mut crate::game::CommonTurn,
         view: &View,
         slot: usize,
         stack: &ItemStack,
@@ -693,7 +693,7 @@ impl Containers<'_> {
         }
         if let Some(c) = &view.container {
             return self
-                .ask_take_through_face(view, slot, stack, face, ask)
+                .ask_take_through_face(lp, view, slot, stack, face, ask)
                 .unwrap_or_else(|| c.outputs.contains(&slot));
         }
         view.kind != Kind::Furnace
@@ -704,7 +704,7 @@ impl Containers<'_> {
     /// A mod container's `can_take_item_through_face` answer for `slot` of `view`, asked
     /// only when some part subscribes.
     fn ask_take_through_face<A: TakeThroughFace>(
-        &self,
+        &self, lp: &mut crate::game::CommonTurn,
         view: &View,
         slot: usize,
         stack: &ItemStack,
@@ -718,7 +718,7 @@ impl Containers<'_> {
         let Some(BlockEntity::Mod(entity)) = self.world.block_entities.get(&pos) else {
             return None;
         };
-        ask.ask_take(pos, entity, index, stack, face)
+        ask.ask_take(lp, pos, entity, index, stack, face)
     }
     pub(in crate::game) fn comparator_view(&self, pos: Pos) -> Option<View> {
         self.view(pos, true)

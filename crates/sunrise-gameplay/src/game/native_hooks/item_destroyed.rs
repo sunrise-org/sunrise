@@ -23,11 +23,11 @@ impl crate::game::ServerGame<'_> {
     /// listening part on this item, spills built-in contents in place with no transaction or
     /// extra clone.
     pub(in crate::game) fn destroy_item_entity_drops(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         damage_type: &str,
     ) -> Vec<ItemStack> {
-        let Some(entry) = self.common.lv.entities.dropped.get_mut(index) else {
+        let Some(entry) = lp.common.lv.entities.dropped.get_mut(index) else {
             return Vec::new();
         };
         let items = self.common.res.clone();
@@ -37,10 +37,8 @@ impl crate::game::ServerGame<'_> {
         let id = entry.core.id;
         let vanilla_spilled = entry.peek_destroyed_contents(items.items());
         let stack = entry.stack.clone();
-        let Some(handle) = self.entity(id).and_then(|entity| self.item_entity(entity)) else {
-            if let Some(entry) = self
-                .common
-                .lv
+        let Some(handle) = self.entity(lp, id).and_then(|entity| self.item_entity(entity)) else {
+            if let Some(entry) = lp.common.lv
                 .entities
                 .dropped
                 .get_mut(index)
@@ -57,7 +55,7 @@ impl crate::game::ServerGame<'_> {
         // Whenever the writes roll back, the listeners' drops are discarded with them and
         // vanilla's container spill is dropped instead.
         let failures = mod_api::runtime::isolated_failures();
-        let settled = self.storage_transaction_settled(|game, _| {
+        let settled = self.storage_transaction_settled(lp, |game, _| {
             game.native_item_destroyed(&stack, handle, damage_type, &mut drops);
             if mod_api::runtime::isolated_failures() == failures {
                 Ok(())
@@ -75,9 +73,7 @@ impl crate::game::ServerGame<'_> {
                 vanilla_spilled
             }
         };
-        if let Some(entry) = self
-            .common
-            .lv
+        if let Some(entry) = lp.common.lv
             .entities
             .dropped
             .iter_mut()

@@ -226,17 +226,17 @@ impl crate::game::CommonGame<'_> {
 pub trait PistonPushGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `Entity.move(mover, …)` for the local player in place, dispatched by role.
     fn move_local_player(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         mover: MoverType,
         movement: Vec3,
         auto_jump: bool,
     ) -> sunrise_game_data::Result<Option<Vec3>> {
-        self.side_move_local_player(mover, movement, auto_jump)
+        self.side_move_local_player(lp, mover, movement, auto_jump)
     }
 
     /// Push whatever this tick's moving pistons ran into, dispatched by role.
-    fn push_piston_entities(&mut self, pushes: Vec<Push>) {
-        self.side_push_piston_entities(pushes);
+    fn push_piston_entities(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pushes: Vec<Push>) {
+        self.side_push_piston_entities(lp, pushes);
     }
 
     /// `Entity.collide`'s `getEntityCollisions` for a body a piston or a

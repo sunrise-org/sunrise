@@ -8,38 +8,38 @@ use sunrise_world::moving_colliders::Prepared;
 
 pub trait BlocksSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     fn side_encode_live_block_entity(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         key: (i32, i32, i32),
         entity: &BlockEntity,
         block: &str,
     ) -> Tag {
-        <Self::State as SideOps>::side_encode_live_block_entity(self, key, entity, block)
+        <Self::State as SideOps>::side_encode_live_block_entity(lp, self, key, entity, block)
     }
 
-    fn side_station_changed(&mut self) {
-        <Self::State as SideOps>::side_station_changed(self)
+    fn side_station_changed(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        <Self::State as SideOps>::side_station_changed(lp, self)
     }
 
     fn side_combiner_take_effects(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         kind: stations_common::Kind,
         pos: [i32; 3],
         level_change: i32,
     ) -> bool {
-        <Self::State as SideOps>::side_combiner_take_effects(self, kind, pos, level_change)
+        <Self::State as SideOps>::side_combiner_take_effects(lp, self, kind, pos, level_change)
     }
 
     fn side_move_local_player(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         mover: MoverType,
         movement: Vec3,
         auto_jump: bool,
     ) -> Result<Option<Vec3>> {
-        <Self::State as SideOps>::side_move_local_player(self, mover, movement, auto_jump)
+        <Self::State as SideOps>::side_move_local_player(lp, self, mover, movement, auto_jump)
     }
 
-    fn side_push_piston_entities(&mut self, pushes: Vec<piston_push::Push>) {
-        <Self::State as SideOps>::side_push_piston_entities(self, pushes)
+    fn side_push_piston_entities(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pushes: Vec<piston_push::Push>) {
+        <Self::State as SideOps>::side_push_piston_entities(lp, self, pushes)
     }
 
     fn side_carry_pass(&mut self, start: &Prepared) {
@@ -52,25 +52,25 @@ impl<'__sg, T: crate::game::SideGame<'__sg>> BlocksSideGameExt<'__sg> for T {}
 pub trait SideOps: Sized + crate::game::HasTurn {
     type Game<'g>;
 
-    fn side_encode_live_block_entity(
+    fn side_encode_live_block_entity(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
         key: (i32, i32, i32),
         entity: &BlockEntity,
         block: &str,
     ) -> Tag;
-    fn side_station_changed(game: &mut Self::Game<'_>);
-    fn side_combiner_take_effects(
+    fn side_station_changed(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
+    fn side_combiner_take_effects(lp: &mut crate::game::Turn<Self::TurnSide>, 
         game: &mut Self::Game<'_>,
         kind: stations_common::Kind,
         pos: [i32; 3],
         level_change: i32,
     ) -> bool;
-    fn side_move_local_player(
+    fn side_move_local_player(lp: &mut crate::game::Turn<Self::TurnSide>, 
         game: &mut Self::Game<'_>,
         mover: MoverType,
         movement: Vec3,
         auto_jump: bool,
     ) -> Result<Option<Vec3>>;
-    fn side_push_piston_entities(game: &mut Self::Game<'_>, pushes: Vec<piston_push::Push>);
+    fn side_push_piston_entities(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, pushes: Vec<piston_push::Push>);
     fn side_carry_pass(game: &mut Self::Game<'_>, start: &Prepared);
 }

@@ -23,7 +23,7 @@ impl ServerGame<'_> {
     /// mod kept it out (`native_entity_join_level`). It is found by its id,
     /// since the hooks the spawn runs may add entities after it.
     fn spawn_level_item(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         stack: ItemStack,
         at: [f64; 3],
@@ -33,8 +33,7 @@ impl ServerGame<'_> {
         // `spawn_item` takes the next id.
         let id = candidate_entity_id(self.server.next_entity);
         self.add_item_entity(stack, at, motion, pickup_delay);
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .dropped
             .iter()
@@ -51,15 +50,15 @@ impl ServerGame<'_> {
     /// for a stale handle, a level not in place, once the entity ids run out (the level random is
     /// not drawn from), or an item a mod kept out (`native_entity_join_level`).
     pub fn level_pop_resource(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         stack: ItemStack,
     ) -> Option<EntityRef> {
-        if !self.level_in_place(level) || self.entity_ids_exhausted() {
+        if !self.level_in_place(lp, level) || self.entity_ids_exhausted() {
             return None;
         }
-        let at = spill::pop_position(&mut self.common.lv.world.random, pos);
+        let at = spill::pop_position(&mut lp.common.lv.world.random, pos);
         // Block.popResource's private overload checks these after the draws.
         if !self.stack_spawns(&stack)
             || !self
@@ -70,7 +69,7 @@ impl ServerGame<'_> {
         {
             return None;
         }
-        self.spawn_level_item(level, stack, at, None, 10)
+        self.spawn_level_item(lp, level, stack, at, None, 10)
     }
     /// Spawns `stack` as an item entity at `x y z` (`new ItemEntity(level, x,
     /// y, z, stack)` and `addFreshEntity`): its own random motion (up 0.2, up
@@ -82,7 +81,7 @@ impl ServerGame<'_> {
     /// finite, on a client, for a stale handle, a level not in place, or an
     /// item a mod kept out (`native_entity_join_level`).
     pub fn level_spawn_item(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         x: f64,
         y: f64,
@@ -90,7 +89,7 @@ impl ServerGame<'_> {
         stack: ItemStack,
         pickup_delay: i32,
     ) -> Option<EntityRef> {
-        self.spawn_item_at(level, x, y, z, stack, None, pickup_delay)
+        self.spawn_item_at(lp, level, x, y, z, stack, None, pickup_delay)
     }
     /// `spawn_item` with the item entity's motion set to
     /// `motion` (blocks a tick), as `new ItemEntity(level, x, y, z, stack,
@@ -98,7 +97,7 @@ impl ServerGame<'_> {
     /// can be picked up (`ItemEntity.setPickupDelay`). None in the same
     /// cases, and for a motion that isn't finite.
     pub fn level_spawn_item_with_motion(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         x: f64,
         y: f64,
@@ -107,10 +106,10 @@ impl ServerGame<'_> {
         motion: [f64; 3],
         pickup_delay: i32,
     ) -> Option<EntityRef> {
-        self.spawn_item_at(level, x, y, z, stack, Some(motion), pickup_delay)
+        self.spawn_item_at(lp, level, x, y, z, stack, Some(motion), pickup_delay)
     }
     fn spawn_item_at(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         x: f64,
         y: f64,
@@ -126,10 +125,10 @@ impl ServerGame<'_> {
             .into_iter()
             .chain(motion.into_iter().flatten())
             .all(f64::is_finite);
-        if !finite || !self.level_in_place(level) || !self.stack_spawns(&stack) {
+        if !finite || !self.level_in_place(lp, level) || !self.stack_spawns(&stack) {
             return None;
         }
-        self.spawn_level_item(level, stack, [x, y, z], motion, pickup_delay)
+        self.spawn_level_item(lp, level, stack, [x, y, z], motion, pickup_delay)
     }
     /// Awards `amount` experience at `x y z` as vanilla's `ExperienceOrb.award`
     /// does: orbs of the largest sizes first (2477, 1237, ... 3, 1), each
@@ -142,17 +141,17 @@ impl ServerGame<'_> {
     /// value that isn't finite, on a client, for a stale handle or a level
     /// not in place.
     pub fn level_award_experience(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         x: f64,
         y: f64,
         z: f64,
         amount: u32,
     ) -> bool {
-        if amount == 0 || ![x, y, z].iter().all(|v| v.is_finite()) || !self.level_in_place(level) {
+        if amount == 0 || ![x, y, z].iter().all(|v| v.is_finite()) || !self.level_in_place(lp, level) {
             return false;
         }
-        self.spawn_orbs([x, y, z], amount);
+        self.spawn_orbs(lp, [x, y, z], amount);
         true
     }
 }

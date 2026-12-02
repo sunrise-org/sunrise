@@ -34,17 +34,17 @@ impl crate::game::ServerGame<'_> {
     /// zero. On a client, another entity's is the motion the server last
     /// sent it (`Entity.lerpMotion`). API 379.
     pub(in crate::game) fn server_entity_delta_movement(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: EntityRef,
     ) -> Option<[f64; 3]> {
-        let t = self.native_entity_target(entity)?;
-        if let Some(g) = self.native_target_guest(t) {
+        let t = self.native_entity_target(lp, entity)?;
+        if let Some(g) = self.native_target_guest(lp, t) {
             return Some(std::array::from_fn(|i| {
                 g.position[i] - g.previous_position[i]
             }));
         }
-        let v = match self.common.native_walk_entity(entity.id()) {
-            Some(h) => with_entity!(self, h, e => e.velocity()),
+        let v = match self.common.native_walk_entity(&lp.common, entity.id()) {
+            Some(h) => with_entity!(lp.common, h, e => e.velocity()),
             None => Vec3::ZERO,
         };
         Some([v.x, v.y, v.z])
@@ -55,24 +55,24 @@ impl crate::game::ServerGame<'_> {
     /// previous tick's). Every list the walk keeps has a previous position.
     /// A frame, painting, crystal, spawner, cloud, fangs or marker never
     /// moves, so zero; the dragon uses its own previous position.
-    pub fn native_entity_known_speed(&self, entity: EntityRef) -> Option<Vec3> {
-        let t = self.native_entity_target(entity)?;
-        if let Some(g) = self.native_target_guest(t) {
+    pub fn native_entity_known_speed(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<Vec3> {
+        let t = self.native_entity_target(lp, entity)?;
+        if let Some(g) = self.native_target_guest(lp, t) {
             let [x, y, z] = g.known_movement;
             return Some(Vec3::new(x, y, z));
         }
         if matches!(t, Target::Player) {
             return Some(self.known_player_movement());
         }
-        if let Some(rider) = self.native_controlling_player(t, entity) {
-            return self.native_entity_known_speed(rider);
+        if let Some(rider) = self.native_controlling_player(lp, t, entity) {
+            return self.native_entity_known_speed(lp, rider);
         }
         if let Target::Dragon(_) = t {
-            let d = self.common.lv.entities.dragon.as_ref()?;
+            let d = lp.common.lv.entities.dragon.as_ref()?;
             return Some(d.position.subtract(d.previous));
         }
-        Some(match self.common.native_walk_entity(entity.id()) {
-            Some(h) => with_entity!(self, h, e => e.position().subtract(e.previous_position())),
+        Some(match self.common.native_walk_entity(&lp.common, entity.id()) {
+            Some(h) => with_entity!(lp.common, h, e => e.position().subtract(e.previous_position())),
             None => Vec3::ZERO,
         })
     }
@@ -80,12 +80,10 @@ impl crate::game::ServerGame<'_> {
     /// first passenger, or a mount's rider as `equine::controlled` decides
     /// (saddled; a pig or strider's rider holding the stick; a harnessed
     /// happy ghast), the rule the mount code steers by.
-    pub fn native_steered(&self, t: Target) -> bool {
+    pub fn native_steered(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> bool {
         match t {
             Target::Boat(_) => true,
-            Target::Mob(id) => self
-                .common
-                .lv
+            Target::Mob(id) => lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -95,109 +93,108 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Entity.getControllingPassenger` when it is a player.
     pub(in crate::game::server_side) fn native_controlling_player(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         t: Target,
         entity: EntityRef,
     ) -> Option<EntityRef> {
-        let steered = self.native_steered(t);
+        let steered = self.native_steered(lp, t);
         let mut first = None;
         let _ = self
-            .entity_visit_passengers(entity, &mut |rider| {
+            .entity_visit_passengers(lp, entity, &mut |rider| {
                 first = Some(rider);
                 ControlFlow::Break(())
             })
             .ok()?;
         let first = first?;
         let player = matches!(
-            self.native_entity_target(first)?,
+            self.native_entity_target(lp, first)?,
             Target::Player | Target::Guest(_)
         );
         (steered && player).then_some(first)
     }
     /// Replaces `Entity.deltaMovement` without sending a packet or setting `needsSync`.
     pub fn entity_set_delta_movement(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         velocity: [f64; 3],
     ) -> Result<(), MoveWriteError> {
         if !velocity.iter().all(|v| v.is_finite()) {
             return Err(MoveWriteError::NotFinite);
         }
-        let target = self.server_entity_target_for_move_write(entity)?;
+        let target = self.server_entity_target_for_move_write(lp, entity)?;
         let [x, y, z] = velocity;
         let velocity = Vec3::new(x, y, z);
         if matches!(target, Target::Player | Target::Guest(_)) {
             let (_, motion) = self
-                .player_motion_mut(target)
+                .player_motion_mut(lp, target)
                 .ok_or(MoveWriteError::Unavailable)?;
             motion.velocity = velocity;
             return Ok(());
         }
         let h = self
             .common
-            .native_walk_entity(entity.id())
+            .native_walk_entity(&lp.common, entity.id())
             .ok_or(MoveWriteError::Unavailable)?;
-        with_entity_mut!(self, h, e => *e.velocity_mut() = velocity);
+        with_entity_mut!(lp.common, h, e => *e.velocity_mut() = velocity);
         Ok(())
     }
     /// `Entity.fallDistance` on the server body, including the player's accepted moves.
-    pub(in crate::game) fn entity_fall_distance(&self, entity: EntityRef) -> Option<f64> {
-        match self.native_entity_target(entity)? {
-            Target::Player => Some(self.common.pl.player.as_ref()?.fall_distance),
+    pub(in crate::game) fn entity_fall_distance(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<f64> {
+        match self.native_entity_target(lp, entity)? {
+            Target::Player => Some(lp.common.pl.player.as_ref()?.fall_distance),
             Target::Guest(conn) => Some(self.command_guest(conn)?.motion.as_ref()?.fall_distance),
-            _ => Some(self.common.native_walk_entity(entity.id()).map_or(
+            _ => Some(self.common.native_walk_entity(&lp.common, entity.id()).map_or(
                 0.0,
-                |handle| with_entity!(self, handle, e => e.fall_distance()),
+                |handle| with_entity!(lp.common, handle, e => e.fall_distance()),
             )),
         }
     }
     /// `Entity.resetFallDistance`: how far the entity has fallen is forgotten, so its next
     /// landing hurts it as a step does (a fan's or a launcher's push, a mod's soft block).
     /// Players too, the acting one and guests.
-    pub fn entity_reset_fall_distance(&mut self, entity: EntityRef) -> Result<(), MoveWriteError> {
-        let target = self.server_entity_target_for_move_write(entity)?;
+    pub fn entity_reset_fall_distance(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef) -> Result<(), MoveWriteError> {
+        let target = self.server_entity_target_for_move_write(lp, entity)?;
         if matches!(target, Target::Player | Target::Guest(_)) {
             let (_, motion) = self
-                .player_motion_mut(target)
+                .player_motion_mut(lp, target)
                 .ok_or(MoveWriteError::Unavailable)?;
             motion.fall_distance = 0.0;
             return Ok(());
         }
-        if let Some(h) = self.common.native_walk_entity(entity.id()) {
-            with_entity_mut!(self, h, e => e.reset_fall_distance());
+        if let Some(h) = self.common.native_walk_entity(&lp.common, entity.id()) {
+            with_entity_mut!(lp.common, h, e => e.reset_fall_distance());
         }
         Ok(())
     }
     /// `Entity.horizontalCollision` of a general row's last move.
-    pub(in crate::game) fn entity_horizontal_collision(&self, entity: EntityRef) -> Option<bool> {
-        let Target::General(id) = self.native_entity_target(entity)? else {
+    pub(in crate::game) fn entity_horizontal_collision(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<bool> {
+        let Target::General(id) = self.native_entity_target(lp, entity)? else {
             return None;
         };
-        Some(self.lv.entities.general.row(id)?.horizontal_collision)
+        Some(lp.common.lv.entities.general.row(id)?.horizontal_collision)
     }
     /// `Entity.verticalCollision` of a general row's last move.
-    pub(in crate::game) fn entity_vertical_collision(&self, entity: EntityRef) -> Option<bool> {
-        let Target::General(id) = self.native_entity_target(entity)? else {
+    pub(in crate::game) fn entity_vertical_collision(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<bool> {
+        let Target::General(id) = self.native_entity_target(lp, entity)? else {
             return None;
         };
-        Some(self.lv.entities.general.row(id)?.vertical_collision)
+        Some(lp.common.lv.entities.general.row(id)?.vertical_collision)
     }
     /// `Entity.setOnGround` on its live server body, with no movement or fall processing.
     pub fn entity_set_on_ground(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         on_ground: bool,
     ) -> Result<(), MoveWriteError> {
-        let target = self.server_entity_target_for_move_write(entity)?;
+        let target = self.server_entity_target_for_move_write(lp, entity)?;
         match target {
             Target::Player | Target::Guest(_) => {
-                self.set_server_player_ground(target, entity.id(), on_ground)
+                self.set_server_player_ground(lp, target, entity.id(), on_ground)
             }
-            Target::Hook(id) => self.set_fishing_hook_ground(id, on_ground),
+            Target::Hook(id) => self.set_fishing_hook_ground(lp, id, on_ground),
             // A general row keeps the flag itself, with no support block to refresh.
             Target::General(id) => {
-                let row = self
-                    .lv
+                let row = lp.common.lv
                     .entities
                     .general
                     .row_mut(id)
@@ -208,11 +205,11 @@ impl crate::game::ServerGame<'_> {
             _ => {
                 let handle = self
                     .common
-                    .native_walk_entity(entity.id())
+                    .native_walk_entity(&lp.common, entity.id())
                     .ok_or(MoveWriteError::Unavailable)?;
-                with_entity_mut!(self.common, handle, e => {
+                with_entity_mut!(lp.common, handle, e => {
                     match e.update_retained_ground(
-                        &self.common.lv.world,
+                        &lp.common.lv.world,
                         self.common.collision,
                         &server_world_items!(self).entity_type_tags,
                         on_ground,
@@ -229,39 +226,37 @@ impl crate::game::ServerGame<'_> {
     /// The acting player's record and motion must agree when the guest turn ends. A parked
     /// player's position and equipment belong to its hub row, not to the last simulated motion.
     pub(in crate::game::server_side) fn set_server_player_ground(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         target: Target,
         entity_id: u32,
         on_ground: bool,
     ) -> Result<(), MoveWriteError> {
-        let Some(body) = self.native_player_body(target) else {
+        let Some(body) = self.native_player_body(lp, target) else {
             return Err(MoveWriteError::Unavailable);
         };
         let (world, position, bounds, descending, held, armor, conn) = match target {
             Target::Player => (
-                &self.common.lv.world,
+                &lp.common.lv.world,
                 body.position,
                 body.bounds(),
                 // PlayerInput updates the guest row before the sneak callback and the body tick.
-                self.server
-                    .pl
+                lp.pl
                     .lan_acting
                     .and_then(|conn| self.command_guest(conn))
                     .map_or(body.shift_key_down, |guest| guest.sneaking),
-                self.common
-                    .pl
+                lp.common.pl
                     .inventory
-                    .get(self.common.pl.selected)
+                    .get(lp.common.pl.selected)
                     .and_then(Option::as_ref),
-                &self.common.pl.armor,
-                self.server.pl.lan_acting,
+                &lp.common.pl.armor,
+                lp.pl.lan_acting,
             ),
             Target::Guest(conn) => {
                 let Some(guest) = self.command_guest(conn) else {
                     return Err(MoveWriteError::Stale);
                 };
-                let world = if guest.dimension == self.common.lv.dim.id() {
-                    &self.common.lv.world
+                let world = if guest.dimension == lp.common.lv.dim.id() {
+                    &lp.common.lv.world
                 } else {
                     self.server
                         .levels
@@ -303,7 +298,7 @@ impl crate::game::ServerGame<'_> {
                 held.map(|s| s.item.as_ref()),
             ),
         );
-        let Some(body) = self.native_player_body_mut(target) else {
+        let Some(body) = self.native_player_body_mut(lp, target) else {
             return Err(MoveWriteError::Unavailable);
         };
         body.ground = ground;
@@ -320,19 +315,19 @@ impl crate::game::ServerGame<'_> {
     /// Interactions use their saved dimensions. End crystals have their 2 x 2 box.
     /// None for the dragon; a dragon part's is its own. API 379.
     pub(in crate::game) fn server_entity_bounding_box(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: EntityRef,
     ) -> Option<[[f64; 3]; 2]> {
-        let t = self.native_entity_target(entity)?;
-        if let Some(g) = self.native_target_guest(t) {
+        let t = self.native_entity_target(lp, entity)?;
+        if let Some(g) = self.native_target_guest(lp, t) {
             return Some(corners(g.bounds()));
         }
-        if let Some(h) = self.common.native_walk_entity(entity.id()) {
-            return Some(corners(with_entity!(self, h, e => e.bounds())));
+        if let Some(h) = self.common.native_walk_entity(&lp.common, entity.id()) {
+            return Some(corners(with_entity!(lp.common, h, e => e.bounds())));
         }
         let (lo, hi) = match t {
             Target::Other(_) | Target::DragonPart(_) | Target::Crystal(_) => {
-                return crate::game::server_side::commands_server::targets::with_server_entity_projection(
+                return crate::game::server_side::commands_server::targets::with_server_entity_projection(lp, 
                     self,
                     t,
                     |entity| entity.projected_bounds(),
@@ -341,7 +336,7 @@ impl crate::game::ServerGame<'_> {
                 .map(corners);
             }
             Target::Cushion(_) | Target::Frame(_) | Target::Painting(_) => {
-                crate::game::server_side::commands_server::targets::with_server_entity_projection(
+                crate::game::server_side::commands_server::targets::with_server_entity_projection(lp, 
                     self,
                     t,
                     |entity| entity.projected_raw_bounds(),
@@ -356,64 +351,63 @@ impl crate::game::ServerGame<'_> {
         Some([lo, hi])
     }
 
-    pub(in crate::game) fn server_entity_eye_height(&self, entity: EntityRef) -> Option<f64> {
-        let target = self.native_entity_target(entity)?;
-        Some(self.server_target_eye_height(target))
+    pub(in crate::game) fn server_entity_eye_height(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<f64> {
+        let target = self.native_entity_target(lp, entity)?;
+        Some(self.server_target_eye_height(lp, target))
     }
     /// The unit vector the entity looks along (`Entity.getViewVector`, from
     /// its pitch and yaw). API 379.
-    pub fn entity_view_vector(&self, entity: EntityRef) -> Option<[f64; 3]> {
-        let [yaw, pitch] = self.entity_rotation(entity)?;
+    pub fn entity_view_vector(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<[f64; 3]> {
+        let [yaw, pitch] = self.entity_rotation(lp, entity)?;
         Some(turned_view_vector(yaw, pitch, 0.0))
     }
     /// `Entity.mainSupportingBlockPos`, retained by bodies with a shared ground state.
     /// Families that have not moved onto that state still use their existing support read.
     pub(in crate::game::server_side) fn native_supporting_block(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: EntityRef,
         t: Target,
     ) -> Option<BlockPos> {
         match t {
-            Target::Player => return self.common.pl.player.as_ref()?.ground.supporting_block,
+            Target::Player => return lp.common.pl.player.as_ref()?.ground.supporting_block,
             Target::Guest(_) => {
                 return self
-                    .native_target_guest(t)?
+                    .native_target_guest(lp, t)?
                     .motion
                     .as_ref()?
                     .ground
                     .supporting_block;
             }
-            Target::Hook(id) => return self.fishing_hook_by_id(id)?.0.ground.supporting_block,
+            Target::Hook(id) => return self.fishing_hook_by_id(lp, id)?.0.ground.supporting_block,
             _ => {}
         }
-        let handle = self.common.native_walk_entity(entity.id())?;
-        if let Some(ground) = with_entity!(self, handle, e => e.ground_state()) {
+        let handle = self.common.native_walk_entity(&lp.common, entity.id())?;
+        if let Some(ground) = with_entity!(lp.common, handle, e => e.ground_state()) {
             return ground.supporting_block;
         }
-        if !self.entity_on_ground(entity)? {
+        if !self.entity_on_ground(lp, entity)? {
             return None;
         }
-        let (position, bounds) = with_entity!(self, handle, e => (e.position(), e.bounds()));
-        self.supporting_block(position, bounds)
+        let (position, bounds) = with_entity!(lp.common, handle, e => (e.position(), e.bounds()));
+        self.supporting_block(lp, position, bounds)
     }
     /// The block the entity stands on (`Entity.getOnPos`). API 379.
-    pub fn entity_on_block(&self, entity: EntityRef) -> Option<[i32; 3]> {
-        let t = self.native_entity_target(entity)?;
+    pub fn entity_on_block(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<[i32; 3]> {
+        let t = self.native_entity_target(lp, entity)?;
         let [x, y, z] = self.entity_position(entity)?;
         Some(on_block_position(
-            self.native_supporting_block(entity, t),
+            self.native_supporting_block(lp, entity, t),
             Vec3::new(x, y, z),
         ))
     }
 
-    fn entity_pick_view_vector(&self, entity: EntityRef) -> Option<[f64; 3]> {
-        let target = self.native_entity_read_target(entity)?;
-        let [mut yaw, pitch] = self.target_rotation(target);
+    fn entity_pick_view_vector(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<[f64; 3]> {
+        let target = self.native_entity_read_target(lp, entity)?;
+        let [mut yaw, pitch] = self.target_rotation(lp, target);
         // LivingEntity.getViewYRot(1.0F) is head yaw, not body yaw.
         match target {
             Target::Mob(id) => {
-                yaw = self
-                    .lv
+                yaw = lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -421,7 +415,7 @@ impl crate::game::ServerGame<'_> {
                     .head_yaw;
             }
             Target::Player | Target::Guest(_) => {
-                if let Some(guest) = self.native_target_guest(target) {
+                if let Some(guest) = self.native_target_guest(lp, target) {
                     yaw = guest.head_yaw;
                 }
             }
@@ -432,7 +426,7 @@ impl crate::game::ServerGame<'_> {
     /// What the entity looks at within `distance` blocks of its eyes (`Entity.pick`):
     /// block outlines with `ClipFluid::Any` when `include_fluids` is true else `None`.
     pub(in crate::game) fn entity_pick(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: EntityRef,
         distance: f64,
         include_fluids: bool,
@@ -441,13 +435,13 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         let from = self.entity_eye_position(entity)?;
-        let to = ray_end(from, self.entity_pick_view_vector(entity)?, distance);
+        let to = ray_end(from, self.entity_pick_view_vector(lp, entity)?, distance);
         let fluids = if include_fluids {
             ClipFluid::Any
         } else {
             ClipFluid::None
         };
-        match self.level_clip_ray(
+        match self.level_clip_ray(lp, 
             self.entity_level(entity)?,
             from,
             to,

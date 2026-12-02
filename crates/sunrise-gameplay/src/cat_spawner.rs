@@ -27,7 +27,7 @@ impl CatSpawner {
 }
 
 /// `CatSpawner.tick` after the countdown: a cat near a random player, in a village or a swamp hut.
-pub fn spawn_near_player(l: &mut dyn CustomSpawnerLevel) {
+pub fn spawn_near_player(lp: &mut crate::game::server_side::ServerTurn, l: &mut dyn CustomSpawnerLevel) {
     // ServerLevel.getRandomPlayer: one of the living players.
     let alive: Vec<Vec3> = l
         .players()
@@ -48,7 +48,7 @@ pub fn spawn_near_player(l: &mut dyn CustomSpawnerLevel) {
         }
     } else {
         let hut = l.structure_tag("minecraft:cats_spawn_in");
-        if l.structures_at(pos).iter().any(|s| hut.contains(s))
+        if l.structures_at(lp, pos).iter().any(|s| hut.contains(s))
             && hut_takes_cat(l.parts().mobs, pos)
         {
             spawn_cat(l, pos, true);
@@ -57,7 +57,7 @@ pub fn spawn_near_player(l: &mut dyn CustomSpawnerLevel) {
 }
 
 /// `spawnCat`: a natural spawn, then `snapTo(spawnPos, 0.0F, 0.0F)`, so the cat faces yaw 0 and its facing takes no draw.
-pub fn spawn_cat(l: &mut dyn CustomSpawnerLevel, pos: [i32; 3], persistent: bool) {
+pub fn spawn_cat(lp: &mut crate::game::server_side::ServerTurn, l: &mut dyn CustomSpawnerLevel, pos: [i32; 3], persistent: bool) {
     let at = [
         f64::from(pos[0]) + 0.5,
         f64::from(pos[1]),
@@ -68,7 +68,7 @@ pub fn spawn_cat(l: &mut dyn CustomSpawnerLevel, pos: [i32; 3], persistent: bool
     };
     // `Cat.finalizeSpawn` asks `#cats_spawn_as_black` about the origin: `snapTo` runs after it, so a hut does not make it black.
     let black = l.structure_tag("minecraft:cats_spawn_as_black");
-    let at_origin = l.structures_at([0, 0, 0]);
+    let at_origin = l.structures_at(lp, [0, 0, 0]);
     if at_origin.iter().any(|s| black.contains(s))
         && let Some(m) = l.parts().mobs.iter_mut().find(|m| m.core.id == id)
     {

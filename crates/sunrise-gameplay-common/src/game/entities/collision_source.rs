@@ -113,7 +113,7 @@ pub trait CollisionSourceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 }
             }
             Mover::Cart(_) | Mover::Boat { .. } => {
-                self.side_vehicle_solids(mover, &solids, &mut each);
+                self.side_vehicle_solids(lp, mover, &solids, &mut each);
             }
         }
     }

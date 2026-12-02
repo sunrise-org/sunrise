@@ -31,10 +31,8 @@ impl ServerGame<'_> {
     /// world, so it leaves them pending (an enderman's tries in `counter2`, a
     /// shulker's flags); a hurt the game layer deals runs them here, right
     /// after it, not on the mob's next AI step.
-    pub fn settle_hurt_teleports(&mut self) -> Result<()> {
-        let pending: Vec<u32> = self
-            .common
-            .lv
+    pub fn settle_hurt_teleports(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
+        let pending: Vec<u32> = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -48,9 +46,7 @@ impl ServerGame<'_> {
             // What `LivingEntity.hurtServer` raised comes first, where the
             // mob was hurt and from its random's next draws: the hurt
             // sound, `InfestedMobEffect.onMobHurt`'s silverfish.
-            let Some(i) = self
-                .common
-                .lv
+            let Some(i) = lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -58,13 +54,11 @@ impl ServerGame<'_> {
             else {
                 continue;
             };
-            let hurt = std::mem::take(&mut self.common.lv.entities.mobs[i].outbox);
+            let hurt = std::mem::take(&mut lp.common.lv.entities.mobs[i].outbox);
             if !hurt.is_empty() {
                 self.handle_mob_events(hurt)?;
             }
-            let Some(i) = self
-                .common
-                .lv
+            let Some(i) = lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -72,14 +66,13 @@ impl ServerGame<'_> {
             else {
                 continue;
             };
-            let shulker = self.common.lv.entities.mobs[i].species() == Species::Shulker;
+            let shulker = lp.common.lv.entities.mobs[i].species() == Species::Shulker;
             // A shulker's teleport reads the mobs around it (`noCollision`,
             // the crowding count of `hitByShulkerBullet`), itself included as
             // in its own tick; an enderman's reads only blocks.
             let uuid = self.common.level.player_uuid;
             let others: Vec<_> = if shulker {
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -90,13 +83,13 @@ impl ServerGame<'_> {
             };
             // The world is read while the mob moves: take it out, then put it
             // back where it was (the mob order stays).
-            let mut mob = self.common.lv.entities.mobs.swap_remove(i);
+            let mut mob = lp.common.lv.entities.mobs.swap_remove(i);
             let from = mob.core.position;
             let mut events = Vec::new();
             // `hitByShulkerBullet` draws its crowding check from the level's random.
-            let mut level_random = self.common.lv.world.random.clone();
+            let mut level_random = lp.common.lv.world.random.clone();
             {
-                let world = self.mob_world_base(&others);
+                let world = self.mob_world_base(lp, &others);
                 if shulker {
                     sunrise_sim::mobs::shulker::run_pending_teleports(
                         &mut mob,
@@ -112,13 +105,13 @@ impl ServerGame<'_> {
                     );
                 }
             }
-            self.common.lv.world.random = level_random;
+            lp.common.lv.world.random = level_random;
             let to = mob.core.position;
-            self.common.lv.entities.mobs.push(mob);
-            let last = self.common.lv.entities.mobs.len() - 1;
-            self.common.lv.entities.mobs.swap(i, last);
+            lp.common.lv.entities.mobs.push(mob);
+            let last = lp.common.lv.entities.mobs.len() - 1;
+            lp.common.lv.entities.mobs.swap(i, last);
             // The hurt's teleport (`teleportTo`) is one position update, told at once.
-            self.entity_section_moved(id, Some([from.x, from.y, from.z]), [to.x, to.y, to.z]);
+            self.entity_section_moved(lp, id, Some([from.x, from.y, from.z]), [to.x, to.y, to.z]);
             self.handle_mob_events(events)?;
         }
         Ok(())
@@ -126,7 +119,7 @@ impl ServerGame<'_> {
     /// `EndermanLeaveBlockGoal.tick`: normalize, check, place, post
     /// BLOCK_PLACE with the enderman and the placed state, then clear.
     pub fn enderman_place_block(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         mob: u32,
         pos: [i32; 3],
         carried: BlockStateId,
@@ -134,7 +127,7 @@ impl ServerGame<'_> {
     ) -> Result<()> {
         // Runtime ids identify the actual mob in this level. An obsolete attempt
         // must not clear another mob's hand or a subsequently changed stack.
-        if !self.common.lv.entities.mobs.iter().any(|m| {
+        if !lp.common.lv.entities.mobs.iter().any(|m| {
             m.core.id == mob
                 && m.alive()
                 && !m.removed
@@ -152,13 +145,13 @@ impl ServerGame<'_> {
                 f64::from(pos[2] + 1),
             ),
         );
-        let entity_in_cube = self.non_mob_entity_meets(area);
+        let entity_in_cube = self.non_mob_entity_meets(lp, area);
         struct Candidate {
             state: BlockStateId,
             target: BlockStateId,
             below: BlockStateId,
         }
-        let candidate = self.with_level(|b, level, ticks| {
+        let candidate = self.with_level(lp, |b, level, ticks| {
             let target = level.block_state(at);
             let below = level.block_state(at.offset(0, -1, 0));
             // Must run even when eligibility fails: updateShape can schedule
@@ -182,18 +175,16 @@ impl ServerGame<'_> {
             })
         });
         let Some(candidate) = candidate else {
-            return self.server_process_level_events();
+            return self.server_process_level_events(lp);
         };
         // Keep the fork's entity_place veto, with the normalized state. A cancel
         // leaves the original carried block intact, even when it normalized to AIR.
-        if self.place_canceled(mob, at, candidate.state, candidate.below, None) {
-            return self.server_process_level_events();
+        if self.place_canceled(lp, mob, at, candidate.state, candidate.below, None) {
+            return self.server_process_level_events(lp);
         }
         // A listener can change the candidate's blocks or the mob. Refuse that
         // stale attempt instead of overwriting its writes or normalizing twice.
-        let kind = self
-            .common
-            .lv
+        let kind = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -206,12 +197,12 @@ impl ServerGame<'_> {
             })
             .map(|m| m.kind.id.clone());
         let Some(kind) = kind else {
-            return self.server_process_level_events();
+            return self.server_process_level_events(lp);
         };
-        if self.common.lv.world.block(pos[0], pos[1], pos[2]) != candidate.target
-            || self.common.lv.world.block(pos[0], pos[1] - 1, pos[2]) != candidate.below
+        if lp.common.lv.world.block(pos[0], pos[1], pos[2]) != candidate.target
+            || lp.common.lv.world.block(pos[0], pos[1] - 1, pos[2]) != candidate.below
         {
-            return self.server_process_level_events();
+            return self.server_process_level_events(lp);
         }
         let facts = self.common.res.facts();
         let from = facts.get(candidate.target).name.clone();
@@ -221,13 +212,13 @@ impl ServerGame<'_> {
         let changed = self.with_level(|b, level, ticks| {
             b.set_block(level, ticks, at, candidate.state, flags::UPDATE_ALL)
         });
-        self.post_block_game_event(
+        self.post_block_game_event(lp, 
             "minecraft:block_place",
             pos,
             Some(sunrise_sim::mobs::Who::Mob(mob)),
             Some(candidate.state),
         );
-        if let Some(m) = self.common.lv.entities.mobs.iter_mut().find(|m| {
+        if let Some(m) = lp.common.lv.entities.mobs.iter_mut().find(|m| {
             m.core.id == mob
                 && !m.removed
                 && m.species() == Species::Enderman
@@ -235,7 +226,7 @@ impl ServerGame<'_> {
         }) {
             m.extra.carried = None;
         }
-        self.server_process_level_events()?;
+        self.server_process_level_events(lp)?;
         if changed {
             self.native_entity_change_block(mob, &kind, pos, &from, &to);
         }
@@ -244,7 +235,7 @@ impl ServerGame<'_> {
     /// The rest of `Level.getEntities(enderman, box)` past the mobs the goal
     /// saw: whether a player who is not a spectator (`NO_SPECTATORS`) or any
     /// other entity has a box meeting `area`.
-    fn non_mob_entity_meets(&self, area: Aabb) -> bool {
+    fn non_mob_entity_meets(&self, lp: &crate::game::server_side::ServerTurn, area: Aabb) -> bool {
         use super::entity::{Entity as _, EntityLists, entity_lists_of, for_each_entity};
         let boxed = |(lo, hi): ([f64; 3], [f64; 3])| {
             Aabb::new(
@@ -252,10 +243,8 @@ impl ServerGame<'_> {
                 Vec3::new(hi[0], hi[1], hi[2]),
             )
         };
-        let spectator = self.common.spectator();
-        let player = self
-            .common
-            .pl
+        let spectator = self.common.spectator(&lp.common);
+        let player = lp.common.pl
             .player
             .as_ref()
             .filter(|_| !spectator)
@@ -268,7 +257,7 @@ impl ServerGame<'_> {
             });
         let lists = EntityLists {
             mobs: &[],
-            ..entity_lists_of!(self)
+            ..entity_lists_of!(lp.common)
         };
         let mut met = false;
         for_each_entity!(lists, e => {
@@ -278,32 +267,28 @@ impl ServerGame<'_> {
             .into_iter()
             .chain(self.lan_block_trigger_boxes().into_iter().map(boxed))
             .chain(
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .item_frames
                     .iter()
                     .map(|f| boxed(f.bounds())),
             )
             .chain(
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .paintings
                     .iter()
                     .map(|p| boxed(p.bounds())),
             )
             .chain(
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .crystals
                     .iter()
                     .map(sunrise_gameplay_common::game::dragon_common::Crystal::bounds),
             )
             .chain(
-                self.common
-                    .pl
+                lp.common.pl
                     .hook
                     .iter()
                     .map(sunrise_gameplay_common::game::fishing_common::Hook::bounds),

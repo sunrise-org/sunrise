@@ -26,7 +26,7 @@ impl crate::game::ServerGame<'_> {
     /// The one block write (`level_set_block`, its block entity included) with a placement's
     /// flags, then `Block.setPlacedBy` in the player's turn; nothing else of `BlockItem.place`.
     pub fn player_place_block(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         level: LevelRef,
         pos: [i32; 3],
@@ -37,32 +37,32 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return Err(Refusal::Client);
         }
-        self.validate_placement_player(player)?;
+        self.validate_placement_player(lp, player)?;
         if self.common.pack.assets.registry.state(state).is_none() {
             return Err(Refusal::UnknownState);
         }
-        if self.native_level_world(level).is_none() {
+        if self.native_level_world(lp, level).is_none() {
             return Err(Refusal::StaleLevel);
         }
-        if level.dimension() != self.common.lv.dim.key() {
+        if level.dimension() != lp.common.lv.dim.key() {
             return Err(Refusal::OtherLevel);
         }
         let [x, y, z] = pos;
-        if !self.common.lv.world.shape.contains_y(y)
+        if !lp.common.lv.world.shape.contains_y(y)
             || !(-30_000_000..30_000_000).contains(&x)
             || !(-30_000_000..30_000_000).contains(&z)
         {
             return Err(Refusal::OutOfWorld { pos });
         }
-        if !self.common.lv.world.loaded(x, z) {
+        if !lp.common.lv.world.loaded(x, z) {
             return Err(Refusal::NotLoaded { pos });
         }
-        if self.common.lv.world.block(x, y, z) == state {
+        if lp.common.lv.world.block(x, y, z) == state {
             return Err(Refusal::Unchanged);
         }
         let flags = placement_flags(update_neighbour_shapes);
         if !self
-            .placement_allowed(pos, state, Some(flags))
+            .placement_allowed(lp, pos, state, Some(flags))
             .map_err(|_| Refusal::InTransaction)?
         {
             return Err(Refusal::Fenced);
@@ -73,14 +73,14 @@ impl crate::game::ServerGame<'_> {
             && !block_listens(HookId::SetPlacedBy, state)
         {
             if !self
-                .level_set_block(level, pos, state, flags)
+                .level_set_block(lp, level, pos, state, flags)
                 .map_err(|_| Refusal::Stale)?
             {
                 return Err(Refusal::Unchanged);
             }
             return self
-                .native_as_player_handle(player, |game, lp| {
-                    game.run_mod_placement_callback(pos, state, None);
+                .native_as_player_handle(lp, player, |game, lp| {
+                    game.run_mod_placement_callback(lp, pos, state, None);
                 })
                 .then_some(())
                 .ok_or(Refusal::Stale);
@@ -89,9 +89,9 @@ impl crate::game::ServerGame<'_> {
         self.storage_transaction(|game, lp, _| {
             use super::journal_level_write::JournalLevelWrite;
             game.begin_placement_capture();
-            if !JournalLevelWrite::new(game, level)
+            if !JournalLevelWrite::new(lp, game, level)
                 .ok_or(Refusal::StaleLevel)?
-                .write_block(pos, state, flags.bits())
+                .write_block(lp, pos, state, flags.bits())
             {
                 return Err(Refusal::Unchanged);
             }
@@ -141,13 +141,13 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    fn validate_placement_player(&self, player: PlayerRef) -> Result<(), Refusal> {
-        let (dead, same_level) = match self.player_handle_read(player).ok_or(Refusal::Stale)? {
+    fn validate_placement_player(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Result<(), Refusal> {
+        let (dead, same_level) = match self.player_handle_read(lp, player).ok_or(Refusal::Stale)? {
             PlayerRead::Acting { body, .. } => (
                 body.is_none_or(|p| p.health.health() <= 0.0),
-                self.acting_in_level_in_place(),
+                self.acting_in_level_in_place(lp),
             ),
-            PlayerRead::Guest(guest) => (guest.dead, guest.dimension == self.common.lv.dim.id()),
+            PlayerRead::Guest(guest) => (guest.dead, guest.dimension == lp.common.lv.dim.id()),
         };
         if dead {
             Err(Refusal::Dead)
@@ -159,18 +159,18 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn publish_placement_effect(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         effect: sunrise_world::level::ticks::PlacementEffect,
     ) {
-        self.with_level(|b, level, ticks| b.publish_placement_effect(level, ticks, effect));
-        let _ = self.server_process_level_events();
+        self.with_level(lp, |b, level, ticks| b.publish_placement_effect(level, ticks, effect));
+        let _ = self.server_process_level_events(lp);
     }
 
     /// Run both pieces of `Block.setPlacedBy` before offering a veto. The simulation
     /// records its ordered writes and effects; the game and Part then read those
     /// writes and use the same savepoint for any further edits.
     fn stage_placement_callback(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         state: BlockStateId,
@@ -181,25 +181,25 @@ impl crate::game::ServerGame<'_> {
         use sunrise_world::level::ticks::PlacementOperation;
         let [x, y, z] = pos;
         let (operations, random) = self.capture_placed_by(BlockPos::new(x, y, z), state);
-        if <(u64, Option<f64>)>::from(&random) != (&*self.common.lv.world.random).into() {
-            self.journal_set_level_random(random);
+        if <(u64, Option<f64>)>::from(&random) != (&*lp.common.lv.world.random).into() {
+            self.journal_set_level_random(lp, random);
         }
         for operation in operations {
             match operation {
                 PlacementOperation::Write(cell, state, flags) => {
-                    if !JournalLevelWrite::new(self, level)
+                    if !JournalLevelWrite::new(lp, self, level)
                         .ok_or(Refusal::StaleLevel)?
-                        .write_block([cell.x, cell.y, cell.z], state, flags)
+                        .write_block(lp, [cell.x, cell.y, cell.z], state, flags)
                     {
                         return Err(Refusal::PlacementChanged);
                     }
                 }
                 PlacementOperation::Effect(effect) => {
-                    self.after_commit(After::PlacementEffect(Box::new(effect)));
+                    self.after_commit(lp, After::PlacementEffect(Box::new(effect)));
                 }
             }
         }
-        self.set_placed_by(pos, None, stack)
+        self.set_placed_by(lp, pos, None, stack)
             .map_err(|_| Refusal::PlacementChanged)
     }
 
@@ -207,59 +207,58 @@ impl crate::game::ServerGame<'_> {
     /// player: the write and the extra halves are those of `player_place_block`. `Ok(false)`
     /// when the write was refused or changed nothing.
     pub fn level_place_block(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         state: BlockStateId,
         update_neighbour_shapes: bool,
     ) -> Result<bool, LevelWriteError> {
         let flags = placement_flags(update_neighbour_shapes);
-        if !self.native_level_write_position(level, pos)?
-            || self.common.lv.world.block(pos[0], pos[1], pos[2]) == state
-            || !self.placement_allowed(pos, state, Some(flags))?
+        if !self.native_level_write_position(lp, level, pos)?
+            || lp.common.lv.world.block(pos[0], pos[1], pos[2]) == state
+            || !self.placement_allowed(lp, pos, state, Some(flags))?
         {
             return Ok(false);
         }
-        if !self.level_set_block(level, pos, state, flags)? {
+        if !self.level_set_block(lp, level, pos, state, flags)? {
             return Ok(false);
         }
-        self.run_mod_placement_callback(pos, state, None);
+        self.run_mod_placement_callback(lp, pos, state, None);
         Ok(true)
     }
     /// `Block.setPlacedBy` of a block already standing at `pos`, with no placer. Its stack
     /// is consulted, not placed: the caller has already loaded any block entity data.
     pub(in crate::game) fn level_set_placed_by(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         stack: Option<&ItemStack>,
     ) -> Result<bool, LevelWriteError> {
-        if !self.native_level_write_position(level, pos)? {
+        if !self.native_level_write_position(lp, level, pos)? {
             return Ok(false);
         }
-        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
-        if !self.placement_allowed(pos, state, None)? {
+        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
+        if !self.placement_allowed(lp, pos, state, None)? {
             return Ok(false);
         }
-        self.run_mod_placement_callback(pos, state, stack);
+        self.run_mod_placement_callback(lp, pos, state, stack);
         Ok(true)
     }
 
     fn placement_allowed(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         write_flags: Option<BlockUpdateFlags>,
     ) -> Result<bool, LevelWriteError> {
-        if self.common.lv.world.carrier_fences.has_locked_cells() {
+        if lp.common.lv.world.carrier_fences.has_locked_cells() {
             let at = BlockPos::new(pos[0], pos[1], pos[2]);
-            if self.common.lv.world.carrier_fences.locks_cell(&pos)
+            if lp.common.lv.world.carrier_fences.locks_cell(&pos)
                 || self
-                    .preview_set_placed_by(at, state, write_flags.map(|flags| flags.bits()))
+                    .preview_set_placed_by(lp, at, state, write_flags.map(|flags| flags.bits()))
                     .keys()
                     .any(|p| {
-                        self.common
-                            .lv
+                        lp.common.lv
                             .world
                             .carrier_fences
                             .locks_cell(&[p.x, p.y, p.z])
@@ -268,7 +267,7 @@ impl crate::game::ServerGame<'_> {
                 return Ok(false);
             }
         }
-        if !self.common.transactions.is_empty() && self.wither_spawn_pattern(pos, state).is_some() {
+        if !self.common.transactions.is_empty() && self.wither_spawn_pattern(lp, pos, state).is_some() {
             // The pattern's flag-2 writes, destroy events and neighbour pass are not journalled.
             return Err(LevelWriteError::InTransaction);
         }
@@ -278,68 +277,68 @@ impl crate::game::ServerGame<'_> {
     /// Chosen-state mod placements did not run the simulation's block-item placement.
     /// Apply its state-only callbacks before the same game-level step used by an item.
     fn run_mod_placement_callback(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         expected: BlockStateId,
         stack: Option<&ItemStack>,
     ) {
         let [x, y, z] = pos;
-        let placed = self.common.lv.world.block(x, y, z);
+        let placed = lp.common.lv.world.block(x, y, z);
         let behaviours = self.common.res.behaviours();
         if behaviours.block(placed) != behaviours.block(expected) {
             return;
         }
-        if self.captures_placement() {
-            if let Some(level) = self.level(self.lv.dim.id()) {
-                let _ = self.stage_placement_callback(level, pos, placed, stack);
+        if self.captures_placement(lp) {
+            if let Some(level) = self.level(lp.common.lv.dim.id()) {
+                let _ = self.stage_placement_callback(lp, level, pos, placed, stack);
             }
             return;
         }
-        self.with_level(|b, level, ticks| {
+        self.with_level(lp, |b, level, ticks| {
             b.set_placed_by_state(level, ticks, BlockPos::new(x, y, z), placed);
         });
-        let _ = self.set_placed_by(pos, None, stack);
-        let _ = self.server_process_level_events();
+        let _ = self.set_placed_by(lp, pos, None, stack);
+        let _ = self.server_process_level_events(lp);
     }
 
     /// The game-level part of `Block.setPlacedBy`, once the state-only part has run.
     /// A supplied player is already the acting player. A supplied stack is read only.
     pub(in crate::game) fn set_placed_by(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         placer: Option<PlayerRef>,
         stack: Option<&ItemStack>,
     ) -> sunrise_game_data::Result<()> {
         let [x, y, z] = pos;
         let key = (x, y, z);
-        let placed = self.common.lv.world.block(x, y, z);
+        let placed = lp.common.lv.world.block(x, y, z);
         if self.common.res.behaviours().data(placed).is(Class::Jukebox) {
             if let Some(stack) = stack {
-                self.jukebox_placed(pos, stack);
+                self.jukebox_placed(lp, pos, stack);
             }
         } else {
-            match self.common.lv.world.block_entities.get(&key) {
-                Some(BlockEntity::CommandBlock(_)) => self.command_block_placed(key, stack),
+            match lp.common.lv.world.block_entities.get(&key) {
+                Some(BlockEntity::CommandBlock(_)) => self.command_block_placed(lp, key, stack),
                 // StructureBlock.createdBy accepts any living placer; this route's placers are players.
                 Some(BlockEntity::StructureBlock(_)) if placer.is_some() => {
-                    self.structure_block_placed(key)
+                    self.structure_block_placed(lp, key)
                 }
                 // The sign editor is a ServerPlayer side effect, not a block-state or NBT write.
                 Some(BlockEntity::Sign(sign))
                     if placer.is_some()
                         && !sign.waxed
                         && sign.front.has_editable_text()
-                        && !self.fake_blocks(mod_api::FakeEffect::Menu) =>
+                        && !self.fake_blocks(lp, mod_api::FakeEffect::Menu) =>
                 {
-                    self.server_request_sign_editor(key, true);
+                    self.server_request_sign_editor(lp, key, true);
                 }
                 _ => {}
             }
         }
-        self.check_wither_spawn(pos)?;
+        self.check_wither_spawn(lp, pos)?;
         if self.common.is_logical_server()
             && block_listens(HookId::SetPlacedBy, placed)
-            && let Some(level) = self.level(self.common.lv.dim.id())
+            && let Some(level) = self.level(lp.common.lv.dim.id())
         {
             self.native_set_placed_by(level, pos, placed, placer.map(PlayerRef::entity), stack);
         }

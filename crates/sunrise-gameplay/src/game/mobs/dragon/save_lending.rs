@@ -7,23 +7,20 @@ impl crate::game::ServerGame<'_> {
     /// (`dragonFight.setDragonKilled`): the exit portal, a gateway and the
     /// first dragon's egg, and no new dragon. No experience: `tickDeath`
     /// drops it, and a killed dragon never gets there.
-    pub fn kill_dragon(&mut self, id: u32) {
-        if self
-            .common
-            .lv
+    pub fn kill_dragon(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
+        if lp.common.lv
             .entities
             .dragon
             .as_ref()
             .is_some_and(|d| d.id == id)
         {
             // Only the fight's own dragon (`dragonFight`) ends it.
-            let fight = self.is_fight_dragon();
+            let fight = self.is_fight_dragon(lp);
             let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
-            if let Some(d) = self.common.lv.entities.dragon.extract() {
+            if let Some(d) = lp.common.lv.entities.dragon.extract() {
                 // remove, then gameEvent(ENTITY_DIE), before the fight hears of it.
-                self.dragon_died_event(d.id, d.position, d.alive());
-                self.common
-                    .lv
+                self.dragon_died_event(lp, d.id, d.position, d.alive());
+                lp.common.lv
                     .entities
                     .dragon
                     .retire_extracted(d.id, d.join);
@@ -35,7 +32,7 @@ impl crate::game::ServerGame<'_> {
                 );
             }
             if fight {
-                self.dragon_killed();
+                self.dragon_killed(lp);
             }
         }
     }

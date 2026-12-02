@@ -9,13 +9,13 @@ use sunrise_sim::mobs::{Species, raider, spawn_rules};
 impl CustomSpawnerLevel for crate::game::server_side::ServerAt<'_, '_> {
     fn parts(&mut self) -> SpawnerParts<'_> {
         SpawnerParts {
-            world: &mut self.g.common.lv.world,
-            mobs: &mut self.g.common.lv.entities.mobs,
+            world: &mut self.lp.common.lv.world,
+            mobs: &mut self.lp.common.lv.entities.mobs,
             facts: self.g.common.res.facts(),
         }
     }
     fn overworld(&self) -> bool {
-        self.g.common.lv.dim == super::Dim::Overworld
+        self.lp.common.lv.dim == super::Dim::Overworld
     }
     fn rule(&self, rule: RuleIndex) -> bool {
         self.g.common.ui.rules.bool_at(rule)
@@ -31,13 +31,13 @@ impl CustomSpawnerLevel for crate::game::server_side::ServerAt<'_, '_> {
             .collect()
     }
     fn village_centers(&self) -> HashSet<(i32, i32, i32)> {
-        crate::game::ServerGame::village_centers(self.g)
+        crate::game::ServerGame::village_centers(self.g, &*self.lp)
     }
     fn is_spawn_position_ok(&self, kind: &str, species: Species, pos: [i32; 3]) -> bool {
         spawn_rules::is_spawn_position_ok(
             kind,
             species,
-            &self.g.mob_world_base(&[]),
+            &self.g.mob_world_base(&*self.lp, &[]),
             pos[0],
             pos[1],
             pos[2],
@@ -53,8 +53,8 @@ impl CustomSpawnerLevel for crate::game::server_side::ServerAt<'_, '_> {
     ) -> Option<u32> {
         let site = SpawnSite::Finalizing(reason);
         match yaw {
-            Some(y) => self.g.spawn_mob_facing(kind, at, persistent, site, y),
-            None => crate::game::ServerGame::spawn_mob(self.g, kind, at, persistent, site),
+            Some(y) => self.g.spawn_mob_facing(&mut *self.lp, kind, at, persistent, site, y),
+            None => crate::game::ServerGame::spawn_mob(self.g,&mut *self.lp,  kind, at, persistent, site),
         }
     }
     fn spawn_event_mob(
@@ -64,12 +64,12 @@ impl CustomSpawnerLevel for crate::game::server_side::ServerAt<'_, '_> {
         leader: bool,
         reason: raider::Reason,
     ) -> Option<u32> {
-        crate::game::ServerGame::spawn_event_mob(self.g, kind, at, leader, reason)
+        crate::game::ServerGame::spawn_event_mob(self.g,&mut *self.lp,  kind, at, leader, reason)
     }
     fn structure_tag(&self, tag: &str) -> Vec<String> {
         crate::game::ServerGame::structure_tag(self.g, tag)
     }
     fn structures_at(&self, pos: [i32; 3]) -> Vec<String> {
-        sunrise_gameplay_common::game::CommonGame::structures_at(self.g, pos)
+        sunrise_gameplay_common::game::CommonGame::structures_at(self.g,&self.lp.common,  pos)
     }
 }

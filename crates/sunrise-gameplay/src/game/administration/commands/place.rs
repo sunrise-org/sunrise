@@ -58,15 +58,15 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
     }
     /// `BlockPosArgument.getLoadedBlockPos(pos)`, or the source's block.
-    pub(in crate::game::server_side) fn place_pos(&self, ctx: &Context, name: &str) -> R<[i32; 3]> {
+    pub(in crate::game::server_side) fn place_pos(&self, lp: &crate::game::server_side::ServerTurn, ctx: &Context, name: &str) -> R<[i32; 3]> {
         if ctx.get(name).is_some() {
-            return self.block_pos_arg(ctx, name);
+            return self.block_pos_arg(lp, ctx, name);
         }
-        Ok(self.source_position().map(|v| v.floor() as i32))
+        Ok(self.source_position(lp).map(|v| v.floor() as i32))
     }
     /// `PlaceCommand.placeFeature`, `placeJigsaw` and `placeStructure`.
     pub(in crate::game::server_side) fn cmd_place_generated(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: &str,
         ctx: &Context,
     ) -> R<i32> {
@@ -76,9 +76,9 @@ impl crate::game::ServerGame<'_> {
                     Some(Arg::Resource(s) | Arg::Str(s)) => s.clone(),
                     _ => return Ok(0),
                 };
-                let pos = self.place_pos(ctx, "pos")?;
+                let pos = self.place_pos(lp, ctx, "pos")?;
                 let (cx, cz) = (pos[0] >> 4, pos[2] >> 4);
-                self.place_check_loaded([cx - 1, cz - 1], [cx + 1, cz + 1])?;
+                self.place_check_loaded(lp, [cx - 1, cz - 1], [cx + 1, cz + 1])?;
                 // ResourceOrHolderArgument: an inline feature value goes
                 // through the same codec and `Feature.place`; a value that
                 // does not decode keeps the plain failure.
@@ -88,16 +88,16 @@ impl crate::game::ServerGame<'_> {
                     let json = sunrise_game_data::scoreboard::tag_to_json(&tag).to_string();
                     let at = sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]);
                     let placed = self
-                        .with_level(|b, level, ticks| {
+                        .with_level(lp, |b, level, ticks| {
                             b.place_inline_feature(level, ticks, &json, at)
                         })
                         .ok_or_else(|| err("command.failed", &[]))?;
-                    self.server_process_level_events()
+                    self.server_process_level_events(lp)
                         .map_err(|_| err("command.failed", &[]))?;
                     if !placed {
                         return Err(err("commands.place.feature.failed", &[]));
                     }
-                    self.feedback(Text::translate(
+                    self.feedback(lp, Text::translate(
                         "commands.place.feature.success.inline",
                         &[num(pos[0]), num(pos[1]), num(pos[2])],
                     ));
@@ -112,12 +112,12 @@ impl crate::game::ServerGame<'_> {
                 let placed = self
                     .with_level(|b, level, ticks| b.place_feature(level, ticks, &name, at))
                     .ok_or_else(|| err("command.failed", &[]))?;
-                self.server_process_level_events()
+                self.server_process_level_events(lp)
                     .map_err(|_| err("command.failed", &[]))?;
                 if !placed {
                     return Err(err("commands.place.feature.failed", &[]));
                 }
-                self.feedback(Text::translate(
+                self.feedback(lp, Text::translate(
                     "commands.place.feature.success",
                     &[Text::literal(name), num(pos[0]), num(pos[1]), num(pos[2])],
                 ));
@@ -144,11 +144,9 @@ impl crate::game::ServerGame<'_> {
                     Some(Arg::Int(n)) => *n,
                     _ => return Ok(0),
                 };
-                let pos = self.place_pos(ctx, "position")?;
-                self.place_check_loaded([pos[0] >> 4, pos[2] >> 4], [pos[0] >> 4, pos[2] >> 4])?;
-                let terrain = self
-                    .common
-                    .lv
+                let pos = self.place_pos(lp, ctx, "position")?;
+                self.place_check_loaded(lp, [pos[0] >> 4, pos[2] >> 4], [pos[0] >> 4, pos[2] >> 4])?;
+                let terrain = lp.common.lv
                     .end
                     .locator()
                     .ok_or_else(|| err("command.failed", &[]))?;
@@ -164,12 +162,12 @@ impl crate::game::ServerGame<'_> {
                 for entity in entities {
                     self.spawn_entity_from_nbt(Tag::Compound(entity));
                 }
-                self.server_process_level_events()
+                self.server_process_level_events(lp)
                     .map_err(|_| err("command.failed", &[]))?;
                 if !placed {
                     return Err(err("commands.place.jigsaw.failed", &[]));
                 }
-                self.feedback(Text::translate(
+                self.feedback(lp, Text::translate(
                     "commands.place.jigsaw.success",
                     &[num(pos[0]), num(pos[1]), num(pos[2])],
                 ));
@@ -188,13 +186,11 @@ impl crate::game::ServerGame<'_> {
                 {
                     return Err(err("commands.place.structure.invalid", &[&structure]));
                 }
-                let pos = self.place_pos(ctx, "pos")?;
+                let pos = self.place_pos(lp, ctx, "pos")?;
                 // PlaceCommand.placeStructure: Structure.generate for the
                 // position's chunk with its `biome -> true` predicate, then
                 // placeInChunk for every chunk of the start's box.
-                let terrain = self
-                    .common
-                    .lv
+                let terrain = lp.common.lv
                     .end
                     .locator()
                     .ok_or_else(|| err("command.failed", &[]))?;
@@ -202,7 +198,7 @@ impl crate::game::ServerGame<'_> {
                     .structure_start(&structure, pos[0] >> 4, pos[2] >> 4)
                     .ok_or_else(|| err("commands.place.structure.failed", &[]))?;
                 let (min, max) = (start.bounding_box.min, start.bounding_box.max);
-                self.place_check_loaded([min[0] >> 4, min[2] >> 4], [max[0] >> 4, max[2] >> 4])?;
+                self.place_check_loaded(lp, [min[0] >> 4, min[2] >> 4], [max[0] >> 4, max[2] >> 4])?;
                 let (placed, entities) =
                     self.with_level(|b, level, ticks| b.place_structure(level, ticks, &start));
                 for entity in entities {
@@ -211,7 +207,7 @@ impl crate::game::ServerGame<'_> {
                 if !placed {
                     return Err(err("commands.place.structure.failed", &[]));
                 }
-                self.feedback(Text::translate(
+                self.feedback(lp, Text::translate(
                     "commands.place.structure.success",
                     &[
                         Text::literal(structure),
@@ -224,11 +220,11 @@ impl crate::game::ServerGame<'_> {
             }
         }
     }
-    pub(in crate::game::server_side) fn cmd_place(&mut self, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_place(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
         let Some(Arg::Resource(id)) = ctx.get("template").cloned() else {
             return Ok(0);
         };
-        let pos = self.place_pos(ctx, "pos")?;
+        let pos = self.place_pos(lp, ctx, "pos")?;
         let rotation = match ctx.get("rotation") {
             Some(Arg::Str(r)) => Rotation::from_name(r).unwrap_or(Rotation::None),
             _ => Rotation::None,
@@ -255,14 +251,14 @@ impl crate::game::ServerGame<'_> {
             .ok_or_else(|| err("commands.place.template.invalid", &[&id]))?;
         let size = template_size(&entry.tag);
         let end = [pos[0] + size[0], pos[2] + size[2]];
-        self.place_check_loaded([pos[0] >> 4, pos[2] >> 4], [end[0] >> 4, end[1] >> 4])?;
+        self.place_check_loaded(lp, [pos[0] >> 4, pos[2] >> 4], [end[0] >> 4, end[1] >> 4])?;
         // `placeInWorld(level, pos, pos, settings, createRandom(seed), flags)`.
         let settings = load_settings(mirror, rotation, integrity, i64::from(seed), strict);
         let at = BlockPos::new(pos[0], pos[1], pos[2]);
-        if !self.place_template_entry(&entry, at, settings, mirror, rotation) {
+        if !self.place_template_entry(lp, &entry, at, settings, mirror, rotation) {
             return Err(err("commands.place.template.failed", &[]));
         }
-        self.feedback(Text::translate(
+        self.feedback(lp, Text::translate(
             "commands.place.template.success",
             &[Text::literal(id), num(pos[0]), num(pos[1]), num(pos[2])],
         ));

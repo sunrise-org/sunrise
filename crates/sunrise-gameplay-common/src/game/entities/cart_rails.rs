@@ -32,7 +32,7 @@ pub trait CartRailsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let s = self.pack.assets.registry.state(state)?;
         let text = s.properties.get("shape").map_or("", String::as_str);
         let powered = s.properties.get("powered").is_some_and(|v| v == "true");
-        let shape = self.cart_rail_direction(cart, state, BlockPos::new(x, y, z), text);
+        let shape = self.cart_rail_direction(lp, cart, state, BlockPos::new(x, y, z), text);
         Some(Rail {
             name,
             shape,
@@ -42,7 +42,7 @@ pub trait CartRailsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// The shape named `text` of the rail `state` at `pos`, after the parts of the state.
     fn cart_rail_direction(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         cart: Option<u32>,
         state: sunrise_world::registry::BlockStateId,
         pos: BlockPos,
@@ -52,7 +52,7 @@ pub trait CartRailsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if !super::api_values::block_state::block_listens(mod_api::HookId::RailDirection, state) {
             return vanilla;
         }
-        self.side_cart_rail_direction(cart, state, pos, text, vanilla)
+        self.side_cart_rail_direction(lp, cart, state, pos, text, vanilla)
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> CartRailsGameExt1<'__sg> for G {}

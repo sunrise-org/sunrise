@@ -11,7 +11,7 @@ impl crate::game::ServerGame<'_> {
     /// the new mob joins, by what the mob converted from and into; `after`
     /// only says whether the caller already asked `LivingConversionEvent.Pre`.
     pub(in crate::game) fn convert_event(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         from: &Mob,
         kind: &str,
         params: conversion::Params,
@@ -20,7 +20,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         // A conversion vanilla makes before the tick's travel takes the place the mob had then,
         // which the event's snapshot holds; any other, the live mob's.
-        self.convert_to_moved(
+        self.convert_to_moved(lp, 
             from,
             kind,
             params,

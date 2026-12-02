@@ -3,7 +3,7 @@ use super::*;
 impl crate::game::ServerGame<'_> {
     /// `MinecartTNT.explode`: with explosions disabled, only a primed cart is
     /// discarded. An unprimed cart survives, including its current tick.
-    pub fn explode_cart(&mut self, c: &mut Minecart, speed_sqr: f64) -> bool {
+    pub fn explode_cart(&mut self, lp: &mut crate::game::server_side::ServerTurn, c: &mut Minecart, speed_sqr: f64) -> bool {
         let explodes = self
             .common
             .ui
@@ -13,7 +13,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let target = super::super::commands::Target::Cart(c.core.id);
-        if self.common.lv.persist.destroying_vehicles.contains(&target) {
+        if lp.common.lv.persist.destroying_vehicles.contains(&target) {
             return true;
         }
         let power = if explodes {
@@ -29,46 +29,42 @@ impl crate::game::ServerGame<'_> {
         // dismount hooks run. store_back transfers the resident owner's
         // attachment lifetime to the replacement; removing that owner later
         // also preserves any changes made by the hooks.
-        if let Some(i) = self
-            .common
-            .lv
+        if let Some(i) = lp.common.lv
             .entities
             .carts
             .iter()
             .position(|x| x.core.id == c.core.id)
-            && !self.common.store_cart_back(i, c.clone())
+            && !self.common.store_cart_back(&mut lp.common, i, c.clone())
         {
             return true;
         }
         // The cart is the explosion's source: it is gone before the blast
         // looks for entities, so it can't hit itself.
-        let silent = explodes && self.entity_silent(c.core.id);
+        let silent = explodes && self.entity_silent(lp, c.core.id);
         if self
-            .with_destroying_vehicle(target, |game, lp| {
-                if game
-                    .lv
+            .with_destroying_vehicle(lp, target, |game, lp| {
+                if lp.common.lv
                     .entities
                     .carts
                     .iter()
                     .any(|x| x.core.id == c.core.id && x.core.join == c.core.join)
                 {
-                    game.release_vehicle_container(c.core.id);
+                    game.release_vehicle_container(&mut lp.common, c.core.id);
                 }
-                if let Some(i) = game
-                    .lv
+                if let Some(i) = lp.common.lv
                     .entities
                     .carts
                     .iter()
                     .position(|x| x.core.id == c.core.id && x.core.join == c.core.join)
                 {
-                    let removed = game.lv.entities.carts.remove(i);
+                    let removed = lp.common.lv.entities.carts.remove(i);
                     crate::game::record_departure!(
                         game.common.lv.dim,
                         removed.core.id,
                         removed.kind.id(),
                         Some("killed")
                     );
-                    game.retain_removed_vehicle(
+                    game.retain_removed_vehicle(lp, 
                         c.core.id,
                         sunrise_gameplay_common::game::entity_memory::RemovedVehicle::Cart(removed),
                     );
@@ -86,9 +82,9 @@ impl crate::game::ServerGame<'_> {
             self.destroy_type(sunrise_game_data::gamerules::vanilla::TNT_EXPLOSION_DROP_DECAY);
         // MinecartTNT.isPrimed (fuse > -1): a cart that ran into a wall or
         // fell unprimed blows rails up like any blast.
-        self.server.pl.combat.0.rail_proof_blast = c.fuse >= 0;
-        self.server.pl.combat.0.explosion_in_water = self.bounds_in_water(c.bounds());
-        self.server.pl.combat.0.explosion_direct = Some((c.core.id, "minecraft:tnt_minecart"));
+        lp.pl.combat.0.rail_proof_blast = c.fuse >= 0;
+        lp.pl.combat.0.explosion_in_water = self.bounds_in_water(lp, c.bounds());
+        lp.pl.combat.0.explosion_direct = Some((c.core.id, "minecraft:tnt_minecart"));
         let _ = self.with_hive_emptying_blast(|g, lp| {
             g.server_explode_from(
                 at,
@@ -104,9 +100,9 @@ impl crate::game::ServerGame<'_> {
                     ),
             )
         });
-        self.server.pl.combat.0.explosion_direct = None;
-        self.server.pl.combat.0.explosion_in_water = false;
-        self.server.pl.combat.0.rail_proof_blast = false;
+        lp.pl.combat.0.explosion_direct = None;
+        lp.pl.combat.0.explosion_in_water = false;
+        lp.pl.combat.0.rail_proof_blast = false;
         true
     }
 }

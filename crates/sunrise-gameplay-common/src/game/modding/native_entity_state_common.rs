@@ -252,7 +252,7 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if !self.is_logical_server() {
             return self.side_client_entity_tick_count(entity);
         }
-        Some(match self.side_native_entity_read_target(entity)? {
+        Some(match self.side_native_entity_read_target(lp, entity)? {
             Target::Player => lp.common.pl.player.as_ref()?.health.tick_count,
             Target::Guest(conn) => {
                 crate::game::side_ops::player::SideOps::side_command_guest_tick_count(

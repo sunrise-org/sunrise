@@ -56,20 +56,20 @@ impl ServerGame<'_> {
     }
 
     /// `Commands::run_command`: run as the console with no source output.
-    pub fn native_run_command(&mut self, line: &str) -> bool {
-        self.run_console_command(line, None).success
+    pub fn native_run_command(&mut self, lp: &mut crate::game::server_side::ServerTurn, line: &str) -> bool {
+        self.run_console_command(lp, line, None).success
     }
 
     /// `Commands::run_command_with_output`: collect the console source's output as plain text.
-    pub fn native_run_command_with_output(&mut self, line: &str) -> CommandResult {
-        self.run_console_command(line, Some(Output::Plain))
+    pub fn native_run_command_with_output(&mut self, lp: &mut crate::game::server_side::ServerTurn, line: &str) -> CommandResult {
+        self.run_console_command(lp, line, Some(Output::Plain))
     }
 
     /// Run at owner permission from the world spawn level (`MinecraftServer.createCommandSourceStack`).
     /// Nested runs use their own source and output, leaving the calling command's execution state,
     /// result callbacks and output untouched.
     pub(in crate::game) fn run_console_command(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         line: &str,
         output: Option<Output>,
     ) -> CommandResult {
@@ -100,14 +100,14 @@ impl ServerGame<'_> {
         let outer_exec = std::mem::take(&mut self.server.exec.0);
         let outer_results = self.server.cmds.0.results.take();
         let outer_chat = self.server.chat_capture.take();
-        let success = self.as_console_in_spawn_level(|g, lp| {
+        let success = self.as_console_in_spawn_level(lp, |g, lp| {
             let source = Source {
                 silent,
                 native_output: Some(sink),
-                ..g.server_source()
+                ..g.server_source(lp)
             };
             g.server.command_source = Some(source);
-            g.run_command(line)
+            g.run_command(lp, line)
         });
         self.server.chat_capture = outer_chat;
         self.server.exec.0 = outer_exec;
@@ -128,7 +128,7 @@ impl ServerGame<'_> {
 
     /// Deliver to the command source rather than the ambient player chat capture or log.
     pub(in crate::game) fn send_command_output(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         kind: fn(mod_api::Text) -> CommandFeedback,
         text: Text,
     ) {
@@ -141,6 +141,6 @@ impl ServerGame<'_> {
             output.send(kind, &text);
             return;
         }
-        self.server_system_message(text);
+        self.server_system_message(lp, text);
     }
 }

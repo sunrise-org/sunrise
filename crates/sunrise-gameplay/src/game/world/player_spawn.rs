@@ -3,8 +3,8 @@
 use super::*;
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn spawn_player(&mut self) -> Result<()> {
-        if self.common.pl.player.is_some() || !self.common.is_logical_server() {
+    pub(in crate::game) fn spawn_player(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
+        if lp.common.pl.player.is_some() || !self.common.is_logical_server() {
             return Ok(());
         }
         let saved = self
@@ -12,8 +12,8 @@ impl crate::game::ServerGame<'_> {
             .level
             .position
             .map(|p| Vec3::new(p[0], p[1], p[2]));
-        if self.common.pl.spawn.is_none() {
-            self.common.pl.spawn = self
+        if lp.common.pl.spawn.is_none() {
+            lp.common.pl.spawn = self
                 .common
                 .level
                 .spawn
@@ -21,17 +21,17 @@ impl crate::game::ServerGame<'_> {
         }
         let feet = if let Some(p) = saved {
             let (cx, cz) = ((p.x.floor() as i32) >> 4, (p.z.floor() as i32) >> 4);
-            self.server.lv.streaming.center = (cx, cz);
+            lp.lv.streaming.center = (cx, cz);
             if !(-1..=1)
-                .all(|dz| (-1..=1).all(|dx| self.server.lv.streaming.is_lit(cx + dx, cz + dz)))
+                .all(|dz| (-1..=1).all(|dx| lp.lv.streaming.is_lit(cx + dx, cz + dz)))
             {
                 return Ok(());
             }
             self.common.level.position = None;
             p
-        } else if self.common.pl.spawn.is_none() || self.server.player_spawn.is_some() {
+        } else if lp.common.pl.spawn.is_none() || self.server.player_spawn.is_some() {
             // A new world: its spawn, then the first player around it.
-            if self.common.pl.spawn.is_none() && !self.try_initialize_world_spawn(false)? {
+            if lp.common.pl.spawn.is_none() && !self.try_initialize_world_spawn(lp, false)? {
                 return Ok(());
             }
             let s = self
@@ -40,16 +40,16 @@ impl crate::game::ServerGame<'_> {
                 .spawn
                 .unwrap_or_default()
                 .map(|v| v.floor() as i32);
-            let Some(feet) = self.find_player_spawn(s)? else {
+            let Some(feet) = self.find_player_spawn(lp, s)? else {
                 return Ok(());
             };
             feet
         } else {
-            let s = self.common.pl.spawn.unwrap_or_default();
+            let s = lp.common.pl.spawn.unwrap_or_default();
             let (cx, cz) = ((s.x.floor() as i32) >> 4, (s.z.floor() as i32) >> 4);
-            self.server.lv.streaming.center = (cx, cz);
+            lp.lv.streaming.center = (cx, cz);
             if !(-1..=1)
-                .all(|dz| (-1..=1).all(|dx| self.server.lv.streaming.is_lit(cx + dx, cz + dz)))
+                .all(|dz| (-1..=1).all(|dx| lp.lv.streaming.is_lit(cx + dx, cz + dz)))
             {
                 return Ok(());
             }
@@ -58,7 +58,7 @@ impl crate::game::ServerGame<'_> {
                 // TeleportTransition.missingRespawnBlock: PlayerSpawnFinder
                 // around the world spawn, not its exact column; its candidates'
                 // chunks load first.
-                let Some(feet) = self.find_player_spawn(column)? else {
+                let Some(feet) = self.find_player_spawn(lp, column)? else {
                     return Ok(());
                 };
                 feet
@@ -66,13 +66,13 @@ impl crate::game::ServerGame<'_> {
                 // A spawnpoint: the stored column, lifted onto its current surface.
                 let y = self
                     .common
-                    .land_column(column[0], column[2])
+                    .land_column(&lp.common, column[0], column[2])
                     .map_or(s.y, f64::from);
                 Vec3::new(s.x, y.max(s.y), s.z)
             }
         };
         let mut player = PlayerMotion::new(self.common.motion, feet);
-        player.yaw = self.common.pl.yaw;
+        player.yaw = lp.common.pl.yaw;
         let loading = self.server.restore_player_state;
         player.load_saved_state_once(&mut self.server.restore_player_state, &self.common.level)?;
         // Player.readAdditionalSaveData: a saved player whose XpSeed is missing or 0 draws one
@@ -80,9 +80,9 @@ impl crate::game::ServerGame<'_> {
         if loading && self.common.level.player_extra.is_some() && self.common.level.xp_seed == 0 {
             self.common.level.xp_seed = player.random.next_int();
         }
-        let spectator = self.common.pl.mode == sunrise_command::args::GameMode::Spectator;
-        player.may_fly = self.common.pl.creative || spectator;
-        player.invulnerable = self.common.pl.creative || spectator;
+        let spectator = lp.common.pl.mode == sunrise_command::args::GameMode::Spectator;
+        player.may_fly = lp.common.pl.creative || spectator;
+        player.invulnerable = lp.common.pl.creative || spectator;
         player.spectator = spectator;
         player.local_spectator = spectator;
         if spectator {
@@ -90,19 +90,19 @@ impl crate::game::ServerGame<'_> {
         } else if !player.may_fly {
             player.flying = false;
         }
-        player.respiration = self.common.pl.armor[0]
+        player.respiration = lp.common.pl.armor[0]
             .as_ref()
             .map_or(0, |s| s.enchantment_level("minecraft:respiration") as i32);
-        player.pitch = self.common.pl.pitch;
-        player.glider = self.common.glider_worn();
+        player.pitch = lp.common.pl.pitch;
+        player.glider = self.common.glider_worn(&lp.common);
         self.common.previous_position = feet;
-        self.common.pl.hook.discard();
-        self.common.pl.player_attachments.retire();
+        lp.common.pl.hook.discard();
+        lp.common.pl.player_attachments.retire();
         self.common.resident_entities.local_player.renew();
-        self.common.pl.player = Some(Box::new(player));
+        lp.common.pl.player = Some(Box::new(player));
         self.bind_local_player_residency();
         self.apply_equipment();
-        self.common.pl.eye = 1.62;
+        lp.common.pl.eye = 1.62;
         self.common.clock.reset();
         Ok(())
     }

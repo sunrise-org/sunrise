@@ -45,12 +45,12 @@ fn extract_amount(buffer: &ModEnergyBuffer, energy: i32, asked: i32) -> i32 {
 impl ServerGame<'_> {
     /// The buffer of the mod block at `at` in the level in place and the energy it holds,
     /// if `at`'s side reaches a fill or a drain (none: every side does).
-    fn energy_buffer(&self, at: BlockSide) -> Option<(&ModEnergyBuffer, i32)> {
-        if !self.level_in_place(at.level) {
+    fn energy_buffer<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, at: BlockSide) -> Option<(&'a ModEnergyBuffer, i32)> {
+        if !self.level_in_place(lp, at.level) {
             return None;
         }
         let [x, y, z] = at.pos;
-        let world = &self.common.lv.world;
+        let world = &lp.common.lv.world;
         let (buffer, entity) = mod_energy_buffer(
             world,
             world.block(x, y, z),
@@ -62,18 +62,16 @@ impl ServerGame<'_> {
     }
     /// What the buffer at `at` takes (`insert`) or gives of up to `amount` through its side,
     /// written into its block entity, saved with its chunk and kept by the transaction.
-    fn energy_moved(&mut self, at: BlockSide, amount: u32, insert: bool) -> u32 {
-        if !self.level_in_place(at.level) {
+    fn energy_moved(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: BlockSide, amount: u32, insert: bool) -> u32 {
+        if !self.level_in_place(lp, at.level) {
             return 0;
         }
         let [x, y, z] = at.pos;
         let pos = (x, y, z);
-        let Some(buffer) = self
-            .common
-            .lv
+        let Some(buffer) = lp.common.lv
             .world
             .block_entities
-            .mod_energy(self.common.lv.world.block(x, y, z).0)
+            .mod_energy(lp.common.lv.world.block(x, y, z).0)
         else {
             return 0;
         };
@@ -84,7 +82,7 @@ impl ServerGame<'_> {
         if at.side.is_some_and(|face| !faces[face as usize]) {
             return 0;
         }
-        let Some(BlockEntity::Mod(m)) = self.common.lv.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::Mod(m)) = lp.common.lv.world.block_entities.get(&pos) else {
             return 0;
         };
         let key = energy_nbt_key();
@@ -106,10 +104,10 @@ impl ServerGame<'_> {
         };
         if moved > 0 {
             let old_cloned = old_tag.cloned();
-            let generation = self.common.lv.world.block_entities.generation(&pos);
+            let generation = lp.common.lv.world.block_entities.generation(&pos);
             self.common.transactions.writes = self.common.transactions.writes.wrapping_add(1);
             if let Some(level) =
-                entities::open_in(&mut self.common.transactions, self.common.lv.dim)
+                entities::open_in(&mut self.common.transactions, lp.common.lv.dim)
             {
                 if !level.block_entities.contains_key(&pos) {
                     level.energy_only.entry(pos).or_insert(KeptEnergy {
@@ -118,9 +116,9 @@ impl ServerGame<'_> {
                     });
                 }
             } else {
-                self.common.lv.world.modified.insert((x >> 4, z >> 4));
+                lp.common.lv.world.modified.insert((x >> 4, z >> 4));
             }
-            if let Some(BlockEntity::Mod(m)) = self.common.lv.world.block_entities.get_mut(&pos) {
+            if let Some(BlockEntity::Mod(m)) = lp.common.lv.world.block_entities.get_mut(&pos) {
                 if let Some(slot) = m.nbt.get_mut(key) {
                     *slot = Tag::Int(after);
                 } else {
@@ -134,19 +132,19 @@ impl ServerGame<'_> {
     /// game's own energy capability: none where no buffer is, in another level, a chunk that
     /// isn't loaded, or the block entity ticking now, or where `at`'s side reaches neither a
     /// fill nor a drain.
-    pub(in crate::game) fn energy_amount(&self, at: BlockSide) -> Option<u32> {
-        Some(self.energy_buffer(at)?.1.unsigned_abs())
+    pub(in crate::game) fn energy_amount(&self, lp: &crate::game::server_side::ServerTurn, at: BlockSide) -> Option<u32> {
+        Some(self.energy_buffer(lp, at)?.1.unsigned_abs())
     }
     /// The capacity of the buffer at `at` (`energy_amount`), 0 where none is.
-    pub(in crate::game) fn energy_capacity(&self, at: BlockSide) -> u32 {
-        self.energy_buffer(at)
+    pub(in crate::game) fn energy_capacity(&self, lp: &crate::game::server_side::ServerTurn, at: BlockSide) -> u32 {
+        self.energy_buffer(lp, at)
             .map_or(0, |(buffer, _)| buffer.capacity.max(0).unsigned_abs())
     }
     /// `SimpleEnergyHandler.insert`: puts up to `amount` into the buffer at `at`
     /// (`energy_amount`) through its side, no more than its room and its limit per call,
     /// kept by transaction `tx`. How much went in.
     pub(in crate::game) fn energy_insert(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         at: BlockSide,
         amount: u32,
         tx: &TransactionContext,
@@ -154,13 +152,13 @@ impl ServerGame<'_> {
         if !self.transaction_context_is_current(tx) {
             return 0;
         }
-        self.energy_moved(at, amount, true)
+        self.energy_moved(lp, at, amount, true)
     }
     /// `SimpleEnergyHandler.extract`: takes up to `amount` out of the buffer at `at`
     /// (`energy_amount`) by its side, no more than it holds and its limit per call, kept
     /// by transaction `tx`. How much came out.
     pub(in crate::game) fn energy_extract(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         at: BlockSide,
         amount: u32,
         tx: &TransactionContext,
@@ -168,7 +166,7 @@ impl ServerGame<'_> {
         if !self.transaction_context_is_current(tx) {
             return 0;
         }
-        self.energy_moved(at, amount, false)
+        self.energy_moved(lp, at, amount, false)
     }
 }
 

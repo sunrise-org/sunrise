@@ -5,7 +5,7 @@ impl crate::game::ServerGame<'_> {
     /// a guest's horn now, the guest's own client played it as it used it.
     /// The horn is bound to the guest (`playSound(player, player, ...)`).
     pub(in crate::game::server_side) fn guest_instrument_sound(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         heard: usize,
         horn: Option<String>,
@@ -37,13 +37,13 @@ impl crate::game::ServerGame<'_> {
         }
         for mut captured in sounds {
             captured.entity = Some(player);
-            self.send_captured_level_sound(captured, Some(conn));
+            self.send_captured_level_sound(lp, captured, Some(conn));
         }
     }
     /// `level.playSound(player, ...)` of a guest's use it predicted (`remote::hand_operated`
     /// blocks only, as the guest decides): the others hear it now, the guest already did.
     pub(in crate::game::server_side) fn guest_use_sounds(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         logged: usize,
         heard: usize,
@@ -57,9 +57,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let placer = placer.entity_id as u32;
-        let changed = self
-            .common
-            .lv
+        let changed = lp.common.lv
             .world
             .block_log
             .as_ref()
@@ -84,7 +82,7 @@ impl crate::game::ServerGame<'_> {
             && changed.iter().all(|&(x, y, z)| {
                 sunrise_gameplay_common::game::remote::hand_operated(
                     behaviours,
-                    self.common.lv.world.block(x, y, z),
+                    lp.common.lv.world.block(x, y, z),
                 )
             });
         if hand_operated && self.server.audio_capture_active {
@@ -93,20 +91,20 @@ impl crate::game::ServerGame<'_> {
             sounds.extend(capture.drain(start..));
         }
         for sound in sounds {
-            self.send_captured_level_sound(sound, Some(conn));
+            self.send_captured_level_sound(lp, sound, Some(conn));
         }
     }
     /// Positional sounds and level events of the tick, for the guests.
-    pub fn lan_broadcast_effects(&mut self) {
+    pub fn lan_broadcast_effects(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
         host.broken.clear();
         let sounds = std::mem::take(&mut self.server.pending_sounds);
         for sound in sounds {
-            self.send_captured_level_sound(sound, None);
+            self.send_captured_level_sound(lp, sound, None);
         }
-        self.send_bound_sounds();
+        self.send_bound_sounds(lp);
         if let Some(host) = self.server.lan.as_ref() {
             host.hub.finish_captured_sounds();
         }
@@ -115,7 +113,7 @@ impl crate::game::ServerGame<'_> {
     }
     #[allow(dead_code)]
     #[inline(always)]
-    pub(in crate::game) fn lan_broken_block_positions(&self) -> Vec<[f64; 3]> {
+    pub(in crate::game) fn lan_broken_block_positions(&self, lp: &crate::game::server_side::ServerTurn) -> Vec<[f64; 3]> {
         let Some(host) = self.server.lan.as_ref() else {
             return Vec::new();
         };
@@ -123,8 +121,7 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .copied()
             .chain(
-                self.server
-                    .lv
+                lp.lv
                     .lan_events
                     .iter()
                     .filter(|event| event.kind == 2001)
@@ -166,12 +163,12 @@ impl crate::game::ServerGame<'_> {
     /// `LivingEntity.tick`'s arrows and bee stingers falling out of the
     /// players' bodies, and their counts for the players around
     /// (`DATA_ARROW_COUNT_ID`, `DATA_STINGER_COUNT_ID`).
-    pub(in crate::game::server_side) fn lan_stuck(&mut self, paused: bool) {
+    pub(in crate::game::server_side) fn lan_stuck(&mut self, lp: &mut crate::game::server_side::ServerTurn, paused: bool) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
         if !paused {
-            self.server.pl.combat.0.stuck.tick();
+            lp.pl.combat.0.stuck.tick();
         }
         host.hub.guests.update_all(|g| {
             g.shoulders = crate::game::shoulders::shoulder_variants(g.saved.as_ref());
@@ -232,7 +229,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game::server_side) fn send_captured_level_sound(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         mut sound: sunrise_game_data::sound_source::ServerSound,
         except: Option<u32>,
     ) {
@@ -248,7 +245,7 @@ impl crate::game::ServerGame<'_> {
             source,
             emitter: sound.entity,
         };
-        let Some(heard) = self.ask_level_sound(self.common.lv.dim.id(), level_sound) else {
+        let Some(heard) = self.ask_level_sound(lp, lp.common.lv.dim.id(), level_sound) else {
             return;
         };
         let name = heard.name.into_owned();

@@ -625,7 +625,7 @@ impl crate::game::ServerGame<'_> {
     /// world's saved generator settings with server.properties. Returns whether
     /// the world is new.
     pub fn prepare_world_metadata(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         dir: &std::path::Path,
         props: &ServerProperties,
         allow_missing_mods: bool,
@@ -635,7 +635,7 @@ impl crate::game::ServerGame<'_> {
             self.write_world_gen(dir, props)?;
         } else {
             // Before anything writes the world: a refusal leaves it as it was saved.
-            self.check_missing_mods(dir, allow_missing_mods)?;
+            self.check_missing_mods(lp, dir, allow_missing_mods)?;
         }
         Ok(new_world)
     }
@@ -870,7 +870,7 @@ const BROADCAST: &[&str] = &[
 
 impl crate::game::ServerGame<'_> {
     /// DedicatedServer.initServer and MinecraftServer.runServer.
-    pub(in crate::game) fn run_dedicated(&mut self) -> Result<()> {
+    pub(in crate::game) fn run_dedicated(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
         // This thread ticks the server (MinecraftServer.spin's priority).
         sunrise_threads::favour_current();
         self.common.join_world_rest()?;
@@ -878,15 +878,15 @@ impl crate::game::ServerGame<'_> {
             .get()
             .and_then(|m| m.lock().unwrap().take())
             .ok_or("dedicated server not prepared")?;
-        self.run_dedicated_with_setup(setup)
+        self.run_dedicated_with_setup(lp, setup)
     }
 
-    pub fn run_dedicated_with_setup(&mut self, setup: Setup) -> Result<()> {
-        self.run_server_lifecycle(true, |game, lp| game.run_dedicated_inner(setup))
+    pub fn run_dedicated_with_setup(&mut self, lp: &mut crate::game::server_side::ServerTurn, setup: Setup) -> Result<()> {
+        self.run_server_lifecycle(lp, true, |game, lp| game.run_dedicated_inner(lp, setup))
     }
 
     fn run_dedicated_inner(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         setup: Setup,
     ) -> Result<super::server_lifecycle::ServerRunOutcome> {
         let Setup {
@@ -1014,7 +1014,7 @@ impl crate::game::ServerGame<'_> {
         self.server.server_lists.0 = Some(lists.clone());
         log("INFO", &format!("Preparing level \"{level_name}\""));
         let level_load_started = Instant::now();
-        let new_world = self.prepare_world_metadata(&world_dir, &props, allow_missing_mods)?;
+        let new_world = self.prepare_world_metadata(lp, &world_dir, &props, allow_missing_mods)?;
         let folder = world_dir.to_string_lossy().into_owned();
         // The mods' common and server configs, read before the server starts.
         self.native_configs_server_start(&world_dir, true);
@@ -1034,7 +1034,7 @@ impl crate::game::ServerGame<'_> {
             self.common.res.shared_items(),
             self.common.res.biomes(),
         );
-        let opened_packs = self.finish_open_world(prepared)?;
+        let opened_packs = self.finish_open_world(lp, prepared)?;
         // WorldLoader: the world's packs must load before the server starts. The data store is read
         // now rather than at the first tick (reading parses functions; it runs none), and a broken
         // predicate graph stops the start before anything listens (a partial check: predicate_graph.rs).
@@ -1069,7 +1069,7 @@ impl crate::game::ServerGame<'_> {
         // DedicatedServer.initServer: worldData.setGameType; forceDifficulty.
         // `load_world` restored difficulty from level.dat; server.properties wins
         // (vanilla's forceDifficulty), including health_rules used for despawn (#4694).
-        self.set_default_game_mode(game_mode);
+        self.set_default_game_mode(lp, game_mode);
         // MinecraftServer.setDifficulty: a hardcore world is always hard.
         self.common.ui.difficulty = if self.common.level.hardcore {
             3
@@ -1077,20 +1077,20 @@ impl crate::game::ServerGame<'_> {
             props.difficulty as u8
         };
         self.common.level.set_difficulty(self.common.ui.difficulty);
-        self.common.sync_rules();
+        self.common.sync_rules(&mut lp.common);
         // DedicatedServer.initServer: a legacy `announce-player-achievements`
         // sets the show_advancement_messages rule once, as the file is read.
         if let Some(announce) = props.announce_player_achievements {
             let value = sunrise_game_data::gamerules::Value::Bool(announce);
             if self.common.ui.rules.set("show_advancement_messages", value) {
-                self.game_rule_changed("minecraft:show_advancement_messages", value, None);
+                self.game_rule_changed(lp, "minecraft:show_advancement_messages", value, None);
             }
         }
         self.server.settings.render_distance = effective_view_distance(props.view_distance);
         self.server.settings.simulation_distance = props.simulation_distance.clamp(2, 32);
         // Nothing is kept around the spawn while nobody is on.
-        self.server.lv.streaming.radius = -1;
-        self.prepare_levels()?;
+        lp.lv.streaming.radius = -1;
+        self.prepare_levels(lp)?;
         let level_load_time = level_load_started.elapsed();
         let gate_lists = lists.clone();
         let gate: LoginGate = Arc::new(move |stage, address, uuid, name| {
@@ -1213,7 +1213,7 @@ impl crate::game::ServerGame<'_> {
             hardcore: self.common.level.hardcore,
             view_distance: props.view_distance,
             simulation_distance: props.simulation_distance.clamp(2, 32),
-            dimension: self.common.lv.dim.id().to_owned(),
+            dimension: lp.common.lv.dim.id().to_owned(),
             levels: self.server.level_shapes.clone(),
             level_seeds: self.server.levels.0.runtime.seeds(),
             seed: self.common.level.seed,
@@ -1228,7 +1228,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(sync) = sync {
             sync.adopt(&self.pack_files());
         }
-        self.lan_host(settings, net, config)?;
+        self.lan_host(lp, settings, net, config)?;
         if let Some(host) = self.server.lan.as_mut() {
             host.settings.port = host.hub.lan.listen_on(listener, false)?;
         }
@@ -1276,7 +1276,7 @@ impl crate::game::ServerGame<'_> {
         log("INFO", &startup_done(level_load_time));
         // DedicatedServer.initServer ends with saveEverything(false, true, true)
         // followed by handleServerStarting(this), then runServer fires ServerStartedEvent.
-        if self.save_dedicated_checkpoint("server startup")? == 0 {
+        if self.save_dedicated_checkpoint(lp, "server startup")? == 0 {
             self.log_saved_levels();
         }
         if let Some(host) = self.server.lan.as_mut() {
@@ -1381,7 +1381,7 @@ impl crate::game::ServerGame<'_> {
                         self.console_line(&mut state, &line);
                     }
                 }
-                self.poll_server_control(&mut state);
+                self.poll_server_control(lp, &mut state);
             }));
             if let Err(payload) = prelude {
                 crashed = Some(panic_message(payload.as_ref()));
@@ -1407,7 +1407,7 @@ impl crate::game::ServerGame<'_> {
                         state.pause_when_empty_seconds
                     ),
                 );
-                let _ = self.save_dedicated_checkpoint("pause on empty")?;
+                let _ = self.save_dedicated_checkpoint(lp, "pause on empty")?;
             }
             if !paused && !auto_save(&state) {
                 // `MinecraftServer.autoSave` keeps its schedule while every level's
@@ -1490,7 +1490,7 @@ impl crate::game::ServerGame<'_> {
                 state.perf_epoch.elapsed().as_secs_f64(),
                 tick_start.elapsed().as_secs_f32() * 1000.0,
                 tick_detail.take(),
-                || self.perf_world_counts(),
+                || self.perf_world_counts(lp),
                 || self.wire_bytes(),
             );
             self.poll_server_memory_snapshot(&mut state);
@@ -1503,7 +1503,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             let wait_start = Instant::now();
-            let (behind, idle) = self.wait_for_next_server_tick(&mut next, paused);
+            let (behind, idle) = self.wait_for_next_server_tick(lp, &mut next, paused);
             // `MinecraftServer.finishMeasuringTaskExecutionTime` ends the wait phase
             // before any reporting; `logFullTickTime` keeps the entire tick-to-tick span.
             let tick_end = Instant::now();
@@ -1549,24 +1549,24 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Prepare the integrated owner's player separately from setInitialSpawn.
-    pub(in crate::game::server_side) fn settle_player_spawn(&mut self) -> Result<()> {
+    pub(in crate::game::server_side) fn settle_player_spawn(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
         let deadline = Instant::now() + Duration::from_secs(600);
-        while self.common.pl.player.is_none() {
-            self.server_update_world();
-            self.spawn_player()?;
+        while lp.common.pl.player.is_none() {
+            self.server_update_world(lp);
+            self.spawn_player(lp)?;
             if Instant::now() > deadline {
                 return Err("the spawn area did not load".into());
             }
             std::thread::sleep(Duration::from_millis(2));
         }
-        self.common.pl.player = None;
+        lp.common.pl.player = None;
         Ok(())
     }
 
     /// The chunks to keep loaded: the players' (lan_update_streaming). While
     /// nobody is online a dedicated server keeps none (vanilla has no spawn
     /// ticket), an integrated one the spawn chunk's.
-    pub(in crate::game::server_side) fn update_dedicated_streaming(&mut self) {
+    pub(in crate::game::server_side) fn update_dedicated_streaming(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let rule = self
             .common
             .ui
@@ -1582,24 +1582,22 @@ impl crate::game::ServerGame<'_> {
         // The live setter and startup put the effective ChunkMap radius in settings;
         // the PlayerList keeps the raw value separately for its packets.
         if self.common.is_dedicated_server()
-            || self.common.lv.dim != super::Dim::Overworld
+            || lp.common.lv.dim != super::Dim::Overworld
             || guest.is_some()
         {
-            self.server.lv.streaming.radius = if guest.is_some() {
+            lp.lv.streaming.radius = if guest.is_some() {
                 self.server.settings.render_distance
             } else {
                 -1
             };
         } else if self.server.serving.is_some() {
-            self.server.lv.streaming.radius = self.server.settings.render_distance;
+            lp.lv.streaming.radius = self.server.settings.render_distance;
         }
-        let spawn = self
-            .common
-            .pl
+        let spawn = lp.common.pl
             .spawn
             .map(|s| ((s.x.floor() as i32) >> 4, (s.z.floor() as i32) >> 4));
         if let Some(c) = guest.or(spawn) {
-            self.server.lv.streaming.center = c;
+            lp.lv.streaming.center = c;
         }
     }
 
@@ -1745,14 +1743,14 @@ impl crate::game::ServerGame<'_> {
     /// MinecraftServer.sendSystemMessage: what the console is told; while
     /// the console runs a command, the replies vanilla broadcasts go to the
     /// operators too.
-    fn console_reply(&mut self, text: Text) {
+    fn console_reply(&mut self, lp: &mut crate::game::server_side::ServerTurn, text: Text) {
         log("INFO", &format!("System chat: {}", text.plain()));
         if self.server.console_broadcast.is_some()
             && text
                 .translation_key()
                 .is_some_and(|k| BROADCAST.contains(&k))
         {
-            self.broadcast_to_admins(text);
+            self.broadcast_to_admins(lp, text);
         }
     }
 
@@ -1770,9 +1768,9 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `console_line` with `inform` as `CommandSource.shouldInformAdmins`.
-    fn console_line_telling(&mut self, state: &mut ServerState, line: &str, inform: bool) {
+    fn console_line_telling(&mut self, lp: &mut crate::game::server_side::ServerTurn, state: &mut ServerState, line: &str, inform: bool) {
         self.server.console_broadcast = Some(inform);
-        self.console_command(state, line);
+        self.console_command(lp, state, line);
         self.server.console_broadcast = None;
         // The fixture panics with the hub out of the game, as a panic in the network tick does.
         crash_fixture("hub", || {
@@ -1799,17 +1797,17 @@ impl crate::game::ServerGame<'_> {
     /// the nether). Its commands run there and the level in place is put back
     /// afterwards.
     pub fn as_console_in_spawn_level<T>(&mut self, lp: &mut crate::game::server_side::ServerTurn, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T) -> T {
-        let back = console_level(self.common.lv.dim, self.world_spawn_level())
-            .and_then(|dim| self.enter_command_level(dim));
+        let back = console_level(lp.common.lv.dim, self.world_spawn_level())
+            .and_then(|dim| self.enter_command_level(lp, dim));
         let source = super::commands::execute::Source {
             silent: false,
-            ..self.server_source()
+            ..self.server_source(lp)
         };
         let outer = self.server.command_source.replace(source);
-        let out = self.as_console(f);
+        let out = self.as_console(lp, f);
         self.server.command_source = outer;
         if let Some(back) = back {
-            self.enter_command_level(back);
+            self.enter_command_level(lp, back);
         }
         out
     }
@@ -1817,7 +1815,7 @@ impl crate::game::ServerGame<'_> {
     /// DedicatedServer.handleConsoleInputs: one console line, run as the
     /// server (permission level 4). The dedicated-only commands are here;
     /// everything else goes to the game's dispatcher.
-    fn console_command(&mut self, state: &mut ServerState, line: &str) {
+    fn console_command(&mut self, lp: &mut crate::game::server_side::ServerTurn, state: &mut ServerState, line: &str) {
         let line = line.strip_prefix('/').unwrap_or(line);
         let mut words = line.split_whitespace();
         let Some(command) = words.next() else {
@@ -1835,7 +1833,7 @@ impl crate::game::ServerGame<'_> {
         }
         match command {
             "stop" => {
-                self.console_reply(Text::translate("commands.stop.stopping", &[]));
+                self.console_reply(lp, Text::translate("commands.stop.stopping", &[]));
                 state.lists.lock().unwrap().stop = true;
             }
             // Sunrise's own, on the console only: a performance report (report.rs).
@@ -1899,7 +1897,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             "save-all" => {
-                self.console_reply(Text::translate("commands.save.saving", &[]));
+                self.console_reply(lp, Text::translate("commands.save.saving", &[]));
                 let saved = self.save_game();
                 if let Err(e) = &saved {
                     // The reason the save did not go through is Sunrise's own
@@ -1907,20 +1905,20 @@ impl crate::game::ServerGame<'_> {
                     // SaveAllCommand tells it (ERROR_FAILED).
                     log("ERROR", &format!("{e}"));
                 }
-                self.console_reply(save_all_reply(saved.is_ok()));
+                self.console_reply(lp, save_all_reply(saved.is_ok()));
             }
             "save-off" => {
                 if set_auto_save(&state.lists, false) {
-                    self.console_reply(Text::translate("commands.save.disabled", &[]));
+                    self.console_reply(lp, Text::translate("commands.save.disabled", &[]));
                 } else {
-                    self.console_reply(Text::translate("commands.save.alreadyOff", &[]));
+                    self.console_reply(lp, Text::translate("commands.save.alreadyOff", &[]));
                 }
             }
             "save-on" => {
                 if set_auto_save(&state.lists, true) {
-                    self.console_reply(Text::translate("commands.save.enabled", &[]));
+                    self.console_reply(lp, Text::translate("commands.save.enabled", &[]));
                 } else {
-                    self.console_reply(Text::translate("commands.save.alreadyOn", &[]));
+                    self.console_reply(lp, Text::translate("commands.save.alreadyOn", &[]));
                 }
             }
             "list" => {
@@ -1950,7 +1948,7 @@ impl crate::game::ServerGame<'_> {
                 } else {
                     guests.iter().map(|(n, _)| n.clone()).collect()
                 };
-                self.console_reply(Text::translate(
+                self.console_reply(lp, Text::translate(
                     "commands.list.players",
                     &[
                         lit(&guests.len().to_string()),
@@ -1992,7 +1990,7 @@ impl crate::game::ServerGame<'_> {
                     (_, true) => "commands.deop.success",
                     _ => "commands.deop.failed",
                 };
-                self.console_reply(Text::translate(key, &[lit(&user.name)]));
+                self.console_reply(lp, Text::translate(key, &[lit(&user.name)]));
                 let lists = state.lists.clone();
                 self.sync_ops(&lists);
                 // DeOpCommands.deopPlayers.
@@ -2008,7 +2006,7 @@ impl crate::game::ServerGame<'_> {
                 let reason = (rest.len() > 1).then(|| rest[1..].join(" "));
                 let added = state.lists.lock().unwrap().ban(&user, reason.clone());
                 if added {
-                    self.console_reply(Text::translate(
+                    self.console_reply(lp, Text::translate(
                         "commands.ban.success",
                         &[
                             lit(&user.name),
@@ -2025,23 +2023,23 @@ impl crate::game::ServerGame<'_> {
                     ));
                     self.kick_uuid(user.id, translatable("multiplayer.disconnect.banned", &[]));
                 } else {
-                    self.console_reply(Text::translate("commands.ban.failed", &[]));
+                    self.console_reply(lp, Text::translate("commands.ban.failed", &[]));
                 }
             }
             "ban-ip" if !rest.is_empty() => {
                 let target = rest[0];
                 let ip = self.ban_ip_target(target);
                 let Some(ip) = ip else {
-                    self.console_reply(Text::translate("commands.banip.invalid", &[]));
+                    self.console_reply(lp, Text::translate("commands.banip.invalid", &[]));
                     return;
                 };
                 let reason = (rest.len() > 1).then(|| rest[1..].join(" "));
                 let added = state.lists.lock().unwrap().ban_ip(&ip, reason.clone());
                 if !added {
-                    self.console_reply(Text::translate("commands.banip.failed", &[]));
+                    self.console_reply(lp, Text::translate("commands.banip.failed", &[]));
                     return;
                 }
-                self.console_reply(Text::translate(
+                self.console_reply(lp, Text::translate(
                     "commands.banip.success",
                     &[
                         lit(&ip),
@@ -2066,7 +2064,7 @@ impl crate::game::ServerGame<'_> {
                     .unwrap_or_default();
                 let names: Vec<&str> = banned.iter().map(|(_, n)| n.as_str()).collect();
                 if let Some(info) = ban_ip_info(&names) {
-                    self.console_reply(info);
+                    self.console_reply(lp, info);
                 }
                 for (uuid, _) in banned {
                     self.kick_uuid(uuid, translatable("multiplayer.disconnect.ip_banned", &[]));
@@ -2082,12 +2080,12 @@ impl crate::game::ServerGame<'_> {
                 } else {
                     "commands.pardon.failed"
                 };
-                self.console_reply(Text::translate(key, &[lit(&user.name)]));
+                self.console_reply(lp, Text::translate(key, &[lit(&user.name)]));
             }
             "pardon-ip" if !rest.is_empty() => {
                 let ip = rest[0].to_owned();
                 if ip.parse::<std::net::IpAddr>().is_err() {
-                    self.console_reply(Text::translate("commands.pardonip.invalid", &[]));
+                    self.console_reply(lp, Text::translate("commands.pardonip.invalid", &[]));
                     return;
                 }
                 let removed = state.lists.lock().unwrap().ip_bans.remove(&ip);
@@ -2096,7 +2094,7 @@ impl crate::game::ServerGame<'_> {
                 } else {
                     "commands.pardonip.failed"
                 };
-                self.console_reply(Text::translate(key, &[lit(&ip)]));
+                self.console_reply(lp, Text::translate(key, &[lit(&ip)]));
             }
             "banlist" => {
                 let l = state.lists.lock().unwrap();
@@ -2114,14 +2112,14 @@ impl crate::game::ServerGame<'_> {
                 }
                 drop(l);
                 if lines.is_empty() {
-                    self.console_reply(Text::translate("commands.banlist.none", &[]));
+                    self.console_reply(lp, Text::translate("commands.banlist.none", &[]));
                 } else {
-                    self.console_reply(Text::translate(
+                    self.console_reply(lp, Text::translate(
                         "commands.banlist.list",
                         &[lit(&lines.len().to_string())],
                     ));
                     for (name, source, reason) in lines {
-                        self.console_reply(Text::translate(
+                        self.console_reply(lp, Text::translate(
                             "commands.banlist.entry",
                             &[
                                 lit(&name),
@@ -2142,7 +2140,7 @@ impl crate::game::ServerGame<'_> {
             }
             "kick" if !rest.is_empty() => {
                 let Some(user) = self.online_player(rest[0]) else {
-                    self.console_reply(Text::translate("argument.entity.notfound.player", &[]));
+                    self.console_reply(lp, Text::translate("argument.entity.notfound.player", &[]));
                     return;
                 };
                 let reason = if rest.len() > 1 {
@@ -2151,7 +2149,7 @@ impl crate::game::ServerGame<'_> {
                     translatable("multiplayer.disconnect.kicked", &[])
                 };
                 self.kick_uuid(user.id, reason);
-                self.console_reply(Text::translate(
+                self.console_reply(lp, Text::translate(
                     "commands.kick.success",
                     &[
                         lit(&user.name),
@@ -2163,7 +2161,7 @@ impl crate::game::ServerGame<'_> {
                     ],
                 ));
             }
-            _ => self.console_dispatch(line),
+            _ => self.console_dispatch(lp, line),
         }
     }
 
@@ -2172,13 +2170,13 @@ impl crate::game::ServerGame<'_> {
     /// (`MinecraftServer.sendSystemMessage`), logged once; `send_success` has
     /// already told the operators of what it broadcasts, so it is not filtered
     /// through `console_reply` again.
-    pub fn console_dispatch(&mut self, line: &str) {
+    pub fn console_dispatch(&mut self, lp: &mut crate::game::server_side::ServerTurn, line: &str) {
         // The game's dispatcher, captured for the console.
         self.server.chat_capture = Some(Vec::new());
         // A command a native mod registered goes to the mods first,
         // looked up by the same first word the match above read.
-        if !self.perform_native_console_command(line.trim()) {
-            self.as_console_in_spawn_level(|g, lp| g.run_command(line));
+        if !self.perform_native_console_command(lp, line.trim()) {
+            self.as_console_in_spawn_level(lp, |g, lp| g.run_command(lp, line));
         }
         for text in self.server.chat_capture.take().unwrap_or_default() {
             log("INFO", &format!("System chat: {}", text.plain()));
@@ -2193,7 +2191,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    fn console_whitelist(&mut self, state: &mut ServerState, rest: &[&str]) {
+    fn console_whitelist(&mut self, lp: &mut crate::game::server_side::ServerTurn, state: &mut ServerState, rest: &[&str]) {
         let lit = |s: &str| Text::literal(s.to_owned());
         match rest {
             ["on"] | ["off"] => {
@@ -2208,7 +2206,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 drop(l);
                 self.set_using_whitelist(&state.lists, on);
-                self.console_reply(Text::translate(key, &[]));
+                self.console_reply(lp, Text::translate(key, &[]));
                 if turned_on {
                     let lists = state.lists.clone();
                     self.kick_unlisted_players(&lists);
@@ -2225,9 +2223,9 @@ impl crate::game::ServerGame<'_> {
                     .map(|e| e.user.name.clone())
                     .collect();
                 if names.is_empty() {
-                    self.console_reply(Text::translate("commands.whitelist.none", &[]));
+                    self.console_reply(lp, Text::translate("commands.whitelist.none", &[]));
                 } else {
-                    self.console_reply(Text::translate(
+                    self.console_reply(lp, Text::translate(
                         "commands.whitelist.list",
                         &[lit(&names.len().to_string()), lit(&names.join(", "))],
                     ));
@@ -2235,7 +2233,7 @@ impl crate::game::ServerGame<'_> {
             }
             ["reload"] => {
                 let _ = state.lists.lock().unwrap().white.load();
-                self.console_reply(Text::translate("commands.whitelist.reloaded", &[]));
+                self.console_reply(lp, Text::translate("commands.whitelist.reloaded", &[]));
                 let lists = state.lists.clone();
                 self.kick_unlisted_players(&lists);
             }
@@ -2262,13 +2260,13 @@ impl crate::game::ServerGame<'_> {
                 } else {
                     Vec::new()
                 };
-                self.console_reply(Text::translate(key, &args));
+                self.console_reply(lp, Text::translate(key, &args));
                 if ok && rest[0] == "remove" {
                     let lists = state.lists.clone();
                     self.kick_unlisted_players(&lists);
                 }
             }
-            _ => self.console_reply(Text::translate("command.unknown.argument", &[])),
+            _ => self.console_reply(lp, Text::translate("command.unknown.argument", &[])),
         }
     }
 
@@ -2429,13 +2427,13 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(in crate::game) fn stop_dedicated(&mut self, crashed: bool) -> Result<()> {
-        self.server.lv.streaming.abort_generation();
+    pub(in crate::game) fn stop_dedicated(&mut self, lp: &mut crate::game::server_side::ServerTurn, crashed: bool) -> Result<()> {
+        lp.lv.streaming.abort_generation();
         self.server.levels.0.abort_parked_generation();
         // The close request starts before player and world saves.
         self.common.native_lifecycle.begin_close();
         log("INFO", "Stopping server");
-        self.finish_server_save(true, crashed)
+        self.finish_server_save(lp, true, crashed)
     }
 }
 
@@ -2481,10 +2479,10 @@ fn console_level(active: super::Dim, spawn: super::Dim) -> Option<super::Dim> {
 
 impl crate::game::ServerGame<'_> {
     /// The count is diagnostic; only hard failures stop the lifecycle.
-    pub fn save_dedicated_checkpoint(&mut self, phase: &str) -> Result<u64> {
-        let before = self.server.lv.save.0.record_save_failures();
+    pub fn save_dedicated_checkpoint(&mut self, lp: &mut crate::game::server_side::ServerTurn, phase: &str) -> Result<u64> {
+        let before = lp.lv.save.0.record_save_failures();
         self.save_game()?;
-        let failed = self.server.lv.save.0.record_save_failures() - before;
+        let failed = lp.lv.save.0.record_save_failures() - before;
         if failed != 0 {
             log::warn!("Partial save during {phase}: {failed} chunk records could not be saved");
         }

@@ -82,32 +82,32 @@ pub trait WorldSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_tick(&mut self) -> Result<()> {
-        <Self::State as SideOps>::side_tick(self)
+    fn side_tick(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Result<()> {
+        <Self::State as SideOps>::side_tick(lp, self)
     }
 
     #[inline(always)]
     fn side_drop_stack_from_eyes(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         stack: ItemStack,
         thrown_from_hand: bool,
     ) -> Option<u32> {
-        <Self::State as SideOps>::side_drop_stack_from_eyes(self, stack, thrown_from_hand)
+        <Self::State as SideOps>::side_drop_stack_from_eyes(lp, self, stack, thrown_from_hand)
     }
 
     #[inline(always)]
-    fn side_give_experience_points(&mut self, points: i32) {
-        <Self::State as SideOps>::side_give_experience_points(self, points)
+    fn side_give_experience_points(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, points: i32) {
+        <Self::State as SideOps>::side_give_experience_points(lp, self, points)
     }
 
     #[inline(always)]
-    fn side_journal_entity(&mut self, id: u32) {
-        <Self::State as SideOps>::side_journal_entity(self, id)
+    fn side_journal_entity(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, id: u32) {
+        <Self::State as SideOps>::side_journal_entity(lp, self, id)
     }
 
     #[inline(always)]
-    fn side_active_level_ref(&self, epoch: mod_api::WorldEpoch) -> Option<mod_api::LevelRef> {
-        <Self::State as SideOps>::side_active_level_ref(self, epoch)
+    fn side_active_level_ref(&self, lp: &crate::game::Turn<Self::TurnSide>, epoch: mod_api::WorldEpoch) -> Option<mod_api::LevelRef> {
+        <Self::State as SideOps>::side_active_level_ref(lp, self, epoch)
     }
 
     #[inline(always)]
@@ -122,8 +122,8 @@ pub trait WorldSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_game_side_meta(&self) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
-        <Self::State as SideOps>::side_game_side_meta(self)
+    fn side_game_side_meta(&self, lp: &crate::game::Turn<Self::TurnSide>) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
+        <Self::State as SideOps>::side_game_side_meta(lp, self)
     }
 }
 impl<'__sg, T: crate::game::SideGame<'__sg>> WorldSideGameExt<'__sg> for T {}
@@ -168,7 +168,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         join: JoinSeq,
     ) -> Option<(Dim, &Mob)>;
     fn side_parked_target_visible(&self, dim: Dim, target: &Target) -> Option<bool>;
-    fn side_resident_target_id(_game: &Self::Game<'_>, target: Target) -> Option<u32> {
+    fn side_resident_target_id(lp: &crate::game::Turn<Self::TurnSide>, _game: &Self::Game<'_>, target: Target) -> Option<u32> {
         crate::game::commands_common::target_id(target)
     }
     fn side_server_resident_entity(game: &Self::Game<'_>, id: u32) -> EntityLookup<Target>;
@@ -199,22 +199,22 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         from: BlockStateId,
         to: BlockStateId,
     ) -> bool;
-    fn side_tick(game: &mut Self::Game<'_>) -> Result<()>;
-    fn side_drop_stack_from_eyes(
+    fn side_tick(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>) -> Result<()>;
+    fn side_drop_stack_from_eyes(lp: &mut crate::game::Turn<Self::TurnSide>, 
         game: &mut Self::Game<'_>,
         stack: ItemStack,
         thrown_from_hand: bool,
     ) -> Option<u32>;
-    fn side_give_experience_points(game: &mut Self::Game<'_>, points: i32);
-    fn side_journal_entity(game: &mut Self::Game<'_>, id: u32);
-    fn side_active_level_ref(
+    fn side_give_experience_points(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, points: i32);
+    fn side_journal_entity(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, id: u32);
+    fn side_active_level_ref(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
         epoch: mod_api::WorldEpoch,
     ) -> Option<mod_api::LevelRef>;
     fn side_recipes<'__side_g>(game: &'__side_g Self::Game<'_>) -> &'__side_g Recipes;
     #[allow(dead_code)]
     fn side_reset_entity_residency(game: &mut Self::Game<'_>);
-    fn side_game_side_meta(
+    fn side_game_side_meta(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
     ) -> (Option<u128>, Option<mod_api::LevelRef>, bool);
 }

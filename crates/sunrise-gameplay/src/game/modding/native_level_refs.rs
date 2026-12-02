@@ -37,16 +37,16 @@ fn normalized_selector(id: &str) -> String {
 
 impl<'g> ServerGame<'g> {
     pub(in crate::game) fn level_add_water_ticket(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         min: [i32; 3],
         max: [i32; 3],
     ) -> Option<mod_api::WaterTicket> {
-        self.native_level_world(level)?;
+        self.native_level_world(lp, level)?;
         let owner = mod_api::content::crash::current_native_mod()
             .and_then(|id| mod_api::__private::mod_index(id).map(|index| (id, index)));
-        let world = if level.dimension() == self.common.lv.dim.key() {
-            &mut self.common.lv.world
+        let world = if level.dimension() == lp.common.lv.dim.key() {
+            &mut lp.common.lv.world
         } else {
             self.server
                 .levels
@@ -64,13 +64,13 @@ impl<'g> ServerGame<'g> {
             .map(|id| mod_api::__private::game::water_ticket(level, id))
     }
 
-    pub(in crate::game) fn water_ticket_remove(&mut self, ticket: mod_api::WaterTicket) -> bool {
+    pub(in crate::game) fn water_ticket_remove(&mut self, lp: &mut crate::game::server_side::ServerTurn, ticket: mod_api::WaterTicket) -> bool {
         let level = ticket.level();
-        if self.native_level_world(level).is_none() {
+        if self.native_level_world(lp, level).is_none() {
             return false;
         }
-        let world = if level.dimension() == self.common.lv.dim.key() {
-            &mut self.common.lv.world
+        let world = if level.dimension() == lp.common.lv.dim.key() {
+            &mut lp.common.lv.world
         } else if let Some(world) = self
             .server
             .levels
@@ -88,12 +88,12 @@ impl<'g> ServerGame<'g> {
 
     /// `FarmlandWaterManager.removeTickets`: invalidate watered-area tickets whose master chunk
     /// is `chunk` when that chunk unloads on the server.
-    pub(in crate::game) fn unload_water_tickets_chunk(&mut self, level: LevelRef, chunk: [i32; 2]) {
-        if self.native_level_world(level).is_none() {
+    pub(in crate::game) fn unload_water_tickets_chunk(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: LevelRef, chunk: [i32; 2]) {
+        if self.native_level_world(lp, level).is_none() {
             return;
         }
-        let world = if level.dimension() == self.common.lv.dim.key() {
-            &mut self.common.lv.world
+        let world = if level.dimension() == lp.common.lv.dim.key() {
+            &mut lp.common.lv.world
         } else if let Some(world) = self
             .server
             .levels
@@ -120,10 +120,10 @@ impl<'g> ServerGame<'g> {
         if !self.common.is_logical_server() {
             return Err(unavailable);
         }
-        if !self.server_level_handle_current(level) {
+        if !self.server_level_handle_current(lp, level) {
             return Err(stale);
         }
-        if level.dimension() == self.common.lv.dim.key() {
+        if level.dimension() == lp.common.lv.dim.key() {
             return f(self, lp);
         }
         let dim = self
@@ -139,25 +139,25 @@ impl<'g> ServerGame<'g> {
         {
             return Err(in_transaction);
         }
-        let back = self.enter_command_level(dim).ok_or(unavailable)?;
+        let back = self.enter_command_level(lp, dim).ok_or(unavailable)?;
         let result = f(self, lp);
-        self.enter_command_level(back);
+        self.enter_command_level(lp, back);
         result
     }
 
-    pub(in crate::game) fn level_has_water_ticket(&self, level: LevelRef, pos: [i32; 3]) -> bool {
-        self.native_level_world(level)
+    pub(in crate::game) fn level_has_water_ticket(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef, pos: [i32; 3]) -> bool {
+        self.native_level_world(lp, level)
             .is_some_and(|world| world.water_tickets.contains(pos))
     }
 
     /// `ServerLevel.findClosestBiome3d`, using the same generator query as `/locate biome`.
     pub(in crate::game) fn level_find_closest_biome(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         biome: &str,
         parameters: mod_api::BiomeSearch,
     ) -> Option<mod_api::BiomeSearchResult> {
-        let world = self.native_level_world(level)?;
+        let world = self.native_level_world(lp, level)?;
         if parameters.radius < 0
             || parameters.horizontal_step <= 0
             || parameters.vertical_step <= 0
@@ -165,8 +165,8 @@ impl<'g> ServerGame<'g> {
         {
             return None;
         }
-        let terrain = if level.dimension() == self.common.lv.dim.key() {
-            self.common.lv.end.locator()
+        let terrain = if level.dimension() == lp.common.lv.dim.key() {
+            lp.common.lv.end.locator()
         } else {
             self.server.levels.0.parked_locator_of(level.dimension_id())
         }?;
@@ -191,18 +191,18 @@ impl<'g> ServerGame<'g> {
     /// `ServerLevel.findNearestMapStructure` without skipping known starts, through
     /// the generator search `/locate structure` runs.
     pub(in crate::game) fn level_find_nearest_structure(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         structure: &str,
         parameters: mod_api::StructureSearch,
     ) -> Option<mod_api::StructureSearchResult> {
-        self.native_level_world(level)?;
+        self.native_level_world(lp, level)?;
         // Vanilla `Level.isInWorldBoundsHorizontal` (-30_000_000..30_000_000).
         if parameters.radius < 0 || !horizontal_in_bounds(parameters.origin) {
             return None;
         }
-        let terrain = if level.dimension() == self.common.lv.dim.key() {
-            self.common.lv.end.locator()
+        let terrain = if level.dimension() == lp.common.lv.dim.key() {
+            lp.common.lv.end.locator()
         } else {
             self.server.levels.0.parked_locator_of(level.dimension_id())
         }?;
@@ -215,40 +215,40 @@ impl<'g> ServerGame<'g> {
     /// `StructureManager.getStructureWithPieceAt`, through the active or parked level's
     /// generator starts.
     pub(in crate::game) fn level_structures_with_piece_at(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         structure: &str,
     ) -> Option<Vec<String>> {
-        self.native_structures_at(level, pos, structure, true)
+        self.native_structures_at(lp, level, pos, structure, true)
     }
 
     /// `StructureManager.getStructureAt`, the start's bounding box instead of a piece's.
     pub(in crate::game) fn level_structures_at(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         structure: &str,
     ) -> Option<Vec<String>> {
-        self.native_structures_at(level, pos, structure, false)
+        self.native_structures_at(lp, level, pos, structure, false)
     }
 
     /// The structures `structure` names whose start reaches `pos` from the loaded chunk's
     /// references: inside a piece where `piece`, inside the start's box otherwise.
     fn native_structures_at(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         structure: &str,
         piece: bool,
     ) -> Option<Vec<String>> {
-        let world = self.native_level_world(level)?;
+        let world = self.native_level_world(lp, level)?;
         world.chunks.get(&(pos[0] >> 4, pos[2] >> 4))?;
         let names = self.structure_names(&normalized_selector(structure));
-        let active = level.dimension() == self.common.lv.dim.key();
+        let active = level.dimension() == lp.common.lv.dim.key();
         let locator = || {
             if active {
-                self.common.lv.end.locator()
+                lp.common.lv.end.locator()
             } else {
                 self.server.levels.0.parked_locator_of(level.dimension_id())
             }
@@ -266,18 +266,18 @@ impl<'g> ServerGame<'g> {
     }
 
     /// The authoritative server's `LevelReader.getBiome`, including parked levels.
-    pub(in crate::game) fn level_biome_at(&self, level: LevelRef, pos: [i32; 3]) -> Option<String> {
+    pub(in crate::game) fn level_biome_at(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef, pos: [i32; 3]) -> Option<String> {
         if !self.common.is_logical_server() {
             return None;
         }
-        self.native_read_biome(level, pos)
+        self.native_read_biome(lp, level, pos)
     }
 
     /// The border of a resident server level, through the handle's lifetime check.
-    pub(in crate::game) fn level_world_border(&self, level: LevelRef) -> Option<[f64; 4]> {
-        self.native_level_world(level)?;
-        if level.dimension() == self.common.lv.dim.key() {
-            Some(self.common.lv.border.bounds())
+    pub(in crate::game) fn level_world_border(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> Option<[f64; 4]> {
+        self.native_level_world(lp, level)?;
+        if level.dimension() == lp.common.lv.dim.key() {
+            Some(lp.common.lv.border.bounds())
         } else {
             Some(
                 self.server
@@ -291,21 +291,21 @@ impl<'g> ServerGame<'g> {
         }
     }
     /// Whether this chunk is loaded; false on a client or for a stale handle.
-    pub fn chunk_loaded(&self, chunk: ChunkRef) -> bool {
-        self.is_logical_server() && self.chunk(chunk.level(), chunk.pos()).is_some()
+    pub fn chunk_loaded(&self, lp: &crate::game::server_side::ServerTurn, chunk: ChunkRef) -> bool {
+        self.is_logical_server() && self.chunk(lp, chunk.level(), chunk.pos()).is_some()
     }
     /// The status of a loaded chunk. Proto chunks are not exposed here.
-    pub(in crate::game) fn chunk_status(&self, chunk: ChunkRef) -> Option<ChunkStatus> {
+    pub(in crate::game) fn chunk_status(&self, lp: &crate::game::server_side::ServerTurn, chunk: ChunkRef) -> Option<ChunkStatus> {
         self.is_logical_server()
-            .then(|| self.chunk(chunk.level(), chunk.pos()))
+            .then(|| self.chunk(lp, chunk.level(), chunk.pos()))
             .flatten()
             .map(|_| ChunkStatus::Full)
     }
     /// A handle for chunk `pos` of an open level, loaded or not, so a mod can
     /// force an unloaded chunk. None for a stale handle, on a client, and for
     /// a chunk outside the world (`ChunkPos` past 30 million blocks).
-    pub fn level_chunk_ref(&self, level: LevelRef, pos: [i32; 2]) -> Option<ChunkRef> {
-        self.native_level_world(level)?;
+    pub fn level_chunk_ref(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef, pos: [i32; 2]) -> Option<ChunkRef> {
+        self.native_level_world(lp, level)?;
         chunk_in_world(pos).then_some(ChunkRef::new(level, pos))
     }
     /// `Level.getChunk(x, z)`: load or generate chunk `pos` to FULL, blocking the server tick
@@ -313,22 +313,22 @@ impl<'g> ServerGame<'g> {
     /// `Unloaded` for a stale handle, on a client, for a chunk past `ChunkPos.isValid`, and when
     /// the level's generation is paused or stopped; `Failed` when a generation it needs panicked.
     pub(in crate::game) fn level_load_chunk(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 2],
     ) -> Result<(), mod_api::ChunkLoadError> {
-        if self.native_level_streaming(level).is_err() {
+        if self.native_level_streaming(lp, level).is_err() {
             return Err(mod_api::ChunkLoadError::Unloaded);
         }
-        let parked = (level.dimension() != self.common.lv.dim.key()).then_some(level);
-        self.load_full_chunk(parked, (pos[0], pos[1]))
+        let parked = (level.dimension() != lp.common.lv.dim.key()).then_some(level);
+        self.load_full_chunk(lp, parked, (pos[0], pos[1]))
     }
     /// Whether `/forceload` holds the chunk (`ServerLevel.getForcedChunks`),
     /// loaded or not; a mod's own ticket on it does not count. None for a stale handle or on a client.
-    pub fn chunk_forced(&self, chunk: ChunkRef) -> Option<bool> {
+    pub fn chunk_forced(&self, lp: &crate::game::server_side::ServerTurn, chunk: ChunkRef) -> Option<bool> {
         let [x, z] = chunk.pos();
         Some(
-            self.native_level_streaming(chunk.level())
+            self.native_level_streaming(lp, chunk.level())
                 .ok()?
                 .commanded()
                 .contains(&(x, z)),
@@ -344,16 +344,15 @@ impl<'g> ServerGame<'g> {
     /// returning, or when streaming starts if it is still paused.
     /// False for a stale handle, on a client, outside the world, or when
     /// adding after generation has stopped.
-    pub fn chunk_set_forced(&mut self, chunk: ChunkRef, forced: bool) -> bool {
-        if self.native_level_streaming(chunk.level()).is_err() || !chunk_in_world(chunk.pos()) {
+    pub fn chunk_set_forced(&mut self, lp: &mut crate::game::server_side::ServerTurn, chunk: ChunkRef, forced: bool) -> bool {
+        if self.native_level_streaming(lp, chunk.level()).is_err() || !chunk_in_world(chunk.pos()) {
             return false;
         }
         let [x, z] = chunk.pos();
-        if chunk.level().dimension() == self.common.lv.dim.key() {
-            self.server
-                .lv
+        if chunk.level().dimension() == lp.common.lv.dim.key() {
+            lp.lv
                 .streaming
-                .set_forced_loaded(&mut self.common.lv.world, x, z, forced)
+                .set_forced_loaded(&mut lp.common.lv.world, x, z, forced)
         } else {
             self.server
                 .levels
@@ -362,9 +361,9 @@ impl<'g> ServerGame<'g> {
                 .unwrap_or(false)
         }
     }
-    fn mod_ticket_streaming_mut(&mut self, dim: super::Dim) -> Option<&mut ChunkStreamer> {
-        if dim == self.common.lv.dim {
-            Some(&mut self.server.lv.streaming)
+    fn mod_ticket_streaming_mut<'a>(&mut self, lp: &'a mut crate::game::server_side::ServerTurn, dim: super::Dim) -> Option<&'a mut ChunkStreamer> {
+        if dim == lp.common.lv.dim {
+            Some(&mut lp.lv.streaming)
         } else {
             self.server.levels.0.parked_streaming_of_mut(dim.id())
         }
@@ -376,11 +375,11 @@ impl<'g> ServerGame<'g> {
     /// `level_load`, say) are not candidates, and a controller registered
     /// without a validator keeps all of its tickets. Nothing is built while no
     /// mod listens.
-    pub fn validate_mod_chunk_tickets(&mut self, dim: super::Dim) {
+    pub fn validate_mod_chunk_tickets(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: super::Dim) {
         let Some(level) = self.level(dim.id()) else {
             return;
         };
-        let Some(streaming) = self.mod_ticket_streaming_mut(dim) else {
+        let Some(streaming) = self.mod_ticket_streaming_mut(lp, dim) else {
             return;
         };
         let loaded = streaming.take_loaded_tickets();
@@ -392,7 +391,7 @@ impl<'g> ServerGame<'g> {
             .server
             .ticket_activation
             .expect("startup prepared ticket activation")
-            .validate(self, level, loaded);
+            .validate(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, level, loaded);
         #[cfg(any(test, feature = "test-support"))]
         let ready = {
             let fixture_activation = mod_api::__private::game::TicketActivation::for_test_scope();
@@ -404,7 +403,7 @@ impl<'g> ServerGame<'g> {
                 None => loaded,
             }
         };
-        if let Some(streaming) = self.mod_ticket_streaming_mut(dim) {
+        if let Some(streaming) = self.mod_ticket_streaming_mut(lp, dim) {
             for ticket in ready {
                 streaming.set_mod_forced(ticket, true);
             }
@@ -428,7 +427,7 @@ impl<'g> ServerGame<'g> {
     /// a client, for a chunk outside the world and for a level the server has
     /// not opened.
     pub fn chunk_set_mod_forced(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         chunk: ChunkRef,
         controller: TicketController,
         owner: mod_api::TicketOwner,
@@ -438,7 +437,7 @@ impl<'g> ServerGame<'g> {
         let Some(slot) = mod_api::__private::game::ticket_controller_slot(controller) else {
             return false;
         };
-        if self.native_level_streaming(chunk.level()).is_err() || !chunk_in_world(chunk.pos()) {
+        if self.native_level_streaming(lp, chunk.level()).is_err() || !chunk_in_world(chunk.pos()) {
             return false;
         }
         let [x, z] = chunk.pos();
@@ -449,8 +448,8 @@ impl<'g> ServerGame<'g> {
             natural_spawning,
         };
         let dimension = chunk.level().dimension_id();
-        let streaming = if dimension == self.common.lv.dim.id() {
-            &mut self.server.lv.streaming
+        let streaming = if dimension == lp.common.lv.dim.id() {
+            &mut lp.lv.streaming
         } else if let Some(streaming) = self.server.levels.0.parked_streaming_of_mut(dimension) {
             streaming
         } else {
@@ -460,7 +459,7 @@ impl<'g> ServerGame<'g> {
     }
     /// Visit the tickets of the registry-issued controller, regardless of callback owner.
     pub(in crate::game) fn level_visit_mod_forced_chunks(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         controller: TicketController,
         visit: &mut dyn FnMut(TicketOwner, [i32; 2], bool) -> ControlFlow<()>,
@@ -468,19 +467,19 @@ impl<'g> ServerGame<'g> {
         let slot = mod_api::__private::game::ticket_controller_slot(controller)
             .ok_or(LevelReadError::Unavailable)?;
         Ok(self
-            .native_level_streaming(level)?
+            .native_level_streaming(lp, level)?
             .mod_tickets()
             .of_controller(slot)
             .try_for_each(|t| visit(t.owner, [t.chunk.0, t.chunk.1], t.natural_spawning)))
     }
     /// Visit commanded tickets in `ForceLoadCommand.listForceLoad` order.
     pub(in crate::game) fn level_visit_forced_chunks(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         visit: &mut dyn FnMut([i32; 2]) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, LevelReadError> {
         Ok(self
-            .native_level_streaming(level)?
+            .native_level_streaming(lp, level)?
             .commanded_in_order()
             .map(|(x, z)| [x, z])
             .try_for_each(visit))
@@ -489,28 +488,28 @@ impl<'g> ServerGame<'g> {
     /// The block state ID at `pos` (`Level.getBlockState`), without formatting a string.
     /// None for a chunk that isn't loaded or a `y` outside the world. On a client, the state
     /// the server sent for a column the client holds, of its own level or a viewed one.
-    pub(in crate::game) fn server_level_view_world(&self, level: LevelRef) -> Option<&World> {
-        self.native_level_world(level)
+    pub(in crate::game) fn server_level_view_world<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, level: LevelRef) -> Option<&'a World> {
+        self.native_level_world(lp, level)
     }
 
     /// Visit the supplied state's block-local shape against the named resident level.
     pub(in crate::game) fn level_visit_block_shape(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         state: BlockStateId,
         pos: [i32; 3],
         kind: BlockShapeKind,
         visit: &mut dyn FnMut([f64; 6]) -> ControlFlow<()>,
     ) -> Option<ControlFlow<()>> {
-        if !self.level_handle_current(level) {
+        if !self.level_handle_current(lp, level) {
             return None;
         }
-        let (world, shulkers) = if self.common.lv.dim.key() == level.dimension() {
-            (&self.common.lv.world, &self.server.lv.anims.shulkers)
+        let (world, shulkers) = if lp.common.lv.dim.key() == level.dimension() {
+            (&lp.common.lv.world, &lp.lv.anims.shulkers)
         } else {
             self.server.side_parked_block_shapes(level.dimension())?
         };
-        Some(self.visit_state_shape(world, shulkers, state, pos, kind, visit))
+        Some(self.visit_state_shape(lp, world, shulkers, state, pos, kind, visit))
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -532,7 +531,7 @@ impl<'g> ServerGame<'g> {
     /// Whether `level` names the level now open under its id: the world open it was made in, and
     /// for a runtime level the open it was given. A handle of an earlier open or a level closed by
     /// server shutdown reads as stale.
-    pub(in crate::game) fn server_level_handle_current(&self, level: LevelRef) -> bool {
+    pub(in crate::game) fn server_level_handle_current(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> bool {
         self.common.native_lifecycle.epoch() == Some(level.epoch())
             && level.generation()
                 == self
@@ -543,18 +542,18 @@ impl<'g> ServerGame<'g> {
                     .generation_of(level.dimension_id())
             && !(self.common.is_logical_server()
                 && self.server.levels.0.active_closed
-                && level.dimension() == self.common.lv.dim.key())
+                && level.dimension() == lp.common.lv.dim.key())
     }
 
-    pub(in crate::game) fn level_handle_current(&self, level: LevelRef) -> bool {
-        self.server_level_handle_current(level)
+    pub(in crate::game) fn level_handle_current(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> bool {
+        self.server_level_handle_current(lp, level)
     }
 
     pub(in crate::game) fn server_level_datapack_set(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
     ) -> Option<std::sync::Arc<mod_api::DatapackRegistrySet>> {
-        self.native_level_world(level)?;
+        self.native_level_world(lp, level)?;
         self.common.mods.datapack_registries.clone()
     }
 
@@ -574,7 +573,7 @@ impl<'g> ServerGame<'g> {
     /// parked levels cannot provide the hook's level context. A stale handle, invalid face,
     /// unavailable player or level, or no transformation returns None.
     pub(in crate::game) fn level_block_transform(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         player: PlayerRef,
         hand: Hand,
@@ -583,8 +582,8 @@ impl<'g> ServerGame<'g> {
         hit: BlockHit,
     ) -> Option<BlockTransformPreview> {
         use sunrise_gameplay_common::game::native_server::PlayerRead;
-        let world = self.native_level_read_world(level)?;
-        if level.dimension() != self.common.lv.dim.key()
+        let world = self.native_level_read_world(lp, level)?;
+        if level.dimension() != lp.common.lv.dim.key()
             || !world.is_loaded_at(pos[0], pos[1], pos[2])
             || !matches!(
                 hit.face,
@@ -593,23 +592,23 @@ impl<'g> ServerGame<'g> {
         {
             return None;
         }
-        let (offhand, sneaking) = match self.player_handle_read(player)? {
-            PlayerRead::Acting { .. } if self.common.lv.dim.key() == level.dimension() => {
-                (self.common.pl.offhand.as_ref(), self.server_acting_sneak())
+        let (offhand, sneaking) = match self.player_handle_read(lp, player)? {
+            PlayerRead::Acting { .. } if lp.common.lv.dim.key() == level.dimension() => {
+                (lp.common.pl.offhand.as_ref(), self.server_acting_sneak(lp))
             }
             PlayerRead::Guest(guest) if guest.dimension == level.dimension_id() => {
                 (guest.offhand.as_ref(), guest.sneaking)
             }
             _ => return None,
         };
-        let blocking = !sneaking && offhand.is_some_and(|s| self.blocks_attacks(s).is_some());
+        let blocking = !sneaking && offhand.is_some_and(|s| self.blocks_attacks(lp, s).is_some());
         let hit = super::Hit {
             pos,
             face: hit.face,
             point: hit.point,
             inside: hit.inside,
         };
-        let (state, sound, loot, durability, particle, _) = self.block_transform_in(
+        let (state, sound, loot, durability, particle, _) = self.block_transform_in(lp, 
             stack,
             &hit,
             super::TransformContext {
@@ -634,69 +633,69 @@ impl<'g> ServerGame<'g> {
     /// A shared borrow also lends Parts their restricted read-only level host. Comparator
     /// outputs and moving-piston state come from this level's live tick state.
     fn native_level_signals<R>(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         f: impl FnOnce(&sunrise_world::level::Signals<'_, ReadLevel<'_, 'g, ServerGame<'g>>>) -> R,
     ) -> Option<R> {
-        if !self.level_in_place(level) {
+        if !self.level_in_place(lp, level) {
             return None;
         }
-        let view = ReadLevel::new(self, level, &self.common.lv.world);
+        let view = ReadLevel::new(lp, self, level, &lp.common.lv.world);
         Some(f(&self
             .common
             .res
             .behaviours()
-            .signals(&view, &self.common.lv.block_ticks)))
+            .signals(&view, &lp.common.lv.block_ticks)))
     }
     /// How strongly the block at `pos` powers the block on its `direction` side, power it
     /// conducts included (`SignalGetter.getSignal(pos, direction)`, as a block reads its
     /// neighbour `pos` that lies `direction` from it), 0 to 15. None for another level, a stale
     /// handle or a client. Takes a shared host and opens no transaction.
     pub(in crate::game) fn level_signal(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         direction: Direction,
     ) -> Option<i32> {
-        self.native_level_signals(level, |s| s.signal(block_pos(pos), direction))
+        self.native_level_signals(lp, level, |s| s.signal(block_pos(pos), direction))
     }
     /// The strong power alone that the block at `pos` gives that way
     /// (`SignalGetter.getDirectSignal(pos, direction)`), 0 to 15. None as for `signal`.
     pub(in crate::game) fn level_direct_signal(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         direction: Direction,
     ) -> Option<i32> {
-        self.native_level_signals(level, |s| s.direct_signal(block_pos(pos), direction))
+        self.native_level_signals(lp, level, |s| s.direct_signal(block_pos(pos), direction))
     }
     /// The strongest strong power reaching the block at `pos` from its six neighbours
     /// (`SignalGetter.getDirectSignalTo`), 0 to 15. None as for `signal`.
     pub(in crate::game) fn level_direct_signal_to(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<i32> {
-        self.native_level_signals(level, |s| s.direct_signal_to(block_pos(pos)))
+        self.native_level_signals(lp, level, |s| s.direct_signal_to(block_pos(pos)))
     }
     /// The strongest power reaching the block at `pos` from its six neighbours
     /// (`SignalGetter.getBestNeighborSignal`, what a dispenser or a piston reads), 0 to 15.
     /// None as for `signal`.
     pub(in crate::game) fn level_best_neighbor_signal(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<i32> {
-        self.native_level_signals(level, |s| s.best_neighbor_signal(block_pos(pos)))
+        self.native_level_signals(lp, level, |s| s.best_neighbor_signal(block_pos(pos)))
     }
     /// Whether any neighbour powers the block at `pos` (`SignalGetter.hasNeighborSignal`),
     /// asking no side past the first that does. False where `signal` is None.
     pub(in crate::game) fn level_has_neighbor_signal(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> bool {
-        self.native_level_signals(level, |s| s.has_neighbor_signal(block_pos(pos)))
+        self.native_level_signals(lp, level, |s| s.has_neighbor_signal(block_pos(pos)))
             .unwrap_or(false)
     }
 
@@ -706,23 +705,23 @@ impl<'g> ServerGame<'g> {
     /// itself. A check already queued there since the last ask queues nothing, as vanilla's
     /// queue is a set. False off the level in place, for a stale handle, and for a position
     /// that isn't loaded.
-    pub fn level_check_light(&mut self, level: LevelRef, pos: [i32; 3]) -> bool {
-        if !self.native_level_write_allowed(level, pos)
-            || self.common.lv.dim.key() != level.dimension()
+    pub fn level_check_light(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: LevelRef, pos: [i32; 3]) -> bool {
+        if !self.native_level_write_allowed(lp, level, pos)
+            || lp.common.lv.dim.key() != level.dimension()
         {
             return false;
         }
-        self.common.queue_light_check(pos);
+        self.common.queue_light_check(&mut lp.common, pos);
         true
     }
     /// The capability generation at `pos`, in an active or parked level. None for a stale
     /// handle, a client, an unloaded position and one outside build height.
     pub(in crate::game) fn level_capability_generation(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         [x, y, z]: [i32; 3],
     ) -> Option<u64> {
-        let world = self.native_level_world(level)?;
+        let world = self.native_level_world(lp, level)?;
         (world.loaded(x, z) && world.shape.contains_y(y))
             .then(|| world.capability_generations.get((x, y, z)))
     }
@@ -730,17 +729,17 @@ impl<'g> ServerGame<'g> {
     /// False off the level in place, for a stale handle, on a client and for a position that
     /// isn't loaded.
     pub(in crate::game) fn level_invalidate_capabilities(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         [x, y, z]: [i32; 3],
     ) -> bool {
-        if !self.level_in_place(level)
-            || !self.common.lv.world.loaded(x, z)
-            || !self.common.lv.world.shape.contains_y(y)
+        if !self.level_in_place(lp, level)
+            || !lp.common.lv.world.loaded(x, z)
+            || !lp.common.lv.world.shape.contains_y(y)
         {
             return false;
         }
-        self.after_commit(
+        self.after_commit(lp, 
             sunrise_gameplay_common::game::transactions::After::Capabilities((x, y, z)),
         );
         true
@@ -750,28 +749,26 @@ impl<'g> ServerGame<'g> {
     /// on block-state change, block-entity identity change, `invalidate_capabilities` commit,
     /// chunk unload, level park, epoch reopen/retire, or level drop.
     pub(in crate::game) fn level_register_capability_listener(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         at: mod_api::BlockSide,
     ) -> Option<(
         std::sync::Arc<std::sync::atomic::AtomicBool>,
         std::sync::Arc<std::sync::atomic::AtomicBool>,
     )> {
         let [x, y, z] = at.pos;
-        if !self.level_in_place(at.level)
-            || !self.common.lv.world.loaded(x, z)
-            || !self.common.lv.world.shape.contains_y(y)
+        if !self.level_in_place(lp, at.level)
+            || !lp.common.lv.world.loaded(x, z)
+            || !lp.common.lv.world.shape.contains_y(y)
         {
             return None;
         }
         let pos = (x, y, z);
         let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-        self.common
-            .lv
+        lp.common.lv
             .world
             .capability_generations
             .register_listener(pos, &flag);
-        self.common
-            .lv
+        lp.common.lv
             .world
             .block_entities
             .register_capability_listener(pos, &flag);
@@ -780,13 +777,13 @@ impl<'g> ServerGame<'g> {
     /// `LivingEntity.hasLineOfSight`'s clip between two points (collider shapes, no fluids):
     /// whether it misses. None as for `level_clip`.
     pub(in crate::game) fn level_line_of_sight(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         from: [f64; 3],
         to: [f64; 3],
     ) -> Option<bool> {
         match self
-            .level_clip(
+            .level_clip(lp, 
                 level,
                 from,
                 to,
@@ -803,8 +800,8 @@ impl<'g> ServerGame<'g> {
     }
     /// Whether `level` is a current handle on the server: what the world's own data (its
     /// respawn data and maps, shared by its levels) needs.
-    fn native_world_data_allowed(&self, level: LevelRef) -> bool {
-        self.common.is_logical_server() && self.level_handle_current(level)
+    fn native_world_data_allowed(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> bool {
+        self.common.is_logical_server() && self.level_handle_current(lp, level)
     }
     /// `LevelData.getRespawnData`: the world spawn and its facing. None on a client, for a
     /// stale handle, and before the world has chosen its spawn.
@@ -829,7 +826,7 @@ impl<'g> ServerGame<'g> {
     /// `/setworldspawn`'s write (`set_world_spawn`) in the handle's level. False for a stale
     /// handle, a client, a non-finite angle and a position outside the spawnable bounds.
     pub(in crate::game) fn level_set_respawn_data(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         yaw: f32,
@@ -837,16 +834,16 @@ impl<'g> ServerGame<'g> {
     ) -> bool {
         if !self.native_world_data_allowed(level)
             || !(yaw.is_finite() && pitch.is_finite())
-            || self.level_in_spawnable_bounds(level, pos) != Some(true)
+            || self.level_in_spawnable_bounds(lp, level, pos) != Some(true)
         {
             return false;
         }
-        self.set_world_spawn(super::Dim::from_id(level.dimension_id()), pos, [yaw, pitch]);
+        self.set_world_spawn(lp, super::Dim::from_id(level.dimension_id()), pos, [yaw, pitch]);
         true
     }
     /// Visit map `id`'s world-shared saved data (`ServerLevel.getMapData`).
     pub(in crate::game) fn level_visit_map_data(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         id: i32,
         visit: &mut dyn FnMut(MapState<'_>),
@@ -854,7 +851,7 @@ impl<'g> ServerGame<'g> {
         if !self.common.is_logical_server() {
             return Err(LevelReadError::Unavailable);
         }
-        if !self.level_handle_current(level) {
+        if !self.level_handle_current(lp, level) {
             return Err(LevelReadError::Stale);
         }
         Ok(self.with_map(id, |map| {
@@ -886,8 +883,8 @@ impl<'g> ServerGame<'g> {
     }
     /// Queue the level to be saved at the start of the next server tick. False for a stale
     /// handle and on a client.
-    pub(in crate::game) fn level_request_save(&mut self, level: LevelRef) -> bool {
-        if self.native_level_world(level).is_none() {
+    pub(in crate::game) fn level_request_save(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: LevelRef) -> bool {
+        if self.native_level_world(lp, level).is_none() {
             return false;
         }
         self.server
@@ -899,24 +896,24 @@ impl<'g> ServerGame<'g> {
     /// The due tick path for the block at `pos` now (`Behaviours::due_block_tick`). False for
     /// a refused write, a stale or parked handle, a client and an unloaded or out-of-height
     /// position.
-    pub(in crate::game) fn level_block_tick(&mut self, level: LevelRef, pos: [i32; 3]) -> bool {
-        if !self.native_level_tick_allowed(level, pos) {
+    pub(in crate::game) fn level_block_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: LevelRef, pos: [i32; 3]) -> bool {
+        if !self.native_level_tick_allowed(lp, level, pos) {
             return false;
         }
         let at = block_pos(pos);
-        self.with_level(|b, level, ticks| b.due_block_tick(level, ticks, at));
-        let _ = self.server_process_level_events();
+        self.with_level(lp, |b, level, ticks| b.due_block_tick(level, ticks, at));
+        let _ = self.server_process_level_events(lp);
         true
     }
     /// The flow step of the fluid at `pos` now (`Behaviours::scheduled_fluid_tick`, the body of
     /// a due fluid tick). False as for `level_block_tick`.
-    pub(in crate::game) fn level_fluid_tick(&mut self, level: LevelRef, pos: [i32; 3]) -> bool {
-        if !self.native_level_tick_allowed(level, pos) {
+    pub(in crate::game) fn level_fluid_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: LevelRef, pos: [i32; 3]) -> bool {
+        if !self.native_level_tick_allowed(lp, level, pos) {
             return false;
         }
         let at = block_pos(pos);
-        self.with_level(|b, level, ticks| b.scheduled_fluid_tick(level, ticks, at));
-        let _ = self.server_process_level_events();
+        self.with_level(lp, |b, level, ticks| b.scheduled_fluid_tick(level, ticks, at));
+        let _ = self.server_process_level_events(lp);
         true
     }
     /// Whether a mod may queue a tick at `pos` of the level in place: `Err` for a stale handle, a
@@ -924,15 +921,15 @@ impl<'g> ServerGame<'g> {
     /// write. Neither the height nor residency is checked here: `LevelTicks.schedule` needs only
     /// the chunk's tick container, which the queue checks.
     fn level_tick_position(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Result<bool, mod_api::LevelWriteError> {
-        self.native_level_world_result(level)?;
-        if self.common.lv.dim.key() != level.dimension() {
+        self.native_level_world_result(lp, level)?;
+        if lp.common.lv.dim.key() != level.dimension() {
             return Err(mod_api::LevelWriteError::Unavailable);
         }
-        Ok(!self.common.lv.world.carrier_fences.locks_cell(&pos))
+        Ok(!lp.common.lv.world.carrier_fences.locks_cell(&pos))
     }
     /// `ScheduledTickAccess.scheduleTick(pos, block, delay, priority)` (which `LevelAccessor`
     /// inherits) in the level in place: the queue a due tick runs from, through
@@ -940,7 +937,7 @@ impl<'g> ServerGame<'g> {
     /// `schedule_block_tick_with_priority` makes. Inside a transaction the tick is queued at
     /// commit, its delay counted from there.
     pub(in crate::game) fn level_schedule_block_tick(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         block: mod_api::BlockKey,
@@ -948,16 +945,16 @@ impl<'g> ServerGame<'g> {
         priority: mod_api::TickPriority,
     ) -> Result<bool, mod_api::LevelWriteError> {
         use mod_api::LevelTicksHost as _;
-        if !self.level_tick_position(level, pos)? {
+        if !self.level_tick_position(lp, level, pos)? {
             return Ok(false);
         }
-        if let Some(mut host) = super::journal_level_write::JournalLevelWrite::new(self, level) {
+        if let Some(mut host) = super::journal_level_write::JournalLevelWrite::new(lp, self, level) {
             return Ok(host.schedule_block_tick_with_priority(pos, block, delay, priority));
         }
-        let time = self.common.lv.world.game_time;
+        let time = lp.common.lv.world.game_time;
         Ok(
             sunrise_gameplay_common::game::api_values::schedule_block_tick(
-                &mut self.common.lv.block_ticks,
+                &mut lp.common.lv.block_ticks,
                 self.common.res.behaviours(),
                 time,
                 pos,
@@ -970,14 +967,14 @@ impl<'g> ServerGame<'g> {
     /// `ScheduledTickAccess.scheduleTick(pos, fluid, delay, priority)` in the level in place, as
     /// `level_schedule_block_tick`.
     pub(in crate::game) fn level_schedule_fluid_tick(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         fluid: mod_api::FluidKey,
         delay: i32,
         priority: mod_api::TickPriority,
     ) -> Result<bool, mod_api::LevelWriteError> {
-        if !self.level_tick_position(level, pos)? {
+        if !self.level_tick_position(lp, level, pos)? {
             return Ok(false);
         }
         let Some(kind) =
@@ -985,13 +982,13 @@ impl<'g> ServerGame<'g> {
         else {
             return Ok(false);
         };
-        if let Some(mut host) = super::journal_level_write::JournalLevelWrite::new(self, level) {
-            return Ok(host.schedule_fluid_kind_tick(pos, kind, delay, priority));
+        if let Some(mut host) = super::journal_level_write::JournalLevelWrite::new(lp, self, level) {
+            return Ok(host.schedule_fluid_kind_tick(lp, pos, kind, delay, priority));
         }
-        let time = self.common.lv.world.game_time;
+        let time = lp.common.lv.world.game_time;
         Ok(
             sunrise_gameplay_common::game::api_values::schedule_fluid_tick(
-                &mut self.common.lv.block_ticks,
+                &mut lp.common.lv.block_ticks,
                 time,
                 pos,
                 kind,
@@ -1003,44 +1000,44 @@ impl<'g> ServerGame<'g> {
     /// `tickChunk`'s random tick of `pos` now (`Behaviours::random_tick`). False as for
     /// `level_block_tick`.
     pub(in crate::game) fn level_block_random_tick(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> bool {
-        if !self.native_level_tick_allowed(level, pos) {
+        if !self.native_level_tick_allowed(lp, level, pos) {
             return false;
         }
         let at = block_pos(pos);
-        self.with_level(|b, level, ticks| b.random_tick(level, ticks, at));
-        let _ = self.server_process_level_events();
+        self.with_level(lp, |b, level, ticks| b.random_tick(level, ticks, at));
+        let _ = self.server_process_level_events(lp);
         true
     }
     /// Whether a tick may run at `pos`: a current handle of the level in place on the server,
     /// a loaded position inside the build height.
-    fn native_level_tick_allowed(&self, level: LevelRef, pos: [i32; 3]) -> bool {
+    fn native_level_tick_allowed(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef, pos: [i32; 3]) -> bool {
         self.native_world_data_allowed(level)
-            && self.common.lv.dim.key() == level.dimension()
-            && self.common.lv.world.loaded(pos[0], pos[2])
-            && self.common.lv.world.shape.contains_y(pos[1])
+            && lp.common.lv.dim.key() == level.dimension()
+            && lp.common.lv.world.loaded(pos[0], pos[2])
+            && lp.common.lv.world.shape.contains_y(pos[1])
     }
     /// `ServerLevel.findLightningTargetAround` (`lightning_target`) for the column at `pos`,
     /// in the level in place. None for another level, a stale handle, a client and an
     /// unloaded column.
     pub(in crate::game) fn level_lightning_target(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<[i32; 3]> {
-        if !self.native_world_data_allowed(level) || self.common.lv.dim.key() != level.dimension() {
+        if !self.native_world_data_allowed(level) || lp.common.lv.dim.key() != level.dimension() {
             return None;
         }
-        self.lightning_target(pos[0], pos[2])
+        self.lightning_target(lp, pos[0], pos[2])
     }
     /// The time of the level's own clock (its dimension type's `default_clock`) in ticks: what the
     /// level's sky, spawning and beds go by, and what `/time` sets there. None for a level without
     /// a default clock, a stale handle and a client.
-    pub fn level_clock_time(&self, level: LevelRef) -> Option<i64> {
-        self.native_level_read_world(level)?;
+    pub fn level_clock_time(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> Option<i64> {
+        self.native_level_read_world(lp, level)?;
         if !self.common.is_logical_server() {
             return None;
         }
@@ -1048,7 +1045,7 @@ impl<'g> ServerGame<'g> {
         self.common.dimension_type_of(dim).default_clock.as_ref()?;
         Some(
             self.common
-                .command_clock_time(&self.common.level_clock_name(dim)),
+                .command_clock_time(&lp.common, &self.common.level_clock_name(dim)),
         )
     }
 }

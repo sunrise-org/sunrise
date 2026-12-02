@@ -430,7 +430,7 @@ pub trait NativeLivingBodyGameExt2<'__sg>: crate::game::SideGame<'__sg> {
         match t {
             Target::Player => Some(&lp.common.pl.potion_effects),
             Target::Guest(conn)
-                if crate::game::Side::lan_acting(self.side_state()) == Some(conn) =>
+                if crate::game::Side::lan_acting(self.side_state(), lp) == Some(conn) =>
             {
                 Some(&lp.common.pl.potion_effects)
             }

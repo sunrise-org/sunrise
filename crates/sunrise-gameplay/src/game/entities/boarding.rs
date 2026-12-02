@@ -173,7 +173,7 @@ fn displaced_player_seats<'a>(
 }
 
 #[inline(always)]
-fn visit_game_passenger_seats(
+fn visit_game_passenger_seats(lp: &crate::game::server_side::ServerTurn, 
     game: &ServerGame<'_>,
     vehicle: u32,
     lent_mobs: Option<&JoinList<Mob>>,
@@ -182,25 +182,22 @@ fn visit_game_passenger_seats(
     visit_seat_sources_lazy(
         vehicle,
         LazySeatSources {
-            acting: game
-                .server
-                .pl
+            acting: lp.pl
                 .lan_acting
-                .filter(|_| game.common.pl.player.is_some()),
-            riding: game.common.pl.riding,
-            has_player: game.common.pl.player.is_some(),
-            placed_guests: || game.placed_seat_guests(),
+                .filter(|_| lp.common.pl.player.is_some()),
+            riding: lp.common.pl.riding,
+            has_player: lp.common.pl.player.is_some(),
+            placed_guests: || game.placed_seat_guests(lp),
             displaced_player_seats: || displaced_player_seats(game, vehicle),
-            riding_player: || game.riding_player(),
+            riding_player: || game.riding_player(lp),
             resident_mobs: || {
-                game.resident_mob_riders(vehicle)
+                game.resident_mob_riders(lp, vehicle)
                     .map(|(_, m)| m)
                     .chain(game.lent_mob_riders(lent_mobs, vehicle))
             },
             lent_mobs: &[],
             off_level_mobs: || {
-                game.common
-                    .lv
+                lp.common.lv
                     .persist
                     .off_level
                     .values()
@@ -208,12 +205,11 @@ fn visit_game_passenger_seats(
             },
             general_passengers: || {
                 game.common
-                    .general_passengers(vehicle)
+                    .general_passengers(&lp.common, vehicle)
                     .map(|row| (row.vehicle_order, row.core.id))
             },
             bolts: || {
-                game.common
-                    .lv
+                lp.common.lv
                     .entities
                     .bolts
                     .iter()
@@ -226,20 +222,20 @@ fn visit_game_passenger_seats(
 
 /// Ordered server passengers for `vehicle`, preserving source encounter order on ties.
 #[inline(always)]
-pub(in crate::game) fn ordered_passengers(
+pub(in crate::game) fn ordered_passengers(lp: &crate::game::server_side::ServerTurn, 
     game: &ServerGame<'_>,
     vehicle: u32,
 ) -> Vec<SeatedPassenger> {
     collect_ordered_seats(|visit| {
-        visit_game_passenger_seats(game, vehicle, None, visit);
+        visit_game_passenger_seats(lp, game, vehicle, None, visit);
     })
 }
 
 /// Shared non-player rider-parent lookup for resident/off-level mobs and general rows.
 #[inline(always)]
-pub(in crate::game) fn non_player_vehicle_of(game: &ServerGame<'_>, id: u32) -> Option<u32> {
-    game.native_vehicle_id(Target::Mob(id))
-        .or_else(|| game.native_vehicle_id(Target::General(id)))
+pub(in crate::game) fn non_player_vehicle_of(lp: &crate::game::server_side::ServerTurn, game: &ServerGame<'_>, id: u32) -> Option<u32> {
+    game.native_vehicle_id(lp, Target::Mob(id))
+        .or_else(|| game.native_vehicle_id(lp, Target::General(id)))
 }
 
 pub(super) fn next_boarded_rider(
@@ -297,22 +293,22 @@ impl ServerGame<'_> {
     /// `Entity.passengers` of `vehicle`, first passenger first: each one's place, id and whether
     /// it is a player. Places tie only for those that never boarded through `addPassenger` (a
     /// load keeps its list order), players ahead.
-    pub fn seated_passengers(&self, vehicle: u32) -> Vec<(i64, u32, bool)> {
-        ordered_passengers(self, vehicle)
+    pub fn seated_passengers(&self, lp: &crate::game::server_side::ServerTurn, vehicle: u32) -> Vec<(i64, u32, bool)> {
+        ordered_passengers(lp, self, vehicle)
             .into_iter()
             .map(|seat| (seat.order, seat.id, seat.player))
             .collect()
     }
 
     /// `Entity.isVehicle`: any kind of rider makes this a vehicle.
-    pub fn has_seated_passengers(&self, vehicle: u32) -> bool {
-        self.any_passenger_seat(vehicle, None, |_| true)
+    pub fn has_seated_passengers(&self, lp: &crate::game::server_side::ServerTurn, vehicle: u32) -> bool {
+        self.any_passenger_seat(lp, vehicle, None, |_| true)
     }
 
     /// Visit direct passengers of `vehicle` in boarding order without heap
     /// allocation for the common `<= 8` passenger case.
     pub(in crate::game) fn visit_ordered_passengers(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         vehicle: u32,
         mut visit: impl FnMut(SeatedPassenger) -> ControlFlow<()>,
     ) -> ControlFlow<()> {
@@ -324,7 +320,7 @@ impl ServerGame<'_> {
         }; INLINE_CAP];
         let mut len = 0usize;
         let mut overflow = false;
-        visit_game_passenger_seats(self, vehicle, None, |seat| {
+        visit_game_passenger_seats(lp, self, vehicle, None, |seat| {
             if len < INLINE_CAP {
                 inline[len] = seat;
                 len += 1;
@@ -343,7 +339,7 @@ impl ServerGame<'_> {
             }
             return ControlFlow::Continue(());
         }
-        for seat in ordered_passengers(self, vehicle) {
+        for seat in ordered_passengers(lp, self, vehicle) {
             if visit(seat).is_break() {
                 return ControlFlow::Break(());
             }
@@ -353,64 +349,63 @@ impl ServerGame<'_> {
 
     /// The same check while the mob tick holds the resident list out of `Game`.
     pub(in crate::game) fn has_seated_passengers_with_lent_mobs(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         vehicle: u32,
         lent_mobs: &JoinList<Mob>,
     ) -> bool {
-        self.any_passenger_seat(vehicle, Some(lent_mobs), |_| true)
+        self.any_passenger_seat(lp, vehicle, Some(lent_mobs), |_| true)
     }
 
     /// Shared seat enumeration; visit only until `matches` returns true. The
     /// enumeration order breaks ties for passengers with the same seat order.
     pub(in crate::game) fn any_passenger_seat(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         vehicle: u32,
         lent_mobs: Option<&JoinList<Mob>>,
         mut matches: impl FnMut((i64, u32, bool)) -> bool,
     ) -> bool {
-        visit_game_passenger_seats(self, vehicle, lent_mobs, |seat| {
+        visit_game_passenger_seats(lp, self, vehicle, lent_mobs, |seat| {
             matches((seat.order, seat.id, seat.player))
         })
     }
 
     /// Player seats in source encounter order, shared with the mob tick's live loan.
     pub(super) fn any_player_passenger_seat(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         vehicle: u32,
         matches: impl FnMut(i64, u32) -> bool,
     ) -> bool {
         visit_player_seat_sources(
             vehicle,
-            self.server
-                .pl
+            lp.pl
                 .lan_acting
-                .filter(|_| self.common.pl.player.is_some()),
-            self.common.pl.riding,
-            self.common.pl.player.is_some(),
-            (self.placed_seat_guests(), || {
+                .filter(|_| lp.common.pl.player.is_some()),
+            lp.common.pl.riding,
+            lp.common.pl.player.is_some(),
+            (self.placed_seat_guests(lp), || {
                 displaced_player_seats(self, vehicle)
             }),
-            || self.riding_player(),
+            || self.riding_player(lp),
             matches,
         )
     }
 
-    fn placed_seat_guests(&self) -> impl Iterator<Item = &Guest> {
+    fn placed_seat_guests(&self, lp: &crate::game::server_side::ServerTurn) -> impl Iterator<Item = &Guest> {
         self.server
             .lan
             .iter()
             .flat_map(|h| h.hub.guests.iter())
-            .filter(move |g| g.placed && g.dimension == self.lv.dim.id())
+            .filter(move |g| g.placed && g.dimension == lp.common.lv.dim.id())
     }
 
     /// The parent behind a boarded seat. A displaced player's handle can be hidden during a
     /// nested guest turn, but the player's seat still has a parent in the hub.
-    pub(super) fn seated_passenger_vehicle(&self, rider: u32) -> Option<u32> {
-        if self.pl.player.is_some() && self.riding_player().is_some_and(|(id, _)| id == rider) {
-            return self.pl.riding;
+    pub(super) fn seated_passenger_vehicle(&self, lp: &crate::game::server_side::ServerTurn, rider: u32) -> Option<u32> {
+        if lp.common.pl.player.is_some() && self.riding_player(lp).is_some_and(|(id, _)| id == rider) {
+            return lp.common.pl.riding;
         }
         if let Some(guest) = self
-            .placed_seat_guests()
+            .placed_seat_guests(lp)
             .find(|g| g.entity_id as u32 == rider)
         {
             return guest.vehicle;
@@ -424,89 +419,79 @@ impl ServerGame<'_> {
         }) {
             return spare.common.riding;
         }
-        self.vehicle_of_any(rider)
+        self.vehicle_of_any(lp, rider)
     }
 
     /// The first actual rider, or the rider directly after `after`, even off-level.
-    pub(super) fn next_passenger_seat(&self, vehicle: u32, after: Option<u32>) -> Option<u32> {
+    pub(super) fn next_passenger_seat(&self, lp: &crate::game::server_side::ServerTurn, vehicle: u32, after: Option<u32>) -> Option<u32> {
         next_boarded_rider(after, |visit| {
-            self.any_passenger_seat(vehicle, None, |(place, id, _)| visit(place, id));
+            self.any_passenger_seat(lp, vehicle, None, |(place, id, _)| visit(place, id));
         })
     }
 
     /// `Entity.startRiding` for the acting player: the rider link, then
     /// `CriteriaTriggers.START_RIDING_TRIGGER` for every server player the
     /// vehicle carries.
-    pub fn start_riding(&mut self, vehicle: u32) {
-        self.common.pl.riding = Some(vehicle);
-        self.seat_player(vehicle);
-        self.note_started_riding(vehicle);
-        self.mounted_player(vehicle);
+    pub fn start_riding(&mut self, lp: &mut crate::game::server_side::ServerTurn, vehicle: u32) {
+        lp.common.pl.riding = Some(vehicle);
+        self.seat_player(lp, vehicle);
+        self.note_started_riding(lp, vehicle);
+        self.mounted_player(lp, vehicle);
     }
 
     /// `ServerPlayer.startRiding` once the acting player is on `vehicle`: the vehicle seats it
     /// (`positionRider`), and its client hears, in this order and at once, the seat as a teleport
     /// that keeps its look (`Relative.ROTATION`, no motion), a living vehicle's effects
     /// (`PlayerList.sendActiveEffects`) and the vehicle's passengers.
-    pub(in crate::game) fn mounted_player(&mut self, vehicle: u32) {
-        let Some(conn) = self.server.pl.lan_acting else {
+    pub(in crate::game) fn mounted_player(&mut self, lp: &mut crate::game::server_side::ServerTurn, vehicle: u32) {
+        let Some(conn) = lp.pl.lan_acting else {
             return;
         };
-        if let Some(i) = self
-            .common
-            .lv
+        if let Some(i) = lp.common.lv
             .entities
             .boats
             .iter()
             .position(|b| b.core.id == vehicle)
         {
-            let seat = self.position_boat_player(i);
-            if let Some(p) = self.common.pl.player.as_mut() {
+            let seat = self.position_boat_player(lp, i);
+            if let Some(p) = lp.common.pl.player.as_mut() {
                 p.position = seat;
             }
-        } else if let Some(c) = self
-            .common
-            .lv
+        } else if let Some(c) = lp.common.lv
             .entities
             .carts
             .iter()
             .find(|c| c.core.id == vehicle)
         {
             let seat = sunrise_gameplay_common::game::minecarts::player_cart_seat(c.core.position);
-            if let Some(p) = self.common.pl.player.as_mut() {
+            if let Some(p) = lp.common.pl.player.as_mut() {
                 p.position = seat;
             }
-        } else if let Some(c) = self
-            .common
-            .lv
+        } else if let Some(c) = lp.common.lv
             .entities
             .cushions
             .iter()
             .find(|c| c.id == vehicle)
         {
             let seat = c.seat();
-            if let Some(p) = self.common.pl.player.as_mut() {
+            if let Some(p) = lp.common.pl.player.as_mut() {
                 p.position = seat;
             }
-        } else if self
-            .common
-            .lv
+        } else if lp.common.lv
             .entities
             .mobs
             .iter()
             .any(|m| m.core.id == vehicle)
         {
-            self.position_rider();
+            self.position_rider(lp);
         }
-        let Some(p) = self.common.pl.player.as_mut() else {
+        let Some(p) = lp.common.pl.player.as_mut() else {
             return;
         };
         // `teleportSetPosition` with `Vec3.ZERO` and no relative motion.
         p.velocity = sunrise_core::geometry::Vec3::ZERO;
         let seat = [p.position.x, p.position.y, p.position.z];
-        let effects: Vec<_> = self
-            .common
-            .lv
+        let effects: Vec<_> = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -537,11 +522,11 @@ impl ServerGame<'_> {
 
     /// The first seat, preserving enumeration order on a tie without sorting or allocating.
     pub(in crate::game::server_side) fn first_seated_passenger(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         vehicle: u32,
     ) -> Option<(i64, u32, bool)> {
         let mut first: Option<(i64, u32, bool)> = None;
-        self.any_passenger_seat(vehicle, None, |seat| {
+        self.any_passenger_seat(lp, vehicle, None, |seat| {
             if first.is_none_or(|old| seat.0 < old.0) {
                 first = Some(seat);
             }
@@ -551,9 +536,9 @@ impl ServerGame<'_> {
     }
 
     /// `getPassengers().size()` without allocating or sorting the seats.
-    pub fn seated_passenger_count(&self, vehicle: u32) -> usize {
+    pub fn seated_passenger_count(&self, lp: &crate::game::server_side::ServerTurn, vehicle: u32) -> usize {
         let mut count = 0;
-        self.any_passenger_seat(vehicle, None, |_| {
+        self.any_passenger_seat(lp, vehicle, None, |_| {
             count += 1;
             false
         });
@@ -562,10 +547,10 @@ impl ServerGame<'_> {
 
     /// `Entity.addPassenger`: the place of `rider` getting on `vehicle`. On a server a player
     /// goes ahead of a first passenger that is no player; everything else goes last.
-    pub fn boarding_order(&self, vehicle: u32, rider: u32, player: bool) -> i64 {
+    pub fn boarding_order(&self, lp: &crate::game::server_side::ServerTurn, vehicle: u32, rider: u32, player: bool) -> i64 {
         let mut first: Option<(i64, bool)> = None;
         let mut last: Option<i64> = None;
-        self.any_passenger_seat(vehicle, None, |(order, id, is_player)| {
+        self.any_passenger_seat(lp, vehicle, None, |(order, id, is_player)| {
             if id != rider {
                 if first.is_none_or(|(min_order, _)| order < min_order) {
                     first = Some((order, is_player));
@@ -583,20 +568,20 @@ impl ServerGame<'_> {
         }
     }
     /// `addPassenger` for the mob `id`, linked to its vehicle just now.
-    pub fn seat_mob(&mut self, id: u32) {
-        let mount = self.common.mob_object(id);
+    pub fn seat_mob(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
+        let mount = self.common.mob_object(&lp.common, id);
         let Some(vehicle) = mount.and_then(|m| m.extra.mount) else {
             return;
         };
         let order = self.boarding_order(vehicle, id, false);
-        if let Some(m) = self.mob_object_mut(id) {
+        if let Some(m) = self.mob_object_mut(lp, id) {
             m.extra.vehicle_order = order;
         }
     }
     /// `addPassenger` for the player riding through `riding`, now in `vehicle`: the acting
     /// guest's place goes to the hub, this game's own player's to `riding_order`.
-    pub(in crate::game::server_side) fn seat_player(&mut self, vehicle: u32) {
-        match (self.server.pl.lan_acting, self.server.pl.lan_acting_entity) {
+    pub(in crate::game::server_side) fn seat_player(&mut self, lp: &mut crate::game::server_side::ServerTurn, vehicle: u32) {
+        match (lp.pl.lan_acting, lp.pl.lan_acting_entity) {
             (Some(conn), Some(me)) => {
                 let order = self.boarding_order(vehicle, me, true);
                 if let Some(host) = self.server.lan.as_mut() {
@@ -604,7 +589,7 @@ impl ServerGame<'_> {
                 }
             }
             (None, _) => {
-                if let Some((me, _)) = self.riding_player() {
+                if let Some((me, _)) = self.riding_player(lp) {
                     self.server.riding_order = self.boarding_order(vehicle, me, true);
                 }
             }
@@ -616,17 +601,17 @@ impl ServerGame<'_> {
     /// player aboard hears the trigger; a host's turn can fire it now, while
     /// a guest's turn (the hub held by its action) leaves it for
     /// [`Self::flush_started_riding`] once every player is back in place.
-    pub(in crate::game) fn note_started_riding(&mut self, vehicle: u32) {
+    pub(in crate::game) fn note_started_riding(&mut self, lp: &mut crate::game::server_side::ServerTurn, vehicle: u32) {
         self.server.started_riding.push(vehicle);
-        if self.server.lan.is_some() && self.server.pl.lan_acting.is_none() {
-            self.flush_started_riding();
+        if self.server.lan.is_some() && lp.pl.lan_acting.is_none() {
+            self.flush_started_riding(lp);
         }
     }
 
     /// Fires the queued `started_riding` triggers with every player in place.
-    pub(in crate::game::server_side) fn flush_started_riding(&mut self) {
+    pub(in crate::game::server_side) fn flush_started_riding(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         for vehicle in std::mem::take(&mut self.server.started_riding) {
-            self.trigger_started_riding(vehicle);
+            self.trigger_started_riding(lp, vehicle);
         }
     }
 }

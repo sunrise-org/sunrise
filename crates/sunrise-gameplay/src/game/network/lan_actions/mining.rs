@@ -7,7 +7,7 @@ impl crate::game::ServerGame<'_> {
     /// `break_block`, the tool's wear and the drops, and no digging time. Outside creative, a
     /// block no digging breaks (destroy time -1) stays. True when the block broke.
     pub(in crate::game) fn guest_break_block(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         gi: usize,
         pos: [i32; 3],
@@ -20,20 +20,18 @@ impl crate::game::ServerGame<'_> {
             return Err(ActionRefused::OutOfReach);
         }
         let (min_y, max_y) = (
-            self.common.lv.world.shape.min_y,
-            self.common.lv.world.shape.max_y() - 1,
+            lp.common.lv.world.shape.min_y,
+            lp.common.lv.world.shape.max_y() - 1,
         );
         if !(min_y..=max_y).contains(&pos[1])
             || self.under_spawn_protection(gi, pos)
-            || !self
-                .common
-                .lv
+            || !lp.common.lv
                 .border
                 .contains(f64::from(pos[0]), f64::from(pos[2]))
         {
             return Err(ActionRefused::Protected);
         }
-        let before = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+        let before = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         if self.common.res.facts().is_air(before) {
             return Ok(false);
         }
@@ -48,9 +46,9 @@ impl crate::game::ServerGame<'_> {
         if !creative && self.common.res.facts().get(before).hardness < 0.0 {
             return Ok(false);
         }
-        self.guest_destroy_at(gi, conn, pos)
+        self.guest_destroy_at(lp, gi, conn, pos)
             .map_err(|_| ActionRefused::Stale)?;
-        Ok(self.common.lv.world.block(pos[0], pos[1], pos[2]) != before)
+        Ok(lp.common.lv.world.block(pos[0], pos[1], pos[2]) != before)
     }
 
     /// `level.destroyBlockProgress(id, pos, -1)` for a guest: its crack on `pos` is gone, for the

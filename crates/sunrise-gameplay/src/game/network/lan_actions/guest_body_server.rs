@@ -82,7 +82,7 @@ macro_rules! motion_world {
 macro_rules! settle_guest_hit {
     ($lp:expr; $game:ident, $side:ident, $world:ident, $id:ident) => {
         if $world.player.health.damage_completion.is_some() {
-            if let Err(collected) = $game.finish_guest_damage_before_resume() {
+            if let Err(collected) = $game.finish_guest_damage_before_resume($lp) {
                 return (collected, None);
             }
             let Some(player) = $lp.common.pl
@@ -101,7 +101,7 @@ macro_rules! settle_guest_hit {
 impl crate::game::ServerGame<'_> {
     /// `handlePlayerPositionChange`: complete the accepted movement before later
     /// packets and `ServerPlayer.tick` can observe the player.
-    pub fn guest_accepted_move(&mut self, conn: u32, commit: CommittedMove) {
+    pub fn guest_accepted_move(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, commit: CommittedMove) {
         let CommittedMove {
             movement: accepted,
             horizontal_collision,
@@ -121,24 +121,24 @@ impl crate::game::ServerGame<'_> {
         let dimensions = g.dimensions();
         let at = accepted.position;
         if let Some(yaw) = jump_yaw {
-            self.guest_jump(conn, from, yaw);
+            self.guest_jump(lp, conn, from, yaw);
         }
         if sunrise_gameplay_common::game::entity_sections::crossed(from, at) {
-            self.entity_section_step(id, from, at);
+            self.entity_section_step(lp, id, from, at);
         }
         if spectator {
             return;
         }
-        let Some(events) = self.as_guest(conn, |game, lp| {
-            let leather_boots = super::super::worn_boots::leather_boots(&game.pl.armor);
-            let boat = game.riding_boat_fluid_box();
-            let Some(player) = game.common.pl.player.as_mut() else {
+        let Some(events) = self.as_guest(lp, conn, |game, lp| {
+            let leather_boots = super::super::worn_boots::leather_boots(&lp.common.pl.armor);
+            let boat = game.riding_boat_fluid_box(lp);
+            let Some(player) = lp.common.pl.player.as_mut() else {
                 return Vec::new();
             };
             player.fluids.boat = boat;
             player.leather_boots = leather_boots;
             player.shift_key_down = accepted.sneaking;
-            player.record_fall_reset = game.common.pl.adv_marks.fall.is_some();
+            player.record_fall_reset = lp.common.pl.adv_marks.fall.is_some();
             let mut side = server_game_side!(lp; game);
             let mut w = motion_world!(lp; game, side, player);
             let [x, y, z] = accepted.delta;
@@ -159,10 +159,8 @@ impl crate::game::ServerGame<'_> {
                 let tail = match landed {
                     Ok(Some(PlayerLandingPause::Trample(trample))) => {
                         let mut collected = std::mem::take(&mut w.player.events);
-                        game.trample_farmland(id, true, trample);
-                        let Some(player) = game
-                            .common
-                            .pl
+                        game.trample_farmland(lp, id, true, trample);
+                        let Some(player) = lp.common.pl
                             .player
                             .as_mut()
                             .filter(|p| p.entity_id as u32 == id)
@@ -179,12 +177,10 @@ impl crate::game::ServerGame<'_> {
                     Ok(None) | Err(_) => None,
                 };
                 if let Some(tail) = tail {
-                    if let Err(collected) = game.finish_guest_damage_before_resume() {
+                    if let Err(collected) = game.finish_guest_damage_before_resume(lp) {
                         return collected;
                     }
-                    let Some(player) = game
-                        .common
-                        .pl
+                    let Some(player) = lp.common.pl
                         .player
                         .as_mut()
                         .filter(|p| p.entity_id as u32 == id)
@@ -206,12 +202,12 @@ impl crate::game::ServerGame<'_> {
                 .subtract(Vec3::new(from[0], from[1], from[2]));
             let side = server_game_side!(lp; game);
             let _ = motion_world!(lp; game, side, player).check_movement_statistics(moved);
-            game.movement_stats(moved);
-            let Some(player) = game.common.pl.player.as_mut() else {
+            game.movement_stats(lp, moved);
+            let Some(player) = lp.common.pl.player.as_mut() else {
                 return Vec::new();
             };
             let events = std::mem::take(&mut player.events);
-            game.record_guest_motion_combat(&events);
+            game.record_guest_motion_combat(lp, &events);
             events
         }) else {
             return;
@@ -220,7 +216,7 @@ impl crate::game::ServerGame<'_> {
             MotionEvent::FallDistanceReset(at) => Some(at.components()),
             _ => None,
         });
-        self.guest_motion_events(conn, at, events);
+        self.guest_motion_events(lp, conn, at, events);
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
@@ -231,7 +227,7 @@ impl crate::game::ServerGame<'_> {
         // If it did not save the guest, finish ServerPlayer.die before the
         // next packet can move them or change their drops.
         if host.hub.guests[gi].health <= 0.0 {
-            self.guest_die(gi, conn);
+            self.guest_die(lp, gi, conn);
         }
         // ServerPlayer.resetFallDistance: the first reset in this packet ends
         // the tracked fall. Use its position and the health after protection.
@@ -243,10 +239,9 @@ impl crate::game::ServerGame<'_> {
                 .and_then(|host| host.play.get(&conn))
                 .is_some_and(|play| play.common.adv_marks.fall.is_some())
         {
-            self.as_guest(conn, |game, lp| {
-                if let Some(start) = game.common.pl.adv_marks.fall.take()
-                    && game
-                        .pl
+            self.as_guest(lp, conn, |game, lp| {
+                if let Some(start) = lp.common.pl.adv_marks.fall.take()
+                    && lp.common.pl
                         .player
                         .as_ref()
                         .is_some_and(|p| p.health.health() > 0.0)
@@ -257,7 +252,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game::server_side) fn guest_motion_events(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         at: [f64; 3],
         events: Vec<MotionEvent>,
@@ -267,7 +262,7 @@ impl crate::game::ServerGame<'_> {
                 MotionEvent::Health(sunrise_sim::health::HealthEvent::DamageBroadcast {
                     source,
                 }) => self.guest_damage_broadcast(conn, source),
-                MotionEvent::HurtSound(sound) => self.guest_hurt_sound(conn, sound),
+                MotionEvent::HurtSound(sound) => self.guest_hurt_sound(lp, conn, sound),
                 MotionEvent::Fall(sunrise_sim::landing::FallEvent::Particles {
                     state,
                     position,
@@ -286,7 +281,7 @@ impl crate::game::ServerGame<'_> {
                             f64::from(pos.y) + 0.5,
                             f64::from(pos.z) + 0.5,
                         ];
-                        self.send_level_sound(LevelSound::new(name, at, volume, pitch), None);
+                        self.send_level_sound(lp, LevelSound::new(name, at, volume, pitch), None);
                     }
                 }
                 MotionEvent::Fall(sunrise_sim::landing::FallEvent::Sound {
@@ -296,7 +291,7 @@ impl crate::game::ServerGame<'_> {
                     ..
                 }) => {
                     if let Some(name) = sound.player_fall_sound() {
-                        self.send_level_sound(LevelSound::new(name, at, volume, pitch), Some(conn));
+                        self.send_level_sound(lp, LevelSound::new(name, at, volume, pitch), Some(conn));
                     }
                 }
                 MotionEvent::Fall(sunrise_sim::landing::FallEvent::FlyableFall {
@@ -310,7 +305,7 @@ impl crate::game::ServerGame<'_> {
                         .and_then(|host| host.hub.guest(conn))
                         .map(|g| (g.uuid, g.entity_id, g.name.clone()))
                     {
-                        self.as_guest(conn, |game, lp| {
+                        self.as_guest(lp, conn, |game, lp| {
                             game.native_player_flyable_fall(uuid, id, &name, distance, multiplier);
                         });
                     }
@@ -340,7 +335,7 @@ impl crate::game::ServerGame<'_> {
                         entity,
                         mod_api::BlockSoundCause::Fall,
                     );
-                    self.send_level_sound(
+                    self.send_level_sound(lp, 
                         // `Player.playSound` plays in the players' source.
                         LevelSound::new(
                             sound.event.as_str(),
@@ -359,8 +354,8 @@ impl crate::game::ServerGame<'_> {
                         .as_ref()
                         .and_then(|host| host.hub.guest(conn))
                         .map(|g| g.uuid);
-                    if let Some(vibration) = self.landing_block_updates(player, &event) {
-                        self.as_guest(conn, |game, lp| game.post_landing_vibration(vibration));
+                    if let Some(vibration) = self.landing_block_updates(lp, player, &event) {
+                        self.as_guest(lp, conn, |game, lp| game.post_landing_vibration(vibration));
                     }
                 }
                 MotionEvent::Snowflake { position, velocity } => {
@@ -386,15 +381,15 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 MotionEvent::EnterBlock { state } => {
-                    self.as_guest(conn, |game, lp| game.trigger_enter_block(state));
+                    self.as_guest(lp, conn, |game, lp| game.trigger_enter_block(state));
                 }
                 MotionEvent::HoneySlide {
                     pos,
                     sound,
                     particles,
                 } => {
-                    if self.common.lv.world.game_time % 20 == 0 {
-                        self.as_guest(conn, |game, lp| game.trigger_honey_slide([pos.x, pos.y, pos.z]));
+                    if lp.common.lv.world.game_time % 20 == 0 {
+                        self.as_guest(lp, conn, |game, lp| game.trigger_honey_slide([pos.x, pos.y, pos.z]));
                     }
                     let Some((id, at)) = self
                         .server
@@ -407,7 +402,7 @@ impl crate::game::ServerGame<'_> {
                     };
                     if sound {
                         let name = "minecraft:block.honey_block.slide";
-                        self.send_level_sound(LevelSound::new(name, at, 1.0, 1.0), Some(conn));
+                        self.send_level_sound(lp, LevelSound::new(name, at, 1.0, 1.0), Some(conn));
                     }
                     if particles && let Some(host) = self.server.lan.as_ref() {
                         host.hub.entity_event(id, 53);
@@ -421,7 +416,7 @@ impl crate::game::ServerGame<'_> {
     /// regeneration, food and travel (`ServerPlayer.doTick`). Accepted reports
     /// have already run their fall checks; the body still walks their history
     /// for `Entity.applyEffectsFromBlocks` and the movement a glide reads.
-    pub fn guest_server_tick(&mut self, conn: u32, body: bool) {
+    pub fn guest_server_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, body: bool) {
         // The last move's fall stands in for the server's delta movement.
         let Some(host) = self.server.lan.as_mut() else {
             return;
@@ -431,7 +426,7 @@ impl crate::game::ServerGame<'_> {
             .guest(conn)
             .and_then(|g| g.moves.last().map(|m| m.delta[1]))
             .unwrap_or(0.0);
-        self.guest_glide_tick(conn, fell);
+        self.guest_glide_tick(lp, conn, fell);
         let Some((moves, from_ground)) = self.server.lan.as_mut().and_then(|host| {
             host.hub.update_guest(conn, |g| {
                 let moves = std::mem::take(&mut g.moves);
@@ -458,12 +453,12 @@ impl crate::game::ServerGame<'_> {
             if !body {
                 return;
             }
-            self.as_guest(conn, |game, lp| game.tick_mob_effects());
-            self.as_guest(conn, |game, lp| {
-                game.handle_shoulder_entities();
-                let rules = game.lv.world.health_rules;
-                let blocking = game.player_blocking_component().is_some();
-                let Some(player) = game.common.pl.player.as_mut() else {
+            self.as_guest(lp, conn, |game, lp| game.tick_mob_effects(lp));
+            self.as_guest(lp, conn, |game, lp| {
+                game.handle_shoulder_entities(lp);
+                let rules = lp.common.lv.world.health_rules;
+                let blocking = game.player_blocking_component(lp).is_some();
+                let Some(player) = lp.common.pl.player.as_mut() else {
                     return;
                 };
                 player.health.advance_body_clock();
@@ -479,15 +474,13 @@ impl crate::game::ServerGame<'_> {
                         &sunrise_sim::health::NO_ATTACK,
                         no_push,
                         None,
-                        acting_equipment!(game.common.pl)
+                        acting_equipment!(lp.common.pl)
                     ),
                     &game.common.health_resources,
                     rules,
                 );
-                game.finish_guest_damage();
-                let Some(player) = game
-                    .common
-                    .pl
+                game.finish_guest_damage(lp);
+                let Some(player) = lp.common.pl
                     .player
                     .as_mut()
                     .filter(|p| p.entity_id as u32 == id)
@@ -496,14 +489,14 @@ impl crate::game::ServerGame<'_> {
                 };
                 player.body_yaw = sunrise_sim::mobs::living::player_body_yaw(
                     player.body_yaw,
-                    game.common.pl.yaw,
+                    lp.common.pl.yaw,
                     0.0,
                     0.0,
-                    game.common.pl.swing.animation > 0.0,
+                    lp.common.pl.swing.animation > 0.0,
                     blocking,
                 );
                 let events = std::mem::take(&mut player.events);
-                game.record_combat(&events);
+                game.record_combat(lp, &events);
             });
             return;
         }
@@ -515,17 +508,17 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .is_some_and(|m| m.auto_spin_attack_ticks > 0)
         {
-            self.as_guest(conn, |game, lp| game.server_spin_attack());
+            self.as_guest(lp, conn, |game, lp| game.server_spin_attack(lp));
         }
-        let in_wall = !sleeping && self.in_wall(conn, at, dimensions);
-        let events = self.as_guest(conn, |game, lp| {
-            let (rules, motion) = (game.lv.world.health_rules, game.motion);
+        let in_wall = !sleeping && self.in_wall(lp, conn, at, dimensions);
+        let events = self.as_guest(lp, conn, |game, lp| {
+            let (rules, motion) = (lp.common.lv.world.health_rules, game.motion);
             let health = &motion.health;
-            let leather_boots = super::super::worn_boots::leather_boots(&game.pl.armor);
-            let freeze_immune = game.wears_freeze_immune();
-            let boat = game.riding_boat_fluid_box();
+            let leather_boots = super::super::worn_boots::leather_boots(&lp.common.pl.armor);
+            let freeze_immune = game.wears_freeze_immune(&lp.common);
+            let boat = game.riding_boat_fluid_box(lp);
             let swim_listener = game.has_swim_eligibility_listener();
-            let Some(player) = game.common.pl.player.as_mut() else {
+            let Some(player) = lp.common.pl.player.as_mut() else {
                 return (Vec::new(), None);
             };
             player.fluids.boat = boat;
@@ -536,9 +529,7 @@ impl crate::game::ServerGame<'_> {
             if w.begin_fluid_tick().is_ok() {
                 let decision = if swim_listener { w.swim_entry() } else { None };
                 let answer = game.ask_swim_entry(decision);
-                let Some(player) = game
-                    .common
-                    .pl
+                let Some(player) = lp.common.pl
                     .player
                     .as_mut()
                     .filter(|p| p.entity_id as u32 == id)
@@ -617,8 +608,8 @@ impl crate::game::ServerGame<'_> {
                 let mut collected = std::mem::take(&mut w.player.events);
                 let _ = w;
                 let _ = side;
-                game.flush_player_inside(inside_effects);
-                let Some(player) = game.common.pl.player.as_mut() else {
+                game.flush_player_inside(lp, inside_effects);
+                let Some(player) = lp.common.pl.player.as_mut() else {
                     return (collected, None);
                 };
                 collected.append(&mut player.events);
@@ -636,11 +627,11 @@ impl crate::game::ServerGame<'_> {
                 let mut collected = std::mem::take(&mut w.player.events);
                 let answer = match step {
                     Some(step) if sunrise_sim::breathing::heard() => {
-                        game.ask_player_breath(step).map(|breath| (step, breath))
+                        game.ask_player_breath(lp, step).map(|breath| (step, breath))
                     }
                     step => step.map(|step| (step, step.vanilla)),
                 };
-                let Some(player) = game.common.pl.player.as_mut() else {
+                let Some(player) = lp.common.pl.player.as_mut() else {
                     return (collected, None);
                 };
                 collected.append(&mut player.events);
@@ -664,23 +655,23 @@ impl crate::game::ServerGame<'_> {
             }
             let mut events = std::mem::take(&mut w.player.events);
             // Powder snow and cauldrons put the fire out along those moves.
-            game.block_extinguish_player(&events);
+            game.block_extinguish_player(lp, &events);
             // Entity.baseTick: rain puts out a burning player.
-            game.rain_extinguish_player();
+            game.rain_extinguish_player(lp);
             // WitherRoseBlock.entityInside along those moves.
             game.apply_player_inside_events(&events);
             // `LivingEntity.baseTick` runs the equipment tick before location effects.
-            game.tick_equipment_enchantments(crate::game::commands::Target::Player, id);
+            game.tick_equipment_enchantments(lp, crate::game::commands::Target::Player, id);
             // LivingEntity.baseTick: a new block position runs the worn
             // enchantments' location_changed effects (frost walker).
-            game.location_changed_effects([start.x, start.y, start.z], from_ground);
+            game.location_changed_effects(lp, [start.x, start.y, start.z], from_ground);
             // LivingEntity.baseTick: outside the world border, then tickEffects.
-            game.border_damage();
-            game.tick_mob_effects();
+            game.border_damage(lp);
+            game.tick_mob_effects(lp);
             // `LivingEntity.baseTick` ran effects before the remaining dirty
             // attributes refresh in `LivingEntity.tick`. `Player.tick` then
             // chooses its pose, including for a passenger (#4509 / #3308).
-            let Some(player) = game.common.pl.player.as_mut() else {
+            let Some(player) = lp.common.pl.player.as_mut() else {
                 return (events, None);
             };
             let side = server_game_side!(lp; game);
@@ -691,10 +682,10 @@ impl crate::game::ServerGame<'_> {
             } else {
                 let _ = w.server_player_pose_tick();
             }
-            game.apply_player_waypoint_updates();
-            game.update_soul_speed_location();
-            game.handle_shoulder_entities();
-            let Some(player) = game.common.pl.player.as_mut() else {
+            game.apply_player_waypoint_updates(lp);
+            game.update_soul_speed_location(lp);
+            game.handle_shoulder_entities(lp);
+            let Some(player) = lp.common.pl.player.as_mut() else {
                 return (Vec::new(), None);
             };
             let _ = player.peaceful_regeneration(
@@ -709,15 +700,13 @@ impl crate::game::ServerGame<'_> {
                     &sunrise_sim::health::NO_ATTACK,
                     no_push,
                     None,
-                    acting_equipment!(game.common.pl)
+                    acting_equipment!(lp.common.pl)
                 ),
                 health,
                 rules,
             );
-            game.finish_guest_damage();
-            let Some(player) = game
-                .common
-                .pl
+            game.finish_guest_damage(lp);
+            let Some(player) = lp.common.pl
                 .player
                 .as_mut()
                 .filter(|p| p.entity_id as u32 == id)
@@ -728,23 +717,23 @@ impl crate::game::ServerGame<'_> {
             player.carry_client_movement(tick_movement);
             let side = server_game_side!(lp; game);
             let _ = motion_world!(lp; game, side, player).server_travel();
-            game.finish_guest_damage();
+            game.finish_guest_damage(lp);
             // Player.aiStep's entity contacts run with the player's body,
             // even when the level and its mobs are frozen. Flush their damage
             // events and marked velocity through the existing guest path.
-            game.touch_pufferfish();
-            let blocking = body && game.player_blocking_component().is_some();
-            let Some(player) = game.common.pl.player.as_mut() else {
+            game.touch_pufferfish(lp);
+            let blocking = body && game.player_blocking_component(lp).is_some();
+            let Some(player) = lp.common.pl.player.as_mut() else {
                 return (events, None);
             };
             if body {
                 let movement = player.position.subtract(vector(at));
                 player.body_yaw = sunrise_sim::mobs::living::player_body_yaw(
                     player.body_yaw,
-                    game.common.pl.yaw,
+                    lp.common.pl.yaw,
                     movement.x,
                     movement.z,
-                    game.common.pl.swing.animation > 0.0,
+                    lp.common.pl.swing.animation > 0.0,
                     blocking,
                 );
             }
@@ -754,23 +743,23 @@ impl crate::game::ServerGame<'_> {
             // ServerEntity.sendChanges sends it as it is after this travel.
             let marked = std::mem::take(&mut player.health.sync_velocity);
             let velocity = marked.then_some(player.velocity);
-            game.record_guest_motion_combat(&events);
+            game.record_guest_motion_combat(lp, &events);
             (events, velocity)
         });
         let Some((events, marked)) = events else {
             return;
         };
-        self.as_guest(conn, |game, lp| {
-            game.sculk_step_on_player();
-            game.tick_player_sculk_events();
+        self.as_guest(lp, conn, |game, lp| {
+            game.sculk_step_on_player(lp);
+            game.tick_player_sculk_events(lp);
             // Entity.restituteMovementAfterCollisions: GameEvent.BOUNCE.
             for event in &events {
                 if matches!(event, MotionEvent::Bounce { .. }) {
-                    game.post_entity_event("minecraft:bounce", sunrise_sim::mobs::Who::Player);
+                    game.post_entity_event(lp, "minecraft:bounce", sunrise_sim::mobs::Who::Player);
                 }
             }
         });
-        self.guest_motion_events(conn, at, events);
+        self.guest_motion_events(lp, conn, at, events);
         if let Some(v) = marked {
             if mod_api::__private::listened(mod_api::HookId::PlayerVelocity)
                 && let Some((uuid, name)) = self
@@ -796,36 +785,34 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game::server_side) fn record_guest_motion_combat(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         events: &[MotionEvent],
     ) {
         // Player.causeFallDamage: a fall of 2 blocks or more counts.
         for event in events {
             if let MotionEvent::Fall(sunrise_sim::landing::FallEvent::Statistic(cm)) = event {
-                self.award_custom_stat("fall_one_cm", *cm);
+                self.award_custom_stat(lp, "fall_one_cm", *cm);
             }
         }
-        self.record_combat(events);
+        self.record_combat(lp, events);
         self.wear_armor(events);
     }
 
     /// Flush a server player's collected `InsideEffects` with a live `&mut ServerGame`
     /// loan (`InsideBlockEffectApplier.StepBasedCollector.applyAndClear`), then
     /// play the extinguish hiss once if the sweep put a burning player out.
-    pub(in crate::game) fn flush_player_inside(&mut self, mut effects: mod_api::InsideEffects) {
+    pub(in crate::game) fn flush_player_inside(&mut self, lp: &mut crate::game::server_side::ServerTurn, mut effects: mod_api::InsideEffects) {
         if effects.is_empty() {
             return;
         }
-        let was_on_fire = self
-            .common
-            .pl
+        let was_on_fire = lp.common.pl
             .player
             .as_ref()
             .is_some_and(|p| p.is_on_fire());
-        let mut access = GamePlayerInsideAccess { game: self };
+        let mut access = GamePlayerInsideAccess { game: self, lp: &mut *lp };
         effects.apply_and_clear(&mut access);
         if was_on_fire
-            && let Some(p) = self.common.pl.player.as_ref()
+            && let Some(p) = lp.common.pl.player.as_ref()
             && !p.is_on_fire()
         {
             let at = [p.position.x, p.position.y, p.position.z];
@@ -857,14 +844,13 @@ impl crate::game::ServerGame<'_> {
 /// player's `InsideEffects` collector directly against `ServerGame`.
 struct GamePlayerInsideAccess<'a, 'g> {
     game: &'a mut crate::game::ServerGame<'g>,
+    pub lp: &'a mut crate::game::server_side::ServerTurn,
 }
 
 impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
     #[inline]
     fn id(&self) -> u32 {
-        self.game
-            .common
-            .pl
+        self.lp.common.pl
             .player
             .as_ref()
             .map_or(0, |p| p.entity_id as u32)
@@ -877,9 +863,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
 
     #[inline]
     fn is_alive(&self) -> bool {
-        self.game
-            .common
-            .pl
+        self.lp.common.pl
             .player
             .as_ref()
             .is_some_and(|p| !p.health.dead_or_dying())
@@ -887,9 +871,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
 
     #[inline]
     fn position(&self) -> [f64; 3] {
-        self.game
-            .common
-            .pl
+        self.lp.common.pl
             .player
             .as_ref()
             .map_or([0.0; 3], |p| [p.position.x, p.position.y, p.position.z])
@@ -897,9 +879,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
 
     #[inline]
     fn delta_movement(&self) -> [f64; 3] {
-        self.game
-            .common
-            .pl
+        self.lp.common.pl
             .player
             .as_ref()
             .map_or([0.0; 3], |p| [p.velocity.x, p.velocity.y, p.velocity.z])
@@ -907,9 +887,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
 
     #[inline]
     fn fire_ticks(&self) -> i32 {
-        self.game
-            .common
-            .pl
+        self.lp.common.pl
             .player
             .as_ref()
             .map_or(0, |p| p.fire_ticks)
@@ -917,9 +895,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
 
     #[inline]
     fn is_on_fire(&self) -> bool {
-        self.game
-            .common
-            .pl
+        self.lp.common.pl
             .player
             .as_ref()
             .is_some_and(|p| p.is_on_fire())
@@ -927,9 +903,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
 
     #[inline]
     fn fall_distance(&self) -> f64 {
-        self.game
-            .common
-            .pl
+        self.lp.common.pl
             .player
             .as_ref()
             .map_or(0.0, |p| p.fall_distance)
@@ -938,7 +912,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
     #[inline]
     fn block_state(&self, pos: [i32; 3]) -> Option<mod_api::BlockState> {
         use sunrise_gameplay_common::game::api_values::TryIntoApi as _;
-        let level = self.game.level(self.game.common.lv.dim.id())?;
+        let level = self.game.level(self.lp.common.lv.dim.id())?;
         self.game
             .level_block_state(level, pos)
             .and_then(|id| id.try_into_api().ok())
@@ -949,7 +923,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
         if !delta.iter().all(|v| v.is_finite()) {
             return false;
         }
-        let Some(p) = self.game.common.pl.player.as_mut() else {
+        let Some(p) = self.lp.common.pl.player.as_mut() else {
             return false;
         };
         p.velocity = p
@@ -963,7 +937,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
         if !velocity.iter().all(|v| v.is_finite()) {
             return false;
         }
-        let Some(p) = self.game.common.pl.player.as_mut() else {
+        let Some(p) = self.lp.common.pl.player.as_mut() else {
             return false;
         };
         p.velocity = Vec3::new(velocity[0], velocity[1], velocity[2]);
@@ -975,7 +949,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
         if !speed_multiplier.iter().all(|v| v.is_finite()) {
             return false;
         }
-        let Some(p) = self.game.common.pl.player.as_mut() else {
+        let Some(p) = self.lp.common.pl.player.as_mut() else {
             return false;
         };
         p.apply_stuck_in_block(Vec3::new(
@@ -988,14 +962,14 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
 
     #[inline]
     fn reset_fall_distance(&mut self) {
-        if let Some(p) = self.game.common.pl.player.as_mut() {
+        if let Some(p) = self.lp.common.pl.player.as_mut() {
             p.fall_distance = 0.0;
         }
     }
 
     #[inline]
     fn set_remaining_fire_ticks(&mut self, ticks: i32) {
-        if let Some(p) = self.game.common.pl.player.as_mut() {
+        if let Some(p) = self.lp.common.pl.player.as_mut() {
             p.set_remaining_fire_ticks(ticks);
         }
     }
@@ -1007,12 +981,12 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
         else {
             return false;
         };
-        if self.game.common.pl.player.is_none() {
+        if self.lp.common.pl.player.is_none() {
             return false;
         }
         let instance =
             sunrise_level::effects::EffectInstance::from_def(def, duration, i32::from(amplifier));
-        self.game.add_player_effect(instance)
+        self.game.add_player_effect(&mut *self.lp, instance)
     }
 
     #[inline]
@@ -1023,12 +997,12 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
         direct: Option<mod_api::EntityRef>,
         causing: Option<mod_api::EntityRef>,
     ) -> bool {
-        let Some(p) = self.game.common.pl.player.as_ref() else {
+        let Some(p) = self.lp.common.pl.player.as_ref() else {
             return false;
         };
         let subject_id = p.entity_id as u32;
         let subject_pos = [p.position.x, p.position.y, p.position.z];
-        let Some((direct, causing, from)) = self.game.resolve_inside_damage_sources(
+        let Some((direct, causing, from)) = self.game.resolve_inside_damage_sources(lp, 
             subject_id,
             crate::game::commands::Target::Player,
             subject_pos,
@@ -1038,7 +1012,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
         ) else {
             return false;
         };
-        self.game.hurt_target(
+        self.game.hurt_target(lp, 
             crate::game::commands::Target::Player,
             amount,
             damage_type,
@@ -1051,7 +1025,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
     #[inline]
     fn set_block(&mut self, pos: [i32; 3], state: mod_api::BlockState) -> bool {
         use sunrise_gameplay_common::game::api_values::TryIntoEngine as _;
-        let Some(level) = self.game.level(self.game.common.lv.dim.id()) else {
+        let Some(level) = self.game.level(self.lp.common.lv.dim.id()) else {
             return false;
         };
         let Ok(id) = state.try_into_engine(&self.game.common) else {
@@ -1059,17 +1033,17 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
         };
         let flags = mod_api::BlockUpdateFlags::NEIGHBORS | mod_api::BlockUpdateFlags::CLIENTS;
         self.game
-            .level_set_block(level, pos, id, flags)
+            .level_set_block(&mut *self.lp, level, pos, id, flags)
             .unwrap_or(false)
     }
 
     #[inline]
     fn destroy_block(&mut self, pos: [i32; 3], drop: bool) -> bool {
-        let Some(level) = self.game.level(self.game.common.lv.dim.id()) else {
+        let Some(level) = self.game.level(self.lp.common.lv.dim.id()) else {
             return false;
         };
         self.game
-            .level_destroy_block(level, pos, drop, None, None, false)
+            .level_destroy_block(lp, level, pos, drop, None, None, false)
             .is_some()
     }
 
@@ -1077,7 +1051,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
     fn apply_effect(&mut self, effect: mod_api::InsideEffect) {
         match effect {
             mod_api::InsideEffect::Freeze => {
-                if let Some(p) = self.game.common.pl.player.as_mut() {
+                if let Some(p) = self.lp.common.pl.player.as_mut() {
                     p.in_powder_snow = true;
                     if p.can_freeze() {
                         p.ticks_frozen =
@@ -1086,25 +1060,25 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
                 }
             }
             mod_api::InsideEffect::ClearFreeze => {
-                if let Some(p) = self.game.common.pl.player.as_mut() {
+                if let Some(p) = self.lp.common.pl.player.as_mut() {
                     p.ticks_frozen = 0;
                 }
             }
             mod_api::InsideEffect::FireIgnite => {
-                let Some(p) = self.game.common.pl.player.as_mut() else {
+                let Some(p) = self.lp.common.pl.player.as_mut() else {
                     return;
                 };
-                p.fire_ignite_contact(&mut self.game.common.lv.world.random);
+                p.fire_ignite_contact(&mut self.lp.common.lv.world.random);
             }
             mod_api::InsideEffect::LavaIgnite => {
-                if let Some(p) = self.game.common.pl.player.as_mut()
+                if let Some(p) = self.lp.common.pl.player.as_mut()
                     && !p.mod_fire_immune
                 {
                     let _ = p.ignite_for_ticks(300);
                 }
             }
             mod_api::InsideEffect::Extinguish => {
-                if let Some(p) = self.game.common.pl.player.as_mut() {
+                if let Some(p) = self.lp.common.pl.player.as_mut() {
                     p.fire_ticks = p.fire_ticks.min(0);
                 }
             }
@@ -1115,16 +1089,13 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
     fn apply_builtin(&mut self, action: mod_api::__private::BuiltinInsideAction) {
         match action {
             mod_api::__private::BuiltinInsideAction::PowderSnowMelt(pos) => {
-                if self
-                    .game
-                    .common
-                    .pl
+                if self.lp.common.pl
                     .player
                     .as_ref()
                     .is_some_and(|p| p.is_on_fire() && !p.spectator)
                 {
                     self.game
-                        .powder_snow_melt(sunrise_core::position::BlockPos::new(
+                        .powder_snow_melt(lp, sunrise_core::position::BlockPos::new(
                             pos[0], pos[1], pos[2],
                         ));
                 }
@@ -1132,27 +1103,21 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
             mod_api::__private::BuiltinInsideAction::LayeredCauldronExtinguish { pos, state } => {
                 let [x, y, z] = pos;
                 let pos = sunrise_core::position::BlockPos::new(x, y, z);
-                if self
-                    .game
-                    .common
-                    .pl
+                if self.lp.common.pl
                     .player
                     .as_ref()
                     .is_some_and(|p| p.is_on_fire())
-                    && self.game.may_interact_at(pos)
+                    && self.game.may_interact_at(lp, pos)
                 {
                     self.game
-                        .cauldron_extinguish_at(pos, sunrise_world::registry::BlockStateId(state));
+                        .cauldron_extinguish_at(lp, pos, sunrise_world::registry::BlockStateId(state));
                 }
             }
             mod_api::__private::BuiltinInsideAction::FireHurt(damage) => {
                 self.hurt_with_source("minecraft:in_fire", damage, None, None);
             }
             mod_api::__private::BuiltinInsideAction::LavaHurt => {
-                if self
-                    .game
-                    .common
-                    .pl
+                if self.lp.common.pl
                     .player
                     .as_ref()
                     .is_some_and(|p| !p.mod_fire_immune)

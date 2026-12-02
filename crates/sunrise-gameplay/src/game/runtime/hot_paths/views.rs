@@ -32,7 +32,7 @@ pub fn hot_paths_next_block_entity() -> BlockEntityRef {
 
 impl crate::game::ServerGame<'_> {
     pub(super) fn hot_block_entity_view(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         recorder: &mut Recorder,
         mode: &str,
     ) -> Result<()> {
@@ -46,16 +46,15 @@ impl crate::game::ServerGame<'_> {
         };
         let empty = mode == "empty";
         let name = format!("mod.block_entity_view_v2.{mode}");
-        self.resolve_parts()?;
+        self.resolve_parts(lp)?;
         if listening
             != mod_api::__private::block_entity_type_listens(mod_api::HookId::BlockEntityTick, KIND)
         {
             return Err(format!("{name}: wrong listener setup for {KIND}").into());
         }
-        self.common.lv.world =
+        lp.common.lv.world =
             sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, 7);
-        self.common
-            .lv
+        lp.common.lv
             .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -87,7 +86,7 @@ impl crate::game::ServerGame<'_> {
             .map(|i| (i % 16, FLOOR + 1, i / 16))
             .collect();
         for &(x, y, z) in &positions {
-            self.common.lv.world.set(x, y, z, block)?;
+            lp.common.lv.world.set(x, y, z, block)?;
             let fields = ModBlockEntityFields {
                 data: vec![INITIAL_PROGRESS, 7200],
                 nbt: [
@@ -97,19 +96,19 @@ impl crate::game::ServerGame<'_> {
                 .into(),
                 ..Default::default()
             };
-            self.common.lv.world.block_entities.insert(
+            lp.common.lv.world.block_entities.insert(
                 (x, y, z),
                 BlockEntity::Mod(Box::new(ModBlockEntity::new(KIND.into(), fields))),
             );
         }
         if listening {
             let level = self
-                .level(self.common.lv.dim.id())
+                .level(lp.common.lv.dim.id())
                 .ok_or("benchmark level is not open")?;
             let handles = positions
                 .iter()
                 .map(|&(x, y, z)| {
-                    self.block_entity(level, [x, y, z])
+                    self.block_entity(lp, level, [x, y, z])
                         .ok_or("benchmark subject did not become resident")
                 })
                 .collect::<std::result::Result<_, _>>()?;
@@ -120,7 +119,7 @@ impl crate::game::ServerGame<'_> {
                 if empty {
                     std::hint::black_box(pos);
                 } else {
-                    game.tick_mod_block_entity(pos);
+                    game.tick_mod_block_entity(lp, pos);
                 }
             }
         };
@@ -129,7 +128,7 @@ impl crate::game::ServerGame<'_> {
                 if transaction {
                     // One ambient frame per pass, not per row or listener. Every row's first
                     // write in a frame pays for the same before-image in both modes.
-                    game.storage_scope(|game, lp, _| {
+                    game.storage_scope(lp, |game, lp, _| {
                         pass(game);
                         ((), true)
                     });
@@ -155,7 +154,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 let mut sum = 0i32;
                 for pos in &positions {
-                    let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get(pos)
+                    let Some(BlockEntity::Mod(entity)) = lp.common.lv.world.block_entities.get(pos)
                     else {
                         return Err(format!("{name}: subject at {pos:?} was removed").into());
                     };

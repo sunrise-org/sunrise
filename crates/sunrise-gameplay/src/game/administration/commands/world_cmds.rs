@@ -66,7 +66,7 @@ impl crate::game::ServerGame<'_> {
             .cloned()
             .collect()
     }
-    pub(in crate::game::server_side) fn cmd_recipe(&mut self, id: &str, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_recipe(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
         let targets = self.entities(ctx, "targets", true)?;
         let give = id == "recipe.give";
         let recipes: Vec<String> = match ctx.get("recipe") {
@@ -80,12 +80,12 @@ impl crate::game::ServerGame<'_> {
         };
         let mut tracker = Tracker::default();
         for &t in &targets {
-            let h = holder(self.target_name(t));
+            let h = holder(self.target_name(lp, t));
             // ServerPlayer.awardRecipes / resetRecipes on the target's own
             // ServerRecipeBook: a guest's is swapped in for the call, and the
             // packets go to its client.
             let n = self
-                .for_player(t, |g, lp| g.change_recipes(give, &recipes))
+                .for_player(lp, t, |g, lp| g.change_recipes(lp, give, &recipes))
                 .unwrap_or(0);
             tracker.track(&h, n);
         }
@@ -106,7 +106,7 @@ impl crate::game::ServerGame<'_> {
                 )
             },
         )?;
-        self.feedback(message);
+        self.feedback(lp, message);
         Ok(total)
     }
 
@@ -130,7 +130,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `DamageCommand.damage`: apply its source and report an accepted hit.
-    pub(in crate::game::server_side) fn cmd_damage(&mut self, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_damage(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
         let targets = self.entities(ctx, "target", false)?;
         let Some(target) = targets.first().copied() else {
             return Ok(0);
@@ -153,17 +153,17 @@ impl crate::game::ServerGame<'_> {
         };
         let from = match ctx.get("location") {
             Some(Arg::Coords(_)) => self.position_arg(ctx, "location"),
-            _ => by.and_then(|t| self.target_position(t)),
+            _ => by.and_then(|t| self.target_position(lp, t)),
         };
         // Destruction can remove the target before its success message is built.
         let discarded_name = matches!(target, Target::Item(_) | Target::Boat(_) | Target::Cart(_))
-            .then(|| self.target_name(target));
-        let hurt = self.hurt_target(target, amount, &ty, by, cause.or(by), from);
+            .then(|| self.target_name(lp, target));
+        let hurt = self.hurt_target(lp, target, amount, &ty, by, cause.or(by), from);
         if !hurt {
             return Err(err("commands.damage.invulnerable", &[]));
         }
-        let name = discarded_name.unwrap_or_else(|| self.target_name(target));
-        self.feedback(Text::translate(
+        let name = discarded_name.unwrap_or_else(|| self.target_name(lp, target));
+        self.feedback(lp, Text::translate(
             "commands.damage.success",
             &[
                 Text::literal(sunrise_core::java_number::float_to_string(amount)),
@@ -180,7 +180,7 @@ impl crate::game::ServerGame<'_> {
     /// False when the kind refuses the damage. `EntityRef::hurt` (#924)
     /// enters here too — there is no second damage pipeline.
     pub fn hurt_target(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         target: Target,
         amount: f32,
         ty: &str,
@@ -196,40 +196,38 @@ impl crate::game::ServerGame<'_> {
         {
             return false;
         }
-        let attacker = cause.and_then(|t| self.network_entity_id(t));
-        let attack = self.command_attack(attacker.unwrap_or(0), by);
-        self.with_attack(attack, |g, lp| {
-            g.hurt_target_from_source(target, amount, ty, by, cause, from)
+        let attacker = cause.and_then(|t| self.network_entity_id(lp, t));
+        let attack = self.command_attack(lp, attacker.unwrap_or(0), by);
+        self.with_attack(lp, attack, |g, lp| {
+            g.hurt_target_from_source(lp, target, amount, ty, by, cause, from)
         })
     }
 
     /// `DamageCommand.damage`: an explicit direct entity keeps its actual class and weapon.
     pub(in crate::game::server_side) fn command_attack(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         attacker: i32,
         direct: Option<Target>,
     ) -> sunrise_sim::health::Attack {
         use sunrise_sim::health::DirectEntity;
-        let mut attack = self.attack_of(attacker);
+        let mut attack = self.attack_of(lp, attacker);
         attack.direct = Some(
             direct
-                .and_then(|target| self.network_entity_id(target))
+                .and_then(|target| self.network_entity_id(lp, target))
                 .unwrap_or(0),
         );
-        attack.direct_type = direct.map(|target| self.target_type(target));
+        attack.direct_type = direct.map(|target| self.target_type(lp, target));
         attack.enchantment_direct =
             direct
                 .zip(attack.direct)
                 .map(|(target, id)| sunrise_sim::health::EnchantmentActor {
                     id,
-                    kind: self.target_type(target).into(),
+                    kind: self.target_type(lp, target).into(),
                     motion: None,
                 });
         match direct {
             Some(Target::Projectile(id)) => {
-                if let Some(shot) = self
-                    .common
-                    .lv
+                if let Some(shot) = lp.common.lv
                     .entities
                     .projectiles
                     .iter()
@@ -239,9 +237,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Some(Target::Trident(id)) => {
-                if let Some(shot) = self
-                    .common
-                    .lv
+                if let Some(shot) = lp.common.lv
                     .entities
                     .tridents
                     .iter()
@@ -257,7 +253,7 @@ impl crate::game::ServerGame<'_> {
         }
         attack.direct_kind = Some(Self::target_direct_entity(
             direct,
-            &self.common.lv.entities.projectiles,
+            &lp.common.lv.entities.projectiles,
         ));
         attack
     }
@@ -291,7 +287,7 @@ impl crate::game::ServerGame<'_> {
 
     // ---- sounds -----------------------------------------------------------------------
 
-    pub(in crate::game::server_side) fn cmd_playsound(&mut self, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_playsound(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
         let Some(Arg::Resource(sound)) = ctx.get("sound").cloned() else {
             return Ok(0);
         };
@@ -307,7 +303,7 @@ impl crate::game::ServerGame<'_> {
         };
         let pos = self
             .position_arg(ctx, "pos")
-            .unwrap_or_else(|| self.source_position());
+            .unwrap_or_else(|| self.source_position(lp));
         let float = |name: &str, default: f32| match ctx.get(name) {
             Some(Arg::Float(v)) => *v,
             _ => default,
@@ -319,8 +315,8 @@ impl crate::game::ServerGame<'_> {
         );
         let range = if volume > 1.0 { 16.0 * volume } else { 16.0 };
         // PlaySoundCommand: one seed for every player.
-        let seed = self.common.lv.world.random.next_long();
-        let here = self.common.lv.dim.id();
+        let seed = lp.common.lv.world.random.next_long();
+        let here = lp.common.lv.dim.id();
         let mut tracker = Tracker::default();
         for t in targets {
             if !matches!(t, Target::Player | Target::Guest(_)) {
@@ -332,14 +328,14 @@ impl crate::game::ServerGame<'_> {
             {
                 continue;
             }
-            let Some(p) = self.target_position(t) else {
+            let Some(p) = self.target_position(lp, t) else {
                 continue;
             };
             let Some((at, v)) = playsound_placement(pos, p, range, volume, min_volume) else {
                 continue;
             };
-            self.play_sound_to(t, &sound, at, v, pitch, source, seed);
-            tracker.mark(&holder(self.target_name(t)));
+            self.play_sound_to(lp, t, &sound, at, v, pitch, source, seed);
+            tracker.mark(&holder(self.target_name(lp, t)));
         }
         let name = Text::literal(sound.clone());
         let (message, total) = tracker.message(
@@ -358,14 +354,14 @@ impl crate::game::ServerGame<'_> {
                 )
             },
         )?;
-        self.feedback(message);
+        self.feedback(lp, message);
         Ok(total)
     }
     /// `ClientboundSoundPacket` to one player: a guest's connection is sent
     /// it; the window's own player plays it. `/playsound` and a native mod's
     /// `PlayerRef::play_sound` both send through here.
     pub(in crate::game::server_side) fn play_sound_to(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         sound: &str,
         at: [f64; 3],
@@ -374,12 +370,12 @@ impl crate::game::ServerGame<'_> {
         source: usize,
         seed: i64,
     ) {
-        self.send_player_sound(t, sound, at, volume, pitch, source, seed, false);
+        self.send_player_sound(lp, t, sound, at, volume, pitch, source, seed, false);
     }
     /// Direct packet delivery for a committed `PlayerRef::play_sound`, bypassing `guest_packets`
     /// during a guest turn so packet order matches commit order across all effect kinds.
     pub(in crate::game::server_side) fn deliver_player_sound(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         sound: &str,
         at: [f64; 3],
@@ -388,30 +384,30 @@ impl crate::game::ServerGame<'_> {
         source: usize,
         seed: i64,
     ) {
-        self.send_player_sound(t, sound, at, volume, pitch, source, seed, true);
+        self.send_player_sound(lp, t, sound, at, volume, pitch, source, seed, true);
     }
     /// `StopSoundCommand`: each target's connection gets the packet; the
     /// window's own player stops its sounds. `/stopsound` and a native mod's
     /// `PlayerRef::stop_sound` both send through here.
     pub(in crate::game::server_side) fn stop_sound_for(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         targets: &[Target],
         sound: Option<&str>,
         source: Option<usize>,
     ) {
-        self.send_player_stop_sound(targets, sound, source, false);
+        self.send_player_stop_sound(lp, targets, sound, source, false);
     }
     /// Direct packet delivery for a committed `PlayerRef::stop_sound`, bypassing `guest_packets`
     /// during a guest turn so packet order matches commit order across all effect kinds.
     pub(in crate::game::server_side) fn deliver_player_stop_sound(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         sound: Option<&str>,
         source: Option<usize>,
     ) {
-        self.send_player_stop_sound(&[t], sound, source, true);
+        self.send_player_stop_sound(lp, &[t], sound, source, true);
     }
-    pub(in crate::game::server_side) fn cmd_stopsound(&mut self, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_stopsound(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
         let targets = self.entities(ctx, "targets", true)?;
         let source = ctx
             .literals
@@ -421,7 +417,7 @@ impl crate::game::ServerGame<'_> {
             Some(Arg::Resource(s)) => Some(s.clone()),
             _ => None,
         };
-        self.stop_sound_for(&targets, sound.as_deref(), source);
+        self.stop_sound_for(lp, &targets, sound.as_deref(), source);
         let key = match (source, &sound) {
             (Some(_), Some(_)) => "commands.stopsound.success.source.sound",
             (Some(_), None) => "commands.stopsound.success.source.any",
@@ -435,7 +431,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(i) = source {
             args.push(Text::literal(SOUND_SOURCES[i]));
         }
-        self.feedback(Text::translate(key, &args));
+        self.feedback(lp, Text::translate(key, &args));
         Ok(targets.len() as i32)
     }
 
@@ -454,7 +450,7 @@ impl crate::game::ServerGame<'_> {
     /// `AttributeCommand` writes the instance without delivering its dirty
     /// callbacks; the living entity refreshes them at its own lifecycle boundary.
     pub(in crate::game::server_side) fn cmd_attribute(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: &str,
         ctx: &Context,
     ) -> R<i32> {
@@ -469,12 +465,12 @@ impl crate::game::ServerGame<'_> {
         // be in another one than the command's (EntitySelector.findEntities,
         // AttributeCommand acting on the entity itself).
         let reply = if matches!(target, Target::Guest(_)) {
-            self.for_player(target, |g, lp| {
-                g.attribute_in_level(id, ctx, Target::Player, &attribute)
+            self.for_player(lp, target, |g, lp| {
+                g.attribute_in_level(lp, id, ctx, Target::Player, &attribute)
             })
         } else {
-            self.in_target_level(target, |g, lp| {
-                g.attribute_in_level(id, ctx, target, &attribute)
+            self.in_target_level(lp, target, |g, lp| {
+                g.attribute_in_level(lp, id, ctx, target, &attribute)
             })
         }
         .unwrap_or(Ok(None))?;
@@ -483,18 +479,18 @@ impl crate::game::ServerGame<'_> {
         let Some((value, message)) = reply else {
             return Ok(0);
         };
-        self.feedback(message);
+        self.feedback(lp, message);
         Ok(value)
     }
     /// `/attribute` on a target, with the target's own level in place.
     pub(in crate::game::server_side) fn attribute_in_level(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: &str,
         ctx: &Context,
         target: Target,
         attribute: &str,
     ) -> R<Option<(i32, Text)>> {
-        let name = self.target_name(target);
+        let name = self.target_name(lp, target);
         let description = Self::attribute_description(attribute);
         let short = attribute.trim_start_matches("minecraft:").to_owned();
         let no_attribute = |name: &Text, d: &Text| {
@@ -517,7 +513,7 @@ impl crate::game::ServerGame<'_> {
         };
         match target {
             Target::Player => {
-                let Some(player) = self.common.pl.player.as_mut() else {
+                let Some(player) = lp.common.pl.player.as_mut() else {
                     return Ok(None);
                 };
                 let Some(key) = player.attributes.key(attribute) else {
@@ -558,7 +554,7 @@ impl crate::game::ServerGame<'_> {
                         )))
                     }
                     "attribute.base.set" => {
-                        self.write_attribute(target, attribute, AttributeWrite::Base(value_arg))
+                        self.write_attribute(lp, target, attribute, AttributeWrite::Base(value_arg))
                             .ok_or_else(|| no_attribute(&name, &description))?;
                         Ok(Some((
                             1,
@@ -569,11 +565,9 @@ impl crate::game::ServerGame<'_> {
                         )))
                     }
                     "attribute.base.reset" => {
-                        self.write_attribute(target, attribute, AttributeWrite::ResetBase)
+                        self.write_attribute(lp, target, attribute, AttributeWrite::ResetBase)
                             .ok_or_else(|| no_attribute(&name, &description))?;
-                        let v = self
-                            .common
-                            .pl
+                        let v = lp.common.pl
                             .player
                             .as_mut()
                             .and_then(|p| p.attributes.value(Some(key), ValueKind::Base).ok())
@@ -594,7 +588,7 @@ impl crate::game::ServerGame<'_> {
                             true,
                             false,
                         )
-                        .and_then(|write| self.write_attribute(target, attribute, write))
+                        .and_then(|write| self.write_attribute(lp, target, attribute, write))
                         .ok_or_else(|| no_attribute(&name, &description))?;
                         if !added {
                             return Err(text_error(
@@ -615,7 +609,7 @@ impl crate::game::ServerGame<'_> {
                         )))
                     }
                     "attribute.modifier.remove" => {
-                        let removed = self.write_attribute(
+                        let removed = self.write_attribute(lp, 
                             target,
                             attribute,
                             AttributeWrite::Remove(modifier_id.clone()),
@@ -682,7 +676,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Mob(_) | Target::Stand(_)
-                if self.sulfur_archetype_attribute(target, attribute)
+                if self.sulfur_archetype_attribute(lp, target, attribute)
                     || !(matches!(target, Target::Mob(_))
                         && finalize::command_attr(short.as_str()).is_some()) =>
             {
@@ -691,7 +685,7 @@ impl crate::game::ServerGame<'_> {
                     .last()
                     .cloned()
                     .unwrap_or_else(|| "add_value".into());
-                self.generic_attribute(
+                self.generic_attribute(lp, 
                     target,
                     id,
                     attribute,
@@ -701,9 +695,7 @@ impl crate::game::ServerGame<'_> {
                 .map(Some)
             }
             Target::Mob(mob_id) => {
-                let Some(m) = self
-                    .common
-                    .lv
+                let Some(m) = lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -746,7 +738,7 @@ impl crate::game::ServerGame<'_> {
                     "attribute.base.set" => {
                         // AttributeInstance keeps the raw base and clamps only the
                         // effective value.
-                        self.write_attribute(target, attribute, AttributeWrite::Base(value_arg));
+                        self.write_attribute(lp, target, attribute, AttributeWrite::Base(value_arg));
                         Ok(Some((
                             1,
                             Text::translate(
@@ -756,10 +748,8 @@ impl crate::game::ServerGame<'_> {
                         )))
                     }
                     "attribute.base.reset" => {
-                        self.write_attribute(target, attribute, AttributeWrite::ResetBase);
-                        let v = self
-                            .common
-                            .lv
+                        self.write_attribute(lp, target, attribute, AttributeWrite::ResetBase);
+                        let v = lp.common.lv
                             .entities
                             .mobs
                             .iter()
@@ -781,7 +771,7 @@ impl crate::game::ServerGame<'_> {
                             true,
                             false,
                         )
-                        .and_then(|write| self.write_attribute(target, attribute, write));
+                        .and_then(|write| self.write_attribute(lp, target, attribute, write));
                         if added != Some(true) {
                             return Err(text_error(
                                 "commands.attribute.failed.modifier_already_present",
@@ -797,7 +787,7 @@ impl crate::game::ServerGame<'_> {
                         )))
                     }
                     "attribute.modifier.remove" => {
-                        let removed = self.write_attribute(
+                        let removed = self.write_attribute(lp, 
                             target,
                             attribute,
                             AttributeWrite::Remove(modifier_id.clone()),
@@ -853,7 +843,7 @@ impl crate::game::ServerGame<'_> {
     /// A sulfur cube's body archetype attributes live on its own map, beside
     /// the archetype's transient modifiers.
     pub(in crate::game::server_side) fn sulfur_archetype_attribute(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         t: Target,
         attribute: &str,
     ) -> bool {
@@ -861,9 +851,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         sunrise_sim::mobs::sulfur_cube::ARCHETYPE_ATTRIBUTES.contains(&attribute)
-            && self
-                .common
-                .lv
+            && lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -871,7 +859,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// AttributeCommand on a living entity through its generic attribute map.
     pub(in crate::game::server_side) fn generic_attribute(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         target: Target,
         id: &str,
         attribute: &str,
@@ -896,7 +884,7 @@ impl crate::game::ServerGame<'_> {
         };
         let catalog = self.common.motion.attributes().clone();
         let key = catalog.id(attribute).ok_or_else(no_attribute)?;
-        let map = self.generic_attributes(target).ok_or_else(no_attribute)?;
+        let map = self.generic_attributes(lp, target).ok_or_else(no_attribute)?;
         if !map.has(key) {
             return Err(no_attribute());
         }
@@ -919,7 +907,7 @@ impl crate::game::ServerGame<'_> {
                 )
             }
             "attribute.base.set" => {
-                self.write_attribute(target, attribute, AttributeWrite::Base(value_arg))
+                self.write_attribute(lp, target, attribute, AttributeWrite::Base(value_arg))
                     .ok_or_else(no_attribute)?;
                 (
                     "commands.attribute.base_value.set.success",
@@ -932,10 +920,10 @@ impl crate::game::ServerGame<'_> {
                 )
             }
             "attribute.base.reset" => {
-                self.write_attribute(target, attribute, AttributeWrite::ResetBase)
+                self.write_attribute(lp, target, attribute, AttributeWrite::ResetBase)
                     .ok_or_else(no_attribute)?;
                 let v = self
-                    .generic_attributes(target)
+                    .generic_attributes(lp, target)
                     .and_then(|map| map.base_value(key).ok())
                     .unwrap_or(0.0);
                 (
@@ -949,7 +937,7 @@ impl crate::game::ServerGame<'_> {
                     AttributeWrite::add(modifier_id, value_arg, operation_named(op), true, false)
                         .ok_or_else(no_attribute)?;
                 if !self
-                    .write_attribute(target, attribute, write)
+                    .write_attribute(lp, target, attribute, write)
                     .ok_or_else(no_attribute)?
                 {
                     return Err(text_error(
@@ -973,7 +961,7 @@ impl crate::game::ServerGame<'_> {
             }
             "attribute.modifier.remove" => {
                 let write = AttributeWrite::Remove(modifier_id.to_owned());
-                if self.write_attribute(target, attribute, write) != Some(true) {
+                if self.write_attribute(lp, target, attribute, write) != Some(true) {
                     return Err(no_modifier());
                 }
                 (
@@ -1007,41 +995,39 @@ impl crate::game::ServerGame<'_> {
 
     // ---- /ride ----------------------------------------------------------------------------
 
-    pub(in crate::game::server_side) fn cmd_ride(&mut self, id: &str, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_ride(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
         let targets = self.entities(ctx, "target", false)?;
         let Some(target) = targets.first().copied() else {
             return Ok(0);
         };
-        let name = self.target_name(target);
+        let name = self.target_name(lp, target);
         // A server player other than the one in place (the console's, a function's or another
         // player's /ride): their riding state is their own, so the command runs as them, as
         // `native_mount` does. In vanilla every ServerPlayer rides alike.
         if let Target::Guest(_) = target {
-            return self.ride_guest(id, ctx, target, name);
+            return self.ride_guest(lp, id, ctx, target, name);
         }
         if id == "ride.dismount" {
-            let Some(v) = self.ride_vehicle(target) else {
+            let Some(v) = self.ride_vehicle(lp, target) else {
                 return Err(err("commands.ride.not_riding", &[&name.plain()]));
             };
-            let vehicle_name = self.target_name(v);
+            let vehicle_name = self.target_name(lp, v);
             match target {
-                Target::Player => self.stop_riding(),
-                Target::Mob(rider) => self.dismount_mob(rider),
+                Target::Player => self.stop_riding(lp),
+                Target::Mob(rider) => self.dismount_mob(lp, rider),
                 Target::Bolt(rider) => {
-                    if let Some(i) = self
-                        .common
-                        .lv
+                    if let Some(i) = lp.common.lv
                         .entities
                         .bolts
                         .iter()
                         .position(|b| b.id == rider)
                     {
-                        self.common.lv.entities.bolts.update(i, |b| b.mount = None);
+                        lp.common.lv.entities.bolts.update(i, |b| b.mount = None);
                     }
                 }
                 _ => {}
             }
-            self.feedback(Text::translate(
+            self.feedback(lp, Text::translate(
                 "commands.ride.dismount.success",
                 &[name, vehicle_name],
             ));
@@ -1051,9 +1037,9 @@ impl crate::game::ServerGame<'_> {
         let Some(vehicle) = vehicles.first().copied() else {
             return Ok(0);
         };
-        let vehicle_name = self.target_name(vehicle);
-        self.ride_mount(target, vehicle)?;
-        self.feedback(Text::translate(
+        let vehicle_name = self.target_name(lp, vehicle);
+        self.ride_mount(lp, target, vehicle)?;
+        self.feedback(lp, Text::translate(
             "commands.ride.mount.success",
             &[name, vehicle_name],
         ));
@@ -1063,7 +1049,7 @@ impl crate::game::ServerGame<'_> {
     /// `cmd_ride` for a server player not in place (`Target::Guest`): `RideCommand.dismount` and
     /// `RideCommand.mount` run as that player, through `for_player`.
     pub(in crate::game::server_side) fn ride_guest(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: &str,
         ctx: &Context,
         target: Target,
@@ -1072,15 +1058,15 @@ impl crate::game::ServerGame<'_> {
         if id == "ride.dismount" {
             let not_riding = || err("commands.ride.not_riding", &[&name.plain()]);
             let vehicle_name = self
-                .for_player(target, |g, lp| {
-                    let vehicle = g.ride_vehicle(Target::Player)?;
-                    let vehicle_name = g.target_name(vehicle);
-                    g.stop_riding();
+                .for_player(lp, target, |g, lp| {
+                    let vehicle = g.ride_vehicle(lp, Target::Player)?;
+                    let vehicle_name = g.target_name(lp, vehicle);
+                    g.stop_riding(lp);
                     Some(vehicle_name)
                 })
                 .flatten()
                 .ok_or_else(not_riding)?;
-            self.feedback(Text::translate(
+            self.feedback(lp, Text::translate(
                 "commands.ride.dismount.success",
                 &[name, vehicle_name],
             ));
@@ -1090,15 +1076,15 @@ impl crate::game::ServerGame<'_> {
         let Some(vehicle) = vehicles.first().copied() else {
             return Ok(0);
         };
-        let vehicle_name = self.target_name(vehicle);
-        self.for_player(target, |g, lp| g.ride_mount(Target::Player, vehicle))
+        let vehicle_name = self.target_name(lp, vehicle);
+        self.for_player(lp, target, |g, lp| g.ride_mount(lp, Target::Player, vehicle))
             .unwrap_or_else(|| {
                 Err(err(
                     "commands.ride.mount.failure.generic",
                     &[&name.plain(), &vehicle_name.plain()],
                 ))
             })?;
-        self.feedback(Text::translate(
+        self.feedback(lp, Text::translate(
             "commands.ride.mount.success",
             &[name, vehicle_name],
         ));
@@ -1108,11 +1094,11 @@ impl crate::game::ServerGame<'_> {
     /// `RideCommand.mount` once the targets are known: `target` (the player
     /// in place or a mob) rides `vehicle`, as `startRiding(vehicle, true,
     /// true)` forces it (also for `native_mount`).
-    pub fn ride_mount(&mut self, target: Target, vehicle: Target) -> R<()> {
-        let name = self.target_name(target);
-        let vehicle_name = self.target_name(vehicle);
-        if let Some(current) = self.ride_vehicle(target) {
-            let current = self.target_name(current);
+    pub fn ride_mount(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: Target, vehicle: Target) -> R<()> {
+        let name = self.target_name(lp, target);
+        let vehicle_name = self.target_name(lp, vehicle);
+        if let Some(current) = self.ride_vehicle(lp, target) {
+            let current = self.target_name(lp, current);
             return Err(err(
                 "commands.ride.already_riding",
                 &[&name.plain(), &current.plain()],
@@ -1128,7 +1114,7 @@ impl crate::game::ServerGame<'_> {
             if v == target {
                 return Err(err("commands.ride.mount.failure.loop", &[]));
             }
-            up = self.ride_vehicle(v);
+            up = self.ride_vehicle(lp, v);
         }
         if !self.start_riding_target(target, vehicle, true) {
             return Err(err(
@@ -1142,38 +1128,38 @@ impl crate::game::ServerGame<'_> {
     /// LivingEntity.stopRiding for a mob: off its vehicle
     /// (Entity.removePassenger), then to where the vehicle lets it out
     /// (LivingEntity.dismountVehicle).
-    pub fn dismount_mob(&mut self, rider: u32) {
-        self.dismount_mob_with_cart(rider, None, None, false);
+    pub fn dismount_mob(&mut self, lp: &mut crate::game::server_side::ServerTurn, rider: u32) {
+        self.dismount_mob_with_cart(lp, rider, None, None, false);
     }
 
     pub(in crate::game::server_side) fn dismount_mob_from_cart(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         rider: u32,
         cart: &super::super::minecarts::Minecart,
     ) {
-        self.dismount_mob_with_cart(rider, Some(cart), None, false);
+        self.dismount_mob_with_cart(lp, rider, Some(cart), None, false);
     }
 
-    pub(in crate::game::server_side) fn dismount_mob_reentrant(&mut self, rider: u32) {
-        self.dismount_mob_with_cart(rider, None, None, true);
+    pub(in crate::game::server_side) fn dismount_mob_reentrant(&mut self, lp: &mut crate::game::server_side::ServerTurn, rider: u32) {
+        self.dismount_mob_with_cart(lp, rider, None, None, true);
     }
 
     pub(in crate::game::server_side) fn dismount_mob_from_removed_vehicle(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         rider: u32,
         y: f64,
     ) {
-        self.dismount_mob_with_cart(rider, None, Some(y), false);
+        self.dismount_mob_with_cart(lp, rider, None, Some(y), false);
     }
 
     pub(in crate::game::server_side) fn dismount_mob_with_cart(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         rider: u32,
         cart: Option<&super::super::minecarts::Minecart>,
         removed_y: Option<f64>,
         notified: bool,
     ) {
-        let Some(mob) = self.common.mob_object(rider) else {
+        let Some(mob) = self.common.mob_object(&lp.common, rider) else {
             return;
         };
         let removing_rider = mob.removed;
@@ -1183,39 +1169,39 @@ impl crate::game::ServerGame<'_> {
         if cart.is_some_and(|cart| cart.core.id != v) {
             return;
         }
-        if !notified && !self.native_mob_may_ride(rider, v, false) {
+        if !notified && !self.native_mob_may_ride(lp, rider, v, false) {
             return;
         }
         // A callback can remove or remount the rider. Do not overwrite its decision.
         if self
             .common
-            .mob_object(rider)
+            .mob_object(&lp.common, rider)
             .is_none_or(|mob| mob.removed != removing_rider || mob.extra.mount != Some(v))
         {
             return;
         }
-        if let Some(mob) = self.mob_object_mut(rider) {
+        if let Some(mob) = self.mob_object_mut(lp, rider) {
             mob.extra.mount = None;
         }
         let remaining = self
-            .mob_objects()
+            .mob_objects(lp)
             .filter(|m| m.extra.mount == Some(v))
             .min_by_key(|m| (m.extra.vehicle_order, m.core.id))
             .map(|m| m.core.id);
-        if let Some(vehicle) = self.mob_object_mut(v) {
+        if let Some(vehicle) = self.mob_object_mut(lp, v) {
             vehicle.extra.rider = remaining;
         }
         // LivingEntity.dismountVehicle leaves a removed rider at its own position.
         if removing_rider {
-            if let Some(mob) = self.mob_object_mut(rider) {
+            if let Some(mob) = self.mob_object_mut(lp, rider) {
                 mob.extra.passenger = false;
             }
-            self.release_removed_vehicle(v);
+            self.release_removed_vehicle(lp, v);
             return;
         }
         let at = if let Some(y) = removed_y {
-            self.common.mob_object(rider).map(|mob| {
-                self.common.removed_vehicle_dismount_point(
+            self.common.mob_object(&lp.common, rider).map(|mob| {
+                self.common.removed_vehicle_dismount_point(&lp.common, 
                     mob.core.position,
                     f64::from(mob.width()),
                     f64::from(mob.height()),
@@ -1226,63 +1212,56 @@ impl crate::game::ServerGame<'_> {
             match cart.filter(|cart| cart.core.id == v) {
                 Some(cart) => self
                     .common
-                    .mob_object(rider)
-                    .and_then(|rider| self.cart_dismount_point_from(cart, rider)),
-                None => self.mob_dismount_point(v, rider),
+                    .mob_object(&lp.common, rider)
+                    .and_then(|rider| self.cart_dismount_point_from(lp, cart, rider)),
+                None => self.mob_dismount_point(lp, v, rider),
             }
         };
-        let Some(m) = self.mob_object_mut(rider) else {
+        let Some(m) = self.mob_object_mut(lp, rider) else {
             return;
         };
         let at = at.unwrap_or(m.core.position);
         m.extra.passenger = false;
         m.extra.boarding_cooldown = super::super::boat_passengers::BOARDING_COOLDOWN;
         sunrise_sim::mobs::living::teleports::snap_to(m, at);
-        self.snap_mob_passengers(rider);
-        self.release_removed_vehicle(v);
+        self.snap_mob_passengers(lp, rider);
+        self.release_removed_vehicle(lp, v);
     }
     /// Where `dismount_mob` sets object `rider` down off the vehicle `v`: None when
     /// `v` is no boat, cart or mob.
     pub(in crate::game::server_side) fn mob_dismount_point(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         v: u32,
         rider: u32,
     ) -> Option<sunrise_core::geometry::Vec3> {
-        let mob = self.common.mob_object(rider)?;
-        if let Some(vehicle) = self.common.mob_object(v).filter(|vehicle| vehicle.removed) {
-            return Some(self.common.removed_vehicle_dismount_point(
+        let mob = self.common.mob_object(&lp.common, rider)?;
+        if let Some(vehicle) = self.common.mob_object(&lp.common, v).filter(|vehicle| vehicle.removed) {
+            return Some(self.common.removed_vehicle_dismount_point(&lp.common, 
                 mob.core.position,
                 f64::from(mob.width()),
                 f64::from(mob.height()),
                 vehicle.core.position.y,
             ));
         }
-        let removed_y = self
-            .common
-            .lv
+        let removed_y = lp.common.lv
             .persist
             .removed_vehicles
             .get(&v)
             .map(|vehicle| vehicle.position().y)
             .or_else(|| {
-                self.common
-                    .lv
+                lp.common.lv
                     .persist
                     .removals
                     .iter()
-                    .chain(self.common.lv.persist.destroying_vehicles.iter())
+                    .chain(lp.common.lv.persist.destroying_vehicles.iter())
                     .find_map(|target| match *target {
-                        Target::Boat(id) if id == v => self
-                            .common
-                            .lv
+                        Target::Boat(id) if id == v => lp.common.lv
                             .entities
                             .boats
                             .iter()
                             .find(|b| b.core.id == v)
                             .map(|b| b.core.position.y),
-                        Target::Cart(id) if id == v => self
-                            .common
-                            .lv
+                        Target::Cart(id) if id == v => lp.common.lv
                             .entities
                             .carts
                             .iter()
@@ -1292,7 +1271,7 @@ impl crate::game::ServerGame<'_> {
                     })
             });
         if let Some(y) = removed_y {
-            return Some(self.common.removed_vehicle_dismount_point(
+            return Some(self.common.removed_vehicle_dismount_point(&lp.common, 
                 mob.core.position,
                 f64::from(mob.width()),
                 f64::from(mob.height()),
@@ -1300,14 +1279,14 @@ impl crate::game::ServerGame<'_> {
             ));
         }
         let (width, yaw) = (f64::from(mob.width()), mob.yaw);
-        if let Some(b) = self.boat_object(v) {
-            return Some(self.boat_dismount_target(b, width, yaw));
+        if let Some(b) = self.boat_object(lp, v) {
+            return Some(self.boat_dismount_target(lp, b, width, yaw));
         }
-        self.horse_dismount_point(v, rider)
-            .or_else(|| self.cart_dismount_point(v, rider))
+        self.horse_dismount_point(lp, v, rider)
+            .or_else(|| self.cart_dismount_point(lp, v, rider))
             .or_else(|| {
                 // Entity.getDismountLocationForPassenger: on top of the vehicle.
-                let vehicle = self.common.mob_object(v)?;
+                let vehicle = self.common.mob_object(&lp.common, v)?;
                 Some(super::super::mounts::on_top(vehicle))
             })
     }
@@ -1315,14 +1294,14 @@ impl crate::game::ServerGame<'_> {
     // ---- /spreadplayers -----------------------------------------------------------------------
 
     /// `SpreadPlayersCommand.Position.getSpawnY`.
-    pub(in crate::game::server_side) fn spread_spawn_y(&self, p: [f64; 2], max_y: i32) -> i32 {
+    pub(in crate::game::server_side) fn spread_spawn_y(&self, lp: &crate::game::server_side::ServerTurn, p: [f64; 2], max_y: i32) -> i32 {
         let (x, z) = (p[0].floor() as i32, p[1].floor() as i32);
         let air = |y: i32| {
             let name: &str = &self
                 .common
                 .res
                 .facts()
-                .get(self.common.lv.world.block(x, y, z))
+                .get(lp.common.lv.world.block(x, y, z))
                 .name;
             matches!(
                 name,
@@ -1333,7 +1312,7 @@ impl crate::game::ServerGame<'_> {
         let mut air2 = air(y);
         y -= 1;
         let mut air1 = air(y);
-        while y > self.common.lv.world.bottom_y() {
+        while y > lp.common.lv.world.bottom_y() {
             y -= 1;
             let current = air(y);
             if !current && air1 && air2 {
@@ -1345,14 +1324,14 @@ impl crate::game::ServerGame<'_> {
         max_y + 1
     }
     /// `SpreadPlayersCommand.Position.isSafe`.
-    pub(in crate::game::server_side) fn spread_safe(&self, p: [f64; 2], max_y: i32) -> bool {
-        let y = self.spread_spawn_y(p, max_y) - 1;
+    pub(in crate::game::server_side) fn spread_safe(&self, lp: &crate::game::server_side::ServerTurn, p: [f64; 2], max_y: i32) -> bool {
+        let y = self.spread_spawn_y(lp, p, max_y) - 1;
         let (x, z) = (p[0].floor() as i32, p[1].floor() as i32);
         let name = self
             .common
             .res
             .facts()
-            .get(self.common.lv.world.block(x, y, z))
+            .get(lp.common.lv.world.block(x, y, z))
             .name
             .clone();
         let liquid = matches!(&*name, "minecraft:water" | "minecraft:lava");

@@ -104,7 +104,7 @@ pub trait ActionHost {
     fn menu_busy(&self, menu: MenuId) -> bool;
     fn open_action(&mut self, lp: &mut Self::Turn, menu: MenuId) -> TransactionFrame;
     fn action_is_current(&self, savepoint: TransactionFrame, menu: MenuId) -> bool;
-    fn close_action(&mut self, savepoint: TransactionFrame, commit: bool);
+    fn close_action(&mut self, lp: &mut crate::game::CommonTurn, savepoint: TransactionFrame, commit: bool);
     fn journal(&mut self) -> &mut Journal;
     fn defer(&mut self, effect: Effect);
     fn decided(&mut self) {}
@@ -185,8 +185,8 @@ impl<'g, S: crate::game::SideGame<'g>> ActionHost for GameHost<'_, 'g, S> {
         })
     }
 
-    fn close_action(&mut self, savepoint: TransactionFrame, commit: bool) {
-        let _ = self.game.close_storage_frame(savepoint, commit);
+    fn close_action(&mut self, lp: &mut crate::game::Turn<S::TurnSide>, savepoint: TransactionFrame, commit: bool) {
+        let _ = self.game.close_storage_frame(lp, savepoint, commit);
     }
 
     fn journal(&mut self) -> &mut Journal {

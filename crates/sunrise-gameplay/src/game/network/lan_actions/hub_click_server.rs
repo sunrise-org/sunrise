@@ -8,13 +8,13 @@ impl crate::game::ServerGame<'_> {
     /// the mods' `menu_slot_rules` (their read-only `Host`; what it reads of the LAN host answers
     /// as if none were open) and the mods' answer to the pickup, if they gave one.
     pub(in crate::game::server_side) fn hub_click_run(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         p: &play::ContainerClick,
         prepared: &RefCell<Option<sunrise_sim::lan::containers::PreparedClick>>,
         answer: Option<&StackedOutcome>,
     ) -> Option<(Vec<ItemStack>, Vec<usize>)> {
         let mut click = prepared.take()?;
-        self.with_lan_lifted(|game, lp, host| {
+        self.with_lan_lifted(lp, |game, lp, host| {
             let rules = ItemRules(
                 game.items(),
                 &game.stations().enchantments,
@@ -23,7 +23,7 @@ impl crate::game::ServerGame<'_> {
                 click.container_insert_rules().to_vec(),
             );
             let outcome = host.hub.run_click(&mut click, p, &rules);
-            host.hub.write_click(click, &mut game.lv.world);
+            host.hub.write_click(click, &mut lp.common.lv.world);
             outcome
         })
     }
@@ -33,14 +33,14 @@ impl crate::game::ServerGame<'_> {
     /// still in place); and the click itself runs with the host lifted out of the game. Returns
     /// the stacks the click threw out, or `None` for a refused click.
     pub(in crate::game::server_side) fn lan_hub_click(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         p: &play::ContainerClick,
     ) -> Option<Vec<ItemStack>> {
         let host = self.server.lan.as_mut()?;
         let mut prepared = host
             .hub
-            .prepare_click(conn, p, &self.common.lv.world, false)?;
+            .prepare_click(conn, p, &lp.common.lv.world, false)?;
         let frozen = if sunrise_gameplay_common::game::stacked_listened() {
             host.hub
                 .stacked_click(&mut prepared, p)
@@ -66,7 +66,7 @@ impl crate::game::ServerGame<'_> {
             let shared = &prepared;
             let outcome_ref = &outcome;
             let (stacks, slot, primary) = (frozen.clone(), frozen.slot, frozen.primary);
-            let picked = self.stacked_pickup(
+            let picked = self.stacked_pickup(lp, 
                 route,
                 frozen,
                 move |game, lp| {
@@ -108,7 +108,7 @@ impl crate::game::ServerGame<'_> {
                 },
             );
             if matches!(picked, Pickup::Refused) {
-                self.reply_menu_click(conn, ClickReply::Resend(p.container));
+                self.reply_menu_click(lp, conn, ClickReply::Resend(p.container));
                 return None;
             }
         } else {
@@ -120,10 +120,10 @@ impl crate::game::ServerGame<'_> {
             for key in blocks {
                 self.journal_block_entity(key);
             }
-            *outcome.borrow_mut() = self.hub_click_run(p, &prepared, None);
+            *outcome.borrow_mut() = self.hub_click_run(lp, p, &prepared, None);
         }
         let (drops, changed) = outcome.into_inner()?;
-        self.reply_predicted_menu_click(conn, p, changed);
+        self.reply_predicted_menu_click(lp, conn, p, changed);
         Some(drops)
     }
     /// Run `f` with the LAN host taken out of `self.lan`, then put it back. `f` is given the whole

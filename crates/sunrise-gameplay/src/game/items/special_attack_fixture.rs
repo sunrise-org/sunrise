@@ -12,7 +12,7 @@ use sunrise_sim::{
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn fixture_special_attack(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         op: &Value,
     ) -> Result<Vec<String>> {
         let kind = op["target"]
@@ -43,48 +43,46 @@ impl crate::game::ServerGame<'_> {
                 .map_err(|error| format!("attack damage update: {error:?}"))?;
         }
         player.set_sprinting(op["sprint"].as_bool().unwrap_or(false))?;
-        self.common.pl.player = Some(Box::new(player));
-        self.common.pl.mode = if creative {
+        lp.common.pl.player = Some(Box::new(player));
+        lp.common.pl.mode = if creative {
             sunrise_command::args::GameMode::Creative
         } else {
             sunrise_command::args::GameMode::Survival
         };
-        self.common.pl.creative = creative;
-        self.common.pl.inventory.fill(None);
-        self.common.pl.inventory[self.common.pl.selected] =
+        lp.common.pl.creative = creative;
+        lp.common.pl.inventory.fill(None);
+        lp.common.pl.inventory[lp.common.pl.selected] =
             parse_stack(op["item"].as_str().unwrap_or("-"))?;
-        self.common.pl.offhand = None;
+        lp.common.pl.offhand = None;
         // Every case installed a fresh player attribute map; the previous
         // actor's applied-effect cache must not suppress this actor's modifiers.
         self.common.potions = Default::default();
-        self.common.pl.reset_potions();
+        lp.common.pl.reset_potions();
         if op["weakness"].as_bool().unwrap_or(false) {
-            self.add_player_effect(sunrise_level::effects::EffectInstance::new(
+            self.add_player_effect(lp, sunrise_level::effects::EffectInstance::new(
                 "weakness", 200, 0,
             ));
         }
-        self.server.pl.attack_ticks = op["ticks"].as_i64().unwrap_or(20) as i32;
-        self.common.lv.world.game_time = 100;
+        lp.pl.attack_ticks = op["ticks"].as_i64().unwrap_or(20) as i32;
+        lp.common.lv.world.game_time = 100;
         let at = Vec3::new(0.5, 1.0, 0.5);
         // The fixture targets and the live drops from breaking them share one allocator.
         let center = match kind {
             "boat" => {
                 let id = self.take_entity_id();
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .boats
                     .push(Boat::new(id, "oak".into(), at, 0.0));
-                self.common.lv.entities.boats[0].bounds().center()
+                lp.common.lv.entities.boats[0].bounds().center()
             }
             "cart" => {
                 let id = self.take_entity_id();
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .carts
                     .push(Minecart::new(id, CartKind::Rideable, at));
-                self.common.lv.entities.carts[0].bounds().center()
+                lp.common.lv.entities.carts[0].bounds().center()
             }
             "stand" => {
                 let id = self.take_entity_id();
@@ -94,8 +92,8 @@ impl crate::game::ServerGame<'_> {
                 } else {
                     0
                 };
-                self.common.lv.entities.armor_stands.push(stand);
-                self.common.lv.entities.armor_stands[0].bounds().center()
+                lp.common.lv.entities.armor_stands.push(stand);
+                lp.common.lv.entities.armor_stands[0].bounds().center()
             }
             "dragon" => {
                 let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
@@ -105,12 +103,12 @@ impl crate::game::ServerGame<'_> {
                 }
                 dragon.parts[0].0 = at;
                 dragon.parts[0].1 = at;
-                self.common.lv.entities.dragon.replace(dragon);
-                self.common.special_targets()[0].1.center()
+                lp.common.lv.entities.dragon.replace(dragon);
+                self.common.special_targets(&lp.common)[0].1.center()
             }
             "painting" => {
                 let id = self.take_entity_id();
-                self.common.lv.entities.paintings.push(Painting {
+                lp.common.lv.entities.paintings.push(Painting {
                     attachment_lifetime: Default::default(),
                     join: Default::default(),
                     id,
@@ -123,7 +121,7 @@ impl crate::game::ServerGame<'_> {
                     check_interval: 0,
                     ticks: 0,
                 });
-                let (lo, hi) = self.common.lv.entities.paintings[0].bounds();
+                let (lo, hi) = lp.common.lv.entities.paintings[0].bounds();
                 Vec3::new(
                     (lo[0] + hi[0]) / 2.0,
                     (lo[1] + hi[1]) / 2.0,
@@ -132,7 +130,7 @@ impl crate::game::ServerGame<'_> {
             }
             "frame" | "fixed_frame" | "filled_frame" => {
                 let id = self.take_entity_id();
-                self.common.lv.entities.item_frames.push(ItemFrame {
+                lp.common.lv.entities.item_frames.push(ItemFrame {
                     attachment_lifetime: Default::default(),
                     join: Default::default(),
                     id,
@@ -153,7 +151,7 @@ impl crate::game::ServerGame<'_> {
                     custom_name: None,
                     random: sunrise_core::random::LegacyRandom::new(0),
                 });
-                let (lo, hi) = self.common.lv.entities.item_frames[0].bounds();
+                let (lo, hi) = lp.common.lv.entities.item_frames[0].bounds();
                 Vec3::new(
                     (lo[0] + hi[0]) / 2.0,
                     (lo[1] + hi[1]) / 2.0,
@@ -164,43 +162,39 @@ impl crate::game::ServerGame<'_> {
         };
         let eye = self
             .common
-            .eye_position()
+            .eye_position(&lp.common)
             .ok_or("special attack player missing")?;
         let dx = center.x - eye[0];
         let dy = center.y - eye[1];
         let dz = center.z - eye[2];
-        self.common.pl.yaw = (-dx).atan2(dz).to_degrees() as f32;
-        self.common.pl.pitch = (-dy).atan2((dx * dx + dz * dz).sqrt()).to_degrees() as f32;
-        self.attack();
+        lp.common.pl.yaw = (-dx).atan2(dz).to_degrees() as f32;
+        lp.common.pl.pitch = (-dy).atan2((dx * dx + dz * dz).sqrt()).to_degrees() as f32;
+        self.attack(lp);
         // A ray miss must not pass as an accepted hit with an unchanged cost.
         let accepted = match kind {
             "boat" => Some(
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .boats
                     .first()
                     .is_none_or(|b| b.hurt_time > 0),
             ),
             "cart" => Some(
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .carts
                     .first()
                     .is_none_or(|c| c.hurt_time > 0),
             ),
             "stand" => Some(
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .armor_stands
                     .first()
                     .is_none_or(|s| !op["break"].as_bool().unwrap_or(false) && s.last_hit == 100),
             ),
             "dragon" => Some(
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .dragon
                     .as_ref()
@@ -209,9 +203,7 @@ impl crate::game::ServerGame<'_> {
             _ => None,
         };
         let outcome = accepted.map_or("control", |hit| if hit { "accepted" } else { "unchanged" });
-        let player = self
-            .common
-            .pl
+        let player = lp.common.pl
             .player
             .take()
             .ok_or("special attack player missing")?;
@@ -221,7 +213,7 @@ impl crate::game::ServerGame<'_> {
             player.velocity.x.to_bits(),
             player.velocity.z.to_bits(),
             player.sprinting,
-            self.server.pl.attack_ticks
+            lp.pl.attack_ticks
         )])
     }
 }

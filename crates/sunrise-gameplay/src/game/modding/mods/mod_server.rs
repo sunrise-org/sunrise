@@ -7,7 +7,7 @@ use sunrise_gameplay_common::game::mods::ModsReload;
 
 impl ServerGame<'_> {
     pub(in crate::game) fn begin_condition_reload(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         stack: &sunrise_gameplay_common::game::function_pack_stack::PackStack,
         resources: &std::path::Path,
     ) -> Result<
@@ -25,7 +25,7 @@ impl ServerGame<'_> {
                 ),
             );
         }
-        self.prepare_server_reload(stack)
+        self.prepare_server_reload(lp, stack)
     }
 
     pub fn prepare_pack_condition_reload(
@@ -53,7 +53,7 @@ impl ServerGame<'_> {
     }
 
     /// The server's side of a live switch: the data packs reload from the new root.
-    pub(in crate::game) fn apply_mods_reload(&mut self, reload: ModsReload) {
+    pub(in crate::game) fn apply_mods_reload(&mut self, lp: &mut crate::game::server_side::ServerTurn, reload: ModsReload) {
         let at = std::time::Instant::now();
         self.common.options.resources = reload.root;
         self.common.pack.data_source = reload.data_source;
@@ -67,7 +67,7 @@ impl ServerGame<'_> {
         if self.server.world_root.as_os_str().is_empty() {
             return;
         }
-        if let Err(error) = self.reload_datapacks(true, &self.common.level.enabled_features.clone())
+        if let Err(error) = self.reload_datapacks(lp, true, &self.common.level.enabled_features.clone())
         {
             log::warn!(
                 "Sunrise: content mods data reload failed: {}",

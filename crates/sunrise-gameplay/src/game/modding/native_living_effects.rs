@@ -19,22 +19,22 @@ use sunrise_level::effects::EffectInstance;
 impl ServerGame<'_> {
     /// Apply one loaded consumable effect without consuming the item.
     pub fn living_apply_consume_effect(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         stack: &ItemStack,
         index: usize,
     ) -> Option<bool> {
-        let target = self.native_living_target(living)?;
+        let target = self.native_living_target(lp, living)?;
         let consumable = self.consumable(stack)?;
         let effect = consumable.effects.get(index)?;
         match target {
             t @ (Target::Player | Target::Guest(_)) => self
-                .for_player(t, |g, lp| {
-                    g.apply_consume_effect(stack, effect, None, living.entity())
+                .for_player(lp, t, |g, lp| {
+                    g.apply_consume_effect(lp, stack, effect, None, living.entity())
                 })
                 .flatten(),
             Target::Mob(_) => {
-                self.apply_consume_effect(stack, effect, Some(living), living.entity())
+                self.apply_consume_effect(lp, stack, effect, Some(living), living.entity())
             }
             _ => None,
         }
@@ -50,7 +50,7 @@ impl ServerGame<'_> {
     /// ticks. False before effect resolution, for a duration below -1, an armor
     /// stand, the dragon, a stale handle or a client, or when the active
     /// instance did not change, as in vanilla's `addEffect`.
-    pub fn living_add_effect(&mut self, living: LivingRef, effect: &ActiveEffect) -> bool {
+    pub fn living_add_effect(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef, effect: &ActiveEffect) -> bool {
         let Some(def) = mod_api::__private::effect_index(effect.id)
             .and_then(sunrise_game_data::potions::effect_by_index)
         else {
@@ -64,11 +64,11 @@ impl ServerGame<'_> {
         instance.ambient = effect.ambient;
         instance.visible = effect.visible;
         instance.show_icon = effect.show_icon;
-        match self.native_living_target(living) {
+        match self.native_living_target(lp, living) {
             Some(t @ (Target::Player | Target::Guest(_))) => self
-                .for_player(t, |g, lp| g.add_player_effect(instance))
+                .for_player(lp, t, |g, lp| g.add_player_effect(lp, instance))
                 .unwrap_or(false),
-            Some(Target::Mob(id)) => self.add_mob_effect(id, instance, None),
+            Some(Target::Mob(id)) => self.add_mob_effect(lp, id, instance, None),
             _ => false,
         }
     }
@@ -82,16 +82,14 @@ impl ServerGame<'_> {
     /// changes) when the entity has the effect not, before effect resolution, or for
     /// an armor stand, the dragon, a stale handle or a client.
     pub(in crate::game) fn remove_mob_effect_by_index(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         effect_index: usize,
     ) -> bool {
         let Some(def) = sunrise_game_data::potions::effect_by_index(effect_index) else {
             return false;
         };
-        let Some(amplifier) = self
-            .common
-            .lv
+        let Some(amplifier) = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -116,23 +114,23 @@ impl ServerGame<'_> {
                 return false;
             }
         }
-        self.mutate_mob_effects(id, Some(def.id), |mob| {
+        self.mutate_mob_effects(lp, id, Some(def.id), |mob| {
             mob.retain_effects(|e| e.registry_index != Some(def.index))
         })
         .unwrap_or(false)
     }
 
-    pub fn living_remove_effect(&mut self, living: LivingRef, effect: EffectKey) -> bool {
+    pub fn living_remove_effect(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef, effect: EffectKey) -> bool {
         let Some(def) = mod_api::__private::effect_index(effect)
             .and_then(sunrise_game_data::potions::effect_by_index)
         else {
             return false;
         };
-        match self.native_living_target(living) {
+        match self.native_living_target(lp, living) {
             Some(t @ (Target::Player | Target::Guest(_))) => self
-                .for_player(t, |g, lp| g.remove_player_effects(Some(def.index)))
+                .for_player(lp, t, |g, lp| g.remove_player_effects(lp, Some(def.index)))
                 .unwrap_or(false),
-            Some(Target::Mob(id)) => self.remove_mob_effect_by_index(id, def.index),
+            Some(Target::Mob(id)) => self.remove_mob_effect_by_index(lp, id, def.index),
             _ => false,
         }
     }
@@ -141,15 +139,13 @@ impl ServerGame<'_> {
     /// every effect's attribute modifiers and absorption hearts leave with
     /// them. False when the entity has none, or for an armor stand, the
     /// dragon, a stale handle or a client.
-    pub fn living_remove_all_effects(&mut self, living: LivingRef) -> bool {
-        match self.native_living_target(living) {
+    pub fn living_remove_all_effects(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef) -> bool {
+        match self.native_living_target(lp, living) {
             Some(t @ (Target::Player | Target::Guest(_))) => self
-                .for_player(t, |g, lp| g.remove_player_effects(None))
+                .for_player(lp, t, |g, lp| g.remove_player_effects(lp, None))
                 .unwrap_or(false),
             Some(Target::Mob(id)) => {
-                let held: Vec<(usize, i32)> = self
-                    .common
-                    .lv
+                let held: Vec<(usize, i32)> = lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -176,7 +172,7 @@ impl ServerGame<'_> {
                     .map(|(name, _)| *name)
                     .collect();
                 // The refused removals keep their effects; the rest go.
-                self.mutate_mob_effects(id, None, |mob| {
+                self.mutate_mob_effects(lp, id, None, |mob| {
                     mob.retain_effects(|e| {
                         e.registry_index.is_some_and(|index| keep.contains(&index))
                     })

@@ -10,32 +10,30 @@ use sunrise_gameplay_common::game::light_emission::{
 use sunrise_level::fast_hash::FxHashMap;
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn load_full_column(&mut self, column: (i32, i32)) -> bool {
-        self.load_full_chunk(None, column).is_ok()
+    pub(in crate::game) fn load_full_column(&mut self, lp: &mut crate::game::server_side::ServerTurn, column: (i32, i32)) -> bool {
+        self.load_full_chunk(lp, None, column).is_ok()
     }
 
-    pub(in crate::game) fn ask_loaded_light_emission(&mut self, first: usize) {
+    pub(in crate::game) fn ask_loaded_light_emission(&mut self, lp: &mut crate::game::server_side::ServerTurn, first: usize) {
         if !self.common.pack.chunk_context.light.any_dynamic() {
             return;
         }
-        for i in first..self.common.lv.world.loaded_chunks.len() {
-            let (x, z, _) = self.common.lv.world.loaded_chunks[i];
+        for i in first..lp.common.lv.world.loaded_chunks.len() {
+            let (x, z, _) = lp.common.lv.world.loaded_chunks[i];
             let key = (x, z);
-            if self
-                .common
-                .lv
+            if lp.common.lv
                 .world
                 .chunks
                 .get(&key)
                 .is_some_and(|chunk| chunk.dynamic_pending)
             {
-                self.ask_chunk_light_emission(key);
+                self.ask_chunk_light_emission(lp, key);
             }
         }
     }
 
-    pub(in crate::game) fn ask_edited_light_emission(&mut self, dim: Dim) {
-        let Some(world) = self.light_edit_world(dim) else {
+    pub(in crate::game) fn ask_edited_light_emission(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: Dim) {
+        let Some(world) = self.light_edit_world(lp, dim) else {
             return;
         };
         // The checks queued so far are asked now: a later one at the same cell queues again.
@@ -44,13 +42,13 @@ impl crate::game::ServerGame<'_> {
         if count == 0 || !self.common.pack.chunk_context.light.any_dynamic() {
             return;
         }
-        let dimension = if dim == self.common.lv.dim {
-            self.current_light_emission_dimension()
+        let dimension = if dim == lp.common.lv.dim {
+            self.current_light_emission_dimension(lp)
         } else {
             dim.level()
         };
         for i in 0..count {
-            let Some(world) = self.light_edit_world(dim) else {
+            let Some(world) = self.light_edit_world(lp, dim) else {
                 return;
             };
             let ((x, y, z), _, _) = world.light_edits[i];
@@ -58,9 +56,9 @@ impl crate::game::ServerGame<'_> {
             if !self.common.pack.chunk_context.light.is_dynamic(state) {
                 continue;
             }
-            let emission = self.ask_light_emission(dimension, x, y, z, state);
+            let emission = self.ask_light_emission(lp, dimension, x, y, z, state);
             let key = (x >> 4, z >> 4);
-            if let Some(world) = self.light_edit_world(dim)
+            if let Some(world) = self.light_edit_world(lp, dim)
                 && let Some(cell) = world.chunks.get(&key).and_then(|c| c.dynamic_cell(x, y, z))
             {
                 store_light_emission(world, key, cell, emission);
@@ -68,9 +66,9 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    fn light_edit_world(&mut self, dim: Dim) -> Option<&mut World> {
-        if dim == self.common.lv.dim {
-            Some(&mut self.common.lv.world)
+    fn light_edit_world<'a>(&mut self, lp: &'a mut crate::game::server_side::ServerTurn, dim: Dim) -> Option<&'a mut World> {
+        if dim == lp.common.lv.dim {
+            Some(&mut lp.common.lv.world)
         } else {
             self.server
                 .levels
@@ -82,13 +80,13 @@ impl crate::game::ServerGame<'_> {
 
     /// Query dynamic light emission in the active (`None`) or parked (`Some`) level.
     pub(in crate::game::server_side) fn ask_level_chunk_light_emission(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         parked: Option<&str>,
         dimension: LevelDimension,
         key: (i32, i32),
     ) {
         let world = match parked {
-            None => &self.common.lv.world,
+            None => &lp.common.lv.world,
             Some(id) => match self.server.levels.0.parked_world_of(id) {
                 Some(world) => world,
                 None => return,
@@ -109,12 +107,12 @@ impl crate::game::ServerGame<'_> {
         }
         let mut answers = FxHashMap::default();
         for (cell, [x, y, z], state) in cells {
-            if let Some(emission) = self.ask_light_emission(dimension, x, y, z, state) {
+            if let Some(emission) = self.ask_light_emission(lp, dimension, x, y, z, state) {
                 answers.insert(cell, emission);
             }
         }
         let world = match parked {
-            None => &mut self.common.lv.world,
+            None => &mut lp.common.lv.world,
             Some(id) => match self.server.levels.0.parked_world_mut_of(id) {
                 Some(world) => world,
                 None => return,

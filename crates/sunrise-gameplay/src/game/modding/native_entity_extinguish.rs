@@ -3,11 +3,11 @@ use super::{commands::Target, powder_snow::extinguish_pitch};
 use mod_api::{EntityRef, SoundSource};
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn entity_extinguish_fire(&mut self, entity: EntityRef) -> bool {
-        match self.native_entity_target(entity) {
+    pub(in crate::game) fn entity_extinguish_fire(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef) -> bool {
+        match self.native_entity_target(lp, entity) {
             Some(target @ (Target::Player | Target::Guest(_))) => self
-                .for_player(target, |game, lp| {
-                    let Some(player) = game.pl.player.as_ref() else {
+                .for_player(lp, target, |game, lp| {
+                    let Some(player) = lp.common.pl.player.as_ref() else {
                         return false;
                     };
                     let ticks = player.fire_ticks;
@@ -22,16 +22,14 @@ impl crate::game::ServerGame<'_> {
                             pitch,
                         );
                     }
-                    if let Some(player) = game.pl.player.as_mut() {
+                    if let Some(player) = lp.common.pl.player.as_mut() {
                         player.set_remaining_fire_ticks(ticks.min(0));
                     }
                     true
                 })
                 .unwrap_or(false),
             Some(Target::Mob(id)) => {
-                let Some(mob) = self
-                    .common
-                    .lv
+                let Some(mob) = lp.common.lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -45,9 +43,7 @@ impl crate::game::ServerGame<'_> {
                 true
             }
             Some(Target::Stand(id)) => {
-                let Some(index) = self
-                    .common
-                    .lv
+                let Some(index) = lp.common.lv
                     .entities
                     .armor_stands
                     .iter()
@@ -55,7 +51,7 @@ impl crate::game::ServerGame<'_> {
                 else {
                     return false;
                 };
-                let stand = &self.common.lv.entities.armor_stands[index];
+                let stand = &lp.common.lv.entities.armor_stands[index];
                 let ticks = stand.fire_ticks;
                 let at = [
                     stand.core.position.x,
@@ -72,13 +68,11 @@ impl crate::game::ServerGame<'_> {
                         pitch,
                     );
                 }
-                self.common.lv.entities.armor_stands[index].fire_ticks = ticks.min(0);
+                lp.common.lv.entities.armor_stands[index].fire_ticks = ticks.min(0);
                 true
             }
             Some(Target::Item(id)) => {
-                let Some(index) = self
-                    .common
-                    .lv
+                let Some(index) = lp.common.lv
                     .entities
                     .dropped
                     .iter()
@@ -87,11 +81,11 @@ impl crate::game::ServerGame<'_> {
                     return false;
                 };
                 let immune = self.stack_can_be_hurt_by(
-                    &self.common.lv.entities.dropped[index].stack,
+                    &lp.common.lv.entities.dropped[index].stack,
                     "minecraft:in_fire",
                 ) == Some(false);
                 let sound = {
-                    let item = &mut self.common.lv.entities.dropped[index];
+                    let item = &mut lp.common.lv.entities.dropped[index];
                     let play = (item.fire_ticks > 0 && !immune).then(|| {
                         let at = [
                             item.core.position.x,
@@ -116,13 +110,13 @@ impl crate::game::ServerGame<'_> {
                 true
             }
             Some(target) => {
-                let Some(view) = self.read_entity_base(target) else {
+                let Some(view) = self.read_entity_base(lp, target) else {
                     return false;
                 };
                 let burning = view.base.fire_ticks > 0 && !view.fire_immune;
-                let at = self.target_position(target);
+                let at = self.target_position(lp, target);
                 let pitch = burning.then(|| extinguish_pitch(&mut self.server.effect_rng));
-                if !self.update_entity_base(target, |b| b.fire_ticks = b.fire_ticks.min(0)) {
+                if !self.update_entity_base(lp, target, |b| b.fire_ticks = b.fire_ticks.min(0)) {
                     return false;
                 }
                 if let (Some(at), Some(pitch)) = (at, pitch) {

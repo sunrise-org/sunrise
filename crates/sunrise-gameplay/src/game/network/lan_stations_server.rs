@@ -8,14 +8,14 @@ impl ServerGame<'_> {
     /// entity still holds a book and the guest is within the interaction
     /// range and its buffer.
     pub(in crate::game) fn lan_lectern_valid(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         g: &sunrise_sim::lan::guest::Guest,
         key: (i32, i32, i32),
     ) -> bool {
         matches!(
-            self.lv.world.block_entities.get(&key),
+            lp.common.lv.world.block_entities.get(&key),
             Some(BlockEntity::Lectern(l)) if l.book.is_some()
-        ) && self.live_guest_view(g).within_interaction_range(
+        ) && self.live_guest_view(lp, g).within_interaction_range(
             &self.loop_context,
             [key.0, key.1, key.2],
             4.0,
@@ -36,16 +36,16 @@ impl ServerGame<'_> {
     }
     /// A station menu's `stillValid`: its block is still that station and the
     /// guest is within `isWithinBlockInteractionRange(pos, 4)`.
-    pub fn lan_station_valid(&self, g: &sunrise_sim::lan::guest::Guest, gs: &GuestStation) -> bool {
+    pub fn lan_station_valid(&self, lp: &crate::game::server_side::ServerTurn, g: &sunrise_sim::lan::guest::Guest, gs: &GuestStation) -> bool {
         let [x, y, z] = gs.pos;
         let name = &self
             .common
             .res
             .facts()
-            .get(self.common.lv.world.block(x, y, z))
+            .get(lp.common.lv.world.block(x, y, z))
             .name;
         StationKind::from_block(name) == Some(gs.kind)
-            && self.live_guest_view(g).within_interaction_range(
+            && self.live_guest_view(lp, g).within_interaction_range(
                 &self.common.loop_context,
                 gs.pos,
                 4.0,

@@ -224,8 +224,8 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let previous = std::mem::take(&mut **map);
-        let _ = self.with_cloning_player(conn, CloneScope::Constructing, |game, lp| {
-            game.reinitialize_server_player(uuid, conn);
+        let _ = self.with_cloning_player(lp, conn, CloneScope::Constructing, |game, lp| {
+            game.reinitialize_server_player(lp, uuid, conn);
         });
         let encode_context = self.attachment_codec_context();
         let Some(map) = self
@@ -267,7 +267,7 @@ impl crate::game::ServerGame<'_> {
             *portal = Default::default();
         }
         self.refresh_parked_guest_protection(conn);
-        self.with_cloning_player(conn, CloneScope::LendBody, |game, lp| {
+        self.with_cloning_player(lp, conn, CloneScope::LendBody, |game, lp| {
             if let Some(original) = &mut original {
                 game.transactions
                     .push_retained_original(Arc::clone(&original.attachments.slot));

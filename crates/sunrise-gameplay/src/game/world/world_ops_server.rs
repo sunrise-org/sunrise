@@ -6,10 +6,10 @@ use serde_json::{Value, json};
 impl crate::game::ServerGame<'_> {
     #[inline(always)]
     pub(in crate::game) fn server_game_side_meta(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
     ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
         let level = self.common.native_lifecycle.epoch().and_then(|epoch| {
-            let key = self.common.lv.dim.key();
+            let key = lp.common.lv.dim.key();
             let id = mod_api::__private::dimension_id(key)?;
             Some(mod_api::LevelRef::with_generation(
                 epoch,
@@ -18,36 +18,36 @@ impl crate::game::ServerGame<'_> {
             ))
         });
         (
-            self.server.pl.lan_acting_uuid,
+            lp.pl.lan_acting_uuid,
             level,
             self.server.session_lock.0.is_some(),
         )
     }
 
     pub(in crate::game) fn server_with_level_access<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         placement_preview: bool,
         f: impl FnOnce(&Behaviours, &mut GameLevel<'_>, &mut Ticks) -> R,
     ) -> R {
-        self.with_level_access(placement_preview, f)
+        self.with_level_access(lp, placement_preview, f)
     }
 
-    pub(in crate::game) fn server_after_with_level(&mut self) {
-        self.flush_spill();
+    pub(in crate::game) fn server_after_with_level(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        self.flush_spill(lp);
         if self.server.lan.is_some() {
             self.flush_lan_particles();
-            self.flush_native_sounds();
+            self.flush_native_sounds(lp);
         }
     }
 
     pub(in crate::game) fn server_set_block_live(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         flags: i32,
         create_entity: bool,
     ) -> bool {
-        self.server_set_block_live_with_entity(
+        self.server_set_block_live_with_entity(lp, 
             pos,
             state,
             flags,
@@ -56,8 +56,8 @@ impl crate::game::ServerGame<'_> {
         )
     }
 
-    pub(in crate::game) fn server_update_chunk_tickets(&mut self) {
-        self.rebuild_chunk_tickets(true);
+    pub(in crate::game) fn server_update_chunk_tickets(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        self.rebuild_chunk_tickets(lp, true);
     }
 
     pub(in crate::game) fn server_section_mesh_pending_in(
@@ -90,24 +90,24 @@ impl crate::game::ServerGame<'_> {
         cancel
     }
 
-    pub(in crate::game) fn server_tick(&mut self) -> Result<()> {
+    pub(in crate::game) fn server_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
         if !self.common.is_logical_server() {
             return Err("client-role game cannot tick a server level".into());
         }
         if self.server.hold_server {
             return Ok(());
         }
-        self.abort_open_transactions();
-        self.common.update_interaction_ranges();
+        self.abort_open_transactions(lp);
+        self.common.update_interaction_ranges(&mut lp.common);
         let running = self.common.clock.world_runs();
         if running {
             sunrise_level::spans::time("tick_functions", || self.tick_functions());
         }
-        self.tick_first_level(running)
+        self.tick_first_level(lp, running)
     }
 
     pub(in crate::game) fn server_drop_stack_from_eyes(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         stack: ItemStack,
         thrown_from_hand: bool,
     ) -> Option<u32> {
@@ -115,47 +115,47 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         self.swing_hand(Hand::Main, SwingAnimation::DEFAULT);
-        let eye = self.common.eye_position()?;
-        self.throw_from_eyes(stack, eye, false, thrown_from_hand)
+        let eye = self.common.eye_position(&lp.common)?;
+        self.throw_from_eyes(lp, stack, eye, false, thrown_from_hand)
     }
 
-    pub(in crate::game) fn server_give_experience_points(&mut self, points: i32) {
-        let Some(points) = self.xp_change(points) else {
+    pub(in crate::game) fn server_give_experience_points(&mut self, lp: &mut crate::game::server_side::ServerTurn, points: i32) {
+        let Some(points) = self.xp_change(lp, points) else {
             return;
         };
-        self.common.pl.player_score = self.common.pl.player_score.wrapping_add(points);
-        let old_level = self.common.pl.experience.level;
-        self.common.pl.experience.add_points(points);
-        while self.common.pl.experience.progress < 0.0 {
-            let xp = &self.common.pl.experience;
+        lp.common.pl.player_score = lp.common.pl.player_score.wrapping_add(points);
+        let old_level = lp.common.pl.experience.level;
+        lp.common.pl.experience.add_points(points);
+        while lp.common.pl.experience.progress < 0.0 {
+            let xp = &lp.common.pl.experience;
             let lost = xp.progress * sunrise_sim::entities::Experience::needed(xp.level) as f32;
             let had_level = xp.level > 0;
-            self.add_experience_levels(-1);
-            let xp = &mut self.common.pl.experience;
+            self.add_experience_levels(lp, -1);
+            let xp = &mut lp.common.pl.experience;
             xp.progress = if had_level {
                 1.0 + lost / sunrise_sim::entities::Experience::needed(xp.level) as f32
             } else {
                 0.0
             };
         }
-        while self.common.pl.experience.progress >= 1.0 {
-            let xp = &mut self.common.pl.experience;
+        while lp.common.pl.experience.progress >= 1.0 {
+            let xp = &mut lp.common.pl.experience;
             xp.progress =
                 (xp.progress - 1.0) * sunrise_sim::entities::Experience::needed(xp.level) as f32;
-            self.add_experience_levels(1);
-            let xp = &mut self.common.pl.experience;
+            self.add_experience_levels(lp, 1);
+            let xp = &mut lp.common.pl.experience;
             xp.progress /= sunrise_sim::entities::Experience::needed(xp.level) as f32;
         }
-        self.native_player_level_changed(old_level);
+        self.native_player_level_changed(lp, old_level);
     }
 
-    pub(in crate::game) fn server_journal_entity(&mut self, id: u32) {
+    pub(in crate::game) fn server_journal_entity(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
         self.common.transactions.writes = self.common.transactions.writes.wrapping_add(1);
         if self.common.transactions.is_empty() {
             return;
         }
-        let dim = self.common.lv.dim;
-        let Some(slots) = self.edit_entity_slots(id, |slots, _| slots.to_vec()) else {
+        let dim = lp.common.lv.dim;
+        let Some(slots) = self.edit_entity_slots(lp, id, |slots, _| slots.to_vec()) else {
             return;
         };
         if let Some(level) = self.common.transactions.last_mut() {
@@ -164,10 +164,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_active_level_ref(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         epoch: mod_api::WorldEpoch,
     ) -> Option<mod_api::LevelRef> {
-        Some(self.level_ref(epoch, self.common.lv.dim.key()))
+        Some(self.level_ref(epoch, lp.common.lv.dim.key()))
     }
 
     pub(in crate::game) fn server_recipes(&self) -> &Recipes {
@@ -180,26 +180,26 @@ impl crate::game::ServerGame<'_> {
     }
 
     #[allow(dead_code)]
-    pub(in crate::game) fn server_reset_entity_residency(&mut self) {
-        self.reset_entity_residency();
+    pub(in crate::game) fn server_reset_entity_residency(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        self.reset_entity_residency(lp);
     }
 
     /// The block entity at `pos` saved with its id and position
     /// (`saveWithFullMetadata`), or the saved one Sunrise keeps as loaded:
     /// what a broken block's loot sees as `LootContextParams.BLOCK_ENTITY`.
     pub(in crate::game) fn loot_block_entity(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         block: &str,
     ) -> Option<sunrise_core::nbt::Tag> {
         let key = (pos[0], pos[1], pos[2]);
-        match self.common.lv.world.block_entities.get(&key) {
+        match lp.common.lv.world.block_entities.get(&key) {
             Some(entity) => {
                 let items = self.common.res.items();
-                let current = self.encode_live_block_entity(key, entity, block, items);
+                let current = self.encode_live_block_entity(lp, key, entity, block, items);
                 Some(
                     sunrise_gameplay_common::game::spill_common::live_full_metadata(
-                        &self.common.lv.world,
+                        &lp.common.lv.world,
                         key,
                         entity,
                         block,
@@ -209,7 +209,7 @@ impl crate::game::ServerGame<'_> {
                 )
             }
             None => sunrise_gameplay_common::game::spill_common::saved_entity(
-                &self.common.lv.world,
+                &lp.common.lv.world,
                 pos,
             ),
         }
@@ -220,7 +220,7 @@ impl crate::game::ServerGame<'_> {
     /// (`LootContext.Builder.create`), else the level random. The roll's
     /// origin is the block's centre and `pending` retains its block entity.
     pub(in crate::game) fn block_loot_at(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         held: Option<&ItemStack>,
@@ -228,7 +228,7 @@ impl crate::game::ServerGame<'_> {
         let dynamic = self.common.pending.dynamic(pos);
         let place = self
             .common
-            .loot_place_at(pos.map(|v| f64::from(v) + 0.5), None);
+            .loot_place_at(&lp.common, pos.map(|v| f64::from(v) + 0.5), None);
         let (_, entity) = self.native_clicker();
         let mut drops = sunrise_world::loot::with_native_loot_place(place, || {
             let roll = sunrise_items::items::BlockLootRoll {
@@ -237,22 +237,22 @@ impl crate::game::ServerGame<'_> {
                 breaker: true,
                 ..Default::default()
             };
-            self.roll_block_loot(pos, state, Some(entity as u32), roll)
+            self.roll_block_loot(lp, pos, state, Some(entity as u32), roll)
         });
         let player = self.native_acting_id();
-        self.native_block_loot(pos, state, Some(player), held, None, &mut drops);
+        self.native_block_loot(lp, pos, state, Some(player), held, None, &mut drops);
         drops
     }
 
     /// `Player.drop`: the statistics and a thrown item entity in front of the player.
-    pub(in crate::game) fn player_drop(&mut self, thrown: ItemStack) -> Option<u32> {
-        let eye = self.common.eye_position()?;
+    pub(in crate::game) fn player_drop(&mut self, lp: &mut crate::game::server_side::ServerTurn, thrown: ItemStack) -> Option<u32> {
+        let eye = self.common.eye_position(&lp.common)?;
         // LivingEntity.drop: every drop swings the main hand, a menu's
         // THROW and a creative tab's drop included.
         self.swing_hand(Hand::Main, SwingAnimation::DEFAULT);
         // ServerPlayer.drop: the drop statistics, only when an item entity came of it.
         let (item, count) = (thrown.item.clone(), thrown.count as i32);
-        let dropped = self.throw_from_eyes(thrown, eye, false, true)?;
+        let dropped = self.throw_from_eyes(lp, thrown, eye, false, true)?;
         self.side_award_stat("dropped", &item, count);
         self.side_award_custom_stat("drop", 1);
         Some(dropped)
@@ -262,12 +262,12 @@ impl crate::game::ServerGame<'_> {
     /// (`crit`: the hit on a living target is critical): where the sweep plays,
     /// none without one. Reads the charge, so before the hit resets it.
     pub(in crate::game) fn sweep_before_hit(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         target: &str,
         crit: bool,
     ) -> Option<[f64; 3]> {
-        let scale = self.attack_strength_scale();
-        self.sweep_attack_position(scale, crit, target)
+        let scale = self.attack_strength_scale(lp);
+        self.sweep_attack_position(lp, scale, crit, target)
     }
 
     /// `Player.attack`'s sounds when a vehicle takes the hit (it always does, and
@@ -275,12 +275,12 @@ impl crate::game::ServerGame<'_> {
     /// strong or weak, or the `sweep` decided before the hit around the vehicle's
     /// box `area`. Before the hit resets the charge (`Player.onAttack`).
     pub(in crate::game) fn vehicle_attack_sounds(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         area: Aabb,
         sweep: Option<[f64; 3]>,
         magic: Option<i32>,
     ) {
-        self.attack_effects(area, sweep, None, false, mace::Spared::Nothing, magic);
+        self.attack_effects(lp, area, sweep, None, false, mace::Spared::Nothing, magic);
     }
 
     /// A mob explosion (`ServerLevel.explode` with `ExplosionInteraction.MOB`:
@@ -288,7 +288,7 @@ impl crate::game::ServerGame<'_> {
     /// rule picks decay). Mods are asked through `can_entity_grief` for
     /// `source`, the exploding entity (the rule alone without one).
     pub(in crate::game) fn explode_with(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         source: Option<u32>,
         center: [f64; 3],
         radius: f32,
@@ -300,22 +300,22 @@ impl crate::game::ServerGame<'_> {
         } else {
             self.destroy_type(sunrise_game_data::gamerules::vanilla::MOB_EXPLOSION_DROP_DECAY)
         };
-        self.server_explode_from(center, radius, interaction, fire, blast)
+        self.server_explode_from(lp, center, radius, interaction, fire, blast)
     }
 
     /// Copies of a save batch carrying its live block entities and save data.
     pub fn with_entities<'a>(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         chunks: impl IntoIterator<Item = &'a Arc<sunrise_level::chunk::Chunk>>,
     ) -> Vec<Arc<sunrise_level::chunk::Chunk>> {
         sunrise_sim::save::chunks_with_block_entities(
             chunks,
-            &self.common.lv.world.block_entities,
-            &self.common.lv.world.block_names,
+            &lp.common.lv.world.block_entities,
+            &lp.common.lv.world.block_names,
         )
         .into_iter()
         .map(|mut c| {
-            self.attach_save_data(&mut c);
+            self.attach_save_data(lp, &mut c);
             if mod_api::__private::has_part_hook(mod_api::HookId::BlockEntitySaveAdditional) {
                 let edits: std::collections::BTreeMap<_, _> = c
                     .block_entities
@@ -325,7 +325,7 @@ impl crate::game::ServerGame<'_> {
                             return None;
                         };
                         if !matches!(
-                            self.lv.world.block_entities.get(pos),
+                            lp.common.lv.world.block_entities.get(pos),
                             Some(BlockEntity::Mod(_))
                         ) {
                             return None;
@@ -334,7 +334,7 @@ impl crate::game::ServerGame<'_> {
                         let block = registry
                             .state(c.block(pos.0 & 15, pos.1, pos.2 & 15))
                             .map_or("", |state| state.name.as_str());
-                        self.capture_block_entity_payload(
+                        self.capture_block_entity_payload(lp, 
                             *pos,
                             block,
                             entity,
@@ -356,7 +356,7 @@ impl crate::game::ServerGame<'_> {
     /// `BlockTransformer.transformBlock`'s `COPPER_CHEST` extra: a double
     /// chest's other half hears a block change and gets the same particle.
     pub(in crate::game) fn transform_copper_chest_neighbour(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         old: BlockStateId,
         particle: &str,
@@ -389,9 +389,7 @@ impl crate::game::ServerGame<'_> {
             _ => return,
         };
         let neighbour = [pos[0] + dx, pos[1], pos[2] + dz];
-        let state = self
-            .common
-            .lv
+        let state = lp.common.lv
             .world
             .block(neighbour[0], neighbour[1], neighbour[2]);
         self.side_post_block_game_event(
@@ -400,7 +398,7 @@ impl crate::game::ServerGame<'_> {
             self.side_sculk_actor(),
             Some(state),
         );
-        self.transform_particle(particle, neighbour);
+        self.transform_particle(lp, particle, neighbour);
     }
 
     /// `ServerLevel.destroyBlockProgress`: breaker `breaker`'s crack on `pos`
@@ -432,11 +430,9 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `Player.getVehicle().getBoundingBox()` for the local player's vehicle (`riding`).
-    pub(in crate::game) fn riding_box(&self) -> Option<Aabb> {
-        let id = self.common.pl.riding?;
-        if let Some(m) = self
-            .common
-            .lv
+    pub(in crate::game) fn riding_box(&self, lp: &crate::game::server_side::ServerTurn) -> Option<Aabb> {
+        let id = lp.common.pl.riding?;
+        if let Some(m) = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -444,9 +440,7 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(m.bounds());
         }
-        if let Some(b) = self
-            .common
-            .lv
+        if let Some(b) = lp.common.lv
             .entities
             .boats
             .iter()
@@ -454,9 +448,7 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(b.bounds());
         }
-        if let Some(c) = self
-            .common
-            .lv
+        if let Some(c) = lp.common.lv
             .entities
             .carts
             .iter()
@@ -464,9 +456,7 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(c.bounds());
         }
-        if let Some(a) = self
-            .common
-            .lv
+        if let Some(a) = lp.common.lv
             .entities
             .armor_stands
             .iter()
@@ -474,15 +464,13 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(a.bounds());
         }
-        if let Some(c) = self.common.lv.entities.cushions.iter().find(|c| c.id == id) {
+        if let Some(c) = lp.common.lv.entities.cushions.iter().find(|c| c.id == id) {
             return Some(Aabb::new(
                 Vec3::new(c.position.x - 0.5, c.position.y, c.position.z - 0.5),
                 Vec3::new(c.position.x + 0.5, c.position.y + 0.25, c.position.z + 0.5),
             ));
         }
-        if let Some(f) = self
-            .common
-            .lv
+        if let Some(f) = lp.common.lv
             .entities
             .item_frames
             .iter()
@@ -494,9 +482,7 @@ impl crate::game::ServerGame<'_> {
                 Vec3::new(hi[0], hi[1], hi[2]),
             ));
         }
-        if let Some(p) = self
-            .common
-            .lv
+        if let Some(p) = lp.common.lv
             .entities
             .paintings
             .iter()
@@ -508,9 +494,7 @@ impl crate::game::ServerGame<'_> {
                 Vec3::new(hi[0], hi[1], hi[2]),
             ));
         }
-        if let Some(t) = self
-            .common
-            .lv
+        if let Some(t) = lp.common.lv
             .entities
             .tnts
             .iter()
@@ -518,9 +502,7 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(t.bounds());
         }
-        if let Some(f) = self
-            .common
-            .lv
+        if let Some(f) = lp.common.lv
             .entities
             .falling
             .iter()
@@ -528,14 +510,14 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(f.bounds());
         }
-        if let Some(row) = self.common.lv.entities.general.row(id) {
+        if let Some(row) = lp.common.lv.entities.general.row(id) {
             return Some(entity::Entity::bounds(row));
         }
-        self.tracked_special_box(id as i32)
+        self.tracked_special_box(lp, id as i32)
     }
 
-    pub fn save_game(&mut self) -> Result<()> {
-        self.save_game_with(true)
+    pub fn save_game(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
+        self.save_game_with(lp, true)
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -543,17 +525,17 @@ impl crate::game::ServerGame<'_> {
         self.server.world_save_starting
     }
 
-    pub(in crate::game) fn admit_level_save(&self) -> Result<()> {
+    pub(in crate::game) fn admit_level_save(&self, lp: &crate::game::server_side::ServerTurn) -> Result<()> {
         if self.server.world_save_starting {
             return Err("a world save is already starting".into());
         }
-        self.common.admit_level_save()
+        self.common.admit_level_save(&lp.common)
     }
 
     /// Admit the save and notify mods before any player, level, or metadata writes.
     #[inline(always)]
-    pub(in crate::game) fn begin_world_save(&mut self, wait: bool) -> Result<()> {
-        self.admit_level_save()?;
+    pub(in crate::game) fn begin_world_save(&mut self, lp: &mut crate::game::server_side::ServerTurn, wait: bool) -> Result<()> {
+        self.admit_level_save(lp)?;
         if !mod_api::__private::enabled_listened(mod_api::HookId::WorldSaveStart) {
             return Ok(());
         }
@@ -572,30 +554,30 @@ impl crate::game::ServerGame<'_> {
     /// The autosave doesn't `wait` for the chunks to be on disk: every
     /// generated chunk is saved, hundreds at a time, encoded and written on
     /// the region writer meanwhile.
-    pub fn save_game_with(&mut self, wait: bool) -> Result<()> {
+    pub fn save_game_with(&mut self, lp: &mut crate::game::server_side::ServerTurn, wait: bool) -> Result<()> {
         assert!(
             self.is_logical_server(),
             "save_game_with called on Client role"
         );
-        self.begin_world_save(wait)?;
-        let owner_saved = self.save_placed_players();
-        self.write_world(wait, owner_saved)
+        self.begin_world_save(lp, wait)?;
+        let owner_saved = self.save_placed_players(lp);
+        self.write_world(lp, wait, owner_saved)
     }
 
-    pub(in crate::game) fn save_world_after_players(&mut self, owner_saved: bool) -> Result<()> {
-        self.admit_level_save()?;
-        self.write_world(true, owner_saved)
+    pub(in crate::game) fn save_world_after_players(&mut self, lp: &mut crate::game::server_side::ServerTurn, owner_saved: bool) -> Result<()> {
+        self.admit_level_save(lp)?;
+        self.write_world(lp, true, owner_saved)
     }
 
-    fn write_world(&mut self, wait: bool, owner_saved: bool) -> Result<()> {
+    fn write_world(&mut self, lp: &mut crate::game::server_side::ServerTurn, wait: bool, owner_saved: bool) -> Result<()> {
         // `DedicatedServer.saveAllChunks` tells the management protocol's clients when a save starts and when
         // it ends without failing, for every save: the command, the autosave, the pause.
         let dedicated = self.common.is_dedicated_server();
         if dedicated {
             dedicated::events::record_server("saving", serde_json::json!({}));
         }
-        self.save_all_levels(wait)?;
-        self.save_world_metadata(owner_saved)?;
+        self.save_all_levels(lp, wait)?;
+        self.save_world_metadata(lp, owner_saved)?;
         self.native_world_saved(wait);
         if dedicated {
             dedicated::events::record_server("saved", serde_json::json!({}));
@@ -605,7 +587,7 @@ impl crate::game::ServerGame<'_> {
 
     /// The hurts and melee attacks each player logged since the last call
     /// (`PlayerMotion::hurt_log`, `attack_log`), taken out.
-    pub(in crate::game) fn control_hurt_log(&mut self) -> Value {
+    pub(in crate::game) fn control_hurt_log(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Value {
         fn drain(
             name: &str,
             hurt_log: &mut Vec<sunrise_sim::health::HurtRecord>,
@@ -634,7 +616,7 @@ impl crate::game::ServerGame<'_> {
             json!({ "name": name, "hurts": hurts, "attacks": attacks })
         }
         let mut players = Vec::new();
-        if let Some(p) = self.common.pl.player.as_mut() {
+        if let Some(p) = lp.common.pl.player.as_mut() {
             players.push(drain("host", &mut p.hurt_log, &mut p.attack_log));
         }
         if let Some(host) = self.server.lan.as_mut() {

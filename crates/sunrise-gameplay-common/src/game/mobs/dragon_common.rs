@@ -256,7 +256,7 @@ pub trait DragonCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             f64::from(above[1]),
             f64::from(above[2]),
         );
-        !self.side_entity_in(Aabb::new(
+        !self.side_entity_in(lp, Aabb::new(
             Vec3::new(x, y, z),
             Vec3::new(x + 1.0, y + 2.0, z + 1.0),
         ))

@@ -59,16 +59,14 @@ impl crate::game::ServerGame<'_> {
     /// and coordinates too large for safe block arithmetic. As in vanilla,
     /// the mob's own goals may replace the path next tick. False for the
     /// dragon, which flies by its phase and keeps no navigation.
-    pub(in crate::game) fn mob_move_to(&mut self, mob: MobRef, at: [f64; 3], speed: f64) -> bool {
+    pub(in crate::game) fn mob_move_to(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: MobRef, at: [f64; 3], speed: f64) -> bool {
         if !navigation_move_accepts(at, speed) {
             return false;
         }
-        let Some(Target::Mob(id)) = self.native_entity_target(mob.entity()) else {
+        let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        let Some(index) = self
-            .common
-            .lv
+        let Some(index) = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -79,12 +77,12 @@ impl crate::game::ServerGame<'_> {
         // The pathfinder reads terrain only. Take the mob list so its selected
         // mob can be mutably borrowed alongside the shared MobWorld, just as
         // the mob tick does. No mod hook fires during pathfinding.
-        self.with_lifted_mobs(
+        self.with_lifted_mobs(lp, 
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
             |game, lp, mobs| {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
-                mobs[index].nav_move_to(&game.mob_world_base(&[]), at, speed)
+                mobs[index].nav_move_to(&game.mob_world_base(lp, &[]), at, speed)
             },
         )
     }
@@ -102,7 +100,7 @@ impl crate::game::ServerGame<'_> {
     /// saturating block arithmetic. `Unavailable` for a stale or unavailable
     /// mob, a client, and the dragon; `Empty` when no node is left to follow.
     pub(in crate::game) fn mob_move_to_path(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         mob: MobRef,
         nodes: Vec<mod_api::PathNode>,
         speed: f64,
@@ -110,12 +108,10 @@ impl crate::game::ServerGame<'_> {
         if !supplied_path_accepts(&nodes, speed) {
             return Err(MoveToPathError::NotFinite);
         }
-        let Some(Target::Mob(id)) = self.native_entity_target(mob.entity()) else {
+        let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return Err(MoveToPathError::Unavailable);
         };
-        let Some(index) = self
-            .common
-            .lv
+        let Some(index) = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -127,12 +123,12 @@ impl crate::game::ServerGame<'_> {
         // The pathfinder reads terrain only. Take the mob list so its selected
         // mob can be mutably borrowed alongside the shared MobWorld, as the
         // mob tick does. No mod hook fires during classification.
-        let followed = self.with_lifted_mobs(
+        let followed = self.with_lifted_mobs(lp, 
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
             |game, lp, mobs| {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
-                mobs[index].nav_move_to_supplied(&game.mob_world_base(&[]), &nodes, speed)
+                mobs[index].nav_move_to_supplied(&game.mob_world_base(lp, &[]), &nodes, speed)
             },
         );
         supplied_path_refusal(followed)
@@ -140,13 +136,11 @@ impl crate::game::ServerGame<'_> {
 
     /// `PathNavigation.stop`. False for a stale or unavailable mob, or on a
     /// client, and for the dragon (no navigation).
-    pub(in crate::game) fn mob_stop(&mut self, mob: MobRef) -> bool {
-        let Some(Target::Mob(id)) = self.native_entity_target(mob.entity()) else {
+    pub(in crate::game) fn mob_stop(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: MobRef) -> bool {
+        let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        let Some(mob) = self
-            .common
-            .lv
+        let Some(mob) = lp.common.lv
             .entities
             .mobs
             .iter_mut()
@@ -160,13 +154,12 @@ impl crate::game::ServerGame<'_> {
 
     /// `PathNavigation.isDone`; None for a stale or unavailable mob, or on a
     /// client, and for the dragon (no navigation).
-    pub(in crate::game) fn mob_is_done(&self, mob: MobRef) -> Option<bool> {
-        let Target::Mob(id) = self.native_entity_target(mob.entity())? else {
+    pub(in crate::game) fn mob_is_done(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<bool> {
+        let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
         Some(
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -181,13 +174,12 @@ impl crate::game::ServerGame<'_> {
     /// is followed at (1.0 is the mob's normal speed; 0 until a path sets
     /// one). This is not the mob's movement-speed attribute. None for a
     /// stale or unavailable mob, or on a client, and for the dragon.
-    pub(in crate::game) fn mob_navigation_speed(&self, mob: MobRef) -> Option<f64> {
-        let Target::Mob(id) = self.native_entity_target(mob.entity())? else {
+    pub(in crate::game) fn mob_navigation_speed(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<f64> {
+        let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
         Some(
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -199,13 +191,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The live supported navigation's `can_open_doors` flag; unavailable mobs refuse.
-    pub(in crate::game) fn mob_can_open_doors(&self, mob: MobRef) -> Option<bool> {
-        let Target::Mob(id) = self.native_entity_target(mob.entity())? else {
+    pub(in crate::game) fn mob_can_open_doors(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<bool> {
+        let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
-        let mob = self
-            .common
-            .lv
+        let mob = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -214,13 +204,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `PathNavigation.setCanOpenDoors`; leaves the current path intact.
-    pub(in crate::game) fn mob_set_can_open_doors(&mut self, mob: MobRef, value: bool) -> bool {
-        let Some(Target::Mob(id)) = self.native_entity_target(mob.entity()) else {
+    pub(in crate::game) fn mob_set_can_open_doors(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: MobRef, value: bool) -> bool {
+        let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        let Some(mob) = self
-            .common
-            .lv
+        let Some(mob) = lp.common.lv
             .entities
             .mobs
             .iter_mut()
@@ -236,13 +224,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The live supported navigation's `can_pass_doors` flag; unavailable mobs refuse.
-    pub(in crate::game) fn mob_can_pass_doors(&self, mob: MobRef) -> Option<bool> {
-        let Target::Mob(id) = self.native_entity_target(mob.entity())? else {
+    pub(in crate::game) fn mob_can_pass_doors(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<bool> {
+        let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
-        let mob = self
-            .common
-            .lv
+        let mob = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -251,13 +237,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Sets the pass-door navigation wish; leaves the current path intact.
-    pub(in crate::game) fn mob_set_can_pass_doors(&mut self, mob: MobRef, value: bool) -> bool {
-        let Some(Target::Mob(id)) = self.native_entity_target(mob.entity()) else {
+    pub(in crate::game) fn mob_set_can_pass_doors(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: MobRef, value: bool) -> bool {
+        let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        let Some(mob) = self
-            .common
-            .lv
+        let Some(mob) = lp.common.lv
             .entities
             .mobs
             .iter_mut()
@@ -273,13 +257,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The live supported navigation's `can_float` flag; unavailable mobs refuse.
-    pub(in crate::game) fn mob_can_float(&self, mob: MobRef) -> Option<bool> {
-        let Target::Mob(id) = self.native_entity_target(mob.entity())? else {
+    pub(in crate::game) fn mob_can_float(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<bool> {
+        let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
-        let mob = self
-            .common
-            .lv
+        let mob = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -288,13 +270,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `PathNavigation.setCanFloat`; leaves the current path intact.
-    pub(in crate::game) fn mob_set_can_float(&mut self, mob: MobRef, value: bool) -> bool {
-        let Some(Target::Mob(id)) = self.native_entity_target(mob.entity()) else {
+    pub(in crate::game) fn mob_set_can_float(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: MobRef, value: bool) -> bool {
+        let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        let Some(mob) = self
-            .common
-            .lv
+        let Some(mob) = lp.common.lv
             .entities
             .mobs
             .iter_mut()
@@ -314,16 +294,15 @@ impl crate::game::ServerGame<'_> {
     /// malus closes the kind). None for a stale or unavailable mob, the
     /// dragon, or on a client.
     pub(in crate::game) fn mob_pathfinding_malus(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         mob: MobRef,
         kind: PathType,
     ) -> Option<f32> {
-        let Target::Mob(id) = self.native_entity_target(mob.entity())? else {
+        let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
         Some(
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -338,7 +317,7 @@ impl crate::game::ServerGame<'_> {
     /// own. False for a malus that is not finite, a stale or unavailable mob,
     /// the dragon, or on a client.
     pub(in crate::game) fn mob_set_pathfinding_malus(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         mob: MobRef,
         kind: PathType,
         malus: f32,
@@ -346,11 +325,10 @@ impl crate::game::ServerGame<'_> {
         if !malus.is_finite() {
             return false;
         }
-        let Some(Target::Mob(id)) = self.native_entity_target(mob.entity()) else {
+        let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .mobs
             .iter_mut()
@@ -364,15 +342,14 @@ impl crate::game::ServerGame<'_> {
     /// own AI — a goal's or a brain species' next `moveTo` — sets its own
     /// again, as in vanilla. False for a non-finite speed, a stale or
     /// unavailable mob, or on a client, and for the dragon.
-    pub(in crate::game) fn mob_set_navigation_speed(&mut self, mob: MobRef, speed: f64) -> bool {
+    pub(in crate::game) fn mob_set_navigation_speed(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: MobRef, speed: f64) -> bool {
         if !speed.is_finite() {
             return false;
         }
-        let Some(Target::Mob(id)) = self.native_entity_target(mob.entity()) else {
+        let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .mobs
             .iter_mut()

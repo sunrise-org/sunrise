@@ -21,7 +21,7 @@ pub(in crate::game) use sunrise_gameplay_common::painting_variants::{
 /// that `normal` points to.
 impl crate::game::ServerGame<'_> {
     /// `HangingEntityItem.useOn` for a painting against `hit`'s face.
-    pub fn place_painting(&mut self, hit: &Hit, stack: &ItemStack) -> bool {
+    pub fn place_painting(&mut self, lp: &mut crate::game::server_side::ServerTurn, hit: &Hit, stack: &ItemStack) -> bool {
         if &*stack.item != "minecraft:painting" {
             return false;
         }
@@ -56,13 +56,13 @@ impl crate::game::ServerGame<'_> {
                 continue;
             };
             (candidate.width, candidate.height) = (v.width, v.height);
-            if self.common.painting_survives(&candidate) {
+            if self.common.painting_survives(&lp.common, &candidate) {
                 fitting.push(v);
             }
         }
         // Nothing fits: CONSUME, which ItemStack.useOn still counts as a use.
         let Some(largest) = fitting.iter().map(|v| v.width * v.height).max() else {
-            self.award_stat("used", &stack.item, 1);
+            self.award_stat(lp, "used", &stack.item, 1);
             return true;
         };
         fitting.retain(|v| v.width * v.height >= largest);
@@ -79,8 +79,8 @@ impl crate::game::ServerGame<'_> {
         if let Some(v) = world_paintings!(self).of_stack(stack).cloned() {
             (candidate.variant, candidate.width, candidate.height) =
                 (Some(v.id), v.width, v.height);
-            if !self.common.painting_survives(&candidate) {
-                self.award_stat("used", &stack.item, 1);
+            if !self.common.painting_survives(&lp.common, &candidate) {
+                self.award_stat(lp, "used", &stack.item, 1);
                 return true;
             }
         }
@@ -101,18 +101,18 @@ impl crate::game::ServerGame<'_> {
         {
             (candidate.variant, candidate.width, candidate.height) =
                 (Some(v.id), v.width, v.height);
-            if !self.common.painting_survives(&candidate) {
-                self.award_stat("used", &stack.item, 1);
+            if !self.common.painting_survives(&lp.common, &candidate) {
+                self.award_stat(lp, "used", &stack.item, 1);
                 return true;
             }
         }
         if let sunrise_core::nbt::Tag::Compound(map) = &mut raw {
             map.remove(&"UUID".into());
         }
-        if self.hanging_place_cancelled("minecraft:painting", pos) {
+        if self.hanging_place_cancelled(lp, "minecraft:painting", pos) {
             return true;
         }
-        self.common.lv.persist.raw.insert(candidate.id, raw);
+        lp.common.lv.persist.raw.insert(candidate.id, raw);
         let (lo, hi) = candidate.bounds();
         let at = [
             (lo[0] + hi[0]) / 2.0,
@@ -122,18 +122,17 @@ impl crate::game::ServerGame<'_> {
         self.server_play_sound("minecraft:entity.painting.place", at, 1.0, 1.0);
         // HangingEntityItem.useOn: ENTITY_PLACE at the painting, by the player, before it is
         // added; ItemStack.useOn then counts the use.
-        let ctx = self.player_context(None);
-        self.post_game_event("minecraft:entity_place", at, ctx);
-        self.common.lv.entities.paintings.push(candidate);
-        self.common
-            .lv
+        let ctx = self.player_context(lp, None);
+        self.post_game_event(lp, "minecraft:entity_place", at, ctx);
+        lp.common.lv.entities.paintings.push(candidate);
+        lp.common.lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));
-        if !self.common.pl.creative {
-            self.consume_held();
+        if !lp.common.pl.creative {
+            self.consume_held(lp);
         }
-        self.award_stat("used", &stack.item, 1);
+        self.award_stat(lp, "used", &stack.item, 1);
         // HangingEntityItem.useOn returns SUCCESS: the hand swings.
         self.swing_arm();
         true
@@ -141,11 +140,11 @@ impl crate::game::ServerGame<'_> {
     /// `BlockAttachedEntity.hurtServer` -> `kill` and `dropItem`. False when a mod kept it
     /// (`native_hanging_break`): it stays at `index`.
     pub(in crate::game::server_side) fn break_painting(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         by_player: bool,
     ) -> bool {
-        self.break_painting_by(
+        self.break_painting_by(lp, 
             index,
             by_player,
             by_player.then_some(super::commands::Target::Player),
@@ -153,35 +152,35 @@ impl crate::game::ServerGame<'_> {
     }
     /// `BlockAttachedEntity.kill`: `ENTITY_DIE` at the painting, then `dropItem`.
     pub fn break_painting_by(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         by_player: bool,
         source: Option<super::commands::Target>,
     ) -> bool {
-        let Some((p, at)) = self.remove_painting(index, by_player) else {
+        let Some((p, at)) = self.remove_painting(lp, index, by_player) else {
             return false;
         };
         // BlockAttachedEntity.kill, before dropItem.
-        self.entity_killed_event_by(at, source);
+        self.entity_killed_event_by(lp, at, source);
         let creative = match source {
-            Some(super::commands::Target::Player) => self.common.pl.creative,
+            Some(super::commands::Target::Player) => lp.common.pl.creative,
             Some(super::commands::Target::Guest(conn))
-                if self.server.pl.lan_acting == Some(conn) =>
+                if lp.pl.lan_acting == Some(conn) =>
             {
-                self.common.pl.creative
+                lp.common.pl.creative
             }
             Some(super::commands::Target::Guest(conn)) => {
                 self.command_guest(conn).is_some_and(|g| g.creative())
             }
-            _ => by_player && self.common.pl.creative,
+            _ => by_player && lp.common.pl.creative,
         };
         self.drop_painting(p, at, creative);
         true
     }
     /// `BlockAttachedEntity.tick`: a painting whose `survives()` failed is
     /// `discard()`ed and drops its item, with no game event.
-    pub(in crate::game::server_side) fn discard_painting(&mut self, index: usize) -> bool {
-        let Some((p, at)) = self.remove_painting(index, false) else {
+    pub(in crate::game::server_side) fn discard_painting(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize) -> bool {
+        let Some((p, at)) = self.remove_painting(lp, index, false) else {
             return false;
         };
         self.drop_painting(p, at, false);
@@ -217,26 +216,24 @@ impl crate::game::ServerGame<'_> {
     /// The removal `kill` and `discard` share: the mod hook, the entity, its
     /// chunk's save mark and the centre of its box.
     pub(in crate::game::server_side) fn remove_painting(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         by_player: bool,
     ) -> Option<(Painting, [f64; 3])> {
         let (id, pos) = (
-            self.common.lv.entities.paintings[index].id,
-            self.common.lv.entities.paintings[index].pos,
+            lp.common.lv.entities.paintings[index].id,
+            lp.common.lv.entities.paintings[index].pos,
         );
-        if self.hanging_break_cancelled("minecraft:painting", pos, by_player) {
+        if self.hanging_break_cancelled(lp, "minecraft:painting", pos, by_player) {
             return None;
         }
         // Found again by id after the listener: gone, nothing is removed.
-        let index = self
-            .common
-            .lv
+        let index = lp.common.lv
             .entities
             .paintings
             .iter()
             .position(|p| p.id == id)?;
-        let p = self.common.lv.entities.paintings.remove(index);
+        let p = lp.common.lv.entities.paintings.remove(index);
         crate::game::record_departure!(self.common.lv.dim, p.id, "minecraft:painting", None);
         let (lo, hi) = p.bounds();
         let at = [
@@ -244,25 +241,23 @@ impl crate::game::ServerGame<'_> {
             (lo[1] + hi[1]) / 2.0,
             (lo[2] + hi[2]) / 2.0,
         ];
-        self.common
-            .lv
+        lp.common.lv
             .world
             .modified
             .insert((p.pos[0] >> 4, p.pos[2] >> 4));
         Some((p, at))
     }
     /// BlockAttachedEntity.tick: check survival every 100 ticks.
-    pub fn tick_paintings(&mut self) {
+    pub fn tick_paintings(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         // ServerLevel.tick: only entities in entity-ticking chunks tick.
-        let ticking = self.entity_ticking_area();
+        let ticking = self.entity_ticking_area(lp);
         let mut round = self.native_tick_round();
         // The painting whose tick just ended: it hears its Post before the next one's Pre.
         let mut told = None;
         // EntityTickList copy-on-iterate: while a listener may remove paintings, the round visits
         // the paintings that were there when it began, each found again by its join.
         let joins: Option<Vec<_>> = round.told_listening().then(|| {
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .paintings
                 .iter()
@@ -273,48 +268,44 @@ impl crate::game::ServerGame<'_> {
         let mut i = 0;
         loop {
             if let Some(id) = told.take() {
-                self.native_tick_post_one(&round, id, "minecraft:painting");
+                self.native_tick_post_one(lp, &round, id, "minecraft:painting");
             }
             if joins.is_some() {
                 let Some(&join) = turns.next() else { break };
-                let Some(at) = self.common.lv.entities.paintings.locate(join) else {
+                let Some(at) = lp.common.lv.entities.paintings.locate(join) else {
                     continue;
                 };
                 i = at;
-            } else if i >= self.common.lv.entities.paintings.len() {
+            } else if i >= lp.common.lv.entities.paintings.len() {
                 break;
             }
-            let (lo, hi) = self.common.lv.entities.paintings[i].bounds();
+            let (lo, hi) = lp.common.lv.entities.paintings[i].bounds();
             let centre = [0, 2].map(|k| ((lo[k] + hi[k]) / 2.0).floor() as i32);
             if !ticking(centre[0], centre[1]) {
                 i += 1;
                 continue;
             }
-            let id = self.common.lv.entities.paintings[i].id;
+            let id = lp.common.lv.entities.paintings[i].id;
             // ServerLevel.tick skips an entity that `isRemoved`, here one whose removal is queued.
             let target = super::commands::Target::Painting(id);
-            if self.target_removed(&target)
-                || !self.native_tick_pre_one(&mut round, id, "minecraft:painting")
+            if self.target_removed(lp, &target)
+                || !self.native_tick_pre_one(lp, &mut round, id, "minecraft:painting")
             {
                 i += 1;
                 continue;
             }
             // The Pre's listener may have removed paintings, this one included.
-            if self.target_removed(&target) {
+            if self.target_removed(lp, &target) {
                 i += 1;
                 continue;
             }
-            if self
-                .common
-                .lv
+            if lp.common.lv
                 .entities
                 .paintings
                 .get(i)
                 .is_none_or(|p| p.id != id)
             {
-                let Some(now) = self
-                    .common
-                    .lv
+                let Some(now) = lp.common.lv
                     .entities
                     .paintings
                     .iter()
@@ -327,20 +318,20 @@ impl crate::game::ServerGame<'_> {
             told = Some(id);
             crate::game::record_turn!(self.common.lv.dim, id, "minecraft:painting", None);
             // `Entity.tickCount` is raised before the rest of the tick, and is not saved.
-            self.common.lv.entities.paintings[i].ticks =
-                self.common.lv.entities.paintings[i].ticks.saturating_add(1);
-            self.common.lv.entities.paintings[i].check_interval += 1;
-            if self.common.lv.entities.paintings[i].check_interval >= 100 {
-                self.common.lv.entities.paintings[i].check_interval = 0;
-                let p = self.common.lv.entities.paintings[i].clone();
-                if !self.common.painting_survives(&p) && self.discard_painting(i) {
+            lp.common.lv.entities.paintings[i].ticks =
+                lp.common.lv.entities.paintings[i].ticks.saturating_add(1);
+            lp.common.lv.entities.paintings[i].check_interval += 1;
+            if lp.common.lv.entities.paintings[i].check_interval >= 100 {
+                lp.common.lv.entities.paintings[i].check_interval = 0;
+                let p = lp.common.lv.entities.paintings[i].clone();
+                if !self.common.painting_survives(&lp.common, &p) && self.discard_painting(lp, i) {
                     continue;
                 }
             }
             i += 1;
         }
         if let Some(id) = told {
-            self.native_tick_post_one(&round, id, "minecraft:painting");
+            self.native_tick_post_one(lp, &round, id, "minecraft:painting");
         }
     }
 }

@@ -23,7 +23,7 @@ impl crate::game::ServerGame<'_> {
     /// Blocks, block-entity data and the template's own entities come through
     /// vanilla's placement.
     pub(in crate::game) fn level_place_template(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         source: &StructureTemplateSource,
         at: [i32; 3],
@@ -34,7 +34,7 @@ impl crate::game::ServerGame<'_> {
         let rotation =
             engine_rotation(rotation).ok_or(StructureTemplateError::UnsupportedTransform)?;
         let mirror = engine_mirror(mirror).ok_or(StructureTemplateError::UnsupportedTransform)?;
-        self.with_server_level_mut(
+        self.with_server_level_mut(lp, 
             level,
             StructureTemplateError::Unavailable,
             StructureTemplateError::Stale,
@@ -71,7 +71,7 @@ impl crate::game::ServerGame<'_> {
                 let area = template.bounding_box(at, rotation, local_pivot, mirror);
                 for cx in area.min[0] >> 4..=area.max[0] >> 4 {
                     for cz in area.min[2] >> 4..=area.max[2] >> 4 {
-                        if !game.common.lv.world.chunks.contains_key(&(cx, cz)) {
+                        if !lp.common.lv.world.chunks.contains_key(&(cx, cz)) {
                             return Err(StructureTemplateError::UnloadedChunk { chunk: [cx, cz] });
                         }
                     }
@@ -94,7 +94,7 @@ impl crate::game::ServerGame<'_> {
                     pivot: local_pivot,
                     ..settings
                 };
-                if !game.place_template_object(
+                if !game.place_template_object(lp, 
                     &template,
                     BlockPos::new(at[0], at[1], at[2]),
                     settings,

@@ -5,7 +5,7 @@ use super::*;
 impl crate::game::ServerGame<'_> {
     /// Remove entities with the chunks in `keys`, except for a family's
     /// normal exceptions (such as a boat the player is riding).
-    pub(super) fn unload_removed_entities(&mut self, keys: &HashSet<(i32, i32)>) {
+    pub(super) fn unload_removed_entities(&mut self, lp: &mut crate::game::server_side::ServerTurn, keys: &HashSet<(i32, i32)>) {
         let gone = |p: Vec3| keys.contains(&chunk_of(p));
         // Clear just the opt-out for rows that don't use `forget_entity` here.
         let keep_row = |id, at, transient: &mut HashSet<u32>| {
@@ -17,32 +17,31 @@ impl crate::game::ServerGame<'_> {
             }
         };
         let mut removed: Vec<u32> = Vec::new();
-        let riding = self.common.pl.riding;
+        let riding = lp.common.pl.riding;
         let ridden_roots: HashSet<_> = self
             .server
             .lan
             .iter()
             .flat_map(|host| host.hub.guests.iter())
-            .filter(|guest| guest.placed && guest.dimension == self.common.lv.dim.id())
+            .filter(|guest| guest.placed && guest.dimension == lp.common.lv.dim.id())
             .filter_map(|guest| guest.vehicle)
             .chain(riding)
-            .filter_map(|vehicle| self.riding_root(vehicle))
+            .filter_map(|vehicle| self.riding_root(lp, vehicle))
             .collect();
         // Resolve every passenger before any family is removed, so the real
         // root's chunk controls the whole tree even across storage families.
         let leaves = |id, at, mount: Option<u32>| {
-            let Some(root) = mount.and_then(|vehicle| self.riding_root(vehicle)) else {
+            let Some(root) = mount.and_then(|vehicle| self.riding_root(lp, vehicle)) else {
                 return !ridden_roots.contains(&id) && gone(at);
             };
-            !ridden_roots.contains(&root) && gone(self.saved_vehicle_position(root).unwrap_or(at))
+            !ridden_roots.contains(&root) && gone(self.saved_vehicle_position(lp, root).unwrap_or(at))
         };
         let leaving: HashSet<u32> = self
-            .mob_objects()
+            .mob_objects(lp)
             .filter(|m| leaves(m.core.id, m.core.position, m.extra.mount))
             .map(|m| m.core.id)
             .chain(
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .general
                     .rows
@@ -53,7 +52,7 @@ impl crate::game::ServerGame<'_> {
             .collect();
         #[cfg(feature = "state-digest")]
         let dim = self.common.lv.dim;
-        self.common.lv.entities.boats.retain(|b| {
+        lp.common.lv.entities.boats.retain(|b| {
             let keep = !gone(b.core.position) || ridden_roots.contains(&b.core.id);
             if !keep {
                 crate::game::record_departure!(
@@ -79,12 +78,11 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .crystals
-            .retain(|c| keep_row(c.id, c.position, &mut self.common.lv.persist.transient));
-        self.common.lv.entities.ominous_spawners.retain(|s| {
+            .retain(|c| keep_row(c.id, c.position, &mut lp.common.lv.persist.transient));
+        lp.common.lv.entities.ominous_spawners.retain(|s| {
             let keep = !gone(Vec3::new(s.position[0], s.position[1], s.position[2]));
             if !keep {
                 crate::game::record_departure!(
@@ -97,9 +95,7 @@ impl crate::game::ServerGame<'_> {
             }
             keep
         });
-        if self
-            .common
-            .lv
+        if lp.common.lv
             .entities
             .dragon
             .as_ref()
@@ -114,9 +110,9 @@ impl crate::game::ServerGame<'_> {
                     Some("unloaded_to_chunk")
                 );
             }
-            self.discard_resident_dragon();
+            self.discard_resident_dragon(lp);
         }
-        self.common.lv.entities.carts.retain(|c| {
+        lp.common.lv.entities.carts.retain(|c| {
             let keep = !gone(c.core.position) || ridden_roots.contains(&c.core.id);
             if !keep {
                 crate::game::record_departure!(
@@ -129,7 +125,7 @@ impl crate::game::ServerGame<'_> {
             }
             keep
         });
-        self.common.lv.entities.fangs.list.retain(|f| {
+        lp.common.lv.entities.fangs.list.retain(|f| {
             let keep = !gone(Vec3::new(f.pos[0], f.pos[1], f.pos[2]));
             if !keep {
                 crate::game::record_departure!(
@@ -142,7 +138,7 @@ impl crate::game::ServerGame<'_> {
             }
             keep
         });
-        self.server.lv.others.0.retain(|o| {
+        lp.lv.others.0.retain(|o| {
             let keep = !gone(o.position) || ridden_roots.contains(&o.id);
             if !keep {
                 crate::game::record_departure!(
@@ -155,7 +151,7 @@ impl crate::game::ServerGame<'_> {
             }
             keep
         });
-        self.common.lv.entities.armor_stands.retain(|a| {
+        lp.common.lv.entities.armor_stands.retain(|a| {
             let keep = !gone(a.core.position) || ridden_roots.contains(&a.core.id);
             if !keep {
                 crate::game::record_departure!(
@@ -168,7 +164,7 @@ impl crate::game::ServerGame<'_> {
             }
             keep
         });
-        self.common.lv.entities.item_frames.retain(|f| {
+        lp.common.lv.entities.item_frames.retain(|f| {
             let (lo, hi) = f.bounds();
             let keep = !gone(Vec3::new(
                 (lo[0] + hi[0]) / 2.0,
@@ -190,7 +186,7 @@ impl crate::game::ServerGame<'_> {
             }
             keep
         });
-        self.common.lv.entities.paintings.retain(|p| {
+        lp.common.lv.entities.paintings.retain(|p| {
             let keep = !gone(painting_center(p));
             if !keep {
                 crate::game::record_departure!(
@@ -203,7 +199,7 @@ impl crate::game::ServerGame<'_> {
             }
             keep
         });
-        self.common.lv.entities.cushions.retain(|c| {
+        lp.common.lv.entities.cushions.retain(|c| {
             let keep = !gone(c.position);
             if !keep {
                 crate::game::record_departure!(
@@ -218,7 +214,7 @@ impl crate::game::ServerGame<'_> {
         });
         // The potion clouds written above leave with their chunk; a
         // dragon's breath (no potion) was not written and stays.
-        self.common.lv.entities.breath_clouds.retain(|c| {
+        lp.common.lv.entities.breath_clouds.retain(|c| {
             let keep = c.potion.is_none() || !gone(Vec3::new(c.at[0], c.at[1], c.at[2]));
             if !keep {
                 crate::game::record_departure!(
@@ -232,7 +228,7 @@ impl crate::game::ServerGame<'_> {
             keep
         });
         // Lightning bolts never save (`EntityType.noSave()`); drop them when their chunk unloads.
-        self.common.lv.entities.bolts.retain(|b| {
+        lp.common.lv.entities.bolts.retain(|b| {
             let keep = !gone(Vec3::new(b.at[0], b.at[1], b.at[2]));
             if !keep {
                 crate::game::record_departure!(
@@ -245,7 +241,7 @@ impl crate::game::ServerGame<'_> {
             }
             keep
         });
-        self.common.lv.entities.mobs.retain(|m| {
+        lp.common.lv.entities.mobs.retain(|m| {
             let keep = !leaving.contains(&m.core.id);
             if !keep {
                 crate::game::record_departure!(
@@ -258,8 +254,8 @@ impl crate::game::ServerGame<'_> {
             }
             keep
         });
-        self.evict_refused_admission_objects(&leaving, &ridden_roots, &mut removed);
-        self.common.lv.entities.dropped.retain(|e| {
+        self.evict_refused_admission_objects(lp, &leaving, &ridden_roots, &mut removed);
+        lp.common.lv.entities.dropped.retain(|e| {
             let keep = !gone(e.core.position);
             if !keep {
                 crate::game::record_departure!(
@@ -285,17 +281,17 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        self.common.lv.entities.orbs.retain(|o| {
+        lp.common.lv.entities.orbs.retain(|o| {
             keep_row(
                 o.core.id,
                 o.core.position,
-                &mut self.common.lv.persist.transient,
+                &mut lp.common.lv.persist.transient,
             )
         });
         // Unloaded with their chunk: PersistentEntitySectionManager.stopTracking.
-        self.native_leaves_flush();
+        self.native_leaves_flush(lp);
         // the ones saved with the chunk go with it (a trident too, unsaved).
-        self.common.lv.entities.projectiles.retain(|p| {
+        lp.common.lv.entities.projectiles.retain(|p| {
             let leaves = entity_nbt::saved_with_chunk(p) || p.arrow.is_some();
             let keep = !leaves || !gone(p.core.position);
             if !keep {
@@ -322,11 +318,11 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        self.common.lv.entities.falling.retain(|f| {
+        lp.common.lv.entities.falling.retain(|f| {
             keep_row(
                 f.core.id,
                 f.core.position,
-                &mut self.common.lv.persist.transient,
+                &mut lp.common.lv.persist.transient,
             )
         });
         #[cfg(feature = "state-digest")]
@@ -342,11 +338,11 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        self.common.lv.entities.rockets.retain(|r| {
+        lp.common.lv.entities.rockets.retain(|r| {
             keep_row(
                 r.core.id,
                 r.core.position,
-                &mut self.common.lv.persist.transient,
+                &mut lp.common.lv.persist.transient,
             )
         });
         #[cfg(feature = "state-digest")]
@@ -362,11 +358,11 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        self.common.lv.entities.tridents.retain(|t| {
+        lp.common.lv.entities.tridents.retain(|t| {
             keep_row(
                 t.core.id,
                 t.core.position,
-                &mut self.common.lv.persist.transient,
+                &mut lp.common.lv.persist.transient,
             )
         });
         #[cfg(feature = "state-digest")]
@@ -382,14 +378,14 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        self.common.lv.entities.tnts.retain(|t| {
+        lp.common.lv.entities.tnts.retain(|t| {
             keep_row(
                 t.core.id,
                 t.core.position,
-                &mut self.common.lv.persist.transient,
+                &mut lp.common.lv.persist.transient,
             )
         });
-        self.common.lv.entities.general.rows.retain(|row| {
+        lp.common.lv.entities.general.rows.retain(|row| {
             let keep = !leaving.contains(&row.core.id);
             if !keep {
                 crate::game::record_departure!(
@@ -402,38 +398,36 @@ impl crate::game::ServerGame<'_> {
             }
             keep
         });
-        self.common
-            .lv
+        lp.common.lv
             .persist
             .anon
             .retain(|_, (at, _)| !keys.contains(&chunk_of(*at)));
         for id in removed {
-            self.forget_entity(id);
+            self.forget_entity(lp, id);
         }
     }
 
     #[inline(always)]
     fn evict_refused_admission_objects(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         leaving: &HashSet<u32>,
         ridden_roots: &HashSet<u32>,
         removed: &mut Vec<u32>,
     ) {
-        self.common.lv.persist.retain_off_level_payloads(|id, _| {
+        lp.common.lv.persist.retain_off_level_payloads(|id, _| {
             let keep = !leaving.contains(id);
             if !keep {
                 removed.push(*id);
             }
             keep
         });
-        if !self.common.lv.persist.off_level.is_empty() {
+        if !lp.common.lv.persist.off_level.is_empty() {
             // Rejected boats and carts have no section and survive only while ridden.
             let ridden: HashSet<u32> = self
-                .mob_objects()
+                .mob_objects(lp)
                 .filter_map(|m| m.extra.mount)
                 .chain(
-                    self.common
-                        .lv
+                    lp.common.lv
                         .entities
                         .general
                         .rows
@@ -443,8 +437,7 @@ impl crate::game::ServerGame<'_> {
                 )
                 .chain(ridden_roots.iter().copied())
                 .collect();
-            self.common
-                .lv
+            lp.common.lv
                 .persist
                 .retain_off_level_payloads(|id, object| {
                     let keep = object.as_mob().is_some() || ridden.contains(id);

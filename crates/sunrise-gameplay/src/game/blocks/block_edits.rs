@@ -27,17 +27,17 @@ impl ServerGame<'_> {
     /// a run naming a palette entry
     /// or filter past the end, or more than 65536 filters, and nothing is
     /// made.
-    pub fn apply_block_edit(&mut self, edit: &BlockEdit) -> Result<u64, BlockEditError> {
+    pub fn apply_block_edit(&mut self, lp: &mut crate::game::server_side::ServerTurn, edit: &BlockEdit) -> Result<u64, BlockEditError> {
         let sunrise_gameplay_common::game::api_values::block_edit::PreparedBlockEdit {
             palette,
             filters,
         } = sunrise_gameplay_common::game::api_values::block_edit::prepare(edit)?;
         let runs = resolve_runs(edit, &palette, filters.len(), |h, x, z| {
-            self.common.edit_height(h, x, z)
+            self.common.edit_height(&lp.common, h, x, z)
         })?;
         // (what the registry, the tags and the facts tell of a state, beside the world being changed)
-        self.ensure_stateful_entity_table();
-        let stateful = self.common.lv.world.block_entities.stateful_entities();
+        self.ensure_stateful_entity_table(lp);
+        let stateful = lp.common.lv.world.block_entities.stateful_entities();
         let registry = self.common.pack.assets.registry;
         // (the tags as `block_matches` reads them for commands)
         let world_items = match &self.server.world_tables.0 {
@@ -46,7 +46,7 @@ impl ServerGame<'_> {
         };
         let tags = [&self.common.res.items().block_tags, &world_items.block_tags];
         let facts = self.common.res.facts();
-        let watched = std::mem::take(&mut self.common.lv.world.watched);
+        let watched = std::mem::take(&mut lp.common.lv.world.watched);
         let matches = |f: usize, s| filters[f].matches(registry, tags, BlockStateId(s));
         let track = |s| {
             let f = facts.get(BlockStateId(s));
@@ -57,8 +57,8 @@ impl ServerGame<'_> {
         };
         let mut steps = StrictBlockSteps::new();
         let (out, publication) =
-            if let Some(frame) = self.common.transactions.level_frame(self.common.lv.dim) {
-                let (out, publication) = self.common.lv.world.stage_edit_runs(
+            if let Some(frame) = self.common.transactions.level_frame(lp.common.lv.dim) {
+                let (out, publication) = lp.common.lv.world.stage_edit_runs(
                     &runs,
                     matches,
                     track,
@@ -84,9 +84,9 @@ impl ServerGame<'_> {
                 );
                 (out, Some(publication))
             } else {
-                (self.common.lv.world.edit_runs(&runs, matches, track), None)
+                (lp.common.lv.world.edit_runs(&runs, matches, track), None)
             };
-        self.common.lv.world.watched = watched;
+        lp.common.lv.world.watched = watched;
         // The block entities the new blocks bring, as `native_set_block` makes them (a mod block's own,
         // included), in the order `replace_block_entities` takes them: the positions needing a fresh entity.
         let resources = Arc::clone(&self.common.res);
@@ -97,10 +97,8 @@ impl ServerGame<'_> {
             .iter()
             .filter(|&&((x, y, z), old, new)| {
                 name(old) != name(new)
-                    || (!self.common.lv.world.block_entities.is_taken(&(x, y, z))
-                        && !self
-                            .common
-                            .lv
+                    || (!lp.common.lv.world.block_entities.is_taken(&(x, y, z))
+                        && !lp.common.lv
                             .world
                             .block_entities
                             .get(&(x, y, z))
@@ -109,17 +107,15 @@ impl ServerGame<'_> {
             .map(|&(_, _, new)| BlockStateId(new))
             .collect();
         let mut made =
-            make_block_entities(&wanted, |state| self.new_block_entity_for_state(*state))
+            make_block_entities(&wanted, |state| self.new_block_entity_for_state(lp, *state))
                 .into_iter();
         if publication.is_some() {
             // Keep the original row, including absence, before the strict writer creates or
             // removes a resident. Keep its drops suppressed just as in an immediate bulk edit.
             for &(pos, old, new) in &out.tracked {
                 if name(old) != name(new)
-                    || (!self.common.lv.world.block_entities.is_taken(&pos)
-                        && !self
-                            .common
-                            .lv
+                    || (!lp.common.lv.world.block_entities.is_taken(&pos)
+                        && !lp.common.lv
                             .world
                             .block_entities
                             .get(&pos)
@@ -130,14 +126,14 @@ impl ServerGame<'_> {
             }
         }
         let removed = replace_block_entities(
-            &mut self.common.lv.world,
+            &mut lp.common.lv.world,
             &out.tracked,
             |s| facts.get(BlockStateId(s)).name.clone(),
             |_| made.next().flatten(),
             publication.as_ref().map(|_| &mut steps),
         );
         if let Some(publication) = publication {
-            self.after_commit(
+            self.after_commit(lp, 
                 sunrise_gameplay_common::game::transactions::After::BulkBlocks(
                     publication,
                     out.tracked,
@@ -147,24 +143,24 @@ impl ServerGame<'_> {
             );
         } else {
             for pos in removed {
-                self.jukebox_removed(pos);
+                self.jukebox_removed(lp, pos);
             }
         }
         Ok(out.changed)
     }
 
     pub(in crate::game::server_side) fn publish_bulk_edit(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         publication: BulkPublication,
         tracked: Vec<Tracked>,
         removed: Vec<[i32; 3]>,
     ) {
-        self.common.lv.world.publish_bulk(publication);
+        lp.common.lv.world.publish_bulk(publication);
         for (pos, old, new) in tracked {
-            publish_tracked(&mut self.common.lv.world, pos, old, new);
+            publish_tracked(&mut lp.common.lv.world, pos, old, new);
         }
         for pos in removed {
-            self.jukebox_removed(pos);
+            self.jukebox_removed(lp, pos);
         }
     }
 }

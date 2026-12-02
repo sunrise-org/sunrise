@@ -34,7 +34,7 @@ impl crate::game::ServerGame<'_> {
     /// listens. A moved destination is not block-checked and doesn't fire
     /// again.
     pub(in crate::game::server_side) fn respawn_position(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         found: Respawn,
         missing: Option<RespawnConfig>,
@@ -48,7 +48,7 @@ impl crate::game::ServerGame<'_> {
         let (mut level, mut position) = (found.dim.level(), original);
         let (mut yaw, mut pitch) = (found.yaw, found.pitch);
         let mut copy = missing.is_none();
-        self.with_cloning_player(conn, CloneScope::LendBody, |game, lp| {
+        self.with_cloning_player(lp, conn, CloneScope::LendBody, |game, lp| {
             let player = game.player(uuid)?;
             game.native_player_respawn_position(mod_api::__private::PlayerRespawnPositionCall {
                 player,

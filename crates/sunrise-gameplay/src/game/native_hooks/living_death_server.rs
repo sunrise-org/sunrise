@@ -24,7 +24,7 @@ impl crate::game::ServerGame<'_> {
         cancel
     }
     /// `LivingEntity.die`: a veto skips its whole tail, without supplying revive health.
-    pub(crate) fn mob_death_canceled(&mut self, mob: &sunrise_sim::mobs::Mob) -> bool {
+    pub(crate) fn mob_death_canceled(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: &sunrise_sim::mobs::Mob) -> bool {
         if mob.death_canceled {
             return true;
         }
@@ -35,8 +35,8 @@ impl crate::game::ServerGame<'_> {
             .accepted_hit
             .as_ref()
             .filter(|hit| hit.belongs_to(mob.last_damage));
-        let (_, causing) = self.mob_damage_source(mob);
-        let attack = self.attack_of(causing as i32);
+        let (_, causing) = self.mob_damage_source(lp, mob);
+        let attack = self.attack_of(lp, causing as i32);
         let fallback = mob.last_damage.map_or(
             HurtSource {
                 damage_type: "minecraft:generic",
@@ -56,9 +56,7 @@ impl crate::game::ServerGame<'_> {
         let mut cancel = false;
         self.native_living_death(mob.core.id, &kind, &source, weapon.as_ref(), &mut cancel);
         if cancel
-            && let Some(body) = self
-                .common
-                .lv
+            && let Some(body) = lp.common.lv
                 .entities
                 .mobs
                 .iter_mut()

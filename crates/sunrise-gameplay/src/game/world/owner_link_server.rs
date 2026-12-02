@@ -22,8 +22,8 @@ pub fn test_owner_request(
 
 impl crate::game::ServerGame<'_> {
     /// Answers one request of the window, on the server thread.
-    pub fn serve_owner_request(&mut self, request: OwnerRequest) {
-        self.dispatch_owner_request(
+    pub fn serve_owner_request(&mut self, lp: &mut crate::game::server_side::ServerTurn, request: OwnerRequest) {
+        self.dispatch_owner_request(lp, 
             request,
             #[cfg(feature = "test-support")]
             &mut |_| panic!("no client handoff on the server thread"),
@@ -32,7 +32,7 @@ impl crate::game::ServerGame<'_> {
 
     #[inline(always)]
     pub(in crate::game) fn dispatch_owner_request(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         request: OwnerRequest,
         #[cfg(feature = "test-support")] handoff: &mut ClientHandoff<'_>,
     ) {
@@ -44,7 +44,7 @@ impl crate::game::ServerGame<'_> {
                 let _ = reply.send(self.unpublish());
             }
             OwnerRequest::LanStatus(reply) => {
-                let _ = reply.send(self.lan_status());
+                let _ = reply.send(self.lan_status(lp));
             }
             OwnerRequest::ServerOptions(reply) => {
                 let _ = reply.send(self.server_options());
@@ -54,7 +54,7 @@ impl crate::game::ServerGame<'_> {
                 wanted,
                 done,
             } => {
-                let outcome = self.apply_world_options_server(&before, &wanted);
+                let outcome = self.apply_world_options_server(lp, &before, &wanted);
                 let _ = done.send(outcome);
             }
             OwnerRequest::SetPregen(enabled) => self.set_pregen_commands(enabled),
@@ -76,7 +76,7 @@ impl crate::game::ServerGame<'_> {
                 self.stop_server_capture(reason, reply)
             }
             OwnerRequest::MarkServerCapture(name) => self.mark_server_capture(&name),
-            OwnerRequest::Control(request) => self.serve_control_request(request),
+            OwnerRequest::Control(request) => self.serve_control_request(lp, request),
             #[cfg(any())]
             OwnerRequest::InTest(task) => task(self),
             #[cfg(feature = "test-support")]
@@ -88,13 +88,13 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Answers one agent-control ask, on the server thread.
-    fn serve_control_request(&mut self, request: ControlRequest) {
+    fn serve_control_request(&mut self, lp: &mut crate::game::server_side::ServerTurn, request: ControlRequest) {
         match request {
             ControlRequest::Blocks { lo, hi, reply } => {
-                let _ = reply.send(self.in_owner_level(|g, lp| g.blocks_json(lo, hi)));
+                let _ = reply.send(self.in_owner_level(lp, |g, lp| g.blocks_json(&lp.common, lo, hi)));
             }
             ControlRequest::Simulation(reply) => {
-                let _ = reply.send(self.in_owner_level(|g, lp| {
+                let _ = reply.send(self.in_owner_level(lp, |g, lp| {
                     json!({ "game_time": g.lv.world.game_time, "projectiles": g.projectiles_status() })
                 }));
             }
@@ -103,10 +103,10 @@ impl crate::game::ServerGame<'_> {
                 let _ = done.send(());
             }
             ControlRequest::ConsoleCommand { command, reply } => {
-                let _ = reply.send(self.owner_console_command(&command));
+                let _ = reply.send(self.owner_console_command(lp, &command));
             }
             ControlRequest::SetDayTime { time, done } => {
-                self.common.lv.world.day_time = time;
+                lp.common.lv.world.day_time = time;
                 let _ = done.send(());
             }
             ControlRequest::Summon {
@@ -129,10 +129,10 @@ impl crate::game::ServerGame<'_> {
                 let _ = reply.send(self.in_owner_level(|g, lp| g.control_mobs_at(radius, center)));
             }
             ControlRequest::HurtLog(reply) => {
-                let _ = reply.send(self.control_hurt_log());
+                let _ = reply.send(self.control_hurt_log(lp));
             }
             ControlRequest::Save { all, reply } => {
-                let _ = reply.send(self.control_save(all).map_err(|e| e.to_string()));
+                let _ = reply.send(self.control_save(lp, all).map_err(|e| e.to_string()));
             }
             ControlRequest::BlockCommand { words, reply } => {
                 let words: Vec<&str> = words.iter().map(String::as_str).collect();
@@ -141,9 +141,9 @@ impl crate::game::ServerGame<'_> {
                 let _ = reply.send(out);
             }
             ControlRequest::ServerSide(reply) => {
-                let _ = reply.send(self.server_side());
+                let _ = reply.send(self.server_side(lp));
             }
-            ControlRequest::MemorySample(request) => request.collect(|| self.server_side()),
+            ControlRequest::MemorySample(request) => request.collect(|| self.server_side(lp)),
             ControlRequest::SetOp { name, level, reply } => {
                 let _ = reply.send(self.lan_set_op(&name, level));
             }
@@ -223,22 +223,22 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn apply_world_options_server(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         before: &Snapshot,
         wanted: &Snapshot,
     ) -> (bool, Option<u16>) {
         if wanted.difficulty != before.difficulty {
             let name = sunrise_sim::world_options::DIFFICULTIES[usize::from(wanted.difficulty) & 3];
-            self.as_console(|g, lp| g.run_command(&format!("difficulty {name}")));
+            self.as_console(lp, |g, lp| g.run_command(lp, &format!("difficulty {name}")));
         }
         if wanted.locked && !before.locked {
             self.common.level.difficulty_locked = true;
         }
         if wanted.default_mode != before.default_mode {
-            self.set_default_game_mode(wanted.default_mode);
+            self.set_default_game_mode(lp, wanted.default_mode);
         }
         if wanted.personal_mode != before.personal_mode {
-            self.set_owner_mode(wanted.personal_mode);
+            self.set_owner_mode(lp, wanted.personal_mode);
         }
         if wanted.cheats != before.cheats {
             self.set_allow_commands(wanted.cheats);
@@ -257,7 +257,7 @@ impl crate::game::ServerGame<'_> {
                 });
             }
         } else if settings_changed {
-            self.lan_apply_settings(wanted.guest_commands, wanted.force);
+            self.lan_apply_settings(lp, wanted.guest_commands, wanted.force);
         }
         (closed, self.published_port())
     }

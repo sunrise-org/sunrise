@@ -11,7 +11,7 @@ pub(in crate::game) fn millis(nanos: u64) -> String {
 impl crate::game::ServerGame<'_> {
     /// `/stopwatch` (StopwatchCommand).
     pub(in crate::game::server_side) fn cmd_stopwatch(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: &str,
         ctx: &Context,
     ) -> R<i32> {
@@ -26,7 +26,7 @@ impl crate::game::ServerGame<'_> {
                 if !sw.create(&name) {
                     return Err(err("commands.stopwatch.already_exists", &[&name]));
                 }
-                self.feedback(Text::translate(
+                self.feedback(lp, Text::translate(
                     "commands.stopwatch.create.success",
                     &[arg()],
                 ));
@@ -38,7 +38,7 @@ impl crate::game::ServerGame<'_> {
                     _ => 1.0,
                 };
                 let t = sw.elapsed_seconds(&name).ok_or_else(missing)?;
-                self.feedback(Text::translate(
+                self.feedback(lp, Text::translate(
                     "commands.stopwatch.query",
                     &[arg(), Text::literal(format!("{t:?}"))],
                 ));
@@ -48,7 +48,7 @@ impl crate::game::ServerGame<'_> {
                 if !sw.restart(&name) {
                     return Err(missing());
                 }
-                self.feedback(Text::translate(
+                self.feedback(lp, Text::translate(
                     "commands.stopwatch.restart.success",
                     &[arg()],
                 ));
@@ -58,7 +58,7 @@ impl crate::game::ServerGame<'_> {
                 if !sw.remove(&name) {
                     return Err(missing());
                 }
-                self.feedback(Text::translate(
+                self.feedback(lp, Text::translate(
                     "commands.stopwatch.remove.success",
                     &[arg()],
                 ));
@@ -67,7 +67,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `/tick` (TickCommand) over the game clock.
-    pub(in crate::game::server_side) fn cmd_tick(&mut self, id: &str, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
         let t = |key: &str, args: &[Text]| Text::translate(key, args);
         let lit = |s: String| Text::literal(s);
         let time = match ctx.get("time") {
@@ -81,7 +81,7 @@ impl crate::game::ServerGame<'_> {
                     _ => 20.0,
                 };
                 self.set_tick_rate(rate);
-                self.feedback(t(
+                self.feedback(lp, t(
                     "commands.tick.rate.success",
                     &[lit(format_fixed(f64::from(rate), 1))],
                 ));
@@ -93,8 +93,8 @@ impl crate::game::ServerGame<'_> {
                 let busy = millis(self.common.clock.average_nanos());
                 let rate_text = format_fixed(f64::from(rate), 1);
                 if self.common.clock.sprinting() {
-                    self.feedback_unbroadcast(t("commands.tick.status.sprinting", &[]));
-                    self.feedback_unbroadcast(t(
+                    self.feedback_unbroadcast(lp, t("commands.tick.status.sprinting", &[]));
+                    self.feedback_unbroadcast(lp, t(
                         "commands.tick.query.rate.sprinting",
                         &[lit(rate_text), lit(busy)],
                     ));
@@ -107,8 +107,8 @@ impl crate::game::ServerGame<'_> {
                     } else {
                         "commands.tick.status.running"
                     };
-                    self.feedback_unbroadcast(t(status, &[]));
-                    self.feedback_unbroadcast(t(
+                    self.feedback_unbroadcast(lp, t(status, &[]));
+                    self.feedback_unbroadcast(lp, t(
                         "commands.tick.query.rate.running",
                         &[lit(rate_text), lit(busy), lit(millis(target))],
                     ));
@@ -123,7 +123,7 @@ impl crate::game::ServerGame<'_> {
                         .copied()
                         .unwrap_or(0)
                 };
-                self.feedback_unbroadcast(t(
+                self.feedback_unbroadcast(lp, t(
                     "commands.tick.query.percentiles",
                     &[
                         lit(millis(at(0.5))),
@@ -136,9 +136,9 @@ impl crate::game::ServerGame<'_> {
             }
             "tick.sprint" => {
                 if self.common.clock.start_sprint(time as u32) {
-                    self.feedback(t("commands.tick.sprint.stop.success", &[]));
+                    self.feedback(lp, t("commands.tick.sprint.stop.success", &[]));
                 }
-                self.feedback(t("commands.tick.status.sprinting", &[]));
+                self.feedback(lp, t("commands.tick.status.sprinting", &[]));
                 Ok(1)
             }
             "tick.sprint.stop" => {
@@ -147,7 +147,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 self.sprint_report(&report);
                 self.on_tick_rate_changed();
-                self.feedback(t("commands.tick.sprint.stop.success", &[]));
+                self.feedback(lp, t("commands.tick.sprint.stop.success", &[]));
                 Ok(1)
             }
             "tick.freeze" | "tick.unfreeze" => {
@@ -160,7 +160,7 @@ impl crate::game::ServerGame<'_> {
                     self.common.clock.stop_step();
                 }
                 self.common.clock.set_frozen(freeze);
-                self.feedback(t(
+                self.feedback(lp, t(
                     if freeze {
                         "commands.tick.status.frozen"
                     } else {
@@ -174,22 +174,22 @@ impl crate::game::ServerGame<'_> {
                 if !self.common.clock.start_step(time as u32) {
                     return Err(err("commands.tick.step.fail", &[]));
                 }
-                self.feedback(t("commands.tick.step.success", &[lit(time.to_string())]));
+                self.feedback(lp, t("commands.tick.step.success", &[lit(time.to_string())]));
                 Ok(1)
             }
             _ => {
                 if !self.common.clock.stop_step() {
                     return Err(err("commands.tick.step.stop.fail", &[]));
                 }
-                self.feedback(t("commands.tick.step.stop.success", &[]));
+                self.feedback(lp, t("commands.tick.step.stop.success", &[]));
                 Ok(1)
             }
         }
     }
     /// The report `/tick sprint` prints when a sprint ends. Each caller then
     /// runs `on_tick_rate_changed`, as `ServerTickRateManager.finishTickSprint` does.
-    pub(in crate::game::server_side) fn sprint_report(&mut self, report: &SprintReport) {
-        self.feedback(Text::translate(
+    pub(in crate::game::server_side) fn sprint_report(&mut self, lp: &mut crate::game::server_side::ServerTurn, report: &SprintReport) {
+        self.feedback(lp, Text::translate(
             "commands.tick.sprint.report",
             &[
                 Text::literal(report.ticks_per_second.to_string()),

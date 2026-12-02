@@ -8,7 +8,7 @@ use sunrise_world::damage_source::DamageTypeId;
 impl crate::game::ServerGame<'_> {
     /// `ItemEntity.hurtServer`: the item branch reached by `DamageCommand.damage`.
     pub fn hurt_item_entity(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         amount: f32,
         damage_type: &str,
@@ -16,9 +16,7 @@ impl crate::game::ServerGame<'_> {
         causing: Option<Target>,
         position: Option<[f64; 3]>,
     ) -> bool {
-        let Some(index) = self
-            .common
-            .lv
+        let Some(index) = lp.common.lv
             .entities
             .dropped
             .iter()
@@ -52,27 +50,23 @@ impl crate::game::ServerGame<'_> {
             (hurt, deferred)
         });
         if let Some((ty, at)) = deferred {
-            let contents = if let Some(k) = self
-                .common
-                .lv
+            let contents = if let Some(k) = lp.common.lv
                 .entities
                 .dropped
                 .iter()
                 .position(|item| item.core.id == id)
             {
-                self.destroy_item_entity_drops(k, &ty)
+                self.destroy_item_entity_drops(lp, k, &ty)
             } else {
                 Vec::new()
             };
-            if let Some(k) = self
-                .common
-                .lv
+            if let Some(k) = lp.common.lv
                 .entities
                 .dropped
                 .iter()
                 .position(|item| item.core.id == id)
             {
-                self.common.lv.entities.dropped.remove(k);
+                lp.common.lv.entities.dropped.remove(k);
                 crate::game::record_departure!(
                     self.common.lv.dim,
                     id,
@@ -86,7 +80,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn hurt_lent_item_entity(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         item: &mut ItemEntity,
         amount: f32,
         damage_type: &str,
@@ -113,14 +107,14 @@ impl crate::game::ServerGame<'_> {
             position,
             direct_type: None,
         };
-        if self.item_damage_kind(id, source, causing).is_none()
+        if self.item_damage_kind(lp, id, source, causing).is_none()
             || !self.item_stack_takes_damage(&item.stack, damage_type)
         {
             return false;
         }
         mark_item_hurt(item, amount);
         let at = item.core.position;
-        self.post_item_damage(at, causing);
+        self.post_item_damage(lp, at, causing);
         if item.health <= 0 {
             if mod_api::__private::item_listens(mod_api::HookId::ItemDestroyed, &item.stack.item) {
                 self.server.item_destroyed_damage = Some((item.core.id, damage_type.to_owned()));
@@ -135,22 +129,22 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn item_damage_kind(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         source: HurtSource<'_>,
         causing: Option<Target>,
     ) -> Option<DamageTypeId> {
         let damage_type = source.damage_type;
         let kind = self.common.health_resources.damage.id(damage_type)?;
-        let vanilla = self.resident_item_or_orb_immune(
+        let vanilla = self.resident_item_or_orb_immune(lp, 
             id,
             "minecraft:item",
             kind,
-            self.creative_source_of(causing),
+            self.creative_source_of(lp, causing),
         );
         if crate::game::server_side::entity_server::damage_level_of!(lp; 
             self,
-            self.server.pl.combat.0.attack(),
+            lp.pl.combat.0.attack(),
             no_push,
             None
         )
@@ -176,15 +170,15 @@ impl crate::game::ServerGame<'_> {
         self.stack_can_be_hurt_by(stack, damage_type) != Some(false)
     }
 
-    fn post_item_damage(&mut self, at: Vec3, causing: Option<Target>) {
-        self.sculk_prepare();
+    fn post_item_damage(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: Vec3, causing: Option<Target>) {
+        self.sculk_prepare(lp);
         let who = match causing {
             Some(Target::Player) => Some(Who::Player),
             Some(Target::Mob(id)) => Some(Who::Mob(id)),
             _ => None,
         };
-        let context = self.who_context(who, None);
-        self.post_game_event("minecraft:entity_damage", [at.x, at.y, at.z], context);
+        let context = self.who_context(lp, who, None);
+        self.post_game_event(lp, "minecraft:entity_damage", [at.x, at.y, at.z], context);
     }
 }
 

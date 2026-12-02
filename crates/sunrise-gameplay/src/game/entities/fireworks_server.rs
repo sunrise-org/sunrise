@@ -20,14 +20,14 @@ use {
 pub(in crate::game) mod impact;
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game::server_side) fn advance_rocket(&mut self, r: &mut Rocket) -> ProjectileHit {
+    pub(in crate::game::server_side) fn advance_rocket(&mut self, lp: &mut crate::game::server_side::ServerTurn, r: &mut Rocket) -> ProjectileHit {
         // Entity.commonTick's setOldPosAndRot: where updateRotation eases from.
         r.previous = r.core.position;
         r.previous_rotation = r.rotation;
         // Projectile.tick: the first tick posts the shot, with its owner.
         if !r.has_been_shot {
             let at = [r.core.position.x, r.core.position.y, r.core.position.z];
-            self.projectile_shoot_event(r.owner, r.guest, at);
+            self.projectile_shoot_event(lp, r.owner, r.guest, at);
             r.has_been_shot = true;
         }
         // Projectile.tick: whether it has left its owner's vehicle tree, before it moves.
@@ -37,7 +37,7 @@ impl crate::game::ServerGame<'_> {
                 .bounds()
                 .expand_towards(r.core.velocity)
                 .inflate(Vec3::new(1.0, 1.0, 1.0));
-            r.left_owner = owner.is_none_or(|o| self.outside_owner_collision_range(o, reach));
+            r.left_owner = owner.is_none_or(|o| self.outside_owner_collision_range(lp, o, reach));
         }
         // Entity.baseTick (updateFluidInteraction): water resets the fall,
         // entering it after the first tick splashes, currents push it; lava
@@ -48,14 +48,14 @@ impl crate::game::ServerGame<'_> {
             r.core.position,
             r.core.position.y + f64::from(0.2125_f32),
             &mut r.core.velocity,
-            &self.common.lv.world,
+            &lp.common.lv.world,
             &self.common.res.motion().fluids,
             &self.common.loop_context,
         );
         if water > 0.0 {
             r.fall_distance = 0.0;
             if !r.was_touching_water && !r.first_tick {
-                self.rocket_splash(r, before);
+                self.rocket_splash(lp, r, before);
             }
         }
         r.was_touching_water = water > 0.0;
@@ -84,23 +84,23 @@ impl crate::game::ServerGame<'_> {
                 r.core.position = pos;
                 r.core.velocity = vel;
             }
-            hit = self.rocket_struck(r, r.core.velocity, owner);
+            hit = self.rocket_struck(lp, r, r.core.velocity, owner);
         } else if r.attached {
-            self.follow_own_player(r);
-            hit = self.rocket_struck(r, r.core.velocity, owner);
+            self.follow_own_player(lp, r);
+            hit = self.rocket_struck(lp, r, r.core.velocity, owner);
         } else {
             // getHitResultOnMoveVector before the move.
-            hit = self.rocket_struck(r, r.next_motion(), owner);
+            hit = self.rocket_struck(lp, r, r.next_motion(), owner);
             let mut scene = SceneCollisions {
-                world: &self.common.lv.world,
+                world: &lp.common.lv.world,
                 binding: self.common.collision,
                 subject: None,
             };
             if let Some(flight) = r.free_flight(&mut scene, &self.common.loop_context) {
-                self.rocket_moved(r, flight, water > 0.0);
+                self.rocket_moved(lp, r, flight, water > 0.0);
             }
         }
-        self.entity_powder_snow_particles(
+        self.entity_powder_snow_particles(lp, 
             r.previous,
             r.core.position,
             r.bounds(),
@@ -110,7 +110,7 @@ impl crate::game::ServerGame<'_> {
         hit
     }
     pub fn new_rocket(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         at: Vec3,
         stack: &ItemStack,
         attached: bool,
@@ -118,8 +118,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Rocket {
         let (flight, explosions) = fireworks_of(stack);
         let id = self.take_entity_id();
-        self.common
-            .lv
+        lp.common.lv
             .persist
             .uuids
             .insert(id, sunrise_sim::save::insecure_uuid(own));
@@ -155,11 +154,9 @@ impl crate::game::ServerGame<'_> {
     }
     /// `FireworkRocketItem.use` while gliding: drop the player's leads, then a
     /// rocket attached to the player.
-    pub fn boost_firework(&mut self, stack: &ItemStack) -> bool {
+    pub fn boost_firework(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack) -> bool {
         if &*stack.item != "minecraft:firework_rocket"
-            || !self
-                .common
-                .pl
+            || !lp.common.pl
                 .player
                 .as_ref()
                 .is_some_and(|p| p.fall_flying)
@@ -170,34 +167,32 @@ impl crate::game::ServerGame<'_> {
         // drops anything `playSound(null, player, LEAD_BREAK, NEUTRAL, 1, 1)`.
         // The entity overload follows the player and excludes nobody, including
         // the guest whose action is running while its hub is swapped out.
-        if self.drop_all_leash_connections() {
+        if self.drop_all_leash_connections(lp) {
             self.play_player_bound_sound("minecraft:item.lead.break", 6, 1.0, 1.0, false);
         }
-        let at = self
-            .common
-            .pl
+        let at = lp.common.pl
             .player
             .as_ref()
             .map_or(Vec3::ZERO, |p| p.position);
-        let mut rocket = self.new_rocket(at, stack, true, &mut random_source::entity());
+        let mut rocket = self.new_rocket(lp, at, stack, true, &mut random_source::entity());
         rocket.owner = Some(Who::Player);
-        rocket.guest = self.server.pl.lan_acting;
-        self.common.lv.entities.rockets.push(rocket);
-        if !self.common.pl.creative {
-            self.consume_held();
+        rocket.guest = lp.pl.lan_acting;
+        lp.common.lv.entities.rockets.push(rocket);
+        if !lp.common.pl.creative {
+            self.consume_held(lp);
         }
-        self.award_stat("used", "minecraft:firework_rocket", 1);
+        self.award_stat(lp, "used", "minecraft:firework_rocket", 1);
         self.swing_arm();
         if let (Some(player), Some(name)) = (
-            self.server.pl.lan_acting_uuid,
-            self.server.pl.lan_acting_name.clone(),
+            lp.pl.lan_acting_uuid,
+            lp.pl.lan_acting_name.clone(),
         ) {
             self.native_player_elytra_boost(player, &name);
         }
         true
     }
     /// `FireworkRocketEntity.explode` and `dealExplosionDamage`.
-    pub fn explode_rocket(&mut self, r: &Rocket) {
+    pub fn explode_rocket(&mut self, lp: &mut crate::game::server_side::ServerTurn, r: &Rocket) {
         let at = [r.core.position.x, r.core.position.y, r.core.position.z];
         // FireworkRocketEntity.explode broadcasts before discard. Send now:
         // tick_lan removes missing tracked entities before flushing effects.
@@ -208,17 +203,17 @@ impl crate::game::ServerGame<'_> {
                 .entity_event(r.core.id as i32, FIREWORK_EXPLODE_EVENT);
         }
         // `this.gameEvent(GameEvent.EXPLODE, this.getOwner())`, before the blast.
-        self.rocket_explode_event(r.owner, r.guest, at);
+        self.rocket_explode_event(lp, r.owner, r.guest, at);
         if !r.explosions.is_empty() {
             let damage = 5.0 + r.explosions.len() as f32 * 2.0;
             let from = r.core.position;
             // `attachedToEntity` takes the full damage first, before the AABB LivingEntity sweep.
             let boosted = r.guest.filter(|_| r.attached);
             if r.attached && boosted.is_none() {
-                self.rocket_hurt_player(from, damage);
+                self.rocket_hurt_player(lp, from, damage);
             }
             if let Some(conn) = boosted {
-                self.as_guest(conn, |g, lp| g.rocket_hurt_player(from, damage));
+                self.as_guest(lp, conn, |g, lp| g.rocket_hurt_player(lp, from, damage));
             }
             let reach = r.bounds().inflate(Vec3::new(5.0, 5.0, 5.0));
             enum SplashTarget {
@@ -231,13 +226,11 @@ impl crate::game::ServerGame<'_> {
             let mut candidates: Vec<(sunrise_sim::projectiles::TargetOrder, SplashTarget)> =
                 Vec::new();
             if !(r.attached && boosted.is_none())
-                && !self.common.spectator()
-                && let Some(p) = self.player_view()
+                && !self.common.spectator(&lp.common)
+                && let Some(p) = self.player_view(lp)
                 && p.bounds.intersects(reach)
             {
-                let pos = self
-                    .common
-                    .pl
+                let pos = lp.common.pl
                     .player
                     .as_ref()
                     .map_or(Vec3::ZERO, |pl| pl.position);
@@ -261,7 +254,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
             }
-            for m in self.common.lv.entities.mobs.iter() {
+            for m in lp.common.lv.entities.mobs.iter() {
                 if !m.removed && m.bounds().intersects(reach) {
                     candidates.push((
                         sunrise_sim::projectiles::TargetOrder::entity(
@@ -272,9 +265,7 @@ impl crate::game::ServerGame<'_> {
                     ));
                 }
             }
-            if let Some(d) = self
-                .common
-                .lv
+            if let Some(d) = lp.common.lv
                 .entities
                 .dragon
                 .as_ref()
@@ -286,7 +277,7 @@ impl crate::game::ServerGame<'_> {
                     SplashTarget::Dragon,
                 ));
             }
-            for a in self.common.lv.entities.armor_stands.iter() {
+            for a in lp.common.lv.entities.armor_stands.iter() {
                 if a.bounds().intersects(reach) {
                     candidates.push((
                         sunrise_sim::projectiles::TargetOrder::entity(
@@ -301,7 +292,7 @@ impl crate::game::ServerGame<'_> {
             let owner = r.owner;
             let by = (owner == Some(Who::Player)).then(|| {
                 r.guest
-                    .map_or_else(|| self.acting_player(), FightWho::Guest)
+                    .map_or_else(|| self.acting_player(lp), FightWho::Guest)
             });
             let causing = match owner {
                 Some(Who::Player) => Some(r.guest.map_or(
@@ -313,15 +304,14 @@ impl crate::game::ServerGame<'_> {
             };
             for (_, target) in candidates {
                 match target {
-                    SplashTarget::Host => self.rocket_blast_player(from, damage),
+                    SplashTarget::Host => self.rocket_blast_player(lp, from, damage),
                     SplashTarget::Guest(conn) => {
-                        self.as_guest(conn, |g, lp| g.rocket_blast_player(from, damage));
+                        self.as_guest(lp, conn, |g, lp| g.rocket_blast_player(lp, from, damage));
                     }
                     SplashTarget::Mob(id) => {
                         let hit = {
-                            let world = self.mob_world_base(&[]);
-                            self.common
-                                .lv
+                            let world = self.mob_world_base(lp, &[]);
+                            lp.common.lv
                                 .entities
                                 .mobs
                                 .iter()
@@ -349,8 +339,8 @@ impl crate::game::ServerGame<'_> {
                             let hits = [hit];
                             if let Some(conn) = r.guest.filter(|_| owner.is_some()) {
                                 let ran = self
-                                    .as_guest(conn, |g, lp| {
-                                        g.rocket_hurt_mobs(&hits, r.core.id, owner, at)
+                                    .as_guest(lp, conn, |g, lp| {
+                                        g.rocket_hurt_mobs(lp, &hits, r.core.id, owner, at)
                                     })
                                     .is_some();
                                 if ran
@@ -359,9 +349,7 @@ impl crate::game::ServerGame<'_> {
                                         .hub
                                         .guest(conn)
                                         .is_some_and(|guest| guest.participates_online())
-                                    && self
-                                        .common
-                                        .lv
+                                    && lp.common.lv
                                         .entities
                                         .mobs
                                         .iter()
@@ -370,21 +358,20 @@ impl crate::game::ServerGame<'_> {
                                     host.mob_players.insert(hit.0, conn);
                                 }
                                 if !ran {
-                                    self.rocket_hurt_mobs(&hits, r.core.id, owner, at);
+                                    self.rocket_hurt_mobs(lp, &hits, r.core.id, owner, at);
                                 }
                             } else {
-                                self.rocket_hurt_mobs(&hits, r.core.id, owner, at);
+                                self.rocket_hurt_mobs(lp, &hits, r.core.id, owner, at);
                             }
                         }
                     }
                     SplashTarget::Dragon => {
-                        self.rocket_blast_dragon(from, damage, reach, by, r.core.id, owner);
+                        self.rocket_blast_dragon(lp, from, damage, reach, by, r.core.id, owner);
                     }
                     SplashTarget::Stand(id) => {
                         let sees = {
-                            let world = self.mob_world_base(&[]);
-                            self.common
-                                .lv
+                            let world = self.mob_world_base(lp, &[]);
+                            lp.common.lv
                                 .entities
                                 .armor_stands
                                 .iter()
@@ -409,7 +396,7 @@ impl crate::game::ServerGame<'_> {
                                 })
                         };
                         if sees {
-                            self.hurt_armor_stand(
+                            self.hurt_armor_stand(lp, 
                                 id,
                                 "minecraft:fireworks",
                                 causing,
@@ -429,31 +416,28 @@ impl crate::game::ServerGame<'_> {
     /// `shoot` gives the shot's velocity from the rocket's own random, after the
     /// constructor's draws (`asProjectile`, then `spawnProjectileUsingShoot`).
     pub(in crate::game::server_side) fn launch_angled_rocket(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         at: Vec3,
         stack: &ItemStack,
         owner: Option<Who>,
         shoot: impl FnOnce(&mut sunrise_core::random::LegacyRandom) -> Vec3,
     ) {
         let mut own = random_source::entity();
-        let mut rocket = self.new_rocket(at, stack, false, &mut own);
+        let mut rocket = self.new_rocket(lp, at, stack, false, &mut own);
         rocket.core.velocity = shoot(&mut own);
         rocket.turn_to_shot();
         rocket.angled = true;
         rocket.owner = owner;
-        rocket.guest = self
-            .server
-            .pl
+        rocket.guest = lp.pl
             .lan_acting
             .filter(|_| owner == Some(Who::Player));
-        self.common.lv.entities.rockets.push(rocket);
+        lp.common.lv.entities.rockets.push(rocket);
     }
     /// `FireworkRocketItem.useOn`: launch from the clicked point.
-    pub fn launch_firework(&mut self, hit: &Hit, stack: &ItemStack) -> bool {
+    pub fn launch_firework(&mut self, lp: &mut crate::game::server_side::ServerTurn, hit: &Hit, stack: &ItemStack) -> bool {
         if &*stack.item != "minecraft:firework_rocket"
             || use_on_passes(
-                self.common
-                    .pl
+                lp.common.pl
                     .player
                     .as_ref()
                     .is_some_and(|p| p.fall_flying),
@@ -466,28 +450,28 @@ impl crate::game::ServerGame<'_> {
             hit.point[1] + f64::from(hit.face[1]) * 0.15,
             hit.point[2] + f64::from(hit.face[2]) * 0.15,
         );
-        let mut rocket = self.new_rocket(at, stack, false, &mut random_source::entity());
+        let mut rocket = self.new_rocket(lp, at, stack, false, &mut random_source::entity());
         rocket.owner = Some(Who::Player);
-        rocket.guest = self.server.pl.lan_acting;
-        self.common.lv.entities.rockets.push(rocket);
-        if !self.common.pl.creative {
-            self.consume_held();
+        rocket.guest = lp.pl.lan_acting;
+        lp.common.lv.entities.rockets.push(rocket);
+        if !lp.common.pl.creative {
+            self.consume_held(lp);
         }
         // `ItemStack.useOn` awards ITEM_USED for `FireworkRocketItem.useOn`'s SUCCESS.
-        self.award_stat("used", "minecraft:firework_rocket", 1);
+        self.award_stat(lp, "used", "minecraft:firework_rocket", 1);
         self.swing_arm();
         true
     }
     /// `FireworkRocketEntity.dealExplosionDamage` on a player that is not the rocket's
     /// `attachedToEntity`: within 5 blocks, when the rocket sees its feet or
     /// its middle (`ClipContext.Block.COLLIDER`, no fluids).
-    pub(in crate::game::server_side) fn rocket_blast_player(&mut self, from: Vec3, damage: f32) {
+    pub(in crate::game::server_side) fn rocket_blast_player(&mut self, lp: &mut crate::game::server_side::ServerTurn, from: Vec3, damage: f32) {
         // The splash query uses EntitySelector.NO_SPECTATORS. The attached
         // target is hurt directly, without that query's exclusion.
-        if self.common.spectator() {
+        if self.common.spectator(&lp.common) {
             return;
         }
-        let Some(p) = self.common.pl.player.as_ref() else {
+        let Some(p) = lp.common.pl.player.as_ref() else {
             return;
         };
         let feet = p.position;
@@ -497,29 +481,29 @@ impl crate::game::ServerGame<'_> {
         }
         let height = f64::from(p.dimensions.height);
         let sees = {
-            let world = self.mob_world_base(&[]);
+            let world = self.mob_world_base(lp, &[]);
             (0..2).any(|step| {
                 let to = Vec3::new(feet.x, feet.y + height * 0.5 * f64::from(step), feet.z);
                 world.clear_between(from, to, false)
             })
         };
         if sees {
-            self.rocket_hurt_player(from, blast_damage(damage, from, feet));
+            self.rocket_hurt_player(lp, from, blast_damage(damage, from, feet));
         }
     }
     /// `FireworkRocketEntity.explode`'s game event: EXPLODE at the rocket, from
     /// its owner (`Projectile.getOwner`), a guest's rocket as theirs.
     pub(in crate::game::server_side) fn rocket_explode_event(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         mut owner: Option<Who>,
         guest: Option<u32>,
         at: [f64; 3],
     ) {
-        if let Some(conn) = guest.filter(|conn| self.server.pl.lan_acting != Some(*conn)) {
+        if let Some(conn) = guest.filter(|conn| lp.pl.lan_acting != Some(*conn)) {
             let posted = self
-                .as_guest(conn, |g, lp| {
-                    let ctx = g.who_context(owner, None);
-                    g.post_game_event("minecraft:explode", at, ctx);
+                .as_guest(lp, conn, |g, lp| {
+                    let ctx = g.who_context(lp, owner, None);
+                    g.post_game_event(lp, "minecraft:explode", at, ctx);
                 })
                 .is_some();
             if posted {
@@ -528,17 +512,17 @@ impl crate::game::ServerGame<'_> {
             // An owner who left cannot resolve to the host: no source entity.
             owner = None;
         }
-        let ctx = self.who_context(owner, None);
-        self.post_game_event("minecraft:explode", at, ctx);
+        let ctx = self.who_context(lp, owner, None);
+        self.post_game_event(lp, "minecraft:explode", at, ctx);
     }
     pub fn rocket_hurt_mobs(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         hits: &[(u32, f32)],
         rocket_id: u32,
         attacker: Option<Who>,
         at: [f64; 3],
     ) {
-        let mut attack = self.attack_of_who(attacker);
+        let mut attack = self.attack_of_who(lp, attacker);
         attack.projectile = Some(rocket_id as i32);
         attack.enchantment_direct = Some(sunrise_sim::health::EnchantmentActor {
             id: rocket_id as i32,
@@ -548,18 +532,18 @@ impl crate::game::ServerGame<'_> {
         attack.projectile_kind = sunrise_sim::health::DirectEntity::Projectile;
         attack.projectile_type = Some("minecraft:firework_rocket");
         for &(id, amount) in hits {
-            let plan = self.prepare_knockback_credit(id as i32, attacker, &attack);
+            let plan = self.prepare_knockback_credit(lp, id as i32, attacker, &attack);
             // The hit's causing entity, lent to its listeners beside the victim.
-            let causing = self.causer_id(attacker);
+            let causing = self.causer_id(lp, attacker);
             let decision = crate::game::entity_server::causer_decision!(lp; self, causing);
             let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
             if let Some(index) = self
                 .common
                 .mob_index
-                .find(&self.common.lv.entities.mobs, id)
+                .find(&lp.common.lv.entities.mobs, id)
             {
-                let before = self.common.lv.entities.mobs[index].health;
-                let join = self.common.lv.entities.mobs[index].core.join;
+                let before = lp.common.lv.entities.mobs[index].health;
+                let join = lp.common.lv.entities.mobs[index].core.join;
                 let (victim, lend) =
                     crate::game::entity_server::victim_and_causer!(lp; self, index, causing, decision);
                 let hurt = victim.damage(
@@ -567,17 +551,17 @@ impl crate::game::ServerGame<'_> {
                     amount,
                     Damage::fireworks(attacker, at),
                 );
-                let Some((index, hurt)) = self.complete_mob_hurt(index, hurt) else {
+                let Some((index, hurt)) = self.complete_mob_hurt(lp, index, hurt) else {
                     continue;
                 };
                 // LivingEntity.actuallyHurt posts after health loss, before death settlement.
-                if self.common.lv.entities.mobs[index].health < before {
-                    let pos = self.common.lv.entities.mobs[index]
+                if lp.common.lv.entities.mobs[index].health < before {
+                    let pos = lp.common.lv.entities.mobs[index]
                         .core
                         .position
                         .components();
-                    let ctx = self.who_context(Some(Who::Mob(id)), None);
-                    self.post_game_event("minecraft:entity_damage", pos, ctx);
+                    let ctx = self.who_context(lp, Some(Who::Mob(id)), None);
+                    self.post_game_event(lp, "minecraft:entity_damage", pos, ctx);
                 }
                 // LivingEntity.hurtServer: a player's rocket makes them the
                 // last player to hurt it (`setLastHurtByPlayer`), so its death
@@ -585,32 +569,32 @@ impl crate::game::ServerGame<'_> {
                 if let Some(index) = self
                     .common
                     .mob_index
-                    .find(&self.common.lv.entities.mobs, id)
-                    && self.common.lv.entities.mobs[index].core.join == join
+                    .find(&lp.common.lv.entities.mobs, id)
+                    && lp.common.lv.entities.mobs[index].core.join == join
                 {
                     if hurt && attacker == Some(Who::Player) {
-                        self.remember_mob_player_credit(id);
+                        self.remember_mob_player_credit(lp, id);
                     }
-                    self.finish_mob_damage_at(index);
+                    self.finish_mob_damage_at(lp, index);
                 }
             }
-            self.settle_mob_hurt(id);
+            self.settle_mob_hurt(lp, id);
         }
     }
     /// `hurtServer` with `damageSources().fireworks` from the rocket at
     /// `from`: the rocket is the direct entity, so the player is knocked away
     /// from it and the death message names it; creative and spectator
     /// players are immune.
-    pub(in crate::game::server_side) fn rocket_hurt_player(&mut self, from: Vec3, amount: f32) {
+    pub(in crate::game::server_side) fn rocket_hurt_player(&mut self, lp: &mut crate::game::server_side::ServerTurn, from: Vec3, amount: f32) {
         // Ability, spectator and death refusals belong to hurtServer, after
         // its invulnerability observation (also for an attached target).
         // No mob ever owns a rocket.
-        self.server.pl.combat.0.projectile_owner = None;
-        self.server.pl.combat.0.rocket_hit = true;
-        self.server.pl.combat.0.projectile_direct =
+        lp.pl.combat.0.projectile_owner = None;
+        lp.pl.combat.0.rocket_hit = true;
+        lp.pl.combat.0.projectile_direct =
             Some(Text::translate("entity.minecraft.firework_rocket", &[]));
         let at = [from.x, from.y, from.z];
-        self.hurt_player_from(
+        self.hurt_player_from(lp, 
             amount,
             Some(at),
             "minecraft:fireworks",
@@ -626,13 +610,13 @@ impl crate::game::ServerGame<'_> {
     /// resets the fall, as does a bubble column (whose push the rocket's
     /// `setDeltaMovement(movement2)` undoes).
     pub(in crate::game::server_side) fn rocket_moved(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         r: &mut Rocket,
         (from, wanted, moved, restored): (Vec3, Vec3, Vec3, Vec3),
         water: bool,
     ) {
-        let movement = r.flight_contact(self.common.body_motion(&game_side!(lp; self)), wanted, moved);
-        r.fall_distance = self.common.vehicle_fall_reset(r.fall_distance, from, moved);
+        let movement = r.flight_contact(self.common.body_motion(&lp.common, &game_side!(lp; self)), wanted, moved);
+        r.fall_distance = self.common.vehicle_fall_reset(&lp.common, r.fall_distance, from, moved);
         if !water && moved.y < 0.0 {
             r.fall_distance -= f64::from(moved.y as f32);
         }
@@ -642,9 +626,9 @@ impl crate::game::ServerGame<'_> {
                 // run for a rocket yet, nor for the other entities that are
                 // not living.
                 let p = r.core.position;
-                let state = self.landing_state(p, r.bounds());
+                let state = self.landing_state(lp, p, r.bounds());
                 let at = [p.x, p.y, p.z];
-                self.projectile_own_event(
+                self.projectile_own_event(lp, 
                     "minecraft:hit_ground",
                     r.owner,
                     r.guest,
@@ -655,7 +639,7 @@ impl crate::game::ServerGame<'_> {
             r.fall_distance = 0.0;
         }
         let entity = (r.core.id, "minecraft:firework_rocket");
-        let response = self.common.body_motion(&game_side!(lp; self)).restitute(
+        let response = self.common.body_motion(&lp.common, &game_side!(lp; self)).restitute(
             entity,
             movement,
             0.0,
@@ -663,9 +647,9 @@ impl crate::game::ServerGame<'_> {
             r.core.velocity,
             r.fall_distance,
         );
-        r.core.velocity = self.finish_body_restitution(entity, r.core.position, response);
+        r.core.velocity = self.finish_body_restitution(lp, entity, r.core.position, response);
         let side = game_side!(lp; self);
-        let motion = self.common.body_motion(&side);
+        let motion = self.common.body_motion(&lp.common, &side);
         motion.apply_block_speed(r.core.position, &mut r.core.velocity);
         let writes = self.body_step_on(
             entity,
@@ -682,7 +666,7 @@ impl crate::game::ServerGame<'_> {
         );
         let length = moved.length_squared();
         let recorded = length > 1.0e-7 || wanted.length_squared() - length < 1.0e-7;
-        let (world, facts) = (&self.common.lv.world, self.common.res.facts());
+        let (world, facts) = (&lp.common.lv.world, self.common.res.facts());
         let (registry, collision) = (self.common.pack.assets.registry, self.common.collision);
         let mut tops = Vec::new();
         let rocket = Rocket::bounds_at;
@@ -713,7 +697,7 @@ impl crate::game::ServerGame<'_> {
             r.stuck = multiplier;
         }
         for pos in tops {
-            self.bubble_column_particles(pos);
+            self.bubble_column_particles(lp, pos);
         }
         // FireworkRocketEntity.tick restores the pre-move delta after block effects.
         r.core.velocity = restored;
@@ -725,7 +709,7 @@ impl crate::game::ServerGame<'_> {
     /// `Entity.doWaterSplashEffect` of a rocket moving at `velocity`: the
     /// splash sound and particles (from a stand-in for the rocket's own
     /// random, as a dropped item's), then SPLASH.
-    pub(in crate::game::server_side) fn rocket_splash(&mut self, r: &Rocket, velocity: Vec3) {
+    pub(in crate::game::server_side) fn rocket_splash(&mut self, lp: &mut crate::game::server_side::ServerTurn, r: &Rocket, velocity: Vec3) {
         let seed = i64::from(r.core.id)
             .wrapping_mul(0x5DEECE66D)
             .wrapping_add(i64::from(r.life));
@@ -743,14 +727,14 @@ impl crate::game::ServerGame<'_> {
             self.server_apply_item_splash(splash);
         }
         let at = [r.core.position.x, r.core.position.y, r.core.position.z];
-        self.projectile_own_event("minecraft:splash", r.owner, r.guest, at, None);
+        self.projectile_own_event(lp, "minecraft:splash", r.owner, r.guest, at, None);
     }
     /// `ProjectileUtil.getHitResultOnMoveVector`: the nearest target on the
     /// move, short of the block it clips (`ClipContext.Block.COLLIDER`), each
     /// box grown by `computeMargin` (`tickCount` is the rocket's life plus
     /// one); else that block.
     pub(in crate::game::server_side) fn rocket_struck(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         r: &Rocket,
         motion: Vec3,
         owner: Option<Who>,
@@ -762,7 +746,7 @@ impl crate::game::ServerGame<'_> {
             include_guests: true,
             ..Default::default()
         };
-        let live = self.live_proj_world(query, &[]);
+        let live = self.live_proj_world(lp, query, &[]);
         let block = live.clip(from, to);
         let entity_end = block.map_or(to, |(at, ..)| at);
         let search_area = r
@@ -771,7 +755,7 @@ impl crate::game::ServerGame<'_> {
             .inflate(Vec3::new(1.0, 1.0, 1.0));
         let margin = compute_margin(r.life + 1);
         let mut best = NearestHit::new();
-        self.visit_projectile_targets(query, &[], |c| {
+        self.visit_projectile_targets(lp, query, &[], |c| {
             if !r.left_owner
                 && let Some(o) = owner
                 && self.in_same_vehicle_tree(o, c.who)
@@ -802,32 +786,30 @@ impl crate::game::ServerGame<'_> {
     }
     /// Refuse a removed target before carrying its owning slot into a tick clone.
     pub(in crate::game::server_side) fn store_rocket_back(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         rocket: Rocket,
     ) -> bool {
-        !self
-            .common
-            .lv
+        !lp.common.lv
             .persist
             .removals
             .contains(&super::commands::Target::Rocket(rocket.core.id))
-            && self.common.lv.entities.rockets.store_back(index, rocket)
+            && lp.common.lv.entities.rockets.store_back(index, rocket)
     }
     /// One tick of `r`, a clone of the resident rocket at `index`. Returns whether the
     /// rocket stays in the list; one that explodes or was removed has left it.
     pub(in crate::game::server_side) fn tick_rocket(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         mut r: Rocket,
     ) -> bool {
         let (id, join) = (r.core.id, r.core.join);
-        let hit = self.with_entity_held_out(id, |game, lp| game.advance_rocket(&mut r));
+        let hit = self.with_entity_held_out(lp, id, |game, lp| game.advance_rocket(lp, &mut r));
         let deflected = matches!(hit, ProjectileHit::Entity { who: Who::Mob(id), .. }
-            if self.lv.entities.mobs.iter().any(|m| m.core.id == id && m.alive() && m.species() == Species::Breeze));
+            if lp.common.lv.entities.mobs.iter().any(|m| m.core.id == id && m.alive() && m.species() == Species::Breeze));
         let canceled =
             if !deflected && !matches!(hit, ProjectileHit::None) && self.native_hears_impacts() {
-                let Some((rocket, canceled)) = self.rocket_impact(index, r, hit) else {
+                let Some((rocket, canceled)) = self.rocket_impact(lp, index, r, hit) else {
                     return false;
                 };
                 r = rocket;
@@ -845,7 +827,7 @@ impl crate::game::ServerGame<'_> {
         let terminal = explodes_on_hit || r.life + 1 > r.lifetime;
         let _save_lease = terminal.then(sunrise_sim::join_seq::visibility::PassLease::enter);
         if terminal {
-            let Some(mut owner) = self.common.lv.entities.rockets.extract(join) else {
+            let Some(mut owner) = lp.common.lv.entities.rockets.extract(join) else {
                 return false;
             };
             sunrise_sim::join_seq::store_back(&mut owner, r);
@@ -877,10 +859,10 @@ impl crate::game::ServerGame<'_> {
                 match hit {
                     ProjectileHit::Entity { who, at } => {
                         if let Who::Mob(id) = who {
-                            self.redirect_projectile(id, r.owner, r.owner_uuid, r.guest, None);
+                            self.redirect_projectile(lp, id, r.owner, r.owner_uuid, r.guest, None);
                         }
-                        self.explode_rocket(&r);
-                        self.projectile_landed_event(r.core.id, r.owner, [at.x, at.y, at.z]);
+                        self.explode_rocket(lp, &r);
+                        self.projectile_landed_event(lp, r.core.id, r.owner, [at.x, at.y, at.z]);
                     }
                     ProjectileHit::Block { pos, face, at } => {
                         if face != [0; 3] {
@@ -892,13 +874,13 @@ impl crate::game::ServerGame<'_> {
                                     kind: "minecraft:firework_rocket",
                                     position: r.core.position,
                                 };
-                            let _ = self.projectile_block_impact(&hitter, pos, at, face);
-                            self.target_block_hit(&hitter, pos, at, face);
+                            let _ = self.projectile_block_impact(lp, &hitter, pos, at, face);
+                            self.target_block_hit(lp, &hitter, pos, at, face);
                         }
                         if !r.explosions.is_empty() {
-                            self.explode_rocket(&r);
+                            self.explode_rocket(lp, &r);
                         }
-                        self.projectile_block_landed_event(r.core.id, r.owner, pos);
+                        self.projectile_block_landed_event(lp, r.core.id, r.owner, pos);
                     }
                     ProjectileHit::None => {}
                 }
@@ -913,9 +895,9 @@ impl crate::game::ServerGame<'_> {
         r.life += 1;
         if terminal {
             if !explodes_on_hit {
-                self.explode_rocket(&r);
+                self.explode_rocket(lp, &r);
             }
-            self.common.lv.entities.rockets.retire_extracted(id, join);
+            lp.common.lv.entities.rockets.retire_extracted(id, join);
             crate::game::record_departure!(
                 self.common.lv.dim,
                 id,
@@ -925,37 +907,35 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let (from, to) = (r.previous, r.core.position);
-        if !self.store_rocket_back(index, r) {
+        if !self.store_rocket_back(lp, index, r) {
             return false;
         }
-        self.entity_section_step(id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
+        self.entity_section_step(lp, id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
         true
     }
-    pub fn tick_rockets(&mut self) {
-        let ticking = self.entity_ticking_area();
+    pub fn tick_rockets(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let ticking = self.entity_ticking_area(lp);
         let mut i = 0;
-        while i < self.common.lv.entities.rockets.len() {
+        while i < lp.common.lv.entities.rockets.len() {
             // ServerLevel.tick: only entities in entity-ticking chunks tick.
-            let at = self.common.lv.entities.rockets[i].core.position;
+            let at = lp.common.lv.entities.rockets[i].core.position;
             if !ticking(at.x.floor() as i32, at.z.floor() as i32) {
-                self.common.lv.entities.rockets[i].previous = at;
+                lp.common.lv.entities.rockets[i].previous = at;
                 i += 1;
                 continue;
             }
             // Like falling blocks and boats, tick an unbound clone while the resident
             // owner keeps its slot: extracting and reinserting every rocket shifts the
             // list tail twice per entity, which is O(n^2) for a crowd of rockets.
-            let id = self.common.lv.entities.rockets[i].core.id;
-            let rocket = self.common.lv.entities.rockets[i].clone();
+            let id = lp.common.lv.entities.rockets[i].core.id;
+            let rocket = lp.common.lv.entities.rockets[i].clone();
             crate::game::record_turn!(self.common.lv.dim, id, "minecraft:firework_rocket", None);
-            let kept = self.tick_rocket(i, rocket);
+            let kept = self.tick_rocket(lp, i, rocket);
             // A hook may have added or removed rockets: resume right after this one
             // where it stands, or at `i` when it is gone.
             i = if !kept {
                 i
-            } else if self
-                .common
-                .lv
+            } else if lp.common.lv
                 .entities
                 .rockets
                 .get(i)
@@ -963,8 +943,7 @@ impl crate::game::ServerGame<'_> {
             {
                 i + 1
             } else {
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .rockets
                     .iter()

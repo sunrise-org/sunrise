@@ -19,7 +19,7 @@ impl crate::game::ServerGame<'_> {
     /// A proxy's `player-*` request; the reply is one JSON line, `{"ok": true, ...}` or
     /// `{"error": "..."}`. Each request writes one line to the log with what became of it
     /// (`arrivals::request_log`): a hand-over that failed leaves a trace.
-    pub(super) fn player_request(&mut self, verb: &str, args: &str) -> Value {
+    pub(super) fn player_request(&mut self, lp: &mut crate::game::server_side::ServerTurn, verb: &str, args: &str) -> Value {
         // The name is read before the request runs: a release or a drop takes the player away.
         let name = args
             .split_whitespace()
@@ -35,7 +35,7 @@ impl crate::game::ServerGame<'_> {
                     .find(|g| g.uuid == uuid)
                     .map(|g| g.name.clone())
             });
-        let reply = self.run_player_request(verb, args);
+        let reply = self.run_player_request(lp, verb, args);
         let (level, line) = arrivals::request_log(verb, name.as_deref(), args, &reply);
         super::log(level, &line);
         reply
@@ -126,7 +126,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    fn run_player_request(&mut self, verb: &str, args: &str) -> Value {
+    fn run_player_request(&mut self, lp: &mut crate::game::server_side::ServerTurn, verb: &str, args: &str) -> Value {
         let Some(host) = self.server.lan.as_ref() else {
             return json!({ "error": "the server is not open to players" });
         };
@@ -142,8 +142,8 @@ impl crate::game::ServerGame<'_> {
                 Some(host) => arrivals::drop_request(&mut host.hub, args),
                 None => json!({ "error": "the server is not open to players" }),
             },
-            "player-export" => self.player_export(args),
-            "player-import" => self.player_import(args),
+            "player-export" => self.player_export(lp, args),
+            "player-import" => self.player_import(lp, args),
             "player-confirm" => self.player_confirm(args),
             "player-release" => match self.server.lan.as_mut() {
                 Some(host) => arrivals::release_request(&mut host.hub, args),
@@ -157,7 +157,7 @@ impl crate::game::ServerGame<'_> {
     /// (the cursor stack and the crafting grids go back into the inventory), then answers with the
     /// player's record (`arrivals::export_record`). With `freeze`, a hand-over starts: the player's
     /// own inputs stop being acted on until it ends, and a later export answers with the same record.
-    fn player_export(&mut self, args: &str) -> Value {
+    fn player_export(&mut self, lp: &mut crate::game::server_side::ServerTurn, args: &str) -> Value {
         let mut parts = args.split_whitespace();
         let Some(uuid) = parts.next().and_then(arrivals::parse_uuid) else {
             return json!({ "error": "player-export needs the player's unique id" });
@@ -170,14 +170,14 @@ impl crate::game::ServerGame<'_> {
         if parts.next().is_some() {
             return json!({ "error": "player-export takes a unique id and at most freeze" });
         }
-        self.export_from(uuid, freeze)
+        self.export_from(lp, uuid, freeze)
     }
 
     /// `player-import <uuid> <json>`: applies a record to the held player (`lan/import.rs`), with
     /// its advancements and statistics, which need the game's tree and counters, and the mods'
     /// attachments. Unless the request says `"place": false`, it then places the player as
     /// `player-confirm` does, its file written first.
-    fn player_import(&mut self, args: &str) -> Value {
+    fn player_import(&mut self, lp: &mut crate::game::server_side::ServerTurn, args: &str) -> Value {
         let Some((id, request)) = args.trim().split_once(char::is_whitespace) else {
             return json!({ "error": "player-import needs a unique id and a request" });
         };
@@ -200,16 +200,16 @@ impl crate::game::ServerGame<'_> {
             .then(|| self.server.levels.0.parked.get(&Dim::from_id(&dimension)))
             .flatten();
         let ticking = parked.map_or_else(
-            || self.server.lv.chunk_ticking.tickets.levels(),
+            || lp.lv.chunk_ticking.tickets.levels(),
             |p| p.ticket_levels(),
         );
         let world: &sunrise_level::world::World = match parked {
             Some(p) => &p.lv.world,
-            None => &self.common.lv.world,
+            None => &lp.common.lv.world,
         };
         let streaming: &sunrise_level::chunk_streamer::ChunkState = match parked {
             Some(p) => &p.server.streaming,
-            None => &self.server.lv.streaming,
+            None => &lp.lv.streaming,
         };
         let in_place = parked.is_some() || dimension == hub.config.dimension;
         let Some(host) = self.server.lan.as_mut() else {
@@ -385,7 +385,7 @@ impl crate::game::ServerGame<'_> {
         self.announce_login(uuid, name);
     }
 
-    fn export_from(&mut self, uuid: u128, freeze: bool) -> Value {
+    fn export_from(&mut self, lp: &mut crate::game::server_side::ServerTurn, uuid: u128, freeze: bool) -> Value {
         let host = self.server.lan.as_ref().expect("server host is present");
         let i = match arrivals::check_exportable(&host.hub, uuid) {
             Ok(i) => i,
@@ -405,13 +405,13 @@ impl crate::game::ServerGame<'_> {
         let window = host.hub.guests[i].menu.as_ref().map(|m| m.window);
         // The menu closes in the player's own level, as when it leaves (`game/network/lan/mod.rs`'s close of
         // every guest): a chest's lid, a villager's trade and a dropped cursor stack belong there.
-        let back = self.common.lv.dim;
+        let back = lp.common.lv.dim;
         let level = Dim::from_id(&host.hub.guests[i].dimension);
-        if let Err(e) = self.enter_level(level) {
+        if let Err(e) = self.enter_level(lp, level) {
             return json!({ "error": format!("the player's level could not be opened: {e}") });
         }
         let hold = self.guest_close_menus_for_save(conn);
-        if let Err(e) = self.enter_level(back) {
+        if let Err(e) = self.enter_level(lp, back) {
             log::error!("could not reopen {}: {e}", back.id());
         }
         let host = self.server.lan.as_mut().expect("server host is present");

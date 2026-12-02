@@ -26,22 +26,22 @@ impl ServerGame<'_> {
     /// `pos`: a wet block gives nausea; a dormant one counts down, then gives
     /// nausea; an erupting one pushes entities, then counts down; a continuous
     /// one pushes entities. A dry block has no ticker.
-    pub(in crate::game) fn tick_potent_sulfur(&mut self, pos: Pos) -> Result<()> {
-        let Some((state, geyser)) = self.common.potent_sulfur_state(pos) else {
+    pub(in crate::game) fn tick_potent_sulfur(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) -> Result<()> {
+        let Some((state, geyser)) = self.common.potent_sulfur_state(&lp.common, pos) else {
             return Ok(());
         };
         match geyser {
             Geyser::Dry => {}
-            Geyser::Wet => self.server_nausea_effect_ticker(pos),
+            Geyser::Wet => self.server_nausea_effect_ticker(lp, pos),
             Geyser::Dormant => {
-                self.server_waiting_countdown_ticker(pos, state, geyser)?;
-                self.server_nausea_effect_ticker(pos);
+                self.server_waiting_countdown_ticker(lp, pos, state, geyser)?;
+                self.server_nausea_effect_ticker(lp, pos);
             }
             Geyser::Erupting => {
-                self.launch_entity_ticker(pos);
-                self.server_waiting_countdown_ticker(pos, state, geyser)?;
+                self.launch_entity_ticker(lp, pos);
+                self.server_waiting_countdown_ticker(lp, pos, state, geyser)?;
             }
-            Geyser::Continuous => self.launch_entity_ticker(pos),
+            Geyser::Continuous => self.launch_entity_ticker(lp, pos),
         }
         Ok(())
     }
@@ -49,34 +49,34 @@ impl ServerGame<'_> {
     /// `PotentSulfurBlockEntity.SERVER_NAUSEA_EFFECT_TICKER`: every 10 ticks,
     /// the living entities near the source block that its gas reaches (at
     /// their eyes) get nausea for 4 seconds.
-    pub fn server_nausea_effect_ticker(&mut self, pos: Pos) {
-        if self.common.lv.world.game_time % EFFECT_APPLICATION_FREQUENCY_TICKS != 0 {
+    pub fn server_nausea_effect_ticker(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) {
+        if lp.common.lv.world.game_time % EFFECT_APPLICATION_FREQUENCY_TICKS != 0 {
             return;
         }
-        let Some(source) = self.common.potent_sulfur_source(pos) else {
+        let Some(source) = self.common.potent_sulfur_source(&lp.common, pos) else {
             return;
         };
         let area = nearby_living_area(source);
         for player in self
-            .fight_players()
+            .fight_players(lp)
             .into_iter()
             .filter(|p| p.alive && p.bounds.intersects(area))
         {
-            self.as_fight_player(player.who, |g, lp| g.apply_nausea_effect_to_player(source));
+            self.as_fight_player(lp, player.who, |g, lp| g.apply_nausea_effect_to_player(lp, source));
         }
         let mut near = Vec::new();
-        if !self.mobs_in_pass(area, &mut near) {
-            near.extend(0..self.common.lv.entities.mobs.len() as u32);
+        if !self.mobs_in_pass(lp, area, &mut near) {
+            near.extend(0..lp.common.lv.entities.mobs.len() as u32);
         }
         let level = SulfurLevel::new(
-            &self.common.lv.world,
+            &lp.common.lv.world,
             self.common.res.facts(),
             self.common.collision,
         );
         // The gas reads blocks only, so the mobs it reaches can be found
         // before any gets its effect.
         near.retain(|&j| {
-            let mob = &self.common.lv.entities.mobs[j as usize];
+            let mob = &lp.common.lv.entities.mobs[j as usize];
             mob.alive()
                 && mob.bounds().intersects(area)
                 && can_be_reached_by_noxious_gas(
@@ -90,12 +90,12 @@ impl ServerGame<'_> {
         }
         let reached: Vec<_> = near
             .into_iter()
-            .map(|j| self.common.lv.entities.mobs[j as usize].core.id)
+            .map(|j| lp.common.lv.entities.mobs[j as usize].core.id)
             .collect();
         for id in reached {
             let mut nausea = EffectInstance::new("nausea", EFFECT_DURATION_IN_TICKS, 0);
             nausea.ambient = true;
-            self.add_mob_effect(id, nausea, None);
+            self.add_mob_effect(lp, id, nausea, None);
         }
         // Applicability listeners can move or remove mobs: never acknowledge their
         // writes against the pre-hook grid.
@@ -106,22 +106,22 @@ impl ServerGame<'_> {
 
     /// The slots of the mobs whose box may meet `area`, from a grid kept for
     /// the block entity pass; false outside the pass: scan them all.
-    pub fn mobs_in_pass(&mut self, area: Aabb, out: &mut Vec<u32>) -> bool {
+    pub fn mobs_in_pass(&mut self, lp: &mut crate::game::server_side::ServerTurn, area: Aabb, out: &mut Vec<u32>) -> bool {
         let Some(pass) = self.server.pass_mobs.as_mut() else {
             return false;
         };
-        pass.grid_for(&self.common.lv.entities.mobs)
+        pass.grid_for(&lp.common.lv.entities.mobs)
             .candidates(area, out)
     }
 
     /// `PotentSulfurBlockEntity.applyNauseaEffect` on the player acting (a
     /// guest is swapped in as the player) when the gas reaches their eyes;
     /// spectators are not affected.
-    pub(in crate::game::server_side) fn apply_nausea_effect_to_player(&mut self, source: [i32; 3]) {
-        if self.common.spectator() {
+    pub(in crate::game::server_side) fn apply_nausea_effect_to_player(&mut self, lp: &mut crate::game::server_side::ServerTurn, source: [i32; 3]) {
+        if self.common.spectator(&lp.common) {
             return;
         }
-        let Some(p) = self.common.pl.player.as_ref() else {
+        let Some(p) = lp.common.pl.player.as_ref() else {
             return;
         };
         let eye = [
@@ -131,7 +131,7 @@ impl ServerGame<'_> {
         ];
         let reached = {
             let level = SulfurLevel::new(
-                &self.common.lv.world,
+                &lp.common.lv.world,
                 self.common.res.facts(),
                 self.common.collision,
             );
@@ -141,7 +141,7 @@ impl ServerGame<'_> {
             // MobEffectInstance(NAUSEA, 80, 0, true, true).
             let mut nausea = EffectInstance::new("nausea", EFFECT_DURATION_IN_TICKS, 0);
             nausea.ambient = true;
-            self.add_player_effect(nausea);
+            self.add_player_effect(lp, nausea);
         }
     }
 
@@ -151,19 +151,19 @@ impl ServerGame<'_> {
     /// block turns erupting (dormant) or dormant (erupting). `state` is the
     /// block state the tick began with.
     pub(in crate::game::server_side) fn server_waiting_countdown_ticker(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         state: BlockStateId,
         geyser: Geyser,
     ) -> Result<()> {
-        if self.common.lv.world.game_time % 20 != 0 {
+        if lp.common.lv.world.game_time % 20 != 0 {
             return Ok(());
         }
-        let Some(source) = self.common.potent_sulfur_source(pos) else {
+        let Some(source) = self.common.potent_sulfur_source(&lp.common, pos) else {
             return Ok(());
         };
         let Some(BlockEntity::PotentSulfur(sulfur)) =
-            self.common.lv.world.block_entities.get_mut(&pos)
+            lp.common.lv.world.block_entities.get_mut(&pos)
         else {
             return Ok(());
         };
@@ -199,21 +199,20 @@ impl ServerGame<'_> {
             return Ok(());
         };
         let at = BlockPos::new(pos.0, pos.1, pos.2);
-        self.with_level(|b, level, ticks| b.set_block(level, ticks, at, next, flags::UPDATE_ALL));
-        self.common
-            .lv
+        self.with_level(lp, |b, level, ticks| b.set_block(level, ticks, at, next, flags::UPDATE_ALL));
+        lp.common.lv
             .world
             .modified
             .insert((pos.0 >> 4, pos.2 >> 4));
         if to_set == "dormant" {
-            self.post_block_game_event(
+            self.post_block_game_event(lp, 
                 "minecraft:block_deactivate",
                 [pos.0, pos.1, pos.2],
                 None,
                 Some(state),
             );
         }
-        self.server_process_level_events()
+        self.server_process_level_events(lp)
     }
 
     /// `PotentSulfurBlockEntity.LAUNCH_ENTITY_TICKER` on the server: mobs, items,
@@ -221,13 +220,13 @@ impl ServerGame<'_> {
     /// `0.3 + 0.1 * water` upward speed get 0.2 more, unless they ride
     /// something or are of a type geysers do not move. Players are moved by
     /// their own client.
-    pub(in crate::game::server_side) fn launch_entity_ticker(&mut self, pos: Pos) {
-        let Some(source) = self.common.potent_sulfur_source(pos) else {
+    pub(in crate::game::server_side) fn launch_entity_ticker(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) {
+        let Some(source) = self.common.potent_sulfur_source(&lp.common, pos) else {
             return;
         };
         let water_blocks = source[1] - pos.1 - 1;
         let level = SulfurLevel::new(
-            &self.common.lv.world,
+            &lp.common.lv.world,
             self.common.res.facts(),
             self.common.collision,
         );
@@ -236,16 +235,16 @@ impl ServerGame<'_> {
         let limit = f64::from(0.3f32) + f64::from(water_blocks) * 0.1;
         let push = f64::from(0.2f32);
         let mut near = Vec::new();
-        if !self.mobs_in_pass(area, &mut near) {
-            near.extend(0..self.common.lv.entities.mobs.len() as u32);
+        if !self.mobs_in_pass(lp, area, &mut near) {
+            near.extend(0..lp.common.lv.entities.mobs.len() as u32);
         }
         near.retain(|&j| {
-            let m = &self.common.lv.entities.mobs[j as usize];
+            let m = &lp.common.lv.entities.mobs[j as usize];
             m.alive() && m.bounds().intersects(area)
         });
         let tags = self.items().entity_type_tags.clone();
         for &j in &near {
-            let mob = &mut self.common.lv.entities.mobs[j as usize];
+            let mob = &mut lp.common.lv.entities.mobs[j as usize];
             // Entity.checkFallDistanceAccumulation.
             if mob.core.velocity.y > -0.5 && mob.fall_distance > 1.0 {
                 mob.fall_distance = 1.0;
@@ -264,11 +263,9 @@ impl ServerGame<'_> {
         if !near.is_empty()
             && let Some(pass) = self.server.pass_mobs.as_mut()
         {
-            pass.wrote(&self.common.lv.entities.mobs);
+            pass.wrote(&lp.common.lv.entities.mobs);
         }
-        for item in self
-            .common
-            .lv
+        for item in lp.common.lv
             .entities
             .dropped
             .iter_mut()
@@ -278,9 +275,7 @@ impl ServerGame<'_> {
                 item.core.velocity.y += push;
             }
         }
-        for tnt in self
-            .common
-            .lv
+        for tnt in lp.common.lv
             .entities
             .tnts
             .iter_mut()
@@ -292,18 +287,18 @@ impl ServerGame<'_> {
         }
         // Every entity in the column is launched (`getEntitiesOfClass(Entity.class)`):
         // a projectile in flight or at rest, a boat and a minecart too.
-        self.common.lv.entities.projectiles.for_each_mut(|p| {
+        lp.common.lv.entities.projectiles.for_each_mut(|p| {
             if p.bounds().intersects(area) && p.core.velocity.y < limit {
                 p.core.velocity.y += push;
                 p.needs_sync = true;
             }
         });
-        self.common.lv.entities.boats.for_each_mut(|boat| {
+        lp.common.lv.entities.boats.for_each_mut(|boat| {
             if boat.bounds().intersects(area) && boat.core.velocity.y < limit {
                 boat.core.velocity.y += push;
             }
         });
-        self.common.lv.entities.carts.for_each_mut(|cart| {
+        lp.common.lv.entities.carts.for_each_mut(|cart| {
             if cart.bounds().intersects(area) && cart.core.velocity.y < limit {
                 cart.core.velocity.y += push;
             }

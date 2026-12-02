@@ -322,7 +322,7 @@ impl crate::game::ServerGame<'_> {
     /// the menu's last reported snapshot becomes the result. `false` means the caller undoes its
     /// action: a listener failed, an output was invalid, or a slot can't be reported.
     pub(in crate::game) fn mod_menu_slot_changed(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         menu: &SlotChangedMenu,
         live: Option<&mut Menu>,
         snapshots: SlotSnapshots<'_>,
@@ -335,10 +335,10 @@ impl crate::game::ServerGame<'_> {
             }
         };
         if changed.is_empty() {
-            self.record_slot_changed_seen(menu);
+            self.record_slot_changed_seen(lp, menu);
             return true;
         }
-        let context = match self.slot_changed_context(menu, snapshots.after, live.as_deref()) {
+        let context = match self.slot_changed_context(lp, menu, snapshots.after, live.as_deref()) {
             Ok(context) => context,
             Err(refusal) => {
                 log_unreportable(menu, &refusal);
@@ -346,9 +346,9 @@ impl crate::game::ServerGame<'_> {
             }
         };
         // Outputs land inside the guard too, so writing them reports nothing again.
-        let outcome = self.with_slot_changed_guard(menu.target(), |game, lp| {
-            let writes = game.fire_slot_changed_for_guest(menu, &changed, &context)?;
-            game.apply_slot_writes(menu, &writes, live);
+        let outcome = self.with_slot_changed_guard(lp, menu.target(), |game, lp| {
+            let writes = game.fire_slot_changed_for_guest(lp, menu, &changed, &context)?;
+            game.apply_slot_writes(lp, menu, &writes, live);
             Some(())
         });
         // A listener writing the menu it hears is reported once, by the outer call.
@@ -360,7 +360,7 @@ impl crate::game::ServerGame<'_> {
     /// with the live container items (including linked slots and the recomputed crafting result),
     /// so every path presents listeners the same snapshot.
     fn slot_changed_context(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         menu: &SlotChangedMenu,
         items: &[Option<ItemStack>],
         live: Option<&Menu>,
@@ -383,7 +383,7 @@ impl crate::game::ServerGame<'_> {
                 .map(|m| m.links.as_slice())
         {
             for (k, stack) in l.slots().zip(
-                sunrise_sim::lan::menu::read_links(&self.common.lv.world, links, l.count)
+                sunrise_sim::lan::menu::read_links(&lp.common.lv.world, links, l.count)
                     .into_iter()
                     .chain(std::iter::repeat(None)),
             ) {
@@ -422,24 +422,24 @@ impl crate::game::ServerGame<'_> {
     /// Invoke `menu_slot_changed` as `menu`'s guest and return the validated writes, or `None`
     /// on a listener panic or an invalid write.
     fn fire_slot_changed_for_guest(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         menu: &SlotChangedMenu,
         changed: &[MenuSlotChange],
         context: &SlotChangedSnapshot,
     ) -> Option<Vec<(usize, Option<ItemStack>)>> {
         let conn = menu.conn;
-        if self.server.pl.lan_acting == Some(conn) || self.server.lan_guest_swaps.contains(&conn) {
-            self.fire_validated_slot_changed(menu, changed, context)
+        if lp.pl.lan_acting == Some(conn) || self.server.lan_guest_swaps.contains(&conn) {
+            self.fire_validated_slot_changed(lp, menu, changed, context)
         } else {
-            self.as_guest(conn, |game, lp| {
-                game.fire_validated_slot_changed(menu, changed, context)
+            self.as_guest(lp, conn, |game, lp| {
+                game.fire_validated_slot_changed(lp, menu, changed, context)
             })
             .flatten()
         }
     }
 
     fn fire_validated_slot_changed(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         menu: &SlotChangedMenu,
         changed: &[MenuSlotChange],
         context: &SlotChangedSnapshot,
@@ -464,12 +464,12 @@ impl crate::game::ServerGame<'_> {
                 WriteScope::Owned(menu.layout.owned_slots.as_deref().unwrap_or_default())
             }
             SlotChangedBacking::Block { pos, .. } => {
-                WriteScope::Block(self.common.lv.world.container_stack_limit(pos))
+                WriteScope::Block(lp.common.lv.world.container_stack_limit(pos))
             }
         };
         match validate_slot_writes(
             self.items(),
-            |stack| self.containers().max_stack(stack),
+            |stack| self.containers(lp).max_stack(stack),
             menu.layout,
             scope,
             outputs,
@@ -490,7 +490,7 @@ impl crate::game::ServerGame<'_> {
     /// listener closed or replaced keeps nothing; a block's is the block entity's, kept while it
     /// is the one the menu was admitted on.
     fn apply_slot_writes(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         menu: &SlotChangedMenu,
         writes: &[(usize, Option<ItemStack>)],
         live: Option<&mut Menu>,
@@ -524,14 +524,14 @@ impl crate::game::ServerGame<'_> {
                 stored
             }
             SlotChangedBacking::Block { pos, generation } => {
-                if generation != self.common.lv.world.block_entities.generation(&pos) {
+                if generation != lp.common.lv.world.block_entities.generation(&pos) {
                     return;
                 }
                 if !writes.is_empty() {
                     self.journal_block_entity(pos);
                 }
                 let Some(BlockEntity::Mod(entity)) =
-                    self.common.lv.world.block_entities.get_mut(&pos)
+                    lp.common.lv.world.block_entities.get_mut(&pos)
                 else {
                     return;
                 };
@@ -547,7 +547,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 let stored = entity.items.clone();
                 if mutated {
-                    self.after_commit(After::Changed(pos));
+                    self.after_commit(lp, After::Changed(pos));
                 }
                 stored
             }
@@ -561,12 +561,12 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        self.record_slot_changed_seen(menu);
+        self.record_slot_changed_seen(lp, menu);
     }
 
     /// Remember what `menu`'s own storage holds now as its last reported snapshot (every listening
     /// viewer's, for a block), journaled inside a transaction so a rollback restores the previous.
-    fn record_slot_changed_seen(&mut self, menu: &SlotChangedMenu) {
+    fn record_slot_changed_seen(&mut self, lp: &mut crate::game::server_side::ServerTurn, menu: &SlotChangedMenu) {
         match menu.backing {
             SlotChangedBacking::Owned { generation } => {
                 let Some(seen) = self
@@ -582,7 +582,7 @@ impl crate::game::ServerGame<'_> {
                 self.record_owned_slot_changed_seen(menu.conn, generation, seen);
             }
             SlotChangedBacking::Block { pos, .. } => {
-                let Some(BlockEntity::Mod(entity)) = self.common.lv.world.block_entities.get(&pos)
+                let Some(BlockEntity::Mod(entity)) = lp.common.lv.world.block_entities.get(&pos)
                 else {
                     return;
                 };
@@ -659,7 +659,7 @@ impl crate::game::ServerGame<'_> {
     /// transaction changed (`ItemPlace::MenuSlot`). The committed write stands: the listener's
     /// outputs share a transaction of their own, which a failure aborts.
     pub(in crate::game::server_side) fn notify_owned_menu_slot_changed(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         generation: u64,
         fallback_before: &[Option<ItemStack>],
     ) {
@@ -699,7 +699,7 @@ impl crate::game::ServerGame<'_> {
         let Some((menu, before, after)) = found else {
             return;
         };
-        self.notify_slot_changed(&menu, &before, &after);
+        self.notify_slot_changed(lp, &menu, &before, &after);
     }
 
     /// `menu_slot_changed` for the block-backed mod menus open on `pos` after a committed or
@@ -708,7 +708,7 @@ impl crate::game::ServerGame<'_> {
     /// snapshot, no `fallback_before`, no menu context. `fallback_before` gives what the block
     /// held before a committed transaction, for viewers with nothing reported yet.
     pub(in crate::game::server_side) fn notify_block_menu_slot_changed(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         fallback_before: impl FnOnce(&Self) -> Option<Vec<Option<ItemStack>>>,
     ) {
@@ -725,12 +725,12 @@ impl crate::game::ServerGame<'_> {
         });
         let Some(rep) = viewers
             .iter()
-            .find(|v| Some(v.conn) == self.server.pl.lan_acting)
+            .find(|v| Some(v.conn) == lp.pl.lan_acting)
             .or(viewers.first())
         else {
             return;
         };
-        let Some(BlockEntity::Mod(entity)) = self.common.lv.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::Mod(entity)) = lp.common.lv.world.block_entities.get(&pos) else {
             return;
         };
         #[cfg(any(test, feature = "test-support"))]
@@ -754,28 +754,28 @@ impl crate::game::ServerGame<'_> {
             layout: rep.layout,
             backing: SlotChangedBacking::Block {
                 pos,
-                generation: self.common.lv.world.block_entities.generation(&pos),
+                generation: lp.common.lv.world.block_entities.generation(&pos),
             },
         };
-        self.notify_slot_changed(&menu, &before, &after);
+        self.notify_slot_changed(lp, &menu, &before, &after);
     }
 
     /// Report a committed or external write: the listener's outputs commit in a transaction of
     /// their own (the write itself stands), and whatever the menu then holds is its last reported
     /// snapshot even if the listener failed, so the same change is not reported twice.
     fn notify_slot_changed(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         menu: &SlotChangedMenu,
         before: &[Option<ItemStack>],
         after: &[Option<ItemStack>],
     ) {
         let snapshots = SlotSnapshots { before, after };
-        let _ = self.storage_transaction(|game, lp, _| {
-            game.mod_menu_slot_changed(menu, None, snapshots)
+        let _ = self.storage_transaction(lp, |game, lp, _| {
+            game.mod_menu_slot_changed(lp, menu, None, snapshots)
                 .then_some(())
                 .ok_or(())
         });
-        self.record_slot_changed_seen(menu);
+        self.record_slot_changed_seen(lp, menu);
     }
 }
 

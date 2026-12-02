@@ -23,19 +23,19 @@ use sunrise_world::{
 };
 
 impl ServerGame<'_> {
-    fn spawn_columns(&self) -> Columns<'_, '_> {
+    fn spawn_columns<'a>(&self, lp: &'a crate::game::server_side::ServerTurn) -> Columns<'_, '_> {
         Columns {
-            world: &self.common.lv.world,
+            world: &lp.common.lv.world,
             properties: &self.common.pack.assets.properties,
             collision: self.common.collision,
             // PlayerSpawnFinder.getLevelRespawnPos: a ceiling starts the walk
             // at the destination generator's spawn height.
-            has_ceiling: self.dimension_type().height.has_ceiling,
-            spawn_height: self.server.lv.streaming.spawn_height(),
+            has_ceiling: self.dimension_type(lp).height.has_ceiling,
+            spawn_height: lp.lv.streaming.spawn_height(),
         }
     }
     /// ChunkGenerator.getOrigin and getSpawnHeight of the overworld.
-    pub fn spawn_origin(&self) -> Result<((i32, i32), i32)> {
+    pub fn spawn_origin(&self, lp: &crate::game::server_side::ServerTurn) -> Result<((i32, i32), i32)> {
         if let Some(flat) = self.common.level.generator.as_ref().and_then(|g| {
             sunrise_sim::flatgen::FlatTerrain::from_settings(
                 g.settings(),
@@ -49,7 +49,7 @@ impl ServerGame<'_> {
         if self.common.options.test_terrain {
             return Ok(((0, 0), 64));
         }
-        let origin = match self.common.lv.end.locator() {
+        let origin = match lp.common.lv.end.locator() {
             Some(terrain) => terrain.origin()?,
             None => sunrise_core::position::ChunkPos::new(0, 0),
         };
@@ -57,7 +57,7 @@ impl ServerGame<'_> {
     }
 
     /// Initialize Overworld spawn after its load event and before opening other levels.
-    pub(in crate::game::server_side) fn initialize_overworld_spawn(&mut self) -> Result<()> {
+    pub(in crate::game::server_side) fn initialize_overworld_spawn(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
         let dedicated = self.is_dedicated_server();
         if self.common.level.world_spawn.is_none() && self.server.world_debug {
             // Debug worlds skip the spawn hook and bonus chest.
@@ -67,12 +67,12 @@ impl ServerGame<'_> {
         }
         if self.common.level.world_spawn.is_none() {
             if dedicated {
-                self.server.lv.streaming.radius = -1;
+                lp.lv.streaming.radius = -1;
             }
-            self.try_initialize_world_spawn(true)?;
+            self.try_initialize_world_spawn(lp, true)?;
         }
         if dedicated {
-            self.common.pl.spawn =
+            lp.common.pl.spawn =
                 self.common.level.world_spawn.map(|[x, y, z]| {
                     Vec3::new(f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5)
                 });
@@ -81,13 +81,13 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn try_initialize_world_spawn(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         wait: bool,
     ) -> Result<bool> {
-        let Some([x, y, z]) = self.find_world_spawn(wait)? else {
+        let Some([x, y, z]) = self.find_world_spawn(lp, wait)? else {
             return Ok(false);
         };
-        self.common.pl.spawn = Some(Vec3::new(
+        lp.common.pl.spawn = Some(Vec3::new(
             f64::from(x) + 0.5,
             f64::from(y),
             f64::from(z) + 0.5,
@@ -99,14 +99,14 @@ impl ServerGame<'_> {
             && sunrise_sim::save::WorldGen::read(&self.server.world_root)
                 .is_some_and(|g| g.bonus_chest)
         {
-            self.place_bonus_chest([x, y, z])?;
+            self.place_bonus_chest(lp, [x, y, z])?;
         }
         Ok(true)
     }
     /// MinecraftServer.setInitialSpawn: the first chunk of the spiral with a
     /// valid respawn column gives the world spawn, else the origin chunk's
     /// centre at the spawn height. With `wait`, every tested column is loaded to FULL.
-    fn find_world_spawn(&mut self, wait: bool) -> Result<Option<[i32; 3]>> {
+    fn find_world_spawn(&mut self, lp: &mut crate::game::server_side::ServerTurn, wait: bool) -> Result<Option<[i32; 3]>> {
         if !self.server.spawn_hook_fired {
             self.server.spawn_hook_fired = true;
             let mut position = self.common.level.world_spawn.unwrap_or([0, 0, 0]);
@@ -122,20 +122,20 @@ impl ServerGame<'_> {
         }
         let ((ox, oz), height) = match self.server.spawn_origin {
             Some(origin) => origin,
-            None => *self.server.spawn_origin.insert(self.spawn_origin()?),
+            None => *self.server.spawn_origin.insert(self.spawn_origin(lp)?),
         };
         while let Some((dx, dz)) = self.server.spawn_spiral.current() {
             if self.server.spawn_spiral.tested() {
                 let (cx, cz) = (ox + dx, oz + dz);
                 if wait {
-                    if self.load_full_chunk(None, (cx, cz)).is_err() {
+                    if self.load_full_chunk(lp, None, (cx, cz)).is_err() {
                         return Err(format!("could not load initial spawn chunk {cx},{cz}").into());
                     }
-                } else if !self.server.lv.streaming.is_lit(cx, cz) {
-                    self.server.lv.streaming.center = (cx, cz);
+                } else if !lp.lv.streaming.is_lit(cx, cz) {
+                    lp.lv.streaming.center = (cx, cz);
                     return Ok(None);
                 }
-                if let Some(pos) = spawn_pos_in_chunk(&self.spawn_columns(), cx, cz) {
+                if let Some(pos) = spawn_pos_in_chunk(&self.spawn_columns(lp), cx, cz) {
                     return Ok(Some(pos));
                 }
             }
@@ -148,7 +148,7 @@ impl ServerGame<'_> {
     /// each side that can hold one, on the first free column of a shuffled
     /// walk over the chunk. Skipped while the chunk is not loaded.
     pub(in crate::game::server_side) fn place_bonus_chest(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         origin: [i32; 3],
     ) -> Result<()> {
         use sunrise_level::containers::BlockEntity;
@@ -160,11 +160,11 @@ impl ServerGame<'_> {
         ) else {
             return Ok(());
         };
-        if !self.server.lv.streaming.is_lit(cx, cz) {
+        if !lp.lv.streaming.is_lit(cx, cz) {
             return Ok(());
         }
         // `level.getRandom()`. Util.toShuffledList of the chunk's x and z.
-        let random = &mut self.common.lv.world.random;
+        let random = &mut lp.common.lv.world.random;
         let mut shuffled = |min: i32| -> [i32; 16] {
             let mut values: [i32; 16] = std::array::from_fn(|i| min + i as i32);
             for end in (2..=16usize).rev() {
@@ -177,21 +177,20 @@ impl ServerGame<'_> {
         for x in xs {
             for z in zs {
                 let y = self
-                    .spawn_columns()
+                    .spawn_columns(lp)
                     .height(HeightmapType::MotionBlockingNoLeaves, x, z);
-                if self.common.lv.world.block(x, y, z) != self.common.lv.world.air
-                    && !self.collision_empty([x, y, z])
+                if lp.common.lv.world.block(x, y, z) != lp.common.lv.world.air
+                    && !self.collision_empty(lp, [x, y, z])
                 {
                     continue;
                 }
-                self.set_block_clients([x, y, z], chest)?;
-                let seed = self.common.lv.world.random.next_long();
-                self.common
-                    .lv
+                self.set_block_clients(lp, [x, y, z], chest)?;
+                let seed = lp.common.lv.world.random.next_long();
+                lp.common.lv
                     .world
                     .block_entities
                     .insert((x, y, z), BlockEntity::Chest(Vec::new()));
-                self.load_block_entity_nbt(
+                self.load_block_entity_nbt(lp, 
                     [x, y, z],
                     &format!(
                         "{{LootTable:\"minecraft:chests/spawn_bonus_chest\",LootTableSeed:{seed}L}}"
@@ -203,7 +202,7 @@ impl ServerGame<'_> {
                         b.can_survive(level, ticks, BlockPos::new(at[0], at[1], at[2]), torch)
                     });
                     if survives {
-                        self.set_block_clients(at, torch)?;
+                        self.set_block_clients(lp, at, torch)?;
                     }
                 }
                 return Ok(());
@@ -212,8 +211,8 @@ impl ServerGame<'_> {
         Ok(())
     }
     /// `Level.setBlock(pos, state, UPDATE_CLIENTS)`: no neighbour updates.
-    fn set_block_clients(&mut self, pos: [i32; 3], state: BlockStateId) -> Result<()> {
-        self.with_level(|b, level, ticks| {
+    fn set_block_clients(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], state: BlockStateId) -> Result<()> {
+        self.with_level(lp, |b, level, ticks| {
             b.set_block(
                 level,
                 ticks,
@@ -222,12 +221,12 @@ impl ServerGame<'_> {
                 UPDATE_CLIENTS,
             );
         });
-        self.server_process_level_events()
+        self.server_process_level_events(lp)
     }
     /// The block at `pos` has no collision shape.
-    pub(in crate::game::server_side) fn collision_empty(&self, pos: [i32; 3]) -> bool {
+    pub(in crate::game::server_side) fn collision_empty(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3]) -> bool {
         let mut scene = SceneCollisions {
-            world: &self.common.lv.world,
+            world: &lp.common.lv.world,
             binding: self.common.collision,
             subject: None,
         };
@@ -235,7 +234,7 @@ impl ServerGame<'_> {
             .collision
             .collision_shape_with_context(
                 &mut scene,
-                self.common.lv.world.block(pos[0], pos[1], pos[2]),
+                lp.common.lv.world.block(pos[0], pos[1], pos[2]),
                 BlockPos::new(pos[0], pos[1], pos[2]),
                 &CollisionContext::empty(false),
             )
@@ -248,50 +247,50 @@ impl ServerGame<'_> {
     /// which the caller must have loaded (the finder tries at most 1024
     /// columns).
     pub(in crate::game::server_side) fn search_spawn(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         suggestion: [i32; 3],
         state: &mut Option<PlayerSpawnFinder>,
     ) -> std::result::Result<Vec3, (i32, i32)> {
         let mut finder = state
             .take()
-            .unwrap_or_else(|| self.spawn_finder(suggestion));
+            .unwrap_or_else(|| self.spawn_finder(lp, suggestion));
         let suggestion = finder.suggestion;
         loop {
             let Some(candidate) = finder.next_candidate() else {
-                return Ok(self.fixup_spawn_height(suggestion));
+                return Ok(self.fixup_spawn_height(lp, suggestion));
             };
             let (x, z) = match candidate {
                 SpawnCandidate::Column(x, z) => (x, z),
                 SpawnCandidate::Suggestion => (suggestion[0], suggestion[2]),
             };
-            if !self.server.lv.streaming.is_lit(x >> 4, z >> 4) {
+            if !lp.lv.streaming.is_lit(x >> 4, z >> 4) {
                 finder.retry();
                 *state = Some(finder);
                 return Err((x >> 4, z >> 4));
             }
             match candidate {
                 SpawnCandidate::Column(x, z) => {
-                    if let Some(pos) = level_respawn_pos(&self.spawn_columns(), x, z)
-                        && self.player_fits(pos)
+                    if let Some(pos) = level_respawn_pos(&self.spawn_columns(lp), x, z)
+                        && self.player_fits(lp, pos)
                     {
                         return Ok(bottom_center(pos));
                     }
                 }
-                SpawnCandidate::Suggestion => return Ok(self.fixup_spawn_height(suggestion)),
+                SpawnCandidate::Suggestion => return Ok(self.fixup_spawn_height(lp, suggestion)),
             }
         }
     }
     /// PlayerSpawnFinder.findSpawn around the world spawn: the feet of a
     /// player who has no position yet. None while a candidate's chunk loads.
     pub(in crate::game::server_side) fn find_player_spawn(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         suggestion: [i32; 3],
     ) -> Result<Option<Vec3>> {
         let mut state = self.server.player_spawn.take();
-        match self.search_spawn(suggestion, &mut state) {
+        match self.search_spawn(lp, suggestion, &mut state) {
             Ok(feet) => Ok(Some(feet)),
             Err(chunk) => {
-                self.server.lv.streaming.center = chunk;
+                lp.lv.streaming.center = chunk;
                 self.server.player_spawn = state;
                 Ok(None)
             }
@@ -299,7 +298,7 @@ impl ServerGame<'_> {
     }
     /// A new PlayerSpawnFinder around `suggestion`: the respawn radius, cut
     /// by the world border; the suggestion itself in adventure mode.
-    fn spawn_finder(&self, suggestion: [i32; 3]) -> PlayerSpawnFinder {
+    fn spawn_finder(&self, lp: &crate::game::server_side::ServerTurn, suggestion: [i32; 3]) -> PlayerSpawnFinder {
         if self.common.level.game_mode == 2 {
             let mut finder = PlayerSpawnFinder::new(suggestion, 0, |_| 0);
             finder.next_candidate();
@@ -311,9 +310,7 @@ impl ServerGame<'_> {
             .rules
             .int_at(sunrise_game_data::gamerules::vanilla::RESPAWN_RADIUS)
             .max(0);
-        let to_border = self
-            .common
-            .lv
+        let to_border = lp.common.lv
             .border
             .distance(f64::from(suggestion[0]), f64::from(suggestion[2]))
             .floor() as i32;
@@ -329,14 +326,14 @@ impl ServerGame<'_> {
     }
     /// PlayerSpawnFinder.noCollisionNoLiquid: a player's box standing at the
     /// block's bottom centre touches no block or liquid.
-    fn player_fits(&self, pos: [i32; 3]) -> bool {
+    fn player_fits(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3]) -> bool {
         let feet = bottom_center(pos);
         let bounds = Aabb::new(
             Vec3::new(feet.x - 0.3, feet.y, feet.z - 0.3),
             Vec3::new(feet.x + 0.3, feet.y + 1.8, feet.z + 0.3),
         );
         let mut scene = SceneCollisions {
-            world: &self.common.lv.world,
+            world: &lp.common.lv.world,
             binding: self.common.collision,
             subject: None,
         };
@@ -344,13 +341,13 @@ impl ServerGame<'_> {
     }
     /// PlayerSpawnFinder.fixupSpawnHeight: up out of anything solid, then
     /// down onto the ground.
-    fn fixup_spawn_height(&self, pos: [i32; 3]) -> Vec3 {
+    fn fixup_spawn_height(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3]) -> Vec3 {
         let [x, mut y, z] = pos;
-        while !self.player_fits([x, y, z]) && y < self.common.lv.world.top_y() - 1 {
+        while !self.player_fits(lp, [x, y, z]) && y < lp.common.lv.world.top_y() - 1 {
             y += 1;
         }
         y -= 1;
-        while self.player_fits([x, y, z]) && y > self.common.lv.world.bottom_y() {
+        while self.player_fits(lp, [x, y, z]) && y > lp.common.lv.world.bottom_y() {
             y -= 1;
         }
         bottom_center([x, y + 1, z])

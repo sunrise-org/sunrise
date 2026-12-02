@@ -204,8 +204,8 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
     {
         Env {
             crafting_remainder: Some(at),
-            player: self.side_acting_player_uuid(),
-            player_entity_id: Some(self.own_entity_id()),
+            player: self.side_acting_player_uuid(lp),
+            player_entity_id: Some(self.own_entity_id(lp)),
             loop_context: &self.loop_context,
             items: self.items(),
             recipes: self.recipes(),

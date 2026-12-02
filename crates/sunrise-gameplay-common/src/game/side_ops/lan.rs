@@ -11,8 +11,8 @@ pub trait LanSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_object_target(&self, id: i32) -> Option<([f64; 3], [f64; 3], [f64; 3])> {
-        <Self::State as SideOps>::side_object_target(self, id)
+    fn side_object_target(&self, lp: &crate::game::Turn<Self::TurnSide>, id: i32) -> Option<([f64; 3], [f64; 3], [f64; 3])> {
+        <Self::State as SideOps>::side_object_target(lp, self, id)
     }
 }
 impl<'__sg, T: crate::game::SideGame<'__sg>> LanSideGameExt<'__sg> for T {}
@@ -24,6 +24,6 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     fn side_guest_rides(&self, vehicle: u32) -> bool;
     fn side_command_players(&self) -> impl Iterator<Item = &Guest>;
 
-    fn side_object_target(game: &Self::Game<'_>, id: i32)
+    fn side_object_target(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, id: i32)
     -> Option<([f64; 3], [f64; 3], [f64; 3])>;
 }

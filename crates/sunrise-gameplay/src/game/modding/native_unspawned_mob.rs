@@ -543,20 +543,20 @@ impl ServerGame<'_> {
 
     /// The tags a mod gave the mobs from index `from` on before they joined
     /// move to where the level keeps a joined entity's tags.
-    pub(in crate::game) fn join_spawn_tags(&mut self, from: usize) {
-        for i in from..self.common.lv.entities.mobs.len() {
-            if self.common.lv.entities.mobs[i].extra.spawn_tags.is_empty() {
+    pub(in crate::game) fn join_spawn_tags(&mut self, lp: &mut crate::game::server_side::ServerTurn, from: usize) {
+        for i in from..lp.common.lv.entities.mobs.len() {
+            if lp.common.lv.entities.mobs[i].extra.spawn_tags.is_empty() {
                 continue;
             }
-            let given = std::mem::take(&mut self.common.lv.entities.mobs[i].extra.spawn_tags);
-            let target = super::commands::Target::Mob(self.common.lv.entities.mobs[i].core.id);
+            let given = std::mem::take(&mut lp.common.lv.entities.mobs[i].extra.spawn_tags);
+            let target = super::commands::Target::Mob(lp.common.lv.entities.mobs[i].core.id);
             let mut tags = self.tags_of(target);
             for tag in given {
                 if !tags.contains(&tag) {
                     tags.push(tag);
                 }
             }
-            self.set_entity_tags(target, &tags);
+            self.set_entity_tags(lp, target, &tags);
         }
     }
 }

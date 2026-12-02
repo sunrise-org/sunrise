@@ -21,17 +21,17 @@ impl crate::game::ServerGame<'_> {
         self.play_bound_sound(sound, allay, None);
     }
 
-    pub(in crate::game) fn tick_allays(&mut self) {
-        sunrise_gameplay::allays::tick_allays(self);
+    pub(in crate::game) fn tick_allays(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        sunrise_gameplay::allays::tick_allays(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp });
     }
     /// `Allay.mobInteract`: duplicate when dancing with an amethyst shard,
     /// take the held item, or hand back what it holds.
     pub(in crate::game) fn interact_allay(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         item: Option<&ItemStack>,
     ) -> bool {
-        let m = &self.common.lv.entities.mobs[index];
+        let m = &lp.common.lv.entities.mobs[index];
         if m.species() != Species::Allay || !m.alive() {
             return false;
         }
@@ -44,11 +44,9 @@ impl crate::game::ServerGame<'_> {
         });
         if m.extra.flag && shard && m.extra.egg_time == 0 {
             let pos = at;
-            self.common.lv.entities.mobs[index].extra.egg_time = 6000;
+            lp.common.lv.entities.mobs[index].extra.egg_time = 6000;
             if let Some(id) = self.spawn_mob_raw("minecraft:allay", pos, true)
-                && let Some(c) = self
-                    .common
-                    .lv
+                && let Some(c) = lp.common.lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -57,16 +55,16 @@ impl crate::game::ServerGame<'_> {
                 c.extra.egg_time = 6000;
             }
             // Allay.duplicateAllay: entity event 18, three spawnHeartParticle.
-            let id = self.common.lv.entities.mobs[index].core.id;
-            self.mob_event_particles(id, 18);
+            let id = lp.common.lv.entities.mobs[index].core.id;
+            self.mob_event_particles(lp, id, 18);
             self.play_allay_sound("minecraft:block.amethyst_block.chime", at, id);
-            self.consume_held();
+            self.consume_held(lp);
             return true;
         }
-        let acting = self.acting_uuid();
+        let acting = self.acting_uuid(lp);
         let holds = m.extra.main_hand_id().is_some();
         if !holds && let Some(mut given) = item.cloned() {
-            let m = &mut self.common.lv.entities.mobs[index];
+            let m = &mut lp.common.lv.entities.mobs[index];
             // `Allay.mobInteract` hands over one item, its components and all.
             given.count = 1;
             m.extra.set_main_hand_stack(Some(given));
@@ -75,12 +73,12 @@ impl crate::game::ServerGame<'_> {
             let id = m.core.id;
             self.play_allay_sound("minecraft:entity.allay.item_given", at, id);
 
-            self.consume_held();
+            self.consume_held(lp);
             return true;
         }
         // Allay.mobInteract takes the item back only through an empty main hand.
         if holds && item.is_none() && self.common.hand == Hand::Main {
-            let m = &mut self.common.lv.entities.mobs[index];
+            let m = &mut lp.common.lv.entities.mobs[index];
             // The hand's stack keeps the components (a potion) the items came with.
             let held = m
                 .extra
@@ -94,12 +92,12 @@ impl crate::game::ServerGame<'_> {
             self.play_allay_sound("minecraft:entity.allay.item_taken", at, id);
 
             // Allay.mobInteract ends with swing(MAIN_HAND, ...).
-            self.common.lv.entities.mobs[index].swing();
+            lp.common.lv.entities.mobs[index].swing();
             if let Some(stack) = carried {
                 self.spawn_item(stack, at, [0.0, 0.2, 0.0], 40);
             }
-            if let Some(rest) = self.add_stack_to_inventory(ItemStack { count: 1, ..held })
-                && let Some(eye) = self.common.eye_position()
+            if let Some(rest) = self.add_stack_to_inventory(lp, ItemStack { count: 1, ..held })
+                && let Some(eye) = self.common.eye_position(&lp.common)
             {
                 self.spawn_item(rest, eye, [0.0; 3], 0);
             }
@@ -114,14 +112,14 @@ impl AllayLevel for crate::game::server_side::ServerAt<'_, '_> {
         self.g.common.level.player_uuid
     }
     fn host_player(&self) -> Option<AllayPlayer> {
-        self.g.player_view().map(|p| AllayPlayer {
+        self.g.player_view(&*self.lp).map(|p| AllayPlayer {
             position: p.position,
             eye: p.eye,
             spectator: p.spectator,
         })
     }
     fn guest_player(&self, uuid: [i32; 4]) -> Option<AllayPlayer> {
-        self.g.lan_present()
+        self.g.lan_present(&*self.lp)
             .into_iter()
             .find(|p| p.uuid == uuid && !p.spectator)
             .map(|p| AllayPlayer {
@@ -135,7 +133,7 @@ impl AllayLevel for crate::game::server_side::ServerAt<'_, '_> {
             })
     }
     fn dimension_id(&self) -> &'static str {
-        self.g.common.lv.dim.id()
+        self.lp.common.lv.dim.id()
     }
     fn play_mob_bound_sound(
         &mut self,
@@ -147,7 +145,7 @@ impl AllayLevel for crate::game::server_side::ServerAt<'_, '_> {
         except_actor: bool,
     ) {
         crate::game::ServerGame::play_mob_bound_sound(
-            self.g,
+            self.g,&mut *self.lp, 
             index,
             event,
             source,
@@ -157,17 +155,17 @@ impl AllayLevel for crate::game::server_side::ServerAt<'_, '_> {
         );
     }
     fn with_sight_view<R>(&self, scan: impl FnOnce(SightView<'_>) -> R) -> R {
-        let w = self.g.mob_world_base(&[]);
+        let w = self.g.mob_world_base(&*self.lp, &[]);
         scan(SightView {
-            mobs: &self.g.common.lv.entities.mobs,
-            dropped: &self.g.common.lv.entities.dropped,
+            mobs: &self.lp.common.lv.entities.mobs,
+            dropped: &self.lp.common.lv.entities.dropped,
             line_of_sight: &|from_eye, to| w.line_of_sight(from_eye, to),
         })
     }
     fn trigger_block(&mut self, uuid: [i32; 4], name: &str, pos: [i32; 3], stack: &ItemStack) {
-        self.g.for_each_player(|g, lp| {
-            if g.acting_uuid() == uuid && !g.spectator() {
-                g.trigger_block(name, pos, stack);
+        self.g.for_each_player(&mut *self.lp, |g, lp| {
+            if g.acting_uuid(&*self.lp) == uuid && !g.spectator(&self.lp.common) {
+                g.trigger_block(&mut *self.lp, name, pos, stack);
             }
         });
     }

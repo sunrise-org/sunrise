@@ -19,7 +19,7 @@ impl ServerGame<'_> {
     /// `ZombifiedPiglin.alertOthers`: keep the source's player binding and
     /// refuse recipients that already have a target or are allied to it.
     pub(in crate::game::server_side) fn piglin_alert_target(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         alert: sunrise_sim::mobs::undead::PiglinAlert,
     ) {
         use sunrise_sim::mobs::Who;
@@ -33,9 +33,9 @@ impl ServerGame<'_> {
             .lan
             .as_ref()
             .and_then(|host| host.mob_players.get(&source).copied())
-            .or(self.server.pl.lan_acting);
+            .or(lp.pl.lan_acting);
         let target_team = match target {
-            Who::Mob(id) => self.mob_team(id),
+            Who::Mob(id) => self.mob_team(lp, id),
             Who::Player => match player {
                 Some(conn) => self
                     .command_guest(conn)
@@ -44,10 +44,8 @@ impl ServerGame<'_> {
             },
         };
         if target == Who::Mob(mob)
-            || sunrise_game_data::scoreboard::teams_allied(self.mob_team(mob), target_team)
-            || self
-                .common
-                .lv
+            || sunrise_game_data::scoreboard::teams_allied(self.mob_team(lp, mob), target_team)
+            || lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -56,7 +54,7 @@ impl ServerGame<'_> {
         {
             return;
         }
-        self.set_event_ai_target(mob, Some(target), player);
+        self.set_event_ai_target(lp, mob, Some(target), player);
     }
 
     /// `ItemStack.has(DataComponents.BLOCKS_ATTACKS)` for an item id.
@@ -129,7 +127,7 @@ impl ServerGame<'_> {
     }
     /// `PiglinAi.wantsToPickup`: babies ignore their own item tag, but can
     /// pick up currency and other loved items just like adults.
-    fn piglin_wants(&self, m: &Mob, stack: &ItemStack) -> bool {
+    fn piglin_wants(&self, lp: &crate::game::server_side::ServerTurn, m: &Mob, stack: &ItemStack) -> bool {
         let item = &*stack.item;
         if m.is_baby() && self.item_in_tag("minecraft:ignored_by_piglin_babies", item)
             || self.item_in_tag("minecraft:piglin_repellents", item)
@@ -140,7 +138,7 @@ impl ServerGame<'_> {
             return false;
         }
         let holds_loved = m.extra.off_hand_id().is_some_and(|o| self.piglin_loved(o));
-        if self.piglin_currency(stack) {
+        if self.piglin_currency(lp, stack) {
             return !holds_loved;
         }
         let space = self.piglin_can_add(m, stack);
@@ -157,10 +155,10 @@ impl ServerGame<'_> {
     /// `Mob.equipItemIfPossible` for a piglin: put it in its slot when that
     /// slot takes it (an armour piece that cannot replace what is worn goes
     /// to an empty main hand), dropping what it replaces by drop chance.
-    fn piglin_equip(&mut self, index: usize, stack: &ItemStack) -> bool {
+    fn piglin_equip(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, stack: &ItemStack) -> bool {
         let item = &*stack.item;
         let mut slot = self.piglin_slot(item);
-        let m = &self.common.lv.entities.mobs[index];
+        let m = &lp.common.lv.entities.mobs[index];
         let mut replace = self.piglin_can_replace(m, stack, slot);
         if slot > 1 && !replace {
             slot = 0;
@@ -169,7 +167,7 @@ impl ServerGame<'_> {
         if !replace {
             return false;
         }
-        let m = &mut self.common.lv.entities.mobs[index];
+        let m = &mut lp.common.lv.entities.mobs[index];
         let old = item_stack(m, slot);
         let chance = stored_drop_chance(m, slot);
         let drop_old = old.is_some() && (m.random.next_float() - 0.1).max(0.0) < chance;
@@ -193,9 +191,9 @@ impl ServerGame<'_> {
     }
     /// `PiglinAi.putInInventory`: what does not fit is thrown at a random
     /// spot nearby.
-    fn piglin_stash(&mut self, index: usize, mut stack: ItemStack) {
+    fn piglin_stash(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, mut stack: ItemStack) {
         let max = self.piglin_max_stack(&stack.item);
-        let m = &mut self.common.lv.entities.mobs[index];
+        let m = &mut lp.common.lv.entities.mobs[index];
         for s in &mut m.extra.inventory {
             if stack.count > 0 && s.same_item_same_components(&stack) && s.count < max {
                 let n = (max - s.count).min(stack.count);
@@ -214,29 +212,29 @@ impl ServerGame<'_> {
         if stack.count == 0 {
             return;
         }
-        let r = &mut self.common.lv.world.random;
+        let r = &mut lp.common.lv.world.random;
         let to = [
             m.core.position.x + f64::from(r.next_float() * 8.0 - 4.0),
             m.core.position.y + 1.0,
             m.core.position.z + f64::from(r.next_float() * 8.0 - 4.0),
         ];
-        self.piglin_throw(index, to, stack);
+        self.piglin_throw(lp, index, to, stack);
     }
     /// `PiglinAi.stopHoldingOffHandItem` for something that is not
     /// bartering currency: wear it if it can, else keep it in the inventory.
-    fn piglin_keep(&mut self, index: usize, stack: ItemStack) {
+    fn piglin_keep(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, stack: ItemStack) {
         // Nuggets keep their whole stack in the inventory (a hand slot here
         // holds one item id only).
-        if &*stack.item == "minecraft:gold_nugget" || !self.piglin_equip(index, &stack) {
-            self.piglin_stash(index, stack);
+        if &*stack.item == "minecraft:gold_nugget" || !self.piglin_equip(lp, index, &stack) {
+            self.piglin_stash(lp, index, stack);
         }
     }
     /// `BehaviorUtils.throwItem`: toss a stack from a piglin toward `target_pos`.
     /// `targetPos` is elevated by 1.0 block per `throwItemsTowardPos`.
     /// Throw vector is `(targetPos - thrower.position()).normalize() * 0.30000001192092896`.
     /// Pickup delay is default (10 ticks). Hand Y pos is `eyeY - 0.3`.
-    fn piglin_throw(&mut self, index: usize, target_pos: [f64; 3], stack: ItemStack) {
-        let m = &self.common.lv.entities.mobs[index];
+    fn piglin_throw(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, target_pos: [f64; 3], stack: ItemStack) {
+        let m = &lp.common.lv.entities.mobs[index];
         let from = [m.core.position.x, m.eye_y() - 0.3, m.core.position.z];
         let d = [
             target_pos[0] - m.core.position.x,
@@ -258,11 +256,11 @@ impl ServerGame<'_> {
     /// (`ItemPart::makes_piglins_neutral`). An item with no part for it costs one
     /// table lookup.
     #[inline(always)]
-    pub(in crate::game::server_side) fn wearing_gold(&self) -> bool {
-        self.piglin_safe_armor(&self.common.pl.armor, |s, mut neutral| {
+    pub(in crate::game::server_side) fn wearing_gold(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
+        self.piglin_safe_armor(&lp.common.pl.armor, |s, mut neutral| {
             if mod_api::__private::item_listens(mod_api::HookId::MakesPiglinsNeutral, &s.item)
                 && let Some(epoch) = self.common.native_lifecycle.epoch()
-                && let Some(p) = self.common.pl.player.as_ref()
+                && let Some(p) = lp.common.pl.player.as_ref()
             {
                 let wearer =
                     mod_api::LivingRef::new(mod_api::EntityRef::new(epoch, p.entity_id as u32));
@@ -292,7 +290,7 @@ impl ServerGame<'_> {
     /// Piglins notice wanted items on the ground within 9 blocks (`PiglinAi.wantsToPickup`:
     /// gold and other loved items, nuggets, food, gear), walk to them and
     /// take them (`GoToWantedItem`, `Piglin.pickUpItem`).
-    pub fn piglin_pickups(&mut self) {
+    pub fn piglin_pickups(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let griefing = self
             .common
             .ui
@@ -301,8 +299,8 @@ impl ServerGame<'_> {
         if !griefing && !self.grief_hooked() {
             return;
         }
-        for i in 0..self.common.lv.entities.mobs.len() {
-            let m = &self.common.lv.entities.mobs[i];
+        for i in 0..lp.common.lv.entities.mobs.len() {
+            let m = &lp.common.lv.entities.mobs[i];
             if m.species() != Species::Piglin
                 || !m.alive()
                 || !self.common.creatures.ticked.contains(&m.core.id)
@@ -316,21 +314,19 @@ impl ServerGame<'_> {
             let pos = m.core.position;
             // NearestItemSensor: the nearest wanted item within 32 that the piglin
             // sees (eye to eye); GoToWantedItem then walks to it within 9 blocks.
-            let w = self.mob_world_base(&[]);
+            let w = self.mob_world_base(lp, &[]);
             let eye = Vec3::new(pos.x, m.eye_y(), pos.z);
-            let nearest = self
-                .common
-                .lv
+            let nearest = lp.common.lv
                 .entities
                 .dropped
                 .iter()
                 .enumerate()
                 .map(|(j, e)| (j, e.core.position.distance_squared(pos)))
                 .filter(|(_, d)| *d < 32.0 * 32.0)
-                .filter(|&(j, _)| self.piglin_wants(m, &self.common.lv.entities.dropped[j].stack))
+                .filter(|&(j, _)| self.piglin_wants(lp, m, &lp.common.lv.entities.dropped[j].stack))
                 .filter(|&(j, _)| {
                     // ItemEntity's eye height is 0.2125.
-                    let e = &self.common.lv.entities.dropped[j];
+                    let e = &lp.common.lv.entities.dropped[j];
                     let at = Vec3::new(
                         e.core.position.x,
                         e.core.position.y + 0.2125,
@@ -340,61 +336,61 @@ impl ServerGame<'_> {
                 })
                 .min_by(|a, b| a.1.total_cmp(&b.1));
             let loved = nearest.is_some_and(|(j, _)| {
-                self.piglin_loved(&self.common.lv.entities.dropped[j].stack.item)
+                self.piglin_loved(&lp.common.lv.entities.dropped[j].stack.item)
             });
-            self.admire_seen_item(i, nearest.map(|(_, d)| d), loved);
+            self.admire_seen_item(lp, i, nearest.map(|(_, d)| d), loved);
             let best = nearest.filter(|(_, d)| *d <= 81.0);
             let Some((j, _)) = best else {
-                self.common.lv.entities.mobs[i].extra.point = None;
+                lp.common.lv.entities.mobs[i].extra.point = None;
                 continue;
             };
-            let e = &self.common.lv.entities.dropped[j];
+            let e = &lp.common.lv.entities.dropped[j];
             let close = (e.core.position.x - pos.x).abs() <= 1.3
                 && (e.core.position.z - pos.z).abs() <= 1.3
                 && (e.core.position.y - pos.y).abs() <= 1.0;
             if !close || e.pickup_delay > 0 {
-                self.common.lv.entities.mobs[i].extra.point =
+                lp.common.lv.entities.mobs[i].extra.point =
                     Some([e.core.position.x, e.core.position.y, e.core.position.z]);
                 continue;
             }
             // Nuggets come whole, anything else one at a time.
-            let (taken_item, id) = (e.clone(), self.common.lv.entities.mobs[i].core.id);
+            let (taken_item, id) = (e.clone(), lp.common.lv.entities.mobs[i].core.id);
             let item = e.stack.item.clone();
             self.server_mob_take_item(&taken_item, id);
             // LivingEntity.onItemPickup, before PiglinAi.pickUpItem splits the stack.
-            self.mob_item_pickup_trigger(i, &taken_item);
+            self.mob_item_pickup_trigger(lp, i, &taken_item);
             let stack = if &*item == "minecraft:gold_nugget" {
-                self.remove_dropped(j).stack
+                self.remove_dropped(lp, j).stack
             } else {
-                let e = &mut self.common.lv.entities.dropped[j];
+                let e = &mut lp.common.lv.entities.dropped[j];
                 e.stack.count -= 1;
                 let one = ItemStack {
                     count: 1,
                     ..e.stack.clone()
                 };
                 if e.stack.count == 0 {
-                    self.remove_dropped(j);
+                    self.remove_dropped(lp, j);
                 }
                 one
             };
             if self.piglin_loved(&item) {
-                self.start_admiring(i, stack);
+                self.start_admiring(lp, i, stack);
             } else if self.item_in_tag("minecraft:piglin_food", &item)
-                && !has_eaten_recently(&self.common.lv.entities.mobs[i])
+                && !has_eaten_recently(&lp.common.lv.entities.mobs[i])
             {
                 // PiglinAi.eat: the food is gone and it will not eat for a while.
-                eat(&mut self.common.lv.entities.mobs[i]);
-                self.common.lv.entities.mobs[i].nav_stop();
+                eat(&mut lp.common.lv.entities.mobs[i]);
+                lp.common.lv.entities.mobs[i].nav_stop();
             } else {
-                self.common.lv.entities.mobs[i].nav_stop();
-                self.piglin_keep(i, stack);
+                lp.common.lv.entities.mobs[i].nav_stop();
+                self.piglin_keep(lp, i, stack);
             }
         }
     }
     /// `StartAdmiringItemIfSeen` and the admire activity's stop behaviours, from the
     /// distance squared to `NEAREST_VISIBLE_WANTED_ITEM` and whether that item is loved.
-    fn admire_seen_item(&mut self, index: usize, nearest: Option<f64>, loved: bool) {
-        let m = &mut self.common.lv.entities.mobs[index];
+    fn admire_seen_item(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, nearest: Option<f64>, loved: bool) {
+        let m = &mut lp.common.lv.entities.mobs[index];
         let holding = m.extra.off_hand_id().is_some();
         // ADMIRING_ITEM remains present while the off hand is admired.
         if holding && m.extra.using_item > 0 {
@@ -404,17 +400,17 @@ impl ServerGame<'_> {
     }
     /// `PiglinAi.holdInOffhand` and `admireGoldItem`: the piglin holds `stack`, the one item it
     /// took (`split(1)` from the ground, `consumeAndReturn(1)` from a hand), with its components.
-    fn start_admiring(&mut self, index: usize, stack: ItemStack) {
+    fn start_admiring(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, stack: ItemStack) {
         // PiglinAi.holdInOffhand: what the off hand held is dropped, whole.
-        if let Some(old) = item_stack(&self.common.lv.entities.mobs[index], OFFHAND) {
-            let m = &mut self.common.lv.entities.mobs[index];
+        if let Some(old) = item_stack(&lp.common.lv.entities.mobs[index], OFFHAND) {
+            let m = &mut lp.common.lv.entities.mobs[index];
             m.extra
                 .set_slot_stack(sunrise_items::equipment::OFFHAND, None);
             set_slot_enchantments(m, OFFHAND, Vec::new());
             let at = [m.core.position.x, m.core.position.y, m.core.position.z];
             self.spawn_item_own(old, at, 10);
         }
-        let m = &mut self.common.lv.entities.mobs[index];
+        let m = &mut lp.common.lv.entities.mobs[index];
         // The memory is set again, for the item it holds now.
         m.extra.piglin.seen_admire.erase();
         sunrise_sim::mobs::piglin::hold_in_offhand(m, stack);
@@ -428,18 +424,18 @@ impl ServerGame<'_> {
     }
     /// `PiglinAi.mobInteract`: hand a piglin the held `stack` (`canAdmire`: only
     /// piglin currency is accepted from the hand; other loved items are passed over).
-    pub fn give_piglin(&mut self, index: usize, stack: &ItemStack) -> bool {
-        let m = &self.common.lv.entities.mobs[index];
+    pub fn give_piglin(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, stack: &ItemStack) -> bool {
+        let m = &lp.common.lv.entities.mobs[index];
         if m.species() != Species::Piglin
             || m.is_baby()
             || m.extra.using_item > 0
             || m.extra.piglin.seen_admire.present()
             || m.extra.piglin.admire_disabled.present()
-            || !self.piglin_currency(stack)
+            || !self.piglin_currency(lp, stack)
         {
             return false;
         }
-        self.start_admiring(
+        self.start_admiring(lp, 
             index,
             ItemStack {
                 count: 1,
@@ -454,10 +450,8 @@ impl ServerGame<'_> {
     /// anything else. Babies equip the admired item, or hold it in the main hand
     /// after stashing or throwing the old item. An empty off hand (a second stop
     /// of the same hit) does nothing.
-    pub fn finish_admiring(&mut self, mob: u32) {
-        let Some(i) = self
-            .common
-            .lv
+    pub fn finish_admiring(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: u32) {
+        let Some(i) = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -465,37 +459,37 @@ impl ServerGame<'_> {
         else {
             return;
         };
-        let barter = !std::mem::take(&mut self.common.lv.entities.mobs[i].extra.piglin.hit_stop);
-        if let Some(item) = self.common.lv.entities.mobs[i].extra.off_hand_id()
+        let barter = !std::mem::take(&mut lp.common.lv.entities.mobs[i].extra.piglin.hit_stop);
+        if let Some(item) = lp.common.lv.entities.mobs[i].extra.off_hand_id()
             && self.item_blocks_attacks(item)
         {
             return;
         }
-        let Some(stack) = item_stack(&self.common.lv.entities.mobs[i], OFFHAND) else {
+        let Some(stack) = item_stack(&lp.common.lv.entities.mobs[i], OFFHAND) else {
             return;
         };
-        let m = &mut self.common.lv.entities.mobs[i];
+        let m = &mut lp.common.lv.entities.mobs[i];
         m.extra
             .set_slot_stack(sunrise_items::equipment::OFFHAND, None);
         set_slot_enchantments(m, OFFHAND, Vec::new());
-        if self.common.lv.entities.mobs[i].is_baby() {
-            if !self.piglin_equip(i, &stack) {
-                if let Some(old) = item_stack(&self.common.lv.entities.mobs[i], 0) {
+        if lp.common.lv.entities.mobs[i].is_baby() {
+            if !self.piglin_equip(lp, i, &stack) {
+                if let Some(old) = item_stack(&lp.common.lv.entities.mobs[i], 0) {
                     if self.piglin_loved(&old.item) {
-                        self.piglin_stash(i, old);
+                        self.piglin_stash(lp, i, old);
                     } else {
-                        self.piglin_throw_items(i, vec![old]);
+                        self.piglin_throw_items(lp, i, vec![old]);
                     }
                 }
-                let m = &mut self.common.lv.entities.mobs[i];
+                let m = &mut lp.common.lv.entities.mobs[i];
                 set_item_stack(m, 0, stack);
                 set_drop_chance(m, 0, 2.0);
                 m.persistent = true;
             }
             return;
         }
-        if !self.piglin_currency(&stack) {
-            self.piglin_keep(i, stack);
+        if !self.piglin_currency(lp, &stack) {
+            self.piglin_keep(lp, i, stack);
             return;
         }
         if !barter {
@@ -504,37 +498,35 @@ impl ServerGame<'_> {
         // `LootContextParamSets.PIGLIN_BARTER`: the piglin is THIS_ENTITY, and
         // nothing else is supplied.
         let piglin = sunrise_sim::mobs::drops::loot_entity_with_variants(
-            &self.common.lv.entities.mobs[i],
+            &lp.common.lv.entities.mobs[i],
             None,
             Some(self.world_variants()),
         );
         let items = self
-            .roll_table_at(
+            .roll_table_at(lp, 
                 "minecraft:gameplay/piglin_bartering",
                 None,
                 None,
                 Some(&piglin),
             )
             .unwrap_or_default();
-        self.piglin_throw_items(i, items);
+        self.piglin_throw_items(lp, i, items);
     }
     /// `PiglinAi.throwItems`: barters and a baby's unwanted main-hand item
     /// use the same player-directed throw.
-    pub fn piglin_throw_items(&mut self, i: usize, items: Vec<ItemStack>) {
+    pub fn piglin_throw_items(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize, items: Vec<ItemStack>) {
         if items.is_empty() {
             return;
         }
         // `PiglinAi.throwItemsTowardPos` swings the off hand once before the
         // throws, so the barters leave the hand the piglin admires them in.
-        self.common.lv.entities.mobs[i].swing_hand_modified(true, SwingAnimation::DEFAULT);
-        let m = &self.common.lv.entities.mobs[i];
+        lp.common.lv.entities.mobs[i].swing_hand_modified(true, SwingAnimation::DEFAULT);
+        let m = &lp.common.lv.entities.mobs[i];
         let at = m.core.position;
-        let host = self
-            .common
-            .pl
+        let host = lp.common.pl
             .player
             .as_ref()
-            .filter(|p| !p.health.dead_or_dying() && !self.common.spectator())
+            .filter(|p| !p.health.dead_or_dying() && !self.common.spectator(&lp.common))
             .map(|p| [p.position.x, p.position.y, p.position.z]);
         let guests = self.server.lan.iter().flat_map(|h| {
             h.hub
@@ -552,32 +544,30 @@ impl ServerGame<'_> {
             .map(|p| [p[0], p[1] + 1.0, p[2]]);
         for stack in items {
             let to = target.unwrap_or_else(|| {
-                let r = &mut self.common.lv.world.random;
+                let r = &mut lp.common.lv.world.random;
                 [
                     at.x + f64::from(r.next_float() * 8.0 - 4.0),
                     at.y + 1.0,
                     at.z + f64::from(r.next_float() * 8.0 - 4.0),
                 ]
             });
-            self.piglin_throw(i, to, stack);
+            self.piglin_throw(lp, i, to, stack);
         }
     }
     /// `PiglinAi.setAngerTargetToNearestTargetablePlayerIfFound`: the nearest
     /// visible targetable player when UNIVERSAL_ANGER is on.
-    fn nearest_targetable_player_for_piglin(&self, m: &Mob) -> Option<Option<[i32; 4]>> {
+    fn nearest_targetable_player_for_piglin(&self, lp: &crate::game::server_side::ServerTurn, m: &Mob) -> Option<Option<[i32; 4]>> {
         let range = m.attrs.follow_range;
         let mut best: Option<(Option<[i32; 4]>, f64)> = None;
-        if let Some(p) = self.common.pl.player.as_ref()
-            && !self.common.pl.creative
-            && !self.common.spectator()
+        if let Some(p) = lp.common.pl.player.as_ref()
+            && !lp.common.pl.creative
+            && !self.common.spectator(&lp.common)
             && !p.health.dead_or_dying()
         {
             let eye = [p.position.x, p.position.y + 1.62, p.position.z];
             let d2 = m.distance_sqr(p.position);
-            if d2 <= range * range && self.can_see(m.center(), eye) {
-                let uuid = self
-                    .server
-                    .pl
+            if d2 <= range * range && self.can_see(lp, m.center(), eye) {
+                let uuid = lp.pl
                     .lan_acting_uuid
                     .map(sunrise_sim::lan::playerdata::uuid_ints)
                     .or(self.common.level.player_uuid);
@@ -591,7 +581,7 @@ impl ServerGame<'_> {
                     let pos = Vec3::new(g.position[0], g.position[1], g.position[2]);
                     let d2 = m.distance_sqr(pos);
                     if d2 <= range * range
-                        && self.can_see(m.center(), eye)
+                        && self.can_see(lp, m.center(), eye)
                         && best.as_ref().is_none_or(|(_, bd)| d2 < *bd)
                     {
                         let uuid = sunrise_sim::lan::playerdata::uuid_ints(g.uuid);
@@ -603,22 +593,20 @@ impl ServerGame<'_> {
         best.map(|(uuid, _)| uuid)
     }
     /// `PiglinAi.angerNearbyPiglins`.
-    pub(in crate::game) fn anger_piglins(&mut self, only_if_seen: bool) {
+    pub(in crate::game) fn anger_piglins(&mut self, lp: &mut crate::game::server_side::ServerTurn, only_if_seen: bool) {
         // Fake players never become a mob's target.
-        if self.server.pl.lan_acting_fake {
+        if lp.pl.lan_acting_fake {
             return;
         }
-        let Some(p) = self.common.pl.player.as_ref() else {
+        let Some(p) = lp.common.pl.player.as_ref() else {
             return;
         };
-        if self.common.pl.creative || self.common.spectator() {
+        if lp.common.pl.creative || self.common.spectator(&lp.common) {
             return;
         }
         let at = p.position;
         let eye = [at.x, at.y + 1.62, at.z];
-        let player_uuid = self
-            .server
-            .pl
+        let player_uuid = lp.pl
             .lan_acting_uuid
             .map(sunrise_sim::lan::playerdata::uuid_ints)
             .or(self.common.level.player_uuid);
@@ -629,10 +617,10 @@ impl ServerGame<'_> {
             .bool_at(sunrise_game_data::gamerules::vanilla::UNIVERSAL_ANGER);
         // The target hook may remove mobs, so the list's end is read at each step.
         let mut next = 0;
-        while next < self.common.lv.entities.mobs.len() {
+        while next < lp.common.lv.entities.mobs.len() {
             let i = next;
             next += 1;
-            let m = &self.common.lv.entities.mobs[i];
+            let m = &lp.common.lv.entities.mobs[i];
             if m.species() != Species::Piglin
                 || m.is_baby()
                 || !m.alive()
@@ -643,31 +631,29 @@ impl ServerGame<'_> {
             {
                 continue;
             }
-            if only_if_seen && !self.can_see(m.center(), eye) {
+            if only_if_seen && !self.can_see(lp, m.center(), eye) {
                 continue;
             }
             let target_uuid = if universal {
-                self.nearest_targetable_player_for_piglin(m)
+                self.nearest_targetable_player_for_piglin(lp, m)
                     .unwrap_or(player_uuid)
             } else {
                 player_uuid
             };
-            let id = self.common.lv.entities.mobs[i].core.id;
+            let id = lp.common.lv.entities.mobs[i].core.id;
             let change = if mod_api::__private::listened(mod_api::HookId::LivingChangeTarget) {
-                let original = self
-                    .server
-                    .pl
+                let original = lp.pl
                     .lan_acting_entity
-                    .or_else(|| self.player_identity().map(|(_, id)| id))
-                    .and_then(|id| self.entity(id))
+                    .or_else(|| self.player_identity(lp).map(|(_, id)| id))
+                    .and_then(|id| self.entity(lp, id))
                     .and_then(|entity| self.living(entity));
                 let Some(original) = original else { continue };
                 let Some(epoch) = self.common.native_lifecycle.epoch() else {
                     continue;
                 };
                 let mob = mod_api::MobRef::new(mod_api::EntityRef::new(epoch, id));
-                self.native_mob_target_event(mob, Some(original), true)
-                    .and_then(|target| self.native_mob_bind_target(id, target))
+                self.native_mob_target_event(lp, mob, Some(original), true)
+                    .and_then(|target| self.native_mob_bind_target(lp, id, target))
                     .map_or(
                         sunrise_sim::mobs::TargetChange::Keep,
                         sunrise_sim::mobs::TargetChange::Set,
@@ -676,9 +662,7 @@ impl ServerGame<'_> {
                 sunrise_sim::mobs::TargetChange::Set(Some(sunrise_sim::mobs::Who::Player))
             };
             // The piglin again by its id: one a listener removed is skipped.
-            let Some(i) = self
-                .common
-                .lv
+            let Some(i) = lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -686,7 +670,7 @@ impl ServerGame<'_> {
             else {
                 continue;
             };
-            let m = &mut self.common.lv.entities.mobs[i];
+            let m = &mut lp.common.lv.entities.mobs[i];
             let previous = m.ai.target;
             sunrise_sim::mobs::piglin::set_guarded_anger_target(m, target_uuid);
             m.ai.target = match change {
@@ -696,7 +680,7 @@ impl ServerGame<'_> {
         }
     }
     /// A clear line of sight between two points (blocks with collision stop it).
-    fn can_see(&self, from: [f64; 3], to: [f64; 3]) -> bool {
+    fn can_see(&self, lp: &crate::game::server_side::ServerTurn, from: [f64; 3], to: [f64; 3]) -> bool {
         let steps = 32;
         (1..steps).all(|i| {
             let f = f64::from(i) / f64::from(steps);
@@ -709,7 +693,7 @@ impl ServerGame<'_> {
                 .common
                 .res
                 .facts()
-                .get(self.common.lv.world.block(
+                .get(lp.common.lv.world.block(
                     p[0].floor() as i32,
                     p[1].floor() as i32,
                     p[2].floor() as i32,

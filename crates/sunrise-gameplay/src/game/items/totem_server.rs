@@ -16,19 +16,17 @@ impl ServerGame<'_> {
     }
     /// Finish a hit before its caller can hurt the acting player again. Protection and
     /// `ServerPlayer.die` both run on the current body, not its between-turn projection.
-    pub(in crate::game) fn finish_guest_damage(&mut self) {
-        let _ = self.finish_guest_damage_before_resume();
+    pub(in crate::game) fn finish_guest_damage(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let _ = self.finish_guest_damage_before_resume(lp);
     }
     /// Broadcast the guest's activation before the hit's Post callback.
-    fn apply_totem(&mut self, entity: i32, protection: sunrise_sim::health::PlayerProtection) {
+    fn apply_totem(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: i32, protection: sunrise_sim::health::PlayerProtection) {
         let slot = protection.hand.map(|hand| match hand {
-            mod_api::Hand::Main => self.common.pl.selected,
+            mod_api::Hand::Main => lp.common.pl.selected,
             mod_api::Hand::Off => OFFHAND_SLOT,
         });
         let protector = protection.stack;
-        if self
-            .common
-            .pl
+        if lp.common.pl
             .player
             .as_ref()
             .filter(|p| p.entity_id == entity)
@@ -38,13 +36,11 @@ impl ServerGame<'_> {
         }
         // A mod's protector from outside the hands is its own to take.
         if let Some(slot) = slot {
-            self.consume_player_slot(slot, 1);
+            self.consume_player_slot(lp, slot, 1);
         }
-        self.award_stat("used", &protector.item, 1);
+        self.award_stat(lp, "used", &protector.item, 1);
         self.trigger_item("minecraft:used_totem", &protector);
-        let Some(feet) = self
-            .common
-            .pl
+        let Some(feet) = lp.common.pl
             .player
             .as_ref()
             .filter(|p| p.entity_id == entity)
@@ -53,11 +49,9 @@ impl ServerGame<'_> {
             return;
         };
         // ItemStack.causeUseVibration: the totem's use effects make one.
-        let ctx = self.player_context(None);
-        self.post_game_event("minecraft:item_interact_finish", feet, ctx);
-        let Some(p) = self
-            .common
-            .pl
+        let ctx = self.player_context(lp, None);
+        self.post_game_event(lp, "minecraft:item_interact_finish", feet, ctx);
+        let Some(p) = lp.common.pl
             .player
             .as_mut()
             .filter(|p| p.entity_id == entity)
@@ -66,11 +60,11 @@ impl ServerGame<'_> {
         };
         let _ = p.set_health(1.0, false);
         // `DeathProtection.applyEffects` reads the component from the accepted copy.
-        let user = self.consuming_player_entity();
+        let user = self.consuming_player_entity(lp);
         for effect in self.death_effects(&protector) {
-            self.apply_consume_effect(&protector, &effect, None, user);
+            self.apply_consume_effect(lp, &protector, &effect, None, user);
         }
-        if self.server.pl.lan_acting.is_some()
+        if lp.pl.lan_acting.is_some()
             && let Some(host) = &self.server.lan
         {
             host.hub.entity_event(entity, TOTEM_EVENT);
@@ -78,10 +72,10 @@ impl ServerGame<'_> {
     }
     /// Settle the hit, returning the remaining events instead of resuming if the acting body is gone.
     pub(in crate::game) fn finish_guest_damage_before_resume(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
     ) -> Result<(), Vec<MotionEvent>> {
         let (Some(conn), Some(player)) =
-            (self.server.pl.lan_acting, self.common.pl.player.as_mut())
+            (lp.pl.lan_acting, lp.common.pl.player.as_mut())
         else {
             return Err(Vec::new());
         };
@@ -92,7 +86,7 @@ impl ServerGame<'_> {
         // Keep queued motion and packet effects with this body across the owning callbacks.
         let mut events = std::mem::take(&mut player.events);
         if let Some(protection) = hit.protection {
-            self.apply_totem(entity, protection);
+            self.apply_totem(lp, entity, protection);
         } else if let Some(index) = self.server.lan.as_ref().and_then(|host| {
             host.hub
                 .guests
@@ -116,20 +110,18 @@ impl ServerGame<'_> {
                 })
                 .collect();
             if !combat.is_empty() {
-                self.record_combat(&combat);
+                self.record_combat(lp, &combat);
                 self.wear_armor(&combat);
             }
-            self.guest_die(index, conn);
+            self.guest_die(lp, index, conn);
         }
         // The death or protection callback may change or remove the body. Post is still for
         // this hit, not for whatever state the callback left in its place.
         if let Some(post) = hit.post {
-            self.finish_damage_post(entity, "minecraft:player", post);
+            self.finish_damage_post(lp, entity, "minecraft:player", post);
         }
-        if self.server.pl.lan_acting == Some(conn)
-            && let Some(player) = self
-                .common
-                .pl
+        if lp.pl.lan_acting == Some(conn)
+            && let Some(player) = lp.common.pl
                 .player
                 .as_mut()
                 .filter(|p| p.entity_id == entity)

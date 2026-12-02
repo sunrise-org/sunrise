@@ -19,7 +19,7 @@ impl crate::game::ServerGame<'_> {
     /// One item modifier (a typed object, a list or a datapack reference)
     /// applied to a stack; `None` when the stack ends up empty.
     pub fn apply_item_modifier(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         m: &serde_json::Value,
         stack: Option<ItemStack>,
         rng: &mut sunrise_core::random::LegacyRandom,
@@ -47,10 +47,10 @@ impl crate::game::ServerGame<'_> {
         };
         match m {
             Value::Array(list) => list.iter().fold(stack, |s, f| {
-                self.apply_item_modifier(f, s, rng, this, origin, depth + 1)
+                self.apply_item_modifier(lp, f, s, rng, this, origin, depth + 1)
             }),
             Value::String(id) => match self.server.fns.0.store.item_modifiers.get(id).cloned() {
-                Some(f) => self.apply_item_modifier(&f, stack, rng, this, origin, depth + 1),
+                Some(f) => self.apply_item_modifier(lp, &f, stack, rng, this, origin, depth + 1),
                 None => stack,
             },
             Value::Object(_) => {
@@ -68,7 +68,7 @@ impl crate::game::ServerGame<'_> {
                             .into_iter()
                             .flatten()
                             .fold(Some(stack), |s, f| {
-                                self.apply_item_modifier(f, s, rng, this, origin, depth + 1)
+                                self.apply_item_modifier(lp, f, s, rng, this, origin, depth + 1)
                             });
                     }
                     "minecraft:exploration_map" => {
@@ -76,7 +76,7 @@ impl crate::game::ServerGame<'_> {
                             let map = sunrise_world::loot::ExplorationMap::from_json(m);
                             // A failed command search keeps the input; pending loot's
                             // caller owns its separate filtered/drop policy.
-                            self.materialize_exploration_map(&mut stack, &map, origin);
+                            self.materialize_exploration_map(lp, &mut stack, &map, origin);
                         }
                     }
                     "minecraft:set_count" => {
@@ -281,7 +281,7 @@ impl crate::game::ServerGame<'_> {
                         if branch.is_null() {
                             return Some(stack);
                         }
-                        return self.apply_item_modifier(
+                        return self.apply_item_modifier(lp, 
                             branch,
                             Some(stack),
                             rng,
@@ -299,16 +299,16 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game::server_side) fn block_slot_set(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         p: [i32; 3],
         i: usize,
         stack: Option<ItemStack>,
     ) -> bool {
         let key = (p[0], p[1], p[2]);
-        let Some(_) = self.block_container_size(p).filter(|&size| i < size) else {
+        let Some(_) = self.block_container_size(lp, p).filter(|&size| i < size) else {
             return false;
         };
-        self.unpack_loot(
+        self.unpack_loot(lp, 
             sunrise_gameplay_common::game::container_loot_level::LootTarget::Block(key),
             None,
         );
@@ -325,13 +325,13 @@ impl crate::game::ServerGame<'_> {
         // `ChiseledBookShelfBlockEntity.setItem`: the slot written is the one
         // `updateState` takes, even when its occupancy does not change.
         let mut shelf_slot = None;
-        match self.common.lv.world.block_entities.get_mut(&key) {
+        match lp.common.lv.world.block_entities.get_mut(&key) {
             Some(BlockEntity::Furnace(f)) if i == 0 => {
                 f.set_input(&self.common.loop_context, recipes, stack)
             }
             Some(BlockEntity::Furnace(f)) => {
                 f.items[i] = stack;
-                self.common.lv.world.modified.insert((p[0] >> 4, p[2] >> 4));
+                lp.common.lv.world.modified.insert((p[0] >> 4, p[2] >> 4));
                 return true;
             }
             Some(BlockEntity::ChiseledBookshelf(_)) if !book => return true,
@@ -345,7 +345,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Some(BlockEntity::Jukebox(_)) => {
-                self.jukebox_set_item(p, stack);
+                self.jukebox_set_item(lp, p, stack);
                 return true;
             }
             Some(BlockEntity::Crafter(c)) => {
@@ -359,20 +359,20 @@ impl crate::game::ServerGame<'_> {
             None => return false,
         }
         if let Some(slot) = shelf_slot {
-            self.chiseled_bookshelf_update_state(p, slot);
+            self.chiseled_bookshelf_update_state(lp, p, slot);
         }
-        self.container_changed(key);
+        self.container_changed(lp, key);
         true
     }
     /// `/item replace|fill|override <target> <slots> (with <item> [count] | from <source> <slots>)`.
-    pub(in crate::game::server_side) fn cmd_item(&mut self, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_item(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
         let mode = ctx
             .literals
             .iter()
             .find(|l| matches!(l.as_str(), "replace" | "fill" | "override"))
             .cloned()
             .unwrap_or_default();
-        let targets = self.owner_of(ctx, "target", true)?;
+        let targets = self.owner_of(lp, ctx, "target", true)?;
         let Some(Arg::Str(slot_name)) = ctx.get("slots").cloned() else {
             return Ok(0);
         };
@@ -381,21 +381,21 @@ impl crate::game::ServerGame<'_> {
             let stack = self.item_from_input(ctx)?;
             (vec![stack.clone()], stack)
         } else {
-            let sources = self.owner_of(ctx, "source", true)?;
+            let sources = self.owner_of(lp, ctx, "source", true)?;
             let Some(Arg::Str(source_slots)) = ctx.get("sourceSlots").cloned() else {
                 return Ok(0);
             };
             let mut found = Vec::new();
             for o in &sources {
-                for s in self.command_slots(o, &source_slots)? {
-                    found.push(self.slot_get(&s));
+                for s in self.command_slots(lp, o, &source_slots)? {
+                    found.push(self.slot_get(lp, &s));
                 }
             }
             if found.is_empty() {
                 return Err(match &sources[..] {
                     // ItemCommands.getContainer: a block entity that is no Container
                     // (a sign, a lectern, a beacon) is no source either.
-                    [Owner::Block(p)] if self.block_container_size(*p).is_none() => err(
+                    [Owner::Block(p)] if self.block_container_size(lp, *p).is_none() => err(
                         "commands.item.source.not_a_container",
                         &[&p[0], &p[1], &p[2]],
                     ),
@@ -412,14 +412,14 @@ impl crate::game::ServerGame<'_> {
                     .server
                     .command_source
                     .clone()
-                    .unwrap_or_else(|| self.player_source());
+                    .unwrap_or_else(|| self.player_source(lp));
                 let view = source.entity.map(|t| self.entity_view_asked(t, &modifier));
                 let mut rng = sunrise_core::random::LegacyRandom::new(0);
                 found = found
                     .into_iter()
                     .map(|s| {
                         s.and_then(|s| {
-                            self.apply_item_modifier(
+                            self.apply_item_modifier(lp, 
                                 &modifier,
                                 Some(s),
                                 &mut rng,
@@ -437,10 +437,10 @@ impl crate::game::ServerGame<'_> {
         let mut tracker = Tracker::default();
         let mut selected = 0;
         for o in &targets {
-            let slots = self.command_slot_candidates(o, &slot_name)?;
+            let slots = self.command_slot_candidates(lp, o, &slot_name)?;
             if slots.is_empty() {
                 if let Owner::Block(p) = o
-                    && self.block_container_size(*p).is_none()
+                    && self.block_container_size(lp, *p).is_none()
                 {
                     return Err(err(
                         "commands.item.target.not_a_container",
@@ -453,7 +453,7 @@ impl crate::game::ServerGame<'_> {
             let mut i = 0;
             for candidate in &slots {
                 if let Slot::Contents(parent, component) = &candidate.slot {
-                    changed += self.replace_contents(
+                    changed += self.replace_contents(lp, 
                         parent,
                         *component,
                         candidate,
@@ -462,7 +462,7 @@ impl crate::game::ServerGame<'_> {
                     );
                     continue;
                 }
-                if !self.select_slot(candidate, &mut selected, false) {
+                if !self.select_slot(lp, candidate, &mut selected, false) {
                     continue;
                 }
                 let slot = &candidate.slot;
@@ -480,20 +480,20 @@ impl crate::game::ServerGame<'_> {
                 // ItemStack.isEmpty: air (or a count of 0) is an empty slot.
                 // SlotAccess.set counts every slot it sets, the same item too.
                 let item = item.filter(|s| &*s.item != "minecraft:air" && s.count > 0);
-                if self.slot_set_by_command(slot, item) {
+                if self.slot_set_by_command(lp, slot, item) {
                     changed += 1;
                 }
             }
-            let h = self.owner_holder(o);
+            let h = self.owner_holder(lp, o);
             tracker.track(&h, changed);
             // EntityItemAccessor: a player whose slots changed gets
             // `containerMenu.broadcastChanges` at once, so InventoryChangeTrigger
             // (and its announcement) comes before the command's message.
             if changed > 0
                 && matches!(o, Owner::Entity(Target::Player))
-                && self.common.pl.player.is_some()
+                && lp.common.pl.player.is_some()
             {
-                self.check_inventory_trigger();
+                self.check_inventory_trigger(lp);
                 self.server.cmds.0.broadcast_announced = self.common.adv.announced.len();
             }
         }
@@ -566,12 +566,12 @@ impl crate::game::ServerGame<'_> {
                 ),
             },
         )?;
-        self.feedback(message);
+        self.feedback(lp, message);
         Ok(total)
     }
     /// `/item modify (entity|block) <target> <slot> <modifier>`.
-    pub(in crate::game::server_side) fn cmd_item_modify(&mut self, ctx: &Context) -> R<i32> {
-        let targets = self.owner_of(ctx, "target", true)?;
+    pub(in crate::game::server_side) fn cmd_item_modify(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+        let targets = self.owner_of(lp, ctx, "target", true)?;
         let Some(Arg::Str(slot_name)) = ctx.get("slot").cloned() else {
             return Ok(0);
         };
@@ -580,7 +580,7 @@ impl crate::game::ServerGame<'_> {
             .server
             .command_source
             .clone()
-            .unwrap_or_else(|| self.player_source());
+            .unwrap_or_else(|| self.player_source(lp));
         let view = source.entity.map(|t| self.entity_view_asked(t, &modifier));
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -589,10 +589,10 @@ impl crate::game::ServerGame<'_> {
         let mut tracker = Tracker::default();
         let mut selected = 0;
         for o in &targets {
-            let slots = self.command_slot_candidates(o, &slot_name)?;
+            let slots = self.command_slot_candidates(lp, o, &slot_name)?;
             if slots.is_empty() {
                 if let Owner::Block(p) = o
-                    && self.block_container_size(*p).is_none()
+                    && self.block_container_size(lp, *p).is_none()
                 {
                     return Err(err(
                         "commands.item.target.not_a_container",
@@ -604,13 +604,13 @@ impl crate::game::ServerGame<'_> {
             let mut changed = 0;
             for candidate in &slots {
                 if let Slot::Contents(parent, component) = &candidate.slot {
-                    changed += self.modify_contents(
+                    changed += self.modify_contents(lp, 
                         parent,
                         *component,
                         candidate,
                         &mut selected,
                         |g, lp, current| {
-                            g.apply_item_modifier(
+                            g.apply_item_modifier(lp, 
                                 &modifier,
                                 Some(current),
                                 &mut rng,
@@ -626,15 +626,15 @@ impl crate::game::ServerGame<'_> {
                     );
                     continue;
                 }
-                if !self.select_slot(candidate, &mut selected, true) {
+                if !self.select_slot(lp, candidate, &mut selected, true) {
                     continue;
                 }
                 let slot = &candidate.slot;
                 // SlotSelector.NON_EMPTY_SLOTS
-                let Some(current) = self.slot_get(slot) else {
+                let Some(current) = self.slot_get(lp, slot) else {
                     continue;
                 };
-                let new = self.apply_item_modifier(
+                let new = self.apply_item_modifier(lp, 
                     &modifier,
                     Some(current.clone()),
                     &mut rng,
@@ -649,11 +649,11 @@ impl crate::game::ServerGame<'_> {
                     s.count = s.count.min(max);
                     s
                 });
-                if self.slot_set_by_command(slot, new) {
+                if self.slot_set_by_command(lp, slot, new) {
                     changed += 1;
                 }
             }
-            let h = self.owner_holder(o);
+            let h = self.owner_holder(lp, o);
             tracker.track(&h, changed);
         }
         if selected == 0 {
@@ -697,7 +697,7 @@ impl crate::game::ServerGame<'_> {
                 )
             },
         )?;
-        self.feedback(message);
+        self.feedback(lp, message);
         Ok(total)
     }
     /// `ResourceOrIdArgument.getItemModifier`: an inline modifier (SNBT) or
@@ -733,11 +733,11 @@ impl crate::game::ServerGame<'_> {
                 )
             })
     }
-    pub fn slot_get(&mut self, s: &Slot) -> Option<ItemStack> {
+    pub fn slot_get(&mut self, lp: &mut crate::game::server_side::ServerTurn, s: &Slot) -> Option<ItemStack> {
         match s {
             Slot::Contents(..) => None,
             Slot::ContentItem(parent, component, index) => {
-                let stack = self.slot_get(parent)?;
+                let stack = self.slot_get(lp, parent)?;
                 component
                     .items(self.res.items(), &stack)
                     .get(*index)
@@ -745,33 +745,27 @@ impl crate::game::ServerGame<'_> {
                     .flatten()
             }
             Slot::Guest(conn, slot) => self
-                .for_player(Target::Guest(*conn), |g, lp| g.slot_get(slot))
+                .for_player(lp, Target::Guest(*conn), |g, lp| g.slot_get(lp, slot))
                 .flatten(),
-            Slot::Inv(i) => self.common.pl.inventory.get(*i).cloned().flatten(),
-            Slot::MainHand => self
-                .common
-                .pl
+            Slot::Inv(i) => lp.common.pl.inventory.get(*i).cloned().flatten(),
+            Slot::MainHand => lp.common.pl
                 .inventory
-                .get(self.common.pl.selected)
+                .get(lp.common.pl.selected)
                 .cloned()
                 .flatten(),
-            Slot::Armor(i) => self.common.pl.armor.get(*i).cloned().flatten(),
-            Slot::Offhand => self.common.pl.offhand.clone(),
-            Slot::Equipment(i) => self.common.pl.equipment.get(*i).cloned(),
-            Slot::Ender(i) => self.server.pl.ender_items.get(*i).cloned().flatten(),
+            Slot::Armor(i) => lp.common.pl.armor.get(*i).cloned().flatten(),
+            Slot::Offhand => lp.common.pl.offhand.clone(),
+            Slot::Equipment(i) => lp.common.pl.equipment.get(*i).cloned(),
+            Slot::Ender(i) => lp.pl.ender_items.get(*i).cloned().flatten(),
             Slot::Mob(id, key) => {
-                let m = self
-                    .common
-                    .lv
+                let m = lp.common.lv
                     .entities
                     .mobs
                     .iter()
                     .find(|m| m.core.id == *id)?;
                 m.equipment_stacks()[mob_slot(key)?].clone()
             }
-            Slot::Stand(id, i) => self
-                .common
-                .lv
+            Slot::Stand(id, i) => lp.common.lv
                 .entities
                 .armor_stands
                 .iter()
@@ -779,18 +773,14 @@ impl crate::game::ServerGame<'_> {
                 .equipment
                 .get(*i)
                 .cloned(),
-            Slot::Item(id) => self
-                .common
-                .lv
+            Slot::Item(id) => lp.common.lv
                 .entities
                 .dropped
                 .iter()
                 .find(|e| e.core.id == *id)
                 .map(|e| e.stack.clone())
                 .filter(|s| &*s.item != "minecraft:air" && s.count > 0),
-            Slot::Dragon(id, i) => self
-                .common
-                .lv
+            Slot::Dragon(id, i) => lp.common.lv
                 .entities
                 .dragon
                 .as_ref()
@@ -798,9 +788,7 @@ impl crate::game::ServerGame<'_> {
                 .equipment
                 .get(*i)
                 .cloned(),
-            Slot::Frame(id) => self
-                .common
-                .lv
+            Slot::Frame(id) => lp.common.lv
                 .entities
                 .item_frames
                 .iter()
@@ -808,14 +796,14 @@ impl crate::game::ServerGame<'_> {
                 .item
                 .clone(),
             Slot::Cart(id, i) => self
-                .edit_cart_slots(*id, |slots| slots.get(*i).cloned().flatten())
+                .edit_cart_slots(lp, *id, |slots| slots.get(*i).cloned().flatten())
                 .flatten(),
-            Slot::Block(p, i) => self.loot_inventory_item((p[0], p[1], p[2]), *i),
+            Slot::Block(p, i) => self.loot_inventory_item(lp, (p[0], p[1], p[2]), *i),
         }
     }
     /// The shared slot writer, with stand events suppressed for transactional replay.
     pub(in crate::game::server_side) fn slot_set_with_effects(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         s: &Slot,
         stack: Option<ItemStack>,
         effects: bool,
@@ -830,7 +818,7 @@ impl crate::game::ServerGame<'_> {
         match s {
             Slot::Contents(..) => false,
             Slot::ContentItem(parent, component, index) => {
-                let Some(mut outer) = self.slot_get(parent) else {
+                let Some(mut outer) = self.slot_get(lp, parent) else {
                     return false;
                 };
                 let mut slots = component.items(self.res.items(), &outer);
@@ -839,33 +827,33 @@ impl crate::game::ServerGame<'_> {
                 };
                 *slot = stack;
                 component.store(self.res.items(), &mut outer, slots);
-                self.slot_set(parent, Some(outer))
+                self.slot_set(lp, parent, Some(outer))
             }
             Slot::Guest(conn, slot) => self
-                .for_player(Target::Guest(*conn), |g, lp| g.slot_set(slot, stack))
+                .for_player(lp, Target::Guest(*conn), |g, lp| g.slot_set(lp, slot, stack))
                 .unwrap_or(false),
-            Slot::Inv(i) if *i < self.common.pl.inventory.len() => {
-                self.stop_use_replaced(*i, stack.as_ref());
-                self.common.pl.inventory[*i] = stack;
+            Slot::Inv(i) if *i < lp.common.pl.inventory.len() => {
+                self.stop_use_replaced(lp, *i, stack.as_ref());
+                lp.common.pl.inventory[*i] = stack;
                 true
             }
             Slot::Inv(_) => false,
             // LivingEntity's equipment SlotAccess: setItemSlot, so onEquipItem.
-            Slot::MainHand if self.common.pl.selected < self.common.pl.inventory.len() => {
-                self.stop_use_replaced(self.common.pl.selected, stack.as_ref());
+            Slot::MainHand if lp.common.pl.selected < lp.common.pl.inventory.len() => {
+                self.stop_use_replaced(lp, lp.common.pl.selected, stack.as_ref());
                 let old = std::mem::replace(
-                    &mut self.common.pl.inventory[self.common.pl.selected],
+                    &mut lp.common.pl.inventory[lp.common.pl.selected],
                     stack.clone(),
                 );
-                self.player_on_equip("mainhand", old.as_ref(), stack.as_ref());
+                self.player_on_equip(lp, "mainhand", old.as_ref(), stack.as_ref());
                 true
             }
             Slot::MainHand => false,
-            Slot::Armor(i) => match self.common.pl.armor.get_mut(*i) {
+            Slot::Armor(i) => match lp.common.pl.armor.get_mut(*i) {
                 Some(slot) => {
                     let old = std::mem::replace(slot, stack.clone());
                     let name = ["head", "chest", "legs", "feet"][*i];
-                    self.player_on_equip(name, old.as_ref(), stack.as_ref());
+                    self.player_on_equip(lp, name, old.as_ref(), stack.as_ref());
                     if self.common.transactions.is_empty() {
                         self.apply_equipment();
                     }
@@ -874,31 +862,31 @@ impl crate::game::ServerGame<'_> {
                 None => false,
             },
             Slot::Offhand => {
-                self.stop_use_replaced(crate::game::shield::OFFHAND_SLOT, stack.as_ref());
-                let old = std::mem::replace(&mut self.common.pl.offhand, stack.clone());
-                self.player_on_equip("offhand", old.as_ref(), stack.as_ref());
+                self.stop_use_replaced(lp, crate::game::shield::OFFHAND_SLOT, stack.as_ref());
+                let old = std::mem::replace(&mut lp.common.pl.offhand, stack.clone());
+                self.player_on_equip(lp, "offhand", old.as_ref(), stack.as_ref());
                 true
             }
             // setItemSlot, so onEquipItem: the equip sound, but no game event
             // for body and saddle.
             Slot::Equipment(i) => {
-                let old = self.common.pl.equipment[*i].clone();
-                self.common.pl.equipment.set(*i, stack.clone());
-                self.player_on_equip(
+                let old = lp.common.pl.equipment[*i].clone();
+                lp.common.pl.equipment.set(*i, stack.clone());
+                self.player_on_equip(lp, 
                     sunrise_items::equipment::SLOT_NAMES[*i],
                     old.as_ref(),
                     stack.as_ref(),
                 );
                 true
             }
-            Slot::Ender(i) => match self.server.pl.ender_items.get_mut(*i) {
+            Slot::Ender(i) => match lp.pl.ender_items.get_mut(*i) {
                 Some(slot) => {
                     *slot = stack.clone();
                     // An open ender chest menu shows a copy, which closing copies back
                     // over `ender_items`: the write goes into the copy as well.
-                    if let Some(key) = self.server.pl.ender_open
+                    if let Some(key) = lp.pl.ender_open
                         && let Some(BlockEntity::Chest(items)) =
-                            self.common.lv.world.block_entities.get_mut(&key)
+                            lp.common.lv.world.block_entities.get_mut(&key)
                         && let Some(open) = items.get_mut(*i)
                     {
                         *open = stack;
@@ -908,9 +896,7 @@ impl crate::game::ServerGame<'_> {
                 None => false,
             },
             Slot::Mob(id, key) => {
-                let Some(index) = self
-                    .common
-                    .lv
+                let Some(index) = lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -921,7 +907,7 @@ impl crate::game::ServerGame<'_> {
                 let Some(slot) = mob_slot(key) else {
                     return false;
                 };
-                let m = &self.common.lv.entities.mobs[index];
+                let m = &lp.common.lv.entities.mobs[index];
                 let old = m.equipment_stacks()[slot].clone();
                 let first_tick = m.first_tick;
                 let at = [m.core.position.x, m.core.position.y, m.core.position.z];
@@ -939,9 +925,9 @@ impl crate::game::ServerGame<'_> {
                                 .get(&s.item)
                                 .is_some_and(|i| i.equip_slot.is_some()))
                 });
-                let changed = self.common.lv.entities.mobs[index].set_equipment_stack(slot, stack);
+                let changed = lp.common.lv.entities.mobs[index].set_equipment_stack(slot, stack);
                 if changed && !first_tick && !same && self.common.is_logical_server() {
-                    self.mob_equip_event(*id, at, equippable);
+                    self.mob_equip_event(lp, *id, at, equippable);
                 }
                 changed
             }
@@ -957,9 +943,7 @@ impl crate::game::ServerGame<'_> {
                                 .get(&s.item)
                                 .is_some_and(|i| i.equip_slot.is_some()))
                 });
-                let Some(a) = self
-                    .common
-                    .lv
+                let Some(a) = lp.common.lv
                     .entities
                     .armor_stands
                     .iter_mut()
@@ -978,7 +962,7 @@ impl crate::game::ServerGame<'_> {
                     return false;
                 }
                 if effects && emit && self.common.is_logical_server() {
-                    self.post_game_event(
+                    self.post_game_event(lp, 
                         if equippable {
                             "minecraft:equip"
                         } else {
@@ -994,17 +978,13 @@ impl crate::game::ServerGame<'_> {
                 }
                 true
             }
-            Slot::Dragon(id, i) => self
-                .common
-                .lv
+            Slot::Dragon(id, i) => lp.common.lv
                 .entities
                 .dragon
                 .as_mut()
                 .filter(|d| d.id == *id)
                 .is_some_and(|d| d.equipment.set(*i, stack)),
-            Slot::Item(id) => match self
-                .common
-                .lv
+            Slot::Item(id) => match lp.common.lv
                 .entities
                 .dropped
                 .iter_mut()
@@ -1020,22 +1000,20 @@ impl crate::game::ServerGame<'_> {
                 }
                 None => false,
             },
-            Slot::Frame(id) => match self
-                .common
-                .lv
+            Slot::Frame(id) => match lp.common.lv
                 .entities
                 .item_frames
                 .iter()
                 .position(|f| f.id == *id)
             {
                 Some(i) => {
-                    self.set_frame_item(i, stack);
+                    self.set_frame_item(lp, i, stack);
                     true
                 }
                 None => false,
             },
             Slot::Cart(id, i) => self
-                .edit_cart_slots(*id, |slots| match slots.get_mut(*i) {
+                .edit_cart_slots(lp, *id, |slots| match slots.get_mut(*i) {
                     Some(slot) => {
                         *slot = stack;
                         true
@@ -1043,7 +1021,7 @@ impl crate::game::ServerGame<'_> {
                     None => false,
                 })
                 .unwrap_or(false),
-            Slot::Block(p, i) => self.block_slot_set(*p, *i, stack),
+            Slot::Block(p, i) => self.block_slot_set(lp, *p, *i, stack),
         }
     }
 }

@@ -51,25 +51,25 @@ impl ServerGame<'_> {
     /// in join order (`listed_behind`) and reachable as online (`Hub::departing`) so listener
     /// edits persist if this server saves the player.
     pub(in crate::game) fn native_departing_guest_logout(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         guest: Box<Guest>,
     ) -> Box<Guest> {
         let (uuid, name) = (guest.uuid, guest.name.clone());
-        self.with_relisted_departing_guest(guest, |game, lp| game.native_player_logged_out(uuid, &name))
+        self.with_relisted_departing_guest(lp, guest, |game, lp| game.native_player_logged_out(uuid, &name))
     }
 
     /// `PlayerContainerEvent.Close` for the menu a departing guest held when their level could
     /// not be entered: told once, with no live menu handle (the level and its storage are
     /// unavailable), before the tracked menu is forgotten.
     pub(in crate::game) fn native_departing_guest_menu_closed(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         guest: Box<Guest>,
         window: i32,
         generation: u64,
     ) -> Box<Guest> {
         let conn = guest.conn;
-        self.with_relisted_departing_guest(guest, |game, lp| {
-            game.player_menu_closing(conn, window, generation)
+        self.with_relisted_departing_guest(lp, guest, |game, lp| {
+            game.player_menu_closing(lp, conn, window, generation)
         })
     }
 

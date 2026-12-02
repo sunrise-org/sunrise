@@ -205,8 +205,8 @@ pub(in crate::game::server_side) fn triggers(name: &str) -> bool {
 }
 impl ServerGame<'_> {
     /// `WindChargeItem.use`.
-    pub(in crate::game) fn throw_wind_charge(&mut self, stack: &ItemStack) -> Result<bool> {
-        let (Some(eye), Some(p)) = (self.common.eye_position(), self.common.pl.player.as_ref())
+    pub(in crate::game) fn throw_wind_charge(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack) -> Result<bool> {
+        let (Some(eye), Some(p)) = (self.common.eye_position(&lp.common), lp.common.pl.player.as_ref())
         else {
             return Ok(false);
         };
@@ -215,25 +215,25 @@ impl ServerGame<'_> {
         let start = Vec3::new(pos.x, eye[1], pos.z);
         let mut proj = Projectile::new(ProjectileKind::WindCharge, start, Some(Who::Player));
         proj.shoot_from_rotation(
-            self.common.pl.pitch,
-            self.common.pl.yaw,
+            lp.common.pl.pitch,
+            lp.common.pl.yaw,
             0.0,
             1.5,
             1.0,
             velocity,
             on_ground,
         );
-        self.spawn_projectile(proj, stack);
-        let pitch = 0.4 / (self.common.lv.world.random.next_float() * 0.4 + 0.8);
+        self.spawn_projectile(lp, proj, stack);
+        let pitch = 0.4 / (lp.common.lv.world.random.next_float() * 0.4 + 0.8);
         self.server_play_sound("minecraft:entity.wind_charge.throw", eye, 0.5, pitch);
-        self.award_stat("used", "minecraft:wind_charge", 1);
+        self.award_stat(lp, "used", "minecraft:wind_charge", 1);
         self.swing_arm();
-        if !self.common.pl.creative
-            && let Some(s) = self.common.held_mut().as_mut()
+        if !lp.common.pl.creative
+            && let Some(s) = self.common.held_mut(&lp.common).as_mut()
         {
             s.count -= 1;
             if s.count == 0 {
-                *self.common.held_mut() = None;
+                *self.common.held_mut(&lp.common) = None;
             }
         }
         Ok(true)
@@ -241,24 +241,20 @@ impl ServerGame<'_> {
 
     /// `Player.itemAttackInteraction` applies trigger-only held-item effects
     /// after an EnderDragonPart is successfully hit.
-    pub(in crate::game::server_side) fn post_attack_dragon_burst(&mut self) {
-        if let Some(id) = self
-            .common
-            .lv
+    pub(in crate::game::server_side) fn post_attack_dragon_burst(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        if let Some(id) = lp.common.lv
             .entities
             .dragon
             .as_ref()
             .map(|dragon| dragon.id)
         {
-            let held = self.common.held().cloned();
-            let motion = self
-                .common
-                .pl
+            let held = self.common.held(&lp.common).cloned();
+            let motion = lp.common.pl
                 .player
                 .as_ref()
                 .map_or((0.0, false), |p| (p.fall_distance, p.fall_flying));
             let damage_type = self.stack_melee_damage_type(held.as_ref(), motion, true);
-            self.post_player_melee(id, "minecraft:ender_dragon", &damage_type, held.as_ref());
+            self.post_player_melee(lp, id, "minecraft:ender_dragon", &damage_type, held.as_ref());
         }
     }
 
@@ -266,28 +262,24 @@ impl ServerGame<'_> {
     /// as Wind Burst. The dragon is not in the normal entity lists, but its
     /// body still receives the blast impulse (without taking damage).
     pub(in crate::game::server_side) fn wind_burst_knockback(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         center: [f64; 3],
         radius: f32,
         multiplier: f32,
         blocks: &[[i32; 3]],
     ) {
-        let Some(d) = self
-            .common
-            .lv
+        let Some(d) = lp.common.lv
             .entities
             .dragon
             .as_ref()
-            .filter(|d| self.server.pl.combat.0.visits(d.id))
+            .filter(|d| lp.pl.combat.0.visits(d.id))
         else {
             return;
         };
         let whole = d.whole_box();
         let (lo, hi) = (whole.min_position(), whole.max_position());
-        let exposure = self.seen_percent(center, [lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z]);
-        let Some((id, mut push)) = self
-            .common
-            .lv
+        let exposure = self.seen_percent(lp, center, [lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z]);
+        let Some((id, mut push)) = lp.common.lv
             .entities
             .dragon
             .as_ref()
@@ -299,13 +291,13 @@ impl ServerGame<'_> {
             *component *= f64::from(multiplier);
         }
         self.native_explosion_knockback(
-            self.common.lv.dim.id(),
+            lp.common.lv.dim.id(),
             center,
             blocks,
             Some(id),
             &mut push,
         );
-        if let Some(d) = self.common.lv.entities.dragon.as_mut() {
+        if let Some(d) = lp.common.lv.entities.dragon.as_mut() {
             d.velocity = Vec3::new(
                 d.velocity.x + push[0],
                 d.velocity.y + push[1],
@@ -315,7 +307,7 @@ impl ServerGame<'_> {
     }
 
     /// A wind charge meeting an entity or a block (or flying too high).
-    pub fn wind_charge_hit(&mut self, p: &Projectile, hit: Hit) -> Result<()> {
+    pub fn wind_charge_hit(&mut self, lp: &mut crate::game::server_side::ServerTurn, p: &Projectile, hit: Hit) -> Result<()> {
         let breeze = p.kind == ProjectileKind::BreezeWindCharge;
         let (radius, knockback) = if breeze {
             (BREEZE_RADIUS, 1.0)
@@ -324,8 +316,8 @@ impl ServerGame<'_> {
         };
         let center = match hit {
             Hit::Entity { who, at } => {
-                self.remember_projectile_target(p, who);
-                self.wind_charge_damage(p, who);
+                self.remember_projectile_target(lp, p, who);
+                self.wind_charge_damage(lp, p, who);
                 [at.x, at.y, at.z]
             }
             // onHitBlock: a quarter of a block out along the face.
@@ -339,9 +331,7 @@ impl ServerGame<'_> {
         // The charge owner is the indirect source of the explosion.
         let owner = match p.owner {
             Some(Who::Player) => Some(self.own_entity_id() as u32),
-            Some(Who::Mob(id)) => self
-                .common
-                .lv
+            Some(Who::Mob(id)) => lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -354,8 +344,8 @@ impl ServerGame<'_> {
             owner,
         };
         self.server.wind_source = Some(p.join_seq());
-        let silent = self.entity_silent(p.core.id);
-        let burst = self.wind_burst(
+        let silent = self.entity_silent(lp, p.core.id);
+        let burst = self.wind_burst(lp, 
             center,
             radius,
             knockback,
@@ -368,34 +358,34 @@ impl ServerGame<'_> {
         // Projectile.onHit posts PROJECTILE_LAND after onHitEntity/onHitBlock (not above top).
         match hit {
             Hit::Entity { at, .. } => {
-                self.projectile_landed_event(p.core.id, p.owner, [at.x, at.y, at.z]);
+                self.projectile_landed_event(lp, p.core.id, p.owner, [at.x, at.y, at.z]);
             }
             Hit::Block { pos, face, .. } if face != [0; 3] => {
-                self.projectile_block_landed_event(p.core.id, p.owner, pos);
+                self.projectile_block_landed_event(lp, p.core.id, p.owner, pos);
             }
             _ => {}
         }
         burst
     }
     /// The boats and minecarts of this tick's projectile pass.
-    pub(in crate::game::server_side) fn vehicle_winds(&self) -> VehicleWinds {
+    pub(in crate::game::server_side) fn vehicle_winds(&self, lp: &crate::game::server_side::ServerTurn) -> VehicleWinds {
         VehicleWinds {
-            vehicles: (self.common.lv.entities.boats.iter().map(|b| b.core.id))
-                .chain(self.common.lv.entities.carts.iter().map(|c| c.core.id))
+            vehicles: (lp.common.lv.entities.boats.iter().map(|b| b.core.id))
+                .chain(lp.common.lv.entities.carts.iter().map(|c| c.core.id))
                 .collect(),
             before: Vec::new(),
         }
     }
     /// A wind charge lost its vehicle to gameplay, not a listener's transactional
     /// discard, which leaves the vehicle row in place until commit.
-    pub(in crate::game) fn wind_vehicle_broken(&self, hit: Hit) -> bool {
+    pub(in crate::game) fn wind_vehicle_broken(&self, lp: &crate::game::server_side::ServerTurn, hit: Hit) -> bool {
         matches!(hit, Hit::Entity { who: Who::Mob(id), .. }
-            if !self.lv.entities.boats.iter().any(|b| b.core.id == id) && !self.lv.entities.carts.iter().any(|c| c.core.id == id))
+            if !lp.common.lv.entities.boats.iter().any(|b| b.core.id == id) && !lp.common.lv.entities.carts.iter().any(|c| c.core.id == id))
     }
 
     /// AbstractWindCharge bursts above the world's top without hitting anything.
-    pub(in crate::game) fn wind_ceiling_contact(&self, p: &Projectile) -> Option<Hit> {
-        above_the_top(self.common.lv.world.shape, p.core.position.y).then_some(Hit::Block {
+    pub(in crate::game) fn wind_ceiling_contact(&self, lp: &crate::game::server_side::ServerTurn, p: &Projectile) -> Option<Hit> {
+        above_the_top(lp.common.lv.world.shape, p.core.position.y).then_some(Hit::Block {
             pos: [0; 3],
             at: p.core.position,
             face: [0; 3],
@@ -409,14 +399,14 @@ impl ServerGame<'_> {
     /// were all found first, so the saved charge ticks again now, without the
     /// broken vehicle. Leave publication and handling to the caller.
     pub(in crate::game) fn broken_vehicle_retick(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         mut again: Projectile,
     ) -> (Projectile, bool, Hit) {
         let include_guests =
             again.owner != Some(Who::Player) || super::lan_pvp::meets_players(&again.kind);
         let query = sunrise_gameplay_common::game::creatures::projectile_targets::TargetQuery::for_projectile(&again, include_guests);
         let (keep, hit) = {
-            let live = self.live_proj_world(query, &[]);
+            let live = self.live_proj_world(lp, query, &[]);
             again.tick(&live)
         };
         // The first run of this tick already gave these.
@@ -425,9 +415,9 @@ impl ServerGame<'_> {
         (again, keep, hit)
     }
     /// `AbstractWindCharge.onHitEntity`: one point of damage.
-    pub(in crate::game::server_side) fn wind_charge_damage(&mut self, p: &Projectile, who: Who) {
+    pub(in crate::game::server_side) fn wind_charge_damage(&mut self, lp: &mut crate::game::server_side::ServerTurn, p: &Projectile, who: Who) {
         let owner_breeze = matches!(p.owner, Some(Who::Mob(id))
-            if self.lv.entities.mobs.iter().any(|m| m.core.id == id && m.species() == Species::Breeze));
+            if lp.common.lv.entities.mobs.iter().any(|m| m.core.id == id && m.species() == Species::Breeze));
         match who {
             Who::Player => {
                 if self.mob_hits_player(
@@ -435,16 +425,16 @@ impl ServerGame<'_> {
                     [p.previous.x, p.previous.y, p.previous.z],
                     "minecraft:wind_charge",
                 ) {
-                    self.shot_post_attack(p, who, "minecraft:wind_charge");
+                    self.shot_post_attack(lp, p, who, "minecraft:wind_charge");
                 }
             }
             // An ender dragon part takes the point of damage too; a crystal is
             // not hit (`AbstractWindCharge.canHitEntity`).
             Who::Mob(id) if id >= sunrise_gameplay_common::game::dragon_common::SPECIAL => {
                 if id < sunrise_gameplay_common::game::dragon_common::SPECIAL + 8 {
-                    let owner = self.resolved_projectile_owner(p.owner, p.guest);
+                    let owner = self.resolved_projectile_owner(lp, p.owner, p.guest);
                     let hit = |game: &mut Self| {
-                        game.hit_special_full(
+                        game.hit_special_full(lp, 
                             id,
                             1.0,
                             owner,
@@ -455,24 +445,24 @@ impl ServerGame<'_> {
                         );
                     };
                     if mod_api::__private::enabled_listened(mod_api::HookId::LivingDeath)
-                        && self.server.pl.combat.0.attack().projectile != Some(p.core.id as i32)
+                        && lp.pl.combat.0.attack().projectile != Some(p.core.id as i32)
                     {
-                        let attack = self.projectile_attack(p);
-                        self.with_attack(attack, hit);
+                        let attack = self.projectile_attack(lp, p);
+                        self.with_attack(lp, attack, hit);
                     } else {
                         hit(self);
                     }
                 }
             }
             // Non-mob pickable target (stand, painting, frame, knot, cushion, vehicle, falling block).
-            Who::Mob(id) if !self.common.lv.entities.mobs.iter().any(|m| m.core.id == id) => {
+            Who::Mob(id) if !lp.common.lv.entities.mobs.iter().any(|m| m.core.id == id) => {
                 let info = sunrise_gameplay_common::game::creatures::projectile_targets::ProjectileHitInfo::from_projectile(
                     p,
                     "minecraft:wind_charge",
                     1.0,
                     None,
                 );
-                let _ = self.projectile_hurts_non_mob(&info, id);
+                let _ = self.projectile_hurts_non_mob(lp, &info, id);
             }
             Who::Mob(id) => {
                 // AbstractWindCharge.onHitEntity: `damageSources().windCharge`
@@ -489,11 +479,11 @@ impl ServerGame<'_> {
                 let Some(index) = self
                     .common
                     .mob_index
-                    .find(&self.common.lv.entities.mobs, id)
+                    .find(&lp.common.lv.entities.mobs, id)
                 else {
                     return;
                 };
-                let m = &self.common.lv.entities.mobs[index];
+                let m = &lp.common.lv.entities.mobs[index];
                 // Breeze.isInvulnerableTo: its own kind's charges. A refused hit does
                 // not get kill credit, but `wind_charge_hit` still makes the burst.
                 if (owner_breeze && m.species() == Species::Breeze)
@@ -501,13 +491,13 @@ impl ServerGame<'_> {
                 {
                     return;
                 }
-                let plan = self.prepare_knockback_credit(
+                let plan = self.prepare_knockback_credit(lp, 
                     id as i32,
                     source.attacker,
-                    self.server.pl.combat.0.attack(),
+                    lp.pl.combat.0.attack(),
                 );
                 // The hit's causing entity, lent to its listeners beside the victim.
-                let causing = self.causer_id(source.attacker);
+                let causing = self.causer_id(lp, source.attacker);
                 let decision =
                     crate::game::server_side::entity_server::causer_decision!(lp; self, causing);
                 let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
@@ -517,23 +507,23 @@ impl ServerGame<'_> {
                 let hurt = victim.damage(
                     crate::game::server_side::entity_server::damage_level_of!(lp; 
                         self,
-                        self.server.pl.combat.0.attack(),
+                        lp.pl.combat.0.attack(),
                         &mut credit,
                         lend
                     ),
                     1.0,
                     source,
                 );
-                let Some((index, hurt)) = self.complete_mob_hurt(index, hurt) else {
+                let Some((index, hurt)) = self.complete_mob_hurt(lp, index, hurt) else {
                     return;
                 };
                 if p.owner == Some(Who::Player) {
-                    self.remember_mob_player_credit(id);
+                    self.remember_mob_player_credit(lp, id);
                 }
-                self.finish_mob_damage_at(index);
-                self.settle_mob_hurt(id);
+                self.finish_mob_damage_at(lp, index);
+                self.settle_mob_hurt(lp, id);
                 if hurt {
-                    self.shot_post_attack(p, who, "minecraft:wind_charge");
+                    self.shot_post_attack(lp, p, who, "minecraft:wind_charge");
                 }
             }
         }
@@ -541,7 +531,7 @@ impl ServerGame<'_> {
     /// The exploded positions: rays through everything but the blocks that
     /// stop wind (`blocks_wind_charge_explosions`).
     pub(in crate::game::server_side) fn wind_positions(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         center: [f64; 3],
         radius: f32,
     ) -> Vec<[i32; 3]> {
@@ -554,8 +544,8 @@ impl ServerGame<'_> {
             .cloned()
             .unwrap_or_default();
         let (min_y, max_y) = (
-            self.common.lv.world.bottom_y(),
-            self.common.lv.world.top_y(),
+            lp.common.lv.world.bottom_y(),
+            lp.common.lv.world.top_y(),
         );
         let mut set: BTreeSet<[i32; 3]> = BTreeSet::new();
         for xx in 0..16 {
@@ -573,7 +563,7 @@ impl ServerGame<'_> {
                     for c in &mut d {
                         *c /= len;
                     }
-                    let mut power = radius * (0.7 + self.common.lv.world.random.next_float() * 0.6);
+                    let mut power = radius * (0.7 + lp.common.lv.world.random.next_float() * 0.6);
                     let mut at = center;
                     while power > 0.0 {
                         let pos = [
@@ -588,7 +578,7 @@ impl ServerGame<'_> {
                             .common
                             .res
                             .facts()
-                            .get(self.common.lv.world.block(pos[0], pos[1], pos[2]))
+                            .get(lp.common.lv.world.block(pos[0], pos[1], pos[2]))
                             .name;
                         if stops.contains(&**name) {
                             power -= (3_600_000.0_f32 + 0.3) * 0.3;
@@ -611,7 +601,7 @@ impl ServerGame<'_> {
     /// guests it pushed and by how much (`hitPlayers`), which their clients
     /// apply from the burst's packet.
     pub(in crate::game::server_side) fn wind_knockback(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         center: [f64; 3],
         radius: f32,
         multiplier: f32,
@@ -647,19 +637,17 @@ impl ServerGame<'_> {
         // The player, then every other player in the level (LAN guests),
         // each swapped in as the player. In a guest's turn (a mace's wind
         // burst) the player is that guest.
-        let own = if self
-            .server
-            .pl
+        let own = if lp.pl
             .lan_acting_entity
-            .is_some_and(|id| !self.server.pl.combat.0.visits(id))
+            .is_some_and(|id| !lp.pl.combat.0.visits(id))
         {
             None
         } else {
-            self.wind_push_player(center, radius, multiplier, src, blocks)
+            self.wind_push_player(lp, center, radius, multiplier, src, blocks)
         };
-        let mut pushed: Vec<_> = self.server.pl.lan_acting.zip(own).into_iter().collect();
+        let mut pushed: Vec<_> = lp.pl.lan_acting.zip(own).into_iter().collect();
         if let Some(host) = self.server.lan.as_ref() {
-            let combat = &self.server.pl.combat.0;
+            let combat = &lp.pl.combat.0;
             let guests: Vec<u32> = host
                 .hub
                 .guests
@@ -669,8 +657,8 @@ impl ServerGame<'_> {
                 .map(|g| g.conn)
                 .collect();
             for conn in guests {
-                let push = self.as_guest(conn, |g, lp| {
-                    g.wind_push_player(center, radius, multiplier, src, blocks)
+                let push = self.as_guest(lp, conn, |g, lp| {
+                    g.wind_push_player(lp, center, radius, multiplier, src, blocks)
                 });
                 if let Some(Some(push)) = push {
                     pushed.push((conn, push));
@@ -696,18 +684,18 @@ impl ServerGame<'_> {
         };
         let source = self.server.wind_source;
         let (done, announced) = (self.server.ordered.done, self.server.ordered.announced);
-        let mut cursor = self.entity_id_cursor();
+        let mut cursor = self.entity_id_cursor(lp);
         let mut listed_at = 0;
         let mut late = Vec::new();
         loop {
-            let next = if let Some(list) = self.server.pl.combat.0.blast_hit_list.as_ref() {
+            let next = if let Some(list) = lp.pl.combat.0.blast_hit_list.as_ref() {
                 let Some(&id) = list.get(listed_at) else {
                     break;
                 };
                 listed_at += 1;
-                self.blast_handle(id).map(|handle| (id, handle))
+                self.blast_handle(lp, id).map(|handle| (id, handle))
             } else {
-                let Some(next) = self.next_entity_id(&mut cursor) else {
+                let Some(next) = self.next_entity_id(lp, &mut cursor) else {
                     break;
                 };
                 Some(next)
@@ -715,16 +703,16 @@ impl ServerGame<'_> {
             let Some((entity, handle)) = next else {
                 continue;
             };
-            if with_entity!(self, handle, e => e.is_removed())
-                || with_entity!(self, handle, e => e.selector_target())
-                    .is_some_and(|target| self.target_removed(&target))
+            if with_entity!(lp.common, handle, e => e.is_removed())
+                || with_entity!(lp.common, handle, e => e.selector_target())
+                    .is_some_and(|target| self.target_removed(lp, &target))
             {
                 continue;
             }
-            if !self.server.pl.combat.0.visits(entity) {
+            if !lp.pl.combat.0.visits(entity) {
                 continue;
             }
-            let computed = with_entity!(self, handle, e => {
+            let computed = with_entity!(lp.common, handle, e => {
                 if e.ignores_explosion(&burst) || !e.pushed_by_wind() {
                     None
                 } else {
@@ -756,12 +744,12 @@ impl ServerGame<'_> {
             let Some((feet, dist, lo, hi, eye_h, joined, waiting)) = computed else {
                 continue;
             };
-            let exposure = self.seen_percent(center, lo, hi);
+            let exposure = self.seen_percent(lp, center, lo, hi);
             let power = (1.0 - dist) * f64::from(exposure) * multiplier;
             let dir = direction([feet[0], feet[1] + eye_h, feet[2]]);
             let mut push = [dir[0] * power, dir[1] * power, dir[2] * power];
             self.native_explosion_knockback(
-                self.common.lv.dim.id(),
+                lp.common.lv.dim.id(),
                 center,
                 blocks,
                 Some(entity),
@@ -776,8 +764,8 @@ impl ServerGame<'_> {
             // block; that entity still waits for the late pass.
             if push_waits_for_tick(waiting, joined, source) {
                 late.push((entity, push));
-            } else if let Some(handle) = self.refresh_entity_handle(entity, handle) {
-                with_entity_mut!(self, handle, e => e.push_from_explosion(push));
+            } else if let Some(handle) = self.refresh_entity_handle(lp, entity, handle) {
+                with_entity_mut!(lp.common, handle, e => e.push_from_explosion(push));
             }
         }
         self.server.late_wind_pushes.extend(late);
@@ -785,12 +773,12 @@ impl ServerGame<'_> {
     }
     /// The pushes `wind_knockback` held for entities that tick after the
     /// projectiles, applied once those entities have ticked.
-    pub fn apply_late_wind_pushes(&mut self) {
+    pub fn apply_late_wind_pushes(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let late = std::mem::take(&mut self.server.late_wind_pushes);
         if late.is_empty() {
             return;
         }
-        self.with_taken_entities(|_, lp, entities| {
+        self.with_taken_entities(lp, |_, lp, entities| {
             for_each_entity_mut!(entities, entity => {
                 // Every burst of the tick pushed it, one after the other.
                 let id = entity.id();
@@ -804,25 +792,23 @@ impl ServerGame<'_> {
     /// explosion knockback resistance, and `ServerPlayer.onExplosionHit`.
     /// Returns the push for players eligible for the explosion packet.
     pub(in crate::game::server_side) fn wind_push_player(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         center: [f64; 3],
         radius: f32,
         multiplier: f32,
         src: Source,
         blocks: &[[i32; 3]],
     ) -> Option<[f64; 3]> {
-        if self.common.spectator() {
+        if self.common.spectator(&lp.common) {
             return None;
         }
-        let resistance = self
-            .common
-            .pl
+        let resistance = lp.common.pl
             .player
             .as_mut()
             .and_then(|p| p.attribute("minecraft:explosion_knockback_resistance").ok())
             .unwrap_or(0.0);
-        let creative = self.common.pl.creative;
-        let p = self.common.pl.player.as_ref()?;
+        let creative = lp.common.pl.creative;
+        let p = lp.common.pl.player.as_ref()?;
         let feet = [p.position.x, p.position.y, p.position.z];
         let dist = ((feet[0] - center[0]).powi(2)
             + (feet[1] - center[1]).powi(2)
@@ -840,7 +826,7 @@ impl ServerGame<'_> {
             feet[1] + f64::from(p.dimensions.eye_height) - center[1],
             feet[2] - center[2],
         ];
-        let exposure = self.seen_percent(
+        let exposure = self.seen_percent(lp, 
             center,
             [feet[0] - w, feet[1], feet[2] - w],
             [feet[0] + w, feet[1] + h, feet[2] + w],
@@ -852,8 +838,8 @@ impl ServerGame<'_> {
         } else {
             eye.map(|d| d / l * power)
         };
-        self.native_explosion_knockback(self.common.lv.dim.id(), center, blocks, None, &mut push);
-        let p = self.common.pl.player.as_mut()?;
+        self.native_explosion_knockback(lp.common.lv.dim.id(), center, blocks, None, &mut push);
+        let p = lp.common.pl.player.as_mut()?;
         p.velocity = Vec3::new(
             p.velocity.x + push[0],
             p.velocity.y + push[1],
@@ -877,12 +863,12 @@ impl ServerGame<'_> {
             position: center,
             ..EntityView::default()
         });
-        self.common.pl.adv_marks.blast = Some(([at.x, at.y, at.z], cause));
+        lp.common.pl.adv_marks.blast = Some(([at.x, at.y, at.z], cause));
         (!flying).then_some(push)
     }
     /// The burst: knockback, the blocks that react, the gust and the sound.
     pub fn wind_burst(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         center: [f64; 3],
         radius: f32,
         multiplier: f32,
@@ -891,7 +877,7 @@ impl ServerGame<'_> {
         // In a guest's turn (their charge landing, their mace's burst) the
         // host holds the other players (`as_guest`): the burst waits for the
         // turn to end so that it reaches every player, the guest too.
-        if self.server.pl.lan_acting.is_some() && self.server.lan.is_none() {
+        if lp.pl.lan_acting.is_some() && self.server.lan.is_none() {
             self.server.wind_bursts.push(Burst {
                 center,
                 radius,
@@ -909,7 +895,7 @@ impl ServerGame<'_> {
                 ))
             };
             let start = mod_api::ExplosionStart::from(mod_api::__private::built::ExplosionStart {
-                dimension: self.common.lv.dim.key(),
+                dimension: lp.common.lv.dim.key(),
                 center,
                 radius,
                 fire: false,
@@ -929,13 +915,13 @@ impl ServerGame<'_> {
         }
         // ServerExplosion.explode: the blast is heard first.
         let ctx = sunrise_level::sculk::Context::default();
-        self.post_game_event("minecraft:explode", center, ctx);
-        let mut targets = self.wind_positions(center, radius);
+        self.post_game_event(lp, "minecraft:explode", center, ctx);
+        let mut targets = self.wind_positions(lp, center, radius);
         // NeoForge ServerExplosion.hurtEntities posts Detonate for TRIGGER
         // explosions before knockback and block interaction, even when mob
         // griefing disables a breeze charge's block triggers.
-        let outer = std::mem::take(&mut self.server.pl.combat.0.blast_hit_list);
-        let outer_ids = std::mem::take(&mut self.server.pl.combat.0.blast_hit_ids);
+        let outer = std::mem::take(&mut lp.pl.combat.0.blast_hit_list);
+        let outer_ids = std::mem::take(&mut lp.pl.combat.0.blast_hit_ids);
         // The direct entity: the charge that burst (a breeze's or a thrown one), or for Wind
         // Burst the player who attacked, who deals the blast itself.
         let direct_kind = if src.breeze {
@@ -946,17 +932,17 @@ impl ServerGame<'_> {
             "minecraft:player"
         };
         let outer_direct = std::mem::replace(
-            &mut self.server.pl.combat.0.explosion_direct,
+            &mut lp.pl.combat.0.explosion_direct,
             cause.source.map(|id| (id, direct_kind)),
         );
         if self.common.is_logical_server() {
-            self.explosion_detonate(center, radius, &mut targets);
+            self.explosion_detonate(lp, center, radius, &mut targets);
         }
-        let pushed = self.wind_knockback(center, radius, multiplier, src, &targets);
-        self.wind_burst_knockback(center, radius, multiplier, &targets);
-        self.server.pl.combat.0.blast_hit_list = outer;
-        self.server.pl.combat.0.blast_hit_ids = outer_ids;
-        self.server.pl.combat.0.explosion_direct = outer_direct;
+        let pushed = self.wind_knockback(lp, center, radius, multiplier, src, &targets);
+        self.wind_burst_knockback(lp, center, radius, multiplier, &targets);
+        lp.pl.combat.0.blast_hit_list = outer;
+        lp.pl.combat.0.blast_hit_ids = outer_ids;
+        lp.pl.combat.0.explosion_direct = outer_direct;
         let block_count = targets.len();
         // Explosion.canTriggerBlocks: a breeze's charge needs mob griefing.
         if !src.breeze
@@ -968,19 +954,17 @@ impl ServerGame<'_> {
         {
             // Util.shuffle(list, level.random)
             for i in (2..=targets.len()).rev() {
-                let swap = self
-                    .common
-                    .lv
+                let swap = lp.common.lv
                     .world
                     .random
                     .next_int_bound(i as i32)
                     .unwrap_or(0) as usize;
                 targets.swap(i - 1, swap);
             }
-            let dimension = self.common.lv.dim.id();
+            let dimension = lp.common.lv.dim.id();
             self.native_wind_burst(dimension, center, &mut targets);
             for pos in targets {
-                self.wind_trigger_block(pos)?;
+                self.wind_trigger_block(lp, pos)?;
             }
         }
         // `ServerLevel.explode`'s `playSound`: a silent source's burst is mute,
@@ -995,10 +979,10 @@ impl ServerGame<'_> {
         Ok(())
     }
     /// The bursts guests' turns put off.
-    pub(in crate::game) fn flush_wind_bursts(&mut self) -> Result<()> {
-        self.flush_smash_pushes();
+    pub(in crate::game) fn flush_wind_bursts(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
+        self.flush_smash_pushes(lp);
         for b in std::mem::take(&mut self.server.wind_bursts) {
-            self.wind_burst(b.center, b.radius, b.multiplier, b.src)?;
+            self.wind_burst(lp, b.center, b.radius, b.multiplier, b.src)?;
         }
         Ok(())
     }
@@ -1006,21 +990,18 @@ impl ServerGame<'_> {
     /// is not a wind charge's burst (a mod's `ExplosionInteraction::Trigger`):
     /// the blocks, shuffled, react and none breaks. `canTriggerBlocks`: with a
     /// breeze's charge as the source they react only under mob griefing.
-    pub fn explosion_trigger_blocks(&mut self, targets: &mut [[i32; 3]]) -> Result<()> {
+    pub fn explosion_trigger_blocks(&mut self, lp: &mut crate::game::server_side::ServerTurn, targets: &mut [[i32; 3]]) -> Result<()> {
         // Util.shuffle(list, level.random)
         for i in (2..=targets.len()).rev() {
-            let swap = self
-                .common
-                .lv
+            let swap = lp.common.lv
                 .world
                 .random
                 .next_int_bound(i as i32)
                 .unwrap_or(0) as usize;
             targets.swap(i - 1, swap);
         }
-        let breeze = self.server.pl.combat.0.explosion_source.is_some_and(|id| {
-            self.common
-                .lv
+        let breeze = lp.pl.combat.0.explosion_source.is_some_and(|id| {
+            lp.common.lv
                 .entities
                 .projectiles
                 .iter()
@@ -1036,14 +1017,14 @@ impl ServerGame<'_> {
             return Ok(());
         }
         for &pos in targets.iter() {
-            self.wind_trigger_block(pos)?;
+            self.wind_trigger_block(lp, pos)?;
         }
         Ok(())
     }
     /// `BlockBehaviour.onExplosionHit` for `TRIGGER_BLOCK`: doors, gates,
     /// buttons, levers and bells react as if used; candles go out.
-    pub(in crate::game::server_side) fn wind_trigger_block(&mut self, pos: [i32; 3]) -> Result<()> {
-        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+    pub(in crate::game::server_side) fn wind_trigger_block(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) -> Result<()> {
+        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         // FenceGateBlock.onExplosionHit tests power and toggles the gate
         // without turning it towards anyone, as a click would.
         if self
@@ -1053,10 +1034,10 @@ impl ServerGame<'_> {
             .data(state)
             .is(Class::FenceGate)
         {
-            if self.with_level(|b, level, ticks| {
+            if self.with_level(lp, |b, level, ticks| {
                 b.fence_gate_exploded(level, ticks, BlockPos::new(pos[0], pos[1], pos[2]))
             }) {
-                self.server_process_level_events()?;
+                self.server_process_level_events(lp)?;
             }
             return Ok(());
         }
@@ -1072,10 +1053,10 @@ impl ServerGame<'_> {
             // AbstractCandleBlock.onExplosionHit: extinguish(null, ...), the
             // candle's own sound and a block-change game event (the smoke is a
             // client-level particle, which a server level never draws).
-            self.with_level(|b, level, ticks| {
+            self.with_level(lp, |b, level, ticks| {
                 b.extinguish_candle(level, ticks, BlockPos::new(pos[0], pos[1], pos[2]))
             });
-            self.server_process_level_events()?;
+            self.server_process_level_events(lp)?;
             return Ok(());
         }
         if !triggers(&name) {
@@ -1088,7 +1069,7 @@ impl ServerGame<'_> {
             self.with_level(|b, level, ticks| {
                 b.bell_attempt_to_ring(level, ticks, BlockPos::new(pos[0], pos[1], pos[2]))
             });
-            self.server_process_level_events()?;
+            self.server_process_level_events(lp)?;
             return Ok(());
         }
         // Doors react in their lower half only; powered ones and pressed
@@ -1105,8 +1086,8 @@ impl ServerGame<'_> {
             f64::from(pos[2]) + 0.5,
         );
         let player = PlayerContext {
-            yaw: self.common.pl.yaw,
-            pitch: self.common.pl.pitch,
+            yaw: lp.common.pl.yaw,
+            pitch: lp.common.pl.pitch,
             may_build: true,
             can_eat: false,
             game_master: false,
@@ -1126,7 +1107,7 @@ impl ServerGame<'_> {
                 player,
             )
         });
-        self.server_process_level_events()?;
+        self.server_process_level_events(lp)?;
         Ok(())
     }
 }

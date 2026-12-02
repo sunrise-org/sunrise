@@ -34,23 +34,23 @@ pub fn shoulder_variants(extra: Option<&Tag>) -> [Option<i32>; 2] {
 impl ServerGame<'_> {
     /// `ServerPlayer.setEntityOnShoulder` for a parrot that touched its
     /// owner: stored in the first free slot, the parrot gone from the world.
-    pub fn parrot_to_shoulder(&mut self, mob: u32) {
-        let Some(i) = self.common.lv.entities.mobs.iter().position(|m| {
+    pub fn parrot_to_shoulder(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: u32) {
+        let Some(i) = lp.common.lv.entities.mobs.iter().position(|m| {
             m.core.id == mob && m.alive() && !m.removed && m.species() == Species::Parrot
         }) else {
             return;
         };
-        let Some(p) = self.common.pl.player.as_ref() else {
+        let Some(p) = lp.common.pl.player.as_ref() else {
             return;
         };
         // The acting player must be the saved owner (`getOwner`).
         if !sunrise_sim::mobs::tame::owned_by(
-            self.common.lv.entities.mobs[i].extra.owner,
-            self.acting_uuid(),
+            lp.common.lv.entities.mobs[i].extra.owner,
+            self.acting_uuid(lp),
         ) {
             return;
         }
-        if self.common.pl.riding.is_some()
+        if lp.common.pl.riding.is_some()
             || !p.ground.on_ground
             || p.fluids.was_touching_water
             || p.in_powder_snow
@@ -70,19 +70,19 @@ impl ServerGame<'_> {
         if let Some(Tag::Compound(map)) = self.common.level.player_extra.as_mut() {
             map.insert(key.into(), tag);
         }
-        let (uuid, now) = (self.acting_uuid(), self.common.lv.world.game_time);
+        let (uuid, now) = (self.acting_uuid(lp), lp.common.lv.world.game_time);
         self.common.creatures.shoulder_time.insert(uuid, now);
-        self.remove_mob_now(self.common.lv.entities.mobs[i].core.id, false);
+        self.remove_mob_now(lp, lp.common.lv.entities.mobs[i].core.id, false);
     }
 
     /// `ServerPlayer.handleShoulderEntities`: the parrots leave the shoulder
     /// of a player who falls, swims, flies, sleeps, is hurt, dying, a
     /// spectator or spinning with a riptide.
-    pub(in crate::game::server_side) fn handle_shoulder_entities(&mut self) {
+    pub(in crate::game::server_side) fn handle_shoulder_entities(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         for key in KEYS {
-            self.play_shoulder_entity_ambient_sound(key);
+            self.play_shoulder_entity_ambient_sound(lp, key);
         }
-        let Some(p) = self.common.pl.player.as_ref() else {
+        let Some(p) = lp.common.pl.player.as_ref() else {
             return;
         };
         let any = self
@@ -100,16 +100,16 @@ impl ServerGame<'_> {
                 || p.auto_spin_attack_ticks > 0
                 || p.health.hurt.hurt_time > 0
                 || p.health.dead_or_dying()
-                || self.common.pl.sleeping.is_some())
+                || lp.common.pl.sleeping.is_some())
         {
-            self.remove_entities_on_shoulder();
+            self.remove_entities_on_shoulder(lp);
         }
     }
 
     /// `ServerPlayer.playShoulderEntityAmbientSound`: a parrot that is not
     /// `Silent` chirps or imitates a mob within 20 blocks, one tick in 200
     /// (drawn from the level's random; the player's own is not kept).
-    fn play_shoulder_entity_ambient_sound(&mut self, key: &str) {
+    fn play_shoulder_entity_ambient_sound(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: &str) {
         let Some(Tag::Compound(tag)) = self
             .common
             .level
@@ -126,11 +126,11 @@ impl ServerGame<'_> {
         );
         if tag.is_empty()
             || silent
-            || self.common.lv.world.random.next_int_bound(200).unwrap_or(1) != 0
+            || lp.common.lv.world.random.next_int_bound(200).unwrap_or(1) != 0
         {
             return;
         }
-        let Some(p) = self.common.pl.player.as_ref() else {
+        let Some(p) = lp.common.pl.player.as_ref() else {
             return;
         };
         if !parrot {
@@ -139,9 +139,7 @@ impl ServerGame<'_> {
         let area = p.bounds().inflate(Vec3::new(20.0, 20.0, 20.0));
         let at = [p.position.x, p.position.y, p.position.z];
         let alive = !p.health.dead_or_dying();
-        let nearby: Vec<_> = self
-            .common
-            .lv
+        let nearby: Vec<_> = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -155,7 +153,7 @@ impl ServerGame<'_> {
         );
         if let Some((sound, volume, pitch)) = sunrise_sim::mobs::parrot::shoulder_sound(
             maps,
-            &mut self.common.lv.world.random,
+            &mut lp.common.lv.world.random,
             alive,
             false,
             peaceful,
@@ -169,8 +167,8 @@ impl ServerGame<'_> {
     /// `ServerPlayer.removeEntitiesOnShoulder` (not within a second of the
     /// landing) and `respawnEntityOnShoulder`: the parrots come back at the
     /// player, still owned by them.
-    pub fn remove_entities_on_shoulder(&mut self) {
-        let (uuid, now) = (self.acting_uuid(), self.common.lv.world.game_time);
+    pub fn remove_entities_on_shoulder(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let (uuid, now) = (self.acting_uuid(lp), lp.common.lv.world.game_time);
         if self
             .common
             .creatures
@@ -180,7 +178,7 @@ impl ServerGame<'_> {
         {
             return;
         }
-        let Some(p) = self.common.pl.player.as_ref().map(|p| p.position) else {
+        let Some(p) = lp.common.pl.player.as_ref().map(|p| p.position) else {
             return;
         };
         let Some(Tag::Compound(map)) = self.common.level.player_extra.as_mut() else {

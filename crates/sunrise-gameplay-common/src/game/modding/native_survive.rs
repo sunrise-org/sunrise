@@ -181,7 +181,7 @@ impl<'g, G: crate::game::SideGame<'g>> FireOddsBase for SurvivalReadLevel<'_, 'g
         at: mod_api::BlockSide,
         entity_removed: bool,
     ) -> Option<mod_api::BlockCapabilitySite> {
-        self.read.game.side_read_level_capability_site(
+        self.read.game.side_read_level_capability_site(&*self.lp, 
             self.read.world(),
             self.read.level,
             at,
@@ -442,7 +442,7 @@ pub trait NativeSurviveGameExt<'g>: crate::game::SideGame<'g> {
     where
         'g: 'a,
     {
-        if level.dimension() == self.native_level_key() {
+        if level.dimension() == self.native_level_key(lp) {
             Some(&lp.common.lv.block_ticks)
         } else if self.is_logical_server() {
             self.side_parked_block_ticks(level.dimension_id())
@@ -463,7 +463,7 @@ pub trait NativeSurviveGameExt<'g>: crate::game::SideGame<'g> {
         'g: 'a,
     {
         let world = self.native_level_read_world(lp, level).ok_or_else(|| {
-            if self.level_handle_current(level) {
+            if self.level_handle_current(lp, level) {
                 LevelReadError::Unavailable
             } else {
                 LevelReadError::Stale
@@ -515,13 +515,13 @@ pub trait NativeSurviveGameExt<'g>: crate::game::SideGame<'g> {
     ) -> Result<Option<BlockStateId>, mod_api::PlacementStateError> {
         use mod_api::PlacementStateError;
         let world = self.native_level_read_world(lp, level).ok_or_else(|| {
-            if self.level_handle_current(level) {
+            if self.level_handle_current(lp, level) {
                 PlacementStateError::Unavailable
             } else {
                 PlacementStateError::Stale
             }
         })?;
-        if level.dimension() != self.native_level_key() {
+        if level.dimension() != self.native_level_key(lp) {
             return Err(PlacementStateError::Unavailable);
         }
         let ticks = self

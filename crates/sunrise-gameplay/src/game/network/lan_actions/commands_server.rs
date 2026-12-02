@@ -5,7 +5,7 @@ impl crate::game::ServerGame<'_> {
     /// signed (none after an unsigned command packet). The packet's command has no chat slash, and
     /// vanilla parses it as sent: a leading `/` is part of the command (a mod's `//set` is `/set`).
     pub fn guest_command(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         command: &str,
         signed: Option<Vec<(String, sunrise_sim::lan::hub::chat::ChatMessage)>>,
@@ -37,7 +37,7 @@ impl crate::game::ServerGame<'_> {
         if canceled {
             return;
         }
-        if self.guest_message_command(conn, command, signed.as_ref()) {
+        if self.guest_message_command(lp, conn, command, signed.as_ref()) {
             return;
         }
         // ListPlayersCommand needs no permission and lists every player.
@@ -240,22 +240,22 @@ impl crate::game::ServerGame<'_> {
     }
     /// One guest's command as that guest, its feedback sent to them; false
     /// when it failed (or the guest is gone).
-    pub fn run_guest_command(&mut self, c: GuestCommand) -> bool {
-        self.run_guest_command_told(c).is_some_and(|(ok, _)| ok)
+    pub fn run_guest_command(&mut self, lp: &mut crate::game::server_side::ServerTurn, c: GuestCommand) -> bool {
+        self.run_guest_command_told(lp, c).is_some_and(|(ok, _)| ok)
     }
     /// `run_guest_command`, with the lines it sent the guest; None when the
     /// guest is gone.
     pub fn run_guest_command_told(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         c: GuestCommand,
     ) -> Option<(bool, Vec<sunrise_game_data::text::Text>)> {
-        let (ok, mut lines) = self.with_guest_swap(c.conn, self.common.lv.dim, |game, lp| {
+        let (ok, mut lines) = self.with_guest_swap(lp, c.conn, lp.common.lv.dim, |game, lp| {
             game.server.chat_capture = Some(Vec::new());
             let level = std::mem::replace(&mut game.ui.registries.permission, c.permission);
-            let ok = match game.perform_native_command(c.conn, c.permission, &c.command, c.quiet) {
+            let ok = match game.perform_native_command(lp, c.conn, c.permission, &c.command, c.quiet) {
                 Some(ok) => ok,
-                None if c.quiet => game.run_command_quietly(&c.command),
-                None => game.run_command(&c.command),
+                None if c.quiet => game.run_command_quietly(lp, &c.command),
+                None => game.run_command(lp, &c.command),
             };
             game.ui.registries.permission = level;
             (ok, game.server.chat_capture.take().unwrap_or_default())
@@ -290,7 +290,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// The guests' queued commands, run with the hub in `self.lan` so that
     /// they reach the other players too (`/give Bob`, `/tp Bob`, `/kick`).
-    pub fn run_guest_commands(&mut self) {
+    pub fn run_guest_commands(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         loop {
             let Some(host) = self.server.lan.as_mut() else {
                 return;
@@ -299,7 +299,7 @@ impl crate::game::ServerGame<'_> {
                 return;
             }
             let c = host.commands.remove(0);
-            self.run_guest_command(c);
+            self.run_guest_command(lp, c);
         }
     }
     /// The `broadcastToAdmins` lines queued so far: every operator

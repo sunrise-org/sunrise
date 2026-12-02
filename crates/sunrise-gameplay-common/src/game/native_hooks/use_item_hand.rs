@@ -2,12 +2,12 @@ use super::*;
 
 pub trait UseItemHandGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Apply a consuming result's swing on its owning logical side.
-    fn interaction_consumed(&mut self, answer: mod_api::InteractionResult) -> bool {
+    fn interaction_consumed(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, answer: mod_api::InteractionResult) -> bool {
         use mod_api::InteractionResult as Answer;
         if (answer == Answer::Success && !self.is_logical_server())
             || (answer == Answer::SuccessServer && self.is_logical_server())
         {
-            self.swing_arm();
+            self.swing_arm(lp);
         }
         answer.consumes_action()
     }
@@ -23,7 +23,7 @@ pub trait UseItemHandGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return None;
         }
         let snapshot = stack.try_into_api().ok()?;
-        let (player, player_entity_id) = self.native_clicker();
+        let (player, player_entity_id) = self.native_clicker(lp);
         let mut result = None;
         self.native_use_on(&mut *lp, mod_api::__private::UseOnCall {
             stack: &snapshot,
@@ -50,7 +50,7 @@ pub trait UseItemHandGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if mod_api::__private::has_part_hook(mod_api::HookId::UseItem)
             && let Ok(snapshot) = stack.try_into_api()
         {
-            let (player, player_entity_id) = self.native_clicker();
+            let (player, player_entity_id) = self.native_clicker(lp);
             self.native_use_item(&mut *lp, mod_api::__private::UseItemCall {
                 stack: &snapshot,
                 hand: self.hand,
@@ -63,13 +63,13 @@ pub trait UseItemHandGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             Result::Pass | Result::TryWithEmptyHand => None,
             Result::Success => {
                 if !self.is_logical_server() {
-                    self.swing_arm();
+                    self.swing_arm(lp);
                 }
                 Some(true)
             }
             Result::SuccessServer => {
                 if self.is_logical_server() {
-                    self.swing_arm();
+                    self.swing_arm(lp);
                 }
                 Some(true)
             }

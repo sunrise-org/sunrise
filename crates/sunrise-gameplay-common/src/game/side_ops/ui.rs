@@ -20,8 +20,8 @@ pub trait UiSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_level_min_y(&self) -> i32 {
-        <Self::State as SideOps>::side_level_min_y(self)
+    fn side_level_min_y(&self, lp: &crate::game::Turn<Self::TurnSide>) -> i32 {
+        <Self::State as SideOps>::side_level_min_y(lp, self)
     }
 }
 impl<'__sg, T: crate::game::SideGame<'__sg>> UiSideGameExt<'__sg> for T {}
@@ -33,5 +33,5 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     fn side_block_entity_nbt(game: &Self::Game<'_>, pos: [i32; 3]) -> Option<Tag>;
     fn side_send_chat_command(game: &mut Self::Game<'_>, command: &str);
     fn side_apply_item_splash(game: &mut Self::Game<'_>, splash: ItemSplash);
-    fn side_level_min_y(game: &Self::Game<'_>) -> i32;
+    fn side_level_min_y(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> i32;
 }

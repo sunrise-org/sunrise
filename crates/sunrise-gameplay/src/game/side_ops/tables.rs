@@ -69,8 +69,8 @@ impl SideOps for crate::game::server_side::ServerState {
         game.server_world_tables()
             .map(|tables| &*tables.transformers)
     }
-    fn side_acting_player_uuid(game: &Self::Game<'_>) -> Option<u128> {
-        game.server_acting_player_uuid()
+    fn side_acting_player_uuid(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>) -> Option<u128> {
+        game.server_acting_player_uuid(lp)
     }
     fn side_tags_ready(game: &Self::Game<'_>) -> bool {
         game.server_tags_ready()
@@ -96,9 +96,9 @@ impl SideOps for crate::game::server_side::ServerState {
             game.server_clear_loot_enchantment_answers();
         }
     }
-    fn side_clear_random_tick_sections(game: &mut Self::Game<'_>) {
+    fn side_clear_random_tick_sections(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>) {
         {
-            game.server_clear_random_tick_sections();
+            game.server_clear_random_tick_sections(lp);
         }
     }
 }

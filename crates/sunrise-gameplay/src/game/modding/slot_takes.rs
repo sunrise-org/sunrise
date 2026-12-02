@@ -14,7 +14,7 @@ impl crate::game::ServerGame<'_> {
     /// owned menu. Returns `false` when a listener panicked (contained and disabled for
     /// `menu_slot_take` for the rest of the session) so an enclosing click transaction can abort.
     pub(in crate::game::server_side) fn mod_menu_slot_take(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         backing: Option<Pos>,
         player: u128,
         menu: &str,
@@ -29,7 +29,7 @@ impl crate::game::ServerGame<'_> {
         // A block-backed take whose block entity is already gone has nothing to lend: it is not
         // heard, as before the menu moved off the block entity's part.
         let target = match backing {
-            Some(pos) => match self.resident_block_entity_target(pos) {
+            Some(pos) => match self.resident_block_entity_target(lp, pos) {
                 Some(target) => Some((pos, target)),
                 None => return true,
             },
@@ -55,9 +55,9 @@ impl crate::game::ServerGame<'_> {
         };
         if items_changed
             && let Some((pos, (handle, _))) = target
-            && self.native_block_entity_write_key(handle) == Some(pos)
+            && self.native_block_entity_write_key(lp, handle) == Some(pos)
         {
-            self.after_commit(After::Changed(pos));
+            self.after_commit(lp, After::Changed(pos));
         }
         mod_api::runtime::isolated_failures() == failures
     }

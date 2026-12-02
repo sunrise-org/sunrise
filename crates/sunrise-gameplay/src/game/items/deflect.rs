@@ -35,13 +35,13 @@ pub(in crate::game::server_side) fn aim_deflect(
 
 impl ServerGame<'_> {
     /// The pickable projectile under the crosshair within entity reach.
-    pub(in crate::game::server_side) fn redirectable_hit(&self) -> Option<(usize, f64)> {
+    pub(in crate::game::server_side) fn redirectable_hit(&self, lp: &crate::game::server_side::ServerTurn) -> Option<(usize, f64)> {
         let (eye, dir) = self.aim()?;
-        let reach = self.common.pl.entity_reach;
+        let reach = lp.common.pl.entity_reach;
         let (from, to) = super::pick_ray::pick_ray_segment(eye, dir, reach);
         let mut pick = super::pick_ray::PickAccumulator::new(reach * reach);
         let mut best = None;
-        for (i, p) in self.common.lv.entities.projectiles.iter().enumerate() {
+        for (i, p) in lp.common.lv.entities.projectiles.iter().enumerate() {
             if !self.projectile_is_pickable(p) {
                 continue;
             }
@@ -51,7 +51,7 @@ impl ServerGame<'_> {
             } else {
                 p.bounds().inflate(Vec3::new(radius, radius, radius))
             };
-            if pick.consider_box(self, p.core.id, from, to, bb) {
+            if pick.consider_box(lp, self, p.core.id, from, to, bb) {
                 best = Some((i, pick.hovered.unwrap().distance_sq.sqrt()));
             }
         }
@@ -63,8 +63,8 @@ impl ServerGame<'_> {
     /// player its owner, its acceleration power back to 0.1
     /// (`onDeflection` by an attack), and the no-damage sound. True when a
     /// projectile was turned.
-    pub(in crate::game::server_side) fn attack_redirectable(&mut self) -> bool {
-        let Some((i, t)) = self.redirectable_hit() else {
+    pub(in crate::game::server_side) fn attack_redirectable(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {
+        let Some((i, t)) = self.redirectable_hit(lp) else {
             return false;
         };
         if self.mob_hit().is_some_and(|(_, d, _)| d < t) {
@@ -75,13 +75,13 @@ impl ServerGame<'_> {
         }
         // Player.attack tries `deflectProjectile` (the tag alone) before any damage, so a
         // shulker bullet a data pack adds to the tag is turned, not hurt.
-        let p = &self.lv.entities.projectiles[i];
+        let p = &lp.common.lv.entities.projectiles[i];
         if !self.projectile_redirectable(p)
             && matches!(p.kind, ProjectileKind::ShulkerBullet { .. })
         {
-            self.hit_shulker_bullet(i);
+            self.hit_shulker_bullet(lp, i);
         } else {
-            self.deflect(i);
+            self.deflect(lp, i);
         }
         true
     }
@@ -89,17 +89,17 @@ impl ServerGame<'_> {
     /// `ShulkerBullet.hurtServer` from a player's blow: the hurt sound, fifteen crit
     /// particles (`sendParticles`, spread 0.2) and `destroy`. The blow is
     /// `Player.attack` on a target that is not a mob: its sounds, then the swing.
-    pub(in crate::game) fn hit_shulker_bullet(&mut self, i: usize) {
-        let ((_, _, _, magic), admitted) = self.melee_damage_with_admission(
+    pub(in crate::game) fn hit_shulker_bullet(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) {
+        let ((_, _, _, magic), admitted) = self.melee_damage_with_admission(lp, 
             "minecraft:shulker_bullet",
             false,
-            Some(self.common.lv.entities.projectiles[i].core.id),
+            Some(lp.common.lv.entities.projectiles[i].core.id),
         );
-        let sweep = self.sweep_before_hit("minecraft:shulker_bullet", false);
-        let p = self.destroy_shulker_bullet(i);
-        self.vehicle_attack_sounds(p.aabb(), sweep, magic.then_some(p.core.id as i32));
+        let sweep = self.sweep_before_hit(lp, "minecraft:shulker_bullet", false);
+        let p = self.destroy_shulker_bullet(lp, i);
+        self.vehicle_attack_sounds(lp, p.aabb(), sweep, magic.then_some(p.core.id as i32));
         if admitted {
-            self.remember_player_target(None);
+            self.remember_player_target(lp, None);
         }
         self.reset_attack_strength();
         self.swing_arm();
@@ -108,34 +108,34 @@ impl ServerGame<'_> {
     /// `ShulkerBullet.hurtServer`, whatever hurt it: the hurt sound, fifteen
     /// crit particles (`sendParticles`, spread 0.2), then `destroy`
     /// (`discard` and `gameEvent(ENTITY_DAMAGE)` from the bullet).
-    pub fn destroy_shulker_bullet(&mut self, i: usize) -> Projectile {
+    pub fn destroy_shulker_bullet(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) -> Projectile {
         let (id, at, owner, owner_uuid, silent) = {
-            let p = &self.common.lv.entities.projectiles[i];
+            let p = &lp.common.lv.entities.projectiles[i];
             (
                 p.core.id,
                 [p.core.position.x, p.core.position.y, p.core.position.z],
                 p.owner,
                 p.owner_uuid,
-                self.entity_silent(p.core.id),
+                self.entity_silent(lp, p.core.id),
             )
         };
         let ctx = sunrise_level::sculk::Context {
             owner,
             owner_uuid,
-            ..self.entity_event_context(id, None)
+            ..self.entity_event_context(lp, id, None)
         };
         self.shulker_bullet_hurt(at, silent);
-        let p = self.remove_projectile_at(i);
-        self.post_game_event("minecraft:entity_damage", at, ctx);
+        let p = self.remove_projectile_at(lp, i);
+        self.post_game_event(lp, "minecraft:entity_damage", at, ctx);
         p
     }
 
     /// `Player.canInteractWithEntity(box, 3.0)` as the server checks an
     /// attack packet: the projectile's box within the reach plus 3 of the eyes.
-    pub(in crate::game::server_side) fn within_interaction_range(&self, i: usize) -> bool {
+    pub(in crate::game::server_side) fn within_interaction_range(&self, lp: &crate::game::server_side::ServerTurn, i: usize) -> bool {
         let (Some(eye), Some(p)) = (
-            self.common.eye_position(),
-            self.common.lv.entities.projectiles.get(i),
+            self.common.eye_position(&lp.common),
+            lp.common.lv.entities.projectiles.get(i),
         ) else {
             return false;
         };
@@ -145,14 +145,14 @@ impl ServerGame<'_> {
         let d2: f64 = (0..3)
             .map(|a| (eye[a] - eye[a].clamp(lo[a], hi[a])).powi(2))
             .sum();
-        let range = self.common.pl.entity_reach + 3.0;
+        let range = lp.common.pl.entity_reach + 3.0;
         d2 < range * range
     }
 
     /// `Entity.getLookAngle` of a projectile's owner: the host, the guest who
     /// threw it, or a mob; none when the owner is not here.
     pub(in crate::game) fn owner_look(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         owner: Option<Who>,
         guest: Option<u32>,
     ) -> Option<Vec3> {
@@ -163,13 +163,11 @@ impl ServerGame<'_> {
                 (g.pitch, g.yaw)
             }
             (Who::Player, None) => {
-                self.common.pl.player.as_ref()?;
-                (self.common.pl.pitch, self.common.pl.yaw)
+                lp.common.pl.player.as_ref()?;
+                (lp.common.pl.pitch, lp.common.pl.yaw)
             }
             (Who::Mob(id), _) => {
-                let m = self
-                    .common
-                    .lv
+                let m = lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -182,11 +180,10 @@ impl ServerGame<'_> {
 
     /// The deflection itself: the view as the new movement, the player as
     /// owner. False, and nothing changes, when the projectile refuses.
-    pub(in crate::game::server_side) fn turn_projectile(&mut self, i: usize) -> bool {
-        let (pitch, yaw) = (self.common.pl.pitch, self.common.pl.yaw);
-        let (guest, owner_uuid) = (self.server.pl.lan_acting, Some(self.acting_player_uuid()));
-        self.common
-            .lv
+    pub(in crate::game::server_side) fn turn_projectile(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) -> bool {
+        let (pitch, yaw) = (lp.common.pl.pitch, lp.common.pl.yaw);
+        let (guest, owner_uuid) = (lp.pl.lan_acting, Some(self.acting_player_uuid(lp)));
+        lp.common.lv
             .entities
             .projectiles
             .update(i, |p| attack_deflect(p, pitch, yaw, owner_uuid, guest))
@@ -222,13 +219,11 @@ impl ServerGame<'_> {
     /// ticks) the blow goes on as an ordinary attack, which a projectile does
     /// not take: `hurtOrSimulate` fails and `PLAYER_ATTACK_NODAMAGE` plays,
     /// the same sound. Either way the swing follows. True when it turned.
-    pub fn deflect(&mut self, i: usize) -> bool {
+    pub fn deflect(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) -> bool {
         self.reset_attack_strength();
-        let turned = self.turn_projectile(i);
+        let turned = self.turn_projectile(lp, i);
         self.swing_arm();
-        let from = self
-            .common
-            .pl
+        let from = lp.common.pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z]);

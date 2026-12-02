@@ -6,7 +6,7 @@ impl crate::game::ServerGame<'_> {
     /// `AbstractArrow.playerTouch` for a guest, as `touch_arrows` does for the
     /// host's player. The guest's own client plays the pickup sound
     /// (`handleTakeItemEntity`).
-    pub fn guest_arrows(&mut self, gi: usize) {
+    pub fn guest_arrows(&mut self, lp: &mut crate::game::server_side::ServerTurn, gi: usize) {
         use sunrise_sim::entities::arrows::Touch;
         let Some(host) = self.server.lan.as_ref() else {
             return;
@@ -24,7 +24,7 @@ impl crate::game::ServerGame<'_> {
                 g.name.clone(),
             )
         };
-        if unable || self.common.lv.entities.projectiles.is_empty() {
+        if unable || lp.common.lv.entities.projectiles.is_empty() {
             return;
         }
         let w = f64::from(dims.width) / 2.0;
@@ -33,7 +33,7 @@ impl crate::game::ServerGame<'_> {
             Vec3::new(at[0] + w, at[1] + f64::from(dims.height), at[2] + w),
         )
         .inflate(Vec3::new(1.0, 0.5, 1.0));
-        let picked = self.with_lifted_projectiles(
+        let picked = self.with_lifted_projectiles(lp, 
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
             |game, lp, projectiles| {
                 #[cfg(any(test, feature = "test-support"))]
@@ -56,7 +56,7 @@ impl crate::game::ServerGame<'_> {
                         Touch::Take => true,
                         // Inventory.add: a creative player takes what does not fit.
                         Touch::Give(stack) => {
-                            game.as_guest(conn, |g, lp| g.add_stack_to_inventory(stack))
+                            game.as_guest(lp, conn, |g, lp| g.add_stack_to_inventory(lp, stack))
                                 .flatten()
                                 .is_none()
                                 || creative
@@ -91,7 +91,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `Player.tick`'s takeXpDelay and `Player.aiStep`'s touch of experience orbs.
-    pub fn guest_orbs(&mut self, gi: usize) {
+    pub fn guest_orbs(&mut self, lp: &mut crate::game::server_side::ServerTurn, gi: usize) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -119,7 +119,7 @@ impl crate::game::ServerGame<'_> {
         if unable || delayed {
             return;
         }
-        let area = match vehicle.and_then(|v| self.guest_target_box(gi, v as i32)) {
+        let area = match vehicle.and_then(|v| self.guest_target_box(lp, gi, v as i32)) {
             Some(vehicle) => own.union_bounds(vehicle).inflate(Vec3::new(1.0, 0.0, 1.0)),
             None => own.inflate(Vec3::new(1.0, 0.5, 1.0)),
         };
@@ -135,9 +135,7 @@ impl crate::game::ServerGame<'_> {
                 area.max_position().z,
             ],
         );
-        let touching: Vec<usize> = self
-            .common
-            .lv
+        let touching: Vec<usize> = lp.common.lv
             .entities
             .orbs
             .iter()
@@ -155,21 +153,19 @@ impl crate::game::ServerGame<'_> {
         if touching.is_empty() {
             return;
         }
-        let pick = self
-            .common
-            .lv
+        let pick = lp.common.lv
             .world
             .random
             .next_int_bound(touching.len() as i32)
             .unwrap_or(0) as usize;
-        self.guest_take_orb(conn, id, at, player, &name, touching[pick]);
+        self.guest_take_orb(lp, conn, id, at, player, &name, touching[pick]);
     }
 
     /// `ExperienceOrb.playerTouch` for guest `conn` (entity `id`, at `at`, named `name`) and the
     /// orb at `index`: the `pickup_xp` hook, then the delay, the take, Mending and the points. False
     /// when a mod vetoed or removed the orb.
     pub(in crate::game) fn guest_take_orb(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         id: i32,
         at: [f64; 3],
@@ -178,16 +174,16 @@ impl crate::game::ServerGame<'_> {
         index: usize,
     ) -> bool {
         // A merged orb gives its value once per count and goes at zero.
-        let join = self.common.lv.entities.orbs[index].core.join;
-        let orb_id = self.common.lv.entities.orbs[index].core.id;
+        let join = lp.common.lv.entities.orbs[index].core.join;
+        let orb_id = lp.common.lv.entities.orbs[index].core.id;
         // Swapping the guest in costs: only when a mod hears the pickup.
         let listened = (self.server.serving.is_some() || self.common.options.dedicated.is_some())
             && mod_api::__private::listened(mod_api::HookId::PickupXp);
         if listened && let Some(epoch) = self.common.native_lifecycle.epoch() {
             let orb = mod_api::ExperienceOrbRef::new(mod_api::EntityRef::new(epoch, orb_id));
             let mut canceled = false;
-            let dimension = self.common.lv.dim.id();
-            let called = self.as_guest_here(conn, |game, lp| {
+            let dimension = lp.common.lv.dim.id();
+            let called = self.as_guest_here(lp, conn, |game, lp| {
                 let player = game.native_acting_id();
                 game.native_pickup_xp(player, dimension, orb, &mut canceled);
             });
@@ -198,26 +194,26 @@ impl crate::game::ServerGame<'_> {
         // A callback may have committed a discard: the row stays until removals flush.
         let live = |game: &Self| {
             !game.server.held_out.contains(&orb_id)
-                && game.resident_source_target_visible(
-                    game.common.lv.dim.key(),
+                && game.resident_source_target_visible(lp, 
+                    lp.common.lv.dim.key(),
                     crate::game::commands::Target::Orb(orb_id),
                 )
         };
         if !live(self) {
             return false;
         }
-        let Some(index) = self.common.lv.entities.orbs.locate(join) else {
+        let Some(index) = lp.common.lv.entities.orbs.locate(join) else {
             return false;
         };
         let (orb_value, orb_pos) = {
-            let orb = &self.common.lv.entities.orbs[index];
+            let orb = &lp.common.lv.entities.orbs[index];
             (orb.value, orb.core.position)
         };
         // ExperienceOrb.playerTouch: delay, take, repair/award positive value,
         // then decrement count and discard at zero.
-        if self.server.pl.lan_acting == Some(conn) {
+        if lp.pl.lan_acting == Some(conn) {
             // In the guest's own turn its `takeXpDelay` is in place; the turn's end saves it.
-            self.server.pl.xp_delay = 2;
+            lp.pl.xp_delay = 2;
         } else if let Some(host) = self.server.lan.as_mut() {
             host.play.entry(conn).or_default().server.xp_delay = 2;
         }
@@ -233,8 +229,8 @@ impl crate::game::ServerGame<'_> {
             0.1,
             pitch,
         );
-        self.as_guest_here(conn, |game, lp| {
-            let rest = game.mending(orb_value);
+        self.as_guest_here(lp, conn, |game, lp| {
+            let rest = game.mending(lp, orb_value);
             if rest > 0 {
                 game.give_experience_points(rest);
             }
@@ -242,18 +238,18 @@ impl crate::game::ServerGame<'_> {
         if !live(self) {
             return false;
         }
-        if let Some(index) = self.common.lv.entities.orbs.locate(join) {
-            if self.common.lv.entities.orbs[index].count <= 1 {
-                self.remove_orb(index);
+        if let Some(index) = lp.common.lv.entities.orbs.locate(join) {
+            if lp.common.lv.entities.orbs[index].count <= 1 {
+                self.remove_orb(lp, index);
             } else {
-                self.common.lv.entities.orbs[index].count -= 1;
+                lp.common.lv.entities.orbs[index].count -= 1;
             }
         }
         true
     }
     /// Dropped items touching a guest go into their inventory
     /// (`ItemEntity.playerTouch`, then `ServerPlayer.onItemPickup`).
-    pub fn guest_pickups(&mut self, gi: usize) {
+    pub fn guest_pickups(&mut self, lp: &mut crate::game::server_side::ServerTurn, gi: usize) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
@@ -267,14 +263,14 @@ impl crate::game::ServerGame<'_> {
                 sunrise_sim::lan::playerdata::uuid_ints(g.uuid),
             )
         };
-        if mode == SPECTATOR || self.common.lv.entities.dropped.is_empty() {
+        if mode == SPECTATOR || lp.common.lv.entities.dropped.is_empty() {
             return;
         }
         // The test below takes items whose position is less than 1.5 from
         // the player's on x and z: their boxes reach these columns.
         if let Some(columns) = self.server.pickup_columns.as_mut()
             && !columns.may_reach_area(
-                &self.common.lv.entities.dropped,
+                &lp.common.lv.entities.dropped,
                 (
                     (position[0] - 1.5).floor() as i32,
                     (position[0] + 1.5).floor() as i32,
@@ -288,9 +284,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let listens = mod_api::__private::listened(mod_api::HookId::ItemPickedUp);
-        let near: Vec<_> = self
-            .common
-            .lv
+        let near: Vec<_> = lp.common.lv
             .entities
             .dropped
             .iter()
@@ -311,7 +305,7 @@ impl crate::game::ServerGame<'_> {
             .collect();
         let mut taken = Vec::new();
         for item_id in near.into_iter().rev() {
-            self.native_guest_pickup(conn, item_id, uuid, &mut taken);
+            self.native_guest_pickup(lp, conn, item_id, uuid, &mut taken);
         }
         // Entity.take: the clients play the pickup sound themselves
         // (handleTakeItemEntity).

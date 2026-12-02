@@ -35,8 +35,8 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_native_player_body(&self, target: Target) -> Option<&PlayerMotion> {
-        <Self::State as SideOps>::side_native_player_body(self, target)
+    fn side_native_player_body(&self, lp: &crate::game::Turn<Self::TurnSide>, target: Target) -> Option<&PlayerMotion> {
+        <Self::State as SideOps>::side_native_player_body(lp, self, target)
     }
 
     #[inline(always)]
@@ -50,8 +50,8 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_native_level_key(&self) -> DimensionKey {
-        <Self::State as SideOps>::side_native_level_key(self)
+    fn side_native_level_key(&self, lp: &crate::game::Turn<Self::TurnSide>) -> DimensionKey {
+        <Self::State as SideOps>::side_native_level_key(lp, self)
     }
 
     #[inline(always)]
@@ -182,8 +182,8 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_bind_constructed_entity_attachments(self, id)
     }
 
-    fn side_collision_scan_world(&self, level: LevelRef) -> Option<(&World, bool)> {
-        <Self::State as SideOps>::side_collision_scan_world(self, level)
+    fn side_collision_scan_world(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<(&World, bool)> {
+        <Self::State as SideOps>::side_collision_scan_world(lp, self, level)
     }
 
     fn side_crafting_remainder_hook(&self, stack: &ItemStack, remainder: &mut Option<ItemStack>) {
@@ -194,40 +194,40 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_server_target_position(self, target)
     }
 
-    fn side_entity_bounding_box(&self, entity: EntityRef) -> Option<[[f64; 3]; 2]> {
-        <Self::State as SideOps>::side_entity_bounding_box(self, entity)
+    fn side_entity_bounding_box(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<[[f64; 3]; 2]> {
+        <Self::State as SideOps>::side_entity_bounding_box(lp, self, entity)
     }
 
-    fn side_entity_eye_height(&self, entity: EntityRef) -> Option<f64> {
-        <Self::State as SideOps>::side_entity_eye_height(self, entity)
+    fn side_entity_eye_height(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<f64> {
+        <Self::State as SideOps>::side_entity_eye_height(lp, self, entity)
     }
 
     fn side_entity_is_shift_key_down(&self, entity: EntityRef) -> Option<bool> {
         <Self::State as SideOps>::side_entity_is_shift_key_down(self, entity)
     }
 
-    fn side_entity_kind(&self, entity: EntityRef) -> Option<EntityTypeKey> {
-        <Self::State as SideOps>::side_entity_kind(self, entity)
+    fn side_entity_kind(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<EntityTypeKey> {
+        <Self::State as SideOps>::side_entity_kind(lp, self, entity)
     }
 
-    fn side_entity_level(&self, entity: EntityRef) -> Option<LevelRef> {
-        <Self::State as SideOps>::side_entity_level(self, entity)
+    fn side_entity_level(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<LevelRef> {
+        <Self::State as SideOps>::side_entity_level(lp, self, entity)
     }
 
-    fn side_entity_main_arm(&self, entity: EntityRef) -> Option<MainHand> {
-        <Self::State as SideOps>::side_entity_main_arm(self, entity)
+    fn side_entity_main_arm(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<MainHand> {
+        <Self::State as SideOps>::side_entity_main_arm(lp, self, entity)
     }
 
-    fn side_entity_residency(&self, entity: EntityRef) -> EntityResidency {
-        <Self::State as SideOps>::side_entity_residency(self, entity)
+    fn side_entity_residency(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> EntityResidency {
+        <Self::State as SideOps>::side_entity_residency(lp, self, entity)
     }
 
-    fn side_entity_delta_movement(&self, entity: EntityRef) -> Option<[f64; 3]> {
-        <Self::State as SideOps>::side_entity_delta_movement(self, entity)
+    fn side_entity_delta_movement(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<[f64; 3]> {
+        <Self::State as SideOps>::side_entity_delta_movement(lp, self, entity)
     }
 
-    fn side_item_combat_actor(&self, actor: LivingRef) -> Option<(bool, bool, f64, bool)> {
-        <Self::State as SideOps>::side_item_combat_actor(self, actor)
+    fn side_item_combat_actor(&self, lp: &crate::game::Turn<Self::TurnSide>, actor: LivingRef) -> Option<(bool, bool, f64, bool)> {
+        <Self::State as SideOps>::side_item_combat_actor(lp, self, actor)
     }
 
     fn side_item_entity(&self, entity: EntityRef) -> Option<ItemEntityRef> {
@@ -235,17 +235,17 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn side_level_block_face_sturdy(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         pos: [i32; 3],
         face: BlockFace,
         support: SupportType,
     ) -> Option<bool> {
-        <Self::State as SideOps>::side_level_block_face_sturdy(self, level, pos, face, support)
+        <Self::State as SideOps>::side_level_block_face_sturdy(lp, self, level, pos, face, support)
     }
 
-    fn side_level_datapack_set(&self, level: LevelRef) -> Option<Arc<DatapackRegistrySet>> {
-        <Self::State as SideOps>::side_level_datapack_set(self, level)
+    fn side_level_datapack_set(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<Arc<DatapackRegistrySet>> {
+        <Self::State as SideOps>::side_level_datapack_set(lp, self, level)
     }
 
     fn side_received_registry_datapacks(&self) -> Option<Arc<DatapackRegistrySet>> {
@@ -260,8 +260,8 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_custom_tag_source(self.side_state())
     }
 
-    fn side_level_handle_current(&self, level: LevelRef) -> bool {
-        <Self::State as SideOps>::side_level_handle_current(self, level)
+    fn side_level_handle_current(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> bool {
+        <Self::State as SideOps>::side_level_handle_current(lp, self, level)
     }
 
     fn side_level_is_raining_at(&self, level: LevelRef, pos: [i32; 3]) -> Option<bool> {
@@ -272,30 +272,30 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_client_view_world_result(self, level)
     }
 
-    fn side_level_view_world(&self, level: LevelRef) -> Option<&World> {
-        <Self::State as SideOps>::side_level_view_world(self, level)
+    fn side_level_view_world(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<&World> {
+        <Self::State as SideOps>::side_level_view_world(lp, self, level)
     }
 
     fn side_level_visit_entities_in(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         min: [f64; 3],
         max: [f64; 3],
         visit: &mut dyn FnMut(EntityRef) -> ControlFlow<()>,
     ) -> std::result::Result<ControlFlow<()>, LevelReadError> {
-        <Self::State as SideOps>::side_level_visit_entities_in(self, level, min, max, visit)
+        <Self::State as SideOps>::side_level_visit_entities_in(lp, self, level, min, max, visit)
     }
 
-    fn side_lid_openers(&self) -> Option<&HashMap<(i32, i32, i32), i32>> {
-        <Self::State as SideOps>::side_lid_openers(self)
+    fn side_lid_openers(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<&HashMap<(i32, i32, i32), i32>> {
+        <Self::State as SideOps>::side_lid_openers(lp, self)
     }
 
-    fn side_lifecycle_open_at(&mut self, epoch: WorldEpoch) {
-        <Self::State as SideOps>::side_lifecycle_open_at(self, epoch)
+    fn side_lifecycle_open_at(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, epoch: WorldEpoch) {
+        <Self::State as SideOps>::side_lifecycle_open_at(lp, self, epoch)
     }
 
-    fn side_lifecycle_world_closed(&mut self) {
-        <Self::State as SideOps>::side_lifecycle_world_closed(self)
+    fn side_lifecycle_world_closed(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        <Self::State as SideOps>::side_lifecycle_world_closed(lp, self)
     }
 
     fn side_lifecycle_world_ready(&mut self) {
@@ -306,12 +306,12 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_list_native_mods(self)
     }
 
-    fn side_living_absorption(&self, living: LivingRef) -> Option<f32> {
-        <Self::State as SideOps>::side_living_absorption(self, living)
+    fn side_living_absorption(&self, lp: &crate::game::Turn<Self::TurnSide>, living: LivingRef) -> Option<f32> {
+        <Self::State as SideOps>::side_living_absorption(lp, self, living)
     }
 
-    fn side_living_attribute_value(&self, living: LivingRef, id: &str) -> Option<f64> {
-        <Self::State as SideOps>::side_living_attribute_value(self, living, id)
+    fn side_living_attribute_value(&self, lp: &crate::game::Turn<Self::TurnSide>, living: LivingRef, id: &str) -> Option<f64> {
+        <Self::State as SideOps>::side_living_attribute_value(lp, self, living, id)
     }
 
     fn side_living_equipment_stack(
@@ -330,24 +330,24 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_living_target_alive(self, id)
     }
 
-    fn side_living_use_ticks(&self, living: LivingRef) -> Option<Option<u32>> {
-        <Self::State as SideOps>::side_living_use_ticks(self, living)
+    fn side_living_use_ticks(&self, lp: &crate::game::Turn<Self::TurnSide>, living: LivingRef) -> Option<Option<u32>> {
+        <Self::State as SideOps>::side_living_use_ticks(lp, self, living)
     }
 
-    fn side_living_used_item_hand(&self, living: LivingRef) -> Option<Hand> {
-        <Self::State as SideOps>::side_living_used_item_hand(self, living)
+    fn side_living_used_item_hand(&self, lp: &crate::game::Turn<Self::TurnSide>, living: LivingRef) -> Option<Hand> {
+        <Self::State as SideOps>::side_living_used_item_hand(lp, self, living)
     }
 
-    fn side_menu_carried(&self, menu: MenuRef) -> Option<Option<ItemStack>> {
-        <Self::State as SideOps>::side_menu_carried(self, menu)
+    fn side_menu_carried(&self, lp: &crate::game::Turn<Self::TurnSide>, menu: MenuRef) -> Option<Option<ItemStack>> {
+        <Self::State as SideOps>::side_menu_carried(lp, self, menu)
     }
 
     fn side_menu_kind(&self, menu: MenuRef) -> Option<Option<String>> {
         <Self::State as SideOps>::side_menu_kind(self, menu)
     }
 
-    fn side_menu_slot(&self, menu: MenuRef, slot: usize) -> Option<Option<ItemStack>> {
-        <Self::State as SideOps>::side_menu_slot(self, menu, slot)
+    fn side_menu_slot(&self, lp: &crate::game::Turn<Self::TurnSide>, menu: MenuRef, slot: usize) -> Option<Option<ItemStack>> {
+        <Self::State as SideOps>::side_menu_slot(lp, self, menu, slot)
     }
 
     fn side_menu_state_id(&self, menu: MenuRef) -> Option<i32> {
@@ -379,10 +379,10 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn side_player_collision_flags(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         player: PlayerRef,
     ) -> std::result::Result<Option<CollisionFlags>, LevelReadError> {
-        <Self::State as SideOps>::side_player_collision_flags(self, player)
+        <Self::State as SideOps>::side_player_collision_flags(lp, self, player)
     }
 
     fn side_player_container_menu(&self, player: PlayerRef) -> Option<MenuRef> {
@@ -390,27 +390,27 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn side_player_destroy_progress(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         player: PlayerRef,
         level: LevelRef,
         pos: [i32; 3],
         state: BlockStateId,
     ) -> Option<f32> {
-        <Self::State as SideOps>::side_player_destroy_progress(self, player, level, pos, state)
+        <Self::State as SideOps>::side_player_destroy_progress(lp, self, player, level, pos, state)
     }
 
-    fn side_player_dimension_key(&self, player: PlayerRef) -> Option<DimensionKey> {
-        <Self::State as SideOps>::side_player_dimension_key(self, player)
+    fn side_player_dimension_key(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<DimensionKey> {
+        <Self::State as SideOps>::side_player_dimension_key(lp, self, player)
     }
 
     fn side_player_has_correct_tool_for_drops(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         player: PlayerRef,
         level: LevelRef,
         pos: [i32; 3],
         state: BlockStateId,
     ) -> Option<bool> {
-        <Self::State as SideOps>::side_player_has_correct_tool_for_drops(
+        <Self::State as SideOps>::side_player_has_correct_tool_for_drops(lp, 
             self, player, level, pos, state,
         )
     }
@@ -427,22 +427,22 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_set_audio_loop_context(self, audio)
     }
 
-    fn side_signal_block_entity(&self, level: LevelRef, pos: [i32; 3]) -> Option<BlockEntityRef> {
-        <Self::State as SideOps>::side_signal_block_entity(self, level, pos)
+    fn side_signal_block_entity(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef, pos: [i32; 3]) -> Option<BlockEntityRef> {
+        <Self::State as SideOps>::side_signal_block_entity(lp, self, level, pos)
     }
 
-    fn side_signal_block_entity_data(&self, entity: BlockEntityRef) -> Option<Compound> {
-        <Self::State as SideOps>::side_signal_block_entity_data(self, entity)
+    fn side_signal_block_entity_data(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: BlockEntityRef) -> Option<Compound> {
+        <Self::State as SideOps>::side_signal_block_entity_data(lp, self, entity)
     }
 
     fn side_read_level_capability_site(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         world: &World,
         level: LevelRef,
         at: BlockSide,
         entity_removed: bool,
     ) -> Option<BlockCapabilitySite> {
-        <Self::State as SideOps>::side_read_level_capability_site(
+        <Self::State as SideOps>::side_read_level_capability_site(lp, 
             self,
             world,
             level,
@@ -451,8 +451,8 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         )
     }
 
-    fn side_signal_capability_site(&self, at: BlockSide) -> Option<BlockCapabilitySite> {
-        <Self::State as SideOps>::side_signal_capability_site(self, at)
+    fn side_signal_capability_site(&self, lp: &crate::game::Turn<Self::TurnSide>, at: BlockSide) -> Option<BlockCapabilitySite> {
+        <Self::State as SideOps>::side_signal_capability_site(lp, self, at)
     }
 
     fn side_signal_container_size(&self, world: &World, at: BlockSide) -> Option<usize> {
@@ -507,7 +507,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     fn side_slot_source_tag_contains(&self, tag: &str, id: &str) -> bool;
     fn side_vanilla_data_disabled(&self) -> bool;
     fn side_allow_custom_components(&self) -> bool;
-    fn side_native_player_body<'a>(
+    fn side_native_player_body<'a>(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &'a Self::Game<'_>,
         target: Target,
     ) -> Option<&'a PlayerMotion>;
@@ -516,7 +516,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         entity: EntityRef,
     ) -> Option<(&'g str, [f64; 3])>;
     fn side_native_client_level(game: &Self::Game<'_>) -> Option<LevelRef>;
-    fn side_native_level_key(game: &Self::Game<'_>) -> DimensionKey;
+    fn side_native_level_key(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> DimensionKey;
     fn side_client_tracked_player_fire_immunity(
         game: &Self::Game<'_>,
         entity: EntityRef,
@@ -562,7 +562,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
 
     fn side_after_entity_constructing_fault(game: &mut Self::Game<'_>, id: u32);
     fn side_bind_constructed_entity_attachments(game: &mut Self::Game<'_>, id: u32);
-    fn side_collision_scan_world<'__side_g>(
+    fn side_collision_scan_world<'__side_g>(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &'__side_g Self::Game<'_>,
         level: LevelRef,
     ) -> Option<(&'__side_g World, bool)>;
@@ -572,27 +572,27 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         remainder: &mut Option<ItemStack>,
     );
     fn side_server_target_position(game: &Self::Game<'_>, target: Target) -> Option<[f64; 3]>;
-    fn side_entity_bounding_box(game: &Self::Game<'_>, entity: EntityRef) -> Option<[[f64; 3]; 2]>;
-    fn side_entity_eye_height(game: &Self::Game<'_>, entity: EntityRef) -> Option<f64>;
+    fn side_entity_bounding_box(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, entity: EntityRef) -> Option<[[f64; 3]; 2]>;
+    fn side_entity_eye_height(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, entity: EntityRef) -> Option<f64>;
     fn side_entity_is_shift_key_down(game: &Self::Game<'_>, entity: EntityRef) -> Option<bool>;
-    fn side_entity_kind(game: &Self::Game<'_>, entity: EntityRef) -> Option<EntityTypeKey>;
-    fn side_entity_level(game: &Self::Game<'_>, entity: EntityRef) -> Option<LevelRef>;
-    fn side_entity_main_arm(game: &Self::Game<'_>, entity: EntityRef) -> Option<MainHand>;
-    fn side_entity_residency(game: &Self::Game<'_>, entity: EntityRef) -> EntityResidency;
-    fn side_entity_delta_movement(game: &Self::Game<'_>, entity: EntityRef) -> Option<[f64; 3]>;
-    fn side_item_combat_actor(
+    fn side_entity_kind(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, entity: EntityRef) -> Option<EntityTypeKey>;
+    fn side_entity_level(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, entity: EntityRef) -> Option<LevelRef>;
+    fn side_entity_main_arm(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, entity: EntityRef) -> Option<MainHand>;
+    fn side_entity_residency(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, entity: EntityRef) -> EntityResidency;
+    fn side_entity_delta_movement(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, entity: EntityRef) -> Option<[f64; 3]>;
+    fn side_item_combat_actor(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
         actor: LivingRef,
     ) -> Option<(bool, bool, f64, bool)>;
     fn side_item_entity(game: &Self::Game<'_>, entity: EntityRef) -> Option<ItemEntityRef>;
-    fn side_level_block_face_sturdy(
+    fn side_level_block_face_sturdy(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
         level: LevelRef,
         pos: [i32; 3],
         face: BlockFace,
         support: SupportType,
     ) -> Option<bool>;
-    fn side_level_datapack_set(
+    fn side_level_datapack_set(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
         level: LevelRef,
     ) -> Option<Arc<DatapackRegistrySet>>;
@@ -602,7 +602,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     fn side_custom_tag_source(&self) -> crate::game::native_tags::CustomTagSource<'_> {
         crate::game::native_tags::CustomTagSource::None
     }
-    fn side_level_handle_current(game: &Self::Game<'_>, level: LevelRef) -> bool;
+    fn side_level_handle_current(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, level: LevelRef) -> bool;
     fn side_level_is_raining_at(
         game: &Self::Game<'_>,
         level: LevelRef,
@@ -612,26 +612,26 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         game: &'a Self::Game<'_>,
         level: LevelRef,
     ) -> Result<&'a World, LevelReadError>;
-    fn side_level_view_world<'__side_g>(
+    fn side_level_view_world<'__side_g>(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &'__side_g Self::Game<'_>,
         level: LevelRef,
     ) -> Option<&'__side_g World>;
-    fn side_level_visit_entities_in(
+    fn side_level_visit_entities_in(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
         level: LevelRef,
         min: [f64; 3],
         max: [f64; 3],
         visit: &mut dyn FnMut(EntityRef) -> ControlFlow<()>,
     ) -> std::result::Result<ControlFlow<()>, LevelReadError>;
-    fn side_lid_openers<'__side_g>(
+    fn side_lid_openers<'__side_g>(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &'__side_g Self::Game<'_>,
     ) -> Option<&'__side_g HashMap<(i32, i32, i32), i32>>;
-    fn side_lifecycle_open_at(game: &mut Self::Game<'_>, epoch: WorldEpoch);
-    fn side_lifecycle_world_closed(game: &mut Self::Game<'_>);
+    fn side_lifecycle_open_at(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, epoch: WorldEpoch);
+    fn side_lifecycle_world_closed(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
     fn side_lifecycle_world_ready(game: &mut Self::Game<'_>);
     fn side_list_native_mods(game: &mut Self::Game<'_>);
-    fn side_living_absorption(game: &Self::Game<'_>, living: LivingRef) -> Option<f32>;
-    fn side_living_attribute_value(
+    fn side_living_absorption(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, living: LivingRef) -> Option<f32>;
+    fn side_living_attribute_value(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
         living: LivingRef,
         id: &str,
@@ -643,11 +643,11 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     ) -> Option<EquipmentRead<'__side_g>>;
     fn side_living_read_target(game: &Self::Game<'_>, living: LivingRef) -> Option<Target>;
     fn side_living_target_alive(game: &Self::Game<'_>, id: u32) -> bool;
-    fn side_living_use_ticks(game: &Self::Game<'_>, living: LivingRef) -> Option<Option<u32>>;
-    fn side_living_used_item_hand(game: &Self::Game<'_>, living: LivingRef) -> Option<Hand>;
-    fn side_menu_carried(game: &Self::Game<'_>, menu: MenuRef) -> Option<Option<ItemStack>>;
+    fn side_living_use_ticks(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, living: LivingRef) -> Option<Option<u32>>;
+    fn side_living_used_item_hand(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, living: LivingRef) -> Option<Hand>;
+    fn side_menu_carried(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, menu: MenuRef) -> Option<Option<ItemStack>>;
     fn side_menu_kind(game: &Self::Game<'_>, menu: MenuRef) -> Option<Option<String>>;
-    fn side_menu_slot(
+    fn side_menu_slot(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
         menu: MenuRef,
         slot: usize,
@@ -662,20 +662,20 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         game: &'__side_g Self::Game<'_>,
         player: PlayerRef,
     ) -> Option<&'__side_g str>;
-    fn side_player_collision_flags(
+    fn side_player_collision_flags(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
         player: PlayerRef,
     ) -> std::result::Result<Option<CollisionFlags>, LevelReadError>;
     fn side_player_container_menu(game: &Self::Game<'_>, player: PlayerRef) -> Option<MenuRef>;
-    fn side_player_destroy_progress(
+    fn side_player_destroy_progress(lp: &mut crate::game::Turn<Self::TurnSide>, 
         game: &mut Self::Game<'_>,
         player: PlayerRef,
         level: LevelRef,
         pos: [i32; 3],
         state: BlockStateId,
     ) -> Option<f32>;
-    fn side_player_dimension_key(game: &Self::Game<'_>, player: PlayerRef) -> Option<DimensionKey>;
-    fn side_player_has_correct_tool_for_drops(
+    fn side_player_dimension_key(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, player: PlayerRef) -> Option<DimensionKey>;
+    fn side_player_has_correct_tool_for_drops(lp: &mut crate::game::Turn<Self::TurnSide>, 
         game: &mut Self::Game<'_>,
         player: PlayerRef,
         level: LevelRef,
@@ -688,23 +688,23 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     ) -> Option<PlayerRead<'__side_g>>;
     fn side_retire_disabled_instance_groups(game: &Self::Game<'_>, effective: &BTreeSet<String>);
     fn side_set_audio_loop_context(game: &mut Self::Game<'_>, audio: Option<LoopContext>);
-    fn side_signal_block_entity(
+    fn side_signal_block_entity(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<BlockEntityRef>;
-    fn side_signal_block_entity_data(
+    fn side_signal_block_entity_data(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
         entity: BlockEntityRef,
     ) -> Option<Compound>;
-    fn side_read_level_capability_site(
+    fn side_read_level_capability_site(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
         world: &World,
         level: LevelRef,
         at: BlockSide,
         entity_removed: bool,
     ) -> Option<BlockCapabilitySite>;
-    fn side_signal_capability_site(
+    fn side_signal_capability_site(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
         at: BlockSide,
     ) -> Option<BlockCapabilitySite>;

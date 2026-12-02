@@ -3,13 +3,11 @@ use super::*;
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn visit_dragon_query_parts(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         bounds: Aabb,
         visit_id: &mut impl FnMut(u32) -> ControlFlow<()>,
     ) -> ControlFlow<()> {
-        let Some(dragon) = self
-            .common
-            .lv
+        let Some(dragon) = lp.common.lv
             .entities
             .dragon
             .as_ref()
@@ -18,7 +16,7 @@ impl crate::game::ServerGame<'_> {
             return ControlFlow::Continue(());
         };
         let mut cursor = None;
-        while let Some(id) = self.common.lv.entities.dragon.next_part(&mut cursor) {
+        while let Some(id) = lp.common.lv.entities.dragon.next_part(&mut cursor) {
             if let Some(part) =
                 sunrise_gameplay_common::game::dragon_common::dragon_part_index(dragon.id, id)
                 && bounds.intersects(dragon.part_geometry(part).1)

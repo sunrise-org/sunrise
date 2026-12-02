@@ -110,15 +110,15 @@ pub(in crate::game::server_side) fn chunk_send_census(hub: &Hub) -> ChunkSend {
 
 impl ServerGame<'_> {
     /// Copy one Arc per column, not its sections or block data.
-    pub(in crate::game) fn census_chunks(&self) -> Vec<Arc<Chunk>> {
-        std::iter::once(&self.common.lv.world)
+    pub(in crate::game) fn census_chunks(&self, lp: &crate::game::server_side::ServerTurn) -> Vec<Arc<Chunk>> {
+        std::iter::once(&lp.common.lv.world)
             .chain(self.server.levels.0.parked_worlds())
             .flat_map(|w| w.chunks.values().cloned())
             .collect()
     }
 
     /// The entities of every level by type; a record's bytes are its struct and the buffers its fields own.
-    pub(in crate::game::server_side) fn entity_census(&self) -> Entities {
+    pub(in crate::game::server_side) fn entity_census(&self, lp: &crate::game::server_side::ServerTurn) -> Entities {
         let record = [
             size_of::<sunrise_sim::entities::ItemEntity>(),
             size_of::<sunrise_sim::entities::ExperienceOrb>(),
@@ -151,13 +151,13 @@ impl ServerGame<'_> {
             }
         };
         level(
-            &self.common.lv.entities.mobs,
+            &lp.common.lv.entities.mobs,
             [
-                self.common.lv.entities.dropped.len(),
-                self.common.lv.entities.orbs.len(),
-                self.common.lv.entities.projectiles.len(),
-                self.common.lv.entities.carts.len(),
-                self.common.lv.entities.boats.len(),
+                lp.common.lv.entities.dropped.len(),
+                lp.common.lv.entities.orbs.len(),
+                lp.common.lv.entities.projectiles.len(),
+                lp.common.lv.entities.carts.len(),
+                lp.common.lv.entities.boats.len(),
             ],
         );
         for dim in self.server.levels.0.parked_dims() {
@@ -186,13 +186,13 @@ impl ServerGame<'_> {
     }
 
     /// This game's own server parts: it is a dedicated server, or the single-player server thread.
-    pub(in crate::game::server_side) fn server_side(&self) -> ServerSide {
+    pub(in crate::game::server_side) fn server_side(&self, lp: &crate::game::server_side::ServerTurn) -> ServerSide {
         let (players, chunk_send) = match &self.server.lan {
             Some(host) => (player_census(&host.hub), chunk_send_census(&host.hub)),
             None => (Players::default(), ChunkSend::default()),
         };
         let (mut generation, mut light) = {
-            let q = self.server.lv.streaming.queue_census();
+            let q = lp.lv.streaming.queue_census();
             (q.generation, q.light)
         };
         for streaming in self.server.levels.0.parked_streamings() {
@@ -201,9 +201,9 @@ impl ServerGame<'_> {
             light = (light.0 + q.light.0, light.1 + q.light.1);
         }
         ServerSide {
-            chunks: self.census_chunks(),
-            generation: Generation::of(&self.server.lv.streaming),
-            entities: self.entity_census(),
+            chunks: self.census_chunks(lp),
+            generation: Generation::of(&lp.lv.streaming),
+            entities: self.entity_census(lp),
             players,
             chunk_send,
             light_queue: Queue {
@@ -218,16 +218,16 @@ impl ServerGame<'_> {
         }
     }
 
-    pub(in crate::game) fn server_memory_inputs(&self) -> MemoryInputs {
+    pub(in crate::game) fn server_memory_inputs(&self, lp: &crate::game::server_side::ServerTurn) -> MemoryInputs {
         MemoryInputs {
-            render_distance: self.server.lv.streaming.radius,
+            render_distance: lp.lv.streaming.radius,
             client: None,
         }
     }
 
-    pub(in crate::game) fn server_memory_report(&self) -> MemoryReport {
-        self.server_memory_inputs()
-            .report(Some(self.server_side()), || true, || None)
+    pub(in crate::game) fn server_memory_report(&self, lp: &crate::game::server_side::ServerTurn) -> MemoryReport {
+        self.server_memory_inputs(lp)
+            .report(Some(self.server_side(lp)), || true, || None)
             .expect("a manual census cannot be canceled")
     }
 }

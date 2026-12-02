@@ -88,18 +88,18 @@ pub(in crate::game) fn java_int(v: f64) -> i32 {
 
 impl crate::game::ServerGame<'_> {
     /// The source a command typed by the player starts from.
-    pub fn player_source(&self) -> Source {
+    pub fn player_source(&self, lp: &crate::game::server_side::ServerTurn) -> Source {
         Source {
             // The server console has no entity (CommandSourceStack of the server).
-            entity: self.common.pl.player.is_some().then_some(Target::Player),
-            pos: self.source_position(),
-            rot: self.source_rotation(),
+            entity: lp.common.pl.player.is_some().then_some(Target::Player),
+            pos: self.source_position(lp),
+            rot: self.source_rotation(lp),
             eyes: false,
             silent: false,
             store: None,
-            dimension: self.common.lv.dim,
-            origin_dimension: self.common.lv.dim,
-            origin_player: self.common.pl.player.is_some(),
+            dimension: lp.common.lv.dim,
+            origin_dimension: lp.common.lv.dim,
+            origin_player: lp.common.pl.player.is_some(),
             native_output: None,
             level: None,
             block: None,
@@ -109,11 +109,11 @@ impl crate::game::ServerGame<'_> {
     /// The server as a source (function ticks and schedules,
     /// `MinecraftServer.createCommandSourceStack`): the world spawn, in its level
     /// (`findRespawnDimension`), whichever level is in place.
-    pub fn server_source(&self) -> Source {
+    pub fn server_source(&self, lp: &crate::game::server_side::ServerTurn) -> Source {
         let level = self.world_spawn_level();
         Source {
             entity: None,
-            pos: self.server_position(),
+            pos: self.server_position(lp),
             rot: [0.0, 0.0],
             eyes: false,
             silent: true,
@@ -128,18 +128,14 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// Server-side `Entity.getEyeHeight`: reads server guest state, entity tables, and saved interaction height.
-    pub(in crate::game) fn server_target_eye_height(&self, t: Target) -> f64 {
+    pub(in crate::game) fn server_target_eye_height(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> f64 {
         match t {
-            Target::Player => self
-                .common
-                .pl
+            Target::Player => lp.common.pl
                 .player
                 .as_ref()
                 .map_or(1.62, |p| f64::from(p.dimensions.eye_height)),
             Target::Guest(conn) => self.command_guest(conn).map_or(1.62, |g| g.eye_height()),
-            Target::Mob(id) => self
-                .common
-                .lv
+            Target::Mob(id) => lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -147,9 +143,7 @@ impl crate::game::ServerGame<'_> {
                 .map_or(0.0, |m| m.eye_y() - m.core.position.y),
             // ArmorStand.getDefaultDimensions: a marker's are empty, a small
             // stand's are BABY_DIMENSIONS, whose eye height is 0.9875F.
-            Target::Stand(id) => match self
-                .common
-                .lv
+            Target::Stand(id) => match lp.common.lv
                 .entities
                 .armor_stands
                 .iter()
@@ -157,30 +151,28 @@ impl crate::game::ServerGame<'_> {
             {
                 Some(a) if a.marker => 0.0,
                 Some(a) if a.small => f64::from(0.9875f32),
-                _ => self.common.type_eye_height(&self.target_type(t)),
+                _ => self.common.type_eye_height(&self.target_type(lp, t)),
             },
-            Target::Other(id) => self
-                .server
-                .lv
+            Target::Other(id) => lp.lv
                 .others
                 .0
                 .iter()
                 .find(|o| o.id == id)
                 .and_then(|o| o.interaction)
                 .map_or_else(
-                    || self.common.type_eye_height(&self.target_type(t)),
+                    || self.common.type_eye_height(&self.target_type(lp, t)),
                     |i| f64::from(i.height * 0.85),
                 ),
             // Entity.getEyeHeight: the type's dimensions.
-            _ => self.common.type_eye_height(&self.target_type(t)),
+            _ => self.common.type_eye_height(&self.target_type(lp, t)),
         }
     }
     /// EntityAnchorArgument.Anchor.apply.
-    pub(in crate::game::server_side) fn anchor_position(&self, s: &Source) -> [f64; 3] {
+    pub(in crate::game::server_side) fn anchor_position(&self, lp: &crate::game::server_side::ServerTurn, s: &Source) -> [f64; 3] {
         match s.entity {
             Some(t) if s.eyes => [
                 s.pos[0],
-                s.pos[1] + self.server_target_eye_height(t),
+                s.pos[1] + self.server_target_eye_height(lp, t),
                 s.pos[2],
             ],
             _ => s.pos,
@@ -191,24 +183,24 @@ impl crate::game::ServerGame<'_> {
 
     /// Run one command line with `source` (no error reporting): the entry
     /// for functions and `execute run`.
-    pub fn execute_line(&mut self, line: &str, source: Source) -> R<i32> {
+    pub fn execute_line(&mut self, lp: &mut crate::game::server_side::ServerTurn, line: &str, source: Source) -> R<i32> {
         let d = self.common.ui.dispatcher.0.clone();
         let parse = d.parse(line, &self.common.ui.registries);
         let (ctx, _) = parse.executable()?;
         let ctx = ctx.clone();
         let root = parse.context.clone();
-        self.with_source(source, |g, lp| g.run_chain(&root, &ctx))
+        self.with_source(lp, source, |g, lp| g.run_chain(lp, &root, &ctx))
     }
-    pub(in crate::game::server_side) fn store_value(&mut self, target: &StoreTarget, value: i32) {
+    pub(in crate::game::server_side) fn store_value(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: &StoreTarget, value: i32) {
         match target {
             StoreTarget::Score(holders, objective) => {
                 for h in holders {
                     self.common.score.board.set(h, objective, value);
                 }
             }
-            StoreTarget::Bossbar(id, is_value) => self.set_bossbar_value(id, *is_value, value),
+            StoreTarget::Bossbar(id, is_value) => self.set_bossbar_value(lp, id, *is_value, value),
             StoreTarget::Data(r, path, kind, scale) => {
-                let Ok(mut data) = self.data_of(r) else {
+                let Ok(mut data) = self.data_of(lp, r) else {
                     return;
                 };
                 let v = f64::from(value) * scale;
@@ -221,20 +213,20 @@ impl crate::game::ServerGame<'_> {
                     _ => Tag::Byte(java_int(v) as i8),
                 };
                 if path.set(&mut data, &tag).is_ok() {
-                    let _ = self.set_data_of(r, data);
+                    let _ = self.set_data_of(lp, r, data);
                 }
             }
         }
     }
 
     /// The sources one modifier produces from `s`.
-    pub(in crate::game) fn modify(&mut self, word: &str, c: &Context, s: Source) -> R<Vec<Source>> {
+    pub(in crate::game) fn modify(&mut self, lp: &mut crate::game::server_side::ServerTurn, word: &str, c: &Context, s: Source) -> R<Vec<Source>> {
         let targets = |g: &mut Self| -> R<Vec<Target>> {
             // An empty selection forks to nothing rather than failing.
             match c.get("targets") {
                 Some(Arg::Entity(sel)) => {
                     let sel = sel.clone();
-                    Ok(g.select(&sel))
+                    Ok(g.select(lp, &sel))
                 }
                 _ => Ok(Vec::new()),
             }
@@ -251,12 +243,12 @@ impl crate::game::ServerGame<'_> {
                 .into_iter()
                 .filter_map(|t| {
                     // CommandSourceStack.withLevel(entity.level()).
-                    let level = self.target_level(t);
+                    let level = self.target_level(lp, t);
                     Some(Source {
-                        pos: self.target_position(t)?,
-                        rot: self.target_rotation(t),
+                        pos: self.target_position(lp, t)?,
+                        rot: self.target_rotation(lp, t),
                         dimension: level,
-                        level: (level != self.common.lv.dim).then_some(level),
+                        level: (level != lp.common.lv.dim).then_some(level),
                         ..s.clone()
                     })
                 })
@@ -267,7 +259,7 @@ impl crate::game::ServerGame<'_> {
                     // withPosition keeps the anchor (only `positioned <pos>`
                     // resets it to the feet).
                     Some(Source {
-                        pos: self.target_position(t)?,
+                        pos: self.target_position(lp, t)?,
                         ..s.clone()
                     })
                 })
@@ -277,10 +269,10 @@ impl crate::game::ServerGame<'_> {
                     return Ok(vec![s]);
                 };
                 let (x, z) = (s.pos[0].floor() as i32, s.pos[2].floor() as i32);
-                if !self.common.lv.world.chunks.contains_key(&(x >> 4, z >> 4)) {
+                if !lp.common.lv.world.chunks.contains_key(&(x >> 4, z >> 4)) {
                     return Err(err("argument.pos.unloaded", &[]));
                 }
-                let y = self.heightmap_at(kind, x, z);
+                let y = self.heightmap_at(lp, kind, x, z);
                 vec![Source {
                     pos: [s.pos[0], f64::from(y), s.pos[2]],
                     ..s
@@ -299,7 +291,7 @@ impl crate::game::ServerGame<'_> {
             "rotated" if c.has("as") => targets(self)?
                 .into_iter()
                 .map(|t| Source {
-                    rot: self.target_rotation(t),
+                    rot: self.target_rotation(lp, t),
                     ..s.clone()
                 })
                 .collect(),
@@ -315,9 +307,9 @@ impl crate::game::ServerGame<'_> {
                 targets(self)?
                     .into_iter()
                     .filter_map(|t| {
-                        let p = self.target_position(t)?;
+                        let p = self.target_position(lp, t)?;
                         let y = if eyes {
-                            p[1] + self.server_target_eye_height(t)
+                            p[1] + self.server_target_eye_height(lp, t)
                         } else {
                             p[1]
                         };
@@ -380,7 +372,7 @@ impl crate::game::ServerGame<'_> {
                     return Err(err("entity.not_summonable", &[&kind]));
                 }
                 Self::check_summon_bounds(s.pos)?;
-                if self.difficulty_id() == 0
+                if self.difficulty_id(lp) == 0
                     && self
                         .common
                         .res
@@ -390,7 +382,7 @@ impl crate::game::ServerGame<'_> {
                 {
                     return Err(err("commands.summon.failed.peaceful", &[]));
                 }
-                let target = self.summon_with_nbt(&kind, s.pos, "{}")?;
+                let target = self.summon_with_nbt(lp, &kind, s.pos, "{}")?;
                 let Some(t) = target else {
                     return Err(err("commands.summon.failed", &[]));
                 };
@@ -399,17 +391,17 @@ impl crate::game::ServerGame<'_> {
                     ..s
                 }]
             }
-            "on" => self.relation(c, s),
+            "on" => self.relation(lp, c, s),
             "store" => vec![self.store_source(c, s)?],
             _ => return Err(err("command.unknown.command", &[])),
         })
     }
     /// The highest block of a heightmap type at a column (`Level.getHeight`).
-    pub(in crate::game::server_side) fn heightmap_at(&self, kind: &str, x: i32, z: i32) -> i32 {
-        let top = self.common.lv.world.top_y();
+    pub(in crate::game::server_side) fn heightmap_at(&self, lp: &crate::game::server_side::ServerTurn, kind: &str, x: i32, z: i32) -> i32 {
+        let top = lp.common.lv.world.top_y();
         let facts = self.common.res.facts();
-        for y in (self.common.lv.world.bottom_y()..top).rev() {
-            let state = self.common.lv.world.block(x, y, z);
+        for y in (lp.common.lv.world.bottom_y()..top).rev() {
+            let state = lp.common.lv.world.block(x, y, z);
             // `Heightmap.NOT_AIR` is `!state.isAir()`, so cave air and void
             // air are skipped as well as air.
             if facts.is_air(state) {
@@ -434,11 +426,11 @@ impl crate::game::ServerGame<'_> {
                 return y + 1;
             }
         }
-        self.common.lv.world.bottom_y()
+        lp.common.lv.world.bottom_y()
     }
     /// CommandSourceStack.facing: rotation from the anchor point to `to`.
-    pub(in crate::game) fn facing(&self, s: Source, to: [f64; 3]) -> Source {
-        let from = self.anchor_position(&s);
+    pub(in crate::game) fn facing(&self, lp: &crate::game::server_side::ServerTurn, s: Source, to: [f64; 3]) -> Source {
+        let from = self.anchor_position(lp, &s);
         let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
         let horizontal = (dx * dx + dz * dz).sqrt();
         // `CommandSourceStack.facing`: `Mth.atan2` times the folded
@@ -456,25 +448,25 @@ impl crate::game::ServerGame<'_> {
 
     /// Whether the source stays for `if`/`unless` (`want`), and the count the
     /// numeric conditions report.
-    pub(in crate::game) fn condition(&mut self, c: &Context, want: bool) -> R<(bool, i32)> {
+    pub(in crate::game) fn condition(&mut self, lp: &mut crate::game::server_side::ServerTurn, c: &Context, want: bool) -> R<(bool, i32)> {
         if c.has("function") {
             return self.condition_function(c, want);
         }
-        let (matched, count) = self.condition_matches(c)?;
+        let (matched, count) = self.condition_matches(lp, c)?;
         Ok((matched == want, count))
     }
     /// `FallthroughTask.execute`: a fallthrough supplies failure/zero to the
     /// function-condition continuation. Preserve explicit-result decisions
     /// and direct function callbacks.
     pub(in crate::game::server_side) fn condition_function(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         c: &Context,
         want: bool,
     ) -> R<(bool, i32)> {
         let Some(Arg::Resource(name)) = c.get("name").cloned() else {
             return Ok((false, 0));
         };
-        let results = self.call_function_ref(&name, None)?;
+        let results = self.call_function_ref(lp, &name, None)?;
         let keep = results.iter().any(|r| r.is_some_and(|v| (v != 0) == want));
         let fallthrough = !results.is_empty() && results.iter().all(Option::is_none);
         Ok((keep || (!want && fallthrough), 0))
@@ -545,11 +537,11 @@ impl crate::game::ServerGame<'_> {
         })
     }
     /// `if blocks`: the region at `start..end` equals the one at `destination`.
-    pub(in crate::game::server_side) fn condition_blocks(&mut self, c: &Context) -> R<(bool, i32)> {
+    pub(in crate::game::server_side) fn condition_blocks(&mut self, lp: &mut crate::game::server_side::ServerTurn, c: &Context) -> R<(bool, i32)> {
         let (a, b, d) = (
-            self.block_pos_arg(c, "start")?,
-            self.block_pos_arg(c, "end")?,
-            self.block_pos_arg(c, "destination")?,
+            self.block_pos_arg(lp, c, "start")?,
+            self.block_pos_arg(lp, c, "end")?,
+            self.block_pos_arg(lp, c, "destination")?,
         );
         let masked = c.has("masked");
         let lo = [a[0].min(b[0]), a[1].min(b[1]), a[2].min(b[2])];
@@ -565,30 +557,30 @@ impl crate::game::ServerGame<'_> {
         for z in lo[2]..=hi[2] {
             for y in lo[1]..=hi[1] {
                 for x in lo[0]..=hi[0] {
-                    let src = self.common.lv.world.block(x, y, z);
-                    if masked && src == self.common.lv.world.air {
+                    let src = lp.common.lv.world.block(x, y, z);
+                    if masked && src == lp.common.lv.world.air {
                         continue;
                     }
                     let (dx, dy, dz) = (x + offset[0], y + offset[1], z + offset[2]);
-                    if src != self.common.lv.world.block(dx, dy, dz) {
+                    if src != lp.common.lv.world.block(dx, dy, dz) {
                         return Ok((false, 0));
                     }
                     let (se, de) = (
-                        self.common.lv.world.block_entities.get(&(x, y, z)),
-                        self.common.lv.world.block_entities.get(&(dx, dy, dz)),
+                        lp.common.lv.world.block_entities.get(&(x, y, z)),
+                        lp.common.lv.world.block_entities.get(&(dx, dy, dz)),
                     );
                     if let Some(se) = se {
-                        let name = self.common.data_block_name([x, y, z]);
+                        let name = self.common.data_block_name(&lp.common, [x, y, z]);
                         let Some(de) = de else {
                             return Ok((false, 0));
                         };
-                        let st = self.encode_live_block_entity(
+                        let st = self.encode_live_block_entity(lp, 
                             (x, y, z),
                             se,
                             &name,
                             self.common.res.items(),
                         );
-                        let dt = self.encode_live_block_entity(
+                        let dt = self.encode_live_block_entity(lp, 
                             (dx, dy, dz),
                             de,
                             &name,
@@ -614,8 +606,8 @@ impl crate::game::ServerGame<'_> {
         Ok((true, count))
     }
     /// The biome name at a block position.
-    pub(in crate::game::server_side) fn biome_name_at_block(&self, p: [i32; 3]) -> Option<String> {
-        let chunk = self.common.lv.world.chunks.get(&(p[0] >> 4, p[2] >> 4))?;
+    pub(in crate::game::server_side) fn biome_name_at_block(&self, lp: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> Option<String> {
+        let chunk = lp.common.lv.world.chunks.get(&(p[0] >> 4, p[2] >> 4))?;
         // The world's table (`world_biomes!`): a packed biome's id is past
         // the built-in list, and `Biomes::get` would clamp it to the last
         // vanilla one.

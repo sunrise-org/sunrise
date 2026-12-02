@@ -7,26 +7,24 @@ use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsComm
 
 impl crate::game::ServerGame<'_> {
     /// The dragon an entity handle names now.
-    pub(in crate::game::server_side) fn native_dragon(&self, entity: EntityRef) -> Option<&Dragon> {
-        let Target::Dragon(id) = self.native_entity_target(entity)? else {
+    pub(in crate::game::server_side) fn native_dragon<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<&'a Dragon> {
+        let Target::Dragon(id) = self.native_entity_target(lp, entity)? else {
             return None;
         };
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .dragon
             .as_ref()
             .filter(|d| d.id == id)
     }
-    pub(in crate::game::server_side) fn native_dragon_mut(
-        &mut self,
+    pub(in crate::game::server_side) fn native_dragon_mut<'a>(
+        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
-    ) -> Option<&mut Dragon> {
-        let Target::Dragon(id) = self.native_entity_target(entity)? else {
+    ) -> Option<&'a mut Dragon> {
+        let Target::Dragon(id) = self.native_entity_target(lp, entity)? else {
             return None;
         };
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .dragon
             .as_mut()
@@ -35,14 +33,14 @@ impl crate::game::ServerGame<'_> {
 
     /// The entity as the ender dragon, or None for another kind, a stale
     /// handle or a client.
-    pub fn dragon(&self, entity: EntityRef) -> Option<DragonRef> {
-        self.native_dragon(entity)?;
+    pub fn dragon(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<DragonRef> {
+        self.native_dragon(lp, entity)?;
         Some(DragonRef::new(entity))
     }
 
     /// `EnderDragonPhaseManager.getCurrentPhase`.
-    pub(in crate::game) fn dragon_phase(&self, dragon: DragonRef) -> Option<DragonPhase> {
-        Some(self.native_dragon(dragon.entity())?.native_phase())
+    pub(in crate::game) fn dragon_phase(&self, lp: &crate::game::server_side::ServerTurn, dragon: DragonRef) -> Option<DragonPhase> {
+        Some(self.native_dragon(lp, dragon.entity())?.native_phase())
     }
 
     /// `EnderDragonPhaseManager.setPhase`: the dragon ends its phase and
@@ -52,87 +50,85 @@ impl crate::game::ServerGame<'_> {
     /// random draw. False for a stale handle or a client. The new phase
     /// runs from the dragon's next tick.
     pub(in crate::game) fn dragon_set_phase(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         dragon: DragonRef,
         phase: DragonPhase,
     ) -> bool {
-        let Some(d) = self.native_dragon_mut(dragon.entity()) else {
+        let Some(d) = self.native_dragon_mut(lp, dragon.entity()) else {
             return false;
         };
         d.set_native_phase(phase);
-        self.end_dragon_flame();
+        self.end_dragon_flame(lp);
         true
     }
 
     /// The dragon's fight: Sunrise keeps the End's fight only, so it is the
     /// fight of a dragon in the level in place when that is the End.
-    fn native_dragon_fight(&self, dragon: DragonRef) -> Option<&Fight> {
-        self.native_dragon(dragon.entity())?;
-        (self.common.lv.dim == Dim::End && self.server.fight.loaded).then_some(&self.server.fight)
+    fn native_dragon_fight(&self, lp: &crate::game::server_side::ServerTurn, dragon: DragonRef) -> Option<&Fight> {
+        self.native_dragon(lp, dragon.entity())?;
+        (lp.common.lv.dim == Dim::End && self.server.fight.loaded).then_some(&self.server.fight)
     }
 
     /// `EnderDragonFight.aliveCrystals`: the crystals the last scan found
     /// (every 100 ticks). None for a stale handle, a client, or a dragon
     /// outside the End or whose fight is not loaded.
-    pub(in crate::game) fn dragon_alive_crystals(&self, dragon: DragonRef) -> Option<i32> {
-        Some(self.native_dragon_fight(dragon)?.alive_crystals)
+    pub(in crate::game) fn dragon_alive_crystals(&self, lp: &crate::game::server_side::ServerTurn, dragon: DragonRef) -> Option<i32> {
+        Some(self.native_dragon_fight(lp, dragon)?.alive_crystals)
     }
 
     /// `EnderDragonFight.hasPreviouslyKilledDragon`. None as
     /// `alive_crystals` is.
-    pub(in crate::game) fn dragon_previously_killed(&self, dragon: DragonRef) -> Option<bool> {
-        Some(self.native_dragon_fight(dragon)?.previously_killed)
+    pub(in crate::game) fn dragon_previously_killed(&self, lp: &crate::game::server_side::ServerTurn, dragon: DragonRef) -> Option<bool> {
+        Some(self.native_dragon_fight(lp, dragon)?.previously_killed)
     }
 
     /// `EnderDragonFight`'s state, read in place or parked: Sunrise keeps the
     /// End's fight only. None as the host call says.
-    pub(in crate::game) fn level_dragon_fight(&self, level: LevelRef) -> Option<DragonFightState> {
-        self.native_level_world(level)?;
+    pub(in crate::game) fn level_dragon_fight(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> Option<DragonFightState> {
+        self.native_level_world(lp, level)?;
         (level.dimension_id() == Dim::End.id() && self.server.fight.loaded)
             .then(|| self.server.fight.api())
     }
 
     /// Whether a fight write may run on `level`: the End in place, on the
     /// server, named by a current handle.
-    fn native_fight_write_allowed(&self, level: LevelRef) -> bool {
+    fn native_fight_write_allowed(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> bool {
         self.common.is_logical_server()
-            && self.level_handle_current(level)
-            && self.common.lv.dim == Dim::End
-            && self.common.lv.dim.key() == level.dimension()
+            && self.level_handle_current(lp, level)
+            && lp.common.lv.dim == Dim::End
+            && lp.common.lv.dim.key() == level.dimension()
     }
 
     /// `EnderDragonFight.tryRespawn`. True when a respawn started.
-    pub(in crate::game) fn level_dragon_fight_try_respawn(&mut self, level: LevelRef) -> bool {
-        self.native_fight_write_allowed(level) && self.try_respawn()
+    pub(in crate::game) fn level_dragon_fight_try_respawn(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: LevelRef) -> bool {
+        self.native_fight_write_allowed(lp, level) && self.try_respawn(lp)
     }
 
     /// `EnderDragonFight.resetSpikeCrystals`.
     pub(in crate::game) fn level_dragon_fight_reset_spike_crystals(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
     ) -> bool {
-        if !self.native_fight_write_allowed(level) {
+        if !self.native_fight_write_allowed(lp, level) {
             return false;
         }
-        self.load_fight();
-        self.reset_spike_crystals();
+        self.load_fight(lp);
+        self.reset_spike_crystals(lp);
         true
     }
 
     /// `EnderDragon.canAttack` (`canBeSeenAsEnemy`) and `Mob.asValidTarget`
     /// for the targets Sunrise models: mobs and players. Armor stands, end
     /// crystals and the like are not supported.
-    fn native_dragon_valid_target(&self, target: Target) -> bool {
+    fn native_dragon_valid_target(&self, lp: &crate::game::server_side::ServerTurn, target: Target) -> bool {
         match target {
-            Target::Mob(id) => self
-                .common
-                .lv
+            Target::Mob(id) => lp.common.lv
                 .entities
                 .mobs
                 .iter()
                 .any(|m| m.core.id == id && !m.removed && m.alive() && !m.invulnerable_flag),
             Target::Player | Target::Guest(_) => self
-                .native_player_facts(target)
+                .native_player_facts(lp, target)
                 .is_some_and(|p| p.alive && !p.invulnerable && !matches!(p.mode, 1 | 3)),
             _ => false,
         }
@@ -142,11 +138,11 @@ impl crate::game::ServerGame<'_> {
     /// it is no longer a valid target. The dragon's flight never sets or
     /// reads it.
     pub(in crate::game::server_side) fn native_dragon_target(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: EntityRef,
     ) -> Option<LivingRef> {
-        let target = self.entity(self.native_dragon(entity)?.target?)?;
-        self.native_dragon_valid_target(self.native_entity_target(target)?)
+        let target = self.entity(lp, self.native_dragon(lp, entity)?.target?)?;
+        self.native_dragon_valid_target(lp, self.native_entity_target(lp, target)?)
             .then(|| self.living(target))?
     }
 
@@ -154,36 +150,36 @@ impl crate::game::ServerGame<'_> {
     /// refused (false, unchanged) where vanilla stores None. False too for a
     /// stale handle or a target that is not a mob or a player.
     pub(in crate::game::server_side) fn native_dragon_set_target(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         target: Option<LivingRef>,
     ) -> bool {
-        if self.native_dragon(entity).is_none() {
+        if self.native_dragon(lp, entity).is_none() {
             return false;
         }
         if let Some(target) = target
             && !self
-                .native_entity_target(target.entity())
-                .is_some_and(|t| self.native_dragon_valid_target(t))
+                .native_entity_target(lp, target.entity())
+                .is_some_and(|t| self.native_dragon_valid_target(lp, t))
         {
             return false;
         }
-        let Some(target) = self.native_mob_target_event(MobRef::new(entity), target, false) else {
+        let Some(target) = self.native_mob_target_event(lp, MobRef::new(entity), target, false) else {
             return false;
         };
         let id = match target {
             None => None,
             Some(target) => {
                 let valid = self
-                    .native_entity_target(target.entity())
-                    .is_some_and(|t| self.native_dragon_valid_target(t));
+                    .native_entity_target(lp, target.entity())
+                    .is_some_and(|t| self.native_dragon_valid_target(lp, t));
                 if !valid {
                     return false;
                 }
                 Some(target.entity().id())
             }
         };
-        let Some(dragon) = self.native_dragon_mut(entity) else {
+        let Some(dragon) = self.native_dragon_mut(lp, entity) else {
             return false;
         };
         dragon.target = id;

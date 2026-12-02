@@ -35,16 +35,16 @@ impl crate::game::ServerGame<'_> {
     /// the notifications), not any completed chunk loads still waiting for
     /// `PersistentEntitySectionManager.processPendingLoads`.
     pub(in crate::game) fn spawn_fresh_entity_tree(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         key: ChunkKey,
         mut tree: StagedEntityTree,
         origin: FreshTree,
     ) {
         let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
-        let mut waiting = std::mem::take(&mut self.common.lv.world.loaded_entities);
+        let mut waiting = std::mem::take(&mut lp.common.lv.world.loaded_entities);
         mark_fresh(&mut tree.0);
         let command = origin == FreshTree::Command;
-        self.publish_entity_tree(
+        self.publish_entity_tree(lp, 
             key,
             tree,
             None,
@@ -52,18 +52,18 @@ impl crate::game::ServerGame<'_> {
             command,
         );
         if command {
-            self.native_entities_load(self.common.lv.dim.id(), [key.0, key.1], 1);
+            self.native_entities_load(lp.common.lv.dim.id(), [key.0, key.1], 1);
         }
-        waiting.append(&mut self.common.lv.world.loaded_entities);
-        self.common.lv.world.loaded_entities = waiting;
+        waiting.append(&mut lp.common.lv.world.loaded_entities);
+        lp.common.lv.world.loaded_entities = waiting;
     }
 
     /// Spawn the entities of chunks that finished loading.
-    pub fn spawn_loaded_entities(&mut self) {
+    pub fn spawn_loaded_entities(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
-        let loaded = std::mem::take(&mut self.common.lv.world.loaded_entities);
+        let loaded = std::mem::take(&mut lp.common.lv.world.loaded_entities);
         for (key, tags) in loaded {
-            let owns_disk_section = self.lv.persist.hidden_entity_sections.contains(&key);
+            let owns_disk_section = lp.common.lv.persist.hidden_entity_sections.contains(&key);
             let count = tags.len();
             let mut skipped = 0;
             for pending in tags {
@@ -76,10 +76,10 @@ impl crate::game::ServerGame<'_> {
                     skipped += 1;
                     continue;
                 }
-                self.spawn_loaded_entity_reason(key, tag, None, reason);
+                self.spawn_loaded_entity_reason(lp, key, tag, None, reason);
             }
             if skipped == 0 || skipped < count {
-                self.native_entities_load(self.common.lv.dim.id(), [key.0, key.1], count - skipped);
+                self.native_entities_load(lp.common.lv.dim.id(), [key.0, key.1], count - skipped);
             }
         }
     }
@@ -102,19 +102,19 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn spawn_loaded_entity_reason(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         key: ChunkKey,
         tag: Tag,
         transferred: Option<crate::game::entity_initialization::TransferredEntityState>,
         reason: sunrise_level::world::EntityLoadReason,
     ) {
         if let Some(tree) = self.stage_entity_tree(tag) {
-            self.publish_entity_tree(key, tree, transferred, reason, true);
+            self.publish_entity_tree(lp, key, tree, transferred, reason, true);
         }
     }
 
     fn publish_entity_tree(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         key: ChunkKey,
         StagedEntityTree(mut tag): StagedEntityTree,
         transferred: Option<crate::game::entity_initialization::TransferredEntityState>,
@@ -138,14 +138,14 @@ impl crate::game::ServerGame<'_> {
         // An End gateway's traveller never left the level: nothing joins.
         let moved = take_moved(&mut tag);
         // Whatever was added since the last tick joins before this one.
-        self.native_joins_flush(false, 0);
+        self.native_joins_flush(lp, false, 0);
         let kind = entity_nbt::kind(&tag).unwrap_or_default();
         let is_mob = self.common.res.mob_types().contains_key(kind.as_str());
         if transferred.is_none()
             && from_disk
             && is_mob
             && entity_nbt::position(&tag).is_none()
-            && !self.common.lv.world.chunks.contains_key(&(0, 0))
+            && !lp.common.lv.world.chunks.contains_key(&(0, 0))
         {
             // The decoder defaults Pos to zero, but that destination has
             // not been read. Keep the source record rather than admitting
@@ -153,11 +153,10 @@ impl crate::game::ServerGame<'_> {
             // Admission is irreversible: a duplicate is rejected now,
             // not retried after its current owner has left the level.
             let duplicate = entity_nbt::uuid(&tag).is_some_and(|uuid| {
-                self.restored_vehicle(uuid).is_some() || self.target_with_uuid(uuid).is_some()
+                self.restored_vehicle(lp, uuid).is_some() || self.target_with_uuid(lp, uuid).is_some()
             });
             if !duplicate {
-                self.common
-                    .lv
+                lp.common.lv
                     .persist
                     .unknown
                     .entry(key)
@@ -171,7 +170,7 @@ impl crate::game::ServerGame<'_> {
         }
         let uuid = entity_nbt::uuid(&tag);
         // This shortcut deduplicates disk copies, never explicit runtime ownership.
-        if transferred.is_none() && uuid.is_some_and(|u| self.restored_vehicle(u).is_some()) {
+        if transferred.is_none() && uuid.is_some_and(|u| self.restored_vehicle(lp, u).is_some()) {
             return;
         }
         if matches!(
@@ -195,33 +194,31 @@ impl crate::game::ServerGame<'_> {
         ) && let Some(at) = entity_nbt::position(&tag)
         {
             let key = anon_key(&kind, at);
-            let was = self
-                .common
-                .lv
+            let was = lp.common.lv
                 .persist
                 .anon
                 .insert(key.clone(), (at, tag.clone()));
-            self.common.journal_anon((key, was));
+            self.common.journal_anon(&mut lp.common, (key, was));
         }
         // Kinds outside `entity_lists!` first, then the listed kinds
         // (`Entity::load_nbt`), then whatever else is a compound.
         let transferring = transferred.is_some();
         let unloaded = if kind == "minecraft:lightning_bolt" && !is_mob && !transferring {
-            let _ = self.load_bolt(tag, None, !from_disk && command);
+            let _ = self.load_bolt(lp, tag, None, !from_disk && command);
             Ok(())
         } else if kind == "minecraft:ender_dragon" && !is_mob && !transferring {
-            self.load_dragon_transferred(tag, uuid, None, from_disk);
+            self.load_dragon_transferred(lp, tag, uuid, None, from_disk);
             Ok(())
         } else if kind == "minecraft:tnt"
             && !is_mob
             && reason == sunrise_level::world::EntityLoadReason::TeleportedTnt
         {
-            self.load_tnt_with_portal(tag, uuid, transferred, true);
+            self.load_tnt_with_portal(lp, tag, uuid, transferred, true);
             Ok(())
         } else if let Some(state) = transferred {
-            self.load_listed_transferred(&kind, uuid, player_uuid, tag, state)
+            self.load_listed_transferred(lp, &kind, uuid, player_uuid, tag, state)
         } else {
-            self.load_unlisted(key, &kind, uuid, tag)
+            self.load_unlisted(lp, key, &kind, uuid, tag)
                 .or_else(|tag| self.load_listed(&kind, uuid, player_uuid, tag))
         };
         if let Err(tag) = unloaded {
@@ -233,12 +230,11 @@ impl crate::game::ServerGame<'_> {
                 // A record no listed family claimed: the missing-mod gate
                 // decides whether the unknown-kind path may keep it.
                 let at = entity_nbt::position(&tag).unwrap();
-                if self.general_quarantine_admits(&tag, &kind, at) {
-                    self.load_other(tag, &kind);
+                if self.general_quarantine_admits(lp, &tag, &kind, at) {
+                    self.load_other(lp, tag, &kind);
                 }
             } else {
-                self.common
-                    .lv
+                lp.common.lv
                     .persist
                     .unknown
                     .entry(key)
@@ -249,9 +245,9 @@ impl crate::game::ServerGame<'_> {
         // PersistentEntitySectionManager.addEntity: every kind that
         // just joined tells the mods; a moved one does not join.
         if moved {
-            self.native_joins_skip();
+            self.native_joins_skip(lp);
         } else {
-            self.native_joins_flush(from_disk, 0);
+            self.native_joins_flush(lp, from_disk, 0);
         }
     }
 }

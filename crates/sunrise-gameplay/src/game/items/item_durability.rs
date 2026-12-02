@@ -8,7 +8,7 @@ impl crate::game::ServerGame<'_> {
     /// Run equipment continuations with the acting player installed on the real host.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game::server_side) fn hurt_player_equipment(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         source: sunrise_world::damage_source::DamageTypeId,
         amount: f32,
         blocking: Option<sunrise_sim::health::Blocking>,
@@ -18,16 +18,14 @@ impl crate::game::ServerGame<'_> {
         attack: &sunrise_sim::health::Attack,
         armor_weapon: Option<sunrise_sim::health::ArmorWeapon>,
     ) -> sunrise_game_data::Result<sunrise_sim::health::BlockOutcome> {
-        let rules = self.common.lv.world.health_rules;
+        let rules = lp.common.lv.world.health_rules;
         // One decision about the hit's causing entity for its three levels.
         let decision =
             crate::game::server_side::entity_server::causer_decision!(lp; self, attack.attacker);
-        let helmet = self.common.pl.armor[0]
+        let helmet = lp.common.pl.armor[0]
             .as_ref()
             .is_some_and(|s| s.count > 0 && &*s.item != "minecraft:air");
-        let mut hit = self
-            .common
-            .pl
+        let mut hit = lp.common.pl
             .player
             .as_mut()
             .ok_or("missing damage target")?
@@ -37,7 +35,7 @@ impl crate::game::ServerGame<'_> {
                     attack,
                     no_push,
                     crate::game::server_side::entity_server::player_victim_causer!(lp; self, decision),
-                    acting_equipment!(self.common.pl)
+                    acting_equipment!(lp.common.pl)
                 ),
                 &self.common.health_resources,
                 rules,
@@ -48,17 +46,15 @@ impl crate::game::ServerGame<'_> {
                 causing,
                 creative_source,
                 helmet,
-                !self.server.pl.combat.0.refuse_player_hit,
+                !lp.pl.combat.0.refuse_player_hit,
                 armor_weapon,
             )?;
         if let Some(damage) = hit.helmet_damage() {
             let hit_source = hit.source(attack);
-            self.hurt_helmet(&hit_source, damage);
-            self.refresh_armor_protection();
+            self.hurt_helmet(lp, &hit_source, damage);
+            self.refresh_armor_protection(lp);
         }
-        let armor_damage = self
-            .common
-            .pl
+        let armor_damage = lp.common.pl
             .player
             .as_mut()
             .ok_or("missing damage target")?
@@ -75,11 +71,10 @@ impl crate::game::ServerGame<'_> {
             )?;
         if let Some(damage) = armor_damage {
             let hit_source = hit.source(attack);
-            self.hurt_armor(&hit_source, damage);
-            self.refresh_armor_protection();
+            self.hurt_armor(lp, &hit_source, damage);
+            self.refresh_armor_protection(lp);
         }
-        self.common
-            .pl
+        lp.common.pl
             .player
             .as_mut()
             .ok_or("missing damage target")?
@@ -89,7 +84,7 @@ impl crate::game::ServerGame<'_> {
                     attack,
                     no_push,
                     crate::game::server_side::entity_server::player_victim_causer!(lp; self, decision),
-                    acting_equipment!(self.common.pl)
+                    acting_equipment!(lp.common.pl)
                 ),
                 &self.common.health_resources,
                 rules,
@@ -99,7 +94,7 @@ impl crate::game::ServerGame<'_> {
     /// The armor hits among a tick's motion events (`Player.hurtArmor` from
     /// `getDamageAfterArmorAbsorb`), whatever the damage: a mob, an explosion,
     /// a cactus, lava, a campfire.
-    pub fn wear_armor(&mut self, events: &[MotionEvent]) {
+    pub fn wear_armor(&mut self, lp: &mut crate::game::server_side::ServerTurn, events: &[MotionEvent]) {
         for event in events {
             if let MotionEvent::Health(sunrise_sim::health::HealthEvent::ArmorHurt {
                 source,
@@ -125,25 +120,25 @@ impl crate::game::ServerGame<'_> {
                     position: *position,
                     direct_type: None,
                 };
-                self.hurt_armor(&source, *amount);
+                self.hurt_armor(lp, &source, *amount);
             }
         }
     }
     /// `Player.hurtArmor`: every armor slot wears.
-    pub fn hurt_armor(&mut self, source: &sunrise_sim::health::HurtSource<'_>, damage: f32) {
-        self.hurt_equipment(source, damage, &[3, 2, 1, 0]);
+    pub fn hurt_armor(&mut self, lp: &mut crate::game::server_side::ServerTurn, source: &sunrise_sim::health::HurtSource<'_>, damage: f32) {
+        self.hurt_equipment(lp, source, damage, &[3, 2, 1, 0]);
     }
 
     /// `Player.hurtHelmet`: the head slot alone wears.
-    pub fn hurt_helmet(&mut self, source: &sunrise_sim::health::HurtSource<'_>, damage: f32) {
-        self.hurt_equipment(source, damage, &[0]);
+    pub fn hurt_helmet(&mut self, lp: &mut crate::game::server_side::ServerTurn, source: &sunrise_sim::health::HurtSource<'_>, damage: f32) {
+        self.hurt_equipment(lp, source, damage, &[0]);
     }
 
     /// `LivingEntity.doHurtEquipment` of the `slots` of `armor`: each worn piece that
     /// wears when its wearer is hurt loses max(1, damage / 4) durability, except
     /// to a fire source when the piece resists fire (`ItemStack.canBeHurtBy`).
     pub(in crate::game::server_side) fn hurt_equipment(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         source: &sunrise_sim::health::HurtSource<'_>,
         damage: f32,
         slots: &[usize],
@@ -163,7 +158,7 @@ impl crate::game::ServerGame<'_> {
         let name = source.damage_type;
         // The pieces that may wear (`doHurtEquipment`'s checks).
         let mut eligible: [Option<ItemStack>; 4] = std::array::from_fn(|i| {
-            let stack = self.common.pl.armor[i]
+            let stack = lp.common.pl.armor[i]
                 .clone()
                 .filter(|_| slots.contains(&i))?;
             let info = world_items!(self).get(&stack.item)?;
@@ -196,8 +191,8 @@ impl crate::game::ServerGame<'_> {
         let mut amounts = [amount; 4];
         if mod_api::__private::listened(mod_api::HookId::ArmorHurt)
             && let (Some(uuid), Some(player)) = (
-                self.server.pl.lan_acting_uuid,
-                self.server.pl.lan_acting_entity,
+                lp.pl.lan_acting_uuid,
+                lp.pl.lan_acting_entity,
             )
         {
             let mut entries: Vec<mod_api::ArmorHurt> = eligible
@@ -233,25 +228,25 @@ impl crate::game::ServerGame<'_> {
             let Some(before) = eligible[index].take() else {
                 continue;
             };
-            if amounts[index] == 0 || self.common.pl.armor[index].as_ref() != Some(&before) {
+            if amounts[index] == 0 || lp.common.pl.armor[index].as_ref() != Some(&before) {
                 continue;
             }
             let (updated, broken) =
                 self.damage_stack(&before, amounts[index].min(i32::MAX as u32) as i32, true);
             if updated.as_ref() != Some(&before)
-                && self.common.pl.armor[index].as_ref() == Some(&before)
+                && lp.common.pl.armor[index].as_ref() == Some(&before)
             {
-                self.common.pl.armor[index] = updated;
+                lp.common.pl.armor[index] = updated;
                 if let Some(stack) = broken {
-                    self.player_equipment_broke(armor_slot(index), &stack);
-                    self.player_item_destroyed(&before, None);
+                    self.player_equipment_broke(lp, armor_slot(index), &stack);
+                    self.player_item_destroyed(lp, &before, None);
                     self.apply_equipment();
                 }
             }
         }
     }
-    pub fn damage_held(&mut self, amount: u32) {
-        self.damage_held_in_slot(
+    pub fn damage_held(&mut self, lp: &mut crate::game::server_side::ServerTurn, amount: u32) {
+        self.damage_held_in_slot(lp, 
             amount,
             sunrise_core::equipment_slot::EquipmentSlot::MainHand,
         );
@@ -259,30 +254,30 @@ impl crate::game::ServerGame<'_> {
     /// Hurt the acting hand's stack through ordinary wear/criterion/break handling,
     /// reporting its break in the caller's explicit equipment slot.
     pub fn damage_held_in_slot(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         amount: u32,
         break_slot: sunrise_core::equipment_slot::EquipmentSlot,
     ) {
         let hand = self.common.hand;
-        if let Some(original) = self.apply_held_damage(amount, break_slot) {
-            self.player_item_destroyed(&original, Some(hand));
+        if let Some(original) = self.apply_held_damage(lp, amount, break_slot) {
+            self.player_item_destroyed(lp, &original, Some(hand));
         }
     }
 
     /// Apply wear and its ordinary break effects, returning the pre-wear stack
     /// on a break. Mining reports that snapshot only after the block's drops.
     pub(in crate::game::server_side) fn apply_held_damage(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         amount: u32,
         break_slot: sunrise_core::equipment_slot::EquipmentSlot,
     ) -> Option<ItemStack> {
-        let slot = self.common.held_slot();
-        let stack = self.common.stack_in(slot).cloned()?;
+        let slot = self.common.held_slot(&lp.common);
+        let stack = self.common.stack_in(&lp.common, slot).cloned()?;
         let (updated, broken) = self.damage_stack(&stack, amount.min(i32::MAX as u32) as i32, true);
-        if self.common.held_slot() != slot || self.common.stack_in(slot) != Some(&stack) {
+        if self.common.held_slot(&lp.common) != slot || self.common.stack_in(&lp.common, slot) != Some(&stack) {
             return None;
         }
-        self.edit_block_use_stack(|slot| {
+        self.edit_block_use_stack(lp, |slot| {
             if let Some(original) = slot.as_mut() {
                 if let Some(updated) = &updated {
                     original.damage = original
@@ -301,16 +296,16 @@ impl crate::game::ServerGame<'_> {
             }
         });
         let broken = broken?;
-        self.player_equipment_broke(break_slot, &broken);
+        self.player_equipment_broke(lp, break_slot, &broken);
         Some(stack)
     }
     /// `ItemStack.hurtWithoutBreaking`: Unbreaking applies, but the stack stops at
     /// one point of durability left instead of breaking.
-    pub(in crate::game::server_side) fn hurt_held_without_breaking(&mut self, amount: u32) {
-        if self.common.pl.creative {
+    pub(in crate::game::server_side) fn hurt_held_without_breaking(&mut self, lp: &mut crate::game::server_side::ServerTurn, amount: u32) {
+        if lp.common.pl.creative {
             return;
         }
-        let Some(held) = self.common.held().cloned() else {
+        let Some(held) = self.common.held(&lp.common).cloned() else {
             return;
         };
         let amount = self.wear(&held, amount);
@@ -318,7 +313,7 @@ impl crate::game::ServerGame<'_> {
         if amount == 0 || max == 0 {
             return;
         }
-        self.edit_block_use_stack(|slot| {
+        self.edit_block_use_stack(lp, |slot| {
             if let Some(stack) = slot.as_mut() {
                 stack.damage = (stack.damage + amount).min(max - 1);
             }

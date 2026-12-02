@@ -12,14 +12,14 @@ mod players;
 impl crate::game::ServerGame<'_> {
     /// Publish saved contents only when an authoritative entity owns their lifetime.
     pub(in crate::game::server_side) fn bind_saved_entity_attachments(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         slot: &mut AttachmentLifetime,
     ) {
         if !self.native_authoritative() {
             return;
         }
-        let Some(level) = self.level(self.common.lv.dim.id()) else {
+        let Some(level) = self.level(lp.common.lv.dim.id()) else {
             return;
         };
         let Some(map) = self
@@ -33,7 +33,7 @@ impl crate::game::ServerGame<'_> {
         let index = self
             .common
             .attachment_indexes
-            .entry(self.common.lv.dim)
+            .entry(lp.common.lv.dim)
             .or_default();
         slot.bind(
             map,
@@ -43,18 +43,16 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Publish the dimension's saved maps before listeners observe its load.
-    pub fn bind_dimension_attachments(&mut self, dim: Dim) {
+    pub fn bind_dimension_attachments(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: Dim) {
         let Some(level) = self.level(dim.id()) else {
             return;
         };
         let index = self.common.attachment_indexes.entry(dim).or_default();
-        self.common
-            .lv
+        lp.common.lv
             .world
             .attachments
             .bind_index(index, AttachmentHolder::Level(level));
-        self.common
-            .lv
+        lp.common.lv
             .world
             .chunks
             .observe_attachments(Arc::new(IndexedAttachmentObserver::new(
@@ -64,8 +62,7 @@ impl crate::game::ServerGame<'_> {
                     _ => None,
                 },
             )));
-        self.common
-            .lv
+        lp.common.lv
             .world
             .block_entities
             .observe_attachments(Arc::new(IndexedAttachmentObserver::new(

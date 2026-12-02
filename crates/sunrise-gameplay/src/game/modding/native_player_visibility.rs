@@ -31,14 +31,14 @@ impl crate::game::ServerGame<'_> {
     }
     /// The connection of a player a client stands behind, in their turn or out of it.
     pub(in crate::game::server_side) fn player_connection(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Result<u32, Refusal> {
         if !self.common.is_logical_server() {
             return Err(Refusal::Client);
         }
-        let conn = match self.player_handle_read(player).ok_or(Refusal::Stale)? {
-            PlayerRead::Acting { .. } => self.server.pl.lan_acting.ok_or(Refusal::NoConnection)?,
+        let conn = match self.player_handle_read(lp, player).ok_or(Refusal::Stale)? {
+            PlayerRead::Acting { .. } => lp.pl.lan_acting.ok_or(Refusal::NoConnection)?,
             PlayerRead::Guest(g) if !g.is_fake() => g.conn,
             PlayerRead::Guest(_) => return Err(Refusal::NoConnection),
         };
@@ -52,11 +52,11 @@ impl crate::game::ServerGame<'_> {
     /// `ackBlockChangesUpTo` for a connected player: the hub's pending ack, sent after the
     /// next tick's block changes.
     pub(in crate::game) fn player_ack_block_changes(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         sequence: i32,
     ) -> Result<(), Refusal> {
-        let conn = self.player_connection(player)?;
+        let conn = self.player_connection(lp, player)?;
         if sequence < 0 {
             return Err(Refusal::NegativeSequence { sequence });
         }
@@ -66,12 +66,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Player.sendBlockChange`: one `BlockUpdate` to that player's client, now.
     pub fn player_show_block(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         pos: [i32; 3],
         state: BlockStateId,
     ) -> Result<(), Refusal> {
-        let conn = self.player_connection(player)?;
+        let conn = self.player_connection(lp, player)?;
         let [x, y, z] = pos;
         if !(HORIZONTAL.contains(&x) && VERTICAL.contains(&y) && HORIZONTAL.contains(&z)) {
             return Err(Refusal::PositionNotSendable { pos });

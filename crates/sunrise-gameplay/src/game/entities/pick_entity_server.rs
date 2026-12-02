@@ -17,58 +17,58 @@ fn knot_position(block: [i32; 3]) -> [f64; 3] {
 }
 
 /// Server-only entity section walk without client stores (`remote`, `client.remote_knots`, `client.interactions`).
-pub(in crate::game) fn visit_server_section_members(
+pub(in crate::game) fn visit_server_section_members(lp: &crate::game::server_side::ServerTurn, 
     game: &crate::game::ServerGame<'_>,
     visit: &mut impl FnMut(PickKind, usize, u32, [f64; 3]),
 ) {
     use sunrise_gameplay_common::game::entity::Entity as _;
-    for (slot, e) in game.lv.entities.mobs.iter().enumerate() {
+    for (slot, e) in lp.common.lv.entities.mobs.iter().enumerate() {
         let p = e.position();
         visit(PickKind::Mob, slot, e.id(), [p.x, p.y, p.z]);
     }
-    for (slot, e) in game.lv.entities.boats.iter().enumerate() {
+    for (slot, e) in lp.common.lv.entities.boats.iter().enumerate() {
         let p = e.position();
         visit(PickKind::Boat, slot, e.id(), [p.x, p.y, p.z]);
     }
-    for (slot, e) in game.lv.entities.carts.iter().enumerate() {
+    for (slot, e) in lp.common.lv.entities.carts.iter().enumerate() {
         let p = e.position();
         visit(PickKind::Cart, slot, e.id(), [p.x, p.y, p.z]);
     }
-    for (slot, e) in game.lv.entities.armor_stands.iter().enumerate() {
+    for (slot, e) in lp.common.lv.entities.armor_stands.iter().enumerate() {
         let p = e.position();
         visit(PickKind::ArmorStand, slot, e.id(), [p.x, p.y, p.z]);
     }
-    for (slot, e) in game.lv.entities.tnts.iter().enumerate() {
+    for (slot, e) in lp.common.lv.entities.tnts.iter().enumerate() {
         let p = e.position();
         visit(PickKind::Tnt, slot, e.id(), [p.x, p.y, p.z]);
     }
-    for (slot, e) in game.lv.entities.falling.iter().enumerate() {
+    for (slot, e) in lp.common.lv.entities.falling.iter().enumerate() {
         let p = e.position();
         visit(PickKind::Falling, slot, e.id(), [p.x, p.y, p.z]);
     }
-    for (slot, e) in game.lv.entities.projectiles.iter().enumerate() {
+    for (slot, e) in lp.common.lv.entities.projectiles.iter().enumerate() {
         let p = e.position();
         visit(PickKind::Projectile, slot, e.id(), [p.x, p.y, p.z]);
     }
-    for (slot, e) in game.lv.entities.tridents.iter().enumerate() {
+    for (slot, e) in lp.common.lv.entities.tridents.iter().enumerate() {
         let p = e.position();
         visit(PickKind::Trident, slot, e.id(), [p.x, p.y, p.z]);
     }
-    for (slot, e) in game.lv.entities.rockets.iter().enumerate() {
+    for (slot, e) in lp.common.lv.entities.rockets.iter().enumerate() {
         let p = e.position();
         visit(PickKind::Rocket, slot, e.id(), [p.x, p.y, p.z]);
     }
-    for (slot, e) in game.lv.entities.general.rows.iter().enumerate() {
+    for (slot, e) in lp.common.lv.entities.general.rows.iter().enumerate() {
         let p = e.position();
         visit(PickKind::General, slot, e.id(), [p.x, p.y, p.z]);
     }
-    for (slot, p) in game.lv.entities.paintings.iter().enumerate() {
+    for (slot, p) in lp.common.lv.entities.paintings.iter().enumerate() {
         visit(PickKind::Painting, slot, p.id, hanging_center(p.bounds()));
     }
-    for (slot, f) in game.lv.entities.item_frames.iter().enumerate() {
+    for (slot, f) in lp.common.lv.entities.item_frames.iter().enumerate() {
         visit(PickKind::ItemFrame, slot, f.id, hanging_center(f.bounds()));
     }
-    for (slot, c) in game.lv.entities.cushions.iter().enumerate() {
+    for (slot, c) in lp.common.lv.entities.cushions.iter().enumerate() {
         visit(
             PickKind::Cushion,
             slot,
@@ -76,10 +76,10 @@ pub(in crate::game) fn visit_server_section_members(
             [c.position.x, c.position.y, c.position.z],
         );
     }
-    for (slot, k) in game.lv.entities.knots.iter().enumerate() {
+    for (slot, k) in lp.common.lv.entities.knots.iter().enumerate() {
         visit(PickKind::LocalKnot, slot, k.id, knot_position(k.fence));
     }
-    for (slot, c) in game.lv.entities.crystals.iter().enumerate() {
+    for (slot, c) in lp.common.lv.entities.crystals.iter().enumerate() {
         if c.id != 0 {
             visit(
                 PickKind::Crystal,
@@ -89,21 +89,21 @@ pub(in crate::game) fn visit_server_section_members(
             );
         }
     }
-    for (slot, e) in game.lv.entities.dropped.iter().enumerate() {
+    for (slot, e) in lp.common.lv.entities.dropped.iter().enumerate() {
         visit(PickKind::Item, slot, e.id(), e.position().components());
     }
-    for (slot, e) in game.lv.entities.orbs.iter().enumerate() {
+    for (slot, e) in lp.common.lv.entities.orbs.iter().enumerate() {
         visit(PickKind::Orb, slot, e.id(), e.position().components());
     }
-    if let Some(d) = game.lv.entities.dragon.as_ref().filter(|d| d.id != 0) {
+    if let Some(d) = lp.common.lv.entities.dragon.as_ref().filter(|d| d.id != 0) {
         visit(PickKind::Dragon, 0, d.id, d.position.components());
     }
 }
 
 impl ServerGame<'_> {
     /// Authoritative server entity hit from `server_pick_ray_decision`.
-    pub fn server_crosshair_entity_hit(&self) -> Option<CrosshairEntityHit> {
-        let CrosshairDecision::Entity(hit) = self.server_pick_ray_decision() else {
+    pub fn server_crosshair_entity_hit(&self, lp: &crate::game::server_side::ServerTurn) -> Option<CrosshairEntityHit> {
+        let CrosshairDecision::Entity(hit) = self.server_pick_ray_decision(lp) else {
             return None;
         };
         let is_synthetic_dragon_part = (sunrise_gameplay_common::game::dragon_common::SPECIAL
@@ -112,9 +112,9 @@ impl ServerGame<'_> {
         let id = hit.id as i32;
         let pickable = !is_synthetic_dragon_part
             && sunrise_gameplay_common::game::pick_entity_common::has_pick_result(
-                self.level_entity(id),
+                self.level_entity(lp, id),
             );
-        let suggest_uuid = !is_synthetic_dragon_part && self.resident_dragon_part(hit.id).is_none();
+        let suggest_uuid = !is_synthetic_dragon_part && self.resident_dragon_part(lp, hit.id).is_none();
         Some(CrosshairEntityHit {
             id,
             distance: hit.distance_sq.sqrt(),
@@ -124,24 +124,22 @@ impl ServerGame<'_> {
         })
     }
 
-    pub(in crate::game) fn server_entity_is_taken(&self, id: u32) -> bool {
+    pub(in crate::game) fn server_entity_is_taken(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
         matches!(
-            self.server_resident_entity(id),
+            self.server_resident_entity(lp, id),
             sunrise_sim::join_seq::residency::table::EntityLookup::Taken
         )
     }
 
     /// The fence of a natural knot or an explicitly summoned/loaded leash knot.
-    pub(in crate::game) fn server_pick_knot_fence(&self, id: u32) -> Option<[i32; 3]> {
-        self.natural_knot(id).or_else(|| {
-            let knot = self
-                .server
-                .lv
+    pub(in crate::game) fn server_pick_knot_fence(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<[i32; 3]> {
+        self.natural_knot(lp, id).or_else(|| {
+            let knot = lp.lv
                 .others
                 .0
                 .iter()
                 .find(|o| o.id == id && o.knot_check.is_some())?;
-            if self.level_entity(id as i32) != Some(super::commands::Target::Other(id)) {
+            if self.level_entity(lp, id as i32) != Some(super::commands::Target::Other(id)) {
                 return None;
             }
             let block = sunrise_core::position::BlockPos::containing(knot.position);

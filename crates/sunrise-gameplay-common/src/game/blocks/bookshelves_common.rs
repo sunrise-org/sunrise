@@ -11,7 +11,7 @@ pub trait BookshelvesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The enchanting power around the table at `pos`, truncated as NeoForge's `(int) power`.
     fn count_bookshelves(&self, lp: &crate::game::Turn<Self::TurnSide>, pos: [i32; 3]) -> i32 {
         let table = BlockPos::new(pos[0], pos[1], pos[2]);
-        let level = self.native_current_level();
+        let level = self.native_current_level(lp);
         let hooked =
             level.filter(|_| mod_api::__private::listened(mod_api::HookId::IsValidBookShelf));
         let power: f32 = bookshelf_offsets()

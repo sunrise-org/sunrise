@@ -27,28 +27,26 @@ pub(in crate::game::server_side) fn hostile_species(species: Species) -> bool {
 impl crate::game::ServerGame<'_> {
     /// The level in place holds the entity: events and game events are
     /// queued in it.
-    pub(in crate::game::server_side) fn native_entity_here(&self, entity: EntityRef) -> bool {
+    pub(in crate::game::server_side) fn native_entity_here(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> bool {
         self.entity_level(entity)
-            .is_some_and(|level| level.dimension() == self.native_level_key())
+            .is_some_and(|level| level.dimension() == self.native_level_key(lp))
     }
     /// `Entity.getSoundSource`: the group an entity's sounds play under.
     /// Players are `Players`; `Monster`s, the dragon, hoglins, ghasts,
     /// phantoms, shulkers, slimes and a killer bunny are `Hostile`; dropped
     /// items and experience orbs `Ambient`; every other entity `Neutral`.
-    pub fn entity_sound_source(&self, entity: EntityRef) -> Option<SoundSource> {
-        self.target_sound_source(self.native_entity_target(entity)?)
+    pub fn entity_sound_source(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<SoundSource> {
+        self.target_sound_source(lp, self.native_entity_target(lp, entity)?)
     }
 
     pub(in crate::game::server_side) fn target_sound_source(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         target: Target,
     ) -> Option<SoundSource> {
         Some(match target {
             Target::Player | Target::Guest(_) => SoundSource::Players,
             Target::Mob(id) => {
-                let m = self
-                    .common
-                    .lv
+                let m = lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -63,7 +61,7 @@ impl crate::game::ServerGame<'_> {
             }
             Target::Item(_) | Target::Orb(_) => SoundSource::Ambient,
             Target::Dragon(_) => SoundSource::Hostile,
-            t => match self.target_type(t).as_str() {
+            t => match self.target_type(lp, t).as_str() {
                 "minecraft:shulker_bullet" => SoundSource::Hostile,
                 "minecraft:lightning_bolt" => SoundSource::Weather,
                 _ => SoundSource::Neutral,
@@ -76,33 +74,33 @@ impl crate::game::ServerGame<'_> {
     /// (`Player.playSound`) doesn't hear it themself, their own client plays
     /// it. True means queued, not heard. Registered events go by ID and other valid keys by name.
     pub fn entity_play_sound(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         sound: &str,
         volume: f32,
         pitch: f32,
     ) -> bool {
-        let Some(target) = self.native_entity_target(entity) else {
+        let Some(target) = self.native_entity_target(lp, entity) else {
             return false;
         };
         let (Some(level), Some(at), Some(source)) = (
             self.entity_level(entity),
-            self.target_position(target),
-            self.entity_sound_source(entity),
+            self.target_position(lp, target),
+            self.entity_sound_source(lp, entity),
         ) else {
             return false;
         };
         let except = match target {
-            Target::Player => self.server.pl.lan_acting,
+            Target::Player => lp.pl.lan_acting,
             Target::Guest(conn) => Some(conn),
             _ => {
-                if self.entity_is_silent(entity) == Some(true) {
+                if self.entity_is_silent(lp, entity) == Some(true) {
                     return false;
                 }
                 None
             }
         };
-        self.native_queue_sound(super::native_level_effects::NativeSoundRequest {
+        self.native_queue_sound(lp, super::native_level_effects::NativeSoundRequest {
             level,
             sound,
             at,
@@ -121,17 +119,17 @@ impl crate::game::ServerGame<'_> {
     /// is the event's source entity; other entities retain their own id.
     /// False for an event vanilla doesn't have, a dead guest and a guest while
     /// another one acts.
-    pub fn entity_game_event(&mut self, entity: EntityRef, event: &str) -> bool {
-        let Some(target) = self.native_entity_target(entity) else {
+    pub fn entity_game_event(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef, event: &str) -> bool {
+        let Some(target) = self.native_entity_target(lp, entity) else {
             return false;
         };
-        let Some(at) = self.target_position(target) else {
+        let Some(at) = self.target_position(lp, target) else {
             return false;
         };
-        let Some(level) = self.level(self.common.lv.dim.id()) else {
+        let Some(level) = self.level(lp.common.lv.dim.id()) else {
             return false;
         };
-        self.level_game_event(
+        self.level_game_event(lp, 
             level,
             event,
             at,
@@ -141,9 +139,9 @@ impl crate::game::ServerGame<'_> {
             },
         )
     }
-    fn resolve_entity_broadcast_event(&self, entity: EntityRef) -> Option<(i32, [f64; 3])> {
-        let target = self.native_entity_target(entity)?;
-        let at = self.target_position(target)?;
+    fn resolve_entity_broadcast_event(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<(i32, [f64; 3])> {
+        let target = self.native_entity_target(lp, entity)?;
+        let at = self.target_position(lp, target)?;
         if !self.native_entity_here(entity) {
             return None;
         }
@@ -155,13 +153,13 @@ impl crate::game::ServerGame<'_> {
     /// death, `35` a totem...) to the players tracking the entity and to the
     /// entity itself. True means queued; false for an entity outside the
     /// level in place.
-    pub fn entity_broadcast_event(&mut self, entity: EntityRef, id: u8) -> bool {
-        let Some((entity_id, at)) = self.resolve_entity_broadcast_event(entity) else {
+    pub fn entity_broadcast_event(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef, id: u8) -> bool {
+        let Some((entity_id, at)) = self.resolve_entity_broadcast_event(lp, entity) else {
             return false;
         };
-        self.emit_level_effect(
+        self.emit_level_effect(lp, 
             sunrise_gameplay_common::game::journal_level_effects::PendingWrite::EntityEvent {
-                level: self.common.lv.dim,
+                level: lp.common.lv.dim,
                 entity_id,
                 event: id as i8,
                 at,
@@ -174,21 +172,21 @@ impl crate::game::ServerGame<'_> {
     /// `living_hurt_and_break`), keeping the write and its notification on the same side of the
     /// rollback boundary.
     pub(in crate::game::server_side) fn broadcast_entity_event_immediate(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         id: u8,
     ) -> bool {
-        let Some((entity_id, at)) = self.resolve_entity_broadcast_event(entity) else {
+        let Some((entity_id, at)) = self.resolve_entity_broadcast_event(lp, entity) else {
             return false;
         };
-        self.lan_entity_event(entity_id, id as i8, at);
+        self.lan_entity_event(lp, entity_id, id as i8, at);
         true
     }
     /// `Entity.isSpectator`: true for a player in spectator mode, false for
     /// every other entity.
-    pub fn entity_spectator(&self, entity: EntityRef) -> Option<bool> {
-        Some(match self.native_entity_target(entity)? {
-            Target::Player => self.common.spectator(),
+    pub fn entity_spectator(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<bool> {
+        Some(match self.native_entity_target(lp, entity)? {
+            Target::Player => self.common.spectator(&lp.common),
             Target::Guest(conn) => self.command_guest(conn)?.game_mode == 3,
             _ => false,
         })

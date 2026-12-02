@@ -13,7 +13,7 @@ impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.isAlive` of the camera, with where it is and how it
     /// looks (`absSnapTo`'s arguments): a player, the host or any other
     /// entity of the level, by network id.
-    fn camera_state(&self, id: i32) -> Option<([f64; 3], [f32; 2])> {
+    fn camera_state(&self, lp: &crate::game::server_side::ServerTurn, id: i32) -> Option<([f64; 3], [f32; 2])> {
         let host = self.server.lan.as_ref()?;
         if let Some(g) = host
             .hub
@@ -23,14 +23,12 @@ impl crate::game::ServerGame<'_> {
         {
             return (!g.dead).then_some((g.position, [g.yaw, g.pitch]));
         }
-        if let Some(special) = self.camera_extra(id) {
+        if let Some(special) = self.camera_extra(lp, id) {
             return Some((special.position, special.rotation));
         }
-        let t = self.level_entity(id)?;
+        let t = self.level_entity(lp, id)?;
         if let Target::Mob(m) = t
-            && !self
-                .common
-                .lv
+            && !lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -38,19 +36,17 @@ impl crate::game::ServerGame<'_> {
         {
             return None;
         }
-        Some((self.target_position(t)?, self.target_rotation(t)))
+        Some((self.target_position(lp, t)?, self.target_rotation(lp, t)))
     }
 
     /// The camera targets `Target` does not name: primed TNT and falling
     /// blocks (`isPickable` is `!isRemoved`) and `EnderDragonPart`s
     /// (`ServerLevel.getEntityOrPart`; `isPickable` is `true`, and a part
     /// never turns).
-    pub(in crate::game::server_side) fn camera_extra(&self, id: i32) -> Option<CameraExtra> {
+    pub(in crate::game::server_side) fn camera_extra(&self, lp: &crate::game::server_side::ServerTurn, id: i32) -> Option<CameraExtra> {
         let id = u32::try_from(id).ok().filter(|&id| id != 0)?;
         let at = |v: Vec3| [v.x, v.y, v.z];
-        if let Some(t) = self
-            .common
-            .lv
+        if let Some(t) = lp.common.lv
             .entities
             .tnts
             .iter()
@@ -62,9 +58,7 @@ impl crate::game::ServerGame<'_> {
                 bounds: t.bounds(),
             });
         }
-        if let Some(f) = self
-            .common
-            .lv
+        if let Some(f) = lp.common.lv
             .entities
             .falling
             .iter()
@@ -89,7 +83,7 @@ impl crate::game::ServerGame<'_> {
                 ),
             });
         }
-        let (position, bounds) = self.dragon_part(id)?;
+        let (position, bounds) = self.dragon_part(lp, id)?;
         Some(CameraExtra {
             position: at(position),
             rotation: [0.0; 2],
@@ -98,7 +92,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `Entity.isPickable` of the entity with that id.
-    fn camera_pickable(&self, id: i32) -> bool {
+    fn camera_pickable(&self, lp: &crate::game::server_side::ServerTurn, id: i32) -> bool {
         let Some(host) = self.server.lan.as_ref() else {
             return false;
         };
@@ -106,21 +100,19 @@ impl crate::game::ServerGame<'_> {
         if let Some(g) = host.hub.guests.iter().find(|g| g.entity_id == id) {
             return !g.spectator() && !g.dead;
         }
-        if self.camera_extra(id).is_some() {
+        if self.camera_extra(lp, id).is_some() {
             return true;
         }
-        match self.level_entity(id) {
+        match self.level_entity(lp, id) {
             // Projectile.isPickable: the bound `#redirectable_projectile`
             // (ShulkerBullet's is `true`, AbstractArrow's adds not in the ground).
-            Some(Target::Projectile(id)) => self
-                .lv
+            Some(Target::Projectile(id)) => lp.common.lv
                 .entities
                 .projectiles
                 .iter()
                 .find(|p| p.core.id == id)
                 .is_some_and(|p| self.projectile_is_pickable(p)),
-            Some(Target::Trident(id)) => self
-                .lv
+            Some(Target::Trident(id)) => lp.common.lv
                 .entities
                 .tridents
                 .iter()
@@ -128,10 +120,8 @@ impl crate::game::ServerGame<'_> {
                 .is_some_and(|t| self.trident_is_pickable(t)),
             Some(Target::Rocket(_)) => self.rocket_is_pickable(),
             // LivingEntity: not removed. ArmorStand: not a marker.
-            Some(Target::Mob(_)) => self.camera_state(id).is_some(),
-            Some(Target::Stand(s)) => self
-                .common
-                .lv
+            Some(Target::Mob(_)) => self.camera_state(lp, id).is_some(),
+            Some(Target::Stand(s)) => lp.common.lv
                 .entities
                 .armor_stands
                 .iter()
@@ -140,14 +130,14 @@ impl crate::game::ServerGame<'_> {
             Some(Target::Frame(_) | Target::Painting(_) | Target::Boat(_) | Target::Cart(_))
             | Some(Target::Crystal(_)) => true,
             // Interaction.
-            Some(t @ Target::Other(_)) => self.target_type(t) == "minecraft:interaction",
+            Some(t @ Target::Other(_)) => self.target_type(lp, t) == "minecraft:interaction",
             _ => false,
         }
     }
 
     /// `ServerGamePacketListenerImpl.handleSpectatorAction`.
     pub(in crate::game::server_side) fn guest_spectator_action(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         target: Option<i32>,
     ) {
@@ -163,35 +153,33 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let Some(bounds) = self
-            .guest_target_box(gi, id)
-            .or_else(|| self.camera_extra(id).map(|e| e.bounds))
+            .guest_target_box(lp, gi, id)
+            .or_else(|| self.camera_extra(lp, id).map(|e| e.bounds))
         else {
             return;
         };
-        let Some((at, _)) = self.camera_state(id) else {
+        let Some((at, _)) = self.camera_state(lp, id) else {
             return;
         };
         let block = at.map(|v| v.floor() as i32);
-        if !self
-            .common
-            .lv
+        if !lp.common.lv
             .border
             .contains(f64::from(block[0]), f64::from(block[2]))
         {
             return;
         }
-        let in_range = self.as_guest(conn, |g, lp| g.within_entity_interaction_range(&bounds, 3.0));
+        let in_range = self.as_guest(lp, conn, |g, lp| g.within_entity_interaction_range(&mut lp.common, &bounds, 3.0));
         if in_range != Some(true) {
             return;
         }
-        if self.camera_pickable(id) {
-            self.guest_set_camera(gi, Some(id));
+        if self.camera_pickable(lp, id) {
+            self.guest_set_camera(lp, gi, Some(id));
         }
     }
 
     /// `ServerPlayer.setCamera`: the view moves to the new camera, which
     /// the client is told, or back to the player (`None`).
-    pub fn guest_set_camera(&mut self, gi: usize, camera: Option<i32>) {
+    pub fn guest_set_camera(&mut self, lp: &mut crate::game::server_side::ServerTurn, gi: usize, camera: Option<i32>) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
@@ -206,15 +194,15 @@ impl crate::game::ServerGame<'_> {
         // A target with no state (gone, dead, in another level) is no camera: nothing changes
         // and nobody is told.
         let at = match camera {
-            Some(id) => match self.camera_state(id) {
+            Some(id) => match self.camera_state(lp, id) {
                 Some((position, _)) => position,
                 None => return,
             },
             None => guest.position,
         };
-        let back = self.common.lv.dim;
+        let back = lp.common.lv.dim;
         if level != back
-            && let Err(error) = self.enter_level(level)
+            && let Err(error) = self.enter_level(lp, level)
         {
             log::error!("could not reopen {}: {error}", level.id());
             return;
@@ -241,8 +229,8 @@ impl crate::game::ServerGame<'_> {
         }
         // setCamera calls teleportTo before sending the camera packet: the player
         // dismounts, keeps its look, and zeroes its velocity in the same live body.
-        self.as_guest(conn, |game, lp| {
-            game.place_player_teleport_in_level(Vec3::new(at[0], at[1], at[2]), None, [false; 3])
+        self.as_guest(lp, conn, |game, lp| {
+            game.place_player_teleport_in_level(lp, Vec3::new(at[0], at[1], at[2]), None, [false; 3])
         });
         if let Some(host) = self.server.lan.as_mut() {
             // setCamera moves the tickets at once: to the camera, or back to the player.
@@ -264,14 +252,14 @@ impl crate::game::ServerGame<'_> {
             }
         }
         if level != back
-            && let Err(error) = self.enter_level(back)
+            && let Err(error) = self.enter_level(lp, back)
         {
             log::error!("could not reopen {}: {error}", back.id());
         }
     }
 
     /// Apply `/spectate` camera requests queued by commands and prune disconnected guests.
-    pub(in crate::game::server_side) fn apply_guest_camera_requests(&mut self) {
+    pub(in crate::game::server_side) fn apply_guest_camera_requests(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         for (conn, id) in std::mem::take(&mut self.server.cmds.0.camera_requests) {
             if let Some(gi) = self
                 .server
@@ -279,7 +267,7 @@ impl crate::game::ServerGame<'_> {
                 .as_ref()
                 .and_then(|host| host.hub.guests.iter().position(|g| g.conn == conn))
             {
-                self.guest_set_camera(gi, id);
+                self.guest_set_camera(lp, gi, id);
             }
         }
         if let Some(host) = self.server.lan.as_ref() {
@@ -292,7 +280,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The camera part of `ServerPlayer.tick` for one guest `conn`.
-    pub(in crate::game::server_side) fn tick_guest_camera_one(&mut self, conn: u32) {
+    pub(in crate::game::server_side) fn tick_guest_camera_one(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
         let Some(camera) = self.server.cmds.0.guest_cameras.get(&conn).copied() else {
             return;
         };
@@ -304,14 +292,14 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let g = &host.hub.guests[gi];
-        let state = self.camera_state(camera.id);
+        let state = self.camera_state(lp, camera.id);
         if camera_ends(
             state.is_some(),
             g.sneaking,
             g.spectator(),
             g.teleport_counter != camera.teleports,
         ) {
-            self.guest_set_camera(gi, None);
+            self.guest_set_camera(lp, gi, None);
         } else if let Some((at, [yaw, pitch])) = state {
             // absSnapTo; the level's chunk source follows the player.
             let Some(host) = self.server.lan.as_mut() else {

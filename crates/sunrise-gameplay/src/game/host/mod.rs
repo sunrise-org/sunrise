@@ -39,7 +39,7 @@ impl ServerHost for crate::game::server_side::ServerAt<'_, '_> {
             &'loan TransactionContext,
         ) -> bool,
     ) -> Result<bool, TransactionScopeError> {
-        self.g.scoped_storage(|game, tx| callback(game, tx).then_some(()))
+        self.g.scoped_storage(&mut *self.lp, |game, tx| callback(game, tx).then_some(()))
             .map(|settled| settled.is_some())
     }
 
@@ -58,7 +58,7 @@ impl ServerHost for crate::game::server_side::ServerAt<'_, '_> {
             .and_then(|items| stack.try_into_engine_preserving_count(&items))
             .map_err(ScratchScopeError::Stack)?;
         let taken = self.g
-            .scratch_scope(
+            .scratch_scope(&mut *self.lp, 
                 Some(engine_stack.item.clone()),
                 engine_stack,
                 |game, tx, place| callback(game, tx, place),
@@ -82,7 +82,7 @@ impl ServerHost for crate::game::server_side::ServerAt<'_, '_> {
             .and_then(|items| stack.try_into_engine_preserving_count(&items))
             .map_err(ScratchScopeError::Stack)?;
         let taken = self.g
-            .scratch_scope(None, engine_stack, |game, tx, place| {
+            .scratch_scope(&mut *self.lp, None, engine_stack, |game, tx, place| {
                 callback(game, tx, place)
             })
             .map_err(ScratchScopeError::Transaction)?;

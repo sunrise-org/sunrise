@@ -17,7 +17,7 @@ impl ServerGame<'_> {
 
     /// Whether a mod's `server_level_event` cancels this event. False, asking nobody, off the.
     pub(in crate::game) fn server_level_event_canceled(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: i32,
         pos: [i32; 3],
         data: i32,
@@ -29,7 +29,7 @@ impl ServerGame<'_> {
             return false;
         }
         let mut canceled = false;
-        let dimension = self.lv.dim.id();
+        let dimension = lp.common.lv.dim.id();
         self.native_server_level_event(dimension, id, pos, data, global, &mut canceled);
         canceled
     }

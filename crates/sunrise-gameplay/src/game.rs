@@ -968,7 +968,7 @@ impl sunrise_sim::menu::SlotRules for crate::game::server_side::ServerAt<'_, '_>
         max_stack: &mut u32,
     ) {
         sunrise_gameplay_common::game::slot_rules::GameSlotRules::rule(
-            self, menu, slot, stack, context, may_place, may_pickup, max_stack,
+            self,&*self.lp,  menu, slot, stack, context, may_place, may_pickup, max_stack,
         );
     }
 
@@ -986,7 +986,7 @@ impl sunrise_sim::menu::SlotRules for crate::game::server_side::ServerAt<'_, '_>
         allowed: &mut bool,
     ) {
         sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all(
-            self, menu, slot, carried, stack, context, allowed,
+            self,&*self.lp,  menu, slot, carried, stack, context, allowed,
         );
     }
 }
@@ -1006,7 +1006,7 @@ impl sunrise_sim::menu::SlotRules for crate::game::server_side::ServerAtRef<'_, 
         max_stack: &mut u32,
     ) {
         sunrise_gameplay_common::game::slot_rules::GameSlotRules::rule(
-            self, menu, slot, stack, context, may_place, may_pickup, max_stack,
+            self,&*self.lp,  menu, slot, stack, context, may_place, may_pickup, max_stack,
         );
     }
 
@@ -1024,7 +1024,7 @@ impl sunrise_sim::menu::SlotRules for crate::game::server_side::ServerAtRef<'_, 
         allowed: &mut bool,
     ) {
         sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all(
-            self, menu, slot, carried, stack, context, allowed,
+            self,&*self.lp,  menu, slot, carried, stack, context, allowed,
         );
     }
 }

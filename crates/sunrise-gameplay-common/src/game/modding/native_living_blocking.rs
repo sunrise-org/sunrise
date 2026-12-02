@@ -9,9 +9,9 @@ pub trait NativeLivingBlockingGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// False while it uses nothing or another item. None for armor stands, the dragon and a
     /// stale handle.
     fn living_is_blocking(&self, lp: &crate::game::Turn<Self::TurnSide>, living: LivingRef) -> Option<bool> {
-        let ticks = self.side_living_use_ticks(living)?;
+        let ticks = self.side_living_use_ticks(lp, living)?;
         let blocking = ticks.is_some_and(|ticks| {
-            self.side_living_used_item_hand(living)
+            self.side_living_used_item_hand(lp, living)
                 .and_then(|hand| {
                     let slot = match hand {
                         Hand::Main => EquipmentSlot::MainHand,

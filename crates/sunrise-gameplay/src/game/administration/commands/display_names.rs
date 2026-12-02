@@ -9,37 +9,35 @@ use sunrise_game_data::text::Text;
 impl ServerGame<'_> {
     /// `Nameable.getPlainTextName`: `getName().getString()`, the name without
     /// the team's prefix and suffix that `getDisplayName` adds.
-    pub(in crate::game) fn target_plain_name(&self, t: Target) -> String {
+    pub(in crate::game) fn target_plain_name(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> String {
         match t {
-            Target::Player => self.acting_player_name().to_owned(),
+            Target::Player => self.acting_player_name(lp).to_owned(),
             Target::Guest(conn) => self
                 .command_guest(conn)
                 .map_or_else(String::new, |g| g.name.clone()),
-            Target::Mob(id) => self
-                .common
-                .lv
+            Target::Mob(id) => lp.common.lv
                 .entities
                 .mobs
                 .iter()
                 .find(|m| m.core.id == id)
                 .map_or_else(String::new, |m| m.command_name().plain()),
-            other => self.target_base_name(other).plain(),
+            other => self.target_base_name(lp, other).plain(),
         }
     }
     /// Capture enough of `t` before `/kill` removes its storage to build
     /// `Entity.getDisplayName` afterwards (`KillCommand` calls `getDisplayName`
     /// after `entity.kill`, when `Scoreboard.entityRemoved` has already left
     /// any team for removed non-player entities).
-    pub(in crate::game) fn capture_kill_display(&self, t: Target) -> KillDisplay {
+    pub(in crate::game) fn capture_kill_display(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> KillDisplay {
         match t {
             Target::Player | Target::Guest(_) | Target::Mob(_) => {
-                KillDisplay::Ready(self.target_name(t))
+                KillDisplay::Ready(self.target_name(lp, t))
             }
             other => KillDisplay::Entity {
-                kind: self.target_type(other),
+                kind: self.target_type(lp, other),
                 uuid: sunrise_gameplay_common::game::commands_common::target_id(other)
-                    .and_then(|id| self.common.lv.persist.uuid_of(id)),
-                name: self.target_base_name(other),
+                    .and_then(|id| lp.common.lv.persist.uuid_of(id)),
+                name: self.target_base_name(lp, other),
             },
         }
     }

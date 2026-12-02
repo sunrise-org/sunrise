@@ -14,16 +14,16 @@ impl ServerGame<'_> {
     /// `Player.getAttackStrengthScale(partial)` for `player`.
     /// Returns `None` for a non-finite partial tick; finite partials are not restricted.
     pub(in crate::game) fn player_attack_strength_scale(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
         partial: f32,
     ) -> Option<f32> {
         if !partial.is_finite() {
             return None;
         }
-        let read = self.player_handle_read(player)?;
+        let read = self.player_handle_read(lp, player)?;
         Some(match read {
-            PlayerRead::Acting { .. } => return self.attack_strength_scale_at(partial),
+            PlayerRead::Acting { .. } => return self.attack_strength_scale_at(lp, partial),
             PlayerRead::Guest(guest) => {
                 let (ticks, speed) = self.guest_attack_charge(guest)?;
                 ((ticks as f32 + partial) / delay(speed)).clamp(0.0, 1.0)
@@ -33,10 +33,10 @@ impl ServerGame<'_> {
 
     /// `Player.getCurrentItemAttackStrengthDelay()` for `player` on the server (#5691).
     pub(in crate::game) fn player_current_item_attack_strength_delay(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<f32> {
-        Some(delay(match self.player_handle_read(player)? {
+        Some(delay(match self.player_handle_read(lp, player)? {
             PlayerRead::Acting { .. } => self.main_hand_attack_speed(),
             PlayerRead::Guest(guest) => self.guest_attack_charge(guest)?.1,
         }))
@@ -44,30 +44,30 @@ impl ServerGame<'_> {
 
     /// `LivingEntity.attackStrengthTicker` of a server's player: the one in place, or a guest's
     /// between its turns.
-    pub(in crate::game) fn player_attack_strength_ticker(&self, player: PlayerRef) -> Option<i32> {
+    pub(in crate::game) fn player_attack_strength_ticker(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<i32> {
         if !self.common.is_logical_server() {
             return None;
         }
-        Some(match self.player_handle_read(player)? {
-            PlayerRead::Acting { .. } => self.server.pl.attack_ticks,
+        Some(match self.player_handle_read(lp, player)? {
+            PlayerRead::Acting { .. } => lp.pl.attack_ticks,
             PlayerRead::Guest(guest) => self.guest_attack_charge(guest)?.0,
         })
     }
 
     /// Sets a server's player's `LivingEntity.attackStrengthTicker`, dead or alive, as given.
     pub(in crate::game) fn player_set_attack_strength_ticker(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         ticks: i32,
     ) -> bool {
-        self.native_as_resident_player(player, |game, lp| game.server.pl.attack_ticks = ticks)
+        self.native_as_resident_player(lp, player, |game, lp| lp.pl.attack_ticks = ticks)
     }
 
     /// `Player.attack(target)` for a connected or fake player, from its start and without the
     /// packet's checks or swing ([`ServerGame::guest_player_attack`]). True once it ran past
     /// `cannotAttack`.
     pub(in crate::game) fn player_attack(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         target: EntityRef,
     ) -> Result<bool, AttackRefused> {
@@ -89,7 +89,7 @@ impl ServerGame<'_> {
         });
         let Some((gi, conn)) = found else {
             // Not in the hub's list as itself: the player whose turn runs now, or gone.
-            return Err(match self.player_handle_read(player) {
+            return Err(match self.player_handle_read(lp, player) {
                 Some(_) => AttackRefused::Busy,
                 None => AttackRefused::Stale,
             });
@@ -111,9 +111,9 @@ impl ServerGame<'_> {
         }
         let id = sunrise_gameplay_common::game::entity_ids::wire_entity_id(target.id());
         // As a fake player's `perform_action`, beside a level tick listener's transaction.
-        let struck = self.beside_listener_journal(|game, lp| {
+        let struck = self.beside_listener_journal(lp, |game, lp| {
             let _acting = Acting::start_unswung(&game.server.fake_action.0);
-            game.guest_player_attack(conn, gi, id, false)
+            game.guest_player_attack(lp, conn, gi, id, false)
         });
         match struck {
             Ok(struck) => Ok(struck != Struck::Stopped),

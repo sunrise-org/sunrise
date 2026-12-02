@@ -19,14 +19,14 @@ impl ServerGame<'_> {
     }
     /// A panda takes what lies at its feet when its mouth is free, and
     /// looks for food within 6 and 8 blocks for `PandaSitGoal`.
-    pub(in crate::game) fn tick_pandas(&mut self) {
+    pub(in crate::game) fn tick_pandas(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let griefing = self
             .common
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING);
-        for i in 0..self.common.lv.entities.mobs.len() {
-            let m = &self.common.lv.entities.mobs[i];
+        for i in 0..lp.common.lv.entities.mobs.len() {
+            let m = &lp.common.lv.entities.mobs[i];
             if m.species() != Species::Panda
                 || !m.alive()
                 || !self.common.creatures.ticked.contains(&m.core.id)
@@ -43,57 +43,51 @@ impl ServerGame<'_> {
                 && m.extra.main_hand_id().is_none()
             {
                 let reach = m.bounds().inflate(Vec3::new(1.0, 0.0, 1.0));
-                let taken = self
-                    .common
-                    .lv
+                let taken = lp.common.lv
                     .entities
                     .dropped
                     .iter()
                     .position(|e| wants(self, e) && reach.intersects(e.bounds()));
                 if let Some(j) = taken {
-                    let before = self.common.lv.entities.dropped[j].clone();
+                    let before = lp.common.lv.entities.dropped[j].clone();
                     // `Panda.pickUpItem`'s `onItemPickup` comes first: the
                     // advancement of whoever threw it.
-                    self.mob_item_pickup_trigger(i, &before);
-                    let e = self.remove_dropped(j);
+                    self.mob_item_pickup_trigger(lp, i, &before);
+                    let e = self.remove_dropped(lp, j);
                     self.server_mob_take_item(&e, id);
                     panda::hold(
-                        &mut self.common.lv.entities.mobs[i],
+                        &mut lp.common.lv.entities.mobs[i],
                         &e.stack.item,
                         e.stack.count,
                         true,
                     );
                 }
             }
-            let m = &self.common.lv.entities.mobs[i];
+            let m = &lp.common.lv.entities.mobs[i];
             let area = |r: f64| m.bounds().inflate(Vec3::new(r, r, r));
             let (near, wide) = (area(6.0), area(8.0));
-            let food_near = self
-                .common
-                .lv
+            let food_near = lp.common.lv
                 .entities
                 .dropped
                 .iter()
                 .any(|e| wants(self, e) && near.intersects(e.bounds()));
-            let food_at = self
-                .common
-                .lv
+            let food_at = lp.common.lv
                 .entities
                 .dropped
                 .iter()
                 .find(|e| wants(self, e) && wide.intersects(e.bounds()))
                 .map(|e| [e.core.position.x, e.core.position.y, e.core.position.z]);
-            panda::set_food(&mut self.common.lv.entities.mobs[i], food_near, food_at);
+            panda::set_food(&mut lp.common.lv.entities.mobs[i], food_near, food_at);
         }
     }
     /// `Panda.mobInteract` for a click with `item`; whether the click is taken.
     pub(in crate::game::server_side) fn interact_panda(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         item: &str,
     ) -> bool {
-        let creative = self.common.pl.creative;
-        let m = &mut self.common.lv.entities.mobs[index];
+        let creative = lp.common.pl.creative;
+        let m = &mut lp.common.lv.entities.mobs[index];
         if panda::scared(m) {
             return false;
         }
@@ -140,31 +134,27 @@ impl ServerGame<'_> {
             panda::hold(m, item, 1, false);
         }
         if loved {
-            self.server.love_cause.insert(id, self.server.pl.lan_acting);
-            let kind = self
-                .common
-                .lv
+            self.server.love_cause.insert(id, lp.pl.lan_acting);
+            let kind = lp.common.lv
                 .entities
                 .mobs
                 .iter()
                 .find(|m| m.core.id == id)
                 .map(sunrise_gameplay_common::game::native_hooks::mob_kind)
                 .unwrap_or_default();
-            self.native_entity_enter_love_mode(id, &kind, self.server.pl.lan_acting_uuid);
+            self.native_entity_enter_love_mode(id, &kind, lp.pl.lan_acting_uuid);
             // Animal.setInLove: entity event 18, the love hearts.
-            self.mob_event_particles(id, 18);
+            self.mob_event_particles(lp, id, 18);
         }
-        self.consume_held();
+        self.consume_held(lp);
         if let Some(stack) = dropped {
             self.spawn_item(stack, at, [0.0, 0.2, 0.0], 10);
         }
         true
     }
     /// `Panda.afterSneeze`: the grown pandas within 10 blocks of a cub jump.
-    pub fn panda_sneezed(&mut self, id: u32) {
-        let Some(area) = self
-            .common
-            .lv
+    pub fn panda_sneezed(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
+        let Some(area) = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -173,12 +163,12 @@ impl ServerGame<'_> {
         else {
             return;
         };
-        self.with_lifted_mobs(
+        self.with_lifted_mobs(lp, 
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
             |game, lp, mobs| {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
-                let w = game.mob_world_base(&[]);
+                let w = game.mob_world_base(lp, &[]);
                 for m in mobs.iter_mut() {
                     if m.species() == Species::Panda
                         && !m.is_baby()

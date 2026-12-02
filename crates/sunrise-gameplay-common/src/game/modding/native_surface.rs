@@ -364,8 +364,8 @@ pub trait NativeSurfaceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         state: BlockStateId,
         entity: Option<EntityRef>,
     ) -> Result<Option<f32>, LevelReadError> {
-        let world = self.native_level_view_world(level).ok_or_else(|| {
-            if self.side_level_handle_current(level) {
+        let world = self.native_level_view_world(lp, level).ok_or_else(|| {
+            if self.side_level_handle_current(lp, level) {
                 LevelReadError::Unavailable
             } else {
                 LevelReadError::Stale
@@ -384,14 +384,14 @@ pub trait NativeSurfaceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 level: Some(level),
                 ..game_side!(lp.common; 
                     self,
-                    crate::game::side_ops::world::WorldSideGameExt::side_game_side_meta(self)
+                    crate::game::side_ops::world::WorldSideGameExt::side_game_side_meta(self, lp)
                 )
             },
             coefficient: &|id| facts.states.get(id.0 as usize).map(|facts| facts.friction),
         };
         let entity = entity
             .map(|entity| {
-                self.entity_kind(entity)
+                self.entity_kind(lp, entity)
                     .map(|kind| (entity, Some(kind)))
                     .ok_or(LevelReadError::Stale)
             })
@@ -419,7 +419,7 @@ pub trait BoatFrictionGameExt<'g>: crate::game::SideGame<'g> {
             context: &self.loop_context,
             side: &game_side!(lp.common; 
                 self,
-                crate::game::side_ops::world::WorldSideGameExt::side_game_side_meta(self)
+                crate::game::side_ops::world::WorldSideGameExt::side_game_side_meta(self, lp)
             ),
             coefficient: &|id| facts.states.get(id.0 as usize).map(|facts| facts.friction),
         };

@@ -82,7 +82,7 @@ impl crate::game::ServerGame<'_> {
     /// [`GameLevel::roll_block_loot`] for a roll outside a level write:
     /// `entity` is `THIS_ENTITY`'s id. With no listener it builds no level.
     pub(in crate::game) fn roll_block_loot(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         entity: Option<u32>,
@@ -96,12 +96,12 @@ impl crate::game::ServerGame<'_> {
                 .state(state)
                 .and_then(|block| {
                     world_source(
-                        &self.common.lv.world,
+                        &lp.common.lv.world,
                         pos,
                         &block.name,
                         world_items!(self),
                         |key, entity, block| {
-                            self.encode_live_block_entity(key, entity, block, world_items!(self))
+                            self.encode_live_block_entity(lp, key, entity, block, world_items!(self))
                         },
                     )
                 })
@@ -112,16 +112,16 @@ impl crate::game::ServerGame<'_> {
                 if mod_api::__private::listened(mod_api::HookId::EnchantedBlockLoot) {
                     let at = BlockPos::new(pos[0], pos[1], pos[2]);
                     let entity = self.loot_entity_ref(entity);
-                    return self.with_level(|_, level, _| {
+                    return self.with_level(lp, |_, level, _| {
                         level.roll_block_loot(at, state, entity, roll, source.as_deref())
                     });
                 }
                 // ORIGIN is the block's centre; its location checks read the level, so
                 // the roll draws from copies of the randoms put back after it.
-                let mut random = self.common.lv.world.random.clone();
+                let mut random = lp.common.lv.world.random.clone();
                 let mut sequences = std::mem::take(&mut self.server.rand_sequences);
                 let drops = {
-                    let level = crate::game::advancements::View(&*self);
+                    let level = crate::game::advancements::View(&*self, &*lp);
                     let read = |predicate: &serde_json::Value, at: [f64; 3]| {
                         sunrise_sim::advancements::location(predicate, at, &level)
                     };
@@ -138,7 +138,7 @@ impl crate::game::ServerGame<'_> {
                         Some((&mut sequences, self.common.level.seed)),
                     )
                 };
-                self.common.lv.world.random = random;
+                lp.common.lv.world.random = random;
                 self.server.rand_sequences = sequences;
                 drops
             })
@@ -149,7 +149,7 @@ impl crate::game::ServerGame<'_> {
     /// supplies `BLOCK_STATE`, `ORIGIN` (block centre), optional `BLOCK_ENTITY`,
     /// optional `INTERACTING_ENTITY`, optional `TOOL`, and the level.
     pub(in crate::game) fn interact_loot_at(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         table: &str,
         pos: [i32; 3],
         state: BlockStateId,
@@ -165,16 +165,16 @@ impl crate::game::ServerGame<'_> {
             .state(state)
             .and_then(|block| {
                 world_source(
-                    &self.common.lv.world,
+                    &lp.common.lv.world,
                     pos,
                     &block.name,
                     world_items!(self),
                     |key, entity, block| {
-                        self.encode_live_block_entity(key, entity, block, world_items!(self))
+                        self.encode_live_block_entity(lp, key, entity, block, world_items!(self))
                     },
                 )
             });
-        let mut place = self.common.loot_place_at(centre, None);
+        let mut place = self.common.loot_place_at(&lp.common, centre, None);
         if let Some(source) = source {
             place.block_entity = Some(source.nbt.clone());
             place.block_components = Some(source.components.clone());
@@ -198,14 +198,14 @@ impl crate::game::ServerGame<'_> {
                 interacting_target,
                 held,
                 None,
-                &mut self.common.lv.world.random,
+                &mut lp.common.lv.world.random,
                 &mut self.server.rand_sequences,
                 self.common.level.seed,
             )
         })
     }
     pub(in crate::game) fn entity_interact_loot_at(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         table: &str,
         target: sunrise_world::loot::LootEntity,
         interacting: Option<sunrise_world::loot::LootEntity>,
@@ -238,7 +238,7 @@ impl crate::game::ServerGame<'_> {
                 target,
                 interacting,
                 held,
-                &mut self.common.lv.world.random,
+                &mut lp.common.lv.world.random,
             ),
         }
     }
@@ -249,7 +249,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// Apply the shared block-drop event's item entities and experience unchanged.
     pub(in crate::game::server_side) fn spawn_block_drops(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         dropped: BlockDrops,
     ) {
@@ -257,14 +257,14 @@ impl crate::game::ServerGame<'_> {
             self.add_item_drop(item);
         }
         if dropped.experience > 0 {
-            self.spawn_orbs(pos.map(|v| f64::from(v) + 0.5), dropped.experience);
+            self.spawn_orbs(lp, pos.map(|v| f64::from(v) + 0.5), dropped.experience);
         }
     }
     /// Adds a drop's item entity, with the state a drop hook set.
-    pub(in crate::game) fn add_item_drop(&mut self, drop: BlockItemDrop) {
+    pub(in crate::game) fn add_item_drop(&mut self, lp: &mut crate::game::server_side::ServerTurn, drop: BlockItemDrop) {
         let random = drop.random_with_state();
         let velocity = Some(drop.velocity);
-        self.add_item_entity_prepared(
+        self.add_item_entity_prepared(lp, 
             drop.stack,
             drop.position,
             velocity,
@@ -273,56 +273,56 @@ impl crate::game::ServerGame<'_> {
         );
     }
     pub(in crate::game) fn publish_removal_spawns(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         spawns: Vec<Spawn>,
         orbs: Vec<([f64; 3], u32, i32)>,
     ) {
         let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
         for spawn in spawns {
-            self.push_item_entity(
+            self.push_item_entity(lp, 
                 spawn.stack,
                 spawn.pos,
                 spawn.motion,
                 spawn.delay,
                 spawn.random,
             );
-            self.join_removal_item(self.server.next_entity, spawn.pos);
+            self.join_removal_item(lp, self.server.next_entity, spawn.pos);
         }
         for (at, value, merge_id) in orbs {
-            self.award_orb(at, value, merge_id);
+            self.award_orb(lp, at, value, merge_id);
         }
     }
 
     /// Publish item entities and orbs already prepared by a block operation.
     pub(in crate::game) fn publish_block_spawns(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         spawns: Vec<Spawn>,
         orbs: Vec<([f64; 3], u32, i32)>,
     ) {
         let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
         for s in spawns {
-            self.add_item_entity_prepared(s.stack, s.pos, s.motion, s.delay, s.random);
+            self.add_item_entity_prepared(lp, s.stack, s.pos, s.motion, s.delay, s.random);
         }
         for (at, value, merge_id) in orbs {
-            self.award_orb(at, value, merge_id);
+            self.award_orb(lp, at, value, merge_id);
         }
     }
 
     /// Add the item entities the block behaviour spawned and follow up on the
     /// block entities it removed.
-    pub fn flush_spill(&mut self) {
+    pub fn flush_spill(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         if self.server.spill.0.is_empty() {
             return;
         }
         let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
         let mut spill = std::mem::take(&mut self.server.spill.0);
-        self.finish_piston_position_changes(std::mem::take(&mut spill.piston_positions));
+        self.finish_piston_position_changes(lp, std::mem::take(&mut spill.piston_positions));
         let used = std::mem::take(&mut spill.used);
-        let tool = self.common.held().cloned();
+        let tool = self.common.held(&lp.common).cloned();
         let player = Some(self.native_acting_id());
         retell_runs(&mut spill.spawns, &used, |used, origin, drops| {
             let block = Some((used.pos, used.state));
-            self.native_use_drops(
+            self.native_use_drops(lp, 
                 used.table,
                 origin,
                 block,
@@ -336,11 +336,11 @@ impl crate::game::ServerGame<'_> {
         for (pos, entity) in spill.removed {
             let key = (pos[0], pos[1], pos[2]);
             if matches!(entity, BlockEntity::Jukebox(_)) {
-                self.jukebox_removed(pos);
+                self.jukebox_removed(lp, pos);
             }
-            if self.common.pl.container == Some(key) {
-                self.container_opener_event(key, false);
-                self.common.pl.container = None;
+            if lp.common.pl.container == Some(key) {
+                self.container_opener_event(lp, key, false);
+                lp.common.pl.container = None;
             }
         }
     }

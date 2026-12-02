@@ -170,7 +170,7 @@ pub trait BlockItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             .get(lp.common.lv.world.block(key.0, key.1, key.2))
             .name;
         let mut tag = if for_save {
-            self.side_encode_live_block_entity(key, entity, block)
+            self.side_encode_live_block_entity(lp, key, entity, block)
         } else {
             save::block_entity_encode::encode(key, entity, block, self.res.items())
         };

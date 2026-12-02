@@ -31,20 +31,20 @@ pub trait MobsRestSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_move_guest_entity_id(self.side_state(), conn)
     }
 
-    fn side_boat_client_controlled(&self, id: u32) -> bool {
-        <Self::State as SideOps>::side_boat_client_controlled(self, id)
+    fn side_boat_client_controlled(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> bool {
+        <Self::State as SideOps>::side_boat_client_controlled(lp, self, id)
     }
 
     #[inline(always)]
     fn side_cart_rail_direction(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         cart: Option<u32>,
         state: BlockStateId,
         pos: BlockPos,
         text: &str,
         vanilla: minecarts::Shape,
     ) -> minecarts::Shape {
-        <Self::State as SideOps>::side_cart_rail_direction(self, cart, state, pos, text, vanilla)
+        <Self::State as SideOps>::side_cart_rail_direction(lp, self, cart, state, pos, text, vanilla)
     }
 
     fn side_passenger_riding_position(
@@ -57,12 +57,12 @@ pub trait MobsRestSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_passenger_riding_position(self, vehicle, me, own_seat, index)
     }
 
-    fn side_position_riders(&mut self) {
-        <Self::State as SideOps>::side_position_riders(self)
+    fn side_position_riders(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        <Self::State as SideOps>::side_position_riders(lp, self)
     }
 
-    fn side_general_passenger_position(&self, vehicle: u32, rider: u32) -> Option<Vec3> {
-        <Self::State as SideOps>::side_general_passenger_position(self, vehicle, rider)
+    fn side_general_passenger_position(&self, lp: &crate::game::Turn<Self::TurnSide>, vehicle: u32, rider: u32) -> Option<Vec3> {
+        <Self::State as SideOps>::side_general_passenger_position(lp, self, vehicle, rider)
     }
 
     fn side_play_player_bound_sound(
@@ -83,20 +83,20 @@ pub trait MobsRestSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         )
     }
 
-    fn side_player_equipped(&mut self, slot: &str, new: Option<&ItemStack>) {
-        <Self::State as SideOps>::side_player_equipped(self, slot, new)
+    fn side_player_equipped(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, slot: &str, new: Option<&ItemStack>) {
+        <Self::State as SideOps>::side_player_equipped(lp, self, slot, new)
     }
 
     fn side_boat_can_simulate_movement(&self, id: u32) -> bool {
         <Self::State as SideOps>::side_boat_can_simulate_movement(self, id)
     }
 
-    fn side_boat_has_room(&self, i: usize) -> bool {
-        <Self::State as SideOps>::side_boat_has_room(self, i)
+    fn side_boat_has_room(&self, lp: &crate::game::Turn<Self::TurnSide>, i: usize) -> bool {
+        <Self::State as SideOps>::side_boat_has_room(lp, self, i)
     }
 
-    fn side_player_boat_seat(&self, i: usize) -> Vec3 {
-        <Self::State as SideOps>::side_player_boat_seat(self, i)
+    fn side_player_boat_seat(&self, lp: &crate::game::Turn<Self::TurnSide>, i: usize) -> Vec3 {
+        <Self::State as SideOps>::side_player_boat_seat(lp, self, i)
     }
 
     fn side_tick_boat_leash(&mut self, b: &mut Boat) {
@@ -113,13 +113,13 @@ pub trait MobsRestSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn side_body_step_on(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         entity: (u32, &str),
         footprint: (Vec3, Aabb),
         ground: &GroundState,
         velocity: &mut Vec3,
     ) -> Vec<mod_api::EntityWrite> {
-        <Self::State as SideOps>::side_body_step_on(self, entity, footprint, ground, velocity)
+        <Self::State as SideOps>::side_body_step_on(lp, self, entity, footprint, ground, velocity)
     }
 
     fn side_item_fall_on(&mut self, id: u32, on: BlockPos, distance: f64) {
@@ -157,24 +157,24 @@ pub trait MobsRestSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn side_vehicle_solids(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         mover: Mover<'_>,
         solids: &Solids,
         each: &mut dyn FnMut(&Candidate, Option<usize>),
     ) {
-        <Self::State as SideOps>::side_vehicle_solids(self, mover, solids, each)
+        <Self::State as SideOps>::side_vehicle_solids(lp, self, mover, solids, each)
     }
 
     fn side_resident_dragon_part_index(&self, id: u32) -> Option<usize> {
         <Self::State as SideOps>::side_resident_dragon_part_index(self, id)
     }
 
-    fn side_entity_in(&self, room: Aabb) -> bool {
-        <Self::State as SideOps>::side_entity_in(self, room)
+    fn side_entity_in(&self, lp: &crate::game::Turn<Self::TurnSide>, room: Aabb) -> bool {
+        <Self::State as SideOps>::side_entity_in(lp, self, room)
     }
 
-    fn side_pick_knot_fence(&self, id: u32) -> Option<[i32; 3]> {
-        <Self::State as SideOps>::side_pick_knot_fence(self, id)
+    fn side_pick_knot_fence(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> Option<[i32; 3]> {
+        <Self::State as SideOps>::side_pick_knot_fence(lp, self, id)
     }
 
     fn side_entity_is_taken(&self, id: u32) -> bool {
@@ -186,8 +186,8 @@ pub trait MobsRestSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_game_side_fields(&self) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
-        <Self::State as SideOps>::side_game_side_fields(self)
+    fn side_game_side_fields(&self, lp: &crate::game::Turn<Self::TurnSide>) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
+        <Self::State as SideOps>::side_game_side_fields(lp, self)
     }
 }
 impl<'__sg, T: crate::game::SideGame<'__sg>> MobsRestSideGameExt<'__sg> for T {}
@@ -201,7 +201,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         mobs: &JoinList<Mob>,
         id: u32,
     ) -> Option<Ref<'a, [usize]>>;
-    fn side_cart_rail_direction(
+    fn side_cart_rail_direction(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
         cart: Option<u32>,
         state: BlockStateId,
@@ -211,7 +211,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     ) -> minecarts::Shape;
     fn side_remote_general_type_slot(&self, id: u32) -> Option<usize>;
     fn side_move_guest_entity_id(&self, conn: u32) -> Option<u32>;
-    fn side_boat_client_controlled(game: &Self::Game<'_>, id: u32) -> bool;
+    fn side_boat_client_controlled(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, id: u32) -> bool;
     fn side_remote_general_rotation(&self, id: u32) -> Option<[f32; 2]>;
 
     fn side_passenger_riding_position(
@@ -221,8 +221,8 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         own_seat: Option<Vec3>,
         index: &HashMap<u32, usize>,
     ) -> Option<glam::DVec3>;
-    fn side_position_riders(game: &mut Self::Game<'_>);
-    fn side_general_passenger_position(
+    fn side_position_riders(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
+    fn side_general_passenger_position(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
         vehicle: u32,
         rider: u32,
@@ -235,10 +235,10 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         pitch: f32,
         except_actor: bool,
     );
-    fn side_player_equipped(game: &mut Self::Game<'_>, slot: &str, new: Option<&ItemStack>);
+    fn side_player_equipped(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, slot: &str, new: Option<&ItemStack>);
     fn side_boat_can_simulate_movement(game: &Self::Game<'_>, id: u32) -> bool;
-    fn side_boat_has_room(game: &Self::Game<'_>, i: usize) -> bool;
-    fn side_player_boat_seat(game: &Self::Game<'_>, i: usize) -> Vec3;
+    fn side_boat_has_room(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, i: usize) -> bool;
+    fn side_player_boat_seat(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, i: usize) -> Vec3;
     fn side_tick_boat_leash(game: &mut Self::Game<'_>, b: &mut Boat);
     fn side_finish_body_restitution(
         game: &mut Self::Game<'_>,
@@ -246,7 +246,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         feet: Vec3,
         response: BodyRestitution,
     ) -> Vec3;
-    fn side_body_step_on(
+    fn side_body_step_on(lp: &mut crate::game::Turn<Self::TurnSide>, 
         game: &mut Self::Game<'_>,
         entity: (u32, &str),
         footprint: (Vec3, Aabb),
@@ -273,18 +273,18 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     );
     fn side_apply_boat_contact_hurts(game: &mut Self::Game<'_>, id: u32) -> bool;
     fn side_boat_collision_root(game: &Self::Game<'_>, id: u32, target: Target) -> Option<u32>;
-    fn side_vehicle_solids(
+    fn side_vehicle_solids(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
         mover: Mover<'_>,
         solids: &Solids,
         each: &mut dyn FnMut(&Candidate, Option<usize>),
     );
     fn side_resident_dragon_part_index(game: &Self::Game<'_>, id: u32) -> Option<usize>;
-    fn side_entity_in(game: &Self::Game<'_>, room: Aabb) -> bool;
-    fn side_pick_knot_fence(game: &Self::Game<'_>, id: u32) -> Option<[i32; 3]>;
+    fn side_entity_in(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, room: Aabb) -> bool;
+    fn side_pick_knot_fence(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, id: u32) -> Option<[i32; 3]>;
     fn side_entity_is_taken(game: &Self::Game<'_>, id: u32) -> bool;
     fn side_own_passenger_index(game: &Self::Game<'_>, mob_id: u32) -> usize;
-    fn side_game_side_fields(
+    fn side_game_side_fields(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
     ) -> (Option<u128>, Option<mod_api::LevelRef>, bool);
 }

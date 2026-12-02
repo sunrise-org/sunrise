@@ -24,7 +24,7 @@ pub trait ItemUseStacksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         {
             return;
         }
-        let (player, player_entity_id) = self.native_clicker();
+        let (player, player_entity_id) = self.native_clicker(lp);
         self.native_player_destroy_item(lp, player, player_entity_id, original, hand);
     }
 

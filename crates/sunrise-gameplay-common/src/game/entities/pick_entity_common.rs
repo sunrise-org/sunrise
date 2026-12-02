@@ -136,7 +136,7 @@ pub trait PickEntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             "minecraft:painting".to_owned()
         } else if lp.common.lv.entities.crystals.iter().any(|c| c.id == id) {
             "minecraft:end_crystal".to_owned()
-        } else if self.side_pick_knot_fence(id).is_some() {
+        } else if self.side_pick_knot_fence(lp, id).is_some() {
             // LeashFenceKnotEntity.getPickResult.
             "minecraft:lead".to_owned()
         } else {
@@ -151,7 +151,7 @@ pub trait PickEntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return false;
         };
         let Some(b) = self
-            .side_object_target(id)
+            .side_object_target(lp, id)
             .map(|(lo, hi, _)| (lo, hi))
             .or_else(|| {
                 let uid = id as u32;
@@ -162,7 +162,7 @@ pub trait PickEntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     .find(|m| m.core.id == uid)
                     .map(|m| m.bounds())
                     .or_else(|| self.tracked_special_box(lp, id))
-                    .or_else(|| self.side_pick_knot_fence(uid).map(knot_bounds))?;
+                    .or_else(|| self.side_pick_knot_fence(lp, uid).map(knot_bounds))?;
                 let (lo, hi) = (bounds.min_position(), bounds.max_position());
                 Some(([lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z]))
             })

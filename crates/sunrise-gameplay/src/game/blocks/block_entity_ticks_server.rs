@@ -29,18 +29,18 @@ impl ServerGame<'_> {
     /// `LevelChunk.isTicking` (block coordinates): a block-ticking chunk from
     /// every player's tickets (`update_chunk_tickets`), its entities loaded
     /// (`ServerLevel.areEntitiesLoaded`).
-    pub fn block_ticking_area(&self) -> impl Fn(i32, i32) -> bool + use<> {
-        let levels = self.server.lv.chunk_ticking.tickets.levels();
-        let pending = self.common.lv.world.entities_pending.clone();
+    pub fn block_ticking_area(&self, lp: &crate::game::server_side::ServerTurn) -> impl Fn(i32, i32) -> bool + use<> {
+        let levels = lp.lv.chunk_ticking.tickets.levels();
+        let pending = lp.common.lv.world.entities_pending.clone();
         move |x, z| block_ticking_at(&levels, &pending, x, z)
     }
     /// `AbstractFurnaceBlockEntity.serverTick` of the furnace at `pos`, and
     /// its block's `lit` following it.
-    pub fn tick_furnace(&mut self, pos: Pos) -> Result<()> {
+    pub fn tick_furnace(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) -> Result<()> {
         // What the hooks need from before the tick, without cloning stacks: the
         // fuel's id if the furnace can be out after this tick's countdown, the
         // input's id (a last item is gone after it smelts) and the result count.
-        let before = match self.common.lv.world.block_entities.get(&pos) {
+        let before = match lp.common.lv.world.block_entities.get(&pos) {
             Some(BlockEntity::Furnace(f)) => (
                 f.cooking_timer,
                 (f.lit_remaining <= 1)
@@ -54,21 +54,21 @@ impl ServerGame<'_> {
         let mut drops = Vec::new();
         let (lit, burning, smelted, smelting, fueled) = {
             let needs_part = mod_api::__private::has_part_hook(mod_api::HookId::CraftingRemainder)
-                && matches!(self.lv.world.block_entities.get(&pos), Some(BlockEntity::Furnace(f))
+                && matches!(lp.common.lv.world.block_entities.get(&pos), Some(BlockEntity::Furnace(f))
                     if f.lit_remaining <= 1 && f.items[1].as_ref().is_some_and(|s|
                         mod_api::__private::item_listens(mod_api::HookId::CraftingRemainder, &s.item)));
             let Some(BlockEntity::Furnace(furnace)) =
-                self.common.lv.world.block_entities.get_mut(&pos)
+                lp.common.lv.world.block_entities.get_mut(&pos)
             else {
                 return Ok(());
             };
             let was_lit = furnace.count_down_burn();
-            let Some(BlockEntity::Furnace(furnace)) = self.common.lv.world.block_entities.get(&pos)
+            let Some(BlockEntity::Furnace(furnace)) = lp.common.lv.world.block_entities.get(&pos)
             else {
                 return Ok(());
             };
             let items = world_items!(self);
-            let mut random = self.common.lv.world.random.clone();
+            let mut random = lp.common.lv.world.random.clone();
             let plan = furnace.prepare_tick(
                 &self.common.loop_context,
                 world_recipes!(self),
@@ -79,25 +79,24 @@ impl ServerGame<'_> {
                         .cooking_fuel(
                             fuel,
                             &mut sunrise_sim::furnace::FurnaceConditions {
-                                world: &super::advancements::View(self),
+                                world: &super::advancements::View(self, &*lp),
                                 pos: [pos.0, pos.1, pos.2],
                             },
                         )
                 },
             );
-            self.common.lv.world.random = random;
+            lp.common.lv.world.random = random;
             let step = if needs_part {
                 let mut furnace = furnace.clone();
                 let step = plan.apply(&mut furnace, &mut drops, |s| self.crafting_remainder(s));
-                self.common
-                    .lv
+                lp.common.lv
                     .world
                     .block_entities
                     .insert(pos, BlockEntity::Furnace(furnace));
                 step
             } else {
                 let Some(BlockEntity::Furnace(furnace)) =
-                    self.common.lv.world.block_entities.get_mut(&pos)
+                    lp.common.lv.world.block_entities.get_mut(&pos)
                 else {
                     return Ok(());
                 };
@@ -105,7 +104,7 @@ impl ServerGame<'_> {
                     sunrise_sim::crafting::CraftingRemainder::crafting_remainder(items, s)
                 })
             };
-            let Some(BlockEntity::Furnace(f)) = self.common.lv.world.block_entities.get(&pos)
+            let Some(BlockEntity::Furnace(f)) = lp.common.lv.world.block_entities.get(&pos)
             else {
                 return Ok(());
             };
@@ -124,7 +123,7 @@ impl ServerGame<'_> {
         // set the changed flag, so a completed smelt or a refuel marks the
         // chunk and tells comparators even though the block state stays LIT.
         if smelted.is_some() || fueled {
-            self.container_changed(pos);
+            self.container_changed(lp, pos);
         }
         if let Some(item) = smelting {
             self.native_furnace_start_smelt([pos.0, pos.1, pos.2], &item);
@@ -136,16 +135,16 @@ impl ServerGame<'_> {
             self.native_furnace_smelt([pos.0, pos.1, pos.2], &item, &result);
         }
         for stack in drops {
-            self.campfire_drop(pos, stack);
+            self.campfire_drop(lp, pos, stack);
         }
         let Some(lit) = lit else {
-            if matches!(self.lv.world.block_entities.get(&pos), Some(BlockEntity::Furnace(f)) if f.idle())
+            if matches!(lp.common.lv.world.block_entities.get(&pos), Some(BlockEntity::Furnace(f)) if f.idle())
             {
-                self.common.lv.world.block_entities.sleep(pos);
+                lp.common.lv.world.block_entities.sleep(pos);
             }
             return Ok(());
         };
-        let state = self.common.lv.world.block(pos.0, pos.1, pos.2);
+        let state = lp.common.lv.world.block(pos.0, pos.1, pos.2);
         if let Some(mut s) = self.common.pack.assets.registry.state(state).cloned()
             && s.properties.contains_key("lit")
         {
@@ -156,14 +155,14 @@ impl ServerGame<'_> {
         }
         Ok(())
     }
-    pub fn bind_server_ticking_states(&mut self) {
-        self.common.lv.world.block_entities.set_mod_ticker_states(
+    pub fn bind_server_ticking_states(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        lp.common.lv.world.block_entities.set_mod_ticker_states(
             sunrise_gameplay_common::game::api_values::block_state::mod_ticker_states(
                 mod_api::LogicalSide::Server,
             ),
         );
         let states = self.ticking_states();
-        self.common.lv.world.block_entities.set_states(states);
+        lp.common.lv.world.block_entities.set_states(states);
     }
     /// `BlockState.getTicker` of every state, for the block entities ticked
     /// here. A creaking heart keeps its slot while uprooted (see

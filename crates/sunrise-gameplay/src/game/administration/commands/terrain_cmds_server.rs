@@ -10,7 +10,7 @@ use sunrise_sim::scoreboard_cmd::Tracker;
 impl crate::game::ServerGame<'_> {
     /// `LootCommand.dropBlockLoot`: copy the actual block entity's components
     /// into the mine result without removing the source block or its contents.
-    pub(in crate::game::server_side) fn cmd_loot(&mut self, id: &str, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_loot(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
         let keep_empty = ctx.literals.iter().any(|literal| literal == "replace");
         // The drops.
         let (drops, table): (Vec<ItemStack>, Option<String>) = match id {
@@ -32,7 +32,7 @@ impl crate::game::ServerGame<'_> {
                     let held = if id == "loot.fish"
                         && (ctx.get("tool").is_some() || ctx.has("mainhand") || ctx.has("offhand"))
                     {
-                        self.tool_stack(ctx)?
+                        self.tool_stack(lp, ctx)?
                     } else {
                         None
                     };
@@ -53,7 +53,7 @@ impl crate::game::ServerGame<'_> {
                             .roll_prepared_inline_loot_table_for_command(
                                 &prepared,
                                 held.as_ref(),
-                                &mut self.common.lv.world.random,
+                                &mut lp.common.lv.world.random,
                                 keep_empty,
                             ),
                     };
@@ -63,7 +63,7 @@ impl crate::game::ServerGame<'_> {
                         return Err(err("argument.resource_or_id.failed_to_parse", &[&table]));
                     }
                     let held = if id == "loot.fish" {
-                        self.tool_stack(ctx)?
+                        self.tool_stack(lp, ctx)?
                     } else {
                         None
                     };
@@ -83,7 +83,7 @@ impl crate::game::ServerGame<'_> {
                             &table,
                             false,
                             held.as_ref(),
-                            &mut self.common.lv.world.random,
+                            &mut lp.common.lv.world.random,
                             keep_empty,
                         ),
                     };
@@ -95,21 +95,21 @@ impl crate::game::ServerGame<'_> {
                 let Some(t) = targets.first().copied() else {
                     return Ok(0);
                 };
-                let ty = self.target_type(t);
+                let ty = self.target_type(lp, t);
                 // `EntityType.getDefaultLootTable`, in the type's namespace.
                 let table = sunrise_sim::mobs::drops::entity_type_loot_table(&ty);
                 if t == Target::Player || !world_items!(self).has_loot_table(&table) {
                     return Err(err(
                         "commands.drop.no_loot_table.entity",
-                        &[&self.target_name(t).plain()],
+                        &[&self.target_name(lp, t).plain()],
                     ));
                 }
                 // LootCommand.dropKillLoot: the source's entity is the killer.
                 // A connected player is the last damage player, and its own
                 // stack counts; it is in place only to read that stack.
                 let guest = match self.server.command_source.as_ref().map(|s| s.entity) {
-                    Some(Some(Target::Guest(conn))) => self.for_player(Target::Guest(conn), |g, lp| {
-                        g.slot_get(&super::items::Slot::Inv(g.pl.selected))
+                    Some(Some(Target::Guest(conn))) => self.for_player(lp, Target::Guest(conn), |g, lp| {
+                        g.slot_get(lp, &super::items::Slot::Inv(lp.common.pl.selected))
                     }),
                     _ => None,
                 };
@@ -120,10 +120,10 @@ impl crate::game::ServerGame<'_> {
                             self.server.command_source.as_ref().map(|s| s.entity),
                             None | Some(Some(Target::Player))
                         ),
-                        self.slot_get(&super::items::Slot::Inv(self.common.pl.selected)),
+                        self.slot_get(lp, &super::items::Slot::Inv(lp.common.pl.selected)),
                     ),
                 };
-                let drops = self.roll_kill_loot(crate::game::loot_rolls::KillRoll {
+                let drops = self.roll_kill_loot(lp, crate::game::loot_rolls::KillRoll {
                     kind: &ty,
                     table: &table,
                     target: t,
@@ -141,19 +141,19 @@ impl crate::game::ServerGame<'_> {
             }
             _ => {
                 // loot mine
-                let p = self.block_pos_arg(ctx, "pos")?;
-                let state = self.common.lv.world.block(p[0], p[1], p[2]);
-                let name = self.common.data_block_name(p);
+                let p = self.block_pos_arg(lp, ctx, "pos")?;
+                let state = lp.common.lv.world.block(p[0], p[1], p[2]);
+                let name = self.common.data_block_name(&lp.common, p);
                 let Some(table) =
                     world_items!(self).block_loot_table(self.common.pack.assets.registry, state)
                 else {
                     return Err(err("commands.drop.no_loot_table.block", &[&name]));
                 };
-                let tool = self.tool_stack(ctx)?;
+                let tool = self.tool_stack(lp, ctx)?;
                 let mut pending = sunrise_gameplay_common::game::spill_common::Pending::default();
                 let key = (p[0], p[1], p[2]);
-                if !self.common.lv.world.block_entities.contains_key(&key)
-                    && let Some(saved) = self.block_entity_nbt(p)
+                if !lp.common.lv.world.block_entities.contains_key(&key)
+                    && let Some(saved) = self.block_entity_nbt(lp, p)
                 {
                     pending.record_saved(p, &saved);
                 }
@@ -161,7 +161,7 @@ impl crate::game::ServerGame<'_> {
                 let entity = match self.server.command_source.as_ref().map(|s| s.entity) {
                     None | Some(Some(Target::Player)) => Some(self.native_clicker().1 as u32),
                     Some(Some(Target::Guest(conn))) => self
-                        .player_entity_id_by_connection(Some(conn))
+                        .player_entity_id_by_connection(lp, Some(conn))
                         .map(|id| id as u32),
                     Some(Some(target)) => {
                         sunrise_gameplay_common::game::commands_common::target_id(target)
@@ -177,7 +177,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 let source = pending.source(p);
                 let drops = sunrise_world::loot::copy::with_block_source(source.as_deref(), || {
-                    self.roll_block_loot(p, state, entity, roll)
+                    self.roll_block_loot(lp, p, state, entity, roll)
                 });
                 (drops, Some(table))
             }
@@ -194,10 +194,10 @@ impl crate::game::ServerGame<'_> {
                 for &t in &self.entities(ctx, "players", true)? {
                     // LootCommand.playerGive gives to every target player: a
                     // guest gets it with their state in place, as with /give.
-                    let added = self.for_player(t, |g, lp| {
-                        let complete = g.pl.creative;
-                        if let Some(rest) = g.add_stack_to_inventory(d.clone()) {
-                            let p = g.source_position();
+                    let added = self.for_player(lp, t, |g, lp| {
+                        let complete = lp.common.pl.creative;
+                        if let Some(rest) = g.add_stack_to_inventory(lp, d.clone()) {
+                            let p = g.source_position(lp);
                             g.spawn_item(rest, [p[0], p[1] + 1.32, p[2]], [0.0; 3], 0);
                             complete
                         } else {
@@ -212,9 +212,9 @@ impl crate::game::ServerGame<'_> {
         } else if literals.iter().any(|l| l == "spawn") {
             let at = self
                 .position_arg(ctx, "targetPos")
-                .unwrap_or_else(|| self.source_position());
+                .unwrap_or_else(|| self.source_position(lp));
             for d in &drops {
-                let r = &mut self.common.lv.world.random;
+                let r = &mut lp.common.lv.world.random;
                 let v = [
                     r.next_double() * 0.2 - 0.1,
                     0.2,
@@ -224,9 +224,9 @@ impl crate::game::ServerGame<'_> {
                 used.push(d.clone());
             }
         } else if literals.iter().any(|l| l == "insert") {
-            let p = self.block_pos_arg(ctx, "targetPos")?;
+            let p = self.block_pos_arg(lp, ctx, "targetPos")?;
             let owner = Owner::Block(p);
-            let slots = self.slots_named(&owner, "container.*");
+            let slots = self.slots_named(lp, &owner, "container.*");
             if slots.is_empty() {
                 return Err(err(
                     "commands.item.target.not_a_container",
@@ -240,9 +240,9 @@ impl crate::game::ServerGame<'_> {
                     if !self.slot_accepts(s, Some(&left)) {
                         continue;
                     }
-                    match self.slot_get(s) {
+                    match self.slot_get(lp, s) {
                         None => {
-                            self.slot_set(s, Some(left.clone()));
+                            self.slot_set(lp, s, Some(left.clone()));
                             placed = true;
                             left.count = 0;
                             break;
@@ -257,7 +257,7 @@ impl crate::game::ServerGame<'_> {
                             if take > 0 {
                                 cur.count += take;
                                 left.count -= take;
-                                self.slot_set(s, Some(cur));
+                                self.slot_set(lp, s, Some(cur));
                                 placed = true;
                             }
                             if left.count == 0 {
@@ -275,7 +275,7 @@ impl crate::game::ServerGame<'_> {
             // replace entity|block <slot> [count]
             let block = literals.iter().any(|l| l == "block");
             let owners: Vec<Owner> = if block {
-                vec![Owner::Block(self.block_pos_arg(ctx, "targetPos")?)]
+                vec![Owner::Block(self.block_pos_arg(lp, ctx, "targetPos")?)]
             } else {
                 self.entities(ctx, "entities", false)?
                     .into_iter()
@@ -297,7 +297,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     _ => (None, 0),
                 };
-                let first = self.slots_named(&o, &slot_name);
+                let first = self.slots_named(lp, &o, &slot_name);
                 if first.is_empty() {
                     if let Owner::Block(p) = &o {
                         return Err(err(
@@ -310,7 +310,7 @@ impl crate::game::ServerGame<'_> {
                 for i in 0..count {
                     let slot = match &prefix {
                         Some(p) => self
-                            .slots_named(&o, &format!("{p}.{}", start + i))
+                            .slots_named(lp, &o, &format!("{p}.{}", start + i))
                             .first()
                             .cloned(),
                         None => first.first().cloned().filter(|_| i == 0),
@@ -318,7 +318,7 @@ impl crate::game::ServerGame<'_> {
                     let Some(slot) = slot else { continue };
                     let item = drops.get(i).filter(|drop| drop.count > 0).cloned();
                     if self.slot_accepts(&slot, item.as_ref())
-                        && self.slot_set_by_command(&slot, item.clone())
+                        && self.slot_set_by_command(lp, &slot, item.clone())
                     {
                         used.push(item.unwrap_or(ItemStack {
                             item: "minecraft:air".into(),
@@ -362,11 +362,11 @@ impl crate::game::ServerGame<'_> {
                 None => Text::translate("commands.drop.success.multiple", &[num(c)]),
             },
         )?;
-        self.feedback(message);
+        self.feedback(lp, message);
         Ok(total)
     }
     pub(in crate::game::server_side) fn tool_stack(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         ctx: &Context,
     ) -> R<Option<ItemStack>> {
         if let Some(Arg::Item(p)) = ctx.get("tool") {
@@ -398,9 +398,9 @@ impl crate::game::ServerGame<'_> {
             "weapon.mainhand"
         };
         Ok(self
-            .slots_named(&Owner::Entity(entity), slot)
+            .slots_named(lp, &Owner::Entity(entity), slot)
             .first()
-            .and_then(|s| self.slot_get(s)))
+            .and_then(|s| self.slot_get(lp, s)))
     }
 }
 

@@ -6,20 +6,20 @@ impl crate::game::ServerGame<'_> {
     /// `flags` selects vanilla's neighbour, shape and client updates. A block
     /// entity block gets its block entity.
     pub fn native_set_block(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         pos: [i32; 3],
         state: BlockStateId,
         flags: i32,
     ) -> bool {
         if !self.common.is_logical_server()
-            || dimension != self.common.lv.dim.id()
+            || dimension != lp.common.lv.dim.id()
             || self.common.pack.assets.registry.state(state).is_none()
         {
             return false;
         }
         let changed = self.set_block_live(pos, state, flags, true);
-        let _ = self.server_process_level_events();
+        let _ = self.server_process_level_events(lp);
         changed
     }
 }

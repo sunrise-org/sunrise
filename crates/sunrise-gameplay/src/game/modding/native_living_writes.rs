@@ -17,10 +17,10 @@ use {sunrise_sim::first_person_sim::Hand, sunrise_sim::first_person_sim::SwingAn
 impl crate::game::ServerGame<'_> {
     /// The UUID of the player a living handle names.
     pub(in crate::game::server_side) fn native_living_player(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
     ) -> Option<u128> {
-        match self.native_living_target(living)? {
+        match self.native_living_target(lp, living)? {
             Target::Player => Some(self.native_acting_id()),
             Target::Guest(conn) => self.command_guest(conn).map(|g| g.uuid),
             _ => None,
@@ -32,18 +32,18 @@ impl crate::game::ServerGame<'_> {
         living: LivingRef,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
     ) -> Option<T> {
-        let uuid = self.native_living_player(living)?;
+        let uuid = self.native_living_player(lp, living)?;
         let mut out = None;
-        self.native_as_player(uuid, |game, lp| out = Some(f(game, lp)));
+        self.native_as_player(lp, uuid, |game, lp| out = Some(f(game, lp)));
         out
     }
     /// What is stuck in the player or the mob a handle names.
-    pub(in crate::game::server_side) fn native_living_stuck(
-        &mut self,
+    pub(in crate::game::server_side) fn native_living_stuck<'a>(
+        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         living: LivingRef,
-    ) -> Option<&mut Stuck> {
-        match self.native_living_target(living)? {
-            Target::Player => Some(&mut self.server.pl.combat.0.stuck),
+    ) -> Option<&'a mut Stuck> {
+        match self.native_living_target(lp, living)? {
+            Target::Player => Some(&mut lp.pl.combat.0.stuck),
             Target::Guest(conn) => Some(
                 &mut self
                     .server
@@ -58,9 +58,7 @@ impl crate::game::ServerGame<'_> {
                     .start()
                     .stuck,
             ),
-            Target::Mob(id) => self
-                .common
-                .lv
+            Target::Mob(id) => lp.common.lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -77,33 +75,31 @@ impl crate::game::ServerGame<'_> {
     /// `send_to_self`. True when a swing started. Mobs and players; false
     /// for armor stands and the dragon, and for a player other than the
     /// acting one while another player acts.
-    pub fn living_swing(&mut self, living: LivingRef, hand: Hand, send_to_self: bool) -> bool {
-        match self.native_living_target(living) {
-            Some(Target::Mob(id)) => self
-                .common
-                .lv
+    pub fn living_swing(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef, hand: Hand, send_to_self: bool) -> bool {
+        match self.native_living_target(lp, living) {
+            Some(Target::Mob(id)) => lp.common.lv
                 .entities
                 .mobs
                 .iter_mut()
                 .find(|m| m.core.id == id)
                 .is_some_and(|m| m.swing_hand_modified(hand == Hand::Off, SwingAnimation::DEFAULT)),
             Some(Target::Player | Target::Guest(_)) => {
-                let Some(uuid) = self.native_living_player(living) else {
+                let Some(uuid) = self.native_living_player(lp, living) else {
                     return false;
                 };
                 let mut started = false;
-                self.native_as_player(uuid, |game, lp| {
-                    let before = game.pl.swings_started;
+                self.native_as_player(lp, uuid, |game, lp| {
+                    let before = lp.common.pl.swings_started;
                     game.swing_hand(hand, SwingAnimation::DEFAULT);
-                    started = game.pl.swings_started != before;
-                    let current = game.pl.swing.current;
+                    started = lp.common.pl.swings_started != before;
+                    let current = lp.common.pl.swing.current;
                     if let (true, true, Some(c), Some(id)) = (
                         started,
                         send_to_self,
                         current,
-                        game.server.pl.lan_acting_entity,
+                        lp.pl.lan_acting_entity,
                     ) {
-                        game.server.pl.guest_packets.push(
+                        lp.pl.guest_packets.push(
                             sunrise_gameplay_common::game::lan_actions::swing_packet(
                                 id as i32,
                                 c.hand,
@@ -121,40 +117,40 @@ impl crate::game::ServerGame<'_> {
     /// `LivingEntity.getArrowCount`: the arrows stuck in a player or a mob.
     /// None for armor stands and the dragon, which Sunrise keeps no count
     /// for.
-    pub fn living_arrow_count(&mut self, living: LivingRef) -> Option<i32> {
-        Some(self.native_living_stuck(living)?.arrows)
+    pub fn living_arrow_count(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef) -> Option<i32> {
+        Some(self.native_living_stuck(lp, living)?.arrows)
     }
     /// `LivingEntity.setArrowCount`: players around see the arrows (vanilla
     /// does not limit the count). False for armor stands and the dragon.
-    pub fn living_set_arrow_count(&mut self, living: LivingRef, count: i32) -> bool {
-        self.native_living_stuck(living)
+    pub fn living_set_arrow_count(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef, count: i32) -> bool {
+        self.native_living_stuck(lp, living)
             .map(|s| s.arrows = count)
             .is_some()
     }
     /// `LivingEntity.getStingerCount`: the bee stingers stuck in a player or
     /// a mob. None for armor stands and the dragon.
-    pub fn living_stinger_count(&mut self, living: LivingRef) -> Option<i32> {
-        Some(self.native_living_stuck(living)?.stingers)
+    pub fn living_stinger_count(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef) -> Option<i32> {
+        Some(self.native_living_stuck(lp, living)?.stingers)
     }
     /// `LivingEntity.setStingerCount`: players around see the stingers. False
     /// for armor stands and the dragon.
-    pub fn living_set_stinger_count(&mut self, living: LivingRef, count: i32) -> bool {
-        self.native_living_stuck(living)
+    pub fn living_set_stinger_count(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef, count: i32) -> bool {
+        self.native_living_stuck(lp, living)
             .map(|s| s.stingers = count)
             .is_some()
     }
     /// `LivingEntity.removeArrowTime`: the ticks until the next arrow falls
     /// out of a player or a mob; at 0 or less it restarts at
     /// `20 * (30 - arrows)`. False for armor stands and the dragon.
-    pub fn living_set_arrow_removal_ticks(&mut self, living: LivingRef, ticks: i32) -> bool {
-        self.native_living_stuck(living)
+    pub fn living_set_arrow_removal_ticks(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef, ticks: i32) -> bool {
+        self.native_living_stuck(lp, living)
             .map(|s| s.remove_arrow_time = ticks)
             .is_some()
     }
     /// `LivingEntity.removeStingerTime`, as `set_arrow_removal_ticks` for the
     /// stingers.
-    pub fn living_set_stinger_removal_ticks(&mut self, living: LivingRef, ticks: i32) -> bool {
-        self.native_living_stuck(living)
+    pub fn living_set_stinger_removal_ticks(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef, ticks: i32) -> bool {
+        self.native_living_stuck(lp, living)
             .map(|s| s.remove_stinger_time = ticks)
             .is_some()
     }
@@ -163,16 +159,16 @@ impl crate::game::ServerGame<'_> {
     /// player or a mob uses, 0 when it uses none. A mob's is the item's use
     /// duration less the ticks its use counter has run. None for armor stands
     /// and the dragon.
-    pub fn living_item_use_remaining(&self, living: LivingRef) -> Option<i32> {
-        match self.native_living_target(living)? {
+    pub fn living_item_use_remaining(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<i32> {
+        match self.native_living_target(lp, living)? {
             Target::Player => Some(
                 sunrise_gameplay_common::game::item_use_common::remaining_of(
-                    self.common.pl.using,
-                    self.common.pl.use_duration,
+                    lp.common.pl.using,
+                    lp.common.pl.use_duration,
                 ),
             ),
             Target::Guest(conn) => Some(self.server.lan.as_ref()?.play.get(&conn)?.use_remaining()),
-            Target::Mob(id) => self.mob_item_use_remaining(id),
+            Target::Mob(id) => self.mob_item_use_remaining(lp, id),
             _ => None,
         }
     }
@@ -188,12 +184,12 @@ impl crate::game::ServerGame<'_> {
     /// `ticks` are left; what reads the counter (a spear's stabs, a bow's draw)
     /// follows it. False when the entity uses nothing, and for armor stands and
     /// the dragon.
-    pub fn living_set_item_use_remaining(&mut self, living: LivingRef, ticks: i32) -> bool {
-        match self.native_living_target(living) {
-            Some(Target::Mob(id)) => self.mob_set_item_use_remaining(id, ticks),
+    pub fn living_set_item_use_remaining(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef, ticks: i32) -> bool {
+        match self.native_living_target(lp, living) {
+            Some(Target::Mob(id)) => self.mob_set_item_use_remaining(lp, id, ticks),
             Some(Target::Player) => sunrise_gameplay_common::game::item_use_common::set_remaining(
-                self.common.pl.using,
-                &mut self.common.pl.use_duration,
+                lp.common.pl.using,
+                &mut lp.common.pl.use_duration,
                 ticks,
             ),
             Some(Target::Guest(conn)) => self
@@ -219,12 +215,12 @@ impl crate::game::ServerGame<'_> {
     /// `release_using_item` or a goal ends it. False for a piglin with
     /// something in its off hand and a drinking witch, whose counter is their
     /// own timer.
-    pub fn living_start_using_item(&mut self, living: LivingRef, hand: Hand) -> bool {
-        match self.native_living_target(living) {
-            Some(Target::Mob(id)) => self.start_mob_using_item(id, hand),
+    pub fn living_start_using_item(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef, hand: Hand) -> bool {
+        match self.native_living_target(lp, living) {
+            Some(Target::Mob(id)) => self.start_mob_using_item(lp, id, hand),
             Some(Target::Player | Target::Guest(_)) => self
-                .native_living_as_player(living, |game, lp| {
-                    game.with_hand(hand, Self::start_using_item)
+                .native_living_as_player(lp, living, |game, lp| {
+                    game.with_hand(lp, hand, Self::start_using_item)
                 })
                 .unwrap_or(false),
             _ => false,
@@ -237,11 +233,11 @@ impl crate::game::ServerGame<'_> {
     /// false when none runs, for armor stands and the dragon, and for a player
     /// other than the acting one while another player acts. A mob's bow or
     /// trident has no release of its own, as in vanilla.
-    pub fn living_release_using_item(&mut self, living: LivingRef) -> bool {
-        match self.native_living_target(living) {
-            Some(Target::Mob(id)) => self.release_mob_using_item(id),
+    pub fn living_release_using_item(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef) -> bool {
+        match self.native_living_target(lp, living) {
+            Some(Target::Mob(id)) => self.release_mob_using_item(lp, id),
             Some(Target::Player | Target::Guest(_)) => self
-                .native_living_as_player(living, Self::release_using_item)
+                .native_living_as_player(lp, living, Self::release_using_item)
                 .unwrap_or(false),
             _ => false,
         }
@@ -256,7 +252,7 @@ impl crate::game::ServerGame<'_> {
     /// False for the other kinds, a dead player and a non-finite `damage`;
     /// the host wrapper refuses a stack the game cannot hold before this.
     pub fn living_set_riptiding(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         ticks: i32,
         damage: f32,
@@ -265,8 +261,8 @@ impl crate::game::ServerGame<'_> {
         if !damage.is_finite() {
             return false;
         }
-        self.native_living_as_player(living, |game, lp| {
-            let Some(p) = game.pl.player.as_mut() else {
+        self.native_living_as_player(lp, living, |game, lp| {
+            let Some(p) = lp.common.pl.player.as_mut() else {
                 return false;
             };
             let spinning = ticks > 0;
@@ -282,15 +278,15 @@ impl crate::game::ServerGame<'_> {
     /// waypoint a handle names, which is then tracked again. False for the
     /// dragon.
     pub(in crate::game::server_side) fn native_edit_waypoint_icon(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         edit: impl FnOnce(&mut Icon),
     ) -> bool {
-        match self.native_living_target(living) {
+        match self.native_living_target(lp, living) {
             Some(t @ (Target::Player | Target::Guest(_) | Target::Mob(_) | Target::Stand(_))) => {
-                let mut icon = self.waypoint_icon(t);
+                let mut icon = self.waypoint_icon(lp, t);
                 edit(&mut icon);
-                self.set_waypoint_icon(t, icon);
+                self.set_waypoint_icon(lp, t, icon);
                 true
             }
             _ => false,
@@ -299,13 +295,13 @@ impl crate::game::ServerGame<'_> {
     /// `Waypoint.Icon.style` of the waypoint a handle names, as
     /// `/waypoint modify <entity> style` sets it: a player's reaches the
     /// players it transmits to. False for the dragon.
-    pub fn living_set_waypoint_style(&mut self, living: LivingRef, style: &Identifier) -> bool {
-        self.native_edit_waypoint_icon(living, |icon| icon.style = style.clone())
+    pub fn living_set_waypoint_style(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef, style: &Identifier) -> bool {
+        self.native_edit_waypoint_icon(lp, living, |icon| icon.style = style.clone())
     }
     /// `Waypoint.Icon.color` of the waypoint a handle names: the RGB colour,
     /// or none to show a player in their team's colour. False for the dragon.
-    pub fn living_set_waypoint_color(&mut self, living: LivingRef, rgb: Option<u32>) -> bool {
-        self.native_edit_waypoint_icon(living, |icon| {
+    pub fn living_set_waypoint_color(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef, rgb: Option<u32>) -> bool {
+        self.native_edit_waypoint_icon(lp, living, |icon| {
             icon.color = rgb.map(|rgb| (rgb & 0xFF_FFFF) as i32);
         })
     }

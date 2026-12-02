@@ -74,9 +74,9 @@ impl ServerGame<'_> {
     /// mob's attribute at each push. A worn or held stack is read again only when it changed
     /// (`ItemStack.matches`, as `collectEquipmentChanges` asks), so a tick
     /// with the same gear reads no item data and allocates nothing.
-    pub fn refresh_gear_knockback_resistance(&mut self) {
+    pub fn refresh_gear_knockback_resistance(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let items = self.common.res.items();
-        for m in &mut self.common.lv.entities.mobs {
+        for m in &mut lp.common.lv.entities.mobs {
             let worn = GEAR.map(|(slot, _)| m.extra.slot_stack(slot));
             if worn.iter().all(Option::is_none) {
                 m.extra.gear_knockback = None;
@@ -265,9 +265,9 @@ impl ServerGame<'_> {
     /// further to blocks and 2 to entities. Its client reads the reach from
     /// these synced modifiers. The crouch modifier belongs to the server's
     /// effective transmit range, like the item's equipment modifier.
-    pub fn update_player_attributes(&mut self) {
-        let creative = self.common.mode_id() == 1;
-        let Some(p) = self.common.pl.player.as_mut() else {
+    pub fn update_player_attributes(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let creative = self.common.mode_id(&lp.common) == 1;
+        let Some(p) = lp.common.pl.player.as_mut() else {
             return;
         };
         // LivingEntity.aiStep's removeFrost reads the movement speed instance

@@ -15,18 +15,18 @@ impl Commands for crate::game::server_side::ServerAt<'_, '_> {
         broadcast_to_admins: bool,
     ) -> Result<(), mod_api::text::TextFormError> {
         let line = sunrise_sim::api_text::to_serialized_engine(&line)?;
-        CallbackOwner::call_host(|| self.g.native_feedback(line, broadcast_to_admins));
+        CallbackOwner::call_host(|| self.g.native_feedback(&mut *self.lp, line, broadcast_to_admins));
         Ok(())
     }
     fn failure(&mut self, line: Text) -> Result<(), mod_api::text::TextFormError> {
-        self.g.native_failure(sunrise_sim::api_text::to_serialized_engine(&line)?);
+        self.g.native_failure(&mut *self.lp, sunrise_sim::api_text::to_serialized_engine(&line)?);
         Ok(())
     }
     fn run_command(&mut self, line: &str) -> bool {
-        CallbackOwner::call_host(|| self.g.native_run_command(line))
+        CallbackOwner::call_host(|| self.g.native_run_command(&mut *self.lp, line))
     }
     fn run_command_with_output(&mut self, line: &str) -> mod_api::CommandResult {
-        CallbackOwner::call_host(|| self.g.native_run_command_with_output(line))
+        CallbackOwner::call_host(|| self.g.native_run_command_with_output(&mut *self.lp, line))
     }
     fn run_command_with_feedback(
         &mut self,
@@ -34,7 +34,7 @@ impl Commands for crate::game::server_side::ServerAt<'_, '_> {
         output: Sender<Result<CommandFeedback, TextFormError>>,
     ) -> bool {
         CallbackOwner::call_host(|| {
-            self.g.run_console_command(line, Some(Output::Stream(output)))
+            self.g.run_console_command(&mut *self.lp, line, Some(Output::Stream(output)))
                 .success
         })
     }
@@ -103,7 +103,7 @@ impl Players for crate::game::server_side::ServerAt<'_, '_> {
         PermissionLevel::from_level(i32::from(host.hub.default_permission(uuid, name)))
     }
     fn acting_player(&self) -> Option<PlayerRef> {
-        CallbackOwner::call_host(|| self.g.native_acting_player())
+        CallbackOwner::call_host(|| self.g.native_acting_player(&*self.lp))
     }
     fn singleplayer_profile(&self) -> Option<GameProfile<'_>> {
         self.g.native_singleplayer_profile()
@@ -141,7 +141,7 @@ impl Players for crate::game::server_side::ServerAtRef<'_, '_> {
         PermissionLevel::from_level(i32::from(host.hub.default_permission(uuid, name)))
     }
     fn acting_player(&self) -> Option<PlayerRef> {
-        CallbackOwner::call_host(|| self.g.native_acting_player())
+        CallbackOwner::call_host(|| self.g.native_acting_player(&*self.lp))
     }
     fn singleplayer_profile(&self) -> Option<GameProfile<'_>> {
         self.g.native_singleplayer_profile()

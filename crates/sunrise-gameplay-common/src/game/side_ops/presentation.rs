@@ -5,17 +5,17 @@ use {sunrise_sim::first_person_sim::Hand, sunrise_sim::first_person_sim::SwingAn
 
 pub trait PresentationSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     /// `LivingEntity.swing` with `getModifiedSwingDuration` after the item's `on_entity_swing` Part.
-    fn swing_hand(&mut self, hand: Hand, animation: SwingAnimation) {
-        self.try_swing_hand(hand, animation);
+    fn swing_hand(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, hand: Hand, animation: SwingAnimation) {
+        self.try_swing_hand(lp, hand, animation);
     }
 
     /// `swing(hand)` for the hand that acts, with the default animation. None while a mod's
     /// `PlayerRef::attack` runs `Player.attack`, which has no swing: the swing is its packet's.
-    fn swing_arm(&mut self) {
+    fn swing_arm(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
         if self.side_fake_action_unswung() {
             return;
         }
-        self.swing_hand(self.hand, SwingAnimation::DEFAULT);
+        self.swing_hand(lp, self.hand, SwingAnimation::DEFAULT);
     }
 
     #[inline(always)]
@@ -24,13 +24,13 @@ pub trait PresentationSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn try_swing_hand(&mut self, hand: Hand, animation: SwingAnimation) -> bool {
-        self.side_swing_hand(hand, animation)
+    fn try_swing_hand(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, hand: Hand, animation: SwingAnimation) -> bool {
+        self.side_swing_hand(lp, hand, animation)
     }
 
     #[inline(always)]
-    fn side_swing_hand(&mut self, hand: Hand, animation: SwingAnimation) -> bool {
-        <Self::State as SideOps>::side_swing_hand(self, hand, animation)
+    fn side_swing_hand(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, hand: Hand, animation: SwingAnimation) -> bool {
+        <Self::State as SideOps>::side_swing_hand(lp, self, hand, animation)
     }
 
     #[inline(always)]
@@ -77,8 +77,8 @@ pub trait PresentationSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
 
     #[allow(dead_code)]
     #[inline(always)]
-    fn side_memory_inputs(&self) -> MemoryInputs {
-        <Self::State as SideOps>::side_memory_inputs(self)
+    fn side_memory_inputs(&self, lp: &crate::game::Turn<Self::TurnSide>) -> MemoryInputs {
+        <Self::State as SideOps>::side_memory_inputs(lp, self)
     }
 
     #[inline(always)]
@@ -97,8 +97,8 @@ pub trait PresentationSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_pick_camera_id(&self) -> Option<u32> {
-        <Self::State as SideOps>::side_pick_camera_id(self)
+    fn side_pick_camera_id(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<u32> {
+        <Self::State as SideOps>::side_pick_camera_id(lp, self)
     }
 
     #[inline(always)]
@@ -117,8 +117,8 @@ pub trait PresentationSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_close_container(&mut self) {
-        <Self::State as SideOps>::side_close_container(self)
+    fn side_close_container(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        <Self::State as SideOps>::side_close_container(lp, self)
     }
 }
 impl<'__sg, T: crate::game::SideGame<'__sg>> PresentationSideGameExt<'__sg> for T {}
@@ -127,7 +127,7 @@ impl<'__sg, T: crate::game::SideGame<'__sg>> PresentationSideGameExt<'__sg> for 
 pub trait SideOps: Sized + crate::game::HasTurn {
     type Game<'g>;
 
-    fn side_swing_hand(game: &mut Self::Game<'_>, hand: Hand, animation: SwingAnimation) -> bool;
+    fn side_swing_hand(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, hand: Hand, animation: SwingAnimation) -> bool;
     fn side_fake_action_unswung(game: &Self::Game<'_>) -> bool;
     fn side_sound_event_names(game: &Self::Game<'_>) -> Vec<String>;
     fn side_sync_pack_tag_ids(game: &mut Self::Game<'_>);
@@ -137,13 +137,13 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     fn side_clear_render_caches(game: &mut Self::Game<'_>);
     fn side_expire_cracks(game: &mut Self::Game<'_>);
     fn side_update_spawner_display(game: &mut Self::Game<'_>, key: (i32, i32, i32)) -> bool;
-    fn side_memory_inputs(game: &Self::Game<'_>) -> MemoryInputs;
+    fn side_memory_inputs(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> MemoryInputs;
     fn side_memory_report(game: &Self::Game<'_>) -> MemoryReport;
     fn side_test_holder_padding(game: &Self::Game<'_>, pos: (i32, i32, i32)) -> i32;
     fn side_test_rotation(game: &Self::Game<'_>, pos: (i32, i32, i32)) -> Rotation;
-    fn side_pick_camera_id(game: &Self::Game<'_>) -> Option<u32>;
+    fn side_pick_camera_id(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<u32>;
     fn side_live_remote_camera_id(game: &Self::Game<'_>) -> Option<u32>;
     fn side_is_pick_camera(game: &Self::Game<'_>, id: u32) -> bool;
     fn side_outline_camera_kind(game: &Self::Game<'_>) -> EntityContextKind;
-    fn side_close_container(game: &mut Self::Game<'_>);
+    fn side_close_container(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
 }

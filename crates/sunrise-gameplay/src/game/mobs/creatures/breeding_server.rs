@@ -3,7 +3,7 @@ use super::*;
 impl crate::game::ServerGame<'_> {
     /// `Animal.finalizeSpawnChildFromBreeding` before the experience orb.
     pub(in crate::game) fn finalize_breeding(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         parent: &Mob,
         partner: u32,
         child: Option<&Mob>,
@@ -11,30 +11,26 @@ impl crate::game::ServerGame<'_> {
         reset_parent: bool,
     ) {
         if let Some(cause) = breeding_credit(&mut self.server.love_cause, parent.core.id, partner) {
-            let parent_view = self.mob_entity(parent);
-            let partner_view = self
-                .common
-                .lv
+            let parent_view = self.mob_entity(lp, parent);
+            let partner_view = lp.common.lv
                 .entities
                 .mobs
                 .iter()
                 .find(|m| m.core.id == partner)
-                .map(|m| self.mob_entity(m))
+                .map(|m| self.mob_entity(lp, m))
                 .unwrap_or_else(|| parent_view.clone());
-            let child_view = child.map(|child| self.mob_entity(child));
+            let child_view = child.map(|child| self.mob_entity(lp, child));
             let who = cause.map_or(
                 super::super::commands::Target::Player,
                 super::super::commands::Target::Guest,
             );
-            self.for_player(who, |g, lp| {
-                g.award_custom_stat("animals_bred", 1);
+            self.for_player(lp, who, |g, lp| {
+                g.award_custom_stat(lp, "animals_bred", 1);
                 g.trigger_bred(&parent_view, &partner_view, child_view.as_ref());
             });
         }
         if reset_parent
-            && let Some(p) = self
-                .common
-                .lv
+            && let Some(p) = lp.common.lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -43,9 +39,7 @@ impl crate::game::ServerGame<'_> {
             sunrise_sim::mobs::finalize::set_age(p, 6000, None);
             p.extra.in_love = 0;
         }
-        if let Some(q) = self
-            .common
-            .lv
+        if let Some(q) = lp.common.lv
             .entities
             .mobs
             .iter_mut()
@@ -56,7 +50,7 @@ impl crate::game::ServerGame<'_> {
         }
         // TurtleBreedGoal overrides Animal's finalization and never broadcasts hearts.
         if order == OrbOrder::BeforeChild && parent.species() != Species::Turtle {
-            self.mob_event_particles(parent.core.id, 18);
+            self.mob_event_particles(lp, parent.core.id, 18);
         }
     }
 }

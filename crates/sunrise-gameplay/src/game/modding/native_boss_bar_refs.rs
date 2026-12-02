@@ -21,7 +21,7 @@ impl ServerGame<'_> {
             .find(|b| b.uuid == bar.fields().uuid)
     }
 
-    fn boss_bar_edit(&mut self, bar: BossBarRef, edit: impl FnOnce(&mut BossBar)) -> bool {
+    fn boss_bar_edit(&mut self, lp: &mut crate::game::server_side::ServerTurn, bar: BossBarRef, edit: impl FnOnce(&mut BossBar)) -> bool {
         if self.boss_bar_state(bar).is_none() {
             return false;
         }
@@ -35,7 +35,7 @@ impl ServerGame<'_> {
         {
             edit(state);
         }
-        self.bossbars_changed();
+        self.bossbars_changed(lp);
         true
     }
 
@@ -78,15 +78,15 @@ impl ServerGame<'_> {
 
     /// `/bossbar add`: a new bar, visible, white, `progress`, at 0 of 100, with
     /// nobody added. None if the id is taken or invalid, or outside a server.
-    pub(in crate::game) fn create_boss_bar(&mut self, id: &str, name: Text) -> Option<BossBarRef> {
+    pub(in crate::game) fn create_boss_bar(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, name: Text) -> Option<BossBarRef> {
         let epoch = self.common.native_lifecycle.epoch()?;
         let id = Identifier::parse(id).ok()?;
         let id = format!("{}:{}", id.namespace(), id.path());
         if !self.common.is_logical_server() {
             return None;
         }
-        let uuid = self.add_custom_bossbar(&id, name.component())?;
-        self.bossbars_changed();
+        let uuid = self.add_custom_bossbar(lp, &id, name.component())?;
+        self.bossbars_changed(lp);
         Some(mod_api::__private::game::boss_bar_ref(epoch, uuid))
     }
 
@@ -184,11 +184,11 @@ impl ServerGame<'_> {
 
     /// `CustomBossEvent.setValue`: stored as given, as vanilla does; only the
     /// progress shown is kept between empty and full.
-    pub(in crate::game) fn boss_bar_set_value(&mut self, bar: BossBarRef, value: i32) -> bool {
+    pub(in crate::game) fn boss_bar_set_value(&mut self, lp: &mut crate::game::server_side::ServerTurn, bar: BossBarRef, value: i32) -> bool {
         let Some(id) = self.boss_bar_id(bar) else {
             return false;
         };
-        self.set_bossbar_value(&id, true, value);
+        self.set_bossbar_value(lp, &id, true, value);
         true
     }
 
@@ -199,11 +199,11 @@ impl ServerGame<'_> {
 
     /// `CustomBossEvent.setMax`: stored as given, and the value is kept. Only
     /// `/bossbar set max` limits it to 1 or more.
-    pub(in crate::game) fn boss_bar_set_max(&mut self, bar: BossBarRef, max: i32) -> bool {
+    pub(in crate::game) fn boss_bar_set_max(&mut self, lp: &mut crate::game::server_side::ServerTurn, bar: BossBarRef, max: i32) -> bool {
         let Some(id) = self.boss_bar_id(bar) else {
             return false;
         };
-        self.set_bossbar_value(&id, false, max);
+        self.set_bossbar_value(lp, &id, false, max);
         true
     }
 
@@ -263,12 +263,12 @@ impl ServerGame<'_> {
 
     /// `/bossbar remove` (`CustomBossEvents.remove`): the bar's viewers lose it
     /// and its handle goes stale.
-    pub(in crate::game) fn boss_bar_remove(&mut self, bar: BossBarRef) -> bool {
+    pub(in crate::game) fn boss_bar_remove(&mut self, lp: &mut crate::game::server_side::ServerTurn, bar: BossBarRef) -> bool {
         let Some(id) = self.boss_bar_id(bar) else {
             return false;
         };
         self.server.bosses.remove_bar(&id);
-        self.bossbars_changed();
+        self.bossbars_changed(lp);
         true
     }
 }

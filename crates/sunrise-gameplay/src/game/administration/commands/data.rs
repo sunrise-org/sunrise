@@ -79,23 +79,23 @@ impl crate::game::ServerGame<'_> {
 
     /// `NbtPredicate.getEntityTagToCompare`: the entity as saved. An entity
     /// in another level is read in the level that holds it.
-    pub fn command_target_nbt(&mut self, t: Target) -> Option<Tag> {
-        self.in_target_level(t, |g, lp| g.entity_nbt_in_level(t))
+    pub fn command_target_nbt(&mut self, lp: &mut crate::game::server_side::ServerTurn, t: Target) -> Option<Tag> {
+        self.in_target_level(lp, t, |g, lp| g.entity_nbt_in_level(lp, t))
             .flatten()
     }
     /// [`Self::entity_nbt`] of the player whose turn it is.
-    pub fn player_nbt(&mut self) -> Option<Tag> {
-        self.common.pl.player.as_ref()?;
-        self.sync_level();
+    pub fn player_nbt(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Option<Tag> {
+        lp.common.pl.player.as_ref()?;
+        self.sync_level(lp);
         let mut tag = self.common.level.player_tag(self.common.res.items());
-        if let Some(u) = self.saved_player_uuid() {
+        if let Some(u) = self.saved_player_uuid(lp) {
             set_key(&mut tag, "UUID", Tag::IntArray(u.to_vec()));
         }
         // Entity.saveWithoutId: the live `portalCooldown`, the player's own on its turn.
         set_key(
             &mut tag,
             "PortalCooldown",
-            Tag::Int(self.common.pl.portal_player.cooldown),
+            Tag::Int(lp.common.pl.portal_player.cooldown),
         );
         // NbtPredicate.getEntityTagToCompare: a player's held stack.
         let selected = self.common.level.selected_slot;
@@ -114,8 +114,8 @@ impl crate::game::ServerGame<'_> {
         }
         Some(tag)
     }
-    pub fn entity_nbt_in_level(&mut self, t: Target) -> Option<Tag> {
-        self.entity_tag_in_level(t, true)
+    pub fn entity_nbt_in_level(&mut self, lp: &mut crate::game::server_side::ServerTurn, t: Target) -> Option<Tag> {
+        self.entity_tag_in_level(lp, t, true)
     }
 
     /// `Entity.load` with `AbstractArrow.readAdditionalSaveData` on the resident arrow or
@@ -124,7 +124,7 @@ impl crate::game::ServerGame<'_> {
     /// random, UUID and tick count stay; so does what no save holds (its pierced
     /// entities, `inGroundTime`, fluid state). None when the data has no position.
     pub(in crate::game::server_side) fn load_resident_arrow(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         spectral: bool,
         tag: &Tag,
@@ -139,14 +139,14 @@ impl crate::game::ServerGame<'_> {
         set_key(&mut tag, "id", Tag::String(kind.into()));
         let (mut new, in_block) = entity_nbt::arrow_from_nbt(
             &tag,
-            self.saved_player_uuid(),
+            self.saved_player_uuid(lp),
             crate::game::dispenser::tipped_effect,
         )?;
         // Projectile.readAdditionalSaveData: `setOwner(EntityReference.read(..))`.
-        self.claim_owner(&mut new);
+        self.claim_owner(lp, &mut new);
         let last_state = in_block.and_then(|t| self.state_from_nbt(&t));
         let read = new.arrow.take()?;
-        self.common.lv.entities.projectiles.update(index, |p| {
+        lp.common.lv.entities.projectiles.update(index, |p| {
             p.kind = new.kind;
             p.core.position = new.core.position;
             // Entity.load: setOldPosAndRot.
@@ -181,7 +181,7 @@ impl crate::game::ServerGame<'_> {
         });
         Some(())
     }
-    pub(in crate::game) fn raw_mut(&mut self, t: Target) -> Option<&mut Tag> {
+    pub(in crate::game) fn raw_mut<'a>(&mut self, lp: &'a mut crate::game::server_side::ServerTurn, t: Target) -> Option<&'a mut Tag> {
         match t {
             Target::Player => Some(self.common.level.player_extra.get_or_insert_with(empty)),
             Target::Guest(conn) => self
@@ -209,24 +209,22 @@ impl crate::game::ServerGame<'_> {
             | Target::Other(id)
             | Target::Fangs(id)
             | Target::Cloud(id)
-            | Target::Bolt(id) => Some(self.common.lv.persist.raw.entry(id).or_insert_with(empty)),
+            | Target::Bolt(id) => Some(lp.common.lv.persist.raw.entry(id).or_insert_with(empty)),
             // `tags_of` reads these two from the same map and a falling
             // block from its saved compound; without these arms `/tag`
             // wrote nothing and still reported success.
             Target::Rocket(id) | Target::Trident(id) => {
-                Some(self.common.lv.persist.raw.entry(id).or_insert_with(empty))
+                Some(lp.common.lv.persist.raw.entry(id).or_insert_with(empty))
             }
             _ => None,
         }
     }
     /// Writes `t`'s `Tags`; false when its kind keeps no saved compound to
     /// write them to.
-    pub fn set_entity_tags(&mut self, t: Target, tags: &[String]) -> bool {
+    pub fn set_entity_tags(&mut self, lp: &mut crate::game::server_side::ServerTurn, t: Target, tags: &[String]) -> bool {
         if let Target::Falling(id) = t {
-            let uuid = self.uuid_for(id);
-            let Some(i) = self
-                .common
-                .lv
+            let uuid = self.uuid_for(lp, id);
+            let Some(i) = lp.common.lv
                 .entities
                 .falling
                 .iter()
@@ -234,7 +232,7 @@ impl crate::game::ServerGame<'_> {
             else {
                 return false;
             };
-            self.common.lv.entities.falling.update(i, |f| {
+            lp.common.lv.entities.falling.update(i, |f| {
                 let raw = &mut f.saved.get_or_insert_with(|| Box::new((uuid, empty()))).1;
                 set_key(
                     raw,
@@ -249,9 +247,7 @@ impl crate::game::ServerGame<'_> {
             return true;
         }
         if let Target::Spawner(id) = t {
-            let Some(i) = self
-                .common
-                .lv
+            let Some(i) = lp.common.lv
                 .entities
                 .ominous_spawners
                 .iter()
@@ -259,8 +255,7 @@ impl crate::game::ServerGame<'_> {
             else {
                 return false;
             };
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .ominous_spawners
                 .update(i, |spawner| {
@@ -283,7 +278,7 @@ impl crate::game::ServerGame<'_> {
                 });
             return true;
         }
-        let Some(raw) = self.raw_mut(t) else {
+        let Some(raw) = self.raw_mut(lp, t) else {
             return false;
         };
         // `Entity.saveWithoutId` writes `Tags` only for a nonempty live set:
@@ -307,11 +302,11 @@ impl crate::game::ServerGame<'_> {
     /// loaded output differs from the one it had (None inside when the tag
     /// does not decode). The block's own metadata comes from `comparator_data`.
     pub(in crate::game::server_side) fn load_comparator_output(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         p: [i32; 3],
         tag: &Tag,
     ) -> Option<Option<bool>> {
-        let mut input = self.comparator_data(p)?;
+        let mut input = self.comparator_data(lp, p)?;
         let before = input.get("OutputSignal").cloned();
         if let Some(value) = tag.get("OutputSignal") {
             set_key(&mut input, "OutputSignal", value.clone());
@@ -324,8 +319,7 @@ impl crate::game::ServerGame<'_> {
         let output = normalized.get("OutputSignal").cloned();
         if let Some(Tag::Int(value)) = output {
             let pos = sunrise_core::position::BlockPos::new(p[0], p[1], p[2]);
-            self.common
-                .lv
+            lp.common.lv
                 .block_ticks
                 .comparator_outputs
                 .insert(pos, value);
@@ -335,22 +329,18 @@ impl crate::game::ServerGame<'_> {
 
     /// `ComparatorBlockEntity.saveAdditional`: expose the circuit's live output,
     /// rather than keeping a second copy in the ordinary block entity map.
-    pub(in crate::game::server_side) fn comparator_data(&self, p: [i32; 3]) -> Option<Tag> {
-        if self.common.data_block_name(p) != "minecraft:comparator" {
+    pub(in crate::game::server_side) fn comparator_data(&self, lp: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> Option<Tag> {
+        if self.common.data_block_name(&lp.common, p) != "minecraft:comparator" {
             return None;
         }
         let pos = sunrise_core::position::BlockPos::new(p[0], p[1], p[2]);
-        let output = self
-            .common
-            .lv
+        let output = lp.common.lv
             .block_ticks
             .comparator_outputs
             .get(&pos)
             .copied()
             .or_else(|| {
-                let saved = self
-                    .common
-                    .lv
+                let saved = lp.common.lv
                     .world
                     .chunks
                     .get(&(p[0] >> 4, p[2] >> 4))?
@@ -383,19 +373,17 @@ impl crate::game::ServerGame<'_> {
 
     /// The `role`th provider of the command (`entity`, `block` or `storage`).
     pub(in crate::game::server_side) fn data_ref(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         ctx: &Context,
         role: usize,
     ) -> R<DataRef> {
         let prefix = if role == 0 { "target" } else { "source" };
-        self.data_ref_named(ctx, role, prefix)
+        self.data_ref_named(lp, ctx, role, prefix)
     }
     /// `PistonMovingBlockEntity.saveAdditional`, with full command metadata.
-    pub(in crate::game::server_side) fn moving_piston_data(&self, p: [i32; 3]) -> Option<Tag> {
+    pub(in crate::game::server_side) fn moving_piston_data(&self, lp: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> Option<Tag> {
         let pos = sunrise_core::position::BlockPos::new(p[0], p[1], p[2]);
-        let (_, piston) = self
-            .common
-            .lv
+        let (_, piston) = lp.common.lv
             .block_ticks
             .moving_pistons
             .iter()
@@ -403,7 +391,7 @@ impl crate::game::ServerGame<'_> {
         Some(self.common.moving_piston_to_nbt(pos, piston))
     }
     pub(in crate::game) fn data_ref_named(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         ctx: &Context,
         role: usize,
         prefix: &str,
@@ -420,23 +408,21 @@ impl crate::game::ServerGame<'_> {
                 let Some(Arg::Entity(sel)) = ctx.get(prefix).cloned() else {
                     return Err(err("argument.entity.notfound.entity", &[]));
                 };
-                let found = self.select(&sel);
+                let found = self.select(lp, &sel);
                 found
                     .first()
                     .map(|t| DataRef::Entity(*t))
                     .ok_or_else(|| err("argument.entity.notfound.entity", &[]))
             }
             "block" => {
-                let p = self.block_pos_arg(ctx, &format!("{prefix}Pos"))?;
-                if !self
-                    .common
-                    .lv
+                let p = self.block_pos_arg(lp, ctx, &format!("{prefix}Pos"))?;
+                if !lp.common.lv
                     .world
                     .block_entities
                     .contains_key(&(p[0], p[1], p[2]))
-                    && self.comparator_data(p).is_none()
-                    && self.common.pot_data(p).is_none()
-                    && self.moving_piston_data(p).is_none()
+                    && self.comparator_data(lp, p).is_none()
+                    && self.common.pot_data(&lp.common, p).is_none()
+                    && self.moving_piston_data(lp, p).is_none()
                 {
                     return Err(err("commands.data.block.invalid", &[]));
                 }
@@ -448,15 +434,15 @@ impl crate::game::ServerGame<'_> {
             },
         }
     }
-    pub fn data_of(&mut self, r: &DataRef) -> R<Tag> {
+    pub fn data_of(&mut self, lp: &mut crate::game::server_side::ServerTurn, r: &DataRef) -> R<Tag> {
         match r {
             // EntityDataAccessor.getData: Entity.saveWithoutId.
             DataRef::Entity(t) => self
-                .in_target_level(*t, |g, lp| g.entity_tag_in_level(*t, false))
+                .in_target_level(lp, *t, |g, lp| g.entity_tag_in_level(lp, *t, false))
                 .flatten()
                 .ok_or_else(|| err("argument.entity.notfound.entity", &[])),
             DataRef::Block(p) => self
-                .block_entity_nbt(*p)
+                .block_entity_nbt(lp, *p)
                 .ok_or_else(|| err("commands.data.block.invalid", &[])),
             DataRef::Storage(id) => Ok(self.common.score.storage.get(id)),
         }
@@ -464,12 +450,12 @@ impl crate::game::ServerGame<'_> {
     /// `BlockEntity.saveWithFullMetadata` of the block entity at `p`: no
     /// chunk-only keepPacked, and the lock and custom name the model does
     /// not hold. `None` where there is no block entity.
-    pub fn block_entity_nbt(&self, p: [i32; 3]) -> Option<Tag> {
+    pub fn block_entity_nbt(&self, lp: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> Option<Tag> {
         // A live moving piston is the level's block entity there (#9617).
-        if let Some(tag) = self.moving_piston_data(p) {
+        if let Some(tag) = self.moving_piston_data(lp, p) {
             return Some(tag);
         }
-        self.full_block_entity_data(p)
+        self.full_block_entity_data(lp, p)
     }
     /// `BlockEntity.saveWithFullMetadata` of the stored block entity at `p`,
     /// for [`Self::block_entity_nbt`].
@@ -477,16 +463,14 @@ impl crate::game::ServerGame<'_> {
     /// entry gets what the model keeps outside it: the hopper's
     /// `TransferCooldown` (`HopperBlockEntity.saveAdditional`), the custom
     /// name and the pending loot table.
-    pub(in crate::game::server_side) fn full_block_entity_data(&self, p: [i32; 3]) -> Option<Tag> {
-        if let Some(tag) = self.comparator_data(p).or_else(|| self.common.pot_data(p)) {
+    pub(in crate::game::server_side) fn full_block_entity_data(&self, lp: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> Option<Tag> {
+        if let Some(tag) = self.comparator_data(lp, p).or_else(|| self.common.pot_data(&lp.common, p)) {
             return Some(tag);
         }
         let key = (p[0], p[1], p[2]);
-        let name = self.common.data_block_name(p);
-        let e = self.common.lv.world.block_entities.get(&key)?;
-        let pending = self
-            .common
-            .lv
+        let name = self.common.data_block_name(&lp.common, p);
+        let e = lp.common.lv.world.block_entities.get(&key)?;
+        let pending = lp.common.lv
             .world
             .chunks
             .get(&(key.0 >> 4, key.2 >> 4))
@@ -498,18 +482,18 @@ impl crate::game::ServerGame<'_> {
             e,
             &name,
             save::block_entity_encode::DataFields {
-                lock: self.common.lv.world.block_lock(key),
-                custom_name: self.common.lv.world.block_names.get(&key),
+                lock: lp.common.lv.world.block_lock(key),
+                custom_name: lp.common.lv.world.block_names.get(&key),
                 pending,
-                hopper_cooldown: (name == "minecraft:hopper").then(|| self.hopper_cooldown(key)),
+                hopper_cooldown: (name == "minecraft:hopper").then(|| self.hopper_cooldown(lp, key)),
             },
             items,
-            |row| self.capture_block_entity_payload(key, &name, row, items),
+            |row| self.capture_block_entity_payload(lp, key, &name, row, items),
         );
         // Over the NBT it was loaded from, as the chunk save and a loot roll read it.
         Some(
             sunrise_gameplay_common::game::spill_common::live_full_metadata(
-                &self.common.lv.world,
+                &lp.common.lv.world,
                 key,
                 e,
                 &name,
@@ -521,44 +505,44 @@ impl crate::game::ServerGame<'_> {
     /// `BlockEntity.loadWithComponents` for the block entity at `key` from its full saved
     /// `tag` (id and position included): false when the tag doesn't decode.
     pub(in crate::game::server_side) fn load_block_entity_data(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         tag: &Tag,
     ) -> bool {
-        let state = self.common.lv.world.block(key.0, key.1, key.2);
+        let state = lp.common.lv.world.block(key.0, key.1, key.2);
         let name = &self.common.res.facts().get(state).name;
-        let previous = self.common.lv.world.block_entities.get(&key);
+        let previous = lp.common.lv.world.block_entities.get(&key);
         let Some((_, mut new)) = save::decode_block_entity_replacing(tag, name, previous) else {
             return false;
         };
-        self.take_loot_table(key, tag, &mut new);
-        self.common.load_block_name(key, &new, tag);
-        self.common.lv.world.block_entities.insert(key, new);
-        self.common.lv.world.set_block_lock(key, tag);
+        self.take_loot_table(lp, key, tag, &mut new);
+        self.common.load_block_name(&mut lp.common, key, &new, tag);
+        lp.common.lv.world.block_entities.insert(key, new);
+        lp.common.lv.world.set_block_lock(key, tag);
         true
     }
     /// What `BlockDataAccessor.setData` tells the world after a load: `setChanged` and
     /// `sendBlockUpdated(3)`, even when the block state stays the same.
-    pub(in crate::game::server_side) fn block_entity_updated(&mut self, key: (i32, i32, i32)) {
-        if self.defer_unpublished_block_entity_update(key) {
+    pub(in crate::game::server_side) fn block_entity_updated(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: (i32, i32, i32)) {
+        if self.defer_unpublished_block_entity_update(lp, key) {
             return;
         }
-        self.mark_block_entity_updated(key);
-        let state = self.common.lv.world.block(key.0, key.1, key.2);
+        self.mark_block_entity_updated(lp, key);
+        let state = lp.common.lv.world.block(key.0, key.1, key.2);
         // Redraw what shows the block entity (signs, banners).
-        let _ = self.common.lv.world.set(key.0, key.1, key.2, state);
+        let _ = lp.common.lv.world.set(key.0, key.1, key.2, state);
     }
-    pub(in crate::game::server_side) fn data_name(&self, r: &DataRef) -> Text {
+    pub(in crate::game::server_side) fn data_name(&self, lp: &crate::game::server_side::ServerTurn, r: &DataRef) -> Text {
         match r {
-            DataRef::Entity(t) => self.target_name(*t),
+            DataRef::Entity(t) => self.target_name(lp, *t),
             DataRef::Block(p) => Text::literal(format!("{}, {}, {}", p[0], p[1], p[2])),
             DataRef::Storage(id) => Text::literal(id.clone()),
         }
     }
-    pub(in crate::game::server_side) fn modified_text(&self, r: &DataRef) -> Text {
+    pub(in crate::game::server_side) fn modified_text(&self, lp: &crate::game::server_side::ServerTurn, r: &DataRef) -> Text {
         match r {
             DataRef::Entity(_) => {
-                Text::translate("commands.data.entity.modified", &[self.data_name(r)])
+                Text::translate("commands.data.entity.modified", &[self.data_name(lp, r)])
             }
             DataRef::Block(p) => Text::translate(
                 "commands.data.block.modified",
@@ -574,11 +558,11 @@ impl crate::game::ServerGame<'_> {
             ),
         }
     }
-    pub(in crate::game::server_side) fn query_text(&self, r: &DataRef, data: &Tag) -> Text {
+    pub(in crate::game::server_side) fn query_text(&self, lp: &crate::game::server_side::ServerTurn, r: &DataRef, data: &Tag) -> Text {
         let pretty = snbt::pretty(data);
         match r {
             DataRef::Entity(_) => {
-                Text::translate("commands.data.entity.query", &[self.data_name(r), pretty])
+                Text::translate("commands.data.entity.query", &[self.data_name(lp, r), pretty])
             }
             DataRef::Block(p) => Text::translate(
                 "commands.data.block.query",
@@ -596,7 +580,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game::server_side) fn get_text(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         r: &DataRef,
         path: &NbtPath,
         scale: f64,
@@ -609,7 +593,7 @@ impl crate::game::ServerGame<'_> {
         );
         match r {
             DataRef::Entity(_) => {
-                Text::translate("commands.data.entity.get", &[p, self.data_name(r), s, v])
+                Text::translate("commands.data.entity.get", &[p, self.data_name(lp, r), s, v])
             }
             DataRef::Block(b) => Text::translate(
                 "commands.data.block.get",
@@ -637,30 +621,30 @@ impl crate::game::ServerGame<'_> {
         };
         NbtPath::parse(text).map_err(path_error)
     }
-    pub(in crate::game::server_side) fn cmd_data(&mut self, id: &str, ctx: &Context) -> R<i32> {
-        let target = self.data_ref(ctx, 0)?;
+    pub(in crate::game::server_side) fn cmd_data(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
+        let target = self.data_ref(lp, ctx, 0)?;
         // An entity in another level is read and written in the level that
         // holds it.
         if let DataRef::Entity(t) = &target {
             let t = *t;
             let target = target.clone();
-            return match self.in_target_level(t, |g, lp| g.cmd_data_in(id, ctx, target)) {
+            return match self.in_target_level(lp, t, |g, lp| g.cmd_data_in(lp, id, ctx, target)) {
                 Some(r) => r,
                 None => Err(err("argument.entity.notfound.entity", &[])),
             };
         }
-        self.cmd_data_in(id, ctx, target)
+        self.cmd_data_in(lp, id, ctx, target)
     }
     /// `DataCommands.mergeData`: literal values keep the modern argument
     /// parser's decoded Tag contract through execution.
-    pub fn cmd_data_in(&mut self, id: &str, ctx: &Context, target: DataRef) -> R<i32> {
+    pub fn cmd_data_in(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context, target: DataRef) -> R<i32> {
         match id {
             "data.merge" => {
                 let Some(Arg::Str(nbt)) = ctx.get("nbt") else {
                     return Ok(0);
                 };
                 let nbt = sunrise_command::snbt::parse_fully(nbt)?;
-                let old = self.data_of(&target)?;
+                let old = self.data_of(lp, &target)?;
                 if sunrise_game_data::nbt_path::too_deep(&nbt, 0) {
                     return Err(err("arguments.nbtpath.too_deep", &[]));
                 }
@@ -668,15 +652,15 @@ impl crate::game::ServerGame<'_> {
                 if old == result {
                     return Err(err("commands.data.merge.failed", &[]));
                 }
-                self.set_data_of(&target, result)?;
-                let message = self.modified_text(&target);
-                self.feedback(message);
+                self.set_data_of(lp, &target, result)?;
+                let message = self.modified_text(lp, &target);
+                self.feedback(lp, message);
                 Ok(1)
             }
             "data.get" => {
-                let data = self.data_of(&target)?;
+                let data = self.data_of(lp, &target)?;
                 if ctx.get("path").is_none() {
-                    let message = self.query_text(&target, &data);
+                    let message = self.query_text(lp, &target, &data);
                     self.system_feedback(message);
                     return Ok(1);
                 }
@@ -684,39 +668,39 @@ impl crate::game::ServerGame<'_> {
                 let tag = data_cmd::single_tag(&path, &data)?;
                 if let Some(Arg::Double(scale)) = ctx.get("scale") {
                     let value = data_cmd::scaled_value(&tag, &path, *scale)?;
-                    let message = self.get_text(&target, &path, *scale, value);
+                    let message = self.get_text(lp, &target, &path, *scale, value);
                     self.system_feedback(message);
                     return Ok(value);
                 }
                 let value = data_cmd::get_value(&tag, &path)?;
-                let message = self.query_text(&target, &tag);
+                let message = self.query_text(lp, &target, &tag);
                 self.system_feedback(message);
                 Ok(value)
             }
             "data.remove" => {
                 let path = self.path_arg(ctx, "path")?;
-                let mut data = self.data_of(&target)?;
+                let mut data = self.data_of(lp, &target)?;
                 let count = path.remove(&mut data);
                 if count == 0 {
                     return Err(err("commands.data.merge.failed", &[]));
                 }
-                self.set_data_of(&target, data)?;
-                let message = self.modified_text(&target);
-                self.feedback(message);
+                self.set_data_of(lp, &target, data)?;
+                let message = self.modified_text(lp, &target);
+                self.feedback(lp, message);
                 Ok(count as i32)
             }
-            "data.modify" => self.cmd_data_modify(ctx, target),
+            "data.modify" => self.cmd_data_modify(lp, ctx, target),
             _ => Err(err("command.failed", &[])),
         }
     }
     /// A message sent without the feedback gamerule check (`sendSuccess(.., false)`).
-    pub(in crate::game::server_side) fn system_feedback(&mut self, message: Text) {
-        self.feedback(message);
+    pub(in crate::game::server_side) fn system_feedback(&mut self, lp: &mut crate::game::server_side::ServerTurn, message: Text) {
+        self.feedback(lp, message);
     }
     /// `DataCommands.manipulateData`: literal sources use the same SNBT
     /// decode contract as command admission; stored sources are unchanged.
     pub(in crate::game::server_side) fn cmd_data_modify(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         ctx: &Context,
         target: DataRef,
     ) -> R<i32> {
@@ -748,7 +732,7 @@ impl crate::game::ServerGame<'_> {
         } else if ctx.get("provider").is_some() {
             // `LootContextSources`' compute source: the provider's value in the
             // command's loot context, as a one-tag source.
-            let compute = self.compute_context(ctx)?;
+            let compute = self.compute_context(lp, ctx)?;
             let integer = ctx.literals.iter().any(|l| l == "integer");
             let registry = if integer {
                 "minecraft:context_int_provider"
@@ -758,18 +742,18 @@ impl crate::game::ServerGame<'_> {
             let (_, provider) = self.provider_arg(ctx, registry)?;
             if integer {
                 // ContextIntProvider.getInt: an ArithmeticException reads as 0.
-                let value = self.provider_int(&provider, &compute).unwrap_or(0);
+                let value = self.provider_int(lp, &provider, &compute).unwrap_or(0);
                 vec![Tag::Int(value)]
             } else {
                 // ContextFloatProvider.getFloat: a failure or a non-finite
                 // value reads as 0.
-                let value = self.provider_float(&provider, &compute).unwrap_or(0.0);
+                let value = self.provider_float(lp, &provider, &compute).unwrap_or(0.0);
                 let value = if value.is_finite() { value } else { 0.0 };
                 vec![Tag::Float(value.to_bits())]
             }
         } else {
-            let source = self.data_ref(ctx, 1)?;
-            let data = self.data_of(&source)?;
+            let source = self.data_ref(lp, ctx, 1)?;
+            let data = self.data_of(lp, &source)?;
             let tags = if ctx.get("sourcePath").is_some() {
                 self.path_arg(ctx, "sourcePath")?
                     .get(&data)
@@ -800,7 +784,7 @@ impl crate::game::ServerGame<'_> {
                 tags
             }
         };
-        let mut data = self.data_of(&target)?;
+        let mut data = self.data_of(lp, &target)?;
         let changed = data_cmd::modify(op, &mut data, &target_path, &sources)?;
         if changed == 0 {
             // StorageDataAccessor.getData is the stored compound itself: an
@@ -812,15 +796,15 @@ impl crate::game::ServerGame<'_> {
             }
             return Err(err("commands.data.merge.failed", &[]));
         }
-        self.set_data_of(&target, data)?;
-        let message = self.modified_text(&target);
-        self.feedback(message);
+        self.set_data_of(lp, &target, data)?;
+        let message = self.modified_text(lp, &target);
+        self.feedback(lp, message);
         Ok(changed as i32)
     }
 
     // ---- /tag ------------------------------------------------------------
 
-    pub(in crate::game::server_side) fn cmd_tag(&mut self, id: &str, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_tag(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
         let targets = self.entities(ctx, "targets", false)?;
         let name = match ctx.get("name") {
             Some(Arg::Str(n)) => n.clone(),
@@ -829,7 +813,7 @@ impl crate::game::ServerGame<'_> {
         let mut tracker = Tracker::default();
         let holder = |g: &Self, t: Target| Holder {
             name: String::new(),
-            text: g.target_name(t),
+            text: g.target_name(lp, t),
             display: None,
         };
         // A natural knot is listed but keeps no tags yet: `tag add`/`remove` leave it out.
@@ -847,7 +831,7 @@ impl crate::game::ServerGame<'_> {
                     let added = tags.len() < 1024 && !tags.contains(&name);
                     if added {
                         tags.push(name.clone());
-                        self.set_entity_tags(t, &tags);
+                        self.set_entity_tags(lp, t, &tags);
                     }
                     tracker.track(&h, i32::from(added));
                 }
@@ -856,7 +840,7 @@ impl crate::game::ServerGame<'_> {
                     tags.retain(|x| x != &name);
                     let removed = tags.len() != before;
                     if removed {
-                        self.set_entity_tags(t, &tags);
+                        self.set_entity_tags(lp, t, &tags);
                     }
                     tracker.track(&h, i32::from(removed));
                 }
@@ -958,28 +942,28 @@ impl crate::game::ServerGame<'_> {
                 };
                 // `TagCommand.listTags` reports with `sendFeedback(source, false, …)`:
                 // the operators are not told, unlike `addTag`/`removeTag` (`true`).
-                self.feedback_unbroadcast(message);
+                self.feedback_unbroadcast(lp, message);
                 return Ok(count as i32);
             }
         }?;
-        self.feedback(message);
+        self.feedback(lp, message);
         Ok(total)
     }
 
     // ---- /summon ---------------------------------------------------------
 
     /// The `summon <entity> <pos> <nbt>` form.
-    pub fn summon_with_nbt(&mut self, kind: &str, pos: [f64; 3], nbt: &str) -> R<Option<Target>> {
+    pub fn summon_with_nbt(&mut self, lp: &mut crate::game::server_side::ServerTurn, kind: &str, pos: [f64; 3], nbt: &str) -> R<Option<Target>> {
         let (tag, _) = parse_snbt(nbt).map_err(|e| err("argument.nbt.invalid", &[&e]))?;
         let Tag::Compound(nbt) = tag else {
             return Err(err("argument.nbt.expected.compound", &[]));
         };
-        self.summon_from_compound(kind, pos, nbt)
+        self.summon_from_compound(lp, kind, pos, nbt)
     }
 
     /// `SummonCommand.createEntity` with explicit NBT, shared by commands and level handles.
     pub(in crate::game) fn summon_from_compound(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         kind: &str,
         pos: [f64; 3],
         nbt: Compound,
@@ -990,7 +974,7 @@ impl crate::game::ServerGame<'_> {
         if matches!(kind, "minecraft:player" | "minecraft:fishing_bobber") {
             return Err(err("entity.not_summonable", &[&kind]));
         }
-        let peaceful = self.difficulty_id() == 0;
+        let peaceful = self.difficulty_id(lp) == 0;
         if peaceful
             && self
                 .common
@@ -1029,17 +1013,17 @@ impl crate::game::ServerGame<'_> {
         if self
             .summon_tree_uuids(tree.tag())
             .into_iter()
-            .any(|u| self.is_loaded_uuid_in_level(u))
+            .any(|u| self.is_loaded_uuid_in_level(lp, u))
         {
             return Err(err("commands.summon.failed.uuid", &[]));
         }
-        let from = self.common.lv.entities.mobs.len();
-        let canceled = self.common.lv.persist.joins_canceled;
-        let target = self.spawn_staged_entity_from_nbt(tree);
-        self.admit_new_mobs(from);
+        let from = lp.common.lv.entities.mobs.len();
+        let canceled = lp.common.lv.persist.joins_canceled;
+        let target = self.spawn_staged_entity_from_nbt(lp, tree);
+        self.admit_new_mobs(lp, from);
         // A mod kept the entity out: tryAddFreshEntityWithPassengers is false.
-        if self.common.lv.persist.joins_canceled != canceled
-            && target.is_none_or(|t| self.target_position(t).is_none())
+        if lp.common.lv.persist.joins_canceled != canceled
+            && target.is_none_or(|t| self.target_position(lp, t).is_none())
         {
             return Err(err("commands.summon.failed.uuid", &[]));
         }

@@ -35,7 +35,7 @@ impl CriterionContext for NativeCriterion<'_> {
 impl crate::game::ServerGame<'_> {
     /// Runs the borrowed matcher for this custom trigger in the target player's level.
     pub(in crate::game) fn player_trigger_criterion(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         trigger: &Identifier,
         test: &mut dyn CriterionTest,
@@ -47,39 +47,39 @@ impl crate::game::ServerGame<'_> {
         if adv::is_builtin_trigger(trigger) {
             return Err(TriggerCriterionError::BuiltinTrigger);
         }
-        self.with_criterion_player(player, |g, lp| g.trigger_mod_criteria(trigger, test))?
+        self.with_criterion_player(lp, player, |g, lp| g.trigger_mod_criteria(lp, trigger, test))?
     }
 
     /// Fire only `default_block_use` for a use a mod handled.
     pub(in crate::game) fn player_trigger_block_use(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         pos: [i32; 3],
     ) -> Result<(), TriggerCriterionError> {
-        self.with_criterion_player(player, |g, lp| {
-            g.trigger_block_use("minecraft:default_block_use", pos, None)
+        self.with_criterion_player(lp, player, |g, lp| {
+            g.trigger_block_use(lp, "minecraft:default_block_use", pos, None)
         })?
     }
 
     /// Fire only `item_used_on_block` against the pre-use snapshot.
     pub(in crate::game) fn player_trigger_item_used_on_block(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         pos: [i32; 3],
         original: &sunrise_items::items::ItemStack,
     ) -> Result<(), TriggerCriterionError> {
-        self.with_criterion_player(player, |g, lp| {
-            g.trigger_block_use("minecraft:item_used_on_block", pos, Some(original))
+        self.with_criterion_player(lp, player, |g, lp| {
+            g.trigger_block_use(lp, "minecraft:item_used_on_block", pos, Some(original))
         })?
     }
 
     /// The same consume_item criterion path food and potions use, in the player's level.
     pub(in crate::game) fn player_trigger_consume_item(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         stack: &sunrise_items::items::ItemStack,
     ) -> Result<(), TriggerCriterionError> {
-        self.with_criterion_player(player, |g, lp| g.trigger_item("minecraft:consume_item", stack))
+        self.with_criterion_player(lp, player, |g, lp| g.trigger_item("minecraft:consume_item", stack))
     }
 
     /// Fire in the player's own level; each predicate decides which world facts it needs.
@@ -92,24 +92,24 @@ impl crate::game::ServerGame<'_> {
             return Err(TriggerCriterionError::NotServer);
         }
         let target = self
-            .player_handle_read(player)
-            .and_then(|_| self.native_entity_target(player.entity()))
+            .player_handle_read(lp, player)
+            .and_then(|_| self.native_entity_target(lp, player.entity()))
             .ok_or(TriggerCriterionError::PlayerUnavailable)?;
-        self.for_player(target, fire)
+        self.for_player(lp, target, fire)
             .ok_or(TriggerCriterionError::PlayerUnavailable)
     }
 
     /// `trigger` for a mod's trigger, for the player in place.
     fn trigger_mod_criteria(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         trigger: &str,
         test: &mut dyn CriterionTest,
     ) -> Result<(), TriggerCriterionError> {
-        self.load_advancements();
+        self.load_advancements(lp);
         if !self.common.adv.tree.by_trigger.contains_key(trigger) {
             return Ok(());
         }
-        let me = self.player_entity_for(trigger);
+        let me = self.player_entity_for(lp, trigger);
         let player = adv::Entities {
             this: Some(&me),
             origin: me.position,
@@ -120,10 +120,10 @@ impl crate::game::ServerGame<'_> {
         };
         let mut refused = None;
         // The level's random is lent to the tests and given back advanced, as a loot roll does.
-        let mut random = self.common.lv.world.random.clone();
+        let mut random = lp.common.lv.world.random.clone();
         let loot = self.server.server_loot.0.get();
-        let clocks = self.loot_clock_ticks();
-        self.trigger_custom(trigger, |criterion, world| {
+        let clocks = self.loot_clock_ticks(&lp.common);
+        self.trigger_custom(lp, trigger, |criterion, world| {
             if refused.is_some() {
                 return false;
             }
@@ -157,7 +157,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         });
-        self.common.lv.world.random = random;
+        lp.common.lv.world.random = random;
         refused.map_or(Ok(()), Err)
     }
 }

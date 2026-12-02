@@ -51,7 +51,7 @@ impl crate::game::ServerGame<'_> {
         sunrise_sim::menu::GrindstonePlaceEdits { output, xp }
     }
     pub(in crate::game) fn api_grindstone_take(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         entity: i32,
         pos: [i32; 3],
@@ -64,8 +64,8 @@ impl crate::game::ServerGame<'_> {
             take.xp
         } else {
             let amount = take.vanilla_amount(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&self, lp)));
-            self.journal_level_random();
-            sunrise_sim::stations::grindstone_xp_roll(amount, &mut self.common.lv.world.random)
+            self.journal_level_random(lp);
+            sunrise_sim::stations::grindstone_xp_roll(amount, &mut lp.common.lv.world.random)
                 as i32
         };
         let Ok([top, bottom]) = [take.top.as_ref(), take.bottom.as_ref()].try_into_api() else {

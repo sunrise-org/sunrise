@@ -5,23 +5,23 @@ use sunrise_protocol::packets::play;
 
 impl crate::game::ServerGame<'_> {
     /// `MinecartCommandBase.onUpdated`: copy command and last output into synched data.
-    pub(in crate::game::server_side) fn cart_command_updated(&mut self, id: u32) {
-        self.common.edit_command_cart(id, |c| {
+    pub(in crate::game::server_side) fn cart_command_updated(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
+        self.common.edit_command_cart(&mut lp.common, id, |c| {
             c.synced_command.clone_from(&c.command.command);
             c.sync_command_output();
         });
     }
 
     /// `BaseCommandBlock.performCommand` for the cart: false when it already ran this game tick.
-    pub fn perform_cart_command(&mut self, id: u32) -> bool {
-        let game_time = self.common.lv.world.game_time;
+    pub fn perform_cart_command(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) -> bool {
+        let game_time = lp.common.lv.world.game_time;
         let rules_work = self
             .common
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::COMMAND_BLOCKS_WORK);
-        let dimension = self.common.lv.dim;
-        let Some(prepared) = self.common.edit_command_cart(id, |c| {
+        let dimension = lp.common.lv.dim;
+        let Some(prepared) = self.common.edit_command_cart(&mut lp.common, id, |c| {
             use std::ops::ControlFlow::{Break, Continue};
             if c.command.last_execution == game_time {
                 return Break(false);
@@ -62,11 +62,11 @@ impl crate::game::ServerGame<'_> {
             std::ops::ControlFlow::Continue(command) => command,
         };
         if let Some((command, source)) = command {
-            let successes = self.run_as_game_master(&command, source);
+            let successes = self.run_as_game_master(lp, &command, source);
             self.common
-                .edit_command_cart(id, |c| c.command.success_count = successes);
+                .edit_command_cart(&mut lp.common, id, |c| c.command.success_count = successes);
         }
-        self.common.edit_command_cart(id, |c| {
+        self.common.edit_command_cart(&mut lp.common, id, |c| {
             c.command.last_execution = if c.command.update_last_execution {
                 game_time
             } else {
@@ -78,11 +78,11 @@ impl crate::game::ServerGame<'_> {
 
     /// `CloseableCommandBlockSource.sendSystemMessage` for the cart.
     pub(in crate::game::server_side) fn cart_command_output(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         format: impl FnOnce(Text) -> Text,
     ) {
-        let updated = self.common.edit_command_cart(id, |c| {
+        let updated = self.common.edit_command_cart(&mut lp.common, id, |c| {
             if !c.command.track_output {
                 return false;
             }
@@ -91,25 +91,25 @@ impl crate::game::ServerGame<'_> {
             true
         });
         if updated == Some(true) {
-            self.cart_command_updated(id);
+            self.cart_command_updated(lp, id);
         }
     }
 
     /// `CommandSourceStack.sendSuccess` for a command minecart.
-    pub(in crate::game::server_side) fn cart_command_success(&mut self, id: u32, message: Text) {
+    pub(in crate::game::server_side) fn cart_command_success(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, message: Text) {
         if self
             .common
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::SEND_COMMAND_FEEDBACK)
         {
-            self.cart_command_output(id, |timestamp| timestamp.append(message));
+            self.cart_command_output(lp, id, |timestamp| timestamp.append(message));
         }
     }
 
     /// `ServerGamePacketListenerImpl.handleSetCommandMinecart` for a guest.
     pub(in crate::game::server_side) fn lan_set_command_minecart(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         p: play::SetCommandMinecart,
     ) {
@@ -122,18 +122,18 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let allowed = g.abilities.instabuild && g.permission >= 2;
-        self.as_guest_messaged(conn, |game, lp| {
+        self.as_guest_messaged(lp, conn, |game, lp| {
             if allowed {
-                game.apply_cart_command(p.entity as u32, p.command, p.track_output);
+                game.apply_cart_command(lp, p.entity as u32, p.command, p.track_output);
             } else {
-                game.server_system_message(Text::translate("advMode.notAllowed", &[]));
+                game.server_system_message(lp, Text::translate("advMode.notAllowed", &[]));
             }
         });
     }
 
     /// What `handleSetCommandMinecart` does once the player may edit the cart.
     pub(in crate::game::server_side) fn apply_cart_command(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         command: String,
         track_output: bool,
@@ -145,7 +145,7 @@ impl crate::game::ServerGame<'_> {
             .bool_at(sunrise_game_data::gamerules::vanilla::COMMAND_BLOCKS_WORK);
         if self
             .common
-            .edit_command_cart(id, |c| {
+            .edit_command_cart(&mut lp.common, id, |c| {
                 c.command.set_command(&command);
                 c.command.track_output = track_output;
                 if !track_output {
@@ -157,7 +157,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         if enabled {
-            self.cart_command_updated(id);
+            self.cart_command_updated(lp, id);
         }
         if !command.is_empty() {
             let key = if enabled {
@@ -165,7 +165,7 @@ impl crate::game::ServerGame<'_> {
             } else {
                 "advMode.setCommand.disabled"
             };
-            self.server_system_message(Text::translate(key, &[Text::literal(command)]));
+            self.server_system_message(lp, Text::translate(key, &[Text::literal(command)]));
         }
     }
 }

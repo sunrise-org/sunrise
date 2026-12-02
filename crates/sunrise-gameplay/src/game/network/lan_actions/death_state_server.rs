@@ -4,7 +4,7 @@ use sunrise_gameplay_common::game::lan_actions::death_state::FatalSource;
 impl crate::game::ServerGame<'_> {
     /// A veto belongs to the guest's living body, not its replaceable combat history.
     pub(in crate::game::server_side) fn guest_death_canceled(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         conn: u32,
         fatal: Option<&FatalSource>,
@@ -31,7 +31,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let entity = guest.entity_id as u32;
-        let acting = self.server.pl.lan_acting == Some(conn);
+        let acting = lp.pl.lan_acting == Some(conn);
         let source = fatal.source();
         let weapon = fatal.weapon().and_then(|stack| stack.try_into_api().ok());
         let mut cancel = false;
@@ -44,7 +44,7 @@ impl crate::game::ServerGame<'_> {
         );
         if cancel {
             let acting_health = if acting {
-                self.common.pl.player.as_mut().map(|body| {
+                lp.common.pl.player.as_mut().map(|body| {
                     body.health.dead = false;
                     body.health.health()
                 })
@@ -68,18 +68,18 @@ impl crate::game::ServerGame<'_> {
     /// The fatal source of a guest's death, read before `living_death` and
     /// kept for the drops and the death's tail.
     pub(in crate::game::server_side) fn guest_fatal_source(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         gi: usize,
         conn: u32,
     ) -> FatalSource {
-        let (damage_type, causing) = self.guest_damage_source(conn);
+        let (damage_type, causing) = self.guest_damage_source(lp, conn);
         let guest = self
             .server
             .lan
             .as_ref()
             .and_then(|host| host.hub.guests.get(gi));
-        let body = if self.server.pl.lan_acting == Some(conn) {
-            self.common.pl.player.as_deref()
+        let body = if lp.pl.lan_acting == Some(conn) {
+            lp.common.pl.player.as_deref()
         } else {
             guest.and_then(|guest| guest.motion.as_deref())
         };

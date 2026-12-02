@@ -12,9 +12,9 @@ use sunrise_sim::mobs::Damage;
 
 impl crate::game::ServerGame<'_> {
     /// Whether a named causing entity is a creative player.
-    pub(in crate::game::server_side) fn creative_damage_source_id(&self, id: i32) -> bool {
+    pub(in crate::game::server_side) fn creative_damage_source_id(&self, lp: &crate::game::server_side::ServerTurn, id: i32) -> bool {
         id != 0
-            && ((id == self.own_entity_id() && self.common.pl.creative)
+            && ((id == self.own_entity_id() && lp.common.pl.creative)
                 || self.server.lan.as_ref().is_some_and(|host| {
                     host.hub
                         .guests
@@ -24,7 +24,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// Ask listeners about a nonliving entity damage source.
     pub(in crate::game::server_side) fn native_nonliving_invulnerable(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         kind: &str,
         source: sunrise_sim::health::HurtSource<'_>,
@@ -32,7 +32,7 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         crate::game::server_side::entity_server::damage_level_of!(lp; 
             self,
-            self.server.pl.combat.0.attack(),
+            lp.pl.combat.0.attack(),
             no_push,
             None
         )
@@ -45,7 +45,7 @@ impl crate::game::ServerGame<'_> {
     /// entity: `vanilla` (its saved invulnerability, which lava does not
     /// bypass), as the mods' check answers it.
     pub(in crate::game) fn refuses_lava_hurt(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         kind: &str,
         vanilla: bool,
@@ -57,44 +57,44 @@ impl crate::game::ServerGame<'_> {
             position: None,
             direct_type: None,
         };
-        self.native_nonliving_invulnerable(id, kind, source, vanilla)
+        self.native_nonliving_invulnerable(lp, id, kind, source, vanilla)
     }
     /// A player's body, where it is kept now.
-    pub(in crate::game) fn native_player_body(
-        &self,
+    pub(in crate::game) fn native_player_body<'a>(
+        &self, lp: &'a crate::game::server_side::ServerTurn,
         t: Target,
-    ) -> Option<&sunrise_sim::motion::PlayerMotion> {
+    ) -> Option<&'a sunrise_sim::motion::PlayerMotion> {
         match t {
-            Target::Player => self.common.pl.player.as_deref(),
+            Target::Player => lp.common.pl.player.as_deref(),
             Target::Guest(conn) => self.server.lan.as_ref()?.hub.guest(conn)?.motion.as_deref(),
             _ => None,
         }
     }
-    pub(in crate::game) fn native_player_body_mut(
-        &mut self,
+    pub(in crate::game) fn native_player_body_mut<'a>(
+        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         t: Target,
-    ) -> Option<&mut sunrise_sim::motion::PlayerMotion> {
+    ) -> Option<&'a mut sunrise_sim::motion::PlayerMotion> {
         match t {
-            Target::Player => self.common.pl.player.as_deref_mut(),
+            Target::Player => lp.common.pl.player.as_deref_mut(),
             Target::Guest(conn) => self.server.lan.as_mut()?.hub.guests.motion_mut(conn),
             _ => None,
         }
     }
 
     /// `Entity.isPermanentlyInvulnerable` reads the flag from the entity's base state.
-    pub fn entity_permanently_invulnerable(&self, entity: EntityRef) -> Option<bool> {
-        let target = self.native_entity_target(entity)?;
-        Some(self.read_entity_base(target)?.base.invulnerable)
+    pub fn entity_permanently_invulnerable(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<bool> {
+        let target = self.native_entity_target(lp, entity)?;
+        Some(self.read_entity_base(lp, target)?.base.invulnerable)
     }
     /// `Entity.setInvulnerable` sets the flag on the entity's base state.
-    pub fn entity_set_invulnerable(&mut self, entity: EntityRef, invulnerable: bool) -> bool {
-        self.native_entity_target(entity).is_some_and(|target| {
-            self.update_entity_base(target, |b| b.invulnerable = invulnerable)
+    pub fn entity_set_invulnerable(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef, invulnerable: bool) -> bool {
+        self.native_entity_target(lp, entity).is_some_and(|target| {
+            self.update_entity_base(lp, target, |b| b.invulnerable = invulnerable)
         })
     }
 
-    fn timer_read_target(&self, entity: EntityRef) -> Option<Target> {
-        self.native_entity_read_target(entity)
+    fn timer_read_target(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<Target> {
+        self.native_entity_read_target(lp, entity)
     }
 
     /// `Entity.invulnerableTime` (#916): the entity-level invulnerability
@@ -102,11 +102,10 @@ impl crate::game::ServerGame<'_> {
     /// cooldown — and the saved `invulnerable_time` tag for the other kinds.
     /// Counted down by the base tick; `isTemporarilyInvulnerable` is it above
     /// zero. None for a stale handle or a kind that keeps none.
-    pub fn entity_invulnerable_time(&self, entity: EntityRef) -> Option<i32> {
-        match self.timer_read_target(entity)? {
+    pub fn entity_invulnerable_time(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<i32> {
+        match self.timer_read_target(lp, entity)? {
             Target::Mob(id) => Some(
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -114,21 +113,19 @@ impl crate::game::ServerGame<'_> {
                     .invulnerable_time,
             ),
             t @ (Target::Player | Target::Guest(_)) => {
-                Some(self.native_player_body(t)?.health.invulnerable_time)
+                Some(self.native_player_body(lp, t)?.health.invulnerable_time)
             }
-            t => self.saved_invulnerable_time(t),
+            t => self.saved_invulnerable_time(lp, t),
         }
     }
     /// `Entity.setInvulnerableTime` (#916): the write side of
     /// [`native_entity_invulnerable_time`](Self::native_entity_invulnerable_time).
     /// False where the entity is gone or keeps no such field.
-    pub fn entity_set_invulnerable_time(&mut self, entity: EntityRef, ticks: i32) -> bool {
+    pub fn entity_set_invulnerable_time(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef, ticks: i32) -> bool {
         let ticks = ticks.max(0);
-        match self.native_entity_target(entity) {
+        match self.native_entity_target(lp, entity) {
             Some(Target::Mob(id)) => {
-                match self
-                    .common
-                    .lv
+                match lp.common.lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -142,12 +139,12 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Some(t @ (Target::Player | Target::Guest(_))) => {
-                self.native_player_body_mut(t).is_some_and(|p| {
+                self.native_player_body_mut(lp, t).is_some_and(|p| {
                     p.health.invulnerable_time = ticks;
                     true
                 })
             }
-            Some(t) => self.set_saved_invulnerable_time(t, ticks),
+            Some(t) => self.set_saved_invulnerable_time(lp, t, ticks),
             None => false,
         }
     }
@@ -155,9 +152,9 @@ impl crate::game::ServerGame<'_> {
     /// A non-mob kind's saved invulnerability (#916), the one parse of its
     /// entity data: the `Invulnerable` flag and the `invulnerable_time`
     /// window. `(false, 0)` where its data has neither.
-    pub(in crate::game::server_side) fn saved_invulnerability(&self, id: u32) -> (bool, i32) {
+    pub(in crate::game::server_side) fn saved_invulnerability(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> (bool, i32) {
         use sunrise_core::nbt::Tag;
-        match self.common.lv.persist.raw.get(&id) {
+        match lp.common.lv.persist.raw.get(&id) {
             Some(Tag::Compound(map)) => (
                 matches!(map.get(&"Invulnerable".into()), Some(Tag::Byte(1))),
                 match map.get(&"invulnerable_time".into()) {
@@ -170,24 +167,24 @@ impl crate::game::ServerGame<'_> {
     }
     /// The saved `invulnerable_time` tag of a non-mob entity's data (#916):
     /// 0 where its entity data has none. None for a kind that keeps none.
-    fn saved_invulnerable_time(&self, t: Target) -> Option<i32> {
+    fn saved_invulnerable_time(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> Option<i32> {
         let id = match t {
             Target::Stand(id) | Target::Dragon(id) | Target::Item(id) => id,
             _ => return None,
         };
-        Some(self.saved_invulnerability(id).1)
+        Some(self.saved_invulnerability(lp, id).1)
     }
     /// `Entity.isInvulnerableToBase` over a non-mob kind's saved flag and
     /// window (#916) — the one place that refusal is decided: past only for
     /// `#bypasses_invulnerability` damage and a creative player's hit
     /// (`isCreativePlayer`). False where the saved state has neither.
     pub(in crate::game) fn saved_refuses_damage(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         id: u32,
         damage_type: &str,
         creative_source: bool,
     ) -> bool {
-        let (flag, window) = self.saved_invulnerability(id);
+        let (flag, window) = self.saved_invulnerability(lp, id);
         if !flag && window <= 0 {
             return false;
         }
@@ -200,13 +197,13 @@ impl crate::game::ServerGame<'_> {
     /// `Entity.isInvulnerableToBase` for resident items and orbs. These bodies
     /// have no intrinsic fire immunity; item-stack resistance is checked separately.
     pub(in crate::game::server_side) fn resident_item_or_orb_immune(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         id: u32,
         entity_type: &str,
         source: sunrise_world::damage_source::DamageTypeId,
         creative_source: bool,
     ) -> bool {
-        let (flag, window) = self.saved_invulnerability(id);
+        let (flag, window) = self.saved_invulnerability(lp, id);
         sunrise_sim::health::BodyImmunity {
             removed: false,
             invulnerable: flag || window > 0,
@@ -230,28 +227,27 @@ impl crate::game::ServerGame<'_> {
     /// mode, the host's own or a guest's; false for anything else. The one
     /// decision every invulnerability gate shares with `/damage`'s and the
     /// dragon's.
-    pub(in crate::game::server_side) fn creative_source_of(&self, cause: Option<Target>) -> bool {
+    pub(in crate::game::server_side) fn creative_source_of(&self, lp: &crate::game::server_side::ServerTurn, cause: Option<Target>) -> bool {
         match cause {
-            Some(Target::Player) => self.common.pl.creative,
+            Some(Target::Player) => lp.common.pl.creative,
             Some(Target::Guest(conn)) => self.command_guest(conn).is_some_and(|g| g.creative()),
             _ => false,
         }
     }
     /// Writes the `invulnerable_time` tag into a non-mob entity's saved data
     /// (#916).
-    fn set_saved_invulnerable_time(&mut self, t: Target, ticks: i32) -> bool {
+    fn set_saved_invulnerable_time(&mut self, lp: &mut crate::game::server_side::ServerTurn, t: Target, ticks: i32) -> bool {
         use sunrise_core::nbt::Tag;
         let id = match t {
             Target::Stand(id) | Target::Dragon(id) | Target::Item(id) => id,
             _ => return false,
         };
-        let mut compound = match self.common.lv.persist.raw.get(&id) {
+        let mut compound = match lp.common.lv.persist.raw.get(&id) {
             Some(Tag::Compound(map)) => map.clone(),
             _ => sunrise_core::nbt::Compound::new(),
         };
         compound.insert("invulnerable_time".into(), Tag::Int(ticks.max(0)));
-        self.common
-            .lv
+        lp.common.lv
             .persist
             .raw
             .insert(id, Tag::Compound(compound));
@@ -261,20 +257,19 @@ impl crate::game::ServerGame<'_> {
     /// `invulnerable_time` (#916): one less each tick while it runs, so the
     /// window an entity carries in its saved data closes like a mob's and a
     /// player's do.
-    pub fn tick_saved_invulnerable_time(&mut self, id: u32) {
+    pub fn tick_saved_invulnerable_time(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
         use sunrise_core::nbt::Tag;
-        let ticks = self.saved_invulnerability(id).1;
+        let ticks = self.saved_invulnerability(lp, id).1;
         if ticks <= 0 {
             return;
         }
         let ticks = ticks - 1;
-        let mut compound = match self.common.lv.persist.raw.get(&id) {
+        let mut compound = match lp.common.lv.persist.raw.get(&id) {
             Some(Tag::Compound(map)) => map.clone(),
             _ => sunrise_core::nbt::Compound::new(),
         };
         compound.insert("invulnerable_time".into(), Tag::Int(ticks));
-        self.common
-            .lv
+        lp.common.lv
             .persist
             .raw
             .insert(id, Tag::Compound(compound));
@@ -293,20 +288,20 @@ impl crate::game::ServerGame<'_> {
     /// cannot be hurt or an unregistered damage type. Stale direct/causing
     /// handles are treated as absent sources.
     pub(in crate::game) fn entity_hurt(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         damage_type: &str,
         amount: f32,
         direct: Option<EntityRef>,
         causing: Option<EntityRef>,
     ) -> Option<bool> {
-        let target = self.native_entity_target(entity)?;
-        let direct = direct.and_then(|e| self.native_entity_target(e));
-        let causing = causing.and_then(|e| self.native_entity_target(e));
+        let target = self.native_entity_target(lp, entity)?;
+        let direct = direct.and_then(|e| self.native_entity_target(lp, e));
+        let causing = causing.and_then(|e| self.native_entity_target(lp, e));
         // `DamageSource(type, cause, at)`: the source position the knockback
         // pushes away from is the direct entity's.
-        let from = direct.and_then(|t| self.target_position(t));
-        Some(self.hurt_target(
+        let from = direct.and_then(|t| self.target_position(lp, t));
+        Some(self.hurt_target(lp, 
             target,
             amount,
             damage_type,
@@ -323,33 +318,31 @@ impl crate::game::ServerGame<'_> {
     /// kind with no such decision (the player's paths answer their refusals
     /// at hurt time).
     pub(in crate::game) fn entity_invulnerable_to_damage(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: EntityRef,
         damage_type: &str,
     ) -> Option<bool> {
-        let Target::Mob(id) = self.native_entity_target(entity)? else {
+        let Target::Mob(id) = self.native_entity_target(lp, entity)? else {
             return None;
         };
-        let m = self
-            .common
-            .lv
+        let m = lp.common.lv
             .entities
             .mobs
             .iter()
             .find(|m| m.core.id == id)?;
-        Some(self.mob_query_invulnerable(m, damage_type))
+        Some(self.mob_query_invulnerable(lp, m, damage_type))
     }
 
     /// `Entity.isInvulnerableTo` asked of `mob` outside a hit, for a source of `damage_type`:
     /// the vanilla answer, which `entity_invulnerability_check` listeners may change.
-    pub fn mob_query_invulnerable(&self, mob: &sunrise_sim::mobs::Mob, damage_type: &str) -> bool {
+    pub fn mob_query_invulnerable(&self, lp: &crate::game::server_side::ServerTurn, mob: &sunrise_sim::mobs::Mob, damage_type: &str) -> bool {
         let source = Damage::of(Self::damage_kind(
             &self.common.health_resources.damage,
             damage_type,
         ));
         let vanilla = mob.refuses_damage(&source);
         sunrise_sim::health::query_invulnerability(
-            &self.common.lv.world,
+            &lp.common.lv.world,
             self.common.pack.assets.registry,
             Some(world_items!(self)),
             Some(&self.common.pack.block_registries),
@@ -362,7 +355,7 @@ impl crate::game::ServerGame<'_> {
     /// `isInvulnerableToBase` of a non-living entity the acting player strikes in melee
     /// (`player_attack`), asked of listeners.
     pub(in crate::game::server_side) fn native_player_hit_invulnerable(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         kind: &str,
     ) -> bool {
@@ -375,8 +368,8 @@ impl crate::game::ServerGame<'_> {
             direct_type: None,
         };
         let vanilla =
-            self.saved_refuses_damage(id, "minecraft:player_attack", self.common.pl.creative);
-        self.native_nonliving_invulnerable(id, kind, source, vanilla)
+            self.saved_refuses_damage(lp, id, "minecraft:player_attack", lp.common.pl.creative);
+        self.native_nonliving_invulnerable(lp, id, kind, source, vanilla)
     }
 
     /// Whether `source`'s damage may hit `entity` through their teams
@@ -384,12 +377,12 @@ impl crate::game::ServerGame<'_> {
     /// `DamageSource.doTeamsAllowDamage`): allies without friendly fire
     /// cannot. Entities without a team always can. None for a stale handle.
     pub(in crate::game) fn entity_entities_team_damage_allowed(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: EntityRef,
         source: EntityRef,
     ) -> Option<bool> {
-        let own = self.native_target_team(self.native_entity_target(entity)?)?;
-        let their = self.native_target_team(self.native_entity_target(source)?)?;
+        let own = self.native_target_team(lp, self.native_entity_target(lp, entity)?)?;
+        let their = self.native_target_team(lp, self.native_entity_target(lp, source)?)?;
         Some(sunrise_game_data::scoreboard::teams_allow_damage(
             own, their,
         ))
@@ -398,7 +391,7 @@ impl crate::game::ServerGame<'_> {
     /// The team an entity is on: a mob's own or its tamed owner's, the
     /// acting player's, a guest's by name.
     pub(in crate::game::server_side) fn native_target_team(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         t: Target,
     ) -> Option<Option<&sunrise_game_data::scoreboard::Team>> {
         Some(match t {
@@ -408,7 +401,7 @@ impl crate::game::ServerGame<'_> {
                 .score
                 .board
                 .players_team(&self.command_guest(conn)?.name),
-            Target::Mob(id) => self.mob_team(id),
+            Target::Mob(id) => self.mob_team(lp, id),
             _ => None,
         })
     }
@@ -419,13 +412,12 @@ impl crate::game::ServerGame<'_> {
     /// health, the saved tags for the other kinds (#916). None for a stale
     /// handle.
     pub(in crate::game) fn entity_invulnerable_to_piercing_weapon(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: EntityRef,
     ) -> Option<bool> {
-        match self.native_entity_target(entity)? {
+        match self.native_entity_target(lp, entity)? {
             Target::Mob(id) => Some(
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -433,7 +425,7 @@ impl crate::game::ServerGame<'_> {
                     .is_invulnerable(),
             ),
             t @ (Target::Player | Target::Guest(_)) => {
-                let p = self.native_player_body(t)?;
+                let p = self.native_player_body(lp, t)?;
                 Some(p.health.permanently_invulnerable || p.health.invulnerable_time > 0)
             }
             t => {
@@ -441,7 +433,7 @@ impl crate::game::ServerGame<'_> {
                     Target::Stand(id) | Target::Dragon(id) | Target::Item(id) => id,
                     _ => return None,
                 };
-                let (flag, window) = self.saved_invulnerability(id);
+                let (flag, window) = self.saved_invulnerability(lp, id);
                 Some(flag || window > 0)
             }
         }
@@ -450,30 +442,27 @@ impl crate::game::ServerGame<'_> {
     /// `LivingEntity.damageCooldownTime`: 20 after a hit, counting down;
     /// while it is above 10 a hit does only what it deals beyond the last
     /// one. Mobs and players.
-    pub fn entity_damage_cooldown_time(&self, entity: EntityRef) -> Option<i32> {
-        match self.timer_read_target(entity)? {
+    pub fn entity_damage_cooldown_time(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<i32> {
+        match self.timer_read_target(lp, entity)? {
             Target::Mob(id) => Some(
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .mobs
                     .iter()
                     .find(|m| m.core.id == id)?
                     .invulnerable,
             ),
-            t => Some(self.native_player_body(t)?.health.hurt.cooldown),
+            t => Some(self.native_player_body(lp, t)?.health.hurt.cooldown),
         }
     }
     /// Sets `LivingEntity.damageCooldownTime`, as mods do to let rapid hits
     /// through (0). Mobs and players.
-    pub fn entity_set_damage_cooldown_time(&mut self, entity: EntityRef, ticks: i32) -> bool {
-        let Some(t) = self.native_entity_target(entity) else {
+    pub fn entity_set_damage_cooldown_time(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef, ticks: i32) -> bool {
+        let Some(t) = self.native_entity_target(lp, entity) else {
             return false;
         };
         match t {
-            Target::Mob(id) => match self
-                .common
-                .lv
+            Target::Mob(id) => match lp.common.lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -485,7 +474,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 None => false,
             },
-            t => match self.native_player_body_mut(t) {
+            t => match self.native_player_body_mut(lp, t) {
                 Some(p) => {
                     p.health.hurt.cooldown = ticks;
                     true

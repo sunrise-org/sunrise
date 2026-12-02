@@ -35,11 +35,11 @@ impl crate::game::ServerGame<'_> {
     /// define (every clock but the Overworld's today), a time past `i64::MAX`, and as for
     /// `level_clock_time`.
     pub(in crate::game) fn level_clock_marker_time(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         marker: &Identifier,
     ) -> Option<i64> {
-        let now = self.level_clock_time(level)?;
+        let now = self.level_clock_time(lp, level)?;
         let clock = self
             .common
             .level_clock_name(Dim::from_id(level.dimension_id()));
@@ -47,15 +47,15 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The level's clock and wake target after the mod hook, if the move is allowed and representable.
-    pub fn sleep_finished_move(&mut self) -> Option<(String, i64)> {
-        let clock = self.common.level_clock_name(self.common.lv.dim);
-        let current = self.common.command_clock_time(&clock);
+    pub fn sleep_finished_move(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Option<(String, i64)> {
+        let clock = self.common.level_clock_name(lp.common.lv.dim);
+        let current = self.common.command_clock_time(&lp.common, &clock);
         let morning = vanilla_morning(current);
         let vanilla =
             ClockAdjustment::Marker(Identifier::parse(WAKE_UP_FROM_SLEEP).expect("a valid id"));
         let mut adjustment = vanilla.clone();
         let mut cancel = false;
-        let dimension = self.common.lv.dim.id();
+        let dimension = lp.common.lv.dim.id();
         // `new_time` is the morning, or the time now when no morning fits.
         let shown = morning.unwrap_or(current);
         self.native_sleep_finished_time(dimension, current, shown, &mut adjustment, &mut cancel);

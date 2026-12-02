@@ -16,8 +16,8 @@ use super::native_namespaced_id::namespaced;
 
 impl crate::game::ServerGame<'_> {
     /// The player's statistics, including the counter lent to a nested turn.
-    fn native_player_stats(&self, player: PlayerRef) -> Option<Option<&Stats>> {
-        match self.player_handle_read(player) {
+    fn native_player_stats<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<Option<&'a Stats>> {
+        match self.player_handle_read(lp, player) {
             Some(PlayerRead::Guest(g)) => Some(
                 self.server
                     .lan
@@ -26,13 +26,13 @@ impl crate::game::ServerGame<'_> {
                     .get(&g.conn)
                     .map(|p| &p.common.stats),
             ),
-            Some(PlayerRead::Acting { .. }) => Some(Some(&self.common.pl.stats)),
+            Some(PlayerRead::Acting { .. }) => Some(Some(&lp.common.pl.stats)),
             None => {
                 let entity = player.entity();
                 if self.common.native_lifecycle.epoch()? != entity.epoch() {
                     return None;
                 }
-                let CombatPlayer::Parked(guest) = self.combat_player(entity.id())? else {
+                let CombatPlayer::Parked(guest) = self.combat_player(lp, entity.id())? else {
                     return None;
                 };
                 self.outer_depth(guest.conn)?;
@@ -53,38 +53,36 @@ impl crate::game::ServerGame<'_> {
     /// The value of statistic `stat_type` for `key` (`minecraft:stone`,
     /// `minecraft:jump`...), as `ServerStatsCounter.getValue`: 0 when never
     /// counted.
-    pub fn player_stat(&self, player: PlayerRef, stat_type: StatType, key: &str) -> Option<i32> {
+    pub fn player_stat(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef, stat_type: StatType, key: &str) -> Option<i32> {
         let ty = stat_type.path();
-        let stats = self.native_player_stats(player)?;
+        let stats = self.native_player_stats(lp, player)?;
         Some(stats.map_or(0, |s| s.get(ty, &namespaced(key))))
     }
     /// `ServerStatsCounter.toJson` for this player's live counter.
-    pub(in crate::game) fn player_statistics(&self, player: PlayerRef) -> Option<String> {
+    pub(in crate::game) fn player_statistics(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<String> {
         if !self.common.is_logical_server() {
             return None;
         }
         let json = self
-            .native_player_stats(player)?
+            .native_player_stats(lp, player)?
             .map_or_else(|| Stats::default().to_json(), Stats::to_json);
         Some(json.to_string())
     }
 
     /// The player's live advancement progress, including one lent to a nested turn.
     /// `None` while the engine has not loaded that player's advancements.
-    fn native_player_advancements(&self, player: PlayerRef) -> Option<&Progress> {
-        match self.player_handle_read(player) {
+    fn native_player_advancements<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&'a Progress> {
+        match self.player_handle_read(lp, player) {
             Some(PlayerRead::Guest(g)) => g.advancements_loaded.then_some(&g.advancements),
-            Some(PlayerRead::Acting { .. }) => self
-                .common
-                .pl
+            Some(PlayerRead::Acting { .. }) => lp.common.pl
                 .adv_loaded
-                .then_some(&self.common.pl.adv_progress),
+                .then_some(&lp.common.pl.adv_progress),
             None => {
                 let entity = player.entity();
                 if self.common.native_lifecycle.epoch()? != entity.epoch() {
                     return None;
                 }
-                let CombatPlayer::Parked(guest) = self.combat_player(entity.id())? else {
+                let CombatPlayer::Parked(guest) = self.combat_player(lp, entity.id())? else {
                     return None;
                 };
                 self.outer_depth(guest.conn)?;
@@ -100,14 +98,14 @@ impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.getAdvancements().getOrStartProgress(holder)` for one loaded
     /// advancement.
     pub(in crate::game) fn player_advancement_progress(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
         id: &Identifier,
     ) -> Option<AdvancementProgress> {
         if !self.common.is_logical_server() {
             return None;
         }
-        let progress = self.native_player_advancements(player)?;
+        let progress = self.native_player_advancements(lp, player)?;
         let advancement = self.common.adv.tree.get(id.as_str())?;
         Some(progress_snapshot(advancement, progress))
     }
@@ -115,27 +113,27 @@ impl crate::game::ServerGame<'_> {
     /// `PlayerAdvancements.award(holder, criterion)` (or all remaining criteria when
     /// `criterion` is `None`, matching `AdvancementCommands.Action.GRANT`).
     pub(in crate::game) fn player_award_advancement(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         id: &Identifier,
         criterion: Option<&str>,
     ) -> Result<bool, AdvancementError> {
-        self.player_change_advancement(player, id, criterion, true)
+        self.player_change_advancement(lp, player, id, criterion, true)
     }
 
     /// `PlayerAdvancements.revoke(holder, criterion)` (or all obtained criteria when
     /// `criterion` is `None`, matching `AdvancementCommands.Action.REVOKE`).
     pub(in crate::game) fn player_revoke_advancement(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         id: &Identifier,
         criterion: Option<&str>,
     ) -> Result<bool, AdvancementError> {
-        self.player_change_advancement(player, id, criterion, false)
+        self.player_change_advancement(lp, player, id, criterion, false)
     }
 
     fn player_change_advancement(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         id: &Identifier,
         criterion: Option<&str>,
@@ -144,11 +142,11 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return Err(AdvancementError::NotServer);
         }
-        if !self.native_player_writable(player) {
+        if !self.native_player_writable(lp, player) {
             return Err(AdvancementError::PlayerUnavailable);
         }
         let target = self
-            .native_entity_target(player.entity())
+            .native_entity_target(lp, player.entity())
             .ok_or(AdvancementError::PlayerUnavailable)?;
         let tree = self.advancement_tree();
         let Some(index) = tree.find_id(id.as_str()) else {
@@ -161,7 +159,7 @@ impl crate::game::ServerGame<'_> {
         }
         if self.common.transactions.last().is_some() {
             let progress = self
-                .native_player_advancements(player)
+                .native_player_advancements(lp, player)
                 .ok_or(AdvancementError::PlayerUnavailable)?;
             let snapshot = progress_snapshot(&tree.list[index], progress);
             let would_change = match (grant, criterion) {
@@ -176,7 +174,7 @@ impl crate::game::ServerGame<'_> {
                     .any(|c| c.name == name && c.obtained_at.is_some()),
                 (false, None) => snapshot.criteria.iter().any(|c| c.obtained_at.is_some()),
             };
-            self.defer_effect(DeferredEffect::ChangeAdvancement {
+            self.defer_effect(lp, DeferredEffect::ChangeAdvancement {
                 player,
                 id: id.as_str().to_owned(),
                 criterion: criterion.map(str::to_owned),
@@ -184,8 +182,8 @@ impl crate::game::ServerGame<'_> {
             });
             return Ok(would_change);
         }
-        self.for_player(target, |game, lp| {
-            game.load_advancements();
+        self.for_player(lp, target, |game, lp| {
+            game.load_advancements(lp);
             let Some(index) = game.common.adv.tree.find_id(id.as_str()) else {
                 return Err(AdvancementError::UnknownAdvancement);
             };
@@ -198,9 +196,9 @@ impl crate::game::ServerGame<'_> {
                 return Err(AdvancementError::UnknownCriterion);
             }
             Ok(if grant {
-                game.grant_advancement(index, criterion)
+                game.grant_advancement(lp, index, criterion)
             } else {
-                game.revoke_advancement(index, criterion)
+                game.revoke_advancement(lp, index, criterion)
             })
         })
         .ok_or(AdvancementError::PlayerUnavailable)?
@@ -208,20 +206,20 @@ impl crate::game::ServerGame<'_> {
 
     /// Apply a deferred `PlayerRef::award_advancement` / `revoke_advancement` at root commit.
     pub(in crate::game) fn apply_deferred_advancement_change(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         id: &str,
         criterion: Option<&str>,
         grant: bool,
     ) {
-        if !self.common.is_logical_server() || !self.native_player_writable(player) {
+        if !self.common.is_logical_server() || !self.native_player_writable(lp, player) {
             return;
         }
-        let Some(target) = self.native_entity_target(player.entity()) else {
+        let Some(target) = self.native_entity_target(lp, player.entity()) else {
             return;
         };
-        let _ = self.for_player(target, |game, lp| {
-            game.load_advancements();
+        let _ = self.for_player(lp, target, |game, lp| {
+            game.load_advancements(lp);
             let Some(index) = game.common.adv.tree.find_id(id) else {
                 return;
             };
@@ -234,9 +232,9 @@ impl crate::game::ServerGame<'_> {
                 return;
             }
             if grant {
-                game.grant_advancement(index, criterion);
+                game.grant_advancement(lp, index, criterion);
             } else {
-                game.revoke_advancement(index, criterion);
+                game.revoke_advancement(lp, index, criterion);
             }
         });
     }
@@ -245,7 +243,7 @@ impl crate::game::ServerGame<'_> {
     /// transaction the replacement waits for the root commit, as the game's own deferred
     /// statistics do, so counters and criterion scores never outlive an abort apart.
     pub(in crate::game) fn player_set_statistics(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         snapshot: &str,
     ) -> bool {
@@ -258,31 +256,31 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         if self.common.transactions.last().is_some() {
-            if !self.native_player_writable(player) {
+            if !self.native_player_writable(lp, player) {
                 return false;
             }
-            self.defer_effect(DeferredEffect::RestoreStatistics(player, Box::new(values)));
+            self.defer_effect(lp, DeferredEffect::RestoreStatistics(player, Box::new(values)));
             return true;
         }
-        self.restore_player_statistics(player, values)
+        self.restore_player_statistics(lp, player, values)
     }
     /// The replacement itself, in the player's turn.
     pub(in crate::game) fn restore_player_statistics(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         values: StatValues,
     ) -> bool {
-        self.native_as_player_handle(player, |game, lp| {
+        self.native_as_player_handle(lp, player, |game, lp| {
             // A local counter loads lazily; guest turns already own their counter.
-            if game.server.pl.lan_acting.is_none() {
-                game.load_stats();
+            if lp.pl.lan_acting.is_none() {
+                game.load_stats(lp);
             }
-            game.pl.stats.replace_values(values);
+            lp.common.pl.stats.replace_values(values);
         })
     }
     /// Whether `native_as_player_handle` would run for `player` now.
-    fn native_player_writable(&self, player: PlayerRef) -> bool {
-        match self.player_handle_read(player) {
+    fn native_player_writable(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> bool {
+        match self.player_handle_read(lp, player) {
             None => false,
             Some(PlayerRead::Acting { .. }) => true,
             Some(PlayerRead::Guest(g)) => !g.dead,
@@ -294,7 +292,7 @@ impl crate::game::ServerGame<'_> {
     /// it, and scoreboard criteria follow. False for a player it can't
     /// reach.
     pub(in crate::game) fn player_award_stat(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         stat_type: StatType,
         key: &str,
@@ -302,31 +300,31 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         let ty = stat_type.path();
         let key = namespaced(key);
-        self.native_player_current(player)
-            && self.native_as_player_handle(player, |game, lp| game.award_stat(ty, &key, amount))
+        self.native_player_current(lp, player)
+            && self.native_as_player_handle(lp, player, |game, lp| game.award_stat(lp, ty, &key, amount))
     }
     /// `Player.resetStat`: sets the statistic back to 0, which scoreboard
     /// criteria follow. False for a player it can't reach.
     pub(in crate::game) fn player_reset_stat(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         stat_type: StatType,
         key: &str,
     ) -> bool {
         let ty = stat_type.path();
         let key = namespaced(key);
-        self.native_player_current(player)
-            && self.native_as_player_handle(player, |game, lp| game.pl.stats.reset(ty, &key))
+        self.native_player_current(lp, player)
+            && self.native_as_player_handle(lp, player, |game, lp| lp.common.pl.stats.reset(ty, &key))
     }
 
     /// Whether the player's recipe book knows `recipe`
     /// (`ServerRecipeBook.contains`).
-    pub fn player_has_discovered_recipe(&self, player: PlayerRef, recipe: &str) -> Option<bool> {
-        if !self.native_player_current(player) {
+    pub fn player_has_discovered_recipe(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef, recipe: &str) -> Option<bool> {
+        if !self.native_player_current(lp, player) {
             return None;
         }
         let id = namespaced(recipe);
-        Some(match self.native_player_resting(player) {
+        Some(match self.native_player_resting(lp, player) {
             Some(g) => g.recipe_book.recipes.contains(&id),
             None => self.common.level.recipe_book.recipes.contains(&id),
         })
@@ -337,28 +335,28 @@ impl crate::game::ServerGame<'_> {
     /// Unknown ids are skipped. The number of recipe displays added, None
     /// for a player it can't reach.
     pub(in crate::game) fn player_award_recipes(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         recipes: &[&str],
     ) -> Option<i32> {
-        self.native_player_change_recipes(player, true, recipes)
+        self.native_player_change_recipes(lp, player, true, recipes)
     }
     /// `ServerPlayer.resetRecipes`, as `/recipe take` does. The number of
     /// recipe displays taken out, None for a player it can't reach.
     pub(in crate::game) fn player_reset_recipes(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         recipes: &[&str],
     ) -> Option<i32> {
-        self.native_player_change_recipes(player, false, recipes)
+        self.native_player_change_recipes(lp, player, false, recipes)
     }
     fn native_player_change_recipes(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         give: bool,
         recipes: &[&str],
     ) -> Option<i32> {
-        if !self.native_player_current(player) {
+        if !self.native_player_current(lp, player) {
             return None;
         }
         // `awardRecipes` takes recipes the server has: an id no recipe has
@@ -370,8 +368,8 @@ impl crate::game::ServerGame<'_> {
             .filter(|id| index.contains(id))
             .collect();
         let mut count = 0;
-        self.native_as_player_handle(player, |game, lp| {
-            count = game.change_recipes(give, &ids);
+        self.native_as_player_handle(lp, player, |game, lp| {
+            count = game.change_recipes(lp, give, &ids);
         })
         .then_some(count)
     }
@@ -379,17 +377,17 @@ impl crate::game::ServerGame<'_> {
 
 impl crate::game::ServerGame<'_> {
     /// Whether `player` still names the same player on this server.
-    pub(in crate::game) fn native_player_current(&self, player: PlayerRef) -> bool {
-        self.player_handle_read(player).is_some()
+    pub(in crate::game) fn native_player_current(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> bool {
+        self.player_handle_read(lp, player).is_some()
     }
 
     /// The guest record `player` reads from outside their turn, or None
     /// when their state is in the game (they act, or they are the host).
     pub(in crate::game) fn native_player_resting(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<&sunrise_sim::lan::guest::Guest> {
-        match self.player_handle_read(player)? {
+        match self.player_handle_read(lp, player)? {
             PlayerRead::Guest(guest) => Some(guest),
             PlayerRead::Acting { .. } => None,
         }
@@ -398,7 +396,7 @@ impl crate::game::ServerGame<'_> {
     /// Every recipe the player's recipe book knows (`ServerRecipeBook.recipes`), qualified ids in
     /// order.
     pub(in crate::game) fn player_visit_discovered_recipes(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
         visit: &mut dyn FnMut(&str) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, EntityReadError> {
@@ -406,7 +404,7 @@ impl crate::game::ServerGame<'_> {
             return Err(EntityReadError::Unavailable);
         }
         let book = match self
-            .player_handle_read(player)
+            .player_handle_read(lp, player)
             .ok_or(EntityReadError::Stale)?
         {
             PlayerRead::Guest(guest) => &guest.recipe_book.recipes,

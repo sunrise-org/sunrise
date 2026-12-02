@@ -13,7 +13,7 @@ impl crate::game::ServerGame<'_> {
     /// Ask the part of the open menu's type how to answer a click on `recipe`, with the player
     /// swapped in. One dispatch returns the placement answer before the canonical placer runs.
     pub(in crate::game) fn ask_mod_book_place(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         uuid: u128,
         menu_id: &'static str,
         recipe: &str,
@@ -24,7 +24,7 @@ impl crate::game::ServerGame<'_> {
             return Err(Refusal::Unsupported);
         }
         let mut placement = RecipeBookPlacement::Nothing;
-        let ran = self.native_as_player(uuid, |game, lp| {
+        let ran = self.native_as_player(lp, uuid, |game, lp| {
             game.native_recipe_book_place(mod_api::__private::RecipeBookPlaceCall {
                 menu: menu_id,
                 recipe,
@@ -46,13 +46,13 @@ impl crate::game::ServerGame<'_> {
     /// (vanilla's `super.handlePlacement`); any other `Grid` is refused with a warning and places
     /// nothing, as `Nothing` does.
     pub(in crate::game) fn inventory_book_place(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         uuid: u128,
         recipe: &str,
         use_max_items: bool,
         creative: bool,
     ) -> RecipeBookPlacement {
-        match self.ask_mod_book_place(uuid, INVENTORY_MENU, recipe, use_max_items, creative) {
+        match self.ask_mod_book_place(lp, uuid, INVENTORY_MENU, recipe, use_max_items, creative) {
             Ok(RecipeBookPlacement::Grid {
                 width,
                 height,

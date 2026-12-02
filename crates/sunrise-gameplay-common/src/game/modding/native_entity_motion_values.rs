@@ -43,12 +43,12 @@ impl crate::game::CommonGame<'_> {
 
 pub trait NativeEntityMotionValuesGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The server's copy of the player a target names.
-    fn native_target_guest<'a>(&'a self, t: Target) -> Option<&'a sunrise_sim::lan::guest::Guest>
+    fn native_target_guest<'a>(&'a self, lp: &crate::game::Turn<Self::TurnSide>, t: Target) -> Option<&'a sunrise_sim::lan::guest::Guest>
     where
         '__sg: 'a,
     {
         match t {
-            Target::Player => self.command_guest(crate::game::Side::lan_acting(self.side_state())?),
+            Target::Player => self.command_guest(crate::game::Side::lan_acting(self.side_state(), lp)?),
             Target::Guest(conn) => self.command_guest(conn),
             _ => None,
         }
@@ -62,7 +62,7 @@ pub trait NativeEntityMotionValuesGameExt1<'__sg>: crate::game::SideGame<'__sg> 
         {
             return Some(p.ground.on_ground);
         }
-        if let Some(g) = self.native_target_guest(t) {
+        if let Some(g) = self.native_target_guest(lp, t) {
             return Some(g.on_ground);
         }
         if let Target::Hook(id) = t

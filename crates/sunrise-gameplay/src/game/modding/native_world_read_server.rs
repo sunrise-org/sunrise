@@ -23,24 +23,24 @@ impl crate::game::ServerGame<'_> {
     /// another level, a stale handle, a client, an unloaded or out-of-height position and a
     /// fluid with no world form.
     pub(in crate::game) fn level_fluid_tick_delay(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         fluid: FluidKey,
         pos: [i32; 3],
     ) -> Option<i32> {
         let [x, y, z] = pos;
-        if !self.level_in_place(level) || !self.common.lv.world.is_loaded_at(x, y, z) {
+        if !self.level_in_place(lp, level) || !lp.common.lv.world.is_loaded_at(x, y, z) {
             return None;
         }
         let kind = engine_fluid_kind(fluid)?;
-        let view = ReadLevel::new(self, level, &self.common.lv.world);
+        let view = ReadLevel::new(lp, self, level, &lp.common.lv.world);
         Some(fluid_tick_delay(
             kind,
-            self.common.lv.world.fast_lava,
+            lp.common.lv.world.fast_lava,
             || {
                 let fluid = kind.mod_fluid()?;
                 Some(GameLevel::answered_fluid_rules(
-                    self.common.lv.dim.level(),
+                    lp.common.lv.dim.level(),
                     BlockPos::new(x, y, z),
                     fluid,
                     fluid.get().rules,

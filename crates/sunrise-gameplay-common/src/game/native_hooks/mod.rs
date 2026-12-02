@@ -119,7 +119,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         hand: mod_api::Hand,
         stack: Option<&'a mod_api::ItemStack>,
     ) -> mod_api::BlockClick<'a> {
-        let (player, player_entity_id) = self.native_clicker();
+        let (player, player_entity_id) = self.native_clicker(lp);
         mod_api::BlockClick::from(mod_api::__private::built::BlockClick {
             side: if self.is_logical_server() {
                 LogicalSide::Server
@@ -138,11 +138,11 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The living entity an effect decision names: `Some(id)` a mob's
     /// `Entity.getId`, `None` the acting player. `None` when no native
     /// world runs, and the decision falls back to vanilla's.
-    fn effect_living_ref(&self, entity: Option<i32>) -> Option<LivingRef> {
+    fn effect_living_ref(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: Option<i32>) -> Option<LivingRef> {
         let epoch = self.native_lifecycle.epoch()?;
         let id = match entity {
             Some(id) => id as u32,
-            None => self.own_entity_id() as u32,
+            None => self.own_entity_id(lp) as u32,
         };
         Some(LivingRef::new(EntityRef::new(epoch, id)))
     }
@@ -163,7 +163,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let valid = check.is_valid();
         let state = lp.common.lv.world.block(pos.x, pos.y, pos.z);
         let (player, player_entity_id) = if by_player {
-            let (uuid, entity) = self.native_clicker();
+            let (uuid, entity) = self.native_clicker(lp);
             (Some(uuid), Some(entity))
         } else {
             (None, None)
@@ -199,8 +199,8 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The player clicking, as the block-use hooks name them: the acting
     /// player's UUID and entity id on a server, this client's own player on
     /// a client.
-    fn native_clicker(&mut self) -> (u128, i32) {
-        self.side_clicker()
+    fn native_clicker(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) -> (u128, i32) {
+        self.side_clicker(lp)
     }
     /// `PlayerInteractEvent.RightClickBlock` for a click on `hit` with
     /// `hand` holding `stack`: what the mods let it use.

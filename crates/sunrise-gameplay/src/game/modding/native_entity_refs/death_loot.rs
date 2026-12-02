@@ -22,7 +22,7 @@ use sunrise_world::{
 
 impl ServerGame<'_> {
     pub fn entity_roll_death_loot(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         table: Option<&Identifier>,
         source: LootDamageSource<'_>,
@@ -32,16 +32,16 @@ impl ServerGame<'_> {
             return Err(DeathLootError::Unavailable);
         }
         let target = self
-            .native_entity_target(entity)
+            .native_entity_target(lp, entity)
             .ok_or(DeathLootError::StaleEntity)?;
         if !target.is_living() {
             return Err(DeathLootError::NotLiving);
         }
-        if self.target_level(target) != self.lv.dim {
+        if self.target_level(lp, target) != lp.common.lv.dim {
             return Err(DeathLootError::StaleEntity);
         }
         let origin = self
-            .target_position(target)
+            .target_position(lp, target)
             .ok_or(DeathLootError::StaleEntity)?;
         let damage_type = source.damage_type.to_string();
         if self.health_resources.damage.id(&damage_type).is_none() {
@@ -49,7 +49,7 @@ impl ServerGame<'_> {
         }
         let mob = match target {
             Target::Mob(id) => Some(
-                self.lv
+                lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -61,7 +61,7 @@ impl ServerGame<'_> {
         let seed = mob.map_or(0, |m| m.extra.death_table_seed);
         let table = table.map(ToString::to_string).unwrap_or_else(|| match mob {
             Some(m) => drops::mob_loot_table(m),
-            None => drops::entity_type_loot_table(&self.target_type(target)),
+            None => drops::entity_type_loot_table(&self.target_type(lp, target)),
         });
         let loot = self
             .server
@@ -76,7 +76,7 @@ impl ServerGame<'_> {
         let resolve = |handle: Option<EntityRef>| {
             handle
                 .map(|e| {
-                    self.native_entity_target(e)
+                    self.native_entity_target(lp, e)
                         .ok_or(DeathLootError::StaleEntity)
                 })
                 .transpose()
@@ -86,7 +86,7 @@ impl ServerGame<'_> {
         let credited = last_damage_player
             .map(|player| {
                 let read = self
-                    .player_handle_read(player)
+                    .player_handle_read(lp, player)
                     .ok_or(DeathLootError::StaleEntity)?;
                 Ok(match read {
                     PlayerRead::Acting { body: Some(_), .. } => Target::Player,
@@ -98,18 +98,18 @@ impl ServerGame<'_> {
             })
             .transpose()?;
 
-        let this = self.target_loot_entity(target);
-        let source_entity = attacker.map(|t| self.target_loot_entity(t));
+        let this = self.target_loot_entity(lp, target);
+        let source_entity = attacker.map(|t| self.target_loot_entity(lp, t));
         let direct_entity = if direct == attacker {
             source_entity.clone()
         } else {
-            direct.map(|t| self.target_loot_entity(t))
+            direct.map(|t| self.target_loot_entity(lp, t))
         };
         let credit = credited.map(|t| {
             let luck = self
-                .native_target_attribute(t, "minecraft:luck", ValueKind::Computed)
+                .native_target_attribute(lp, t, "minecraft:luck", ValueKind::Computed)
                 .unwrap_or(0.0) as f32;
-            (self.target_loot_entity(t), luck)
+            (self.target_loot_entity(lp, t), luck)
         });
         let params = EntityLootParams::death(
             this,
@@ -122,13 +122,13 @@ impl ServerGame<'_> {
             credit,
         );
         let world_seed = self.level.seed;
-        let stacks = self.caller_loot(Some(origin), None).with(|| {
+        let stacks = self.caller_loot(lp, Some(origin), None).with(|| {
             if mod_api::__private::listened(mod_api::HookId::EnchantedEntityLoot) {
                 let hurt = mod_api::entity::health::HurtSource {
                     damage_type: &damage_type,
                     causing: source.causing.map_or(0, |e| e.id() as i32),
                     direct: source.direct.map_or(0, |e| e.id() as i32),
-                    position: direct.and_then(|t| self.target_position(t)),
+                    position: direct.and_then(|t| self.target_position(lp, t)),
                     direct_type: None,
                 };
                 let mut rolls = ListenedRolls::new(self, LivingRef::new(entity), &hurt);
@@ -136,7 +136,7 @@ impl ServerGame<'_> {
             } else {
                 let mut rolls = PlainRolls {
                     sequences: &mut self.server.rand_sequences,
-                    level_random: &mut self.common.lv.world.random,
+                    level_random: &mut lp.common.lv.world.random,
                 };
                 drops::roll_death_table(&loot, &table, &params, &mut rolls, seed, world_seed)
             }

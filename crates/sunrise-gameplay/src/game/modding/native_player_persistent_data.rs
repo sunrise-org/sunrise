@@ -70,11 +70,11 @@ pub(in crate::game) fn persistent_data_compound(saved: Option<&Tag>) -> Option<&
 impl crate::game::ServerGame<'_> {
     /// The mods' compound on a player: the acting player's saved data is the level's for their
     /// turn, another's is their record's.
-    pub(in crate::game) fn player_persistent_data(&self, player: PlayerRef) -> Option<&Compound> {
+    pub(in crate::game) fn player_persistent_data(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&Compound> {
         if !self.common.is_logical_server() {
             return None;
         }
-        let saved = match self.player_handle_read(player)? {
+        let saved = match self.player_handle_read(lp, player)? {
             PlayerRead::Acting { .. } => self.common.level.player_extra.as_ref(),
             PlayerRead::Guest(g) => g.saved.as_ref(),
         };
@@ -85,7 +85,7 @@ impl crate::game::ServerGame<'_> {
     /// living and dead online players both accept edits (NeoForge's `Entity.getPersistentData`).
     /// Only the submitted value needs to be copied.
     pub(in crate::game) fn player_set_persistent_data_key(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         key: &JavaString,
         value: Option<&Tag>,
@@ -93,7 +93,7 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return Err(PlayerPersistentDataError::Client);
         }
-        let target = match self.player_handle_read(player) {
+        let target = match self.player_handle_read(lp, player) {
             Some(PlayerRead::Acting { .. }) => None,
             Some(PlayerRead::Guest(g)) => Some(g.conn),
             None => return Err(PlayerPersistentDataError::Stale),
@@ -142,7 +142,7 @@ impl crate::game::ServerGame<'_> {
                 if value.is_none() && !has_key(self.common.level.player_extra.as_ref()) {
                     return Ok(());
                 }
-                self.journal_player_extra(player.uuid());
+                self.journal_player_extra(lp, player.uuid());
                 edit(&mut self.common.level.player_extra);
                 Ok(())
             }

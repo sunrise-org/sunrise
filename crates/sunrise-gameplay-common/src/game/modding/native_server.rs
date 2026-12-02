@@ -641,15 +641,15 @@ pub trait NativeServerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The dimension key of an online player (`ServerPlayer.level().dimension()`).
-    fn player_dimension_key(&self, player: PlayerRef) -> Option<mod_api::DimensionKey> {
-        self.side_player_dimension_key(player)
+    fn player_dimension_key(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<mod_api::DimensionKey> {
+        self.side_player_dimension_key(lp, player)
     }
 
     fn player_collision_flags(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         player: PlayerRef,
     ) -> Result<Option<mod_api::CollisionFlags>, mod_api::LevelReadError> {
-        self.side_player_collision_flags(player)
+        self.side_player_collision_flags(lp, player)
     }
 
     fn player_supporting_block(
@@ -718,14 +718,14 @@ pub trait NativeServerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The level the online player is in (`ServerPlayer.level`).
-    fn player_level(&self, player: PlayerRef) -> Option<LevelRef> {
-        let dim = self.player_dimension_key(player)?;
+    fn player_level(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<LevelRef> {
+        let dim = self.player_dimension_key(lp, player)?;
         Some(self.side_level_ref(player.fields().entity.epoch(), dim))
     }
 
     /// The dimension the online player is in (`ServerPlayer.level().dimension()`).
-    fn player_dimension(&self, player: PlayerRef) -> Option<Identifier> {
-        let level = self.player_level(player)?;
+    fn player_dimension(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<Identifier> {
+        let level = self.player_level(lp, player)?;
         Identifier::parse(level.dimension_id()).ok()
     }
 

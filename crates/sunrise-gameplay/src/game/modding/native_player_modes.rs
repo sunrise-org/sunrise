@@ -16,15 +16,15 @@ impl ServerGame<'_> {
     /// single-player owner's 4 with commands allowed. A displaced connected
     /// player keeps their permission level even while their body is unavailable.
     /// None for a stale or unavailable player.
-    pub fn player_permission_level(&self, player: PlayerRef) -> Option<u8> {
+    pub fn player_permission_level(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<u8> {
         let read = self
-            .player_handle_read(player)
-            .or_else(|| self.online_player_record(player).map(PlayerRead::Guest))?;
+            .player_handle_read(lp, player)
+            .or_else(|| self.online_player_record(lp, player).map(PlayerRead::Guest))?;
         Some(match read {
             PlayerRead::Guest(g) => g.permission,
             // The command being executed keeps its source snapshot in `ui.registries`.
             // A live handle instead sees the same permission as the outgoing tree.
-            PlayerRead::Acting { .. } => match self.server.pl.lan_acting {
+            PlayerRead::Acting { .. } => match lp.pl.lan_acting {
                 Some(conn) => self.command_guest(conn)?.permission,
                 None if self.common.allow_commands() => 4,
                 None => 0,
@@ -33,26 +33,26 @@ impl ServerGame<'_> {
     }
     /// `Player.hasInfiniteMaterials`: the `instabuild` ability, which
     /// creative mode gives.
-    pub(in crate::game) fn player_has_infinite_materials(&self, player: PlayerRef) -> Option<bool> {
-        Some(self.player_handle_read(player)?.instabuild())
+    pub(in crate::game) fn player_has_infinite_materials(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<bool> {
+        Some(self.player_handle_read(lp, player)?.instabuild())
     }
     /// `Player.canUseGameMasterBlocks`: `abilities.instabuild` and a permission
     /// level of at least 2, as command blocks, structure blocks and jigsaws ask.
     pub(in crate::game) fn player_can_use_game_master_blocks(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<bool> {
-        let instabuild = self.player_handle_read(player)?.instabuild();
-        Some(instabuild && self.player_permission_level(player)? >= 2)
+        let instabuild = self.player_handle_read(lp, player)?.instabuild();
+        Some(instabuild && self.player_permission_level(lp, player)? >= 2)
     }
     /// `ServerPlayerGameMode.getPreviousGameModeForPlayer`: the mode the
     /// player last left (`previousPlayerGameType`, saved with the player), or
     /// `Some(None)` when they never changed mode. None for a stale or
     /// unavailable player.
-    pub fn player_previous_game_mode(&self, player: PlayerRef) -> Option<Option<GameMode>> {
-        Some(match self.player_handle_read(player)? {
+    pub fn player_previous_game_mode(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<Option<GameMode>> {
+        Some(match self.player_handle_read(lp, player)? {
             // The acting player's own: a guest's turn swaps theirs in.
-            PlayerRead::Acting { .. } => self.common.pl.previous_mode,
+            PlayerRead::Acting { .. } => lp.common.pl.previous_mode,
             PlayerRead::Guest(guest) => guest.previous_game_mode.and_then(GameMode::from_id),
         })
     }
@@ -62,32 +62,32 @@ impl ServerGame<'_> {
     /// player, and for a guest in another level than the one in place, whose
     /// blocks it can't test.
     pub(in crate::game) fn player_may_use_item_at(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
         pos: [i32; 3],
         face: BlockFace,
         stack: &ItemStack,
     ) -> Option<bool> {
-        if let PlayerRead::Guest(guest) = self.player_handle_read(player)?
-            && guest.dimension != self.common.lv.dim.id()
+        if let PlayerRead::Guest(guest) = self.player_handle_read(lp, player)?
+            && guest.dimension != lp.common.lv.dim.id()
         {
             return None;
         }
         let may_build = self.player_may_build(player)?;
-        Some(self.may_use_item_at(may_build, pos, block_face_direction(face), stack))
+        Some(self.may_use_item_at(lp, may_build, pos, block_face_direction(face), stack))
     }
     /// `ServerPlayer.canHarmPlayer(other)`: the `pvp` rule and the two
     /// players' teams, as an attack, an arrow or a trident asks them
     /// (`player_may_harm`). None when either handle is stale or unavailable.
     pub(in crate::game) fn player_can_harm(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
         other: PlayerRef,
     ) -> Option<bool> {
-        self.player_handle_read(player)?;
-        self.player_handle_read(other)?;
-        let attacker = self.native_target_team(self.native_entity_target(player.entity())?)?;
-        let victim = self.native_target_team(self.native_entity_target(other.entity())?)?;
+        self.player_handle_read(lp, player)?;
+        self.player_handle_read(lp, other)?;
+        let attacker = self.native_target_team(lp, self.native_entity_target(lp, player.entity())?)?;
+        let victim = self.native_target_team(lp, self.native_entity_target(lp, other.entity())?)?;
         Some(self.player_may_harm(
             player.entity().id() as i32,
             other.entity().id() as i32,

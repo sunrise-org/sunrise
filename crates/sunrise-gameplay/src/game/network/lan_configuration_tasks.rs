@@ -28,7 +28,7 @@ impl crate::game::ServerGame<'_> {
         session: &Arc<Session>,
         callback: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> Result<Option<usize>, String>,
     ) -> bool {
-        let (result, commit) = self.storage_scope(|game, lp, _| {
+        let (result, commit) = self.storage_scope(lp, |game, lp, _| {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| callback(game, lp)))
                 .unwrap_or_else(|_| Err("Configuration task callback panicked".into()));
             let commit =
@@ -48,7 +48,7 @@ impl crate::game::ServerGame<'_> {
         commit
     }
     pub(in crate::game::server_side) fn tick_lan_configuration_tasks(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         requests: Vec<ConfigurationRequest>,
     ) -> Option<()> {
         for request in requests {
@@ -64,7 +64,7 @@ impl crate::game::ServerGame<'_> {
                 .insert(&request);
             let mut registration = ConfigurationTaskRegistration::default();
             if !mod_api::__private::listened(mod_api::HookId::RegisterConfigurationTasks)
-                || self.configuration_callback(&request.session, |game, lp| {
+                || self.configuration_callback(lp, &request.session, |game, lp| {
                     game.native_register_configuration_tasks(
                         request.connection,
                         request.player,
@@ -135,7 +135,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 // No map borrow or session lock survives extraction. The callback
                 // can use the Host (including this session) and its transaction.
-                let commit = self.configuration_callback(&session, |game, lp| {
+                let commit = self.configuration_callback(lp, &session, |game, lp| {
                     let call = if turn.start {
                         "ConfigurationTask::start"
                     } else {
@@ -148,9 +148,9 @@ impl crate::game::ServerGame<'_> {
                     let mut context = configuration_task_context(connection, &mut outcome);
                     task.call(call, |task| {
                         if turn.start {
-                            task.start(game, &mut context);
+                            task.start(&mut crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }, &mut context);
                         } else {
-                            task.tick(game, &mut context);
+                            task.tick(&mut crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }, &mut context);
                         }
                     })?;
                     match outcome {
@@ -176,7 +176,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             if let Some(task) = session.take_spawn() {
-                match self.tick_prepare_spawn(task) {
+                match self.tick_prepare_spawn(lp, task) {
                     Ok(task) => session.advance_spawn(task),
                     Err(error) => session.fail(error),
                 }
@@ -227,7 +227,7 @@ impl crate::game::ServerGame<'_> {
 
     /// `PrepareSpawnTask`: resolve the place before play, load its FULL square,
     /// then refresh the ticket while the client acknowledges configuration.
-    fn tick_prepare_spawn(&mut self, task: SpawnTask) -> Result<SpawnTask, String> {
+    fn tick_prepare_spawn(&mut self, lp: &mut crate::game::server_side::ServerTurn, task: SpawnTask) -> Result<SpawnTask, String> {
         let task = match task {
             SpawnTask::Start(player) => {
                 let host = self.server.lan.as_ref().ok_or("Server closed")?;
@@ -259,15 +259,14 @@ impl crate::game::ServerGame<'_> {
                         position,
                         rotation,
                     };
-                    let back = self.common.lv.dim;
-                    self.enter_level(Dim::from_id(dimension))
+                    let back = lp.common.lv.dim;
+                    self.enter_level(lp, Dim::from_id(dimension))
                         .map_err(|e| e.to_string())?;
-                    self.server
-                        .lv
+                    lp.lv
                         .chunk_ticking
                         .tickets
                         .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
-                    self.enter_level(back).map_err(|e| e.to_string())?;
+                    self.enter_level(lp, back).map_err(|e| e.to_string())?;
                     return Ok(SpawnTask::Load(prepared));
                 }
                 SpawnTask::Find {
@@ -289,8 +288,8 @@ impl crate::game::ServerGame<'_> {
         if !self.spawn_level_current(level) {
             return Ok(self.prepare_overworld_spawn(level, rotation));
         }
-        let back = self.common.lv.dim;
-        self.enter_level(Dim::from_id(level.id))
+        let back = lp.common.lv.dim;
+        self.enter_level(lp, Dim::from_id(level.id))
             .map_err(|e| e.to_string())?;
         let task = match task {
             SpawnTask::Find {
@@ -298,23 +297,21 @@ impl crate::game::ServerGame<'_> {
                 suggestion,
                 rotation,
                 mut finder,
-            } => match self.search_spawn(suggestion, &mut finder) {
+            } => match self.search_spawn(lp, suggestion, &mut finder) {
                 Ok(feet) => {
                     let prepared = PreparedSpawn {
                         level,
                         position: [feet.x, feet.y, feet.z],
                         rotation,
                     };
-                    self.server
-                        .lv
+                    lp.lv
                         .chunk_ticking
                         .tickets
                         .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
                     SpawnTask::Load(prepared)
                 }
                 Err(chunk) => {
-                    self.server
-                        .lv
+                    lp.lv
                         .chunk_ticking
                         .tickets
                         .add_spawn(chunk, SpawnTicketKind::Search);
@@ -327,10 +324,9 @@ impl crate::game::ServerGame<'_> {
                 }
             },
             SpawnTask::Load(prepared) => {
-                if spawn_area_full(&self.common.lv.world, prepared.chunk(), PLAYER_SPAWN_RADIUS) {
+                if spawn_area_full(&lp.common.lv.world, prepared.chunk(), PLAYER_SPAWN_RADIUS) {
                     // Hand off the pending load range to a fresh Ready ticket.
-                    self.server
-                        .lv
+                    lp.lv
                         .chunk_ticking
                         .tickets
                         .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
@@ -340,8 +336,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             SpawnTask::Ready(prepared) => {
-                self.server
-                    .lv
+                lp.lv
                     .chunk_ticking
                     .tickets
                     .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
@@ -349,14 +344,12 @@ impl crate::game::ServerGame<'_> {
             }
             SpawnTask::Start(_) => unreachable!(),
         };
-        self.enter_level(back).map_err(|e| e.to_string())?;
+        self.enter_level(lp, back).map_err(|e| e.to_string())?;
         Ok(task)
     }
 
-    pub(in crate::game::server_side) fn tick_spawn_tickets(&mut self, running: bool, notify: bool) {
-        if self
-            .server
-            .lv
+    pub(in crate::game::server_side) fn tick_spawn_tickets(&mut self, lp: &mut crate::game::server_side::ServerTurn, running: bool, notify: bool) {
+        if lp.lv
             .chunk_ticking
             .tickets
             .spawn_areas()
@@ -366,14 +359,13 @@ impl crate::game::ServerGame<'_> {
             // ServerChunkCache.tick doesn't purge in a frozen level, nor
             // does pause-when-empty tick the cache (it only polls chunk work).
             if running {
-                let streaming = &self.server.lv.streaming;
-                self.server
-                    .lv
+                let streaming = &lp.lv.streaming;
+                lp.lv
                     .chunk_ticking
                     .tickets
                     .tick_spawn(|center| streaming.chunk_ready_for_saving(center));
             }
-            self.rebuild_chunk_tickets(notify);
+            self.rebuild_chunk_tickets(lp, notify);
         }
     }
 
@@ -398,7 +390,7 @@ impl crate::game::ServerGame<'_> {
             .is_some_and(|session| session.has_channel(channel))
     }
     pub(in crate::game) fn configuration_send_payload(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         connection: ConfigurationConnection,
         channel: &PayloadId,
         bytes: PayloadBytes,
@@ -407,7 +399,7 @@ impl crate::game::ServerGame<'_> {
             .configuration_session(connection)
             .ok_or(ConfigurationTaskError::Disconnected)?
             .payload_target()?;
-        self.queue_payload(endpoint, epoch, channel, bytes)
+        self.queue_payload(lp, endpoint, epoch, channel, bytes)
             .map(|_| ())
             .map_err(ConfigurationTaskError::Payload)
     }

@@ -147,12 +147,12 @@ impl ServerGame<'_> {
 
     /// The key a holder has on the board, for a read: a player's name, a non-player entity's
     /// UUID if it has one yet (no score can exist before), or the name as given.
-    pub(in crate::game) fn score_holder_key(&self, holder: &ScoreHolder) -> Option<String> {
+    pub(in crate::game) fn score_holder_key(&self, lp: &crate::game::server_side::ServerTurn, holder: &ScoreHolder) -> Option<String> {
         match holder {
             ScoreHolder::Name(name) => Some(name.clone()),
-            ScoreHolder::Player(player) => self.player_name(*player).map(str::to_owned),
+            ScoreHolder::Player(player) => self.player_name(lp, *player).map(str::to_owned),
             ScoreHolder::Entity(entity) => {
-                self.existing_holder_name(self.native_entity_target(*entity)?)
+                self.existing_holder_name(lp, self.native_entity_target(lp, *entity)?)
             }
         }
     }
@@ -160,25 +160,25 @@ impl ServerGame<'_> {
     /// The key and the display name of a holder, for a write; a non-player entity that has no
     /// UUID yet gets one, as its name is asked for.
     pub(in crate::game) fn score_holder_for_write(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         holder: &ScoreHolder,
     ) -> Option<(String, Option<Comp>)> {
         let target = match holder {
             ScoreHolder::Name(name) => return Some((name.clone(), Some(literal(name)))),
             ScoreHolder::Player(player) => {
-                self.player_name(*player)?;
-                self.native_entity_target(player.entity())?
+                self.player_name(lp, *player)?;
+                self.native_entity_target(lp, player.entity())?
             }
-            ScoreHolder::Entity(entity) => self.native_entity_target(*entity)?,
+            ScoreHolder::Entity(entity) => self.native_entity_target(lp, *entity)?,
         };
-        let holder = self.holder_for(target)?;
+        let holder = self.holder_for(lp, target)?;
         Some((holder.name, holder.display))
     }
 
     /// The objective, the holder's key and display for a score write: refused for a stale
     /// objective, a read-only criteria, or a holder that does not resolve.
     fn score_write(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         objective: ObjectiveRef,
         holder: &ScoreHolder,
     ) -> Result<(String, String, Option<Comp>), ObjectiveError> {
@@ -191,7 +191,7 @@ impl ServerGame<'_> {
             return Err(ObjectiveError::ReadOnlyCriteria);
         }
         let (key, display) = self
-            .score_holder_for_write(holder)
+            .score_holder_for_write(lp, holder)
             .ok_or(ObjectiveError::UnknownHolder)?;
         Ok((name, key, display))
     }
@@ -359,12 +359,12 @@ impl ServerGame<'_> {
 
     /// `Scoreboard.getPlayerScoreInfo`'s value.
     pub(in crate::game) fn objective_score(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         objective: ObjectiveRef,
         holder: ScoreHolder,
     ) -> Option<i32> {
         let name = &self.objective_state(objective)?.name;
-        let key = self.score_holder_key(&holder)?;
+        let key = self.score_holder_key(lp, &holder)?;
         self.common.score.board.score(&key, name).map(|s| s.value)
     }
 
@@ -386,12 +386,12 @@ impl ServerGame<'_> {
 
     /// `ScoreAccess.locked`.
     pub(in crate::game) fn objective_score_locked(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         objective: ObjectiveRef,
         holder: ScoreHolder,
     ) -> Option<bool> {
         let name = &self.objective_state(objective)?.name;
-        let key = self.score_holder_key(&holder)?;
+        let key = self.score_holder_key(lp, &holder)?;
         self.common.score.board.score(&key, name).map(|s| s.locked)
     }
 
@@ -454,12 +454,12 @@ impl ServerGame<'_> {
 
     /// `ScoreAccess.set`.
     pub(in crate::game) fn objective_set_score(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         objective: ObjectiveRef,
         holder: ScoreHolder,
         value: i32,
     ) -> Result<(), ObjectiveError> {
-        let (name, key, display) = self.score_write(objective, &holder)?;
+        let (name, key, display) = self.score_write(lp, objective, &holder)?;
         self.common
             .score
             .board
@@ -469,12 +469,12 @@ impl ServerGame<'_> {
 
     /// `ScoreAccess.add`.
     pub(in crate::game) fn objective_add_score(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         objective: ObjectiveRef,
         holder: ScoreHolder,
         delta: i32,
     ) -> Result<i32, ObjectiveError> {
-        let (name, key, display) = self.score_write(objective, &holder)?;
+        let (name, key, display) = self.score_write(lp, objective, &holder)?;
         let board = &mut self.common.score.board;
         let value = board.get(&key, &name).wrapping_add(delta);
         board.set_with(&key, &name, value, display.as_ref());
@@ -483,14 +483,14 @@ impl ServerGame<'_> {
 
     /// `Scoreboard.resetSinglePlayerScore`.
     pub(in crate::game) fn objective_reset_score(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         objective: ObjectiveRef,
         holder: ScoreHolder,
     ) -> bool {
         let Ok(name) = self.objective_for_write(objective) else {
             return false;
         };
-        let Some(key) = self.score_holder_key(&holder) else {
+        let Some(key) = self.score_holder_key(lp, &holder) else {
             return false;
         };
         if self.common.score.board.score(&key, &name).is_none() {
@@ -502,7 +502,7 @@ impl ServerGame<'_> {
 
     /// `ScoreAccess.lock` and `unlock`.
     pub(in crate::game) fn objective_set_score_locked(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         objective: ObjectiveRef,
         holder: ScoreHolder,
         locked: bool,
@@ -510,7 +510,7 @@ impl ServerGame<'_> {
         let Ok(name) = self.objective_for_write(objective) else {
             return false;
         };
-        let Some(key) = self.score_holder_key(&holder) else {
+        let Some(key) = self.score_holder_key(lp, &holder) else {
             return false;
         };
         let Some(score) = self

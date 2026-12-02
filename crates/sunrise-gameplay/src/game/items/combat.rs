@@ -286,14 +286,14 @@ impl crate::game::ServerGame<'_> {
     /// the one implicit scope left, because the player-victim path (`hurt_player_from`,
     /// `mob_hits_player`) has ~30 callers that would all pass it through.
     pub fn with_attack<R>(&mut self, lp: &mut crate::game::server_side::ServerTurn, attack: Attack, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R) -> R {
-        let outer = std::mem::replace(&mut self.server.pl.combat.0.attack, attack);
+        let outer = std::mem::replace(&mut lp.pl.combat.0.attack, attack);
         let result = f(self, lp);
-        self.server.pl.combat.0.attack = outer;
+        lp.pl.combat.0.attack = outer;
         result
     }
     /// The attack the hits on the player land in now (a reader of `combat.attack`).
-    pub fn current_attack(&self) -> Attack {
-        self.server.pl.combat.0.attack.clone()
+    pub fn current_attack(&self, lp: &crate::game::server_side::ServerTurn) -> Attack {
+        lp.pl.combat.0.attack.clone()
     }
 
     /// `LivingDrownEvent`'s `bubbles` for an entity drowning at `at`: true for
@@ -317,10 +317,8 @@ impl crate::game::ServerGame<'_> {
         false
     }
     /// A mob's drowning tick (`MobEvent::Drown`).
-    pub(in crate::game::server_side) fn mob_drown(&mut self, mob: u32, at: [f64; 3], bubbles: i32) {
-        let v = self
-            .common
-            .lv
+    pub(in crate::game::server_side) fn mob_drown(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: u32, at: [f64; 3], bubbles: i32) {
+        let v = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -329,14 +327,12 @@ impl crate::game::ServerGame<'_> {
                 [m.core.velocity.x, m.core.velocity.y, m.core.velocity.z]
             });
         if self.drown_bubbles(at, v, bubbles) {
-            self.lan_entity_event(mob as i32, DROWN_EVENT, at);
+            self.lan_entity_event(lp, mob as i32, DROWN_EVENT, at);
         }
     }
     /// The display name of a mob: its custom name or its type's name.
-    pub(in crate::game::server_side) fn mob_display_name(&self, id: u32) -> Option<Text> {
-        let m = self
-            .common
-            .lv
+    pub(in crate::game::server_side) fn mob_display_name(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<Text> {
+        let m = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -351,34 +347,34 @@ impl crate::game::ServerGame<'_> {
     /// `OwnerHurtByTargetGoal` resolves through the tick's player selection.
     #[inline(always)]
     pub(in crate::game::server_side) fn player_hurt_by(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
     ) -> Option<(sunrise_sim::mobs::Who, i64)> {
-        let ((id, _), at) = self.server.pl.combat.0.last_hurt_by.as_ref()?;
-        (self.common.lv.world.game_time - at <= 100)
+        let ((id, _), at) = lp.pl.combat.0.last_hurt_by.as_ref()?;
+        (lp.common.lv.world.game_time - at <= 100)
             .then_some((sunrise_sim::mobs::Who::Mob(*id), *at))
     }
     /// Remember who deals the next `damage_type` damage to the player.
-    pub fn note_attacker(&mut self, damage_type: &str, mob: u32) {
-        if let Some(name) = self.mob_display_name(mob) {
-            self.note_named_attacker(damage_type, mob, name);
+    pub fn note_attacker(&mut self, lp: &mut crate::game::server_side::ServerTurn, damage_type: &str, mob: u32) {
+        if let Some(name) = self.mob_display_name(lp, mob) {
+            self.note_named_attacker(lp, damage_type, mob, name);
         }
     }
     /// `note_attacker` for an entity that is not one of `self.entities.mobs` (the
     /// ender dragon).
-    pub(in crate::game) fn note_named_attacker(&mut self, damage_type: &str, id: u32, name: Text) {
-        self.note_player_attacker(damage_type, id, name, None);
+    pub(in crate::game) fn note_named_attacker(&mut self, lp: &mut crate::game::server_side::ServerTurn, damage_type: &str, id: u32, name: Text) {
+        self.note_player_attacker(lp, damage_type, id, name, None);
     }
     /// `note_named_attacker` for a player, with their custom-named main-hand
     /// item for the death message's `.item` form.
     pub fn note_player_attacker(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         damage_type: &str,
         id: u32,
         name: Text,
         item: Option<Text>,
     ) {
-        self.server.pl.combat.0.mark();
-        self.server.pl.combat.0.pending.push(PendingAttacker {
+        lp.pl.combat.0.mark();
+        lp.pl.combat.0.pending.push(PendingAttacker {
             damage_type: damage_type.to_owned(),
             attacker: (id, name),
             item,
@@ -389,15 +385,15 @@ impl crate::game::ServerGame<'_> {
     /// A non-living or already removed cause remains in the damage source,
     /// but cannot resolve as an EntityReference for kill credit.
     pub(in crate::game::server_side) fn note_uncredited_attacker(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         damage_type: &str,
         id: u32,
         name: Text,
         item: Option<Text>,
         living: bool,
     ) {
-        self.server.pl.combat.0.mark();
-        self.server.pl.combat.0.pending.push(PendingAttacker {
+        lp.pl.combat.0.mark();
+        lp.pl.combat.0.pending.push(PendingAttacker {
             damage_type: damage_type.to_owned(),
             attacker: (id, name),
             item,
@@ -408,10 +404,9 @@ impl crate::game::ServerGame<'_> {
     /// The `DamageSource.directEntity` of the next `damage_type` damage when
     /// nothing caused it (a splash potion nobody threw): the death message
     /// names it instead (`getLocalizedDeathMessage`). It is no kill credit.
-    pub(in crate::game) fn note_direct_entity(&mut self, damage_type: &str, name: Text) {
-        self.server.pl.combat.0.mark();
-        self.server
-            .pl
+    pub(in crate::game) fn note_direct_entity(&mut self, lp: &mut crate::game::server_side::ServerTurn, damage_type: &str, name: Text) {
+        lp.pl.combat.0.mark();
+        lp.pl
             .combat
             .0
             .pending_direct
@@ -422,14 +417,12 @@ impl crate::game::ServerGame<'_> {
     /// them, a tame wolf's its owner (no one without one), and other mobs leave
     /// it as it was.
     pub fn resolve_player_responsible_for_player(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         captured_player: Option<[i32; 4]>,
     ) {
-        let now = self.common.lv.world.game_time;
-        match self
-            .common
-            .lv
+        let now = lp.common.lv.world.game_time;
+        match lp.common.lv
             .entities
             .mobs
             .iter()
@@ -448,8 +441,7 @@ impl crate::game::ServerGame<'_> {
                         })
                     });
                 if let Some(uuid) = uuid {
-                    self.server
-                        .pl
+                    lp.pl
                         .combat
                         .0
                         .note_hurt_by_player(PlayerCredit(uuid), now);
@@ -457,7 +449,7 @@ impl crate::game::ServerGame<'_> {
             }
             // `instanceof Wolf`: a content mod's type copying the wolf is one.
             Some(m) if m.extra.tame && m.species() == Species::Wolf => {
-                self.server.pl.combat.0.last_hurt_by_player = m.extra.owner.map(|o| {
+                lp.pl.combat.0.last_hurt_by_player = m.extra.owner.map(|o| {
                     let owner = sunrise_sim::lan::playerdata::ints_uuid(o);
                     (PlayerCredit(owner), now)
                 });
@@ -468,29 +460,29 @@ impl crate::game::ServerGame<'_> {
     /// Commit accepted hurt memories while its source is still in the pending queue.
     /// Knockback needs this before the later event drain consumes RecordedDamage.
     pub(in crate::game::server_side) fn commit_pending_hurt_memories(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         damage_type: &str,
         attack: Option<&Attack>,
     ) {
-        let Some(pending) = self.server.pl.combat.0.pending.iter().find(|p| {
+        let Some(pending) = lp.pl.combat.0.pending.iter().find(|p| {
             p.damage_type == damage_type
                 && attack.is_none_or(|attack| p.attacker.0 == attack.attacker as u32)
         }) else {
             return;
         };
         let id = pending.attacker.0;
-        self.server.pl.combat.0.last_hurt_by = pending
+        lp.pl.combat.0.last_hurt_by = pending
             .credit
-            .then(|| (pending.attacker.clone(), self.common.lv.world.game_time));
-        self.resolve_player_responsible_for_player(
+            .then(|| (pending.attacker.clone(), lp.common.lv.world.game_time));
+        self.resolve_player_responsible_for_player(lp, 
             id,
             attack.and_then(|attack| attack.player_uuid),
         );
     }
 
     /// `CombatTracker.recordDamage` for the motion events of this tick.
-    pub fn record_combat(&mut self, events: &[MotionEvent]) {
-        self.recheck_combat();
+    pub fn record_combat(&mut self, lp: &mut crate::game::server_side::ServerTurn, events: &[MotionEvent]) {
+        self.recheck_combat(lp);
         // The attacker of the hit whose damage was just recorded, for its criterion.
         let mut recorded: Option<(String, u32)> = None;
         for e in events {
@@ -498,7 +490,7 @@ impl crate::game::ServerGame<'_> {
             // whatever `actuallyHurt` made of the hit: a hit absorption or
             // armor takes whole still rolls the Infested chance.
             if matches!(e, MotionEvent::Health(HealthEvent::MobHurt)) {
-                self.player_infested();
+                self.player_infested(lp);
                 continue;
             }
             let (name, amount) = match e {
@@ -510,9 +502,9 @@ impl crate::game::ServerGame<'_> {
                     if let Some(name) = damage.definition(*source).map(|d| d.name.clone()) {
                         match recorded.take() {
                             Some((t, id)) if t == name => {
-                                self.resolve_player_responsible_for_player(id, None)
+                                self.resolve_player_responsible_for_player(lp, id, None)
                             }
-                            _ => self.commit_pending_hurt_memories(&name, None),
+                            _ => self.commit_pending_hurt_memories(lp, &name, None),
                         }
                     }
                     continue;
@@ -523,14 +515,14 @@ impl crate::game::ServerGame<'_> {
                 // hit), in tenths.
                 MotionEvent::Health(HealthEvent::Statistic { name, amount }) => {
                     match *name {
-                        "resisted" => self.award_custom_stat("damage_resisted", *amount),
-                        "absorbed" => self.award_custom_stat("damage_absorbed", *amount),
-                        "blocked" => self.award_custom_stat("damage_blocked_by_shield", *amount),
+                        "resisted" => self.award_custom_stat(lp, "damage_resisted", *amount),
+                        "absorbed" => self.award_custom_stat(lp, "damage_absorbed", *amount),
+                        "blocked" => self.award_custom_stat(lp, "damage_blocked_by_shield", *amount),
                         // MotionWorld emits the authoritative jump award here too.
                         // Both local and guest event drains share this consumer.
                         // ServerPlayer.jumpFromGround: a ground jump, counted
                         // with the other statistics the tick's events carry.
-                        "jump" => self.award_custom_stat("jump", *amount),
+                        "jump" => self.award_custom_stat(lp, "jump", *amount),
                         _ => {}
                     }
                     continue;
@@ -543,9 +535,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 _ => continue,
             };
-            let (attacker, item, living, credit) = self
-                .server
-                .pl
+            let (attacker, item, living, credit) = lp.pl
                 .combat
                 .0
                 .pending
@@ -558,37 +548,35 @@ impl crate::game::ServerGame<'_> {
                         living,
                         credit,
                         ..
-                    } = self.server.pl.combat.0.pending.remove(i);
+                    } = lp.pl.combat.0.pending.remove(i);
                     (Some(attacker), item, living, credit)
                 })
                 .unwrap_or_default();
             let direct = match attacker {
                 Some(_) => None,
-                None => self
-                    .server
-                    .pl
+                None => lp.pl
                     .combat
                     .0
                     .pending_direct
                     .iter()
                     .position(|(t, _)| *t == name)
-                    .map(|i| self.server.pl.combat.0.pending_direct.remove(i).1),
+                    .map(|i| lp.pl.combat.0.pending_direct.remove(i).1),
             };
-            let (fall_location, fall_distance) = self.fall_location();
-            let now = self.common.lv.world.game_time;
+            let (fall_location, fall_distance) = self.fall_location(lp);
+            let now = lp.common.lv.world.game_time;
             if let Some(a) = &attacker {
                 if living {
-                    self.server.pl.combat.0.last_hurt_by = credit.then(|| (a.clone(), now));
+                    lp.pl.combat.0.last_hurt_by = credit.then(|| (a.clone(), now));
                 }
                 recorded = Some((name.clone(), a.0));
-                if living && !self.server.pl.combat.0.in_combat {
-                    self.server.pl.combat.0.in_combat = true;
+                if living && !lp.pl.combat.0.in_combat {
+                    lp.pl.combat.0.in_combat = true;
                 }
             }
             if let Some(tenths) = damage_taken_award(amount) {
-                self.award_custom_stat("damage_taken", tenths);
+                self.award_custom_stat(lp, "damage_taken", tenths);
             }
-            self.server.pl.combat.0.entries.push(Entry {
+            lp.pl.combat.0.entries.push(Entry {
                 damage_type: name,
                 damage: amount,
                 fall_location,
@@ -597,32 +585,30 @@ impl crate::game::ServerGame<'_> {
                 item,
                 direct,
             });
-            self.server.pl.combat.0.last_damage = now;
+            lp.pl.combat.0.last_damage = now;
         }
-        self.server.pl.combat.0.pending.clear();
-        self.server.pl.combat.0.pending_direct.clear();
-        self.server.pl.combat.0.noted_since = None;
-        self.server.pl.combat.0.projectile_direct = None;
-        self.server.pl.combat.0.projectile_attacker = None;
-        self.server.pl.combat.0.fall_before = self
-            .common
-            .pl
+        lp.pl.combat.0.pending.clear();
+        lp.pl.combat.0.pending_direct.clear();
+        lp.pl.combat.0.noted_since = None;
+        lp.pl.combat.0.projectile_direct = None;
+        lp.pl.combat.0.projectile_attacker = None;
+        lp.pl.combat.0.fall_before = lp.common.pl
             .player
             .as_ref()
             .map_or(0.0, |p| p.fall_distance);
     }
     /// `FallLocation.getCurrentFallLocation` and the fall distance so far.
-    pub(in crate::game::server_side) fn fall_location(&self) -> (Option<&'static str>, f32) {
-        let Some(p) = self.common.pl.player.as_ref() else {
+    pub(in crate::game::server_side) fn fall_location(&self, lp: &crate::game::server_side::ServerTurn) -> (Option<&'static str>, f32) {
+        let Some(p) = lp.common.pl.player.as_ref() else {
             return (None, 0.0);
         };
-        let distance = p.fall_distance.max(self.server.pl.combat.0.fall_before) as f32;
+        let distance = p.fall_distance.max(lp.pl.combat.0.fall_before) as f32;
         let location = if let Some(c) = p.last_climbable {
             let name = self
                 .common
                 .res
                 .facts()
-                .get(self.common.lv.world.block(c.x, c.y, c.z))
+                .get(lp.common.lv.world.block(c.x, c.y, c.z))
                 .name
                 .clone();
             let trapdoor = (self.common.res.items().block_tags)
@@ -630,7 +616,7 @@ impl crate::game::ServerGame<'_> {
                 .is_some_and(|tag| tag.contains(&*name));
             Some(fall_location_of(&name, trapdoor))
         } else {
-            let f = self.common.res.facts().get(self.common.lv.world.block(
+            let f = self.common.res.facts().get(lp.common.lv.world.block(
                 p.position.x.floor() as i32,
                 (p.position.y + 0.1).floor() as i32,
                 p.position.z.floor() as i32,
@@ -640,17 +626,17 @@ impl crate::game::ServerGame<'_> {
         (location, distance)
     }
     /// `CombatTracker.recheckStatus`: forget old fights.
-    pub(in crate::game::server_side) fn recheck_combat(&mut self) {
-        let reset = if self.server.pl.combat.0.in_combat {
+    pub(in crate::game::server_side) fn recheck_combat(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let reset = if lp.pl.combat.0.in_combat {
             300
         } else {
             100
         };
-        if !self.server.pl.combat.0.entries.is_empty()
-            && self.common.lv.world.game_time - self.server.pl.combat.0.last_damage > reset
+        if !lp.pl.combat.0.entries.is_empty()
+            && lp.common.lv.world.game_time - lp.pl.combat.0.last_damage > reset
         {
-            self.server.pl.combat.0.entries.clear();
-            self.server.pl.combat.0.in_combat = false;
+            lp.pl.combat.0.entries.clear();
+            lp.pl.combat.0.in_combat = false;
         }
     }
     /// Whether damage type `name` is in `tag` (with or without its `minecraft:`) in the
@@ -662,10 +648,10 @@ impl crate::game::ServerGame<'_> {
         })
     }
     /// `CombatTracker.getMostSignificantFall`.
-    pub(in crate::game::server_side) fn most_significant_fall(&self) -> Option<usize> {
+    pub(in crate::game::server_side) fn most_significant_fall(&self, lp: &crate::game::server_side::ServerTurn) -> Option<usize> {
         let (mut result, mut alternative) = (None, None);
         let (mut best_fall, mut alt_damage) = (0.0f32, 0.0f32);
-        for (i, e) in self.server.pl.combat.0.entries.iter().enumerate() {
+        for (i, e) in lp.pl.combat.0.entries.iter().enumerate() {
             let fake = self.damage_in_tag(&e.damage_type, "always_most_significant_fall");
             let distance = if fake { f32::MAX } else { e.fall_distance };
             if (self.damage_in_tag(&e.damage_type, "is_fall") || fake)
@@ -689,10 +675,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// The display component of a custom-named held stack.
-    pub(in crate::game::server_side) fn mob_main_hand_name(&self, id: u32) -> Option<Text> {
-        let m = self
-            .common
-            .lv
+    pub(in crate::game::server_side) fn mob_main_hand_name(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<Text> {
+        let m = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -708,12 +692,10 @@ impl crate::game::ServerGame<'_> {
     }
     /// `getMainHandItem().getDisplayName()` of the player in place, when the
     /// stack has a custom name.
-    pub(in crate::game::server_side) fn main_hand_custom_name(&self) -> Option<Text> {
-        let stack = self
-            .common
-            .pl
+    pub(in crate::game::server_side) fn main_hand_custom_name(&self, lp: &crate::game::server_side::ServerTurn) -> Option<Text> {
+        let stack = lp.common.pl
             .inventory
-            .get(self.common.pl.selected)?
+            .get(lp.common.pl.selected)?
             .as_ref()?;
         has_custom_name(stack).then(|| self.stack_display_name(stack))
     }
@@ -721,11 +703,11 @@ impl crate::game::ServerGame<'_> {
     /// `conn` between turns, or none for the host while a guest acts (their
     /// hotbar slot is kept by the swap).
     pub(in crate::game::server_side) fn player_main_hand_custom_name(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: Option<u32>,
     ) -> Option<Text> {
-        if player == self.server.pl.lan_acting {
-            return self.main_hand_custom_name();
+        if player == lp.pl.lan_acting {
+            return self.main_hand_custom_name(lp);
         }
         let g = self.server.lan.as_ref()?.hub.guest(player?)?;
         let stack = g.inventory.get(g.selected)?.as_ref()?;
@@ -733,17 +715,17 @@ impl crate::game::ServerGame<'_> {
     }
     /// The killer's item for `getLocalizedDeathMessage` and
     /// `getMessageForAssistedFall`: a player's as recorded, a mob's now.
-    pub(in crate::game::server_side) fn entry_item(&self, e: &Entry) -> Option<Text> {
+    pub(in crate::game::server_side) fn entry_item(&self, lp: &crate::game::server_side::ServerTurn, e: &Entry) -> Option<Text> {
         e.item
             .clone()
-            .or_else(|| self.mob_main_hand_name(e.attacker.as_ref()?.0))
+            .or_else(|| self.mob_main_hand_name(lp, e.attacker.as_ref()?.0))
     }
     /// `CombatTracker.getDeathMessage` for a player whose display name is
     /// `me`: a server's guest is not `PLAYER_NAME`.
-    pub fn combat_death_message_for(&mut self, me: Text) -> Text {
-        self.recheck_combat();
-        let entries = std::mem::take(&mut self.server.pl.combat.0.entries);
-        self.server.pl.combat.0.in_combat = false;
+    pub fn combat_death_message_for(&mut self, lp: &mut crate::game::server_side::ServerTurn, me: Text) -> Text {
+        self.recheck_combat(lp);
+        let entries = std::mem::take(&mut lp.pl.combat.0.entries);
+        lp.pl.combat.0.in_combat = false;
         let Some(killing) = entries.last() else {
             return Text::translate("death.attack.generic", &[me]);
         };
@@ -755,9 +737,9 @@ impl crate::game::ServerGame<'_> {
             .and_then(|id| self.common.health_resources.damage.definition(id))
             .map(|d| (d.message_id.clone(), d.death_message_type.clone()))
             .unwrap_or_else(|| ("generic".into(), "default".into()));
-        self.server.pl.combat.0.entries = entries;
-        let knock = self.most_significant_fall();
-        let entries = std::mem::take(&mut self.server.pl.combat.0.entries);
+        lp.pl.combat.0.entries = entries;
+        let knock = self.most_significant_fall(lp);
+        let entries = std::mem::take(&mut lp.pl.combat.0.entries);
         let killing = entries.last().expect("checked above");
         let killer = killing.attacker.clone();
         let direct = killing.direct.clone();
@@ -778,14 +760,14 @@ impl crate::game::ServerGame<'_> {
                         "death.fell.assist",
                         &me,
                         &a.1,
-                        self.entry_item(knock).as_ref(),
+                        self.entry_item(lp, knock).as_ref(),
                     )
                 }
                 (_, Some(k)) => sunrise_game_data::scoreboard::death_message_args(
                     "death.fell.finish",
                     &me,
                     &k.1,
-                    self.entry_item(killing).as_ref(),
+                    self.entry_item(lp, killing).as_ref(),
                 ),
                 _ => ("death.fell.killer".into(), vec![me]),
             };
@@ -807,7 +789,7 @@ impl crate::game::ServerGame<'_> {
                 &key,
                 &me,
                 &name,
-                self.entry_item(killing).as_ref(),
+                self.entry_item(lp, killing).as_ref(),
             );
             return Text::translate(&key, &args);
         }
@@ -815,8 +797,8 @@ impl crate::game::ServerGame<'_> {
             return Text::translate(&key, &[me, name]);
         }
         // getKillCredit: the last mob that hurt the player in the past 100 ticks.
-        if let Some(((_, name), at)) = &self.server.pl.combat.0.last_hurt_by
-            && self.common.lv.world.game_time - at <= 100
+        if let Some(((_, name), at)) = &lp.pl.combat.0.last_hurt_by
+            && lp.common.lv.world.game_time - at <= 100
         {
             return Text::translate(&format!("{key}.player"), &[me, name.clone()]);
         }
@@ -830,7 +812,7 @@ impl crate::game::ServerGame<'_> {
     /// died. `killer` is the player who last hurt it (`None` inside for the
     /// host), from `last_hurt_by_player`.
     pub(in crate::game::server_side) fn tell_owner_pet_died(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         m: &Mob,
         killer: Option<Option<u32>>,
     ) {
@@ -857,7 +839,7 @@ impl crate::game::ServerGame<'_> {
         let recipient = if let Some(lan) = &self.server.lan {
             lan.hub.guests.iter().any(|g| g.placed && g.uuid == uuid)
         } else {
-            self.common.pl.player.is_some()
+            lp.common.pl.player.is_some()
                 && sunrise_sim::mobs::tame::owned_by(
                     Some(owner),
                     self.common.level.player_uuid.unwrap_or_default(),
@@ -866,7 +848,7 @@ impl crate::game::ServerGame<'_> {
         if !recipient {
             return;
         }
-        let mut built = Some(self.mob_death_message(m, killer));
+        let mut built = Some(self.mob_death_message(lp, m, killer));
         let kind = sunrise_gameplay_common::game::native_hooks::mob_kind(m);
         self.native_living_death_message(m.core.id, &kind, &mut built);
         // A native mod may have changed the message, or set it to None to tell the owner nothing.
@@ -877,39 +859,38 @@ impl crate::game::ServerGame<'_> {
             let content = sunrise_sim::lan::data::component_nbt(&message.component());
             lan.hub.system_message_to_player(uuid, content);
         } else {
-            self.server_system_message(message);
+            self.server_system_message(lp, message);
         }
     }
     /// `CombatTracker.getDeathMessage` for a mob, from the hits it recorded
     /// (`Mob::combat`), told the way the player's own tracker tells them.
-    pub fn mob_death_message(&mut self, m: &Mob, killer: Option<Option<u32>>) -> Text {
+    pub fn mob_death_message(&mut self, lp: &mut crate::game::server_side::ServerTurn, m: &Mob, killer: Option<Option<u32>>) -> Text {
         use sunrise_sim::mobs::{DamageKind, Who};
         let me = mob_name(m);
         // The player behind a `Who::Player` hit: the last one to hurt it, or
         // the one in place (a server with nobody acting has none).
         let player = match killer {
-            Some(Some(conn)) => Some((u32::MAX - 1 - conn, self.target_name(Target::Guest(conn)))),
-            Some(None) => Some((u32::MAX, self.target_name(Target::Player))),
-            None if self.common.pl.player.is_some() || self.server.pl.lan_acting.is_some() => {
-                Some((u32::MAX, self.target_name(Target::Player)))
+            Some(Some(conn)) => Some((u32::MAX - 1 - conn, self.target_name(lp, Target::Guest(conn)))),
+            Some(None) => Some((u32::MAX, self.target_name(lp, Target::Player))),
+            None if lp.common.pl.player.is_some() || lp.pl.lan_acting.is_some() => {
+                Some((u32::MAX, self.target_name(lp, Target::Player)))
             }
             None => None,
         };
         // DamageSource.getLocalizedDeathMessage reads that player's main hand
         // as the message is built.
         let player_item = match killer {
-            Some(conn) => self.player_main_hand_custom_name(conn),
-            None => player.as_ref().and_then(|_| self.main_hand_custom_name()),
+            Some(conn) => self.player_main_hand_custom_name(lp, conn),
+            None => player.as_ref().and_then(|_| self.main_hand_custom_name(lp)),
         };
         // The cause's display name: a mob that is gone (a creeper that blew
         // up) is still named by its blast.
         let name = |g: &Self, who: Who| match who {
             Who::Player => player.clone(),
             Who::Mob(id) => g
-                .mob_display_name(id)
+                .mob_display_name(lp, id)
                 .or_else(|| {
-                    g.server
-                        .pl
+                    lp.pl
                         .combat
                         .0
                         .exploded
@@ -958,7 +939,7 @@ impl crate::game::ServerGame<'_> {
                 .filter(|_| m.age as i32 - m.ai.last_hurt_by_time <= 100)
                 .and_then(|w| name(self, w))
         };
-        let now = self.common.lv.world.game_time;
+        let now = lp.common.lv.world.game_time;
         let mut tracker = CombatTracker {
             entries,
             last_damage: now,
@@ -966,9 +947,9 @@ impl crate::game::ServerGame<'_> {
             last_hurt_by: credit.map(|c| (c, now)),
             ..CombatTracker::default()
         };
-        std::mem::swap(&mut *self.server.pl.combat.0, &mut tracker);
-        let text = self.combat_death_message_for(me);
-        std::mem::swap(&mut *self.server.pl.combat.0, &mut tracker);
+        std::mem::swap(&mut *lp.pl.combat.0, &mut tracker);
+        let text = self.combat_death_message_for(lp, me);
+        std::mem::swap(&mut *lp.pl.combat.0, &mut tracker);
         text
     }
 }
@@ -1048,37 +1029,37 @@ pub(in crate::game) mod fall_location_tests {
 
 impl crate::game::ServerGame<'_> {
     /// `LivingEntity.setLastHurtMob` on the player body currently taking its turn.
-    pub(in crate::game) fn remember_player_target(&mut self, target: Option<u32>) {
-        if let Some(p) = self.common.pl.player.as_mut() {
+    pub(in crate::game) fn remember_player_target(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: Option<u32>) {
+        if let Some(p) = lp.common.pl.player.as_mut() {
             p.health.last_hurt_mob = target.map(|id| (id, p.health.tick_count));
         }
     }
 
     /// `LivingEntity.setLastHurtMob` on a mob at the end of its attack or on impact.
-    pub(in crate::game) fn remember_mob_target(&mut self, mob: u32, target: Option<u32>) {
+    pub(in crate::game) fn remember_mob_target(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: u32, target: Option<u32>) {
         if let Some(i) = self
             .common
             .mob_index
-            .find(&self.common.lv.entities.mobs, mob)
+            .find(&lp.common.lv.entities.mobs, mob)
         {
-            let m = &mut self.common.lv.entities.mobs[i];
+            let m = &mut lp.common.lv.entities.mobs[i];
             m.last_hurt_mob = target.map(|id| (id, m.age as i32));
         }
     }
 
     /// A living resident's identity, excluding dragon parts and other nonliving rows.
     pub(in crate::game) fn last_hurt_living_target(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<(Target, sunrise_sim::join_seq::JoinSeq)> {
         use sunrise_sim::join_seq::residency::table::EntityLookup;
-        let EntityLookup::Found { value, location } = self.server_resident_entity(id) else {
+        let EntityLookup::Found { value, location } = self.server_resident_entity(lp, id) else {
             return None;
         };
         match value {
             Target::Player | Target::Guest(_) => Some((value, location.join)),
             Target::Mob(_) | Target::Stand(_) | Target::Dragon(_)
-                if location.owner.dimension == self.common.lv.dim.key() =>
+                if location.owner.dimension == lp.common.lv.dim.key() =>
             {
                 Some((value, location.join))
             }
@@ -1086,13 +1067,11 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(in crate::game::server_side) fn last_hurt_target_alive(&self, id: u32) -> bool {
+    pub(in crate::game::server_side) fn last_hurt_target_alive(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
         use crate::game::server_side::lan_actions_server::CombatPlayer;
-        if let Some(player) = self.combat_player(id) {
+        if let Some(player) = self.combat_player(lp, id) {
             return match player {
-                CombatPlayer::InPlace => self
-                    .common
-                    .pl
+                CombatPlayer::InPlace => lp.common.pl
                     .player
                     .as_ref()
                     .is_some_and(|p| p.health.health() > 0.0),
@@ -1110,24 +1089,18 @@ impl crate::game::ServerGame<'_> {
                 }
             };
         }
-        match self.last_hurt_living_target(id) {
-            Some((Target::Mob(_), join)) => self
-                .common
-                .lv
+        match self.last_hurt_living_target(lp, id) {
+            Some((Target::Mob(_), join)) => lp.common.lv
                 .entities
                 .mobs
                 .locate(join)
-                .is_some_and(|i| self.common.lv.entities.mobs[i].alive()),
-            Some((Target::Stand(_), join)) => self
-                .common
-                .lv
+                .is_some_and(|i| lp.common.lv.entities.mobs[i].alive()),
+            Some((Target::Stand(_), join)) => lp.common.lv
                 .entities
                 .armor_stands
                 .locate(join)
-                .is_some_and(|i| self.common.lv.entities.armor_stands[i].health > 0.0),
-            Some((Target::Dragon(id), _)) => self
-                .common
-                .lv
+                .is_some_and(|i| lp.common.lv.entities.armor_stands[i].health > 0.0),
+            Some((Target::Dragon(id), _)) => lp.common.lv
                 .entities
                 .dragon
                 .as_ref()
@@ -1137,16 +1110,14 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The player's `LivingEntity.baseTick` clears the remembered target before effects.
-    pub(in crate::game) fn clear_dead_player_target(&mut self) {
-        if let Some((id, _)) = self
-            .common
-            .pl
+    pub(in crate::game) fn clear_dead_player_target(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        if let Some((id, _)) = lp.common.pl
             .player
             .as_ref()
             .and_then(|p| p.health.last_hurt_mob)
-            && !self.last_hurt_target_alive(id)
+            && !self.last_hurt_target_alive(lp, id)
         {
-            self.remember_player_target(None);
+            self.remember_player_target(lp, None);
         }
     }
 }
@@ -1156,14 +1127,14 @@ impl crate::game::ServerGame<'_> {
     /// A melee hit on another mob, then `postAttack`: the victim's
     /// equipment, then the attacker's weapon; whether it landed.
     pub(in crate::game::server_side) fn mob_attacks_mob(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         target: u32,
         amount: f32,
         source: sunrise_sim::mobs::Damage,
     ) -> bool {
-        let hurt = self.mob_hits_mob(target, amount, source);
+        let hurt = self.mob_hits_mob(lp, target, amount, source);
         if hurt {
-            self.mob_post_attack(
+            self.mob_post_attack(lp, 
                 target,
                 source.attacker,
                 None,
@@ -1176,7 +1147,7 @@ impl crate::game::ServerGame<'_> {
     /// in the victim, the poison and the sting sound. A refused sting gives
     /// the bee back the stinger and the anger `sting` set inside its tick.
     pub(in crate::game::server_side) fn sting(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         target: Who,
         amount: f32,
         poison_ticks: i32,
@@ -1188,20 +1159,19 @@ impl crate::game::ServerGame<'_> {
             _ => None,
         };
         let landed = match target {
-            Who::Player => self.hurt_player_from(
+            Who::Player => self.hurt_player_from(lp, 
                 amount,
                 Some(from),
                 "minecraft:mob_attack",
                 mob.map_or(KnownCause::None, KnownCause::Entity),
                 false,
             ),
-            Who::Mob(id) => self.mob_attacks_mob(id, amount, source),
+            Who::Mob(id) => self.mob_attacks_mob(lp, id, amount, source),
         };
-        self.server.pl.combat.0.hit_landed = landed;
+        lp.pl.combat.0.hit_landed = landed;
         if !landed {
             if let Some(b) = mob.and_then(|id| {
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -1211,16 +1181,16 @@ impl crate::game::ServerGame<'_> {
             }
             return;
         }
-        let source = mob.and_then(|id| self.entity(id));
+        let source = mob.and_then(|id| self.entity(lp, id));
         match target {
             Who::Player => {
-                self.server.pl.combat.0.stuck.add_stinger();
+                lp.pl.combat.0.stuck.add_stinger();
                 if poison_ticks > 0 {
-                    self.give_player_effect_from("minecraft:poison", poison_ticks, 0, source);
+                    self.give_player_effect_from(lp, "minecraft:poison", poison_ticks, 0, source);
                 }
             }
             Who::Mob(id) if poison_ticks > 0 => {
-                self.add_mob_effect(
+                self.add_mob_effect(lp, 
                     id,
                     sunrise_level::effects::EffectInstance::new("poison", poison_ticks, 0),
                     source,
@@ -1231,9 +1201,7 @@ impl crate::game::ServerGame<'_> {
         let Some(mob) = mob else {
             return;
         };
-        if let Some(b) = self
-            .common
-            .lv
+        if let Some(b) = lp.common.lv
             .entities
             .mobs
             .iter_mut()
@@ -1252,7 +1220,7 @@ impl crate::game::ServerGame<'_> {
     /// The caller compensates only newly reset timers: a stronger hit during
     /// cooldown leaves timers that already counted down this tick unchanged.
     pub(in crate::game::server_side) fn catch_up_countdowns(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         attacker: Option<sunrise_sim::mobs::Who>,
         target: u32,
     ) -> bool {
@@ -1269,8 +1237,7 @@ impl crate::game::ServerGame<'_> {
         // The mobs added during the tick come first in `self.entities.mobs`; the
         // ticked ones keep their tick order after them.
         let at = |id: u32| {
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .mobs
                 .iter()

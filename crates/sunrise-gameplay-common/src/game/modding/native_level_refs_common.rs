@@ -18,8 +18,8 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Unlike a generating server query, an absent selected column returns None.
     fn native_read_biome(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef, pos: [i32; 3]) -> Option<String> {
         let world = self.native_level_read_world(lp, level)?;
-        let streaming = if level.dimension() == self.native_level_key() {
-            crate::game::Side::streaming_state(self.side_state())
+        let streaming = if level.dimension() == self.native_level_key(lp) {
+            crate::game::Side::streaming_state(self.side_state(), lp)
         } else {
             <Self::State as crate::game::side_ops::world::SideOps>::side_parked_chunk_state(
                 self.side_state(),
@@ -156,7 +156,7 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if !self.is_logical_server() {
             return Err(mod_api::LevelReadError::Unavailable);
         }
-        if !self.level_handle_current(level) {
+        if !self.level_handle_current(lp, level) {
             return Err(mod_api::LevelReadError::Stale);
         }
         if level.dimension() == lp.common.lv.dim.key() {
@@ -185,10 +185,10 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if !self.side_remote_logged_in() {
             return Err(mod_api::LevelReadError::Unavailable);
         }
-        if !self.level_handle_current(level) {
+        if !self.level_handle_current(lp, level) {
             return Err(mod_api::LevelReadError::Stale);
         }
-        if level.dimension() != self.native_level_key() {
+        if level.dimension() != self.native_level_key(lp) {
             return Err(mod_api::LevelReadError::Unavailable);
         }
         Ok(&lp.common.lv.world)
@@ -207,7 +207,7 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Find a loaded chunk in an open server level: `ServerChunkCache.getChunkNow`, which also
     /// makes a FULL column one of the level's recent FULL lookups (`Streaming::note_full_read`).
     fn chunk(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef, pos: [i32; 2]) -> Option<ChunkRef> {
-        let world = self.native_level_view_world(level)?;
+        let world = self.native_level_view_world(lp, level)?;
         let key = (pos[0], pos[1]);
         if !world.chunks.contains_key(&key) {
             return None;
@@ -265,11 +265,11 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if !self.is_logical_server() {
             return Err(mod_api::LevelReadError::Unavailable);
         }
-        if !self.level_handle_current(level) {
+        if !self.level_handle_current(lp, level) {
             return Err(mod_api::LevelReadError::Stale);
         }
         if level.dimension() == lp.common.lv.dim.key() {
-            return Ok(crate::game::Side::streaming_state(self.side_state()));
+            return Ok(crate::game::Side::streaming_state(self.side_state(), lp));
         }
         <Self::State as crate::game::side_ops::world::SideOps>::side_parked_chunk_state(
             self.side_state(),
@@ -314,16 +314,16 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// The block at `pos` without its properties: `minecraft:oak_stairs`.
     /// None as for `block_state`. API 381.
-    fn level_block(&self, level: LevelRef, pos: [i32; 3]) -> Option<mod_api::BlockKey> {
-        self.level_block_state(level, pos)
+    fn level_block(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef, pos: [i32; 3]) -> Option<mod_api::BlockKey> {
+        self.level_block_state(lp, level, pos)
             .and_then(|state| mod_api::__private::block_key(&self.res.facts().get(state).name))
     }
 
     /// Property `key` of the block state at `pos` (`BlockState.getValue`):
     /// `east` for `facing`. None for a block without it, or as for
     /// `block_state`. API 381.
-    fn level_block_property(&self, level: LevelRef, pos: [i32; 3], key: &str) -> Option<&str> {
-        let state = self.level_block_state(level, pos)?;
+    fn level_block_property(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef, pos: [i32; 3], key: &str) -> Option<&str> {
+        let state = self.level_block_state(lp, level, pos)?;
         self.pack
             .assets
             .registry
@@ -340,7 +340,7 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// client.
     fn level_in_place(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> bool {
         self.is_logical_server()
-            && self.level_handle_current(level)
+            && self.level_handle_current(lp, level)
             && lp.common.lv.dim.key() == level.dimension()
     }
 
@@ -362,7 +362,7 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     ) -> Result<u8, mod_api::LevelReadError> {
         use mod_api::LevelReadError;
         if self.native_level_read_world(lp, level).is_none() {
-            return Err(if self.level_handle_current(level) {
+            return Err(if self.level_handle_current(lp, level) {
                 LevelReadError::Unavailable
             } else {
                 LevelReadError::Stale
@@ -437,8 +437,8 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Whether `level` names the level now open under its id: the world open it was made in, and
     /// for a runtime level the open it was given. A handle of an earlier open reads as stale.
-    fn level_handle_current(&self, level: LevelRef) -> bool {
-        self.side_level_handle_current(level)
+    fn level_handle_current(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> bool {
+        self.side_level_handle_current(lp, level)
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> NativeLevelRefsCommonGameExt1<'__sg> for G {}

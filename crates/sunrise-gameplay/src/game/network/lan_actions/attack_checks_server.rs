@@ -6,7 +6,7 @@ impl crate::game::ServerGame<'_> {
     /// The guest who attacks an `ItemEntity`, an `ExperienceOrb`, themselves or an
     /// `AbstractArrow` that is not `isAttackable` is disconnected with
     /// `multiplayer.disconnect.invalid_entity_attacked`.
-    pub(in crate::game::server_side) fn guest_attack_stops(&mut self, gi: usize, id: i32) -> bool {
+    pub(in crate::game::server_side) fn guest_attack_stops(&mut self, lp: &mut crate::game::server_side::ServerTurn, gi: usize, id: i32) -> bool {
         use crate::game::commands::Target;
         let Some(host) = self.server.lan.as_ref() else {
             return true;
@@ -19,16 +19,16 @@ impl crate::game::ServerGame<'_> {
         let target = if guest.entity_id == id {
             Some(guest.bounds())
         } else {
-            self.level_entity(id).and_then(|target| {
+            self.level_entity(lp, id).and_then(|target| {
                 let refused = match target {
                     Target::Item(_) | Target::Orb(_) => true,
                     Target::Projectile(_) | Target::Trident(_) => {
-                        !self.arrow_attackable(&self.target_type(target))?
+                        !self.arrow_attackable(&self.target_type(lp, target))?
                     }
                     _ => false,
                 };
                 refused
-                    .then(|| self.selector_target_bounds(target))
+                    .then(|| self.selector_target_bounds(lp, target))
                     .flatten()
             })
         };
@@ -36,9 +36,9 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         if !guest.client_loaded()
-            || !self.inside_border(&target)
-            || self.as_guest_at(gi, conn, |g, lp| {
-                g.within_attack_range(&target) && !g.holds_piercing_weapon()
+            || !self.inside_border(lp, &target)
+            || self.as_guest_at(lp, gi, conn, |g, lp| {
+                g.within_attack_range(&mut lp.common, &target) && !g.holds_piercing_weapon(lp)
             }) != Ok(true)
         {
             return true;
@@ -69,10 +69,8 @@ impl crate::game::ServerGame<'_> {
     /// `ItemEntity`, an `ExperienceOrb`, a `FallingBlockEntity`, an `EyeOfEnder`, a
     /// `FireworkRocketEntity` and an `AbstractArrow` that is not attackable, where
     /// `Player.attack` ends before anything.
-    pub(super) fn cannot_attack(&self, id: i32) -> bool {
-        if self
-            .common
-            .lv
+    pub(super) fn cannot_attack(&self, lp: &crate::game::server_side::ServerTurn, id: i32) -> bool {
+        if lp.common.lv
             .entities
             .falling
             .iter()
@@ -80,10 +78,10 @@ impl crate::game::ServerGame<'_> {
         {
             return true;
         }
-        let Some(target) = self.level_entity(id) else {
+        let Some(target) = self.level_entity(lp, id) else {
             return false;
         };
-        let kind = self.target_type(target);
+        let kind = self.target_type(lp, target);
         match kind.as_str() {
             "minecraft:item"
             | "minecraft:experience_orb"
@@ -109,8 +107,8 @@ impl crate::game::ServerGame<'_> {
         ))
     }
     /// The main-hand stack has `minecraft:piercing_weapon` (a spear's).
-    pub(in crate::game::server_side) fn holds_piercing_weapon(&self) -> bool {
-        self.common.held().is_some_and(|stack| {
+    pub(in crate::game::server_side) fn holds_piercing_weapon(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
+        self.common.held(&lp.common).is_some_and(|stack| {
             self.common
                 .pack
                 .item_models

@@ -189,7 +189,7 @@ impl ServerGame<'_> {
     /// `Level.playSound(except, mob, ...)`: the category and actor exclusion
     /// belong to the call site, not to the event's name.
     pub(in crate::game) fn play_mob_bound_sound(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         event: &str,
         source: usize,
@@ -197,7 +197,7 @@ impl ServerGame<'_> {
         pitch: f32,
         except_actor: bool,
     ) {
-        let mob = &self.common.lv.entities.mobs[index];
+        let mob = &lp.common.lv.entities.mobs[index];
         let (at, id, silent) = (
             [
                 mob.core.position.x,
@@ -207,12 +207,12 @@ impl ServerGame<'_> {
             mob.core.id,
             mob.silent,
         );
-        let except = except_actor.then(|| self.native_acting_entity());
+        let except = except_actor.then(|| self.native_acting_entity(lp));
         self.server_play_bound_sound(event, source, at, volume, pitch, id, silent, except);
     }
 
     pub(in crate::game) fn server_particle_at(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         particle: sunrise_sim::lan::server_effects::ServerParticle,
         at: [f64; 3],
         velocity: [f64; 3],
@@ -227,7 +227,7 @@ impl ServerGame<'_> {
             [1.0; 3]
         };
         self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-            dimension: self.common.lv.dim.id(),
+            dimension: lp.common.lv.dim.id(),
             particle,
             at,
             spread: velocity,

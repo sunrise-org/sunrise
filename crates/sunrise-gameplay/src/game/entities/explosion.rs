@@ -262,9 +262,9 @@ pub(in crate::game::server_side) fn client_float() -> f32 {
 }
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game::server_side) fn explosion_entity_name(&self, id: u32, kind: &str) -> Text {
+    pub(in crate::game::server_side) fn explosion_entity_name(&self, lp: &crate::game::server_side::ServerTurn, id: u32, kind: &str) -> Text {
         self.common
-            .persist_raw(id)
+            .persist_raw(&lp.common, id)
             .and_then(|r| r.get("CustomName"))
             .map_or_else(
                 || Text::translate(&format!("entity.{}", kind.replace(':', ".")), &[]),
@@ -276,21 +276,17 @@ impl crate::game::ServerGame<'_> {
             )
     }
 
-    fn explosion_cause_resolves(&self, cause: &ExplosionCause) -> bool {
+    fn explosion_cause_resolves(&self, lp: &crate::game::server_side::ServerTurn, cause: &ExplosionCause) -> bool {
         if !cause.player {
-            return self
-                .common
-                .lv
+            return lp.common.lv
                 .entities
                 .mobs
                 .iter()
                 .any(|m| m.core.id == cause.entity.0 && !m.removed);
         }
-        let acting = self
-            .server
-            .pl
+        let acting = lp.pl
             .lan_acting_entity
-            .or_else(|| self.common.pl.player.as_ref().map(|p| p.entity_id as u32));
+            .or_else(|| lp.common.pl.player.as_ref().map(|p| p.entity_id as u32));
         acting == Some(cause.entity.0)
             || self.server.lan.as_ref().is_some_and(|host| {
                 host.hub
@@ -312,60 +308,52 @@ impl crate::game::ServerGame<'_> {
         // longer resolves for kill credit, unlike Sunrise's early exploders.
         if let Some(cause) = &cause
             && cause.species.is_some()
-            && !self
-                .common
-                .lv
+            && !lp.common.lv
                 .entities
                 .mobs
                 .iter()
                 .any(|m| m.core.id == cause.entity.0)
-            && !self
-                .server
-                .pl
+            && !lp.pl
                 .combat
                 .0
                 .exploded
                 .iter()
                 .any(|(id, _)| *id == cause.entity.0)
         {
-            self.server.pl.combat.0.exploded.push(cause.entity.clone());
+            lp.pl.combat.0.exploded.push(cause.entity.clone());
         }
-        let source = self.server.pl.combat.0.explosion_source.take();
-        let owner = self.server.pl.combat.0.explosion_owner.take();
-        let player = self.server.pl.combat.0.blast_owner.take();
-        let guest = self.server.pl.combat.0.blast_guest.take();
-        let direct = self.server.pl.combat.0.explosion_cause.take();
-        self.server.pl.combat.0.explosion_source = Some(direct_source.0);
-        let outer_direct = self
-            .server
-            .pl
+        let source = lp.pl.combat.0.explosion_source.take();
+        let owner = lp.pl.combat.0.explosion_owner.take();
+        let player = lp.pl.combat.0.blast_owner.take();
+        let guest = lp.pl.combat.0.blast_guest.take();
+        let direct = lp.pl.combat.0.explosion_cause.take();
+        lp.pl.combat.0.explosion_source = Some(direct_source.0);
+        let outer_direct = lp.pl
             .combat
             .0
             .explicit_explosion_direct
             .replace(direct_source.1);
         if let Some(cause) = &cause {
             if cause.player {
-                self.server.pl.combat.0.blast_owner = Some(cause.entity.clone());
-                self.server.pl.combat.0.blast_guest = cause.guest;
+                lp.pl.combat.0.blast_owner = Some(cause.entity.clone());
+                lp.pl.combat.0.blast_guest = cause.guest;
             } else {
-                self.server.pl.combat.0.explosion_owner = Some(cause.entity.0);
+                lp.pl.combat.0.explosion_owner = Some(cause.entity.0);
             }
         }
-        let outer = self
-            .server
-            .pl
+        let outer = lp.pl
             .combat
             .0
             .explicit_explosion_cause
             .replace(cause);
         let result = run(self, lp);
-        self.server.pl.combat.0.explicit_explosion_cause = outer;
-        self.server.pl.combat.0.explosion_source = source;
-        self.server.pl.combat.0.explosion_owner = owner;
-        self.server.pl.combat.0.blast_owner = player;
-        self.server.pl.combat.0.blast_guest = guest;
-        self.server.pl.combat.0.explosion_cause = direct;
-        self.server.pl.combat.0.explicit_explosion_direct = outer_direct;
+        lp.pl.combat.0.explicit_explosion_cause = outer;
+        lp.pl.combat.0.explosion_source = source;
+        lp.pl.combat.0.explosion_owner = owner;
+        lp.pl.combat.0.blast_owner = player;
+        lp.pl.combat.0.blast_guest = guest;
+        lp.pl.combat.0.explosion_cause = direct;
+        lp.pl.combat.0.explicit_explosion_direct = outer_direct;
         result
     }
 
@@ -373,21 +361,19 @@ impl crate::game::ServerGame<'_> {
     /// entity id, with their team: an explicit cause that is a player (an end crystal they
     /// broke), else a primed TNT's owning player. Asked before any player is swapped in, so
     /// a cause that names no guest is the player in place.
-    fn blast_player_cause(&self) -> Option<(i32, Option<sunrise_game_data::scoreboard::Team>)> {
-        let (id, guest) = match &self.server.pl.combat.0.explicit_explosion_cause {
+    fn blast_player_cause(&self, lp: &crate::game::server_side::ServerTurn) -> Option<(i32, Option<sunrise_game_data::scoreboard::Team>)> {
+        let (id, guest) = match &lp.pl.combat.0.explicit_explosion_cause {
             Some(cause) => cause
                 .as_ref()
                 .filter(|c| c.player)
                 .map(|c| (c.entity.0, c.guest))?,
-            None => self
-                .server
-                .pl
+            None => lp.pl
                 .combat
                 .0
                 .blast_owner
                 .as_ref()
-                .filter(|_| self.server.pl.combat.0.blast_owner_player)
-                .map(|(id, _)| (*id, self.server.pl.combat.0.blast_guest))?,
+                .filter(|_| lp.pl.combat.0.blast_owner_player)
+                .map(|(id, _)| (*id, lp.pl.combat.0.blast_guest))?,
         };
         let team = match guest {
             Some(conn) => self
@@ -403,11 +389,11 @@ impl crate::game::ServerGame<'_> {
 
     /// The blast damage's cause. An explicit crystal/cart DamageSource may
     /// differ from the explosion's own indirect source.
-    pub(in crate::game) fn blast_attacker(&self) -> Option<(u32, Text)> {
-        if let Some(cause) = &self.server.pl.combat.0.explicit_explosion_cause {
+    pub(in crate::game) fn blast_attacker(&self, lp: &crate::game::server_side::ServerTurn) -> Option<(u32, Text)> {
+        if let Some(cause) = &lp.pl.combat.0.explicit_explosion_cause {
             return cause.as_ref().map(|c| {
                 let name = (!c.player)
-                    .then(|| self.mob_display_name(c.entity.0))
+                    .then(|| self.mob_display_name(lp, c.entity.0))
                     .flatten()
                     .unwrap_or_else(|| c.entity.1.clone());
                 (c.entity.0, name)
@@ -416,12 +402,12 @@ impl crate::game::ServerGame<'_> {
         // `Explosion.getIndirectSourceEntity`: a primed TNT's owner names the
         // blast before any mob does, which makes the damage type
         // `minecraft:player_explosion` (`server_explode` asks this).
-        self.server.pl.combat.0.blast_owner.clone().or_else(|| {
+        lp.pl.combat.0.blast_owner.clone().or_else(|| {
             blast_cause(
-                self.server.pl.combat.0.explosion_owner,
-                self.server.pl.combat.0.explosion_source,
-                |id| self.mob_display_name(id),
-                &self.server.pl.combat.0.exploded,
+                lp.pl.combat.0.explosion_owner,
+                lp.pl.combat.0.explosion_source,
+                |id| self.mob_display_name(lp, id),
+                &lp.pl.combat.0.exploded,
             )
         })
     }
@@ -430,7 +416,7 @@ impl crate::game::ServerGame<'_> {
     /// `guest`), or none when the source has no causing entity. The three fields move
     /// together, as the deflection path sets them, and the caller clears `owner_vehicle`.
     fn blast_projectile_owner(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         causing: Option<u32>,
     ) -> (Option<Who>, Option<[i32; 4]>, Option<u32>) {
         use crate::game::server_side::lan_actions_server::CombatPlayer;
@@ -441,19 +427,19 @@ impl crate::game::ServerGame<'_> {
         // turn it is), a guest held in a turn's frame, or a live mob.
         let mut mob_cause = false;
         let mut fields = (None, None, None);
-        match self.combat_player(id) {
+        match self.combat_player(lp, id) {
             Some(CombatPlayer::InPlace) => {
                 fields = (
                     Some(Who::Player),
-                    self.player_uuid_of(self.server.pl.lan_acting),
-                    self.server.pl.lan_acting,
+                    self.player_uuid_of(lp, lp.pl.lan_acting),
+                    lp.pl.lan_acting,
                 );
             }
             Some(CombatPlayer::Parked(g)) => match self.outer_depth(g.conn) {
                 // A suspended player is named by the guest whose turn put it aside.
                 Some(depth) => {
                     let conn = self.borrower_at(depth);
-                    fields = (Some(Who::Player), self.player_uuid_of(conn), conn);
+                    fields = (Some(Who::Player), self.player_uuid_of(lp, conn), conn);
                 }
                 None => {
                     fields = (
@@ -465,24 +451,22 @@ impl crate::game::ServerGame<'_> {
             },
             Some(CombatPlayer::Spare(_)) => {
                 let conn = self.borrower_at(0);
-                fields = (Some(Who::Player), self.player_uuid_of(conn), conn);
+                fields = (Some(Who::Player), self.player_uuid_of(lp, conn), conn);
             }
             None => {
                 // A player cause whose body is not the one in place (an explicit cause,
                 // a guest the blast recorded) keeps the player credit and connection.
-                let guest = match self.server.pl.combat.0.explicit_explosion_cause.as_ref() {
+                let guest = match lp.pl.combat.0.explicit_explosion_cause.as_ref() {
                     Some(cause) => cause.as_ref().filter(|c| c.player).and_then(|c| c.guest),
-                    None => self.server.pl.combat.0.blast_guest,
+                    None => lp.pl.combat.0.blast_guest,
                 };
                 if self
-                    .blast_player_cause()
+                    .blast_player_cause(lp)
                     .is_some_and(|(player, _)| player as u32 == id)
                 {
-                    fields = (Some(Who::Player), self.player_uuid_of(guest), guest);
+                    fields = (Some(Who::Player), self.player_uuid_of(lp, guest), guest);
                 } else {
-                    mob_cause = self
-                        .common
-                        .lv
+                    mob_cause = lp.common.lv
                         .entities
                         .mobs
                         .iter()
@@ -491,7 +475,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         if mob_cause {
-            return (Some(Who::Mob(id)), Some(self.uuid_for(id)), None);
+            return (Some(Who::Mob(id)), Some(self.uuid_for(lp, id)), None);
         }
         fields
     }
@@ -499,29 +483,25 @@ impl crate::game::ServerGame<'_> {
     /// primed TNT's owner, the mob whose blast it is, or a projectile's owner.
     /// An explicit crystal or cart cause has no indirect source (`Explosion`'s
     /// switch).
-    fn blast_indirect_source(&self) -> Option<Who> {
-        if self.server.pl.combat.0.explicit_explosion_cause.is_some() {
+    fn blast_indirect_source(&self, lp: &crate::game::server_side::ServerTurn) -> Option<Who> {
+        if lp.pl.combat.0.explicit_explosion_cause.is_some() {
             return None;
         }
-        if let Some((id, _)) = &self.server.pl.combat.0.blast_owner {
-            if self.server.pl.combat.0.blast_owner_player {
+        if let Some((id, _)) = &lp.pl.combat.0.blast_owner {
+            if lp.pl.combat.0.blast_owner_player {
                 return Some(Who::Player);
             }
             // `PrimedTnt.getOwner` is an `EntityReference`: a removed owner
             // does not resolve, though the TNT still saves its UUID.
-            return self
-                .common
-                .lv
+            return lp.common.lv
                 .entities
                 .mobs
                 .iter()
                 .any(|m| m.core.id == *id && !m.removed)
                 .then_some(Who::Mob(*id));
         }
-        if let Some(id) = self.server.pl.combat.0.explosion_owner {
-            return self
-                .common
-                .lv
+        if let Some(id) = lp.pl.combat.0.explosion_owner {
+            return lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -530,11 +510,11 @@ impl crate::game::ServerGame<'_> {
         }
         // The exploding mob itself: `Explosion.getIndirectSourceEntity` names
         // it directly, even after its own tick marked it removed.
-        self.server.pl.combat.0.explosion_source.map(Who::Mob)
+        lp.pl.combat.0.explosion_source.map(Who::Mob)
     }
     /// `ServerExplosion.getSeenPercent` for an entity box.
     pub(in crate::game::server_side) fn seen_percent(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         center: [f64; 3],
         min: [f64; 3],
         max: [f64; 3],
@@ -551,7 +531,7 @@ impl crate::game::ServerGame<'_> {
         let mut rays = ColliderRays {
             clip_data: None,
             scene: SceneCollisions {
-                world: &self.common.lv.world,
+                world: &lp.common.lv.world,
                 binding: self.common.collision,
                 subject: None,
             },
@@ -608,15 +588,15 @@ impl crate::game::ServerGame<'_> {
     /// answer pure is asked once and answered from there after. The level is
     /// not changed.
     pub(in crate::game::server_side) fn cell_explosion_resistance(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         rules: &BlastRules,
         explosion: &ExplosionStart<'_>,
         answers: Option<&mut PartAnswers>,
     ) -> (Option<f32>, bool) {
-        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let f = self.common.res.facts().get(state);
-        if let Some(step) = self.blast_calculator_step(&f.name) {
+        if let Some(step) = self.blast_calculator_step(lp, &f.name) {
             return step;
         }
         // USED_PORTAL_DAMAGE_CALCULATOR returns no resistance and never explodes a portal.
@@ -631,8 +611,8 @@ impl crate::game::ServerGame<'_> {
         // A primed TNT minecart's rails and the blocks they
         // stand on: no resistance, and never blown up.
         let spared = rules.rail_proof
-            && (self.rail(None, pos[0], pos[1], pos[2]).is_some()
-                || self.rail(None, pos[0], pos[1] + 1, pos[2]).is_some());
+            && (self.rail(lp, None, pos[0], pos[1], pos[2]).is_some()
+                || self.rail(lp, None, pos[0], pos[1] + 1, pos[2]).is_some());
         let resistance = match rules.resists {
             Some((at, resistance)) if at == pos => Some(resistance),
             _ if !self.common.res.facts().is_air(state) || f.fluid != Fluid::None => {
@@ -644,7 +624,7 @@ impl crate::game::ServerGame<'_> {
                 // WitherBoss.canDestroy for the skull's cap, or what the
                 // block's parts answer for the skull.
                 let kept = match (rules.cap, rules.direct) {
-                    (Some(_), Some(skull)) => !self.entity_may_destroy(skull, pos, !immune),
+                    (Some(_), Some(skull)) => !self.entity_may_destroy(lp, skull, pos, !immune),
                     _ => immune,
                 };
                 // Block.getExplosionResistance, or what the block's parts answer.
@@ -658,10 +638,10 @@ impl crate::game::ServerGame<'_> {
                             ) =>
                         {
                             *answers.entry(state).or_insert_with(|| {
-                                self.part_explosion_resistance(pos, state, explosion)
+                                self.part_explosion_resistance(lp, pos, state, explosion)
                             })
                         }
-                        _ => self.part_explosion_resistance(pos, state, explosion),
+                        _ => self.part_explosion_resistance(lp, pos, state, explosion),
                     };
                     asked.unwrap_or(own).max(fluid)
                 };
@@ -674,19 +654,19 @@ impl crate::game::ServerGame<'_> {
     /// The rules of the blast going off now, `resists` overriding one block's
     /// resistance and `portal_proof` as its source has it.
     pub(in crate::game::server_side) fn blast_rules(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         resists: Option<([i32; 3], f32)>,
         portal_proof: bool,
     ) -> BlastRules {
-        let cap = self.server.pl.combat.0.blast_resistance_cap;
+        let cap = lp.pl.combat.0.blast_resistance_cap;
         BlastRules {
             resists,
             cap,
-            direct: self.server.pl.combat.0.explosion_direct.map(|(id, _)| id),
+            direct: lp.pl.combat.0.explosion_direct.map(|(id, _)| id),
             // WitherSkull.getBlockExplosionResistance: a dangerous skull's blast
             // caps a block the wither may destroy at 0.8.
             wither_immune: cap.and_then(|_| self.block_tag_blocks("minecraft:wither_immune")),
-            rail_proof: self.server.pl.combat.0.rail_proof_blast,
+            rail_proof: lp.pl.combat.0.rail_proof_blast,
             portal_proof,
         }
     }
@@ -697,18 +677,18 @@ impl crate::game::ServerGame<'_> {
     /// `ServerExplosion.calculateExplodedPositions`; `resists` overrides one
     /// block's resistance (`ExplosionDamageCalculator.getBlockExplosionResistance`).
     pub fn exploded_positions(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         center: [f64; 3],
         radius: f32,
         resists: Option<([i32; 3], f32)>,
         portal_proof: bool,
         explosion: &ExplosionStart<'_>,
     ) -> Vec<[i32; 3]> {
-        let (min_y, max_y) = self.with_level(|_, level, _| {
+        let (min_y, max_y) = self.with_level(lp, |_, level, _| {
             use sunrise_world::level::LevelAccess;
             (level.min_y(), level.max_y())
         });
-        let rules = self.blast_rules(resists, portal_proof);
+        let rules = self.blast_rules(lp, resists, portal_proof);
         let mut set: JavaHashMap<Key, ()> = JavaHashMap::default();
         for xx in 0..16 {
             for yy in 0..16 {
@@ -723,7 +703,7 @@ impl crate::game::ServerGame<'_> {
                     xd /= d;
                     yd /= d;
                     zd /= d;
-                    let mut power = radius * (0.7 + self.common.lv.world.random.next_float() * 0.6);
+                    let mut power = radius * (0.7 + lp.common.lv.world.random.next_float() * 0.6);
                     let (mut xp, mut yp, mut zp) = (center[0], center[1], center[2]);
                     // A ray's steps are 0.3 long, about three to a block: a
                     // step in the block the last one was in takes what that
@@ -743,7 +723,7 @@ impl crate::game::ServerGame<'_> {
                             Some((at, taken, spared)) if at == pos => (taken, spared, true),
                             _ => {
                                 let (resistance, spared) =
-                                    self.cell_explosion_resistance(pos, &rules, explosion, None);
+                                    self.cell_explosion_resistance(lp, pos, &rules, explosion, None);
                                 let taken = resistance.map_or(0.0, |r| (r + 0.3) * 0.3);
                                 last = Some((pos, taken, spared));
                                 (taken, spared, false)
@@ -778,7 +758,7 @@ impl crate::game::ServerGame<'_> {
     /// `cause` is the blast's source as predicates see it, read before the
     /// guests' turns swap their own combat state in.
     fn explosion_hurt_player(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         context: &ExplosionHookContext<'_>,
         blast_attack: &sunrise_sim::health::Attack,
         radius: f32,
@@ -788,7 +768,7 @@ impl crate::game::ServerGame<'_> {
         cause: Option<&sunrise_sim::advancements::EntityView>,
     ) -> Option<[f64; 3]> {
         let ExplosionHookContext { center, blocks, .. } = *context;
-        let flying = self.common.pl.player.as_ref().is_some_and(|p| p.flying);
+        let flying = lp.common.pl.player.as_ref().is_some_and(|p| p.flying);
         let knockback = if flying {
             context.flying_knockback
         } else {
@@ -797,14 +777,12 @@ impl crate::game::ServerGame<'_> {
         let diameter = f64::from(radius * 2.0);
         // Blast protection: `EXPLOSION_KNOCKBACK_RESISTANCE` (0.15 per level and
         // piece, so two Blast Protection IV pieces cancel it).
-        let resistance = self
-            .common
-            .pl
+        let resistance = lp.common.pl
             .player
             .as_mut()
             .and_then(|p| p.attribute("minecraft:explosion_knockback_resistance").ok())
             .unwrap_or(0.0);
-        let p = self.common.pl.player.as_ref()?;
+        let p = lp.common.pl.player.as_ref()?;
         let feet = [p.position.x, p.position.y, p.position.z];
         let dist = ((feet[0] - center[0]).powi(2)
             + (feet[1] - center[1]).powi(2)
@@ -815,16 +793,14 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         // `getEntities(this.source, ...)`: a player that is the blast's source is spared.
-        let acting = self
-            .server
-            .pl
+        let acting = lp.pl
             .lan_acting_entity
             .or(Some(p.entity_id as u32));
-        if self.server.pl.combat.0.explosion_source_named && exploding == acting {
+        if lp.pl.combat.0.explosion_source_named && exploding == acting {
             return None;
         }
         // ServerPlayer.onExplosionHit: the blast that hit the player is theirs.
-        self.common.pl.adv_marks.blast = Some((feet, cause.cloned()));
+        lp.common.pl.adv_marks.blast = Some((feet, cause.cloned()));
         let w = f64::from(p.dimensions.width) / 2.0;
         let h = f64::from(p.dimensions.height);
         let eye = [
@@ -834,7 +810,7 @@ impl crate::game::ServerGame<'_> {
         ];
         // Neither hurt nor pushed: not checked for exposure.
         let exposure = if context.hurts || knockback != 0.0 {
-            self.seen_percent(
+            self.seen_percent(lp, 
                 center,
                 [feet[0] - w, feet[1], feet[2] - w],
                 [feet[0] + w, feet[1] + h, feet[2] + w],
@@ -857,7 +833,7 @@ impl crate::game::ServerGame<'_> {
         let hurtable = context.hurts
             && exploding.is_none_or(|id| {
                 sunrise_game_data::scoreboard::teams_allow_damage(
-                    self.mob_team(id),
+                    self.mob_team(lp, id),
                     self.player_team(),
                 )
             })
@@ -865,10 +841,10 @@ impl crate::game::ServerGame<'_> {
                 self.player_may_harm(*owner, p.entity_id, team.as_ref(), self.player_team())
             });
         let blocking = self
-            .player_blocking(Some(center), damage_type, false)
+            .player_blocking(lp, Some(center), damage_type, false)
             .filter(|_| context.hurts);
         let raised = blocking.is_some();
-        let (creative, spectator) = (self.common.pl.creative, self.common.spectator());
+        let (creative, spectator) = (lp.common.pl.creative, self.common.spectator(&lp.common));
         let mut outcome = sunrise_sim::health::BlockOutcome::default();
         let mut pushed = None;
         let explicit = context.explicit_cause.as_ref().and_then(|c| c.as_ref());
@@ -883,14 +859,14 @@ impl crate::game::ServerGame<'_> {
         // player's tracker, the host's or a guest's.
         if let Some((id, name)) = attacker.filter(|_| !creative && !spectator && hurtable) {
             if living_attacker && context.credit {
-                self.note_player_attacker(
+                self.note_player_attacker(lp, 
                     damage_type,
                     *id,
                     name.clone(),
                     context.held_item.clone(),
                 );
             } else {
-                self.note_uncredited_attacker(
+                self.note_uncredited_attacker(lp, 
                     damage_type,
                     *id,
                     name.clone(),
@@ -903,14 +879,14 @@ impl crate::game::ServerGame<'_> {
             && hurtable
             && let Some(direct) = context.direct_name.clone()
         {
-            self.note_direct_entity(damage_type, direct);
+            self.note_direct_entity(lp, damage_type, direct);
         }
-        let rules = self.common.lv.world.health_rules;
+        let rules = lp.common.lv.world.health_rules;
         // The blast's causing entity, lent to the hit's listeners: decided once, before the
         // player is borrowed for the hit.
         let causing = attacker.map_or(0, |(id, _)| *id as i32);
         let decision = crate::game::entity_server::causer_decision!(lp; self, causing);
-        if let Some(p) = self.common.pl.player.as_mut()
+        if let Some(p) = lp.common.pl.player.as_mut()
             && let Some(id) = self.common.health_resources.damage.id(damage_type)
         {
             // Creative damage is attempted and refused by Player.hurtServer, not here.
@@ -922,7 +898,7 @@ impl crate::game::ServerGame<'_> {
                         blast_attack,
                         no_push,
                         crate::game::entity_server::player_victim_causer!(lp; self, decision),
-                        acting_equipment!(self.common.pl)
+                        acting_equipment!(lp.common.pl)
                     ),
                     &self.common.health_resources,
                     rules,
@@ -947,13 +923,13 @@ impl crate::game::ServerGame<'_> {
         if !spectator {
             let mut push = [dir[0] * power, dir[1] * power, dir[2] * power];
             self.native_explosion_knockback(
-                self.common.lv.dim.id(),
+                lp.common.lv.dim.id(),
                 center,
                 blocks,
                 None,
                 &mut push,
             );
-            if let Some(p) = self.common.pl.player.as_mut() {
+            if let Some(p) = lp.common.pl.player.as_mut() {
                 p.velocity = Vec3::new(
                     p.velocity.x + push[0],
                     p.velocity.y + push[1],
@@ -966,7 +942,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        self.server.pl.combat.0.forget_noted(outcome.canceled);
+        lp.pl.combat.0.forget_noted(outcome.canceled);
         if raised {
             let source = mod_api::entity::health::HurtSource {
                 damage_type,
@@ -975,9 +951,9 @@ impl crate::game::ServerGame<'_> {
                 position: Some(center),
                 direct_type: None,
             };
-            self.after_block(outcome, (None, false), source, blast_attack);
+            self.after_block(lp, outcome, (None, false), source, blast_attack);
         }
-        self.finish_guest_damage();
+        self.finish_guest_damage(lp);
         pushed
     }
 
@@ -985,7 +961,7 @@ impl crate::game::ServerGame<'_> {
     /// as the player and hit when the blast's list visits them. The blast's source is the
     /// same for all of them (`onExplosionHit(this.source)`).
     fn explosion_hurt_players(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         context: &ExplosionHookContext<'_>,
         blast_attack: &sunrise_sim::health::Attack,
         radius: f32,
@@ -994,17 +970,15 @@ impl crate::game::ServerGame<'_> {
         attacker: Option<&(u32, Text)>,
         blast_source: Option<&sunrise_sim::advancements::EntityView>,
     ) -> Vec<(u32, [f64; 3])> {
-        let own = if self
-            .common
-            .pl
+        let own = if lp.common.pl
             .player
             .as_ref()
             .and_then(|p| u32::try_from(p.entity_id).ok())
-            .is_some_and(|id| !self.server.pl.combat.0.visits(id))
+            .is_some_and(|id| !lp.pl.combat.0.visits(id))
         {
             None
         } else {
-            self.explosion_hurt_player(
+            self.explosion_hurt_player(lp, 
                 context,
                 blast_attack,
                 radius,
@@ -1014,9 +988,9 @@ impl crate::game::ServerGame<'_> {
                 blast_source,
             )
         };
-        let mut pushed: Vec<_> = self.server.pl.lan_acting.zip(own).into_iter().collect();
+        let mut pushed: Vec<_> = lp.pl.lan_acting.zip(own).into_iter().collect();
         if let Some(host) = self.server.lan.as_ref() {
-            let combat = &self.server.pl.combat.0;
+            let combat = &lp.pl.combat.0;
             let guests: Vec<u32> = host
                 .hub
                 .guests
@@ -1026,8 +1000,8 @@ impl crate::game::ServerGame<'_> {
                 .map(|g| g.conn)
                 .collect();
             for conn in guests {
-                let push = self.as_guest(conn, |g, lp| {
-                    g.explosion_hurt_player(
+                let push = self.as_guest(lp, conn, |g, lp| {
+                    g.explosion_hurt_player(lp, 
                         context,
                         blast_attack,
                         radius,
@@ -1049,7 +1023,7 @@ impl crate::game::ServerGame<'_> {
     /// or is out of range (`getEntities` and `ServerExplosion.hurtEntities`).
     /// Generic over the kind, so every walked list gets its own copy.
     fn blast_hit<E: Entity>(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: &E,
         center: [f64; 3],
         diameter: f64,
@@ -1067,7 +1041,7 @@ impl crate::game::ServerGame<'_> {
         let b = entity.explosion_box();
         let (lo, hi) = (b.min_position(), b.max_position());
         let exposure = if seen {
-            self.seen_percent(center, [lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z])
+            self.seen_percent(lp, center, [lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z])
         } else {
             0.0
         };
@@ -1086,7 +1060,7 @@ impl crate::game::ServerGame<'_> {
     /// the player takes `damage_type`. Returns the players whose clients add a
     /// push from the explosion packet, and how much (`explosion_hurt_player`).
     fn explosion_hurt_entities(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         center: [f64; 3],
         radius: f32,
         damage_type: &str,
@@ -1099,15 +1073,15 @@ impl crate::game::ServerGame<'_> {
         }
         // The calculator's answers, read before the guests' turns swap their
         // own combat state in.
-        let hurts = self.blast_damages_entities();
+        let hurts = self.blast_damages_entities(lp);
         let (knockback, flying_knockback) =
-            (self.blast_knockback(false), self.blast_knockback(true));
-        let kind = self.blast_damage_kind();
+            (self.blast_knockback(lp, false), self.blast_knockback(lp, true));
+        let kind = self.blast_damage_kind(lp);
         // Without a listener's list the passes run kind by kind; with one, the walk below
         // reaches each entry's kind in the list's order.
-        let listed = self.server.pl.combat.0.blast_hit_list.is_some();
+        let listed = lp.pl.combat.0.blast_hit_list.is_some();
         if hurts && !listed {
-            self.explosion_hits_special(
+            self.explosion_hits_special(lp, 
                 center,
                 radius,
                 blocks,
@@ -1122,26 +1096,24 @@ impl crate::game::ServerGame<'_> {
         };
         // `source.doTeamsAllowDamage(entity)`: the exploding mob spares its
         // team mates when its team has no friendly fire (they are still pushed).
-        let exploding = self.server.pl.combat.0.explosion_source;
+        let exploding = lp.pl.combat.0.explosion_source;
         let teams_allow = |g: &Self, victim: Option<&sunrise_game_data::scoreboard::Team>| {
             exploding.is_none_or(|id| {
-                sunrise_game_data::scoreboard::teams_allow_damage(g.mob_team(id), victim)
+                sunrise_game_data::scoreboard::teams_allow_damage(g.mob_team(lp, id), victim)
             })
         };
         // The player, then every other player in the level (LAN guests),
         // each swapped in as the player. In a guest's turn (their hit on an
         // end crystal) the player is that guest. The blast's source is the
         // same for all of them (`onExplosionHit(this.source)`).
-        let attacker = self.blast_attacker();
-        let blast_source = self.server.pl.combat.0.explosion_cause.clone();
+        let attacker = self.blast_attacker(lp);
+        let blast_source = lp.pl.combat.0.explosion_cause.clone();
         let context = ExplosionHookContext {
             center,
             blocks,
-            explicit_cause: self.server.pl.combat.0.explicit_explosion_cause.clone(),
-            direct_name: self.server.pl.combat.0.explicit_explosion_direct.clone(),
-            credit: self
-                .server
-                .pl
+            explicit_cause: lp.pl.combat.0.explicit_explosion_cause.clone(),
+            direct_name: lp.pl.combat.0.explicit_explosion_direct.clone(),
+            credit: lp.pl
                 .combat
                 .0
                 .explicit_explosion_cause
@@ -1149,11 +1121,9 @@ impl crate::game::ServerGame<'_> {
                 .is_none_or(|cause| {
                     cause
                         .as_ref()
-                        .is_some_and(|cause| self.explosion_cause_resolves(cause))
+                        .is_some_and(|cause| self.explosion_cause_resolves(lp, cause))
                 }),
-            held_item: self
-                .server
-                .pl
+            held_item: lp.pl
                 .combat
                 .0
                 .explicit_explosion_cause
@@ -1161,15 +1131,15 @@ impl crate::game::ServerGame<'_> {
                 .and_then(|c| c.as_ref())
                 .and_then(|c| {
                     if c.player {
-                        self.player_main_hand_custom_name(c.guest)
+                        self.player_main_hand_custom_name(lp, c.guest)
                     } else {
-                        self.mob_main_hand_name(c.entity.0)
+                        self.mob_main_hand_name(lp, c.entity.0)
                     }
                 }),
             hurts,
             knockback,
             flying_knockback,
-            player_cause: self.blast_player_cause(),
+            player_cause: self.blast_player_cause(lp),
         };
         // The blast's `DamageSource`, shared by every victim: the exploding or
         // explicitly supplied direct entity, its class and the blast's centre.
@@ -1177,35 +1147,35 @@ impl crate::game::ServerGame<'_> {
             (0, sunrise_sim::health::DirectEntity::Other),
             |(id, class)| (id as i32, class),
         );
-        let mut blast_attack = self.server.pl.combat.0.attack().clone();
+        let mut blast_attack = lp.pl.combat.0.attack().clone();
         blast_attack.direct = Some(blast_direct_id);
         blast_attack.direct_kind = Some(blast_direct_kind);
         blast_attack.position = Some(center);
-        if let Some(actor) = self.enchantment_actor(blast_direct_id) {
+        if let Some(actor) = self.enchantment_actor(lp, blast_direct_id) {
             blast_attack.enchantment_direct = Some(actor);
         }
         if blast_attack.attacker == 0
-            && let Some(Some(cause)) = &self.server.pl.combat.0.explicit_explosion_cause
+            && let Some(Some(cause)) = &lp.pl.combat.0.explicit_explosion_cause
             && cause.player
         {
             blast_attack.attacker = cause.entity.0 as i32;
         }
         if blast_attack.player_uuid.is_none() {
-            if let Some(Some(cause)) = &self.server.pl.combat.0.explicit_explosion_cause
+            if let Some(Some(cause)) = &lp.pl.combat.0.explicit_explosion_cause
                 && cause.player
             {
-                blast_attack.player_uuid = self.player_uuid_of(cause.guest);
-            } else if self.server.pl.combat.0.blast_owner_player
-                && self.server.pl.combat.0.explicit_explosion_cause.is_none()
+                blast_attack.player_uuid = self.player_uuid_of(lp, cause.guest);
+            } else if lp.pl.combat.0.blast_owner_player
+                && lp.pl.combat.0.explicit_explosion_cause.is_none()
             {
-                blast_attack.player_uuid = self.player_uuid_of(self.server.pl.combat.0.blast_guest);
+                blast_attack.player_uuid = self.player_uuid_of(lp, lp.pl.combat.0.blast_guest);
             }
         }
         let mut pushed = if listed {
             // The list's own order reaches each player in the walk below.
             Vec::new()
         } else {
-            self.explosion_hurt_players(
+            self.explosion_hurt_players(lp, 
                 &context,
                 &blast_attack,
                 radius,
@@ -1216,9 +1186,7 @@ impl crate::game::ServerGame<'_> {
             )
         };
         // Mobs. `WitherBoss.hurtServer`: a wither shrugs off an undead cause.
-        let cause = self
-            .server
-            .pl
+        let cause = lp.pl
             .combat
             .0
             .explicit_explosion_cause
@@ -1226,15 +1194,13 @@ impl crate::game::ServerGame<'_> {
             .and_then(|c| c.as_ref())
             .and_then(|c| c.species)
             .or_else(|| {
-                self.server
-                    .pl
+                lp.pl
                     .combat
                     .0
                     .explosion_owner
                     .or(exploding)
                     .and_then(|id| {
-                        self.common
-                            .lv
+                        lp.common.lv
                             .entities
                             .mobs
                             .iter()
@@ -1250,18 +1216,18 @@ impl crate::game::ServerGame<'_> {
         // (as `retain` does), and a destroyed boat or cart shifts its list, so
         // `gone` counts how far.
         let blast = Blast {
-            vehicles_ignore: matches!(self.blast_indirect_source(), Some(Who::Mob(_)))
+            vehicles_ignore: matches!(self.blast_indirect_source(lp), Some(Who::Mob(_)))
                 && !self
                     .common
                     .ui
                     .rules
                     .bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING),
-            items_ignore: items_ignore_explosion(self.blast_griefs(), interaction),
-            spared: exploding.filter(|_| self.server.pl.combat.0.explosion_source_named),
+            items_ignore: items_ignore_explosion(self.blast_griefs(lp), interaction),
+            spared: exploding.filter(|_| lp.pl.combat.0.explosion_source_named),
         };
         // `VehicleEntity.hurtServer` credits its ENTITY_DAMAGE to
         // `DamageSource.getEntity`, which for a blast is its indirect source.
-        let blast_by = self.explosion_kill_credit();
+        let blast_by = self.explosion_kill_credit(lp);
         let mut destroyed_contents = Vec::new();
         macro_rules! blocked_damage {
             ($id:expr, $kind:expr) => {{
@@ -1272,11 +1238,11 @@ impl crate::game::ServerGame<'_> {
                     position: Some(center),
                     direct_type: None,
                 };
-                let creative = self.creative_damage_source_id(source.causing);
-                let vanilla = self.saved_refuses_damage($id as u32, damage_type, creative);
+                let creative = self.creative_damage_source_id(lp, source.causing);
+                let vanilla = self.saved_refuses_damage(lp, $id as u32, damage_type, creative);
                 crate::game::entity_server::damage_level_of!(lp; 
                     self,
-                    self.server.pl.combat.0.attack(),
+                    lp.pl.combat.0.attack(),
                     no_push,
                     None
                 )
@@ -1292,19 +1258,19 @@ impl crate::game::ServerGame<'_> {
         // outside the storages (players, frames, paintings, cushions,
         // crystals, the dragon, hooks) answer no handle here: the player walk
         // and their own passes read the list for them.
-        let mut cursor = self.entity_id_cursor();
+        let mut cursor = self.entity_id_cursor(lp);
         let mut listed_at = 0;
         loop {
-            let next = if let Some(list) = self.server.pl.combat.0.blast_hit_list.as_ref() {
+            let next = if let Some(list) = lp.pl.combat.0.blast_hit_list.as_ref() {
                 let Some(&id) = list.get(listed_at) else {
                     break;
                 };
                 listed_at += 1;
                 // `ServerExplosion.hurtEntities` walks the edited list entry by entry, whatever
                 // the kind and however often it is named.
-                self.server.pl.combat.0.blast_turn = Some(id);
-                if self.blast_is_player(id) {
-                    pushed.extend(self.explosion_hurt_players(
+                lp.pl.combat.0.blast_turn = Some(id);
+                if self.blast_is_player(lp, id) {
+                    pushed.extend(self.explosion_hurt_players(lp, 
                         &context,
                         &blast_attack,
                         radius,
@@ -1315,7 +1281,7 @@ impl crate::game::ServerGame<'_> {
                     ));
                 }
                 if hurts {
-                    self.explosion_hurt_listed_special(
+                    self.explosion_hurt_listed_special(lp, 
                         id,
                         center,
                         radius,
@@ -1326,9 +1292,9 @@ impl crate::game::ServerGame<'_> {
                         interaction,
                     );
                 }
-                self.blast_handle(id).map(|handle| (id, handle))
+                self.blast_handle(lp, id).map(|handle| (id, handle))
             } else {
-                let Some(next) = self.next_entity_id(&mut cursor) else {
+                let Some(next) = self.next_entity_id(lp, &mut cursor) else {
                     break;
                 };
                 Some(next)
@@ -1340,17 +1306,17 @@ impl crate::game::ServerGame<'_> {
             // storage yet. Removed entities no longer receive blast callbacks.
             // A discarded mob stays in its storage flagged removed, and its
             // selector target is gone, so the flag is read on its own.
-            if with_entity!(self, handle, e => e.is_removed())
-                || with_entity!(self, handle, e => e.selector_target())
-                    .is_some_and(|target| self.target_removed(&target))
+            if with_entity!(lp.common, handle, e => e.is_removed())
+                || with_entity!(lp.common, handle, e => e.selector_target())
+                    .is_some_and(|target| self.target_removed(lp, &target))
             {
                 continue;
             }
             // An entity the blast's list does not name is neither hurt nor
             // pushed; without a listener the storages are the walk.
-            let hit = if with_entity!(self, handle, e => self.server.pl.combat.0.visits(e.id())) {
+            let hit = if with_entity!(lp.common, handle, e => lp.pl.combat.0.visits(e.id())) {
                 let seen = hurts || knockback != 0.0;
-                with_entity!(self, handle, e => self.blast_hit(e, center, diameter, &blast, seen))
+                with_entity!(lp.common, handle, e => self.blast_hit(lp, e, center, diameter, &blast, seen))
             } else {
                 None
             };
@@ -1365,8 +1331,8 @@ impl crate::game::ServerGame<'_> {
                 match handle {
                     _ if !hurts => {}
                     EntityHandle::Mob(i) => {
-                        let victim = self.common.lv.entities.mobs[i].core.id;
-                        let hurtable = teams_allow(self, self.mob_team(victim));
+                        let victim = lp.common.lv.entities.mobs[i].core.id;
+                        let hurtable = teams_allow(self, self.mob_team(lp, victim));
                         // The exploding mob is the damage source's entity, so
                         // victims it kills drop its charged-creeper loot
                         // (`Creeper.killedEntity`).
@@ -1374,9 +1340,7 @@ impl crate::game::ServerGame<'_> {
                             kind,
                             // A projectile's owner (`getIndirectSourceEntity`),
                             // else the exploding mob itself.
-                            attacker: self
-                                .server
-                                .pl
+                            attacker: lp.pl
                                 .combat
                                 .0
                                 .explicit_explosion_cause
@@ -1385,10 +1349,8 @@ impl crate::game::ServerGame<'_> {
                                 .filter(|c| c.player)
                                 .map(|_| Who::Player)
                                 .or_else(|| {
-                                    let player = self.server.pl.combat.0.blast_owner_player
-                                        && self
-                                            .server
-                                            .pl
+                                    let player = lp.pl.combat.0.blast_owner_player
+                                        && lp.pl
                                             .combat
                                             .0
                                             .explicit_explosion_cause
@@ -1401,8 +1363,7 @@ impl crate::game::ServerGame<'_> {
                                         .map(|&(id, _)| id)
                                         .filter(|&o| o != victim)
                                         .filter(|_| {
-                                            self.server
-                                                .pl
+                                            lp.pl
                                                 .combat
                                                 .0
                                                 .explicit_explosion_cause
@@ -1432,7 +1393,7 @@ impl crate::game::ServerGame<'_> {
                         // `EXPLOSION_KNOCKBACK_RESISTANCE`, not `KNOCKBACK_RESISTANCE`:
                         // its base is 0 for every mob type, so iron golems and
                         // ravagers are pushed.
-                        let plan = self.prepare_knockback_credit(
+                        let plan = self.prepare_knockback_credit(lp, 
                             victim as i32,
                             source.attacker,
                             &blast_attack,
@@ -1457,16 +1418,16 @@ impl crate::game::ServerGame<'_> {
                             (amount, source),
                         );
                         let hurt = self
-                            .complete_mob_hurt(i, hurt)
+                            .complete_mob_hurt(lp, i, hurt)
                             .is_some_and(|(_, hurt)| hurt);
-                        self.settle_mob_hurt(victim);
+                        self.settle_mob_hurt(lp, victim);
                         // The loan recorded the accepted hit's player credit
                         // (`resolvePlayerResponsibleForDamage`); a guest's also names its connection.
                         if hurt
                             && source.attacker == Some(Who::Player)
                             && let Some(host) = self.server.lan.as_mut()
                         {
-                            match self.server.pl.combat.0.blast_guest {
+                            match lp.pl.combat.0.blast_guest {
                                 Some(conn) => {
                                     host.mob_players.insert(victim, conn);
                                 }
@@ -1475,10 +1436,10 @@ impl crate::game::ServerGame<'_> {
                                 }
                             }
                         }
-                        self.finish_mob_damage_at(i);
+                        self.finish_mob_damage_at(lp, i);
                         // Enderman.hurtServer teleports inside the hurt, before
                         // the push (the mob order stays as it was).
-                        if let Err(e) = self.settle_hurt_teleports() {
+                        if let Err(e) = self.settle_hurt_teleports(lp) {
                             log::warn!("Sunrise: explosion: enderman teleport: {e}");
                         }
                     }
@@ -1489,20 +1450,20 @@ impl crate::game::ServerGame<'_> {
                     // blast with a source entity under `mobGriefing` off never
                     // reaches here (`items_ignore`).
                     EntityHandle::Item(i) => {
-                        let id = self.common.lv.entities.dropped[i].core.id as i32;
+                        let id = lp.common.lv.entities.dropped[i].core.id as i32;
                         let blocked = blocked_damage!(id, "minecraft:item");
                         let Some(EntityHandle::Item(i)) =
-                            self.refresh_entity_handle(entity, handle)
+                            self.refresh_entity_handle(lp, entity, handle)
                         else {
                             continue;
                         };
                         let can_hurt = self
                             .stack_can_be_hurt_by(
-                                &self.common.lv.entities.dropped[i].stack,
+                                &lp.common.lv.entities.dropped[i].stack,
                                 damage_type,
                             )
                             .unwrap_or(true);
-                        let item = &mut self.common.lv.entities.dropped[i];
+                        let item = &mut lp.common.lv.entities.dropped[i];
                         if !blocked && can_hurt {
                             item.health = (item.health as f32 - amount) as i32;
                             destroyed = item.health <= 0;
@@ -1510,7 +1471,7 @@ impl crate::game::ServerGame<'_> {
                                 let at = item.core.position;
                                 // Health was already reduced above. Fire `ItemStack.onDestroyed`
                                 // with the original intact stack before spilling and discarding.
-                                let spilled = self.destroy_item_entity_drops(i, damage_type);
+                                let spilled = self.destroy_item_entity_drops(lp, i, damage_type);
                                 destroyed_contents
                                     .extend(spilled.into_iter().map(|stack| (stack, at)));
                             }
@@ -1518,27 +1479,27 @@ impl crate::game::ServerGame<'_> {
                     }
                     // `ExperienceOrb.hurtServer` takes the damage off their 5 health.
                     EntityHandle::Orb(i) => {
-                        let id = self.common.lv.entities.orbs[i].core.id as i32;
+                        let id = lp.common.lv.entities.orbs[i].core.id as i32;
                         if !blocked_damage!(id, "minecraft:experience_orb") {
                             let Some(EntityHandle::Orb(i)) =
-                                self.refresh_entity_handle(entity, handle)
+                                self.refresh_entity_handle(lp, entity, handle)
                             else {
                                 continue;
                             };
-                            destroyed = self.common.lv.entities.orbs[i].hurt(amount);
+                            destroyed = lp.common.lv.entities.orbs[i].hurt(amount);
                         }
                     }
                     // `VehicleEntity.hurtServer` (explosions ignite TNT carts);
                     // a destroyed one is gone before the push.
                     EntityHandle::Cart(i) => {
-                        let kind = self.common.lv.entities.carts[i].kind.id();
+                        let kind = lp.common.lv.entities.carts[i].kind.id();
                         if !blocked_damage!(entity as i32, kind) {
                             let Some(EntityHandle::Cart(i)) =
-                                self.refresh_entity_handle(entity, handle)
+                                self.refresh_entity_handle(lp, entity, handle)
                             else {
                                 continue;
                             };
-                            self.hurt_cart(
+                            self.hurt_cart(lp, 
                                 i,
                                 amount,
                                 false,
@@ -1549,14 +1510,14 @@ impl crate::game::ServerGame<'_> {
                     }
                     // `VehicleEntity.hurtServer`: damage * 10, broken past 40.
                     EntityHandle::Boat(i) => {
-                        let kind = self.common.lv.entities.boats[i].entity_type();
+                        let kind = lp.common.lv.entities.boats[i].entity_type();
                         if !blocked_damage!(entity as i32, &kind) {
                             let Some(EntityHandle::Boat(i)) =
-                                self.refresh_entity_handle(entity, handle)
+                                self.refresh_entity_handle(lp, entity, handle)
                             else {
                                 continue;
                             };
-                            self.hurt_boat(i, amount, false);
+                            self.hurt_boat(lp, i, amount, false);
                         }
                     }
                     EntityHandle::General(_) => {
@@ -1567,16 +1528,16 @@ impl crate::game::ServerGame<'_> {
                             position: Some(center),
                             direct_type: blast_attack.direct_type.as_deref(),
                         };
-                        let creative = self.creative_damage_source_id(source.causing);
-                        self.hurt_general_row_by(entity, amount, source, creative);
+                        let creative = self.creative_damage_source_id(lp, source.causing);
+                        self.hurt_general_row_by(lp, entity, amount, source, creative);
                     }
                     // `hurtServer` does nothing to the rest.
                     _ => {}
                 }
                 if destroyed {
-                    match self.refresh_entity_handle(entity, handle) {
+                    match self.refresh_entity_handle(lp, entity, handle) {
                         Some(EntityHandle::Item(i)) => {
-                            self.common.lv.entities.dropped.remove(i);
+                            lp.common.lv.entities.dropped.remove(i);
                             crate::game::record_departure!(
                                 self.common.lv.dim,
                                 entity,
@@ -1585,7 +1546,7 @@ impl crate::game::ServerGame<'_> {
                             );
                         }
                         Some(EntityHandle::Orb(i)) => {
-                            self.common.lv.entities.orbs.remove(i);
+                            lp.common.lv.entities.orbs.remove(i);
                             crate::game::record_departure!(
                                 self.common.lv.dim,
                                 entity,
@@ -1599,43 +1560,39 @@ impl crate::game::ServerGame<'_> {
                 let k = f64::from(knockback);
                 let mut velocity = [push.x * k, push.y * k, push.z * k];
                 self.native_explosion_knockback(
-                    self.common.lv.dim.id(),
+                    lp.common.lv.dim.id(),
                     center,
                     blocks,
                     Some(entity),
                     &mut velocity,
                 );
                 let push = Vec3::new(velocity[0], velocity[1], velocity[2]);
-                let Some(handle) = self.refresh_entity_handle(entity, handle) else {
+                let Some(handle) = self.refresh_entity_handle(lp, entity, handle) else {
                     continue;
                 };
                 match handle {
                     EntityHandle::Item(_) | EntityHandle::Orb(_) if destroyed => {}
-                    EntityHandle::Cart(i) => self
-                        .common
-                        .lv
+                    EntityHandle::Cart(i) => lp.common.lv
                         .entities
                         .carts
                         .update(i, |cart| cart.push_from_explosion(push)),
-                    EntityHandle::Boat(i) => self
-                        .common
-                        .lv
+                    EntityHandle::Boat(i) => lp.common.lv
                         .entities
                         .boats
                         .update(i, |boat| boat.push_from_explosion(push)),
                     EntityHandle::Projectile(i) => {
                         let redirectable = self.is_redirectable_projectile_type(
-                            self.common.lv.entities.projectiles[i].entity_type(),
+                            lp.common.lv.entities.projectiles[i].entity_type(),
                         );
                         // `ServerExplosion.hurtEntities`: the damage source's causing entity
                         // takes the redirectable projectiles in reach, and a source without
                         // one leaves them unowned (`Projectile.setOwner`).
                         let owner = if redirectable {
-                            self.blast_projectile_owner(attacker.as_ref().map(|(id, _)| *id))
+                            self.blast_projectile_owner(lp, attacker.as_ref().map(|(id, _)| *id))
                         } else {
                             (None, None, None)
                         };
-                        self.common.lv.entities.projectiles.update(i, |p| {
+                        lp.common.lv.entities.projectiles.update(i, |p| {
                             p.push_from_explosion(push);
                             if redirectable {
                                 (p.owner, p.owner_uuid, p.guest) = owner;
@@ -1643,31 +1600,30 @@ impl crate::game::ServerGame<'_> {
                             }
                         });
                     }
-                    other => with_entity_mut!(self, other, e => e.push_from_explosion(push)),
+                    other => with_entity_mut!(lp.common, other, e => e.push_from_explosion(push)),
                 }
             }
         }
         // The original target walk is finished: released contents cannot be
         // hurt or pushed by the explosion that destroyed their container.
         self.spawn_destroyed_contents(destroyed_contents);
-        self.native_leaves_flush();
+        self.native_leaves_flush(lp);
         // Frames, paintings, cushions and armour stands last: vanilla lists
         // the entities in reach before hurting any, so the items they drop
         // here are neither destroyed nor pushed by the same blast.
         // BlockAttachedEntity.kill / ArmorStand.kill credit DamageSource.getEntity.
         // VehicleEntity.destroy above uses Entity.kill and keeps the vehicle as source.
-        self.server.pl.combat.0.blast_turn = None;
+        lp.pl.combat.0.blast_turn = None;
         if hurts && !listed {
-            self.explosion_breaks_frames(center, diameter, interaction);
-            self.explosion_breaks_decorations(center, diameter, interaction);
+            self.explosion_breaks_frames(lp, center, diameter, interaction);
+            self.explosion_breaks_decorations(lp, center, diameter, interaction);
         }
         pushed
     }
 
     /// Whether `id` names the acting player or a guest here.
-    fn blast_is_player(&self, id: u32) -> bool {
-        self.common
-            .pl
+    fn blast_is_player(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
+        lp.common.pl
             .player
             .as_ref()
             .is_some_and(|p| u32::try_from(p.entity_id) == Ok(id))
@@ -1683,7 +1639,7 @@ impl crate::game::ServerGame<'_> {
     /// the dragon, an item frame, a painting, cushion or armour stand. The passes read the
     /// turn, so only that entity is reached.
     fn explosion_hurt_listed_special(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         center: [f64; 3],
         radius: f32,
@@ -1693,49 +1649,43 @@ impl crate::game::ServerGame<'_> {
         diameter: f64,
         interaction: BlockInteraction,
     ) {
-        if self.common.lv.entities.crystals.iter().any(|c| c.id == id)
-            || self
-                .common
-                .lv
+        if lp.common.lv.entities.crystals.iter().any(|c| c.id == id)
+            || lp.common.lv
                 .entities
                 .dragon
                 .as_ref()
                 .is_some_and(|d| d.id == id)
         {
-            self.explosion_hits_special(center, radius, blocks, damage_type, blast_direct);
+            self.explosion_hits_special(lp, center, radius, blocks, damage_type, blast_direct);
         }
-        if self
-            .common
-            .lv
+        if lp.common.lv
             .entities
             .item_frames
             .iter()
             .any(|f| f.id == id)
         {
-            self.explosion_breaks_frames(center, diameter, interaction);
+            self.explosion_breaks_frames(lp, center, diameter, interaction);
         }
-        if self.common.lv.entities.paintings.iter().any(|p| p.id == id)
-            || self.common.lv.entities.cushions.iter().any(|c| c.id == id)
-            || self
-                .common
-                .lv
+        if lp.common.lv.entities.paintings.iter().any(|p| p.id == id)
+            || lp.common.lv.entities.cushions.iter().any(|c| c.id == id)
+            || lp.common.lv
                 .entities
                 .armor_stands
                 .iter()
                 .any(|a| a.core.id == id)
         {
-            self.explosion_breaks_decorations(center, diameter, interaction);
+            self.explosion_breaks_decorations(lp, center, diameter, interaction);
         }
     }
 
     /// Decoration kills credit `DamageSource.getEntity`: the explicit blast
     /// cause, including a TNT igniter or the player who broke an end crystal.
     pub(in crate::game::server_side) fn explosion_kill_credit(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
     ) -> Option<super::commands::Target> {
         use super::commands::Target;
         // An explicit crystal or cart source names its own cause.
-        if let Some(Some(cause)) = &self.server.pl.combat.0.explicit_explosion_cause {
+        if let Some(Some(cause)) = &lp.pl.combat.0.explicit_explosion_cause {
             return Some(if cause.player {
                 cause.guest.map_or(Target::Player, Target::Guest)
             } else {
@@ -1744,10 +1694,9 @@ impl crate::game::ServerGame<'_> {
         }
         // A primed TNT's owner names the blast before any mob does; a mob's UUID
         // in its `owner` is that mob, not the player in place.
-        if let Some((id, _)) = self.server.pl.combat.0.blast_owner {
-            return Some(if self.server.pl.combat.0.blast_owner_player {
-                self.server
-                    .pl
+        if let Some((id, _)) = lp.pl.combat.0.blast_owner {
+            return Some(if lp.pl.combat.0.blast_owner_player {
+                lp.pl
                     .combat
                     .0
                     .blast_guest
@@ -1756,29 +1705,29 @@ impl crate::game::ServerGame<'_> {
                 Target::Mob(id)
             });
         }
-        if let Some((id, _)) = self.blast_attacker() {
+        if let Some((id, _)) = self.blast_attacker(lp) {
             return Some(Target::Mob(id));
         }
         self.crystal_blast_player()
     }
     /// Decoration hurt checks use the damage source's cause (`instanceof Mob`),
     /// unlike vehicles, which use the explosion's indirect source.
-    pub fn blast_spares_decorations(&self, interaction: BlockInteraction) -> bool {
+    pub fn blast_spares_decorations(&self, lp: &crate::game::server_side::ServerTurn, interaction: BlockInteraction) -> bool {
         blast_spares_decorations(
-            self.blast_griefs(),
+            self.blast_griefs(lp),
             interaction,
-            self.blast_mob_refused(),
-            self.server.pl.combat.0.explosion_in_water,
+            self.blast_mob_refused(lp),
+            lp.pl.combat.0.explosion_in_water,
         )
     }
     /// `ServerExplosion.shouldAffectBlocklikeEntities`'s griefing read:
     /// `canEntityGrief` for the exploding entity (`this.source`), the rule without one.
-    fn blast_griefs(&self) -> bool {
-        self.can_entity_grief(self.server.pl.combat.0.explosion_source)
+    fn blast_griefs(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
+        self.can_entity_grief(lp.pl.combat.0.explosion_source)
     }
     /// A mob causes the blast (`source.getEntity() instanceof Mob`) and
     /// `canEntityGrief` refuses it: decorations take no harm.
-    fn blast_mob_refused(&self) -> bool {
+    fn blast_mob_refused(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
         // No listener and the rule on: no mob is refused, and no cause is looked up.
         if !crate::game::ServerGame::grief_hooked(self)
             && self
@@ -1790,21 +1739,21 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         // The mob the damage names (an explicit cause only when it is a mob), found once.
-        let mob = match &self.server.pl.combat.0.explicit_explosion_cause {
+        let mob = match &lp.pl.combat.0.explicit_explosion_cause {
             Some(cause) => cause
                 .as_ref()
                 .filter(|c| c.species.is_some())
                 .map(|c| c.entity.0),
-            None => self.blast_attacker().map(|(id, _)| id),
+            None => self.blast_attacker(lp).map(|(id, _)| id),
         };
         mob.is_some_and(|id| !self.can_entity_grief(Some(id)))
     }
     /// `Entity.isInWater` for an entity box: `updateFluidInteraction` over the box.
     pub(in crate::game::server_side) fn bounds_in_water(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         bounds: sunrise_core::geometry::Aabb,
     ) -> bool {
-        self.mob_world_base(&[])
+        self.mob_world_base(lp, &[])
             .fluids(bounds, bounds.max_position().y)
             .in_water
     }
@@ -1816,35 +1765,35 @@ impl crate::game::ServerGame<'_> {
     /// `IS_EXPLOSION`: `brokenByAnything`, then `kill`): its equipment drops,
     /// the stand itself does not.
     fn explosion_breaks_decorations(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         center: [f64; 3],
         diameter: f64,
         interaction: BlockInteraction,
     ) {
         // An armour stand is no `BlockAttachedEntity`: a source in water does not spare it.
         let spares_stands = blast_spares_decorations(
-            self.blast_griefs(),
+            self.blast_griefs(lp),
             interaction,
-            self.blast_mob_refused(),
+            self.blast_mob_refused(lp),
             false,
         );
-        if !self.blast_spares_decorations(interaction) {
-            self.explosion_breaks_hanging(center, diameter);
+        if !self.blast_spares_decorations(lp, interaction) {
+            self.explosion_breaks_hanging(lp, center, diameter);
         }
         if spares_stands {
             return;
         }
         // `DamageSources.explosion`: a caused blast is `player_explosion`.
-        let cause = self.blast_attacker().map(|(id, _)| id);
-        let damage_type = self.blast_damage_type();
+        let cause = self.blast_attacker(lp).map(|(id, _)| id);
+        let damage_type = self.blast_damage_type(lp);
         let causing = cause.unwrap_or(0);
         let mut i = 0;
-        while i < self.common.lv.entities.armor_stands.len() {
-            let a = &self.common.lv.entities.armor_stands[i];
+        while i < lp.common.lv.entities.armor_stands.len() {
+            let a = &lp.common.lv.entities.armor_stands[i];
             let p = a.core.position;
             if !super::armor_stands::spared_by_blast(a)
-                && !self.target_removed(&super::commands::Target::Stand(a.core.id))
-                && self.server.pl.combat.0.visits(a.core.id)
+                && !self.target_removed(lp, &super::commands::Target::Stand(a.core.id))
+                && lp.pl.combat.0.visits(a.core.id)
                 && blast_reaches(center, diameter, [p.x, p.y, p.z])
             {
                 let id = a.core.id;
@@ -1855,11 +1804,11 @@ impl crate::game::ServerGame<'_> {
                     position: Some(center),
                     direct_type: None,
                 };
-                let creative = self.creative_damage_source_id(source.causing);
-                let vanilla = self.saved_refuses_damage(id, damage_type, creative);
+                let creative = self.creative_damage_source_id(lp, source.causing);
+                let vanilla = self.saved_refuses_damage(lp, id, damage_type, creative);
                 if crate::game::entity_server::damage_level_of!(lp; 
                     self,
-                    self.server.pl.combat.0.attack(),
+                    lp.pl.combat.0.attack(),
                     no_push,
                     None
                 )
@@ -1871,9 +1820,7 @@ impl crate::game::ServerGame<'_> {
                     continue;
                 }
                 // The invulnerability callback can move or remove the stand.
-                let index = if self
-                    .common
-                    .lv
+                let index = if lp.common.lv
                     .entities
                     .armor_stands
                     .get(i)
@@ -1881,21 +1828,18 @@ impl crate::game::ServerGame<'_> {
                 {
                     Some(i)
                 } else {
-                    self.common
-                        .lv
+                    lp.common.lv
                         .entities
                         .armor_stands
                         .iter()
                         .position(|stand| stand.core.id == id)
                 };
                 if let Some(index) = index {
-                    self.break_armor_stand_by_anything(index, damage_type, causing);
+                    self.break_armor_stand_by_anything(lp, index, damage_type, causing);
                 }
                 // An accepted removal advances the list under us. If the row
                 // stayed, advance the cursor ourselves, even after a refusal.
-                if self
-                    .common
-                    .lv
+                if lp.common.lv
                     .entities
                     .armor_stands
                     .get(i)
@@ -1922,37 +1866,33 @@ impl crate::game::ServerGame<'_> {
         cancel
     }
     /// Paintings and cushions in reach (`BlockAttachedEntity.hurtServer`).
-    fn explosion_breaks_hanging(&mut self, center: [f64; 3], diameter: f64) {
+    fn explosion_breaks_hanging(&mut self, lp: &mut crate::game::server_side::ServerTurn, center: [f64; 3], diameter: f64) {
         let mut i = 0;
-        while i < self.common.lv.entities.paintings.len() {
+        while i < lp.common.lv.entities.paintings.len() {
             // HangingEntity.recalculateBoundingBox: a painting stands at the
             // centre of its box.
-            let (lo, hi) = self.common.lv.entities.paintings[i].bounds();
+            let (lo, hi) = lp.common.lv.entities.paintings[i].bounds();
             let at = [0, 1, 2].map(|k| (lo[k] + hi[k]) / 2.0);
             // A painting a mod keeps stays at `i`.
-            if !(self
-                .server
-                .pl
+            if !(lp.pl
                 .combat
                 .0
-                .visits(self.common.lv.entities.paintings[i].id)
+                .visits(lp.common.lv.entities.paintings[i].id)
                 && blast_reaches(center, diameter, at)
-                && self.break_painting_by(i, false, self.explosion_kill_credit()))
+                && self.break_painting_by(lp, i, false, self.explosion_kill_credit(lp)))
             {
                 i += 1;
             }
         }
         let mut i = 0;
-        while i < self.common.lv.entities.cushions.len() {
-            let p = self.common.lv.entities.cushions[i].position;
-            if !(self
-                .server
-                .pl
+        while i < lp.common.lv.entities.cushions.len() {
+            let p = lp.common.lv.entities.cushions[i].position;
+            if !(lp.pl
                 .combat
                 .0
-                .visits(self.common.lv.entities.cushions[i].id)
+                .visits(lp.common.lv.entities.cushions[i].id)
                 && blast_reaches(center, diameter, [p.x, p.y, p.z])
-                && self.break_cushion_by(i, self.explosion_kill_credit()))
+                && self.break_cushion_by(lp, i, self.explosion_kill_credit(lp)))
             {
                 i += 1;
             }
@@ -1977,21 +1917,21 @@ impl crate::game::ServerGame<'_> {
         &mut self, lp: &mut crate::game::server_side::ServerTurn,
         blast: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> R {
-        self.server.pl.combat.0.hive_emptying_blast = true;
+        lp.pl.combat.0.hive_emptying_blast = true;
         let result = blast(self, lp);
-        self.server.pl.combat.0.hive_emptying_blast = false;
+        lp.pl.combat.0.hive_emptying_blast = false;
         result
     }
     /// `Level.explode` on the server: positions, entities, blocks, fire; then
     /// the client's explosion sound.
     pub fn server_explode(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         center: [f64; 3],
         radius: f32,
         interaction: BlockInteraction,
         fire: bool,
     ) -> Result<()> {
-        self.server_explode_from(
+        self.server_explode_from(lp, 
             center,
             radius,
             interaction,
@@ -2002,19 +1942,19 @@ impl crate::game::ServerGame<'_> {
     /// `ServerLevel.explode`: only the direct source's `isSilent` suppresses
     /// the sound; terrain, entity damage and the visual packet are unchanged.
     pub fn server_explode_from(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         center: [f64; 3],
         radius: f32,
         interaction: BlockInteraction,
         fire: bool,
         source: ExplosionSource,
     ) -> Result<()> {
-        self.server_explode_from_cause(center, radius, interaction, fire, source, None)
+        self.server_explode_from_cause(lp, center, radius, interaction, fire, source, None)
     }
     /// An explicit `DamageSource` is independent of the blast's indirect owner.
     /// `Some(None)` is explicitly ownerless; `None` keeps the ordinary source.
     pub fn server_explode_from_cause(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         center: [f64; 3],
         radius: f32,
         interaction: BlockInteraction,
@@ -2027,23 +1967,23 @@ impl crate::game::ServerGame<'_> {
             None => source,
         };
         let blast = |g: &mut Self| {
-            let damage_type = g.blast_damage_type();
-            g.server_explode_as_source(center, radius, interaction, fire, damage_type, None, source)
+            let damage_type = g.blast_damage_type(lp);
+            g.server_explode_as_source(lp, center, radius, interaction, fire, damage_type, None, source)
         };
         match explicit {
             // A player causes it (a lit TNT's igniter, a mod blast's source):
             // their hits land as that player's.
-            None if self.server.pl.combat.0.blast_owner_player => {
-                let attack = self.blast_owner_attack();
-                self.with_attack(attack, blast)
+            None if lp.pl.combat.0.blast_owner_player => {
+                let attack = self.blast_owner_attack(lp);
+                self.with_attack(lp, attack, blast)
             }
             None => blast(self),
             Some(ExplicitBlastSource {
                 direct: (id, kind, _),
                 cause,
             }) => {
-                let direct = (id, self.explosion_entity_name(id, kind));
-                self.with_explosion_cause(cause, direct, blast)
+                let direct = (id, self.explosion_entity_name(lp, id, kind));
+                self.with_explosion_cause(lp, cause, direct, blast)
             }
         }
     }
@@ -2051,7 +1991,7 @@ impl crate::game::ServerGame<'_> {
     /// The blast going off now as the hooks hear it, with the source and
     /// causing entity the combat state holds.
     pub(in crate::game::server_side) fn explosion_start<'a>(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         center: [f64; 3],
         radius: f32,
         interaction: BlockInteraction,
@@ -2065,7 +2005,7 @@ impl crate::game::ServerGame<'_> {
             ))
         };
         ExplosionStart::from(mod_api::__private::built::ExplosionStart {
-            dimension: self.common.lv.dim.key(),
+            dimension: lp.common.lv.dim.key(),
             center,
             radius,
             fire,
@@ -2076,15 +2016,15 @@ impl crate::game::ServerGame<'_> {
                 BlockInteraction::Trigger => mod_api::BlockInteraction::TriggerBlock,
             },
             damage_type,
-            source: self.server.pl.combat.0.explosion_source.and_then(entity),
+            source: lp.pl.combat.0.explosion_source.and_then(entity),
             // `getIndirectSourceEntity`, as the blast's attacker is.
-            owner: self.blast_attacker().and_then(|(id, _)| entity(id)),
+            owner: self.blast_attacker(lp).and_then(|(id, _)| entity(id)),
         })
     }
     /// `server_explode` with the damage type the player takes and a block
     /// whose explosion resistance the damage calculator overrides.
     pub fn server_explode_as(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         center: [f64; 3],
         radius: f32,
         interaction: BlockInteraction,
@@ -2092,7 +2032,7 @@ impl crate::game::ServerGame<'_> {
         damage_type: &str,
         resists: Option<([i32; 3], f32)>,
     ) -> Result<()> {
-        self.server_explode_as_source(
+        self.server_explode_as_source(lp, 
             center,
             radius,
             interaction,
@@ -2103,7 +2043,7 @@ impl crate::game::ServerGame<'_> {
         )
     }
     fn server_explode_as_source(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         center: [f64; 3],
         radius: f32,
         interaction: BlockInteraction,
@@ -2112,7 +2052,7 @@ impl crate::game::ServerGame<'_> {
         resists: Option<([i32; 3], f32)>,
         source: ExplosionSource,
     ) -> Result<()> {
-        let start = self.explosion_start(center, radius, interaction, fire, damage_type);
+        let start = self.explosion_start(lp, center, radius, interaction, fire, damage_type);
         if self.common.is_logical_server() {
             if self.explosion_start_cancelled(&start) {
                 return Ok(());
@@ -2121,21 +2061,21 @@ impl crate::game::ServerGame<'_> {
         }
         // Explosion.explode: the blast is heard.
         let ctx = sunrise_level::sculk::Context::default();
-        self.post_game_event("minecraft:explode", center, ctx);
+        self.post_game_event(lp, "minecraft:explode", center, ctx);
         let mut targets =
-            self.exploded_positions(center, radius, resists, source.portal_proof, &start);
+            self.exploded_positions(lp, center, radius, resists, source.portal_proof, &start);
         // `shouldBlockExplode`: a calculator that explodes no blocks keeps none.
-        if !self.blast_explodes_blocks() {
+        if !self.blast_explodes_blocks(lp) {
             targets.clear();
         }
         // The walks that hurt entities follow the list a listening
         // `explosion_detonate` leaves: a blast set off inside one of them
         // (its own detonate, a nested `level_explode`) keeps its own list.
-        let outer = std::mem::take(&mut self.server.pl.combat.0.blast_hit_list);
-        let outer_ids = std::mem::take(&mut self.server.pl.combat.0.blast_hit_ids);
-        let outer_turn = self.server.pl.combat.0.blast_turn.take();
-        self.explosion_detonate(center, radius, &mut targets);
-        let pushed = self.explosion_hurt_entities(
+        let outer = std::mem::take(&mut lp.pl.combat.0.blast_hit_list);
+        let outer_ids = std::mem::take(&mut lp.pl.combat.0.blast_hit_ids);
+        let outer_turn = lp.pl.combat.0.blast_turn.take();
+        self.explosion_detonate(lp, center, radius, &mut targets);
+        let pushed = self.explosion_hurt_entities(lp, 
             center,
             radius,
             damage_type,
@@ -2143,11 +2083,11 @@ impl crate::game::ServerGame<'_> {
             &targets,
             source,
         );
-        self.server.pl.combat.0.blast_hit_list = outer;
-        self.server.pl.combat.0.blast_hit_ids = outer_ids;
-        self.server.pl.combat.0.blast_turn = outer_turn;
-        self.explosion_block_step(&mut targets, radius, interaction, fire, &start)?;
-        let effects = self.blast_effects();
+        lp.pl.combat.0.blast_hit_list = outer;
+        lp.pl.combat.0.blast_hit_ids = outer_ids;
+        lp.pl.combat.0.blast_turn = outer_turn;
+        self.explosion_block_step(lp, &mut targets, radius, interaction, fire, &start)?;
+        let effects = self.blast_effects(lp);
         if !source.silent {
             let pitch = (1.0 + (client_float() - client_float()) * 0.2) * 0.7;
             self.server_play_sound(&effects.sound, center, 4.0, pitch);
@@ -2156,13 +2096,13 @@ impl crate::game::ServerGame<'_> {
         // `ServerExplosion.isSmall` also covers an explosion that keeps blocks.
         let block_count = targets.len();
         let small = radius < 2.0 || interaction == BlockInteraction::Keep;
-        self.lan_explode(center, small, radius, block_count, pushed, effects);
+        self.lan_explode(lp, center, small, radius, block_count, pushed, effects);
         Ok(())
     }
     /// `InfestedBlock.spawnAfterBreak` without a tool that prevents it: while
     /// blocks drop, its silverfish (`spawnInfestation`) comes out at the
     /// bottom centre of the block, with its spawn animation.
-    pub(in crate::game::server_side) fn spawn_infestation(&mut self, pos: [i32; 3]) {
+    pub(in crate::game::server_side) fn spawn_infestation(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
         if !self
             .common
             .ui
@@ -2176,13 +2116,13 @@ impl crate::game::ServerGame<'_> {
             f64::from(pos[1]),
             f64::from(pos[2]) + 0.5,
         ];
-        if let Some(id) = self.spawn_mob(
+        if let Some(id) = self.spawn_mob(lp, 
             "minecraft:silverfish",
             at,
             false,
             sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
         ) {
-            self.mob_poof(id);
+            self.mob_poof(lp, id);
         }
     }
     /// `BlockBehaviour.onExplosionHit` (TNT: `wasExploded` primes a short fuse).
@@ -2194,7 +2134,7 @@ impl crate::game::ServerGame<'_> {
     /// a solid block catch fire, whatever the interaction. The number of
     /// blocks hit: the ones that were not air when their turn came.
     pub(in crate::game) fn explosion_block_step(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         targets: &mut [[i32; 3]],
         radius: f32,
         interaction: BlockInteraction,
@@ -2203,13 +2143,11 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<usize> {
         let mut hit = 0;
         if interaction == BlockInteraction::Trigger {
-            self.explosion_trigger_blocks(targets)?;
+            self.explosion_trigger_blocks(lp, targets)?;
         } else if interaction != BlockInteraction::Keep {
             // Util.shuffle(list, level.random)
             for i in (2..=targets.len()).rev() {
-                let swap = self
-                    .common
-                    .lv
+                let swap = lp.common.lv
                     .world
                     .random
                     .next_int_bound(i as i32)
@@ -2218,27 +2156,27 @@ impl crate::game::ServerGame<'_> {
             }
             let mut drops = Vec::new();
             for &pos in targets.iter() {
-                if self.explosion_hit_block(pos, radius, interaction, start, &mut drops)? {
+                if self.explosion_hit_block(lp, pos, radius, interaction, start, &mut drops)? {
                     hit += 1;
                 }
             }
             for (pos, stack) in drops {
-                self.pop_resource(pos, stack);
+                self.pop_resource(lp, pos, stack);
             }
         }
         if fire {
             for &pos in targets.iter() {
-                if self.common.lv.world.random.next_int_bound(3).unwrap_or(1) == 0
+                if lp.common.lv.world.random.next_int_bound(3).unwrap_or(1) == 0
                     && self
                         .common
                         .res
                         .facts()
-                        .is_air(self.common.lv.world.block(pos[0], pos[1], pos[2]))
+                        .is_air(lp.common.lv.world.block(pos[0], pos[1], pos[2]))
                     && pos[1].checked_sub(1).is_some_and(|below| {
                         self.common
                             .res
                             .facts()
-                            .get(self.common.lv.world.block(pos[0], below, pos[2]))
+                            .get(lp.common.lv.world.block(pos[0], below, pos[2]))
                             .solid_render
                     })
                 {
@@ -2246,7 +2184,7 @@ impl crate::game::ServerGame<'_> {
                     // fire shaped by its neighbours elsewhere.
                     let at = BlockPos::new(pos[0], pos[1], pos[2]);
                     let fire =
-                        self.with_level(|b, level, ticks| b.fire_state_for(level, ticks, at));
+                        self.with_level(lp, |b, level, ticks| b.fire_state_for(level, ticks, at));
                     self.level_set(pos, fire)?;
                 }
             }
@@ -2254,14 +2192,14 @@ impl crate::game::ServerGame<'_> {
         Ok(hit)
     }
     pub fn explosion_hit_block(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         radius: f32,
         interaction: BlockInteraction,
         explosion: &ExplosionStart<'_>,
         dropped: &mut Vec<([i32; 3], ItemStack)>,
     ) -> Result<bool> {
-        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         if self.common.res.facts().is_air(state) {
             return Ok(false);
         }
@@ -2272,24 +2210,24 @@ impl crate::game::ServerGame<'_> {
         // the heart's experience (`tryAwardExperience`).
         if &*name == "minecraft:creaking_heart" {
             // tryAwardExperience checks the TNT owner's own abilities.
-            let award = match self.server.pl.combat.0.blast_guest {
+            let award = match lp.pl.combat.0.blast_guest {
                 Some(conn) => self
                     .command_guest(conn)
                     .is_some_and(|g| !g.creative() && !g.spectator()),
                 None => {
-                    self.server.pl.combat.0.blast_owner_player
-                        && !self.common.pl.creative
-                        && !self.common.spectator()
+                    lp.pl.combat.0.blast_owner_player
+                        && !lp.common.pl.creative
+                        && !self.common.spectator(&lp.common)
                 }
             };
-            self.creaking_heart_broken_by(pos, award);
+            self.creaking_heart_broken_by(lp, pos, award);
         }
         // Block.onExplosionHit: the drops copy from the block entity, which
         // then spills its contents as the block turns to air.
         let is_hive = matches!(&*name, "minecraft:beehive" | "minecraft:bee_nest");
         // BeehiveBlock.getDrops: the bees of a hive blown up by TNT, a
         // creeper, a wither skull, a wither or a TNT minecart come out.
-        if is_hive && self.server.pl.combat.0.hive_emptying_blast {
+        if is_hive && lp.pl.combat.0.hive_emptying_blast {
             let facing = self
                 .common
                 .pack
@@ -2297,7 +2235,7 @@ impl crate::game::ServerGame<'_> {
                 .registry
                 .state(state)
                 .and_then(|s| s.properties.get("facing").cloned());
-            self.empty_hive(
+            self.empty_hive(lp, 
                 pos,
                 sunrise_sim::beehive::facing_step(facing.as_deref()),
                 sunrise_sim::beehive::Release::Emergency,
@@ -2306,18 +2244,18 @@ impl crate::game::ServerGame<'_> {
         // Block.dropFromExplosion (only TntBlock refuses), or what the
         // block's parts answer: it gates spawnAfterBreak and the loot.
         let drops = self
-            .part_drops_from_explosion(pos, state, explosion)
+            .part_drops_from_explosion(lp, pos, state, explosion)
             .unwrap_or(!is_tnt);
         // Block.onExplosionHit runs spawnAfterBreak before the drops.
         if drops && name.starts_with("minecraft:infested_") {
-            self.spawn_infestation(pos);
+            self.spawn_infestation(lp, pos);
         }
         // Its dropExperience is whether the blast's indirect source is a
         // player (a primed TNT's owner, not a mob's): ores, sculk and spawners
         // sample their experience then, and pop it while blocks drop.
-        if drops && self.server.pl.combat.0.blast_owner_player {
+        if drops && lp.pl.combat.0.blast_owner_player {
             let xp = sunrise_world::level::removal::break_experience(
-                &mut self.common.lv.world.random,
+                &mut lp.common.lv.world.random,
                 &name,
             )
             .unwrap_or(0);
@@ -2328,16 +2266,16 @@ impl crate::game::ServerGame<'_> {
                     .rules
                     .bool_at(sunrise_game_data::gamerules::vanilla::BLOCK_DROPS)
             {
-                self.spawn_orbs(pos.map(|v| f64::from(v) + 0.5), xp);
+                self.spawn_orbs(lp, pos.map(|v| f64::from(v) + 0.5), xp);
             }
         }
         if drops {
             // Capture the entity the admitted roll actually sees. Spill, on removal below,
             // uses the stored slots rather than the serializer's output.
-            if let Some(saved) = self.loot_block_entity(pos, &name) {
+            if let Some(saved) = self.loot_block_entity(lp, pos, &name) {
                 self.common
                     .pending
-                    .record_from(&self.common.lv.world, pos, saved);
+                    .record_from(&lp.common.lv.world, pos, saved);
             }
             let dynamic = self.common.pending.dynamic(pos);
             // LootContextParams.EXPLOSION_RADIUS under DESTROY_WITH_DECAY: the
@@ -2346,25 +2284,23 @@ impl crate::game::ServerGame<'_> {
             let decay = (interaction == BlockInteraction::DestroyWithDecay).then_some(radius);
             let place = self
                 .common
-                .loot_place_at(pos.map(|v| f64::from(v) + 0.5), None);
+                .loot_place_at(&lp.common, pos.map(|v| f64::from(v) + 0.5), None);
             // `Explosion.getDirectSourceEntity`.
-            let entity = self
-                .server
-                .pl
+            let entity = lp.pl
                 .combat
                 .0
                 .explosion_direct
                 .map(|(id, _)| id)
-                .or(self.server.pl.combat.0.explosion_source);
+                .or(lp.pl.combat.0.explosion_source);
             let mut drops = sunrise_world::loot::with_native_loot_place(place, || {
                 let roll = sunrise_items::items::BlockLootRoll {
                     dynamic: &dynamic,
                     explosion: decay,
                     ..Default::default()
                 };
-                self.roll_block_loot(pos, state, entity, roll)
+                self.roll_block_loot(lp, pos, state, entity, roll)
             });
-            self.native_block_loot(pos, state, None, None, Some(radius), &mut drops);
+            self.native_block_loot(lp, pos, state, None, None, Some(radius), &mut drops);
             let items = self.common.res.items();
             for stack in drops {
                 if &*stack.item == "minecraft:air" || stack.count == 0 {
@@ -2376,11 +2312,11 @@ impl crate::game::ServerGame<'_> {
             }
         }
         self.common.pending.clear(pos);
-        self.notify_block_exploded(pos, state, explosion);
-        self.level_set(pos, self.common.lv.world.air)?;
+        self.notify_block_exploded(lp, pos, state, explosion);
+        self.level_set(pos, lp.common.lv.world.air)?;
         // BeehiveBlock.onExplosionHit: the bees about turn on the player.
         if is_hive {
-            self.anger_nearby_bees(pos);
+            self.anger_nearby_bees(lp, pos);
         }
         // TntBlock.wasExploded: new PrimedTnt (its push drawn first), then
         // getRandomShortFuse(80); no game event.
@@ -2391,18 +2327,18 @@ impl crate::game::ServerGame<'_> {
                 .rules
                 .bool_at(sunrise_game_data::gamerules::vanilla::TNT_EXPLODES)
         {
-            let r = &mut self.common.lv.world.random;
+            let r = &mut lp.common.lv.world.random;
             let rot = r.next_double() * f64::from(std::f32::consts::TAU);
             let fuse = r.next_int_bound(20).unwrap_or(0) + 10;
             // TntBlock.wasExploded hands the new TNT the blast's indirect
             // source, so a chain reaction keeps a primed TNT's owner or the
             // mob whose blast primed it.
-            let (owner, guest) = match self.blast_indirect_source() {
-                Some(Who::Player) => (Some(Who::Player), self.server.pl.combat.0.blast_guest),
+            let (owner, guest) = match self.blast_indirect_source(lp) {
+                Some(Who::Player) => (Some(Who::Player), lp.pl.combat.0.blast_guest),
                 Some(Who::Mob(id)) => (Some(Who::Mob(id)), None),
                 None => (None, None),
             };
-            self.add_primed_tnt(
+            self.add_primed_tnt(lp, 
                 BlockPos::new(pos[0], pos[1], pos[2]),
                 rot,
                 fuse,
@@ -2438,7 +2374,7 @@ impl crate::game::ServerGame<'_> {
     /// `SulfurCube.tickFuse`: `ExplosionInteraction.TNT` (the
     /// tnt_explosion_drop_decay rule) with mobGriefing, `NONE` without.
     pub(in crate::game::server_side) fn explode_sulfur_cube(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         source: Option<u32>,
         center: [f64; 3],
         radius: f32,
@@ -2449,7 +2385,7 @@ impl crate::game::ServerGame<'_> {
         } else {
             self.destroy_type(sunrise_game_data::gamerules::vanilla::TNT_EXPLOSION_DROP_DECAY)
         };
-        self.server_explode_from(center, radius, interaction, false, blast)
+        self.server_explode_from(lp, center, radius, interaction, false, blast)
     }
 }
 

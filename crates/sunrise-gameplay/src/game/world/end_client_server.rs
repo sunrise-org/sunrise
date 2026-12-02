@@ -7,17 +7,15 @@ impl ServerGame<'_> {
     /// EnderEyeItem.use: findNearestMapStructure over the stronghold rings,
     /// then an EyeOfEnder signalled towards it. Without a stronghold (other
     /// dimensions) nothing is thrown.
-    pub(in crate::game::server_side) fn throw_ender_eye(&mut self) {
-        let rings = self
-            .common
-            .lv
+    pub(in crate::game::server_side) fn throw_ender_eye(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let rings = lp.common.lv
             .end
             .locator
             .lock()
             .unwrap()
             .as_ref()
             .and_then(|t| t.ring_positions("minecraft:strongholds"));
-        let (Some(rings), Some(p)) = (rings, self.common.pl.player.as_ref()) else {
+        let (Some(rings), Some(p)) = (rings, lp.common.pl.player.as_ref()) else {
             return;
         };
         let block = [
@@ -56,10 +54,10 @@ impl ServerGame<'_> {
         } else {
             target
         };
-        let survive = self.common.lv.world.random.next_int_bound(5).unwrap_or(0) > 0;
+        let survive = lp.common.lv.world.random.next_int_bound(5).unwrap_or(0) > 0;
         let at = [p.position.x, p.position.y, p.position.z];
-        let ctx = self.player_context(None);
-        self.post_game_event(
+        let ctx = self.player_context(lp, None);
+        self.post_game_event(lp, 
             "minecraft:projectile_shoot",
             [start.x, start.y, start.z],
             ctx,
@@ -74,7 +72,7 @@ impl ServerGame<'_> {
             life: 0,
             survive,
         });
-        let r = self.common.lv.world.random.next_float();
+        let r = lp.common.lv.world.random.next_float();
         let pitch = 0.33 + r * (0.5 - 0.33);
         self.server_play_sound("minecraft:entity.ender_eye.launch", at, 1.0, pitch);
         // CriteriaTriggers.USED_ENDER_EYE, against the feature's block.
@@ -82,14 +80,14 @@ impl ServerGame<'_> {
             at[0] - f64::from(nearest.x * 16),
             at[2] - f64::from(nearest.z * 16),
         );
-        self.trigger_used_ender_eye(dx * dx + dz * dz);
-        self.consume_held();
-        self.award_stat("used", "minecraft:ender_eye", 1);
+        self.trigger_used_ender_eye(lp, dx * dx + dz * dz);
+        self.consume_held(lp);
+        self.award_stat(lp, "used", "minecraft:ender_eye", 1);
         self.swing_arm();
     }
     /// EyeOfEnder.tick: fly, then drop (4 in 5) or shatter after 80 ticks.
-    pub(in crate::game::server_side) fn tick_eyes(&mut self) {
-        let (_save_lease, shattered) = self.with_lifted_eyes(|game, lp, eyes| {
+    pub(in crate::game::server_side) fn tick_eyes(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let (_save_lease, shattered) = self.with_lifted_eyes(lp, |game, lp, eyes| {
             let mut shattered = Vec::new();
             eyes.retain_mut(|eye| {
                 crate::game::record_turn!(
@@ -103,7 +101,7 @@ impl ServerGame<'_> {
                 eye.velocity = EyeOfEnder::update_delta(eye.velocity, next, eye.target);
                 eye.position = next;
                 // Its move is filed at once (told with the dragon's step), also for one about to go.
-                game.entity_section_step(eye.id, eye.previous.to_array(), next.to_array());
+                game.entity_section_step(lp, eye.id, eye.previous.to_array(), next.to_array());
                 eye.life += 1;
                 if eye.life <= 80 {
                     return true;
@@ -112,8 +110,8 @@ impl ServerGame<'_> {
                 game.server_play_sound("minecraft:entity.ender_eye.death", at, 1.0, 1.0);
                 if eye.survive {
                     // new ItemEntity(level, x, y, z, item): random spread, 0.2 up.
-                    let vx = game.common.lv.world.random.next_double() * 0.2 - 0.1;
-                    let vz = game.common.lv.world.random.next_double() * 0.2 - 0.1;
+                    let vx = lp.common.lv.world.random.next_double() * 0.2 - 0.1;
+                    let vz = lp.common.lv.world.random.next_double() * 0.2 - 0.1;
                     let stack = ItemStack {
                         item: "minecraft:ender_eye".into(),
                         count: 1,
@@ -135,7 +133,7 @@ impl ServerGame<'_> {
             shattered
         });
         for pos in shattered {
-            self.server_level_event_at(2003, pos, 0);
+            self.server_level_event_at(lp, 2003, pos, 0);
         }
     }
 

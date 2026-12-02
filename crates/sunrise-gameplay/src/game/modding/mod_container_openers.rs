@@ -15,53 +15,53 @@ pub struct ModContainerOpeners {
 impl ServerGame<'_> {
     /// startOpen/stopOpen, with the opening player's body in place.
     pub(in crate::game::server_side) fn mod_container_player_opener(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         open: bool,
     ) {
-        self.mod_container_player_opener_for(pos, open, None);
+        self.mod_container_player_opener_for(lp, pos, open, None);
     }
 
     pub(in crate::game::server_side) fn mod_container_player_opener_for(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         open: bool,
         bound: Option<u64>,
     ) {
-        if self.common.spectator() {
+        if self.common.spectator(&lp.common) {
             return;
         }
         let range = self
             .common
-            .interaction_range("minecraft:block_interaction_range", 4.5, 5.0);
-        self.change_mod_container_openers(pos, open, Some(Who::Player), range, bound);
+            .interaction_range(&mut lp.common, "minecraft:block_interaction_range", 4.5, 5.0);
+        self.change_mod_container_openers(lp, pos, open, Some(Who::Player), range, bound);
     }
 
     pub(in crate::game::server_side) fn mod_container_opener(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         open: bool,
         source: Option<Who>,
         range: f64,
     ) {
-        self.change_mod_container_openers(pos, open, source, range, None);
+        self.change_mod_container_openers(lp, pos, open, source, range, None);
     }
 
     fn change_mod_container_openers(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         open: bool,
         source: Option<Who>,
         range: f64,
         bound: Option<u64>,
     ) {
-        let Some(generation) = self.mod_container_generation(pos) else {
+        let Some(generation) = self.mod_container_generation(lp, pos) else {
             return;
         };
         if bound.is_some_and(|opened| opened != generation) {
             return;
         }
-        let key = (self.common.lv.dim.id(), pos);
+        let key = (lp.common.lv.dim.id(), pos);
         if self
             .server
             .mod_container_viewers
@@ -78,7 +78,7 @@ impl ServerGame<'_> {
                     .or_insert(ModContainerOpeners {
                         count: 0,
                         generation,
-                        recheck: self.common.lv.world.game_time + 5,
+                        recheck: lp.common.lv.world.game_time + 5,
                         range,
                     });
             counter.range = counter.range.max(range);
@@ -95,16 +95,16 @@ impl ServerGame<'_> {
             previous.saturating_sub(1)
         };
         counter.count = count;
-        self.mod_container_opener_notice(pos, previous, count, source);
+        self.mod_container_opener_notice(lp, pos, previous, count, source);
     }
 
-    fn mod_container_generation(&self, pos: Pos) -> Option<u64> {
-        self.common.mod_menu_at(pos)?;
-        self.common.lv.world.block_entities.generation(&pos)
+    fn mod_container_generation(&self, lp: &crate::game::server_side::ServerTurn, pos: Pos) -> Option<u64> {
+        self.common.mod_menu_at(&lp.common, pos)?;
+        lp.common.lv.world.block_entities.generation(&pos)
     }
 
     fn mod_container_opener_notice(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         previous: u32,
         count: u32,
@@ -112,17 +112,17 @@ impl ServerGame<'_> {
     ) {
         let at = [pos.0, pos.1, pos.2];
         if previous == 0 && count > 0 {
-            self.post_block_game_event("minecraft:container_open", at, source, None);
+            self.post_block_game_event(lp, "minecraft:container_open", at, source, None);
         } else if previous > 0 && count == 0 {
-            self.post_block_game_event("minecraft:container_close", at, source, None);
+            self.post_block_game_event(lp, "minecraft:container_close", at, source, None);
         }
-        self.native_mod_container_viewers(self.common.lv.dim.id(), at, count, previous);
+        self.native_mod_container_viewers(lp.common.lv.dim.id(), at, count, previous);
     }
 
     /// Scheduled rechecks only: no player or mob walk without an open container.
-    pub fn tick_mod_container_viewers(&mut self) {
-        let dim = self.common.lv.dim.id();
-        let time = self.common.lv.world.game_time;
+    pub fn tick_mod_container_viewers(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let dim = lp.common.lv.dim.id();
+        let time = lp.common.lv.world.game_time;
         let due: Vec<_> = self
             .server
             .mod_container_viewers
@@ -142,7 +142,7 @@ impl ServerGame<'_> {
             else {
                 continue;
             };
-            if self.mod_container_generation(pos) != Some(generation) {
+            if self.mod_container_generation(lp, pos) != Some(generation) {
                 self.server.mod_container_viewers.remove(&key);
                 continue;
             }
@@ -183,22 +183,20 @@ impl ServerGame<'_> {
                     }
                 });
             }
-            if self.common.pl.container == Some(pos)
-                && !self.common.spectator()
+            if lp.common.pl.container == Some(pos)
+                && !self.common.spectator(&lp.common)
                 && self
-                    .player_view()
+                    .player_view(lp)
                     .is_some_and(|p| p.bounds.intersects(area))
             {
                 count += 1;
-                next_range = next_range.max(self.common.interaction_range(
+                next_range = next_range.max(self.common.interaction_range(&mut lp.common, 
                     "minecraft:block_interaction_range",
                     4.5,
                     5.0,
                 ));
             }
-            let golems = self
-                .common
-                .lv
+            let golems = lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -221,7 +219,7 @@ impl ServerGame<'_> {
                 counter.recheck = time + 5;
             }
             // recheckOpeners uses no entity source, even on a zero crossing.
-            self.mod_container_opener_notice(pos, previous, count, None);
+            self.mod_container_opener_notice(lp, pos, previous, count, None);
         }
     }
 }

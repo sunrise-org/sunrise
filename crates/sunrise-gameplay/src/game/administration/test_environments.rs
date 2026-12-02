@@ -28,42 +28,42 @@ impl ServerGame<'_> {
 
     /// `TestEnvironmentDefinition.activate`.
     pub(in crate::game::server_side) fn activate_test_environment(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         environment: Environment,
         dim: Dim,
     ) -> Activation {
-        let saved = self.set_up_environment(&environment, dim);
+        let saved = self.set_up_environment(lp, &environment, dim);
         Activation { environment, saved }
     }
 
     /// `Activation.teardown`.
     pub(in crate::game::server_side) fn tear_down_test_environment(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         activation: Activation,
         dim: Dim,
     ) {
-        self.tear_down_environment(&activation.environment, activation.saved, dim);
+        self.tear_down_environment(lp, &activation.environment, activation.saved, dim);
     }
 
-    fn set_up_environment(&mut self, environment: &Environment, dim: Dim) -> Saved {
+    fn set_up_environment(&mut self, lp: &mut crate::game::server_side::ServerTurn, environment: &Environment, dim: Dim) -> Saved {
         match environment {
             Environment::AllOf(all) => Saved::AllOf(
                 all.iter()
-                    .map(|e| (e.clone(), self.set_up_environment(e, dim)))
+                    .map(|e| (e.clone(), self.set_up_environment(lp, e, dim)))
                     .collect(),
             ),
             Environment::ClockTime { clock, time } => {
                 // Only the overworld clock runs in Sunrise.
-                let previous = self.common.lv.world.day_time;
+                let previous = lp.common.lv.world.day_time;
                 if clock == "minecraft:overworld" {
-                    self.common.lv.world.day_time = *time;
+                    lp.common.lv.world.day_time = *time;
                     self.common.ui.clock.partial = 0.0;
                 }
                 Saved::Clock(previous)
             }
             Environment::Difficulty(d) => {
                 let previous = self.common.ui.difficulty;
-                self.set_difficulty_forced(*d);
+                self.set_difficulty_forced(lp, *d);
                 Saved::Difficulty(previous)
             }
             Environment::Functions { setup, .. } => {
@@ -83,13 +83,13 @@ impl ServerGame<'_> {
                         ))
                     })
                     .collect();
-                self.set_environment_rules(rules);
+                self.set_environment_rules(lp, rules);
                 Saved::GameRules(original)
             }
             Environment::Timelines => Saved::Unit,
             Environment::Weather(kind) => {
-                let world = if dim == self.lv.dim {
-                    &self.common.lv.world
+                let world = if dim == lp.common.lv.dim {
+                    &lp.common.lv.world
                 } else if let Some(world) = self.server.levels.0.parked_world(dim) {
                     world
                 } else {
@@ -104,7 +104,7 @@ impl ServerGame<'_> {
                     (true, false) => WeatherType::Rain,
                     (false, false) => WeatherType::Clear,
                 };
-                if self.set_weather_type(dim, *kind) {
+                if self.set_weather_type(lp, dim, *kind) {
                     Saved::Weather(previous)
                 } else {
                     Saved::Unit
@@ -113,61 +113,61 @@ impl ServerGame<'_> {
         }
     }
 
-    fn tear_down_environment(&mut self, environment: &Environment, saved: Saved, dim: Dim) {
+    fn tear_down_environment(&mut self, lp: &mut crate::game::server_side::ServerTurn, environment: &Environment, saved: Saved, dim: Dim) {
         match (environment, saved) {
             (Environment::AllOf(_), Saved::AllOf(all)) => {
                 for (e, s) in all.into_iter().rev() {
-                    self.tear_down_environment(&e, s, dim);
+                    self.tear_down_environment(lp, &e, s, dim);
                 }
             }
             (Environment::ClockTime { clock, .. }, Saved::Clock(previous)) => {
                 if clock == "minecraft:overworld" {
-                    self.common.lv.world.day_time = previous;
+                    lp.common.lv.world.day_time = previous;
                     self.common.ui.clock.partial = 0.0;
                 }
             }
-            (_, Saved::Difficulty(d)) => self.set_difficulty_forced(d),
+            (_, Saved::Difficulty(d)) => self.set_difficulty_forced(lp, d),
             (
                 Environment::Functions {
                     teardown: Some(id), ..
                 },
                 Saved::Unit,
             ) => self.run_environment_function(id),
-            (_, Saved::GameRules(original)) => self.set_environment_rules(&original),
+            (_, Saved::GameRules(original)) => self.set_environment_rules(lp, &original),
             (_, Saved::Weather(previous)) => {
                 // resetWeatherCycle, then the saved type.
-                let w = &mut self.common.lv.world.weather;
+                let w = &mut lp.common.lv.world.weather;
                 w.rain_time = 0;
                 w.raining = false;
                 w.thunder_time = 0;
                 w.thundering = false;
-                self.set_weather_type(dim, previous);
+                self.set_weather_type(lp, dim, previous);
             }
             _ => {}
         }
     }
 
     /// `GameRules.setAll`.
-    fn set_environment_rules(&mut self, rules: &[(String, Value)]) {
+    fn set_environment_rules(&mut self, lp: &mut crate::game::server_side::ServerTurn, rules: &[(String, Value)]) {
         for (name, value) in rules {
             if let Some(rule) = self.common.ui.rules.rule(name).cloned()
                 && self.common.ui.rules.set(&rule.name, *value)
             {
-                self.game_rule_changed(&rule.name, *value, None);
+                self.game_rule_changed(lp, &rule.name, *value, None);
             }
         }
-        self.common.sync_rules();
+        self.common.sync_rules(&mut lp.common);
     }
 
     /// `Weather.Type.apply`: `ServerLevel.setWeatherParameters`.
-    fn set_weather_type(&mut self, dim: Dim, kind: WeatherType) -> bool {
+    fn set_weather_type(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: Dim, kind: WeatherType) -> bool {
         let (clear, rain, raining, thundering) = kind.parameters();
-        self.set_weather_parameters(dim.id(), clear, rain, raining, thundering)
+        self.set_weather_parameters(lp, dim.id(), clear, rain, raining, thundering)
     }
 
     /// `Functions.run`: the function with game master permission and
     /// suppressed output; a missing one is logged.
-    fn run_environment_function(&mut self, id: &str) {
+    fn run_environment_function(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str) {
         let id = if id.contains(':') {
             id.to_owned()
         } else {
@@ -181,10 +181,10 @@ impl ServerGame<'_> {
             Some(function) => {
                 let source = crate::game::commands::execute::Source {
                     silent: true,
-                    ..self.server_source()
+                    ..self.server_source(lp)
                 };
                 self.server.exec.0.commands = 0;
-                let _ = self.run_function(&function, None, source);
+                let _ = self.run_function(lp, &function, None, source);
             }
             None => log::error!("Test Batch failed for non-existent function {id}"),
         }

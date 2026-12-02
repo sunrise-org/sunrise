@@ -504,13 +504,13 @@ impl crate::game::CommonGame<'_> {
 
 pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Where boundaries are now: None with no listener (nothing is filed) or no world open.
-    fn entity_section_scope(&self) -> Option<Scope> {
+    fn entity_section_scope(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<Scope> {
         if !mod_api::__private::listened(mod_api::HookId::EntityEnteringSection) {
             return None;
         }
         Some(Scope {
             epoch: self.native_lifecycle.epoch()?,
-            level: self.native_level_key(),
+            level: self.native_level_key(lp),
         })
     }
 
@@ -520,7 +520,7 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if let Some(from) = from {
             self.entity_section_entered(id, from, to);
         }
-        if let Some(scope) = self.entity_section_scope() {
+        if let Some(scope) = self.entity_section_scope(lp) {
             self.native_lifecycle
                 .entity_sections
                 .moved(scope, id, from, to);
@@ -531,10 +531,10 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Entity `id`'s position was written: it is wherever it is now (any kind, either side).
     fn entity_section_moved_id(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, id: u32) {
         self.side_pick_section_sync_moved_id(id);
-        let Some(scope) = self.entity_section_scope() else {
+        let Some(scope) = self.entity_section_scope(lp) else {
             return;
         };
-        if let Some(at) = self.entity_position(EntityRef::new(scope.epoch, id)) {
+        if let Some(at) = self.entity_position(lp, EntityRef::new(scope.epoch, id)) {
             self.native_lifecycle
                 .entity_sections
                 .moved(scope, id, None, at);
@@ -564,7 +564,7 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         moves: &mut Vec<PositionWrite>,
         mut hint: Option<usize>,
     ) -> bool {
-        let Some(scope) = self.entity_section_scope() else {
+        let Some(scope) = self.entity_section_scope(lp) else {
             moves.clear();
             return false;
         };
@@ -647,7 +647,7 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
         self.entity_section_entered(id, from, to);
         if id != 0
-            && let Some(scope) = self.entity_section_scope()
+            && let Some(scope) = self.entity_section_scope(lp)
         {
             self.native_lifecycle
                 .entity_sections
@@ -659,7 +659,7 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Tell a write whose row is temporarily lent to a family pass. The callback sees the
     /// committed position without removing and reinserting the surrounding list tail.
     fn entity_section_step_visible(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, id: u32, from: [f64; 3], to: [f64; 3]) -> bool {
-        let scope = self.entity_section_scope();
+        let scope = self.entity_section_scope(lp);
         self.native_lifecycle.entity_sections.write_position = Some((id, to));
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.entity_section_step(lp, id, from, to);
@@ -678,11 +678,11 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// An entity joined (`addEntity`): filed untold where it is now, which a join listener may
     /// have changed from `at`, where it joined.
-    fn entity_section_joined(&mut self, id: u32, at: [f64; 3]) {
-        let Some(scope) = self.entity_section_scope() else {
+    fn entity_section_joined(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, id: u32, at: [f64; 3]) {
+        let Some(scope) = self.entity_section_scope(lp) else {
             return;
         };
-        let now = self.entity_position(EntityRef::new(scope.epoch, id));
+        let now = self.entity_position(lp, EntityRef::new(scope.epoch, id));
         self.native_lifecycle
             .entity_sections
             .placed(scope, id, now.unwrap_or(at));

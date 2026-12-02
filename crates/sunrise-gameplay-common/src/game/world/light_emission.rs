@@ -111,7 +111,7 @@ pub trait LightEmissionGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Dimension of the level in play, including a client's custom dimension.
     fn current_light_emission_dimension(&self, lp: &crate::game::Turn<Self::TurnSide>) -> LevelDimension {
-        self.native_current_level()
+        self.native_current_level(lp)
             .map_or_else(|| lp.common.lv.dim.level(), light_emission_dimension)
     }
 

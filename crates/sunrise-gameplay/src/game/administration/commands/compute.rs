@@ -49,6 +49,7 @@ pub(in crate::game) type Arith = String;
 pub(in crate::game) struct ComputeCondition<'g, 'res> {
     pub(in crate::game) game: &'g crate::game::ServerGame<'res>,
     pub(in crate::game) context: &'g ComputeContext,
+    pub lp: &'g crate::game::server_side::ServerTurn,
 }
 
 impl<'v> ConditionContext<'v> for ComputeCondition<'_, '_> {
@@ -74,7 +75,7 @@ impl<'v> ConditionContext<'v> for ComputeCondition<'_, '_> {
     }
 
     fn leaf(&mut self, condition: &Value) -> bool {
-        self.game.compute_leaf(condition, self.context)
+        self.game.compute_leaf(self.lp, condition, self.context)
     }
 }
 
@@ -107,12 +108,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// The compute context the command's source literal selects.
     pub(in crate::game::server_side) fn compute_context(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         ctx: &Context,
     ) -> R<ComputeContext> {
         let mut c = ComputeContext::default();
         if ctx.literals.iter().any(|l| l == "block") && ctx.get("computePos").is_some() {
-            c.block = Some(self.block_pos_arg(ctx, "computePos")?);
+            c.block = Some(self.block_pos_arg(lp, ctx, "computePos")?);
         }
         if ctx.get("computeTarget").is_some() {
             let t = self.entities(ctx, "computeTarget", false)?;
@@ -124,7 +125,7 @@ impl crate::game::ServerGame<'_> {
         Ok(c)
     }
     /// `ComputeCommand.computeAsInt` / `computeAsFloat`.
-    pub(in crate::game::server_side) fn cmd_compute(&mut self, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_compute(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
         let integer = ctx.literals.iter().any(|l| l == "integer");
         let registry = if integer {
             "minecraft:context_int_provider"
@@ -132,7 +133,7 @@ impl crate::game::ServerGame<'_> {
             "minecraft:context_float_provider"
         };
         let (id, provider) = self.provider_arg(ctx, registry)?;
-        let c = self.compute_context(ctx)?;
+        let c = self.compute_context(lp, ctx)?;
         let invalid = |value: String| -> CommandError {
             match &id {
                 Some(id) => CommandError::new(Text::translate(
@@ -156,22 +157,22 @@ impl crate::game::ServerGame<'_> {
             ),
         };
         if integer {
-            let result = self.provider_int(&provider, &c).map_err(invalid)?;
-            self.feedback(exact(result));
+            let result = self.provider_int(lp, &provider, &c).map_err(invalid)?;
+            self.feedback(lp, exact(result));
             return Ok(result);
         }
         let scale = match ctx.get("scale") {
             Some(Arg::Float(s)) => *s,
             _ => 1.0,
         };
-        let original = self.provider_float(&provider, &c).map_err(invalid)?;
+        let original = self.provider_float(lp, &provider, &c).map_err(invalid)?;
         if !original.is_finite() {
             return Err(invalid(float_to_string(original)));
         }
         // Mth.floor(original * scale)
         let result = (original * scale).floor() as i32;
         if result as f32 == original {
-            self.feedback(exact(result));
+            self.feedback(lp, exact(result));
         } else {
             let original_text = Text::literal(float_to_string(original));
             let message = match &id {
@@ -188,16 +189,16 @@ impl crate::game::ServerGame<'_> {
                     &[original_text, Text::literal(result.to_string())],
                 ),
             };
-            self.feedback(message);
+            self.feedback(lp, message);
         }
         Ok(result)
     }
 
     // ---- evaluation ---------------------------------------------------------------
 
-    pub fn provider_int(&mut self, v: &Value, c: &ComputeContext) -> Result<i32, Arith> {
+    pub fn provider_int(&mut self, lp: &mut crate::game::server_side::ServerTurn, v: &Value, c: &ComputeContext) -> Result<i32, Arith> {
         let providers = self.active_providers().clone();
-        let mut random = self.common.lv.world.random.clone();
+        let mut random = lp.common.lv.world.random.clone();
         let result = Evaluation::new(&providers, &mut random).int(
             v,
             &mut ComputeCondition {
@@ -205,13 +206,13 @@ impl crate::game::ServerGame<'_> {
                 context: c,
             },
         );
-        self.common.lv.world.random = random;
+        lp.common.lv.world.random = random;
         result
     }
 
-    pub fn provider_float(&mut self, v: &Value, c: &ComputeContext) -> Result<f32, Arith> {
+    pub fn provider_float(&mut self, lp: &mut crate::game::server_side::ServerTurn, v: &Value, c: &ComputeContext) -> Result<f32, Arith> {
         let providers = self.active_providers().clone();
-        let mut random = self.common.lv.world.random.clone();
+        let mut random = lp.common.lv.world.random.clone();
         let result = Evaluation::new(&providers, &mut random).float(
             v,
             &mut ComputeCondition {
@@ -219,7 +220,7 @@ impl crate::game::ServerGame<'_> {
                 context: c,
             },
         );
-        self.common.lv.world.random = random;
+        lp.common.lv.world.random = random;
         result
     }
 }

@@ -5,7 +5,7 @@ use sunrise_sim::{lan::data::RegistryRef, mobs::variants::WolfSoundVariant};
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn mob_pushes_player(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         power: f64,
         x: f64,
         z: f64,
@@ -13,13 +13,13 @@ impl crate::game::ServerGame<'_> {
         apply_blocking: Option<f32>,
     ) {
         let mut power = power;
-        let attack = self.attack_of(match source.attacker {
+        let attack = self.attack_of(lp, match source.attacker {
             Some(Who::Mob(id)) => id as i32,
             _ => 0,
         });
         if let Some(damage) = apply_blocking
             && let Some(blocking) =
-                self.player_blocking(source.from, source_damage_type(source), false)
+                self.player_blocking(lp, source.from, source_damage_type(source), false)
             && let blocked = blocking.blocked(damage)
             && blocked > 0.0
         {
@@ -27,7 +27,7 @@ impl crate::game::ServerGame<'_> {
                 Some(Who::Mob(id)) => Some(id),
                 _ => None,
             };
-            self.after_block(
+            self.after_block(lp, 
                 sunrise_sim::health::BlockOutcome {
                     blocked,
                     fully_blocked: blocked >= damage,
@@ -52,18 +52,17 @@ impl crate::game::ServerGame<'_> {
             position: None,
             direct_type: None,
         };
-        self.knock_back_player(power, x, z, source, &attack, 0.0);
+        self.knock_back_player(lp, power, x, z, source, &attack, 0.0);
     }
     pub(in crate::game) fn bred_wolf_voice(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         parent: u32,
     ) -> Option<RegistryRef<WolfSoundVariant>> {
         let len = self.world_variants().wolf_sound.len();
         if len == 0 {
             return None;
         }
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .mobs
             .iter_mut()

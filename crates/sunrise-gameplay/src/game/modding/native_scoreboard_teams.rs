@@ -144,8 +144,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `Scoreboard.getPlayersTeam`.
-    pub(in crate::game) fn holder_team(&self, holder: ScoreHolder) -> Option<TeamRef> {
-        let key = self.score_holder_key(&holder)?;
+    pub(in crate::game) fn holder_team(&self, lp: &crate::game::server_side::ServerTurn, holder: ScoreHolder) -> Option<TeamRef> {
+        let key = self.score_holder_key(lp, &holder)?;
         self.team_handle(self.common.score.board.players_team(&key)?)
     }
 
@@ -325,13 +325,13 @@ impl crate::game::ServerGame<'_> {
 
     /// `Scoreboard.addPlayerToTeam`.
     pub(in crate::game) fn team_join(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         team: TeamRef,
         holder: ScoreHolder,
     ) -> Result<bool, TeamError> {
         let name = self.team_for_write(team)?;
         let (key, _) = self
-            .score_holder_for_write(&holder)
+            .score_holder_for_write(lp, &holder)
             .ok_or(TeamError::UnknownHolder)?;
         let changed = self.common.score.board.add_to_team(&key, &name);
         self.sync_score_registries();
@@ -339,11 +339,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `Scoreboard.removePlayerFromTeam(holder, team)`.
-    pub(in crate::game) fn team_leave(&mut self, team: TeamRef, holder: ScoreHolder) -> bool {
+    pub(in crate::game) fn team_leave(&mut self, lp: &mut crate::game::server_side::ServerTurn, team: TeamRef, holder: ScoreHolder) -> bool {
         let Ok(name) = self.team_for_write(team) else {
             return false;
         };
-        let Some(key): Option<String> = self.score_holder_key(&holder) else {
+        let Some(key): Option<String> = self.score_holder_key(lp, &holder) else {
             return false;
         };
         if self.common.score.board.players_team(&key).map(|t| &t.name) != Some(&name) {

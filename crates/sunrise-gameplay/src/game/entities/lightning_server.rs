@@ -38,7 +38,7 @@ impl crate::game::ServerGame<'_> {
     /// above it. Sunrise keeps no point-of-interest index, so this scans the
     /// loaded chunks the way `/locate poi` does.
     pub(in crate::game::server_side) fn find_lightning_rod(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         center: [i32; 3],
     ) -> Option<[i32; 3]> {
         const RANGE: i32 = 128;
@@ -49,7 +49,7 @@ impl crate::game::ServerGame<'_> {
         let (cx1, cz1) = ((center[0] + RANGE) >> 4, (center[2] + RANGE) >> 4);
         for cx in cx0..=cx1 {
             for cz in cz0..=cz1 {
-                let Some(chunk) = self.common.lv.world.chunks.get(&(cx, cz)) else {
+                let Some(chunk) = lp.common.lv.world.chunks.get(&(cx, cz)) else {
                     continue;
                 };
                 for (i, section) in chunk.sections.iter().enumerate() {
@@ -64,7 +64,7 @@ impl crate::game::ServerGame<'_> {
                     if !section.blocks.maybe_has(&mut rod) {
                         continue;
                     }
-                    let base_y = self.common.lv.world.bottom_y() + 16 * i as i32;
+                    let base_y = lp.common.lv.world.bottom_y() + 16 * i as i32;
                     for j in 0..4096 {
                         if !rod(section.get(j)) {
                             continue;
@@ -81,9 +81,7 @@ impl crate::game::ServerGame<'_> {
                         if d > i64::from(RANGE * RANGE) || best.is_some_and(|(b, _)| d >= b) {
                             continue;
                         }
-                        let surface = self
-                            .common
-                            .lv
+                        let surface = lp.common.lv
                             .world
                             .world_surface(p[0], p[2], |s| facts.is_air(s));
                         if p[1] == surface - 1 {
@@ -98,19 +96,17 @@ impl crate::game::ServerGame<'_> {
     /// `findLightningTargetAround`: the closest lightning rod, else a living
     /// entity under open sky in the column (3 blocks around), else the top of
     /// the column.
-    pub(in crate::game) fn lightning_target(&mut self, x: i32, z: i32) -> Option<[i32; 3]> {
-        if !self.common.lv.world.loaded(x, z) {
+    pub(in crate::game) fn lightning_target(&mut self, lp: &mut crate::game::server_side::ServerTurn, x: i32, z: i32) -> Option<[i32; 3]> {
+        if !lp.common.lv.world.loaded(x, z) {
             return None;
         }
         let top =
-            self.with_level(|b, level, _| b.motion_blocking_top(level, BlockPos::new(x, 0, z)));
-        if let Some(rod) = self.find_lightning_rod([x, top.y, z]) {
+            self.with_level(lp, |b, level, _| b.motion_blocking_top(level, BlockPos::new(x, 0, z)));
+        if let Some(rod) = self.find_lightning_rod(lp, [x, top.y, z]) {
             return Some(rod);
         }
-        let sees_sky = |g: &Self, p: [i32; 3]| g.lv.world.light(p[0], p[1], p[2]) >> 4 == 15;
-        let mut candidates: Vec<[i32; 3]> = self
-            .common
-            .lv
+        let sees_sky = |g: &Self, p: [i32; 3]| lp.common.lv.world.light(p[0], p[1], p[2]) >> 4 == 15;
+        let mut candidates: Vec<[i32; 3]> = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -125,9 +121,7 @@ impl crate::game::ServerGame<'_> {
             .filter(|p| (p[0] - x).abs() <= 3 && (p[2] - z).abs() <= 3 && p[1] >= top.y - 3)
             .filter(|p| sees_sky(self, *p))
             .collect();
-        if let Some(p) = self
-            .common
-            .pl
+        if let Some(p) = lp.common.pl
             .player
             .as_ref()
             .filter(|p| !p.health.dead_or_dying())
@@ -146,9 +140,7 @@ impl crate::game::ServerGame<'_> {
             candidates.push(p);
         }
         if !candidates.is_empty() {
-            let i = self
-                .common
-                .lv
+            let i = lp.common.lv
                 .world
                 .random
                 .next_int_bound(candidates.len() as i32)
@@ -157,16 +149,16 @@ impl crate::game::ServerGame<'_> {
         }
         Some([x, top.y, z])
     }
-    pub fn spawn_bolt(&mut self, at: [f64; 3], visual_only: bool) {
+    pub fn spawn_bolt(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: [f64; 3], visual_only: bool) {
         let id = self.take_entity_id();
         let (bolt, uuid) = Bolt::new(id, at, visual_only);
-        self.install_bolt_with_constructor_uuid(id, uuid, bolt);
+        self.install_bolt_with_constructor_uuid(lp, id, uuid, bolt);
     }
 
     #[inline(always)]
-    fn install_bolt_with_constructor_uuid(&mut self, id: u32, uuid: [i32; 4], bolt: Bolt) {
-        self.common.lv.persist.uuids.insert(id, uuid);
-        self.common.lv.entities.bolts.push(bolt);
+    fn install_bolt_with_constructor_uuid(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, uuid: [i32; 4], bolt: Bolt) {
+        lp.common.lv.persist.uuids.insert(id, uuid);
+        lp.common.lv.entities.bolts.push(bolt);
     }
     pub(in crate::game) fn lightning_strike_allowed(
         &mut self,
@@ -179,11 +171,11 @@ impl crate::game::ServerGame<'_> {
         !cancel
     }
     /// Remove a live bolt and release its UUID and scoreboard membership.
-    pub(in crate::game::server_side) fn remove_bolt(&mut self, id: u32) {
-        let uuid = self.common.lv.persist.uuid_of(id);
-        let before = self.common.lv.entities.bolts.len();
-        self.common.lv.entities.bolts.retain(|b| b.id != id);
-        if self.common.lv.entities.bolts.len() != before {
+    pub(in crate::game::server_side) fn remove_bolt(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
+        let uuid = lp.common.lv.persist.uuid_of(id);
+        let before = lp.common.lv.entities.bolts.len();
+        lp.common.lv.entities.bolts.retain(|b| b.id != id);
+        if lp.common.lv.entities.bolts.len() != before {
             crate::game::record_departure!(
                 self.common.lv.dim,
                 id,
@@ -196,47 +188,44 @@ impl crate::game::ServerGame<'_> {
                     .board
                     .entity_removed(&sunrise_sim::save::uuid_text(uuid));
             }
-            self.forget_entity(id);
+            self.forget_entity(lp, id);
         }
     }
     /// `Entity.saveWithoutId` for a live bolt (`/data get` and `NbtPredicate`, never chunk saves).
     pub(in crate::game::server_side) fn bolt_tag(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         b: &Bolt,
         uuid: [i32; 4],
         include_id: bool,
     ) -> sunrise_core::nbt::Tag {
         let pos = if let Some(vehicle) = b.mount
-            && let Some(vp) = self.vehicle_position_by_id(vehicle)
+            && let Some(vp) = self.vehicle_position_by_id(lp, vehicle)
         {
             [vp[0], b.at[1], vp[2]]
         } else {
             b.at
         };
-        b.to_nbt(pos, uuid, include_id, self.common.lv.persist.raw.get(&b.id))
+        b.to_nbt(pos, uuid, include_id, lp.common.lv.persist.raw.get(&b.id))
     }
     pub(in crate::game::server_side) fn vehicle_position_by_id(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         vehicle: u32,
     ) -> Option<[f64; 3]> {
-        if let Some(target) = self.level_entity(vehicle as i32) {
-            return self.target_position(target);
+        if let Some(target) = self.level_entity(lp, vehicle as i32) {
+            return self.target_position(lp, target);
         }
-        self.common
-            .pl
+        lp.common.pl
             .player
             .as_ref()
             .filter(|p| p.entity_id as u32 == vehicle)
             .map(|p| [p.position.x, p.position.y, p.position.z])
     }
-    pub(in crate::game) fn vehicle_passenger_pos(&self, vehicle: u32) -> Option<[f64; 3]> {
-        if let Some(seat) = self.seat(vehicle) {
+    pub(in crate::game) fn vehicle_passenger_pos(&self, lp: &crate::game::server_side::ServerTurn, vehicle: u32) -> Option<[f64; 3]> {
+        if let Some(seat) = self.seat(lp, vehicle) {
             let p = seat.passenger_position(0.0);
             return Some([p.x, p.y, p.z]);
         }
-        if let Some(mob) = self
-            .common
-            .lv
+        if let Some(mob) = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -245,9 +234,7 @@ impl crate::game::ServerGame<'_> {
             let y = mob.core.position.y + f64::from(mob.height());
             return Some([mob.core.position.x, y, mob.core.position.z]);
         }
-        if let Some(boat) = self
-            .common
-            .lv
+        if let Some(boat) = lp.common.lv
             .entities
             .boats
             .iter()
@@ -259,9 +246,7 @@ impl crate::game::ServerGame<'_> {
                 boat.core.position.z,
             ]);
         }
-        if let Some(cart) = self
-            .common
-            .lv
+        if let Some(cart) = lp.common.lv
             .entities
             .carts
             .iter()
@@ -273,14 +258,14 @@ impl crate::game::ServerGame<'_> {
                 cart.core.position.z,
             ]);
         }
-        self.vehicle_position_by_id(vehicle)
+        self.vehicle_position_by_id(lp, vehicle)
     }
     /// `spawnFire`: fire at the strike point and `extra` random neighbours
     /// (from the bolt's own `random`), wherever `BaseFireBlock.getState` fire
     /// can survive, when a player is within the fire-spread radius. Returns how
     /// many blocks it set on fire.
     pub(in crate::game) fn bolt_fire(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         at: [f64; 3],
         extra: i32,
         random: &mut LegacyRandom,
@@ -294,7 +279,7 @@ impl crate::game::ServerGame<'_> {
         // ServerLevel.canSpreadFireAround at the bolt: no fire at all, and no
         // draws for the extra sources, away from every player (#11376).
         let origin = BlockPos::new(base[0], base[1], base[2]);
-        if !self.with_level(|_, level, _| {
+        if !self.with_level(lp, |_, level, _| {
             sunrise_world::level::LevelAccess::can_spread_fire_around(level, origin)
         }) {
             return 0;
@@ -305,18 +290,18 @@ impl crate::game::ServerGame<'_> {
             spots.push([base[0] + d(), base[1] + d(), base[2] + d()]);
         }
         for p in spots {
-            let state = self.common.lv.world.block(p[0], p[1], p[2]);
+            let state = lp.common.lv.world.block(p[0], p[1], p[2]);
             if !self.common.res.facts().is_air(state) {
                 continue;
             }
             // BaseFireBlock.getState and FireBlock/SoulFireBlock.canSurvive.
             let at = BlockPos::new(p[0], p[1], p[2]);
-            let fire = self.with_level(|b, level, ticks| {
+            let fire = self.with_level(lp, |b, level, ticks| {
                 let fire = b.fire_state_for(level, ticks, at);
                 b.can_survive(level, ticks, at, fire).then_some(fire)
             });
             if let Some(fire) = fire {
-                if !self.native_block_ignite_allowed(at, "lightning") {
+                if !self.native_block_ignite_allowed(lp, at, "lightning") {
                     continue;
                 }
                 let _ = self.level_set(p, fire);
@@ -326,14 +311,12 @@ impl crate::game::ServerGame<'_> {
         set
     }
     /// Server-side `LightningBolt.tick` for every bolt.
-    pub fn server_tick_bolts(&mut self) {
+    pub fn server_tick_bolts(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
-        let ticking = self.entity_ticking_area();
-        let ids: Vec<u32> = self.common.lv.entities.bolts.iter().map(|b| b.id).collect();
+        let ticking = self.entity_ticking_area(lp);
+        let ids: Vec<u32> = lp.common.lv.entities.bolts.iter().map(|b| b.id).collect();
         for id in ids {
-            let Some(i) = self
-                .common
-                .lv
+            let Some(i) = lp.common.lv
                 .entities
                 .bolts
                 .iter()
@@ -341,24 +324,22 @@ impl crate::game::ServerGame<'_> {
             else {
                 continue;
             };
-            let mut at = self.common.lv.entities.bolts[i].at;
+            let mut at = lp.common.lv.entities.bolts[i].at;
             // ServerLevel.tick: only entities in entity-ticking chunks tick.
             if !ticking(at[0].floor() as i32, at[2].floor() as i32) {
                 continue;
             }
-            let mount = self.common.lv.entities.bolts[i].mount;
+            let mount = lp.common.lv.entities.bolts[i].mount;
             crate::game::record_turn!(self.common.lv.dim, id, "minecraft:lightning_bolt", mount);
             let mount_gone = mount.is_some_and(|vehicle| {
-                self.level_entity(vehicle as i32).is_none()
-                    && !self
-                        .common
-                        .pl
+                self.level_entity(lp, vehicle as i32).is_none()
+                    && !lp.common.pl
                         .player
                         .as_ref()
                         .is_some_and(|p| p.entity_id as u32 == vehicle)
             });
-            let below_world = at[1] < f64::from(self.common.lv.world.bottom_y() - 64);
-            self.common.lv.entities.bolts.update(i, |b| {
+            let below_world = at[1] < f64::from(lp.common.lv.world.bottom_y() - 64);
+            lp.common.lv.entities.bolts.update(i, |b| {
                 // Entity.rideTick clears deltaMovement before Entity.tick.
                 if b.mount.is_some() {
                     b.velocity = Vec3::ZERO;
@@ -379,27 +360,25 @@ impl crate::game::ServerGame<'_> {
                 }
             });
             if below_world {
-                self.remove_bolt(id);
+                self.remove_bolt(lp, id);
                 continue;
             }
             let (life, visual_only) = {
-                let b = &self.common.lv.entities.bolts[i];
+                let b = &lp.common.lv.entities.bolts[i];
                 (b.life, b.visual_only)
             };
             if life == 2 {
                 // Only Normal and Hard start fires with the strike itself.
                 if !visual_only && self.common.ui.difficulty >= 2 {
-                    let mut rng = self.common.lv.entities.bolts[i].random.clone();
-                    let set = self.bolt_fire(at, 4, &mut rng);
-                    if let Some(i) = self
-                        .common
-                        .lv
+                    let mut rng = lp.common.lv.entities.bolts[i].random.clone();
+                    let set = self.bolt_fire(lp, at, 4, &mut rng);
+                    if let Some(i) = lp.common.lv
                         .entities
                         .bolts
                         .iter()
                         .position(|b| b.id == id)
                     {
-                        self.common.lv.entities.bolts.update(i, |b| {
+                        lp.common.lv.entities.bolts.update(i, |b| {
                             b.random = rng;
                             b.fires += set;
                         });
@@ -407,14 +386,12 @@ impl crate::game::ServerGame<'_> {
                 }
                 // LightningBolt.tick runs powerLightningRod, clearCopperOnLightningStrike,
                 // then gameEvent(LIGHTNING_STRIKE) with the bolt as its source.
-                self.strike_rod(at);
-                self.bolt_clear_copper(at);
-                let ctx = self.entity_event_context(id, None);
-                self.post_game_event("minecraft:lightning_strike", at, ctx);
+                self.strike_rod(lp, at);
+                self.bolt_clear_copper(lp, at);
+                let ctx = self.entity_event_context(lp, id, None);
+                self.post_game_event(lp, "minecraft:lightning_strike", at, ctx);
             }
-            let Some(i) = self
-                .common
-                .lv
+            let Some(i) = lp.common.lv
                 .entities
                 .bolts
                 .iter()
@@ -428,7 +405,7 @@ impl crate::game::ServerGame<'_> {
                 Active,
                 Idle,
             }
-            let step = self.common.lv.entities.bolts.update(i, |b| {
+            let step = lp.common.lv.entities.bolts.update(i, |b| {
                 b.life -= 1;
                 if b.life < 0 {
                     if b.flashes == 0 {
@@ -450,26 +427,24 @@ impl crate::game::ServerGame<'_> {
             match step {
                 Step::Discard => {
                     let (fires, hit, hit_items) = {
-                        let b = &self.common.lv.entities.bolts[i];
+                        let b = &lp.common.lv.entities.bolts[i];
                         (b.fires, b.strike.hit.clone(), b.strike.hit_items.clone())
                     };
-                    self.lightning_strike_triggers(at, fires, &hit, &hit_items);
-                    self.remove_bolt(id);
+                    self.lightning_strike_triggers(lp, at, fires, &hit, &hit_items);
+                    self.remove_bolt(lp, id);
                     continue;
                 }
                 Step::Reflash => {
                     if !visual_only {
-                        let mut rng = self.common.lv.entities.bolts[i].random.clone();
-                        let set = self.bolt_fire(at, 0, &mut rng);
-                        if let Some(i) = self
-                            .common
-                            .lv
+                        let mut rng = lp.common.lv.entities.bolts[i].random.clone();
+                        let set = self.bolt_fire(lp, at, 0, &mut rng);
+                        if let Some(i) = lp.common.lv
                             .entities
                             .bolts
                             .iter()
                             .position(|b| b.id == id)
                         {
-                            self.common.lv.entities.bolts.update(i, |b| {
+                            lp.common.lv.entities.bolts.update(i, |b| {
                                 b.random = rng;
                                 b.fires += set;
                             });
@@ -479,9 +454,7 @@ impl crate::game::ServerGame<'_> {
                 Step::Active | Step::Idle => {}
             }
             if matches!(step, Step::Reflash | Step::Active) && !visual_only {
-                let Some(i) = self
-                    .common
-                    .lv
+                let Some(i) = lp.common.lv
                     .entities
                     .bolts
                     .iter()
@@ -489,56 +462,49 @@ impl crate::game::ServerGame<'_> {
                 else {
                     continue;
                 };
-                let (mut strike, cause) = self
-                    .common
-                    .lv
+                let (mut strike, cause) = lp.common.lv
                     .entities
                     .bolts
                     .update(i, |b| (std::mem::take(&mut b.strike), b.cause));
-                let struck = self.thunder_hit_state(id, at, &mut strike);
-                if let Some(i) = self
-                    .common
-                    .lv
+                let struck = self.thunder_hit_state(lp, id, at, &mut strike);
+                if let Some(i) = lp.common.lv
                     .entities
                     .bolts
                     .iter()
                     .position(|b| b.id == id)
                 {
-                    self.common
-                        .lv
+                    lp.common.lv
                         .entities
                         .bolts
                         .update(i, |b| b.strike = strike);
                 }
                 if let Some(cause) = cause {
                     let who = cause.map_or(Target::Player, Target::Guest);
-                    self.for_player(who, |g, lp| g.trigger_channeled_lightning(&struck));
+                    self.for_player(lp, who, |g, lp| g.trigger_channeled_lightning(&struck));
                 }
             }
             // Entity.rideTick: vehicle.positionRider(this).
-            if let Some(i) = self
-                .common
-                .lv
+            if let Some(i) = lp.common.lv
                 .entities
                 .bolts
                 .iter()
                 .position(|b| b.id == id)
-                && let Some(vehicle) = self.common.lv.entities.bolts[i].mount
-                && let Some(seat) = self.vehicle_passenger_pos(vehicle)
+                && let Some(vehicle) = lp.common.lv.entities.bolts[i].mount
+                && let Some(seat) = self.vehicle_passenger_pos(lp, vehicle)
             {
                 at = seat;
-                self.common.lv.entities.bolts.update(i, |b| b.at = at);
+                lp.common.lv.entities.bolts.update(i, |b| b.at = at);
             }
         }
     }
     /// `LightningRodBlock.onLightningStrike`: powered for 8 ticks.
-    pub fn strike_rod(&mut self, at: [f64; 3]) {
+    pub fn strike_rod(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: [f64; 3]) {
         let p = [
             at[0].floor() as i32,
             (at[1] - 1.0e-6).floor() as i32,
             at[2].floor() as i32,
         ];
-        let state = self.common.lv.world.block(p[0], p[1], p[2]);
+        let state = lp.common.lv.world.block(p[0], p[1], p[2]);
         if !self
             .common
             .res
@@ -554,7 +520,7 @@ impl crate::game::ServerGame<'_> {
             s.properties.insert("powered".into(), "true".into());
             if let Some(powered) = registry.id(&s) {
                 let _ = self.level_set(p, powered);
-                self.with_level(|b, level, ticks| {
+                self.with_level(lp, |b, level, ticks| {
                     // `level.scheduleTick(pos, this, 8)`: the unpowering. A rod struck
                     // is the same block as before, so its placement does not schedule
                     // it, and without this it stayed powered for good.
@@ -575,23 +541,23 @@ impl crate::game::ServerGame<'_> {
                 Some("north" | "south") => 2,
                 _ => 1,
             };
-            self.server_level_event_at(3002, p, axis);
+            self.server_level_event_at(lp, 3002, p, axis);
         }
     }
     /// `LightningBolt.clearCopperOnLightningStrike` at the block the bolt struck.
-    pub(in crate::game::server_side) fn bolt_clear_copper(&mut self, at: [f64; 3]) {
+    pub(in crate::game::server_side) fn bolt_clear_copper(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: [f64; 3]) {
         let p = BlockPos::new(
             at[0].floor() as i32,
             (at[1] - 1.0e-6).floor() as i32,
             at[2].floor() as i32,
         );
-        self.with_level(|b, level, ticks| b.lightning_clear_copper(level, ticks, p));
-        let _ = self.server_process_level_events();
+        self.with_level(lp, |b, level, ticks| b.lightning_clear_copper(level, ticks, p));
+        let _ = self.server_process_level_events(lp);
     }
     /// `LightningStrikeTrigger` at the bolt's discard: every player within 256
     /// blocks, with the mobs in its 30-block box that it did not hit.
     pub(in crate::game::server_side) fn lightning_strike_triggers(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         at: [f64; 3],
         fires: i32,
         hit: &[u32],
@@ -603,9 +569,7 @@ impl crate::game::ServerGame<'_> {
             blocks_set_on_fire: fires,
             ..Default::default()
         };
-        let viewers: Vec<EntityView> = self
-            .common
-            .lv
+        let viewers: Vec<EntityView> = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -616,13 +580,12 @@ impl crate::game::ServerGame<'_> {
                     [m.core.position.x, m.core.position.y, m.core.position.z],
                 )
             })
-            .map(|m| self.mob_entity(m))
+            .map(|m| self.mob_entity(lp, m))
             .collect();
         // The item entities in the box are viewers too (`getEntities` is every entity).
         let mut viewers = viewers;
         viewers.extend(
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .dropped
                 .iter()
@@ -643,7 +606,7 @@ impl crate::game::ServerGame<'_> {
                 && p[1] >= at[1] - 3.0
                 && p[1] <= at[1] + 9.0
         };
-        self.for_each_player(|g, lp| {
+        self.for_each_player(lp, |g, lp| {
             let Some(p) = g.pl.player.as_ref().filter(|p| !p.health.dead_or_dying()) else {
                 return;
             };
@@ -665,8 +628,8 @@ impl crate::game::ServerGame<'_> {
     /// How many entities of `stage` the strike reaches: one loop per list over
     /// the borrowed slices, where a kind that takes no stage folds away, so a
     /// stage nobody is in is skipped without walking the handles.
-    pub(in crate::game) fn thunder_count(&self, strike: Aabb, stage: ThunderHit) -> usize {
-        let lists = entity_lists_of!(self);
+    pub(in crate::game) fn thunder_count(&self, lp: &crate::game::server_side::ServerTurn, strike: Aabb, stage: ThunderHit) -> usize {
+        let lists = entity_lists_of!(lp.common);
         let mut n = 0;
         for_each_entity!(lists, e => {
             if e.thunder_hit() == stage && strike.intersects(e.thunder_bounds()) {
@@ -677,12 +640,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// Whether the strike reaches `h` and its kind takes `stage`.
     pub(in crate::game) fn thunder_struck(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         h: EntityHandle,
         strike: Aabb,
         stage: ThunderHit,
     ) -> bool {
-        with_entity!(self, h, e => e.thunder_hit() == stage && strike.intersects(e.thunder_bounds()))
+        with_entity!(lp.common, h, e => e.thunder_hit() == stage && strike.intersects(e.thunder_bounds()))
     }
     /// `thunderHit` for entities whose box meets the strike box, 3 blocks
     /// around and up to 9 above (`getEntities(this, AABB)` tests boxes, not
@@ -716,7 +679,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// Load a `minecraft:lightning_bolt` from NBT (`/summon`, `/execute summon`, or a `Passengers` entry).
     pub(in crate::game::server_side) fn load_bolt(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         mut tag: sunrise_core::nbt::Tag,
         mount: Option<u32>,
         from_command: bool,
@@ -729,7 +692,7 @@ impl crate::game::ServerGame<'_> {
         ];
         if from_command {
             let block = at.map(|v| v.floor() as i32);
-            if !self.lightning_strike_allowed(self.server.pl.lan_acting_uuid, block, "command") {
+            if !self.lightning_strike_allowed(lp.pl.lan_acting_uuid, block, "command") {
                 return None;
             }
         }
@@ -738,13 +701,13 @@ impl crate::game::ServerGame<'_> {
         let (mut bolt, constructor_uuid) = Bolt::new(id, at, false);
         bolt.apply_nbt(&tag);
         let uuid = sunrise_sim::entity_nbt::entity_uuid(&tag).unwrap_or(constructor_uuid);
-        if self.is_loaded_uuid_in_level(uuid) {
+        if self.is_loaded_uuid_in_level(lp, uuid) {
             return None;
         }
         if let Some(vehicle) = mount {
             bolt.mount = Some(vehicle);
             bolt.vehicle_order = i64::from(id);
-            if let Some(seat) = self.vehicle_passenger_pos(vehicle) {
+            if let Some(seat) = self.vehicle_passenger_pos(lp, vehicle) {
                 bolt.at = seat;
             }
         }
@@ -760,12 +723,12 @@ impl crate::game::ServerGame<'_> {
         if let Some(team) = tag.get("Team") {
             kept.insert("Team".into(), team.clone());
         }
-        self.remember(id, Some(uuid), sunrise_core::nbt::Tag::Compound(kept));
-        self.common.lv.entities.bolts.push(bolt);
+        self.remember(lp, id, Some(uuid), sunrise_core::nbt::Tag::Compound(kept));
+        lp.common.lv.entities.bolts.push(bolt);
         Some(id)
     }
     pub(in crate::game) fn thunder_hit_state(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         bolt: u32,
         at: [f64; 3],
         state: &mut StrikeState,
@@ -793,42 +756,42 @@ impl crate::game::ServerGame<'_> {
         let mut struck = Vec::new();
         let mut powered = Vec::new();
         let peaceful = self.common.ui.difficulty == 0;
-        let mut left = self.thunder_count(strike, ThunderHit::Mob);
-        for h in self.entity_handles() {
+        let mut left = self.thunder_count(lp, strike, ThunderHit::Mob);
+        for h in self.entity_handles(&lp.common) {
             if left == 0 {
                 break;
             }
             let EntityHandle::Mob(i) = h else { continue };
-            if !self.thunder_struck(h, strike, ThunderHit::Mob) {
+            if !self.thunder_struck(lp, h, strike, ThunderHit::Mob) {
                 continue;
             }
             left -= 1;
-            struck.push(self.mob_entity(&self.common.lv.entities.mobs[i]));
+            struck.push(self.mob_entity(lp, &lp.common.lv.entities.mobs[i]));
             // LivingConversionEvent.Pre: a canceled conversion leaves the
             // mob to the lightning's fire and damage, as `super.thunderHit`.
-            let outcome = match self.common.lv.entities.mobs[i].species() {
+            let outcome = match lp.common.lv.entities.mobs[i].species() {
                 Species::Pig if !peaceful => Some("minecraft:zombified_piglin"),
                 Species::Villager if !peaceful => Some("minecraft:witch"),
                 _ => None,
             };
-            state.hit.push(self.common.lv.entities.mobs[i].core.id);
-            if !self.lightning_may_strike(self.common.lv.entities.mobs[i].core.id, bolt) {
+            state.hit.push(lp.common.lv.entities.mobs[i].core.id);
+            if !self.lightning_may_strike(lp.common.lv.entities.mobs[i].core.id, bolt) {
                 continue;
             }
             if let Some(outcome) = outcome {
-                let old = self.common.lv.entities.mobs[i].clone();
+                let old = lp.common.lv.entities.mobs[i].clone();
                 let params = sunrise_sim::mobs::conversion::Params {
                     keep_equipment: false,
                     preserve_can_pick_up_loot: old.species() == Species::Pig,
                 };
                 if self
-                    .convert_to(&old, outcome, params, false, |_, lp, _| {})
+                    .convert_to(lp, &old, outcome, params, false, |_, lp, _| {})
                     .is_some()
                 {
                     continue;
                 }
             }
-            let m = &mut self.common.lv.entities.mobs[i];
+            let m = &mut lp.common.lv.entities.mobs[i];
             let at = [m.core.position.x, m.core.position.y, m.core.position.z];
             match m.species() {
                 Species::Mooshroom => {
@@ -850,7 +813,7 @@ impl crate::game::ServerGame<'_> {
                         f32::MAX,
                         damage,
                     );
-                    self.finish_mob_damage_at(i);
+                    self.finish_mob_damage_at(lp, i);
                     continue;
                 }
                 Species::Creeper => {
@@ -866,7 +829,7 @@ impl crate::game::ServerGame<'_> {
                         m.extra.vector[0] = -1.0;
                         m.extra.variant =
                             sunrise_sim::mobs::copper_golem::weather_previous(m.extra.variant);
-                        self.common.lv.persist.force_meta(m.core.id, 16);
+                        lp.common.lv.persist.force_meta(m.core.id, 16);
                     }
                 }
                 _ => {}
@@ -889,7 +852,7 @@ impl crate::game::ServerGame<'_> {
                 5.0,
                 damage,
             );
-            self.finish_mob_damage_at(i);
+            self.finish_mob_damage_at(lp, i);
         }
         for entity in powered {
             self.native_creeper_power(entity, [at[0], at[1], at[2]]);
@@ -897,17 +860,17 @@ impl crate::game::ServerGame<'_> {
         // Cushion.thunderHit: a cushion whose box meets the strike box breaks and drops its item
         // (the bolt is no player, so no creative spare). Last first, since
         // break_cushion removes the entry.
-        for i in (0..self.common.lv.entities.cushions.len()).rev() {
-            let (lo, hi) = self.common.lv.entities.cushions[i].bounds();
+        for i in (0..lp.common.lv.entities.cushions.len()).rev() {
+            let (lo, hi) = lp.common.lv.entities.cushions[i].bounds();
             if strike.intersects(Aabb::new(
                 Vec3::new(lo[0], lo[1], lo[2]),
                 Vec3::new(hi[0], hi[1], hi[2]),
-            )) && self.lightning_may_strike(self.common.lv.entities.cushions[i].id, bolt)
+            )) && self.lightning_may_strike(lp.common.lv.entities.cushions[i].id, bolt)
             {
-                let before = self.common.lv.entities.dropped.len();
+                let before = lp.common.lv.entities.dropped.len();
                 self.break_cushion(i, false);
                 state.spared.extend(
-                    self.common.lv.entities.dropped[before..]
+                    lp.common.lv.entities.dropped[before..]
                         .iter()
                         .map(|e| e.core.id),
                 );
@@ -917,25 +880,25 @@ impl crate::game::ServerGame<'_> {
         // over the 40 a vehicle takes) destroys them. Lightning is no fire
         // source, so a TNT cart does not prime. `ExperienceOrb.hurtServer`:
         // 5 damage off 5 health. Last first, since each removes its entry.
-        let mut left = self.thunder_count(strike, ThunderHit::Vehicle)
-            + self.thunder_count(strike, ThunderHit::Orb);
-        for h in self.entity_handles_rev() {
+        let mut left = self.thunder_count(lp, strike, ThunderHit::Vehicle)
+            + self.thunder_count(lp, strike, ThunderHit::Orb);
+        for h in self.entity_handles_rev(lp) {
             if left == 0 {
                 break;
             }
-            if !self.thunder_struck(h, strike, ThunderHit::Vehicle)
-                && !self.thunder_struck(h, strike, ThunderHit::Orb)
+            if !self.thunder_struck(lp, h, strike, ThunderHit::Vehicle)
+                && !self.thunder_struck(lp, h, strike, ThunderHit::Orb)
             {
                 continue;
             }
             left -= 1;
-            if !self.lightning_may_strike(with_entity!(self, h, e => e.id()), bolt) {
+            if !self.lightning_may_strike(with_entity!(lp.common, h, e => e.id()), bolt) {
                 continue;
             }
             match h {
                 EntityHandle::Boat(i) => {
-                    let id = self.common.lv.entities.boats[i].core.id;
-                    let kind = self.common.lv.entities.boats[i].entity_type();
+                    let id = lp.common.lv.entities.boats[i].core.id;
+                    let kind = lp.common.lv.entities.boats[i].entity_type();
                     let source = sunrise_sim::health::HurtSource {
                         damage_type: "minecraft:lightning_bolt",
                         causing: bolt as i32,
@@ -943,15 +906,15 @@ impl crate::game::ServerGame<'_> {
                         position: Some(at),
                         direct_type: None,
                     };
-                    let vanilla = self.saved_refuses_damage(id, "minecraft:lightning_bolt", false);
-                    if !self.native_nonliving_invulnerable(id, &kind, source, vanilla) {
-                        self.hurt_boat(i, 5.0, false);
+                    let vanilla = self.saved_refuses_damage(lp, id, "minecraft:lightning_bolt", false);
+                    if !self.native_nonliving_invulnerable(lp, id, &kind, source, vanilla) {
+                        self.hurt_boat(lp, i, 5.0, false);
                     }
                 }
                 EntityHandle::Cart(i) => {
                     let (id, kind) = (
-                        self.common.lv.entities.carts[i].core.id,
-                        self.common.lv.entities.carts[i].kind.id(),
+                        lp.common.lv.entities.carts[i].core.id,
+                        lp.common.lv.entities.carts[i].kind.id(),
                     );
                     let source = sunrise_sim::health::HurtSource {
                         damage_type: "minecraft:lightning_bolt",
@@ -960,13 +923,13 @@ impl crate::game::ServerGame<'_> {
                         position: Some(at),
                         direct_type: None,
                     };
-                    let vanilla = self.saved_refuses_damage(id, "minecraft:lightning_bolt", false);
-                    if !self.native_nonliving_invulnerable(id, kind, source, vanilla) {
-                        self.hurt_cart(i, 5.0, false, false, CartHit::default());
+                    let vanilla = self.saved_refuses_damage(lp, id, "minecraft:lightning_bolt", false);
+                    if !self.native_nonliving_invulnerable(lp, id, kind, source, vanilla) {
+                        self.hurt_cart(lp, i, 5.0, false, false, CartHit::default());
                     }
                 }
                 EntityHandle::Orb(i) => {
-                    let id = self.common.lv.entities.orbs[i].core.id;
+                    let id = lp.common.lv.entities.orbs[i].core.id;
                     let source = sunrise_sim::health::HurtSource {
                         damage_type: "minecraft:lightning_bolt",
                         causing: bolt as i32,
@@ -974,15 +937,15 @@ impl crate::game::ServerGame<'_> {
                         position: Some(at),
                         direct_type: None,
                     };
-                    let vanilla = self.saved_refuses_damage(id, "minecraft:lightning_bolt", false);
-                    if !self.native_nonliving_invulnerable(
+                    let vanilla = self.saved_refuses_damage(lp, id, "minecraft:lightning_bolt", false);
+                    if !self.native_nonliving_invulnerable(lp, 
                         id,
                         "minecraft:experience_orb",
                         source,
                         vanilla,
-                    ) && self.common.lv.entities.orbs[i].hurt(5.0)
+                    ) && lp.common.lv.entities.orbs[i].hurt(5.0)
                     {
-                        self.common.lv.entities.orbs.remove(i);
+                        lp.common.lv.entities.orbs.remove(i);
                         crate::game::record_departure!(
                             self.common.lv.dim,
                             id,
@@ -994,14 +957,14 @@ impl crate::game::ServerGame<'_> {
                 _ => {}
             }
         }
-        self.native_leaves_flush();
+        self.native_leaves_flush(lp);
         // Every player in the box, the server's players too (0.6 x 1.8).
         let strike_players = move |g: &mut Self| {
-            if let Some(p) = g.pl.player.as_ref().map(|p| p.position)
+            if let Some(p) = lp.common.pl.player.as_ref().map(|p| p.position)
                 && meets([p.x, p.y, p.z], 0.3, 1.8)
                 && g.lightning_may_strike(g.own_entity_id() as u32, bolt)
             {
-                if let Some(p) = g.pl.player.as_mut()
+                if let Some(p) = lp.common.pl.player.as_mut()
                     && !p.mod_fire_immune
                 {
                     p.fire_ticks += 1;
@@ -1011,28 +974,28 @@ impl crate::game::ServerGame<'_> {
                         g.error = Some(error);
                     }
                 }
-                g.hurt_player_by("minecraft:lightning_bolt", 5.0);
+                g.hurt_player_by(lp, "minecraft:lightning_bolt", 5.0);
             }
         };
         strike_players(self);
-        self.each_guest_hit(strike_players);
+        self.each_guest_hit(lp, strike_players);
         // Items run Entity.thunderHit, then the shared ItemEntity hurt path.
-        let mut left = self.thunder_count(strike, ThunderHit::Item);
-        for h in self.entity_handles_rev() {
+        let mut left = self.thunder_count(lp, strike, ThunderHit::Item);
+        for h in self.entity_handles_rev(lp) {
             if left == 0 {
                 break;
             }
             let EntityHandle::Item(i) = h else { continue };
-            if !self.thunder_struck(h, strike, ThunderHit::Item) {
+            if !self.thunder_struck(lp, h, strike, ThunderHit::Item) {
                 continue;
             }
             left -= 1;
-            let e = &self.common.lv.entities.dropped[i];
+            let e = &lp.common.lv.entities.dropped[i];
             state.hit_items.push(e.core.id);
             if !self.lightning_may_strike(e.core.id, bolt) {
                 continue;
             }
-            let e = &mut self.common.lv.entities.dropped[i];
+            let e = &mut lp.common.lv.entities.dropped[i];
             e.fire_ticks += 1;
             if e.fire_ticks == 0 {
                 e.fire_ticks = 160;
@@ -1042,7 +1005,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             let id = e.core.id;
-            self.hurt_item_entity(
+            self.hurt_item_entity(lp, 
                 id,
                 5.0,
                 "minecraft:lightning_bolt",
@@ -1051,32 +1014,30 @@ impl crate::game::ServerGame<'_> {
                 Some(at),
             );
         }
-        self.native_leaves_flush();
+        self.native_leaves_flush(lp);
         struck
     }
     /// `ServerChunkCache.tickSpawningChunk`: one `tickThunder` roll per
     /// spawning chunk (within 128 blocks of a player) that is in entity
     /// ticking range.
-    pub(in crate::game::server_side) fn tick_thunder(&mut self) {
+    pub(in crate::game::server_side) fn tick_thunder(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         // isRaining (rain level > 0.2) and isThundering (> 0.9) both need
         // Level.canHaveWeather: sky light, no ceiling and not the End.
-        let (rain, thunder) = self.common.lv.world.weather.levels(1.0);
-        let weather = self.common.lv.world.shape.sky_light
-            && !self.common.lv.world.shape.has_ceiling
-            && self.common.lv.dim != super::Dim::End;
+        let (rain, thunder) = lp.common.lv.world.weather.levels(1.0);
+        let weather = lp.common.lv.world.shape.sky_light
+            && !lp.common.lv.world.shape.has_ceiling
+            && lp.common.lv.dim != super::Dim::End;
         if rain <= 0.2 || thunder <= 0.9 || !weather || self.server.world_debug {
             return;
         }
-        let mut scratch = std::mem::take(&mut self.server.lv.spawn_scratch);
-        self.spawning_chunks(&self.level_players(), &mut scratch);
-        let levels = self.server.lv.chunk_ticking.tickets.levels();
+        let mut scratch = std::mem::take(&mut lp.lv.spawn_scratch);
+        self.spawning_chunks(lp, &self.level_players(), &mut scratch);
+        let levels = lp.lv.chunk_ticking.tickets.levels();
         scratch
             .candidates
             .retain(|&(x, z)| levels.random_ticking(x, z));
         for (cx, cz) in scratch.candidates.drain(..) {
-            if self
-                .common
-                .lv
+            if lp.common.lv
                 .world
                 .random
                 .next_int_bound(100_000)
@@ -1086,33 +1047,33 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             // getBlockRandomPos(minX, 0, minZ, 15)
-            let (x, z) = thunder_strike_column(&mut self.common.lv.block_ticks, cx, cz);
-            let Some(pos) = self.lightning_target(x, z) else {
+            let (x, z) = thunder_strike_column(&mut lp.common.lv.block_ticks, cx, cz);
+            let Some(pos) = self.lightning_target(lp, x, z) else {
                 continue;
             };
             let p = BlockPos::new(pos[0], pos[1], pos[2]);
-            if !self.with_level(|b, level, _| b.is_raining_at(level, p)) {
+            if !self.with_level(lp, |b, level, _| b.is_raining_at(level, p)) {
                 continue;
             }
             // Skeleton trap: the local effective difficulty / 100
             // (`getCurrentDifficultyAt(pos)`).
             let difficulty = f64::from(
                 self.common
-                    .local_difficulty([f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])])
+                    .local_difficulty(&lp.common, [f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])])
                     .effective,
             );
             let below = &self
                 .common
                 .res
                 .facts()
-                .get(self.common.lv.world.block(pos[0], pos[1] - 1, pos[2]))
+                .get(lp.common.lv.world.block(pos[0], pos[1] - 1, pos[2]))
                 .name;
             let trap = self
                 .common
                 .ui
                 .rules
                 .bool_at(sunrise_game_data::gamerules::vanilla::SPAWN_MOBS)
-                && self.common.lv.world.random.next_double() < difficulty * 0.01
+                && lp.common.lv.world.random.next_double() < difficulty * 0.01
                 && !below.ends_with("lightning_rod");
             if !self.lightning_strike_allowed(None, pos, "weather") {
                 continue;
@@ -1121,9 +1082,7 @@ impl crate::game::ServerGame<'_> {
                 let at = [f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])];
                 // ServerLevel.tickChunk: a trap horse waits for a player.
                 if let Some(id) = self.spawn_mob_raw("minecraft:skeleton_horse", at, false)
-                    && let Some(h) = self
-                        .common
-                        .lv
+                    && let Some(h) = lp.common.lv
                         .entities
                         .mobs
                         .iter_mut()
@@ -1138,9 +1097,9 @@ impl crate::game::ServerGame<'_> {
                 f64::from(pos[1]),
                 f64::from(pos[2]) + 0.5,
             ];
-            self.spawn_bolt(at, trap);
+            self.spawn_bolt(lp, at, trap);
         }
-        self.server.lv.spawn_scratch = scratch;
+        lp.lv.spawn_scratch = scratch;
     }
 }
 

@@ -16,12 +16,12 @@ impl ServerGame<'_> {
     /// `Entity.move` resets a ray-clipped fall, then `checkFallDamage` uses the
     /// current position, supporting block and the body's last water contact.
     pub(in crate::game) fn cart_move_fall(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         c: &Minecart,
         from: Vec3,
         moved: Vec3,
     ) -> (f64, Option<CartLanding>) {
-        let mut distance = self.common.vehicle_fall_reset(c.fall_distance, from, moved);
+        let mut distance = self.common.vehicle_fall_reset(&lp.common, c.fall_distance, from, moved);
         if moved.y < 0.0 && !c.in_water {
             distance -= f64::from(moved.y as f32);
         }
@@ -58,14 +58,14 @@ impl ServerGame<'_> {
         else {
             return true;
         };
-        self.nonliving_fall_on(id, at, effect);
+        self.nonliving_fall_on(lp, id, at, effect);
         let removed = if kind == CartKind::Tnt && distance >= 3.0 {
             let speed = distance / 10.0;
             explode(self, speed * speed)
         } else {
             false
         };
-        self.post_landing_event(at, bounds, false);
+        self.post_landing_event(lp, at, bounds, false);
         !removed
     }
 }

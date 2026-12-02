@@ -17,15 +17,15 @@ pub(in crate::game::server_side) fn below_world(y: f64, min_y: i32) -> bool {
 impl ServerGame<'_> {
     /// `Entity.checkBelowWorld` for the boat at `i`: true when it fell out of
     /// the world and is gone.
-    pub fn boat_below_world(&mut self, i: usize) -> bool {
+    pub fn boat_below_world(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) -> bool {
         if !below_world(
-            self.common.lv.entities.boats[i].core.position.y,
-            self.common.lv.world.shape.min_y,
+            lp.common.lv.entities.boats[i].core.position.y,
+            lp.common.lv.world.shape.min_y,
         ) {
             return false;
         }
-        self.kill_vehicle_object(crate::game::commands::Target::Boat(
-            self.common.lv.entities.boats[i].core.id,
+        self.kill_vehicle_object(lp, crate::game::commands::Target::Boat(
+            lp.common.lv.entities.boats[i].core.id,
         ));
         true
     }
@@ -34,21 +34,21 @@ impl ServerGame<'_> {
     /// `checkBelowWorld` discards it: then its tick is over and the round's
     /// post hook runs for it.
     pub fn cart_in_world(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         slot: usize,
         round: &TickRound,
         kind: &str,
     ) -> Option<usize> {
-        let i = cart_at(&self.common.lv.entities.carts, id, slot)?;
+        let i = cart_at(&lp.common.lv.entities.carts, id, slot)?;
         if !below_world(
-            self.common.lv.entities.carts[i].core.position.y,
-            self.common.lv.world.shape.min_y,
+            lp.common.lv.entities.carts[i].core.position.y,
+            lp.common.lv.world.shape.min_y,
         ) {
             return Some(i);
         }
-        self.kill_vehicle_object(crate::game::commands::Target::Cart(id));
-        self.native_tick_post_one(round, id, kind);
+        self.kill_vehicle_object(lp, crate::game::commands::Target::Cart(id));
+        self.native_tick_post_one(lp, round, id, kind);
         None
     }
 }

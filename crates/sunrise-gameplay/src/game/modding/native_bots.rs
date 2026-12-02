@@ -55,7 +55,7 @@ impl crate::game::ServerGame<'_> {
     /// spectator or riding, an input that is not a number, and when the movement code fails.
     /// API @API:player_bots@.
     pub(in crate::game) fn player_simulate_move(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: mod_api::PlayerRef,
         input: PlayerInput,
     ) -> Option<SimulatedMove> {
@@ -69,8 +69,8 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         let keys = input_keys(&input)?;
-        self.player_name(player)?;
-        let (mut body, unswapped) = self.native_bot_body(player.uuid())?;
+        self.player_name(lp, player)?;
+        let (mut body, unswapped) = self.native_bot_body(lp, player.uuid())?;
         body.yaw = input.yaw;
         body.pitch = input.pitch.clamp(-90.0, 90.0);
         if let Some([x, y, z]) = input.velocity {
@@ -79,7 +79,7 @@ impl crate::game::ServerGame<'_> {
         // Game.sync_player_body's part that depends on the blocks.
         body.nudge = sunrise_gameplay_common::game::closest_space_nudge(
             &body,
-            &self.common.lv.world,
+            &lp.common.lv.world,
             self.common.collision,
             self.level_suffocation(),
         );
@@ -93,7 +93,7 @@ impl crate::game::ServerGame<'_> {
             side: &side,
             entities: &[],
             player: &mut body,
-            scene: &mut self.common.lv.world,
+            scene: &mut lp.common.lv.world,
             assets: &self.common.pack.assets,
             collision_binding: self.common.collision,
             resources: self.common.motion,
@@ -117,24 +117,22 @@ impl crate::game::ServerGame<'_> {
 
     /// A copy of server player `uuid`'s body in the level in place, and the connection to lend
     /// equipment from if the guest's state has not been swapped into Game.
-    fn native_bot_body(&self, uuid: u128) -> Option<(PlayerMotion, Option<u32>)> {
-        if self.server.pl.lan_acting_uuid == Some(uuid) {
-            self.server.pl.lan_acting?;
-            let p = self.common.pl.player.as_ref()?;
+    fn native_bot_body(&self, lp: &crate::game::server_side::ServerTurn, uuid: u128) -> Option<(PlayerMotion, Option<u32>)> {
+        if lp.pl.lan_acting_uuid == Some(uuid) {
+            lp.pl.lan_acting?;
+            let p = lp.common.pl.player.as_ref()?;
             let mut body =
-                (p.health.health() > 0.0 && !p.spectator && self.common.pl.riding.is_none())
+                (p.health.health() > 0.0 && !p.spectator && lp.common.pl.riding.is_none())
                     .then(|| p.clone())?;
-            body.glider = self.common.glider_worn();
-            body.leather_boots = worn_boots::leather_boots(&self.common.pl.armor);
-            let using = self
-                .common
-                .pl
+            body.glider = self.common.glider_worn(&lp.common);
+            body.leather_boots = worn_boots::leather_boots(&lp.common.pl.armor);
+            let using = lp.common.pl
                 .using
-                .and_then(|(slot, _)| self.common.stack_in(slot));
+                .and_then(|(slot, _)| self.common.stack_in(&lp.common, slot));
             self.set_bot_item_use(&mut body, using);
             return Some((*body, None));
         }
-        if self.server.pl.lan_acting.is_some() {
+        if lp.pl.lan_acting.is_some() {
             return None;
         }
         let host = self.server.lan.as_ref()?;
@@ -142,7 +140,7 @@ impl crate::game::ServerGame<'_> {
             g.placed
                 && !g.dead
                 && g.uuid == uuid
-                && g.dimension == self.common.lv.dim.id()
+                && g.dimension == lp.common.lv.dim.id()
                 && g.vehicle.is_none()
                 && !g.spectator()
         })?;
@@ -187,12 +185,12 @@ impl crate::game::ServerGame<'_> {
         body.item_use_slows_sprint = item.is_some_and(|item| !item.can_sprint);
     }
 
-    pub(in crate::game) fn server_collision_scan_world(
-        &self,
+    pub(in crate::game) fn server_collision_scan_world<'a>(
+        &self, lp: &'a crate::game::server_side::ServerTurn,
         level: mod_api::LevelRef,
-    ) -> Option<(&World, bool)> {
-        self.level_in_place(level)
-            .then_some((&self.common.lv.world, false))
+    ) -> Option<(&'a World, bool)> {
+        self.level_in_place(lp, level)
+            .then_some((&lp.common.lv.world, false))
     }
 }
 

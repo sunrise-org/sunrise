@@ -327,13 +327,13 @@ impl ServerGame<'_> {
 
     /// Who rides what (`Entity.getPassengers`): the players in their vehicles and
     /// mobs on mobs.
-    pub fn lan_riding(&mut self, guests: &[(u32, i32)], riding: &mut Riding) {
+    pub fn lan_riding(&mut self, lp: &mut crate::game::server_side::ServerTurn, guests: &[(u32, i32)], riding: &mut Riding) {
         riding.clear();
         // Players arrive in boarding order; the first rider drives.
         for &(vehicle, guest) in guests {
             riding.add(vehicle as i32, guest);
         }
-        for m in self.common.lv.entities.mobs.iter().filter(|m| !m.removed) {
+        for m in lp.common.lv.entities.mobs.iter().filter(|m| !m.removed) {
             if let Some(vehicle) = m.extra.mount {
                 riding.add(vehicle as i32, m.core.id as i32);
             }
@@ -344,9 +344,7 @@ impl ServerGame<'_> {
             if guests.iter().any(|&(id, _)| id as i32 == vehicle) {
                 continue;
             }
-            if let Some(driver) = self
-                .common
-                .lv
+            if let Some(driver) = lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -360,11 +358,9 @@ impl ServerGame<'_> {
             }
         }
         let mut mixed = sunrise_level::fast_hash::FxHashSet::default();
-        for row in &self.common.lv.entities.general.rows {
+        for row in &lp.common.lv.entities.general.rows {
             if let Some(vehicle) = row.mount
-                && !self
-                    .common
-                    .lv
+                && !lp.common.lv
                     .persist
                     .removals
                     .contains(&super::commands::Target::General(row.core.id))
@@ -373,11 +369,9 @@ impl ServerGame<'_> {
                 mixed.insert(vehicle);
             }
         }
-        for b in &self.common.lv.entities.bolts {
+        for b in &lp.common.lv.entities.bolts {
             if let Some(vehicle) = b.mount
-                && !self
-                    .common
-                    .lv
+                && !lp.common.lv
                     .persist
                     .removals
                     .contains(&super::commands::Target::Bolt(b.id))
@@ -399,7 +393,7 @@ impl ServerGame<'_> {
 
     /// Boats, minecarts, armor stands, item frames, paintings and the
     /// entities kept unsimulated, as guests track them.
-    pub fn lan_object_states(&mut self, out: &mut States, drain_minecart_steps: bool, after: u32) {
+    pub fn lan_object_states(&mut self, lp: &mut crate::game::server_side::ServerTurn, out: &mut States, drain_minecart_steps: bool, after: u32) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
@@ -410,16 +404,14 @@ impl ServerGame<'_> {
             .filter(|g| hub.here(g))
             .map(|g| (g.uuid, g.entity_id))
             .collect();
-        for b in self
-            .common
-            .lv
+        for b in lp.common.lv
             .entities
             .boats
             .iter()
             .filter(|b| b.core.id > after)
         {
             let p = b.core.position;
-            let leash = self.boat_leash_link(b, &guests);
+            let leash = self.boat_leash_link(lp, b, &guests);
             let e = add_state(
                 out,
                 b.core.id,
@@ -456,7 +448,7 @@ impl ServerGame<'_> {
             e.defaults.push((13, serializer::INT, Value::Int(0)));
         }
         let improvements = self.minecart_improvements();
-        self.common.lv.entities.carts.for_each_mut(|c| {
+        lp.common.lv.entities.carts.for_each_mut(|c| {
             if c.core.id <= after {
                 return;
             }
@@ -520,9 +512,7 @@ impl ServerGame<'_> {
                 _ => {}
             }
         });
-        for a in self
-            .common
-            .lv
+        for a in lp.common.lv
             .entities
             .armor_stands
             .iter()
@@ -601,9 +591,7 @@ impl ServerGame<'_> {
             }
             self.stand_attributes(&a.live, &mut e.attributes);
         }
-        for f in self
-            .common
-            .lv
+        for f in lp.common.lv
             .entities
             .item_frames
             .iter()
@@ -648,9 +636,7 @@ impl ServerGame<'_> {
                     .push((10, serializer::INT, Value::Int(i32::from(f.rotation))));
             }
         }
-        for (p, &id) in self
-            .server
-            .lv
+        for (p, &id) in lp.lv
             .knot_state
             .knot_ids
             .iter()
@@ -666,9 +652,7 @@ impl ServerGame<'_> {
                 false,
             );
         }
-        for p in self
-            .common
-            .lv
+        for p in lp.common.lv
             .entities
             .paintings
             .iter()
@@ -700,9 +684,7 @@ impl ServerGame<'_> {
                 painting_variant_meta(e, p, key, id);
             }
         }
-        for c in self
-            .common
-            .lv
+        for c in lp.common.lv
             .entities
             .cushions
             .iter()
@@ -724,9 +706,7 @@ impl ServerGame<'_> {
             }
         }
         // DATA_ITEM, `ItemStack.EMPTY` by default.
-        for o in self
-            .common
-            .lv
+        for o in lp.common.lv
             .entities
             .ominous_spawners
             .iter()
@@ -752,9 +732,9 @@ impl ServerGame<'_> {
                 })),
             ));
         }
-        self.lan_projectile_states(out, after);
-        self.collect_lan_general_states(out, after);
-        for o in self.server.lv.others.0.iter().filter(|o| o.id > after) {
+        self.lan_projectile_states(lp, out, after);
+        self.collect_lan_general_states(lp, out, after);
+        for o in lp.lv.others.0.iter().filter(|o| o.id > after) {
             let p = o.position;
             let e = add_state(out, o.id, &o.kind, [p.x, p.y, p.z], o.yaw, false);
             e.pitch = o.pitch;
@@ -774,21 +754,21 @@ impl ServerGame<'_> {
     /// own UUID (`Entity.getUUID`), the one `/data`, saves and UUID
     /// selectors use, so a client can name it back (the crosshair UUID that
     /// `ClientSuggestionProvider.getSelectedEntities` suggests).
-    pub fn lan_entity_uuids(&mut self, states: &mut States) {
+    pub fn lan_entity_uuids(&mut self, lp: &mut crate::game::server_side::ServerTurn, states: &mut States) {
         // A bare state is never paired: its UUID is never read.
         for e in states.as_mut_slice().iter_mut().filter(|e| !e.bare) {
             let id = e.id as u32;
-            e.uuid = ints_uuid(self.uuid_for(id));
-            if !self.common.lv.persist.sync_body_position.is_empty() {
-                e.sync_position |= self.common.lv.persist.sync_body_position.contains(&id);
+            e.uuid = ints_uuid(self.uuid_for(lp, id));
+            if !lp.common.lv.persist.sync_body_position.is_empty() {
+                e.sync_position |= lp.common.lv.persist.sync_body_position.contains(&id);
             }
-            if !self.common.lv.persist.needs_sync_entities.is_empty() {
-                e.needs_sync |= self.common.lv.persist.needs_sync_entities.contains(&id);
+            if !lp.common.lv.persist.needs_sync_entities.is_empty() {
+                e.needs_sync |= lp.common.lv.persist.needs_sync_entities.contains(&id);
             }
-            if !self.common.lv.persist.sync_velocity_entities.is_empty() {
-                e.sync_velocity |= self.common.lv.persist.sync_velocity_entities.contains(&id);
+            if !lp.common.lv.persist.sync_velocity_entities.is_empty() {
+                e.sync_velocity |= lp.common.lv.persist.sync_velocity_entities.contains(&id);
             }
-            if let Some(bits) = self.common.lv.persist.forced_meta.get(&id) {
+            if let Some(bits) = lp.common.lv.persist.forced_meta.get(&id) {
                 e.forced_meta = *bits;
             }
         }
@@ -797,28 +777,26 @@ impl ServerGame<'_> {
     /// ServerEntity.sendChanges clears needsSync once it has looked, and
     /// SteppedInterpolationTracker.updateTracking clears syncPosition: once the states for the
     /// tracking pass are taken.
-    pub(in crate::game::server_side) fn lan_syncs_looked(&mut self) {
-        self.common.lv.persist.sync_body_position.clear();
-        self.common.lv.persist.needs_sync_entities.clear();
-        self.common.lv.persist.sync_velocity_entities.clear();
-        for m in &mut self.common.lv.entities.mobs {
+    pub(in crate::game::server_side) fn lan_syncs_looked(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        lp.common.lv.persist.sync_body_position.clear();
+        lp.common.lv.persist.needs_sync_entities.clear();
+        lp.common.lv.persist.sync_velocity_entities.clear();
+        for m in &mut lp.common.lv.entities.mobs {
             m.needs_sync = false;
             m.sync_position = false;
         }
-        self.common.lv.entities.projectiles.for_each_mut(|p| {
+        lp.common.lv.entities.projectiles.for_each_mut(|p| {
             p.needs_sync = false;
             p.sync_velocity = false;
         });
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .falling
             .for_each_mut(|f| f.sync_velocity = false);
-        for d in &mut self.common.lv.entities.dropped {
+        for d in &mut lp.common.lv.entities.dropped {
             d.needs_sync = false;
         }
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .tridents
             .iter_mut()
@@ -827,39 +805,39 @@ impl ServerGame<'_> {
 
     /// Gives the entities Sunrise keeps without an id one (`Entity.id`, from
     /// the same counter as the rest) before they are first tracked.
-    pub fn lan_assign_ids(&mut self) {
+    pub fn lan_assign_ids(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         // LeashFenceKnotEntity: the tie made the knot of a fence post
         // (game/leads.rs `tie_knot`); the tracker shows that same entity.
         // `notifyLeasheeRemoved` discards it once the last lead is gone.
-        self.forget_untied_knots();
+        self.forget_untied_knots(lp);
         let next = &mut self.server.next_entity;
         use super::entity_residency::{assign_resident_core_ids, assign_resident_ids};
-        assign_resident_core_ids!(self.common.lv.entities.tnts, t, next, None);
+        assign_resident_core_ids!(lp.common.lv.entities.tnts, t, next, None);
         assign_resident_core_ids!(
-            self.common.lv.entities.falling,
+            lp.common.lv.entities.falling,
             f,
             next,
             Some(&f.attachment_lifetime)
         );
         assign_resident_core_ids!(
-            self.common.lv.entities.projectiles,
+            lp.common.lv.entities.projectiles,
             p,
             next,
             Some(&p.attachment_lifetime)
         );
-        assign_resident_core_ids!(self.common.lv.entities.tridents, t, next, None);
-        assign_resident_core_ids!(self.common.lv.entities.rockets, r, next, None);
-        assign_resident_ids!(self.common.lv.entities.crystals, c, next, None);
+        assign_resident_core_ids!(lp.common.lv.entities.tridents, t, next, None);
+        assign_resident_core_ids!(lp.common.lv.entities.rockets, r, next, None);
+        assign_resident_ids!(lp.common.lv.entities.crystals, c, next, None);
         assign_resident_ids!(
-            self.common.lv.entities.bolts,
+            lp.common.lv.entities.bolts,
             b,
             next,
             Some(&b.attachment_lifetime)
         );
-        assign_resident_ids!(self.common.lv.entities.ominous_spawners, o, next, None);
+        assign_resident_ids!(lp.common.lv.entities.ominous_spawners, o, next, None);
         assign_thrown_potion_ids(next, &mut self.common.potions);
         assign_thrown_eye_ids(next, &mut self.common.end);
-        assign_resident_ids!(self.common.lv.entities.breath_clouds, b, next, None);
+        assign_resident_ids!(lp.common.lv.entities.breath_clouds, b, next, None);
     }
 
     /// A mod's general entity rows (#792), as the tracker reads them. Their type key is no
@@ -867,9 +845,9 @@ impl ServerGame<'_> {
     /// (`lan/entity.rs`), to Sunrise clients only; their own data are their synced attachments.
     /// Only these states are marked general: a quarantined record, which keeps its type's key,
     /// is no row and is tracked as an unknown kind (never paired).
-    fn collect_lan_general_states(&self, out: &mut States, after: u32) {
+    fn collect_lan_general_states(&self, lp: &crate::game::server_side::ServerTurn, out: &mut States, after: u32) {
         let catalog = super::general::general_type_catalog();
-        let rows = self.common.lv.entities.general.rows.iter();
+        let rows = lp.common.lv.entities.general.rows.iter();
         for row in rows.filter(|row| row.core.id > after) {
             let kind = catalog.key(row.type_slot);
             let e = out.add(
@@ -880,9 +858,7 @@ impl ServerGame<'_> {
             let (p, v) = (row.core.position, row.core.velocity);
             e.position = [p.x, p.y, p.z];
             e.velocity = [v.x, v.y, v.z];
-            e.sync_velocity = self
-                .common
-                .lv
+            e.sync_velocity = lp.common.lv
                 .persist
                 .sync_velocity_entities
                 .contains(&row.core.id);
@@ -934,20 +910,18 @@ impl ServerGame<'_> {
 
     /// Primed TNT, falling blocks, projectiles, tridents, firework rockets and
     /// end crystals, as guests track them.
-    fn lan_projectile_states(&mut self, out: &mut States, after: u32) {
+    fn lan_projectile_states(&mut self, lp: &mut crate::game::server_side::ServerTurn, out: &mut States, after: u32) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
         let hub = &mut host.hub;
-        let chunks = &self.common.lv.world.chunks;
+        let chunks = &lp.common.lv.world.chunks;
         let owner = |who: Option<sunrise_sim::mobs::Who>| match who {
             Some(sunrise_sim::mobs::Who::Mob(id)) => id as i32,
             Some(sunrise_sim::mobs::Who::Player) | None => 0,
         };
         let at = |p: sunrise_core::geometry::Vec3| [p.x, p.y, p.z];
-        for f in self
-            .common
-            .lv
+        for f in lp.common.lv
             .entities
             .fangs
             .list
@@ -960,9 +934,7 @@ impl ServerGame<'_> {
             }
         }
         // LightningBolt: each client draws and flashes its own; sync inherited Entity data.
-        for b in self
-            .common
-            .lv
+        for b in lp.common.lv
             .entities
             .bolts
             .iter()
@@ -1018,7 +990,7 @@ impl ServerGame<'_> {
                 .push((5, serializer::BOOLEAN, Value::Bool(false)));
             e.defaults.push((7, serializer::INT, Value::Int(0)));
         }
-        let default_tnt = (!self.common.lv.entities.tnts.is_empty())
+        let default_tnt = (!lp.common.lv.entities.tnts.is_empty())
             .then(|| {
                 self.common
                     .pack
@@ -1027,9 +999,7 @@ impl ServerGame<'_> {
                     .default_state("minecraft:tnt")
             })
             .flatten();
-        for t in self
-            .common
-            .lv
+        for t in lp.common.lv
             .entities
             .tnts
             .iter()
@@ -1049,9 +1019,7 @@ impl ServerGame<'_> {
             tnt_meta(e, t.fuse, t.block_state, default_tnt);
             e.precise = t.ground.on_ground;
         }
-        for f in self
-            .common
-            .lv
+        for f in lp.common.lv
             .entities
             .falling
             .iter()
@@ -1077,9 +1045,7 @@ impl ServerGame<'_> {
                 e.meta.push((8, serializer::BLOCK_POS, Value::Pos(start)));
             }
         }
-        for p in self
-            .common
-            .lv
+        for p in lp.common.lv
             .entities
             .projectiles
             .iter()
@@ -1218,9 +1184,7 @@ impl ServerGame<'_> {
             let e = add_state(out, id, "minecraft:eye_of_ender", position, 0.0, false);
             e.velocity = velocity;
         }
-        for t in self
-            .common
-            .lv
+        for t in lp.common.lv
             .entities
             .tridents
             .iter()
@@ -1258,9 +1222,7 @@ impl ServerGame<'_> {
                 e.meta.push((12, serializer::BOOLEAN, Value::Bool(true)));
             }
         }
-        for r in self
-            .common
-            .lv
+        for r in lp.common.lv
             .entities
             .rockets
             .iter()
@@ -1311,9 +1273,7 @@ impl ServerGame<'_> {
                 e.meta.push((10, serializer::BOOLEAN, Value::Bool(true)));
             }
         }
-        for c in self
-            .common
-            .lv
+        for c in lp.common.lv
             .entities
             .crystals
             .iter()
@@ -1349,9 +1309,7 @@ impl ServerGame<'_> {
             ),
             None,
         );
-        for b in self
-            .common
-            .lv
+        for b in lp.common.lv
             .entities
             .breath_clouds
             .iter()
@@ -1377,7 +1335,7 @@ impl ServerGame<'_> {
             e.defaults
                 .push((9, serializer::BOOLEAN, Value::Bool(false)));
         }
-        out.extend(self.lan_dragon_state());
+        out.extend(self.lan_dragon_state(lp));
     }
 }
 

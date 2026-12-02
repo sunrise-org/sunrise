@@ -126,8 +126,8 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The level `dimension` (`minecraft:the_nether`) as a handle.
-    fn level(&self, dimension: &str) -> Option<LevelRef> {
-        self.side_level(dimension)
+    fn level(&self, lp: &crate::game::Turn<Self::TurnSide>, dimension: &str) -> Option<LevelRef> {
+        self.side_level(lp, dimension)
     }
 
     /// The client level in place as a handle.
@@ -137,29 +137,29 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The key of the level in place: on a client the level it shows.
-    fn native_level_key(&self) -> DimensionKey {
-        self.side_native_level_key()
+    fn native_level_key(&self, lp: &crate::game::Turn<Self::TurnSide>) -> DimensionKey {
+        self.side_native_level_key(lp)
     }
 
     /// The current world on its owning side, as a handle for a native query.
-    fn native_current_level(&self) -> Option<LevelRef> {
-        self.side_native_current_level()
+    fn native_current_level(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<LevelRef> {
+        self.side_native_current_level(lp)
     }
 
     /// The entity's position (`Entity.position`); client displays use their committed tick pose.
-    fn entity_position(&self, entity: EntityRef) -> Option<[f64; 3]> {
+    fn entity_position(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<[f64; 3]> {
         if self.native_lifecycle.epoch() == Some(entity.epoch())
             && let Some((id, position)) = self.native_lifecycle.entity_sections.write_position
             && id == entity.id()
         {
             return Some(position);
         }
-        self.side_entity_position(entity)
+        self.side_entity_position(lp, entity)
     }
 
     /// The block the entity's position is in (`Entity.blockPosition`).
-    fn entity_block_position(&self, entity: EntityRef) -> Option<[i32; 3]> {
-        self.entity_position(entity)
+    fn entity_block_position(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<[i32; 3]> {
+        self.entity_position(lp, entity)
             .map(|p| p.map(|v| v.floor() as i32))
     }
 
@@ -169,29 +169,29 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The world whose chunks, blocks and light `level` reads on this side.
-    fn native_level_view_world(&self, level: LevelRef) -> Option<&sunrise_level::world::World> {
-        self.side_level_view_world(level)
+    fn native_level_view_world(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<&sunrise_level::world::World> {
+        self.side_level_view_world(lp, level)
     }
 
     /// The block state ID at `pos` (`Level.getBlockState`).
     fn level_block_state(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<sunrise_world::registry::BlockStateId> {
-        let world = self.native_level_view_world(level)?;
+        let world = self.native_level_view_world(lp, level)?;
         let [x, y, z] = pos;
         world.is_loaded_at(x, y, z).then(|| world.block(x, y, z))
     }
 
     /// The stored light of one layer at `pos` (`BlockAndLightGetter.getBrightness`), 0 to 15.
     fn level_brightness(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         layer: mod_api::LightLayer,
         pos: [i32; 3],
     ) -> Option<i32> {
-        let world = self.native_level_view_world(level)?;
+        let world = self.native_level_view_world(lp, level)?;
         world
             .is_loaded_at(pos[0], pos[1], pos[2])
             .then(|| crate::game::native_world_read_common::world_brightness(world, layer, pos))
@@ -199,12 +199,12 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Read the mod-published connection group at `pos`.
     fn level_connection_group(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Result<Option<u64>, mod_api::LevelReadError> {
-        let world = self.native_level_view_world(level).ok_or_else(|| {
-            if self.side_level_handle_current(level) {
+        let world = self.native_level_view_world(lp, level).ok_or_else(|| {
+            if self.side_level_handle_current(lp, level) {
                 mod_api::LevelReadError::Unavailable
             } else {
                 mod_api::LevelReadError::Stale
@@ -216,13 +216,13 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Read the mod-published appearance at `pos` (the connection group's cell), or `Ok(None)`
     /// when unset, unloaded, or out of height. A state the API cannot name reads as unset.
     fn level_appearance(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Result<Option<mod_api::Appearance>, mod_api::LevelReadError> {
         use super::api_values::TryIntoApi as _;
-        let world = self.native_level_view_world(level).ok_or_else(|| {
-            if self.side_level_handle_current(level) {
+        let world = self.native_level_view_world(lp, level).ok_or_else(|| {
+            if self.side_level_handle_current(lp, level) {
                 mod_api::LevelReadError::Unavailable
             } else {
                 mod_api::LevelReadError::Stale
@@ -250,8 +250,8 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     ) -> Result<f32, mod_api::LevelReadError> {
         use mod_api::LevelReadError;
         use sunrise_core::position::BlockPos;
-        if self.native_level_view_world(level).is_none() {
-            return Err(if self.side_level_handle_current(level) {
+        if self.native_level_view_world(lp, level).is_none() {
+            return Err(if self.side_level_handle_current(lp, level) {
                 LevelReadError::Unavailable
             } else {
                 LevelReadError::Stale
@@ -302,7 +302,7 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return Err(ClipError::NonFiniteRay);
         }
         let world = self
-            .native_level_view_world(level)
+            .native_level_view_world(lp, level)
             .ok_or(ClipError::StaleLevel)?;
         match context {
             CollisionContext::Empty => self.clip_in_world(
@@ -332,7 +332,7 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     ) -> Option<R> {
         use super::entity::with_entity;
         let target = self.native_entity_read_target(lp, entity)?;
-        if let Some(body) = self.side_native_player_body(target) {
+        if let Some(body) = self.side_native_player_body(lp, target) {
             let context = sunrise_sim::motion::player_context(
                 entity.id(),
                 body.position.y,
@@ -349,7 +349,7 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 f(context, subject)
             }));
         }
-        let [x, y, z] = self.entity_position(entity)?;
+        let [x, y, z] = self.entity_position(lp, entity)?;
         Some(f(
             sunrise_sim::motion::BodyMotion::entity_context(entity.id(), Vec3::new(x, y, z)),
             None,
@@ -449,49 +449,49 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Visit intersecting, readable entities in `Level.getEntities` query order.
     fn level_visit_entities_in(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         min: [f64; 3],
         max: [f64; 3],
         visit: &mut dyn FnMut(EntityRef) -> core::ops::ControlFlow<()>,
     ) -> Result<core::ops::ControlFlow<()>, mod_api::LevelReadError> {
-        self.side_level_visit_entities_in(level, min, max, visit)
+        self.side_level_visit_entities_in(lp, level, min, max, visit)
     }
 
     /// Where `entity` is resident now (`EntityPartState` / `EntityResidency`).
-    fn entity_residency(&self, entity: EntityRef) -> mod_api::EntityResidency {
-        self.side_entity_residency(entity)
+    fn entity_residency(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> mod_api::EntityResidency {
+        self.side_entity_residency(lp, entity)
     }
 
     /// The entity's type (`Entity.getType`): `minecraft:zombie`. API 373.
-    fn entity_kind(&self, entity: EntityRef) -> Option<mod_api::EntityTypeKey> {
-        self.side_entity_kind(entity)
+    fn entity_kind(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<mod_api::EntityTypeKey> {
+        self.side_entity_kind(lp, entity)
     }
 
     /// The level the entity is in (`Entity.level`).
-    fn entity_level(&self, entity: EntityRef) -> Option<LevelRef> {
-        self.side_entity_level(entity)
+    fn entity_level(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<LevelRef> {
+        self.side_entity_level(lp, entity)
     }
 
     /// The entity's bounding box (`Entity.getBoundingBox`).
-    fn entity_bounding_box(&self, entity: EntityRef) -> Option<[[f64; 3]; 2]> {
-        self.side_entity_bounding_box(entity)
+    fn entity_bounding_box(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<[[f64; 3]; 2]> {
+        self.side_entity_bounding_box(lp, entity)
     }
 
     /// The entity's velocity in blocks per tick (`Entity.getDeltaMovement`).
-    fn entity_delta_movement(&self, entity: EntityRef) -> Option<[f64; 3]> {
-        self.side_entity_delta_movement(entity)
+    fn entity_delta_movement(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<[f64; 3]> {
+        self.side_entity_delta_movement(lp, entity)
     }
 
     /// The entity's eye height above its feet (`Entity.getEyeHeight`).
-    fn entity_eye_height(&self, entity: EntityRef) -> Option<f64> {
-        self.side_entity_eye_height(entity)
+    fn entity_eye_height(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<f64> {
+        self.side_entity_eye_height(lp, entity)
     }
 
     /// The entity's eye position (`Entity.getEyePosition`).
-    fn entity_eye_position(&self, entity: EntityRef) -> Option<[f64; 3]> {
-        let [x, y, z] = self.entity_position(entity)?;
-        Some([x, y + self.entity_eye_height(entity)?, z])
+    fn entity_eye_position(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<[f64; 3]> {
+        let [x, y, z] = self.entity_position(lp, entity)?;
+        Some([x, y + self.entity_eye_height(lp, entity)?, z])
     }
 
     /// Whether the entity is holding its shift key down (`Entity.isShiftKeyDown`).
@@ -500,8 +500,8 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The entity's main hand (`LivingEntity.getMainArm` / `HumanoidArm`).
-    fn entity_main_arm(&self, entity: EntityRef) -> Option<mod_api::MainHand> {
-        self.side_entity_main_arm(entity)
+    fn entity_main_arm(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<mod_api::MainHand> {
+        self.side_entity_main_arm(lp, entity)
     }
 
     /// The entity as a living entity (`LivingEntity`), or None for another kind or a stale handle.
@@ -516,8 +516,8 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Computed value of `attribute` on `living`.
-    fn living_attribute_value(&self, living: mod_api::LivingRef, attribute: &str) -> Option<f64> {
-        self.side_living_attribute_value(living, attribute)
+    fn living_attribute_value(&self, lp: &crate::game::Turn<Self::TurnSide>, living: mod_api::LivingRef, attribute: &str) -> Option<f64> {
+        self.side_living_attribute_value(lp, living, attribute)
     }
 
     /// Equipment stack held in `slot` on `living`.
@@ -641,7 +641,7 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
                 .kind
                 .id(),
             Target::Other(id) => crate::game::side_ops::player::SideOps::side_other_entity_kind(
-                self.side_state(),
+                self.side_state(),lp, 
                 id,
             )?,
             Target::Crystal(_) => "minecraft:end_crystal",
@@ -749,13 +749,13 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
 
     /// The server entity read boundary, distinguishing absent handles from parked bodies.
     fn native_server_entity_target(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Result<Target, EntityReadError> {
-        self.resolve_server_entity_in(entity, lp.common.lv.dim.key())
+        self.resolve_server_entity_in(lp, entity, lp.common.lv.dim.key())
             .map(|(target, _)| target)
     }
 
     /// Resolve a server handle in `dimension`, distinguishing stale handles from unavailable ones.
     fn resolve_server_entity_in(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         entity: EntityRef,
         dimension: DimensionKey,
     ) -> Result<(Target, Option<Location>), EntityReadError> {
@@ -782,7 +782,7 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
                 .find(|player| player.entity == Some(entity.id()))
                 .ok_or(EntityReadError::Stale)?
                 .conn;
-            return if crate::game::Side::lan_acting(self.side_state()) == Some(conn) {
+            return if crate::game::Side::lan_acting(self.side_state(), lp) == Some(conn) {
                 Ok((Target::Player, None))
             } else if crate::game::Side::lan_guest_swaps(self.side_state()).contains(&conn) {
                 Err(EntityReadError::Unavailable)
@@ -805,7 +805,7 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
         &self, lp: &crate::game::Turn<Self::TurnSide>,
         entity: EntityRef,
     ) -> Option<(Target, Option<Location>)> {
-        self.resolve_server_entity_in(entity, lp.common.lv.dim.key())
+        self.resolve_server_entity_in(lp, entity, lp.common.lv.dim.key())
             .ok()
     }
 
@@ -837,7 +837,7 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn level_ray_trace_nearest_entity(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         from: [f64; 3],
         to: [f64; 3],
@@ -846,7 +846,7 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
         accept: &mut dyn FnMut(EntityRef) -> bool,
     ) -> Result<Option<EntityRayHit>, LevelReadError> {
         let mut nearest = None;
-        self.visit_entity_ray_hits(
+        self.visit_entity_ray_hits(lp, 
             level,
             from,
             to,
@@ -863,7 +863,7 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn visit_entity_ray_hits(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         from: [f64; 3],
         to: [f64; 3],
@@ -883,13 +883,13 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
         let start = Vec3::new(from[0], from[1], from[2]);
         let end = Vec3::new(to[0], to[1], to[2]);
         let padding = Vec3::new(margin, margin, margin);
-        let _ = self.level_visit_entities_in(level, min, max, &mut |entity| {
+        let _ = self.level_visit_entities_in(lp, level, min, max, &mut |entity| {
             // Match `ProjectileUtil.getEntityHitResult`: filter candidates before reading and
             // clipping their bounding boxes. The walk releases any residency borrow before
             // calling mod code.
             if Some(entity) != exclude
                 && accept(entity)
-                && let Some(bounds) = self.entity_bounding_box(entity)
+                && let Some(bounds) = self.entity_bounding_box(lp, entity)
                 && let Some((hit, distance_squared)) =
                     clip_entity_ray(start, end, padding, entity, bounds)
             {

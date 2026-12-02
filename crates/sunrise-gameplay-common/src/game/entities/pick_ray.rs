@@ -37,7 +37,7 @@ impl PickAccumulator {
     }
 
     pub fn consider_candidate<'g, G: SideGame<'g>>(
-        &mut self,
+        &mut self, lp: &mut crate::game::CommonTurn,
         game: &G,
         candidate: PickCandidate,
     ) -> bool {
@@ -53,7 +53,7 @@ impl PickAccumulator {
     }
 
     pub fn consider_box<'g, G: SideGame<'g>>(
-        &mut self, lp: &crate::game::Turn<G::TurnSide>,
+        &mut self, lp: &mut crate::game::Turn<G::TurnSide>,
         game: &G,
         id: u32,
         from: Vec3,
@@ -63,7 +63,7 @@ impl PickAccumulator {
         let Some(candidate) = game.test_pick_box(lp, id, from, to, bb) else {
             return false;
         };
-        self.consider_candidate(game, candidate)
+        self.consider_candidate(&mut lp.common, game, candidate)
     }
 
     pub fn accept(&mut self, candidate: PickCandidate, same_vehicle: bool, allowed: bool) -> bool {
@@ -128,20 +128,20 @@ pub trait PickRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
     }
 
-    fn aim(&self) -> Option<([f64; 3], [f64; 3])> {
-        self.side_aim()
+    fn aim(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<([f64; 3], [f64; 3])> {
+        self.side_aim(lp)
     }
 
     fn pick(&self) -> Option<Hit> {
         self.side_pick()
     }
 
-    fn pick_unfiltered(&self) -> Option<Hit> {
-        self.side_pick_unfiltered()
+    fn pick_unfiltered(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<Hit> {
+        self.side_pick_unfiltered(lp)
     }
 
-    fn mob_hit(&self) -> Option<(usize, f64, [f64; 3])> {
-        self.side_mob_hit()
+    fn mob_hit(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64, [f64; 3])> {
+        self.side_mob_hit(lp)
     }
 
     /// Nearer than the targeted block?
@@ -151,29 +151,29 @@ pub trait PickRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The frame under the crosshair within reach and its distance.
-    fn frame_hit(&self) -> Option<(usize, f64)> {
-        self.side_frame_hit()
+    fn frame_hit(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64)> {
+        self.side_frame_hit(lp)
     }
 
-    fn boat_hit(&self) -> Option<(usize, f64)> {
-        self.side_boat_hit()
+    fn boat_hit(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64)> {
+        self.side_boat_hit(lp)
     }
 
-    fn cart_hit(&self) -> Option<(usize, f64)> {
-        self.side_cart_hit()
+    fn cart_hit(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64)> {
+        self.side_cart_hit(lp)
     }
 
     /// The armor stand under the crosshair, its distance and the hit point.
-    fn armor_stand_hit(&self) -> Option<(usize, f64, [f64; 3])> {
-        self.side_armor_stand_hit()
+    fn armor_stand_hit(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64, [f64; 3])> {
+        self.side_armor_stand_hit(lp)
     }
 
-    fn painting_hit(&self) -> Option<(usize, f64)> {
-        self.side_painting_hit()
+    fn painting_hit(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64)> {
+        self.side_painting_hit(lp)
     }
 
-    fn dragon_hit(&self) -> Option<(u32, f64)> {
-        self.side_dragon_hit()
+    fn dragon_hit(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<(u32, f64)> {
+        self.side_dragon_hit(lp)
     }
 
     #[cfg(any(test, feature = "test-support"))]

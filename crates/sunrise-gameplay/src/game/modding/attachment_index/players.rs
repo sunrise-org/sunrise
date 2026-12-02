@@ -4,7 +4,7 @@ use mod_api::{AttachmentHolder, EntityRef};
 impl crate::game::ServerGame<'_> {
     /// Publish a placed player's saved map, or bind before its first store.
     /// Scope changes always replace the registration, even for an emptied map.
-    pub fn bind_player_attachments(&mut self, conn: u32, first_store: bool) {
+    pub fn bind_player_attachments(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, first_store: bool) {
         if !self.native_authoritative() {
             return;
         }
@@ -28,12 +28,12 @@ impl crate::game::ServerGame<'_> {
             EntityRef::new(epoch, guest.entity_id as u32),
             uuid,
         ));
-        let acting = self.server.pl.lan_acting_uuid == Some(uuid);
+        let acting = lp.pl.lan_acting_uuid == Some(uuid);
         if !acting && self.server.lan_guest_swaps.contains(&conn) {
             return;
         }
         let map = if acting {
-            &mut self.common.pl.player_attachments
+            &mut lp.common.pl.player_attachments
         } else {
             let Some(map) = self
                 .server

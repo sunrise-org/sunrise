@@ -9,7 +9,7 @@ impl crate::game::ServerGame<'_> {
     /// Let listeners inspect and remove the live rocket, preserving its identity
     /// across the detached tick. Refuse a stale hit after writes.
     pub(in crate::game::server_side) fn rocket_impact(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         r: Rocket,
         hit: ProjectileHit,
@@ -22,24 +22,22 @@ impl crate::game::ServerGame<'_> {
         let (id, join, position, velocity) =
             (r.core.id, r.core.join, r.core.position, r.core.velocity);
         let owner = self.rocket_owner(&r);
-        let target = self.native_impact_target(hit);
+        let target = self.native_impact_target(lp, hit);
         // The resident owner keeps its slot during the tick: publish the advanced
         // state for the listeners, then read it back as the next tick clone.
-        if !self.store_rocket_back(index, r) {
+        if !self.store_rocket_back(lp, index, r) {
             return None;
         }
         let canceled =
-            self.native_separate_projectile_impact(id, "minecraft:firework_rocket", owner, hit);
-        let at = self.common.lv.entities.rockets.locate(join)?;
-        if self
-            .common
-            .lv
+            self.native_separate_projectile_impact(lp, id, "minecraft:firework_rocket", owner, hit);
+        let at = lp.common.lv.entities.rockets.locate(join)?;
+        if lp.common.lv
             .persist
             .removals
             .contains(&super::super::commands::Target::Rocket(id))
         {
-            drop(self.common.lv.entities.rockets.extract(join)?);
-            self.common.lv.entities.rockets.retire_extracted(id, join);
+            drop(lp.common.lv.entities.rockets.extract(join)?);
+            lp.common.lv.entities.rockets.retire_extracted(id, join);
             crate::game::record_departure!(
                 self.common.lv.dim,
                 id,
@@ -48,10 +46,10 @@ impl crate::game::ServerGame<'_> {
             );
             return None;
         }
-        let r = self.common.lv.entities.rockets[at].clone();
+        let r = lp.common.lv.entities.rockets[at].clone();
         let changed = r.core.position != position
             || r.core.velocity != velocity
-            || target != self.native_impact_target(hit);
+            || target != self.native_impact_target(lp, hit);
         Some((r, canceled || changed))
     }
 }

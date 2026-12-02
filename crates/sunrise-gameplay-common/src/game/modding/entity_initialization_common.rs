@@ -99,7 +99,7 @@ pub trait EntityInitializationCommonGameExt1<'__sg>: crate::game::SideGame<'__sg
         match holder {
             Holder::Entity(id) => {
                 let Some(kind) = self.entity(lp, id).and_then(|entity| {
-                    self.entity_kind(entity)?
+                    self.entity_kind(lp, entity)?
                         .id(crate::game::SideAtRef::as_host(&self.at_ref(lp)))
                 }) else {
                     return;

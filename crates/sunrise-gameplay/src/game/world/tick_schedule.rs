@@ -17,8 +17,8 @@ pub(in crate::game) fn stand_cut_before_mob(
 }
 
 #[inline(always)]
-pub(in crate::game) fn drain_stand_cut(game: &mut ServerGame<'_>, cut: StandCut) -> Result<()> {
-    game.tick_armor_stands_before(cut.before)
+pub(in crate::game) fn drain_stand_cut(lp: &mut crate::game::server_side::ServerTurn, game: &mut ServerGame<'_>, cut: StandCut) -> Result<()> {
+    game.tick_armor_stands_before(lp, cut.before)
 }
 
 #[derive(Clone, Copy)]

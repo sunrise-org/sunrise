@@ -17,15 +17,15 @@ impl crate::game::ServerGame<'_> {
     /// registration slot and its answer, the first part to answer winning; none when no part
     /// answers. A type with no subscribed part costs one table lookup. Server-side.
     pub(in crate::game) fn part_shearable(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         player: Option<PlayerRef>,
         shears: &ItemStack,
     ) -> Option<((usize, usize), bool)> {
-        if !self.common.lv.entities.mobs[index].alive() {
+        if !lp.common.lv.entities.mobs[index].alive() {
             return None;
         }
-        let kind = std::sync::Arc::clone(&self.common.lv.entities.mobs[index].kind);
+        let kind = std::sync::Arc::clone(&lp.common.lv.entities.mobs[index].kind);
         let kind = &kind.id;
         if !mod_api::__private::has_scoped_hook(mod_api::HookId::IsShearable)
             || !mod_api::__private::entity_part_hooked(
@@ -36,12 +36,12 @@ impl crate::game::ServerGame<'_> {
         {
             return None;
         }
-        let entity = self.entity(self.common.lv.entities.mobs[index].core.id)?;
+        let entity = self.entity(lp, lp.common.lv.entities.mobs[index].core.id)?;
         let metadata = stack_read_metadata(shears).ok()?;
         let project = |metadata| project_stack(shears, metadata).ok();
         let shears_view = mod_api::ItemStackView::resident(metadata, &project);
         let mut shearable = None;
-        let slot = self.native_is_shearable(entity, player, shears_view, &mut shearable, kind)?;
+        let slot = self.native_is_shearable(lp, entity, player, shears_view, &mut shearable, kind)?;
         shearable.map(|answer| (slot, answer))
     }
 
@@ -50,25 +50,25 @@ impl crate::game::ServerGame<'_> {
     /// stands afterwards, nudged by the mob's own random as `Sheep.shear` nudges its wool.
     /// A panicking callback is quarantined and does not count as a successful shearing.
     pub(in crate::game) fn part_shear(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         part: (usize, usize),
         player: Option<PlayerRef>,
         shears: &ItemStack,
     ) -> Result<(), ()> {
         let (id, at, kind) = (
-            self.common.lv.entities.mobs[index].core.id,
-            self.common.lv.entities.mobs[index].core.position,
-            std::sync::Arc::clone(&self.common.lv.entities.mobs[index].kind),
+            lp.common.lv.entities.mobs[index].core.id,
+            lp.common.lv.entities.mobs[index].core.position,
+            std::sync::Arc::clone(&lp.common.lv.entities.mobs[index].kind),
         );
-        let (Some(entity), Ok(metadata)) = (self.entity(id), stack_read_metadata(shears)) else {
+        let (Some(entity), Ok(metadata)) = (self.entity(lp, id), stack_read_metadata(shears)) else {
             return Ok(());
         };
         let project = |metadata| project_stack(shears, metadata).ok();
         let shears_view = mod_api::ItemStackView::resident(metadata, &project);
         let boundary_items = self.stack_boundary_items();
         let mut drops = Vec::new();
-        self.native_on_sheared(entity, player, shears_view, &mut drops, part, &kind.id)
+        self.native_on_sheared(lp, entity, player, shears_view, &mut drops, part, &kind.id)
             .map_err(|_| ())?;
         // Invalid drops are skipped individually; the part's valid ones still fall.
         let accepted: Vec<ItemStack> = boundary_items.map_or_else(Vec::new, |items| {
@@ -78,23 +78,21 @@ impl crate::game::ServerGame<'_> {
                 .collect()
         });
         // The part may have moved or removed the mob: its drops fall where it is now.
-        let index = self
-            .common
-            .lv
+        let index = lp.common.lv
             .entities
             .mobs
             .iter()
             .position(|m| m.core.id == id && !m.removed);
-        let at = index.map_or(at, |i| self.common.lv.entities.mobs[i].core.position);
+        let at = index.map_or(at, |i| lp.common.lv.entities.mobs[i].core.position);
         for stack in accepted {
             // `IShearable.spawnShearedDrop`: each species' own height; a mooshroom's drop has
             // no pickup delay and the rest fall with `Sheep.shear`'s push, drawn from the mob's
             // random only for an item that actually joined the level.
             let species = index.map(|i| {
                 (
-                    self.common.lv.entities.mobs[i].species(),
-                    self.common.lv.entities.mobs[i].eye_height(),
-                    f64::from(self.common.lv.entities.mobs[i].height()),
+                    lp.common.lv.entities.mobs[i].species(),
+                    lp.common.lv.entities.mobs[i].eye_height(),
+                    f64::from(lp.common.lv.entities.mobs[i].height()),
                 )
             });
             match species {
@@ -110,16 +108,16 @@ impl crate::game::ServerGame<'_> {
                 _ => {
                     self.spawn_at_location(at, 1.0, stack);
                     let Some(i) = index else { continue };
-                    if self.just_spawned_item().is_none() {
+                    if self.just_spawned_item(lp).is_none() {
                         continue;
                     }
-                    let r = &mut self.common.lv.entities.mobs[i].random;
+                    let r = &mut lp.common.lv.entities.mobs[i].random;
                     let push = [
                         f64::from((r.next_float() - r.next_float()) * 0.1),
                         f64::from(r.next_float() * 0.05),
                         f64::from((r.next_float() - r.next_float()) * 0.1),
                     ];
-                    if let Some(item) = self.just_spawned_item() {
+                    if let Some(item) = self.just_spawned_item(lp) {
                         let v = item.core.velocity;
                         item.core.velocity = Vec3::new(v.x + push[0], v.y + push[1], v.z + push[2]);
                     }
@@ -134,14 +132,14 @@ impl crate::game::ServerGame<'_> {
     /// `Bogged`), and a shearable mob fires `player_shear_entity`. `Some(consumed)` ends the
     /// interaction: a part's refusal (false), the hook's cancel or a part's shearing (true);
     /// none leaves the shearing to the species' own interaction.
-    pub fn player_shear(&mut self, mut index: usize) -> Option<bool> {
-        let shears = self.common.held().cloned()?;
-        let player = self.native_acting_player();
-        let part = self.part_shearable(index, player, &shears);
+    pub fn player_shear(&mut self, lp: &mut crate::game::server_side::ServerTurn, mut index: usize) -> Option<bool> {
+        let shears = self.common.held(&lp.common).cloned()?;
+        let player = self.native_acting_player(lp);
+        let part = self.part_shearable(lp, index, player, &shears);
         if part.is_some_and(|(_, shearable)| !shearable) {
             return Some(false);
         }
-        let mob = &self.common.lv.entities.mobs[index];
+        let mob = &lp.common.lv.entities.mobs[index];
         let (id, at) = (mob.core.id, mob.core.position);
         let shearable = part.is_some()
             || match mob.species() {
@@ -152,8 +150,8 @@ impl crate::game::ServerGame<'_> {
             };
         if shearable
             && let (Some(uuid), Some(name)) = (
-                self.server.pl.lan_acting_uuid,
-                self.server.pl.lan_acting_name.clone(),
+                lp.pl.lan_acting_uuid,
+                lp.pl.lan_acting_name.clone(),
             )
         {
             let mut cancel = false;
@@ -166,17 +164,15 @@ impl crate::game::ServerGame<'_> {
             // its id, and it must still be there, not removed, with the same
             // shears in hand. Otherwise the click is spent and nothing is
             // sheared.
-            match self
-                .common
-                .lv
+            match lp.common.lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.core.id == id)
             {
                 Some(now)
-                    if !self.common.lv.entities.mobs[now].removed
-                        && Self::same_item_and_count(self.common.held(), Some(&shears)) =>
+                    if !lp.common.lv.entities.mobs[now].removed
+                        && Self::same_item_and_count(self.common.held(&lp.common), Some(&shears)) =>
                 {
                     index = now;
                 }
@@ -184,11 +180,11 @@ impl crate::game::ServerGame<'_> {
             }
         }
         let (part, _) = part?;
-        if self.part_shear(index, part, player, &shears).is_err() {
+        if self.part_shear(lp, index, part, player, &shears).is_err() {
             return Some(false);
         }
-        let ctx = self.who_context(Some(Who::Player), None);
-        self.post_game_event("minecraft:shear", [at.x, at.y, at.z], ctx);
+        let ctx = self.who_context(lp, Some(Who::Player), None);
+        self.post_game_event(lp, "minecraft:shear", [at.x, at.y, at.z], ctx);
         self.damage_held_tool();
         self.swing_arm();
         Some(true)

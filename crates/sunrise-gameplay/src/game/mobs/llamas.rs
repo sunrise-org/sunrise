@@ -9,13 +9,13 @@ use sunrise_sim::mobs::{equine, llama};
 impl ServerGame<'_> {
     /// `Llama.handleEating`: wheat and hay bales heal, age up a baby, raise
     /// the temper and, from a hay bale, put a tame adult in love.
-    pub(in crate::game::server_side) fn feed_llama(&mut self, index: usize, item: &str) -> bool {
+    pub(in crate::game::server_side) fn feed_llama(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, item: &str) -> bool {
         let (age_up, temper, heal) = match item {
             "minecraft:wheat" => (10, 3, 2.0),
             "minecraft:hay_block" => (90, 6, 10.0),
             _ => return false,
         };
-        let m = &mut self.common.lv.entities.mobs[index];
+        let m = &mut lp.common.lv.entities.mobs[index];
         let mut used = false;
         let mut loved = false;
         if item == "minecraft:hay_block" && m.extra.tame && m.extra.age == 0 && m.extra.in_love <= 0
@@ -57,23 +57,23 @@ impl ServerGame<'_> {
         }
         // Animal.setInLove: entity event 18.
         if loved {
-            let id = self.common.lv.entities.mobs[index].core.id;
-            self.server.love_cause.insert(id, self.server.pl.lan_acting);
-            let kind = self.common.lv.entities.mobs[index].kind.id.clone();
-            self.native_entity_enter_love_mode(id, &kind, self.server.pl.lan_acting_uuid);
-            self.mob_event_particles(id, 18);
+            let id = lp.common.lv.entities.mobs[index].core.id;
+            self.server.love_cause.insert(id, lp.pl.lan_acting);
+            let kind = lp.common.lv.entities.mobs[index].kind.id.clone();
+            self.native_entity_enter_love_mode(id, &kind, lp.pl.lan_acting_uuid);
+            self.mob_event_particles(lp, id, 18);
         }
-        self.llama_sound(index, "entity.llama.eat", 1.0);
-        self.consume_held();
+        self.llama_sound(lp, index, "entity.llama.eat", 1.0);
+        self.consume_held(lp);
         true
     }
-    pub(in crate::game::server_side) fn is_led_by_trader(&self, index: usize) -> bool {
-        let m = &self.common.lv.entities.mobs[index];
+    pub(in crate::game::server_side) fn is_led_by_trader(&self, lp: &crate::game::server_side::ServerTurn, index: usize) -> bool {
+        let m = &lp.common.lv.entities.mobs[index];
         m.species() == sunrise_sim::mobs::Species::TraderLlama
             && matches!(
                 m.extra.leash,
                 Some(sunrise_sim::mobs::leash::Holder::Mob(id))
-                    if self.lv.entities.mobs.iter().any(|o| o.core.id == id
+                    if lp.common.lv.entities.mobs.iter().any(|o| o.core.id == id
                         && o.species() == sunrise_sim::mobs::Species::WanderingTrader)
             )
     }
@@ -82,33 +82,33 @@ impl ServerGame<'_> {
 impl ServerGame<'_> {
     /// `AbstractChestedHorse.mobInteract` and `AbstractHorse.mobInteract` for
     /// llamas and trader llamas. Returns whether the click was used.
-    pub fn interact_llama(&mut self, index: usize, item: &str) -> bool {
-        let m = &self.common.lv.entities.mobs[index];
-        if !m.alive() || Some(m.core.id) == self.common.pl.riding {
+    pub fn interact_llama(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, item: &str) -> bool {
+        let m = &lp.common.lv.entities.mobs[index];
+        if !m.alive() || Some(m.core.id) == lp.common.pl.riding {
             return false;
         }
-        let sneaking = self.server_acting_sneak();
+        let sneaking = self.server_acting_sneak(lp);
         let (baby, tamed, vehicle) = (m.is_baby(), m.extra.tame, m.rider.is_some());
         let open_inventory = !baby && tamed && sneaking;
         if !vehicle && !open_inventory && !item.is_empty() {
-            if self.common.lv.entities.mobs[index]
+            if lp.common.lv.entities.mobs[index]
                 .kind
                 .food
                 .iter()
                 .any(|f| f == item)
             {
-                return self.feed_llama(index, item);
+                return self.feed_llama(lp, index, item);
             }
             if !tamed {
                 let mut events = Vec::new();
-                equine::make_mad(&mut self.common.lv.entities.mobs[index], &mut events);
+                equine::make_mad(&mut lp.common.lv.entities.mobs[index], &mut events);
                 let _ = self.handle_mob_events(events);
                 return true;
             }
-            if !self.common.lv.entities.mobs[index].extra.chested && item == "minecraft:chest" {
-                self.common.lv.entities.mobs[index].extra.chested = true;
-                self.llama_sound(index, "entity.llama.chest", 1.0);
-                self.consume_held();
+            if !lp.common.lv.entities.mobs[index].extra.chested && item == "minecraft:chest" {
+                lp.common.lv.entities.mobs[index].extra.chested = true;
+                self.llama_sound(lp, index, "entity.llama.chest", 1.0);
+                self.consume_held(lp);
                 return true;
             }
         }
@@ -118,73 +118,73 @@ impl ServerGame<'_> {
         }
         if tamed && sneaking {
             // AbstractHorse.openCustomInventoryScreen.
-            self.server_request_mount_menu(index);
+            self.server_request_mount_menu(lp, index);
             return true;
         }
-        let m = &self.common.lv.entities.mobs[index];
+        let m = &lp.common.lv.entities.mobs[index];
         let carpet = |i: &str| i.ends_with("_carpet") && i.starts_with("minecraft:");
         if !item.is_empty() {
-            if self.held_shears(ability::SHEARS_REMOVE_ARMOR)
+            if self.held_shears(lp, ability::SHEARS_REMOVE_ARMOR)
                 && m.extra.body_id().is_some_and(carpet)
             {
                 // Equippable.canBeSheared: the carpet comes off.
                 let at = m.center();
-                let carpet = self.common.lv.entities.mobs[index]
+                let carpet = lp.common.lv.entities.mobs[index]
                     .take_body_equipment()
                     .unwrap();
                 self.server_play_sound("minecraft:item.llama_carpet.unequip", at, 1.0, 1.0);
                 self.spawn_item(carpet, at, [0.0, 0.2, 0.0], 10);
                 self.damage_held_tool();
-                let id = self.common.lv.entities.mobs[index].core.id;
-                let pos = self.common.lv.entities.mobs[index].core.position;
-                self.mob_equip_event(id, [pos.x, pos.y, pos.z], false);
+                let id = lp.common.lv.entities.mobs[index].core.id;
+                let pos = lp.common.lv.entities.mobs[index].core.position;
+                self.mob_equip_event(lp, id, [pos.x, pos.y, pos.z], false);
                 return true;
             }
             if carpet(item) && m.extra.body_id().is_none() {
-                let held = self.common.pl.inventory[self.common.pl.selected]
+                let held = lp.common.pl.inventory[lp.common.pl.selected]
                     .clone()
                     .map(|mut stack| {
                         stack.count = 1;
                         stack
                     });
-                self.common.lv.entities.mobs[index]
+                lp.common.lv.entities.mobs[index]
                     .extra
                     .set_body_stack(held);
-                self.llama_sound(index, "entity.llama.swag", 1.0);
-                self.consume_held();
-                let id = self.common.lv.entities.mobs[index].core.id;
-                let pos = self.common.lv.entities.mobs[index].core.position;
-                self.mob_equip_event(id, [pos.x, pos.y, pos.z], true);
+                self.llama_sound(lp, index, "entity.llama.swag", 1.0);
+                self.consume_held(lp);
+                let id = lp.common.lv.entities.mobs[index].core.id;
+                let pos = lp.common.lv.entities.mobs[index].core.position;
+                self.mob_equip_event(lp, id, [pos.x, pos.y, pos.z], true);
                 return true;
             }
         }
         // TraderLlama.doPlayerRide: not while a wandering trader leads it.
-        if self.is_led_by_trader(index) {
+        if self.is_led_by_trader(lp, index) {
             return true;
         }
         // doPlayerRide; mounting drops a lead.
-        let id = self.common.lv.entities.mobs[index].core.id;
-        if !self.native_may_board(id) {
+        let id = lp.common.lv.entities.mobs[index].core.id;
+        if !self.native_may_board(lp, id) {
             return true;
         }
-        self.break_leash(id, true, false);
-        let m = &mut self.common.lv.entities.mobs[index];
+        self.break_leash(lp, id, true, false);
+        let m = &mut lp.common.lv.entities.mobs[index];
         m.extra.flag = false;
         m.extra.counter = 0;
-        self.common.pl.yaw = m.yaw;
-        self.common.pl.mount.reset_jump();
-        self.start_riding(id);
+        lp.common.pl.yaw = m.yaw;
+        lp.common.pl.mount.reset_jump();
+        self.start_riding(lp, id);
         true
     }
     pub(in crate::game::server_side) fn llama_sound(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         sound: &str,
         volume: f32,
     ) {
-        let at = self.common.lv.entities.mobs[index].center();
-        let pitch = (self.common.lv.world.random.next_float()
-            - self.common.lv.world.random.next_float())
+        let at = lp.common.lv.entities.mobs[index].center();
+        let pitch = (lp.common.lv.world.random.next_float()
+            - lp.common.lv.world.random.next_float())
             * 0.2
             + 1.0;
         self.server_play_sound(&format!("minecraft:{sound}"), at, volume, pitch);

@@ -6,26 +6,24 @@ use sunrise_gameplay_common::game::entity::{
 
 /// Read-only lookup of a server entity target through [`EntityProjection`].
 #[inline(always)]
-pub(in crate::game) fn with_server_entity_projection<R>(
+pub(in crate::game) fn with_server_entity_projection<R>(lp: &crate::game::server_side::ServerTurn, 
     game: &crate::game::ServerGame<'_>,
     target: Target,
     visit: impl FnOnce(&dyn EntityProjection) -> R,
 ) -> Option<R> {
     match target {
         Target::Guest(conn) => game.command_guest(conn).map(|g| visit(g)),
-        Target::Other(id) => game
-            .server
-            .lv
+        Target::Other(id) => lp.lv
             .others
             .0
             .iter()
             .find(|o| o.id == id)
             .map(|o| visit(o)),
-        Target::Hook(id) => game.fishing_hook_by_id(id).map(|(h, _)| visit(h)),
+        Target::Hook(id) => game.fishing_hook_by_id(lp, id).map(|(h, _)| visit(h)),
         Target::DragonPart(id) => game
-            .resident_dragon_part(id)
+            .resident_dragon_part(lp, id)
             .map(|(d, i)| visit(&DragonPartRef::new(id, d, i))),
-        other => with_common_entity_projection(&game.common, other, visit),
+        other => with_common_entity_projection(&lp.common, &game.common, other, visit),
     }
 }
 
@@ -33,22 +31,22 @@ impl crate::game::ServerGame<'_> {
     /// The level `t` is in (`Entity.level`): a server's players have their
     /// own, which need not be the one in place; everything else is in the
     /// level in place.
-    pub fn target_level(&self, t: Target) -> Dim {
+    pub fn target_level(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> Dim {
         let conn = match t {
-            Target::Player => self.server.pl.lan_acting,
+            Target::Player => lp.pl.lan_acting,
             Target::Guest(conn) => Some(conn),
             _ => None,
         };
         conn.and_then(|c| self.command_guest(c))
-            .map_or(self.common.lv.dim, |g| Dim::from_id(&g.dimension))
+            .map_or(lp.common.lv.dim, |g| Dim::from_id(&g.dimension))
     }
-    pub fn target_position(&self, t: Target) -> Option<[f64; 3]> {
+    pub fn target_position(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> Option<[f64; 3]> {
         match t {
-            Target::Knot(id) => self.natural_knot(id).map(|fence| {
+            Target::Knot(id) => self.natural_knot(lp, id).map(|fence| {
                 let p = sunrise_sim::mobs::leash::knot_state(fence).position;
                 [p.x, p.y, p.z]
             }),
-            other => with_server_entity_projection(self, other, |entity| {
+            other => with_server_entity_projection(lp, self, other, |entity| {
                 let p = entity.projected_position();
                 [p.x, p.y, p.z]
             }),

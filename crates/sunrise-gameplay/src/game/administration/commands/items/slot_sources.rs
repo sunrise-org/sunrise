@@ -116,13 +116,13 @@ impl crate::game::ServerGame<'_> {
     /// entity `execute as` names, nobody for the console or a function.
     /// Other valid context targets are absent in COMMAND_SLOT_SOURCE, never Player fallbacks.
     pub(in crate::game::server_side) fn slot_source_owner(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         container: &Owner,
         source: &Value,
     ) -> Option<Owner> {
         match source["source"].as_str().unwrap_or("container") {
             "container" => Some(container.clone()),
-            "this" => self.source_entity().map(Owner::Entity),
+            "this" => self.source_entity(lp).map(Owner::Entity),
             _ => None,
         }
     }

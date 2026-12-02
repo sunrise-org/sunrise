@@ -53,31 +53,30 @@ impl crate::game::ServerGame<'_> {
     /// The caller only reaches this for a `BlockEntity::Spawner`, and changing
     /// the block removes or replaces that entity, so the block is not read
     /// again here.
-    pub fn tick_spawner(&mut self, key: Pos) -> Result<()> {
+    pub fn tick_spawner(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: Pos) -> Result<()> {
         let Some((lease, BlockEntity::Spawner(mut spawner))) =
-            self.common.lv.world.block_entities.take(&key)
+            lp.common.lv.world.block_entities.take(&key)
         else {
             return Ok(());
         };
-        let result = self.server_tick_spawner(key, &mut spawner);
-        self.common
-            .lv
+        let result = self.server_tick_spawner(lp, key, &mut spawner);
+        lp.common.lv
             .world
             .block_entities
             .put(lease, BlockEntity::Spawner(spawner));
         result
     }
     pub(in crate::game::server_side) fn server_tick_spawner(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         key: Pos,
         spawner: &mut Spawner,
     ) -> Result<()> {
-        self.server_tick_spawner_of(key, spawner, None)
+        self.server_tick_spawner_of(lp, key, spawner, None)
     }
     /// `BaseSpawner.serverTick` at `key`: a spawner block's, or the spawner minecart
     /// `cart` is at (its `broadcastEvent` is an entity event on the cart).
     pub fn server_tick_spawner_of(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         key: Pos,
         spawner: &mut Spawner,
         cart: Option<u32>,
@@ -96,7 +95,7 @@ impl crate::game::ServerGame<'_> {
                 pos: mod_api::BlockPos::new(key.0, key.1, key.2),
             },
         };
-        let active = self.spawner_active(|| identity(self), near);
+        let active = self.spawner_active(lp, || identity(self), near);
         if !active
             || !self
                 .common
@@ -115,7 +114,7 @@ impl crate::game::ServerGame<'_> {
         }
         let pos = [key.0, key.1, key.2];
         let mut random = std::mem::replace(
-            &mut self.common.lv.world.random,
+            &mut lp.common.lv.world.random,
             crate::rng_count::placeholder_level(LegacyRandom::new(0)),
         );
         let lent = crate::game::server_side::native_level_spawning::LevelRandomLent::start();
@@ -144,7 +143,7 @@ impl crate::game::ServerGame<'_> {
                              rng: &mut LevelRandom,
                              r: &SpawnerSpawn| {
                 l.game
-                    .plan_spawner_mob(l, r, source, &mut planned, rng, &mut sequences)
+                    .plan_spawner_mob(lp, l, r, source, &mut planned, rng, &mut sequences)
             };
             spawner.server_attempts(&level, &mut random, pos, &data, &mut spawn, &mut events);
             Some((
@@ -159,14 +158,14 @@ impl crate::game::ServerGame<'_> {
         }
         .unwrap_or_default();
         drop(lent);
-        self.common.lv.world.random = random;
+        lp.common.lv.world.random = random;
         self.server.rand_sequences = sequences;
-        let ids = self.add_planned(planned, created, rides);
+        let ids = self.add_planned(lp, planned, created, rides);
         match entity_data {
             Some(data) => {
-                self.spawner_entity_attempts(spawner, key, cart, (source, active), &data, events)
+                self.spawner_entity_attempts(lp, spawner, key, cart, (source, active), &data, events)
             }
-            None => self.apply_spawner_events(key, events, &ids, &[], cart),
+            None => self.apply_spawner_events(lp, key, events, &ids, &[], cart),
         }
     }
     /// `serverTick`'s attempts at spawn data of a type outside the mob table, each over a level
@@ -176,7 +175,7 @@ impl crate::game::ServerGame<'_> {
     /// `noCollision` see them live, and not an entity a join listener kept out. A level is built
     /// per attempt because the join between two attempts needs the game the level borrows.
     fn spawner_entity_attempts(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         spawner: &mut Spawner,
         key: Pos,
         cart: Option<u32>,
@@ -187,11 +186,11 @@ impl crate::game::ServerGame<'_> {
         let pos = [key.0, key.1, key.2];
         let none = HashMap::new();
         // What the tick did before its loop (getOrCreateNextSpawnData's block update) goes first.
-        self.apply_spawner_events(key, std::mem::take(&mut events), &none, &[], cart)?;
+        self.apply_spawner_events(lp, key, std::mem::take(&mut events), &none, &[], cart)?;
         let mut delay = false;
         for attempt in 0..spawner.spawn_count.max(0) as u32 {
             let mut random = std::mem::replace(
-                &mut self.common.lv.world.random,
+                &mut lp.common.lv.world.random,
                 crate::rng_count::placeholder_level(LegacyRandom::new(0)),
             );
             let lent = crate::game::server_side::native_level_spawning::LevelRandomLent::start();
@@ -202,7 +201,7 @@ impl crate::game::ServerGame<'_> {
                 let mut spawn = |l: &super::natural_spawning::GameLevel,
                                  _: &mut LevelRandom,
                                  r: &SpawnerSpawn| {
-                    l.game.plan_spawner_entity(l, r, attempt)
+                    l.game.plan_spawner_entity(lp, l, r, attempt)
                 };
                 let outcome =
                     spawner.server_attempt(&level, &mut random, pos, data, &mut spawn, &mut events);
@@ -214,39 +213,39 @@ impl crate::game::ServerGame<'_> {
                 try_one(self)
             };
             drop(lent);
-            self.common.lv.world.random = random;
+            lp.common.lv.world.random = random;
             if let Some(tree) = accepted {
-                let from = self.common.lv.entities.mobs.len();
+                let from = lp.common.lv.entities.mobs.len();
                 let target =
-                    self.spawn_staged_entity_from(tree, crate::game::persist::FreshTree::Spawner);
-                self.admit_new_mobs(from);
+                    self.spawn_staged_entity_from(lp, tree, crate::game::persist::FreshTree::Spawner);
+                self.admit_new_mobs(lp, from);
                 // tryAddFreshEntityWithPassengers is true past its UUID check, also when a join
                 // listener keeps the entity out or the entity discards itself as it loads (an
                 // item with no stack): the effects go out, and nothing is resident.
                 let placed: Vec<(u32, Target)> = target
-                    .filter(|&t| self.target_position(t).is_some())
+                    .filter(|&t| self.target_position(lp, t).is_some())
                     .map(|t| (attempt, t))
                     .into_iter()
                     .collect();
-                self.apply_spawner_events(key, std::mem::take(&mut events), &none, &placed, cart)?;
+                self.apply_spawner_events(lp, key, std::mem::take(&mut events), &none, &placed, cart)?;
             }
             match outcome {
                 SpawnAttempt::Delay => {
-                    spawner.delay(&mut self.common.lv.world.random, &mut events);
-                    return self.apply_spawner_events(key, events, &none, &[], cart);
+                    spawner.delay(&mut lp.common.lv.world.random, &mut events);
+                    return self.apply_spawner_events(lp, key, events, &none, &[], cart);
                 }
                 SpawnAttempt::Skipped => {}
                 SpawnAttempt::Spawned => delay = true,
             }
         }
         if delay {
-            spawner.delay(&mut self.common.lv.world.random, &mut events);
+            spawner.delay(&mut lp.common.lv.world.random, &mut events);
         }
-        self.apply_spawner_events(key, events, &none, &[], cart)
+        self.apply_spawner_events(lp, key, events, &none, &[], cart)
     }
     /// Resolve the provisional ids of the mobs a spawner tick planned.
     pub fn add_planned(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         planned: Vec<Planned>,
         mut created: Vec<Mob>,
         rides: Vec<(u32, u32)>,
@@ -263,19 +262,19 @@ impl crate::game::ServerGame<'_> {
         // Real ids for finalizeSpawn's provisional mobs, in spawn order, the
         // links that ride by id rewritten after them: the map the spawner's
         // events resolve their provisional ids with.
-        let mut ids = self.resolve_spawn_ids([&mut finalized, &mut created], &rides);
+        let mut ids = self.resolve_spawn_ids(lp, [&mut finalized, &mut created], &rides);
         for mob in finalized {
-            let i = self.common.lv.entities.mobs.len();
-            self.common.lv.entities.mobs.push(mob);
-            self.admit_new_mobs(i);
+            let i = lp.common.lv.entities.mobs.len();
+            lp.common.lv.entities.mobs.push(mob);
+            self.admit_new_mobs(lp, i);
         }
         for mob in created {
-            let i = self.common.lv.entities.mobs.len();
-            self.common.lv.entities.mobs.push(mob);
-            self.admit_new_mobs(i);
+            let i = lp.common.lv.entities.mobs.len();
+            lp.common.lv.entities.mobs.push(mob);
+            self.admit_new_mobs(lp, i);
         }
         for (tree, key) in loads {
-            ids.insert(key, tree.install(self));
+            ids.insert(key, tree.install(lp, self));
         }
         ids
     }
@@ -308,7 +307,7 @@ impl crate::game::ServerGame<'_> {
     /// The spawner's `loadEntityRecursive` and `tryAddFreshEntityWithPassengers`:
     /// make the accepted mobs visible to the next attempt before the tick inserts them.
     pub fn plan_spawner_mob(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         l: &super::natural_spawning::GameLevel,
         r: &SpawnerSpawn,
         source: Option<mod_api::Spawner>,
@@ -361,7 +360,7 @@ impl crate::game::ServerGame<'_> {
             mob.extra.spawn_tags.clone_from(given);
         }
         let mut group = None;
-        let (decision, difficulty) = self.finalize_spawn_event(mob, reason, source, &mut group);
+        let (decision, difficulty) = self.finalize_spawn_event(lp, mob, reason, source, &mut group);
         // The event always runs for a spawner, even when vanilla initialization is skipped.
         if r.finalize && !decision.skip_initialization {
             let mut level = super::natural_spawning::PassLevel::new(l);
@@ -441,7 +440,7 @@ impl crate::game::ServerGame<'_> {
         match &mut plan {
             Planned::Finalized(mob) => l.record_pending(mob),
             Planned::Loaded(tree, _) => {
-                if !l.admit_pending_tree(tree) {
+                if !l.admit_pending_tree(lp, tree) {
                     return None;
                 }
             }
@@ -457,7 +456,7 @@ impl crate::game::ServerGame<'_> {
     /// dragon from a spawner yet (#7306), and keeps no ownerless fishing hook, which vanilla keeps
     /// until its first tick (#7448).
     pub(in crate::game::server_side) fn load_spawner_entity_tree(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: &sunrise_core::nbt::Compound,
         id: &str,
         position: [f64; 3],
@@ -469,7 +468,7 @@ impl crate::game::ServerGame<'_> {
         // Only structure placement can request deferred vanilla finalization, for any member.
         crate::game::commands::data::strip_finalize_tree(&mut tag);
         // EntityType.loadEntityRecursive: a passenger that cannot exist in Peaceful is null.
-        if self.difficulty_id() == 0 {
+        if self.difficulty_id(lp) == 0 {
             self.prune_peaceful_summon_passengers(&mut tag);
         }
         // The placement callback applies to the whole passenger tree.
@@ -482,7 +481,7 @@ impl crate::game::ServerGame<'_> {
     /// keeps it for [`Self::spawner_entity_attempts`] to add before the next attempt, with
     /// `attempt` as its event ID.
     fn plan_spawner_entity(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         l: &super::natural_spawning::GameLevel,
         r: &SpawnerSpawn,
         attempt: u32,
@@ -500,7 +499,7 @@ impl crate::game::ServerGame<'_> {
         if self
             .summon_tree_uuids(tree.tag())
             .into_iter()
-            .any(|uuid| self.is_loaded_uuid_in_level(uuid))
+            .any(|uuid| self.is_loaded_uuid_in_level(lp, uuid))
         {
             return None;
         }
@@ -528,7 +527,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// What a spawner's tick or a spawn egg did, shown and sent.
     pub(in crate::game::server_side) fn apply_spawner_events(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         key: Pos,
         events: Vec<SpawnerEvent>,
         ids: &HashMap<u32, u32>,
@@ -542,34 +541,34 @@ impl crate::game::ServerGame<'_> {
             match event {
                 // A cart has no block to update: `sendBlockUpdated` finds nothing to send.
                 SpawnerEvent::BlockUpdated if cart.is_some() => {}
-                SpawnerEvent::BlockUpdated => self.spawner_block_updated(key),
+                SpawnerEvent::BlockUpdated => self.spawner_block_updated(lp, key),
                 // `broadcastEvent`: `level.broadcastEntityEvent(cart, id)`.
                 SpawnerEvent::BlockEvent(id) if cart.is_some() => {
                     let at = pos.map(|c| f64::from(c) + 0.5);
-                    self.lan_entity_event(cart.unwrap_or_default() as i32, id as i8, at);
+                    self.lan_entity_event(lp, cart.unwrap_or_default() as i32, id as i8, at);
                 }
                 SpawnerEvent::BlockEvent(id) => {
-                    self.lan_block_event(pos, id, 0);
+                    self.lan_block_event(lp, pos, id, 0);
                     // The client copy's onEventTriggered.
                     if let Some(BlockEntity::Spawner(s)) =
-                        self.common.lv.world.block_entities.get_mut(&key)
+                        lp.common.lv.world.block_entities.get_mut(&key)
                     {
                         s.client_event(id);
                     }
                 }
-                SpawnerEvent::LevelEvent(id) => self.server_level_event_at(id, pos, 0),
+                SpawnerEvent::LevelEvent(id) => self.server_level_event_at(lp, id, pos, 0),
                 // `gameEvent(entity, ENTITY_PLACE, pos)`: `Context.of` the entity, a mob or not.
                 SpawnerEvent::EntityPlace(key, at) if entity(key).is_some() => {
                     let center = at.map(|c| f64::from(c) + 0.5);
-                    self.entity_event_by("minecraft:entity_place", center, entity(key));
+                    self.entity_event_by(lp, "minecraft:entity_place", center, entity(key));
                 }
                 SpawnerEvent::EntityPlace(mob, at) => {
                     let who = ids.get(&mob).map(|id| Who::Mob(*id));
-                    self.post_block_game_event("minecraft:entity_place", at, who, None);
+                    self.post_block_game_event(lp, "minecraft:entity_place", at, who, None);
                 }
                 SpawnerEvent::SpawnAnim(mob) => {
                     if let Some(id) = ids.get(&mob) {
-                        self.mob_poof(*id);
+                        self.mob_poof(lp, *id);
                     }
                 }
             }
@@ -578,28 +577,24 @@ impl crate::game::ServerGame<'_> {
     }
     /// `sendBlockUpdated`: the clients load the new update tag (the client
     /// copy's delay follows it, its display mob is made again).
-    pub(in crate::game::server_side) fn spawner_block_updated(&mut self, key: Pos) {
-        self.common
-            .lv
+    pub(in crate::game::server_side) fn spawner_block_updated(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: Pos) {
+        lp.common.lv
             .world
             .path_type_block_updated(sunrise_core::position::BlockPos::new(key.0, key.1, key.2));
-        if let Some(BlockEntity::Spawner(s)) = self.common.lv.world.block_entities.get_mut(&key) {
+        if let Some(BlockEntity::Spawner(s)) = lp.common.lv.world.block_entities.get_mut(&key) {
             s.client_loaded();
         }
-        if let Some(log) = self.common.lv.world.block_log.as_mut() {
+        if let Some(log) = lp.common.lv.world.block_log.as_mut() {
             log.push(key);
         }
-        self.common
-            .lv
+        lp.common.lv
             .world
             .modified
             .insert((key.0 >> 4, key.2 >> 4));
     }
     /// `LivingEntity.makePoofParticles` (entity event 20) for a mob.
-    pub(in crate::game) fn mob_poof(&mut self, id: u32) {
-        let Some(m) = self
-            .common
-            .lv
+    pub(in crate::game) fn mob_poof(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
+        let Some(m) = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -608,19 +603,19 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let at = m.core.position;
-        self.lan_entity_event(id as i32, 20, [at.x, at.y, at.z]);
+        self.lan_entity_event(lp, id as i32, 20, [at.x, at.y, at.z]);
     }
     /// `SpawnEggItem.useOn` on a spawner: the egg sets its mob, and an op's
     /// egg its effective entity `data` too.
     /// None when the clicked block has no spawner.
     pub(in crate::game) fn use_spawn_egg_on_spawner(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         kind: &str,
         data: Option<&sunrise_core::nbt::Compound>,
     ) -> Option<bool> {
         let key = (pos[0], pos[1], pos[2]);
-        let trial = match self.common.lv.world.block_entities.get(&key) {
+        let trial = match lp.common.lv.world.block_entities.get(&key) {
             Some(BlockEntity::Spawner(_)) => false,
             Some(BlockEntity::TrialSpawner(_)) => true,
             _ => return None,
@@ -631,7 +626,7 @@ impl crate::game::ServerGame<'_> {
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::SPAWNER_BLOCKS_WORK)
         {
-            self.server_system_message(sunrise_game_data::text::Text::translate(
+            self.server_system_message(lp, sunrise_game_data::text::Text::translate(
                 "advMode.notEnabled.spawner",
                 &[],
             ));
@@ -641,23 +636,23 @@ impl crate::game::ServerGame<'_> {
             // TrialSpawnerBlockEntity.setEntityId and setEntityData:
             // overrideEntityToSpawn, which ends in setState(INACTIVE).
             if let Some(BlockEntity::TrialSpawner(t)) =
-                self.common.lv.world.block_entities.get_mut(&key)
+                lp.common.lv.world.block_entities.get_mut(&key)
             {
                 match data {
                     Some(data) => t.override_entity_data(kind, data),
                     None => t.override_entity(kind),
                 }
             }
-            let ominous = self.trial_spawner_block(key).is_some_and(|(_, o)| o);
-            let _ = self.set_trial_spawner_state(key, TrialState::Inactive, ominous);
+            let ominous = self.trial_spawner_block(lp, key).is_some_and(|(_, o)| o);
+            let _ = self.set_trial_spawner_state(lp, key, TrialState::Inactive, ominous);
         } else {
             let mut events = Vec::new();
             let mut random = std::mem::replace(
-                &mut self.common.lv.world.random,
+                &mut lp.common.lv.world.random,
                 crate::rng_count::placeholder_level(LegacyRandom::new(0)),
             );
             let lent = crate::game::server_side::native_level_spawning::LevelRandomLent::start();
-            if let Some(BlockEntity::Spawner(s)) = self.common.lv.world.block_entities.get_mut(&key)
+            if let Some(BlockEntity::Spawner(s)) = lp.common.lv.world.block_entities.get_mut(&key)
             {
                 match data {
                     Some(data) => s.set_entity_data(kind, data, &mut random, &mut events),
@@ -665,12 +660,12 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             drop(lent);
-            self.common.lv.world.random = random;
-            let _ = self.apply_spawner_events(key, events, &HashMap::new(), &[], None);
+            lp.common.lv.world.random = random;
+            let _ = self.apply_spawner_events(lp, key, events, &HashMap::new(), &[], None);
         }
         // sendBlockUpdated(3) and the player's block_change game event.
-        self.spawner_block_updated(key);
-        self.post_block_game_event("minecraft:block_change", pos, Some(Who::Player), None);
+        self.spawner_block_updated(lp, key);
+        self.post_block_game_event(lp, "minecraft:block_change", pos, Some(Who::Player), None);
         Some(true)
     }
     /// `EntityType.createDefaultStackConfig` on an entity an item made (a
@@ -682,13 +677,13 @@ impl crate::game::ServerGame<'_> {
     /// An op-only type (command block and spawner minecarts) takes it from an
     /// op player only, never from a dispenser (`by_player` false).
     pub(in crate::game) fn apply_item_stack_config(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         target: super::commands::Target,
         kind: &str,
         stack: &sunrise_items::items::ItemStack,
         by_player: bool,
     ) {
-        let op = by_player && self.acting_player_is_op();
+        let op = by_player && self.acting_player_is_op(lp);
         let configures = stack
             .data()
             .is_some_and(|d| d.custom_name.is_some() || d.other("minecraft:custom_data").is_some())
@@ -696,11 +691,11 @@ impl crate::game::ServerGame<'_> {
         if !configures {
             return;
         }
-        let Some(own) = self.command_target_nbt(target) else {
+        let Some(own) = self.command_target_nbt(lp, target) else {
             return;
         };
         let tag = sunrise_sim::block_entity_item::stack_configured_entity_by(stack, kind, &own, op);
         // The entity's own compound, its name and data merged in: it loads back.
-        let _ = self.apply_entity_nbt(target, tag);
+        let _ = self.apply_entity_nbt(lp, target, tag);
     }
 }

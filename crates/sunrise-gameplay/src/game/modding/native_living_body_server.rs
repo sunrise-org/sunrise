@@ -4,11 +4,11 @@ use crate::game::ServerGame;
 impl ServerGame<'_> {
     /// The entity id `who` names as a hit's causing entity: a mob's own, the player in place's
     /// for `Who::Player`; 0 for none.
-    pub(in crate::game) fn causer_id(&self, who: Option<sunrise_sim::mobs::Who>) -> i32 {
+    pub(in crate::game) fn causer_id(&self, lp: &crate::game::server_side::ServerTurn, who: Option<sunrise_sim::mobs::Who>) -> i32 {
         match who {
             Some(sunrise_sim::mobs::Who::Mob(id)) => id as i32,
             Some(sunrise_sim::mobs::Who::Player) => {
-                self.common.pl.player.as_ref().map_or(0, |p| p.entity_id)
+                lp.common.pl.player.as_ref().map_or(0, |p| p.entity_id)
             }
             None => 0,
         }
@@ -17,14 +17,14 @@ impl ServerGame<'_> {
     /// record now (`Target::Guest`, not the player in place): the causing entity a hit may lend
     /// read-only ([`HitLend::parked_guest`](sunrise_client::health::HitLend::parked_guest)).
     /// None for anything else, so a hit's view never answers where `LivingRef` does not.
-    pub(in crate::game) fn native_parked_causer(&self, id: i32) -> Option<u32> {
+    pub(in crate::game) fn native_parked_causer(&self, lp: &crate::game::server_side::ServerTurn, id: i32) -> Option<u32> {
         let epoch = self.common.native_lifecycle.epoch()?;
         let living = mod_api::LivingRef::new(mod_api::EntityRef::new(
             epoch,
             sunrise_gameplay_common::game::entity_ids::entity_id_bits(id),
         ));
-        match self.native_living_target(living)? {
-            Target::Guest(conn) if self.server.pl.lan_acting != Some(conn) => Some(conn),
+        match self.native_living_target(lp, living)? {
+            Target::Guest(conn) if lp.pl.lan_acting != Some(conn) => Some(conn),
             _ => None,
         }
     }

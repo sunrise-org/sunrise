@@ -10,13 +10,13 @@ impl ServerGame<'_> {
     /// Visit each column's height by `heightmap` in an active or parked open level, `None`
     /// where its chunk is not loaded. Loads nothing.
     pub fn level_visit_surface_heights(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: mod_api::LevelRef,
         columns: &[(i32, i32)],
         heightmap: mod_api::Heightmap,
         visit: &mut dyn FnMut((i32, i32), Option<i32>) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, mod_api::LevelReadError> {
-        let world = self.native_level_read_world_result(level)?;
+        let world = self.native_level_read_world_result(lp, level)?;
         let started = std::time::Instant::now();
         let mut last: Option<((i32, i32), bool)> = None;
         let mut flow = ControlFlow::Continue(());
@@ -48,7 +48,7 @@ impl ServerGame<'_> {
     /// (air outside the chunk's vertical range; `None` where the column's chunk is not loaded).
     /// Works on active and parked server levels with no column-count or total-block cap.
     pub fn level_visit_columns(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: mod_api::LevelRef,
         columns: &[(i32, i32)],
         heightmap: mod_api::Heightmap,
@@ -58,7 +58,7 @@ impl ServerGame<'_> {
             Option<mod_api::ColumnSlice<'a>>,
         ) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, mod_api::LevelReadError> {
-        let world = self.native_level_world_result(level)?;
+        let world = self.native_level_world_result(lp, level)?;
         let (below, above) = range;
         let per = column_span(below, above, world.shape.height)
             .ok_or(mod_api::LevelReadError::Unavailable)?;

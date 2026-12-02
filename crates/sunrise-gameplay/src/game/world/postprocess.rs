@@ -13,10 +13,8 @@ use sunrise_items::blocks::Fluid;
 const POSTPROCESS_FLAGS: i32 = 276;
 
 impl ServerGame<'_> {
-    pub(in crate::game::server_side) fn postprocess_chunks(&mut self) -> Result<()> {
-        let ready: Vec<(i32, i32)> = self
-            .common
-            .lv
+    pub(in crate::game::server_side) fn postprocess_chunks(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
+        let ready: Vec<(i32, i32)> = lp.common.lv
             .world
             .chunks
             .iter()
@@ -24,7 +22,7 @@ impl ServerGame<'_> {
             .map(|(k, _)| *k)
             .filter(|&(x, z)| {
                 (-1..=1).all(|dz| {
-                    (-1..=1).all(|dx| self.common.lv.world.chunks.contains_key(&(x + dx, z + dz)))
+                    (-1..=1).all(|dx| lp.common.lv.world.chunks.contains_key(&(x + dx, z + dz)))
                 })
             })
             .collect();
@@ -35,13 +33,13 @@ impl ServerGame<'_> {
         // chunk that arrived since the last tick doesn't have yet
         // (`LevelChunk.registerTickContainerInLevel` comes before
         // `postProcessGeneration`).
-        self.sync_tick_chunks();
+        self.sync_tick_chunks(lp);
         for key in ready {
-            let Some(chunk) = self.common.lv.world.chunks.get_mut(&key) else {
+            let Some(chunk) = lp.common.lv.world.chunks.get_mut(&key) else {
                 continue;
             };
             let marks = std::mem::take(&mut Arc::make_mut(chunk).postprocess);
-            self.with_level(|b, level, ticks| {
+            self.with_level(lp, |b, level, ticks| {
                 for [x, y, z] in marks {
                     let pos = BlockPos::new(x, y, z);
                     let state = level.world.block(x, y, z);
@@ -65,7 +63,7 @@ impl ServerGame<'_> {
                 }
             });
         }
-        self.server_process_level_events()
+        self.server_process_level_events(lp)
     }
 }
 

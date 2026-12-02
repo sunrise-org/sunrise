@@ -15,11 +15,11 @@ impl crate::game::ServerGame<'_> {
     /// tick's own pass over it, idle or not: a level holding a ticket that
     /// keeps a dimension active (`chunkSource.hasActiveTickets()`) resets it,
     /// and a tick that `runs` counts it up. Nothing for another level.
-    pub(in crate::game) fn count_fight_empty_time(&mut self, level: Dim, runs: bool) {
+    pub(in crate::game) fn count_fight_empty_time(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: Dim, runs: bool) {
         if !self.owns_fight(level) {
             return;
         }
-        if self.keeps_level_active(level) {
+        if self.keeps_level_active(lp, level) {
             self.server.fight.empty_time = 0;
         }
         if runs {
@@ -38,15 +38,15 @@ impl crate::game::ServerGame<'_> {
     /// `ChunkMap.skipPlayer` leaves out for a spectator while
     /// `spectators_generate_chunks` is off), a forced chunk, or a portal
     /// ticket.
-    fn keeps_level_active(&self, level: Dim) -> bool {
+    fn keeps_level_active(&self, lp: &crate::game::server_side::ServerTurn, level: Dim) -> bool {
         let rule = self
             .common
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::SPECTATORS_GENERATE_CHUNKS);
         let loads = |spectator| sunrise_gameplay_common::game_modes::loads_chunks(rule, spectator);
-        let forced = if level == self.common.lv.dim {
-            !self.server.lv.streaming.forced.is_empty()
+        let forced = if level == lp.common.lv.dim {
+            !lp.lv.streaming.forced.is_empty()
         } else {
             self.server
                 .levels
@@ -55,16 +55,16 @@ impl crate::game::ServerGame<'_> {
                 .get(&level)
                 .is_some_and(|p| !p.server.streaming.forced.is_empty())
         };
-        let host = level == self.common.lv.dim
-            && self.common.pl.player.is_some()
-            && loads(self.common.spectator());
+        let host = level == lp.common.lv.dim
+            && lp.common.pl.player.is_some()
+            && loads(self.common.spectator(&lp.common));
         let guests = self.server.lan.as_ref().is_some_and(|h| {
             h.hub
                 .guests
                 .iter()
                 .any(|g| g.placed_in(level.id()) && loads(g.spectator()))
         });
-        forced || host || guests || !self.portal_tickets_in(level).is_empty()
+        forced || host || guests || !self.portal_tickets_in(lp, level).is_empty()
     }
 
     /// `EnderDragonFight.tick` for the fight's `level` on a running server
@@ -74,19 +74,19 @@ impl crate::game::ServerGame<'_> {
     /// and the player scan every 20 ticks. The rest of the fight works on the
     /// level's chunks and entities, which Sunrise does not tick in an idle
     /// level.
-    pub(in crate::game) fn tick_idle_fight(&mut self, level: Dim) {
+    pub(in crate::game) fn tick_idle_fight(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: Dim) {
         if !self.owns_fight(level) || !self.server.fight.loaded || !self.fight_ticks() {
             return;
         }
-        self.fight_tick_start(level);
+        self.fight_tick_start(lp, level);
     }
 
     /// `ServerLevel`'s constructor: a level whose type has the fight
     /// initializes it as the level opens, so it ticks from the server's
     /// start. `level` is in place.
-    pub(in crate::game) fn open_level_fight(&mut self, level: Dim) {
-        if self.owns_fight(level) && level == self.common.lv.dim {
-            self.load_fight();
+    pub(in crate::game) fn open_level_fight(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: Dim) {
+        if self.owns_fight(level) && level == lp.common.lv.dim {
+            self.load_fight(lp);
         }
     }
 }

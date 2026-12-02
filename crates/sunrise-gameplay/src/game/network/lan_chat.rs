@@ -111,7 +111,7 @@ impl crate::game::ServerGame<'_> {
 
     /// handleChatCommand (performUnsignedChatCommand): refused when the
     /// server enforces secure chat and the command has a message to sign.
-    pub(in crate::game::server_side) fn guest_chat_command(&mut self, conn: u32, command: &str) {
+    pub(in crate::game::server_side) fn guest_chat_command(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, command: &str) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -142,14 +142,14 @@ impl crate::game::ServerGame<'_> {
             self.detect_rate_spam(conn, true);
             return;
         }
-        self.guest_command(conn, command, None);
+        self.guest_command(lp, conn, command, None);
         self.detect_rate_spam(conn, true);
     }
 
     /// handleSignedChatCommand: the acknowledgements, then each message
     /// argument through the sender's chain, then the command with them.
     pub(in crate::game::server_side) fn guest_signed_command(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         p: play::ChatCommandSigned,
     ) {
@@ -183,7 +183,7 @@ impl crate::game::ServerGame<'_> {
             self.lan_log_event(event);
         }
         if let Some(signed) = signed {
-            self.guest_command(conn, &p.command, Some(signed));
+            self.guest_command(lp, conn, &p.command, Some(signed));
         }
         // The lambda counts the command even when its arguments failed to decode.
         if ran {
@@ -372,7 +372,7 @@ impl crate::game::ServerGame<'_> {
     /// one this can't run (selectors other than `@s` and `@a`), for the
     /// game's dispatcher to handle.
     pub fn guest_message_command(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         command: &str,
         signed: Option<&Signed>,
@@ -419,7 +419,7 @@ impl crate::game::ServerGame<'_> {
                 return true;
             };
             if let Some(text) =
-                self.for_player(Target::Guest(conn), |game, lp| game.resolve_chat_message(text))
+                self.for_player(lp, Target::Guest(conn), |game, lp| game.resolve_chat_message(lp, text))
             {
                 if !self.lan_broadcast_command_chat(sender, &name, id, &text, message) {
                     self.guest_command_failed(i);

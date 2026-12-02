@@ -8,22 +8,18 @@ use sunrise_sim::mobs::Species;
 impl crate::game::ServerGame<'_> {
     /// `Pufferfish.playerTouch`: accepted player damage, the sting game event, then poison with
     /// this fish as source.
-    pub fn touch_pufferfish(&mut self) {
-        if self.common.spectator() {
+    pub fn touch_pufferfish(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        if self.common.spectator(&lp.common) {
             return;
         }
-        let Some(player) = self
-            .common
-            .pl
+        let Some(player) = lp.common.pl
             .player
             .as_ref()
             .filter(|p| !p.health.dead_or_dying())
         else {
             return;
         };
-        let mut fish = self
-            .common
-            .lv
+        let mut fish = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -33,9 +29,9 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let own = player.bounds();
-        let vehicle = self.common.pl.riding.and_then(|id| {
-            self.entity_handles().find_map(
-                |h| with_entity!(self,h,e => (e.id()==id && !e.is_removed()).then(||e.bounds())),
+        let vehicle = lp.common.pl.riding.and_then(|id| {
+            self.entity_handles(&lp.common).find_map(
+                |h| with_entity!(lp.common,h,e => (e.id()==id && !e.is_removed()).then(||e.bounds())),
             )
         });
         let query = vehicle.map_or_else(
@@ -45,20 +41,20 @@ impl crate::game::ServerGame<'_> {
         let touching: Vec<_> = fish
             .filter(|m| {
                 query.intersects(m.bounds())
-                    && teams_allow_damage(self.mob_team_of(m), self.player_team())
+                    && teams_allow_damage(self.mob_team_of(lp, m), self.player_team())
             })
             .map(|m| {
                 (
                     m.core.id,
                     m.extra.size,
                     [m.core.position.x, m.core.position.y, m.core.position.z],
-                    self.mob_entity(m),
+                    self.mob_entity(lp, m),
                     m.silent,
                 )
             })
             .collect();
         for (id, puff, at, source, silent) in touching {
-            if !self.hurt_player_from(
+            if !self.hurt_player_from(lp, 
                 (1 + puff) as f32,
                 Some(at),
                 "minecraft:mob_attack",
@@ -68,21 +64,20 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             if !silent {
-                self.puffer_fish_sting();
+                self.puffer_fish_sting(lp);
             }
-            let changes = self.common.pl.potion_effects.changes;
+            let changes = lp.common.pl.potion_effects.changes;
             self.give_player_effect("minecraft:poison", 60 * puff, 0);
-            if self.common.pl.potion_effects.changes != changes {
-                self.trigger_effects_changed_by(Some(source));
+            if lp.common.pl.potion_effects.changes != changes {
+                self.trigger_effects_changed_by(lp, Some(source));
             }
         }
     }
     /// `ServerPlayer.connection.send(ClientboundGameEventPacket(PUFFER_FISH_STING, 0.0F))`: the
     /// stung player's own client plays it (`ClientPacketListener.handleGameEvent`). A server has
     /// no player of its own, so the packet is the only way to reach it.
-    pub(in crate::game) fn puffer_fish_sting(&mut self) {
-        self.server
-            .pl
+    pub(in crate::game) fn puffer_fish_sting(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        lp.pl
             .guest_packets
             .push(Clientbound::GameEvent(GameEvent {
                 event: PUFFER_FISH_STING,

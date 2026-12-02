@@ -24,7 +24,7 @@ impl ServerGame<'_> {
 
     /// Deliver the recorded falling ticks in order, each to the parts of the falling block's
     /// state as it is now; one gone since is skipped.
-    pub fn deliver_falling_ticks(&mut self) {
+    pub fn deliver_falling_ticks(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         if self.server.ordered.falling_ticked.is_empty() {
             return;
         }
@@ -34,19 +34,17 @@ impl ServerGame<'_> {
         };
         let mut ticked = std::mem::take(&mut self.server.ordered.falling_ticked);
         for (id, join) in ticked.drain(..) {
-            let Some(i) = self
-                .common
-                .lv
+            let Some(i) = lp.common.lv
                 .entities
                 .falling
                 .locate(join)
-                .filter(|&i| self.common.lv.entities.falling[i].core.id == id)
+                .filter(|&i| lp.common.lv.entities.falling[i].core.id == id)
             else {
                 continue;
             };
             let (state, p) = (
-                self.common.lv.entities.falling[i].state,
-                self.common.lv.entities.falling[i].core.position,
+                lp.common.lv.entities.falling[i].state,
+                lp.common.lv.entities.falling[i].core.position,
             );
             let pos = BlockPos::new(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
             self.native_falling_tick(state, pos, mod_api::EntityRef::new(epoch, id));

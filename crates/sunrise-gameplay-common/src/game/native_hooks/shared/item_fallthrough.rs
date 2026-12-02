@@ -15,7 +15,7 @@ pub trait ItemFallthroughGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z])?
             .map(|v| v.floor() as i32);
-        let (player, player_entity_id) = self.native_clicker();
+        let (player, player_entity_id) = self.native_clicker(lp);
         let snapshot = stack.try_into_api().ok()?;
         let click = ItemClick::from(mod_api::__private::built::ItemClick {
             side: if self.side_has_remote() {

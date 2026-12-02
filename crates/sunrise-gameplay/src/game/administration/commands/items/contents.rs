@@ -23,12 +23,12 @@ impl<'a> Provider<'a> {
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn contents_slots(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         parent: Slot,
         component: Component,
     ) -> Vec<Slot> {
         let size = self
-            .slot_get(&parent)
+            .slot_get(lp, &parent)
             .map_or(0, |s| component.items(self.res.items(), &s).len());
         (0..size)
             .map(|i| Slot::ContentItem(Box::new(parent.clone()), component, i))
@@ -100,7 +100,7 @@ impl crate::game::ServerGame<'_> {
         selected: &mut usize,
         mut modifier: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn, ItemStack) -> Option<ItemStack>,
     ) -> i32 {
-        let Some(mut stack) = self.slot_get(parent) else {
+        let Some(mut stack) = self.slot_get(lp, parent) else {
             return 0;
         };
         let mut slots = component.items(self.res.items(), &stack);
@@ -120,7 +120,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         component.store(self.res.items(), &mut stack, slots);
-        if self.slot_set(parent, Some(stack)) {
+        if self.slot_set(lp, parent, Some(stack)) {
             changed
         } else {
             0
@@ -129,7 +129,7 @@ impl crate::game::ServerGame<'_> {
     /// GrowableMutableContainer.replaceSlotItems: consume one provider shared
     /// by the owner's source terms, including new component slots.
     pub(in crate::game) fn replace_contents(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         parent: &Slot,
         component: Component,
         candidate: &SlotCandidate,
@@ -139,7 +139,7 @@ impl crate::game::ServerGame<'_> {
         let items = provider.items;
         let position = &mut *provider.position;
         let mode = provider.mode;
-        let original = self.slot_get(parent);
+        let original = self.slot_get(lp, parent);
         let mut stack = original
             .clone()
             .unwrap_or_else(|| ItemStack::new("minecraft:air", 0));
@@ -178,7 +178,7 @@ impl crate::game::ServerGame<'_> {
             return changed;
         }
         component.store(self.res.items(), &mut stack, slots);
-        if self.slot_set(parent, Some(stack)) {
+        if self.slot_set(lp, parent, Some(stack)) {
             changed
         } else {
             0

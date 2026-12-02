@@ -8,12 +8,12 @@ use sunrise_sim::recipe_book::{BookFlags, placement_sync::ResourceId};
 
 impl ServerGame<'_> {
     pub(in crate::game) fn player_set_recipe_book_settings(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         book: &RecipeBookTypeKey,
         settings: RecipeBookSettings,
     ) -> bool {
-        if !book.is_registered() || !self.native_player_current(player) {
+        if !book.is_registered() || !self.native_player_current(lp, player) {
             return false;
         }
         let flags = BookFlags {
@@ -22,29 +22,29 @@ impl ServerGame<'_> {
         };
         let id = ResourceId::from_registered_book(book);
         let mut publish = false;
-        if !self.native_as_player_handle(player, |game, lp| {
+        if !self.native_as_player_handle(lp, player, |game, lp| {
             if game.common.level.recipe_book.custom.get(id.as_str()) != flags {
-                let deferred = game.journal_player_book(player, book);
+                let deferred = game.journal_player_book(lp, player, book);
                 publish = game.common.level.recipe_book.custom.set(&id, flags) && !deferred;
             }
         }) {
             return false;
         }
         if publish {
-            self.publish_player_book_settings(player, book.clone(), flags);
+            self.publish_player_book_settings(lp, player, book.clone(), flags);
         }
         true
     }
 
     pub(in crate::game) fn publish_player_book_settings(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         book: RecipeBookTypeKey,
         flags: BookFlags,
     ) {
         self.sync_server_book_write(player, &book, flags);
         if mod_api::__private::listened(mod_api::HookId::PlayerRecipeBookSettingsChange)
-            && let Some(name) = self.player_name(player).map(str::to_owned)
+            && let Some(name) = self.player_name(lp, player).map(str::to_owned)
         {
             self.native_player_recipe_book_settings_change(
                 player.uuid(),
@@ -57,14 +57,14 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game) fn player_recipe_book_settings(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
         book: &RecipeBookTypeKey,
     ) -> Option<RecipeBookSettings> {
-        if !book.is_registered() || !self.native_player_current(player) {
+        if !book.is_registered() || !self.native_player_current(lp, player) {
             return None;
         }
-        let settings = match self.native_player_resting(player) {
+        let settings = match self.native_player_resting(lp, player) {
             Some(guest) => &guest.recipe_book,
             None => &self.common.level.recipe_book,
         };

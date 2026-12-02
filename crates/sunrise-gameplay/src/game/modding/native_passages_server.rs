@@ -9,11 +9,11 @@ impl crate::game::ServerGame<'_> {
     /// `LevelRef::register_passage`: checks `passage`, numbers it and keeps it under its
     /// chunk; the clients holding that chunk hear of it in `flush_passages`.
     pub fn level_register_passage(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         passage: Passage,
     ) -> Result<PassageId, Refused> {
-        self.native_level_world_result(level)?;
+        self.native_level_world_result(lp, level)?;
         check(&passage)?;
         if let Some(to) = passage.destination_level {
             let open =
@@ -50,8 +50,8 @@ impl crate::game::ServerGame<'_> {
     /// `LevelRef::remove_passage`: true when `id` was one of the level's passages. The
     /// clients holding its chunk hear it is gone in `flush_passages`, unless they were never
     /// told of it.
-    pub fn level_remove_passage(&mut self, level: LevelRef, id: PassageId) -> bool {
-        if self.native_level_world_result(level).is_err() {
+    pub fn level_remove_passage(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: LevelRef, id: PassageId) -> bool {
+        if self.native_level_world_result(lp, level).is_err() {
             return false;
         }
         let passages = &mut self.common.passages;
@@ -165,7 +165,7 @@ impl crate::game::ServerGame<'_> {
 
     /// A guest's crossing that passed the hub's move check (`Hub::passage_leg`), decided
     /// from the `from` it names (`decide_passage_cross`).
-    pub(in crate::game) fn guest_passage_cross(&mut self, conn: u32, data: &[u8]) {
+    pub(in crate::game) fn guest_passage_cross(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, data: &[u8]) {
         use sunrise_protocol::passage_sync::decode_cross;
         use sunrise_sim::lan::hub::passage_cross::crossing_source;
 
@@ -182,7 +182,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let from = crossing_source(cross.from);
-        let decided = self.decide_passage_cross(gi, id, from);
+        let decided = self.decide_passage_cross(lp, gi, id, from);
         let host = self
             .server
             .lan
@@ -197,13 +197,13 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn decide_passage_cross(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         id: PassageId,
         from: [f64; 3],
     ) -> Result<(Passage, [f64; 3]), mod_api::PassageCrossRefusal> {
         use mod_api::PassageCrossRefusal as Refusal;
-        self.check_passage_cross(gi, id, from)?;
+        self.check_passage_cross(lp, gi, id, from)?;
         let host = self.server.lan.as_ref().expect("checked");
         let g = &host.hub.guests[gi];
         let epoch = self
@@ -221,16 +221,16 @@ impl crate::game::ServerGame<'_> {
         if cancel {
             return Err(Refusal::Vetoed);
         }
-        let p = self.check_passage_cross(gi, id, from)?;
+        let p = self.check_passage_cross(lp, gi, id, from)?;
         let to = passage_carried(&p, from);
-        if !self.guest_holds_chunk(gi, passage_chunk_of(to)) {
+        if !self.guest_holds_chunk(lp, gi, passage_chunk_of(to)) {
             return Err(Refusal::FarEndNotTracked);
         }
         Ok((p, to))
     }
 
     fn check_passage_cross(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         gi: usize,
         id: PassageId,
         from: [f64; 3],
@@ -258,24 +258,24 @@ impl crate::game::ServerGame<'_> {
             return Err(Refusal::TooFar { limit: REACH });
         }
         let [cx, cz] = p.chunk();
-        if !self.guest_holds_chunk(gi, (cx, cz)) {
+        if !self.guest_holds_chunk(lp, gi, (cx, cz)) {
             return Err(Refusal::NearEndNotTracked);
         }
         let d = p.destination;
-        if !self.guest_holds_chunk(gi, passage_chunk_of([d.x, d.y, d.z])) {
+        if !self.guest_holds_chunk(lp, gi, passage_chunk_of([d.x, d.y, d.z])) {
             return Err(Refusal::FarEndNotTracked);
         }
         Ok(p)
     }
 
-    fn guest_holds_chunk(&self, gi: usize, chunk: (i32, i32)) -> bool {
+    fn guest_holds_chunk(&self, lp: &crate::game::server_side::ServerTurn, gi: usize, chunk: (i32, i32)) -> bool {
         let Some(host) = self.server.lan.as_ref() else {
             return false;
         };
         let g = &host.hub.guests[gi];
         g.tracks_chunk(&g.dimension, chunk)
-            && g.dimension == self.common.lv.dim.id()
-            && self.common.lv.world.chunks.contains_key(&chunk)
+            && g.dimension == lp.common.lv.dim.id()
+            && lp.common.lv.world.chunks.contains_key(&chunk)
     }
 }
 

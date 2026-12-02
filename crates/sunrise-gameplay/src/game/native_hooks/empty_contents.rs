@@ -31,7 +31,7 @@ impl crate::game::ServerGame<'_> {
     /// `hit` names what they clicked, else by a dispenser: the Part's answer,
     /// `None` for vanilla's (and for an item without the Part).
     pub(in crate::game) fn native_empty_contents_event(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: BlockPos,
         hit: Option<(BlockPos, Direction)>,
         stack: &ItemStack,
@@ -39,7 +39,7 @@ impl crate::game::ServerGame<'_> {
         if !self.empty_contents_listens(&stack.item) {
             return None;
         }
-        let player = hit.and_then(|_| self.native_acting_player());
+        let player = hit.and_then(|_| self.native_acting_player(lp));
         let mut answer = None;
         self.native_empty_contents(player, pos, hit, stack, &mut answer);
         answer

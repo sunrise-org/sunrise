@@ -6,7 +6,7 @@ impl crate::game::ServerGame<'_> {
     /// direction (`xd`, `zd`), less its knockback resistance, and up only from
     /// the ground.
     pub fn knock_back_player(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         power: f64,
         xd: f64,
         zd: f64,
@@ -14,12 +14,12 @@ impl crate::game::ServerGame<'_> {
         attack: &Attack,
         damage: f32,
     ) {
-        self.knock_back_player_full(power, xd, zd, source, attack, damage, false);
+        self.knock_back_player_full(lp, power, xd, zd, source, attack, damage, false);
     }
 
     /// Full living knockback entry. Effect pushes enter here directly.
     pub fn knock_back_player_full(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         power: f64,
         xd: f64,
         zd: f64,
@@ -31,20 +31,20 @@ impl crate::game::ServerGame<'_> {
         // No attacker named: the mob the player was last hurt by.
         let credited;
         let attack = if attack.attacker == 0
-            && let Some((Who::Mob(id), _)) = self.player_hurt_by()
+            && let Some((Who::Mob(id), _)) = self.player_hurt_by(lp)
         {
-            credited = self.attack_of(id as i32);
+            credited = self.attack_of(lp, id as i32);
             &credited
         } else {
             attack
         };
-        let plan = self.prepare_knockback_credit(
-            self.pl.player.as_ref().map_or(0, |p| p.entity_id),
+        let plan = self.prepare_knockback_credit(lp, 
+            lp.common.pl.player.as_ref().map_or(0, |p| p.entity_id),
             None,
             attack,
         );
         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-        if let Some(p) = self.common.pl.player.as_mut() {
+        if let Some(p) = lp.common.pl.player.as_mut() {
             let level =
                 crate::game::entity_server::damage_level_of!(lp; self, attack, &mut credit, None);
             apply_player_knockback(p, level, power, (xd, zd), source);

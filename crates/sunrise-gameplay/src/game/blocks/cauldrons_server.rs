@@ -2,13 +2,13 @@ use super::*;
 
 impl crate::game::ServerGame<'_> {
     /// `CauldronInteractions` for the held item aimed at a cauldron.
-    pub fn use_on_cauldron(&mut self, pos: [i32; 3]) -> Result<sunrise_sim::cauldron::Outcome> {
+    pub fn use_on_cauldron(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) -> Result<sunrise_sim::cauldron::Outcome> {
         use sunrise_sim::cauldron::{self, Outcome};
         let registry = self.common.pack.assets.registry;
-        let Some((state, under_water)) = self.common.cauldron_at(pos) else {
+        let Some((state, under_water)) = self.common.cauldron_at(&lp.common, pos) else {
             return Ok(Outcome::Pass);
         };
-        let Some(held) = self.common.held() else {
+        let Some(held) = self.common.held(&lp.common) else {
             return Ok(Outcome::Pass);
         };
         let removes_dye = cauldron::removes_dye(self.items(), &held.item);
@@ -21,10 +21,10 @@ impl crate::game::ServerGame<'_> {
             items.item_in_tag(tag, &held.item)
         });
         if let Some(cauldron::interactions::Entry::Mod(callback)) = &entry {
-            return Ok(self.use_mod_cauldron(pos, under_water, callback));
+            return Ok(self.use_mod_cauldron(lp, pos, under_water, callback));
         }
 
-        let slot = self.common.held_slot();
+        let slot = self.common.held_slot(&lp.common);
         let player = self.native_acting_id();
         if self.common.transactions.is_empty() {
             use sunrise_gameplay_common::game::transactions::DeferredEffect;
@@ -32,7 +32,7 @@ impl crate::game::ServerGame<'_> {
                 game: self,
                 slot,
                 dropper: None,
-                resource_lifetime: std::marker::PhantomData,
+                resource_lifetime: std::marker::PhantomData, lp: &mut *lp
             };
             let result =
                 cauldron::interact_selected(&state, under_water, entry.as_ref(), &mut hand);
@@ -40,7 +40,7 @@ impl crate::game::ServerGame<'_> {
                 return Ok(Outcome::Pass);
             }
             if let Some(stat) = result.stat {
-                self.defer_effect(DeferredEffect::CustomStat {
+                self.defer_effect(lp, DeferredEffect::CustomStat {
                     player,
                     key: stat,
                     amount: 1,
@@ -49,7 +49,7 @@ impl crate::game::ServerGame<'_> {
             // The bottle and bucket interactions award `ITEM_USED` right after
             // their cauldron statistic.
             if result.item_used {
-                self.defer_effect(DeferredEffect::ItemStat {
+                self.defer_effect(lp, DeferredEffect::ItemStat {
                     player,
                     stat: "used",
                     item: used_item,
@@ -61,11 +61,11 @@ impl crate::game::ServerGame<'_> {
             {
                 self.level_set(pos, new)?;
                 if result.lower_fill_level {
-                    self.post_block_game_event("minecraft:block_change", pos, None, Some(new));
+                    self.post_block_game_event(lp, "minecraft:block_change", pos, None, Some(new));
                 }
             }
             if let Some(sound) = result.sound {
-                self.defer_effect(DeferredEffect::Sound {
+                self.defer_effect(lp, DeferredEffect::Sound {
                     sound,
                     at: pos.map(|v| f64::from(v) + 0.5),
                     volume: 1.0,
@@ -73,7 +73,7 @@ impl crate::game::ServerGame<'_> {
                 });
             }
             if let Some(event) = result.fluid_event {
-                self.post_block_game_event(event, pos, None, None);
+                self.post_block_game_event(lp, event, pos, None, None);
             }
             return Ok(result.outcome);
         }
@@ -84,7 +84,7 @@ impl crate::game::ServerGame<'_> {
                 game,
                 slot,
                 dropper: Some(player),
-                resource_lifetime: std::marker::PhantomData,
+                resource_lifetime: std::marker::PhantomData, lp: &mut *lp
             };
             let result =
                 cauldron::interact_selected(&state, under_water, entry.as_ref(), &mut hand);

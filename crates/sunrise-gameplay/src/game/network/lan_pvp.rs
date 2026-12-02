@@ -165,9 +165,9 @@ impl crate::game::ServerGame<'_> {
 
     /// `Player.attack`'s `causeFoodExhaustion(0.1F)`, charged to the attacker
     /// (the host, or a guest swapped in) only once the hit hurt the victim.
-    pub(in crate::game::server_side) fn pvp_exhaustion(&mut self) {
-        if let Some(p) = self.common.pl.player.as_mut()
-            && !self.common.pl.creative
+    pub(in crate::game::server_side) fn pvp_exhaustion(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        if let Some(p) = lp.common.pl.player.as_mut()
+            && !lp.common.pl.creative
         {
             p.cause_food_exhaustion(0.1);
         }
@@ -175,37 +175,36 @@ impl crate::game::ServerGame<'_> {
 
     /// The attacker's side of `Player.attack` (the host, or a guest swapped
     /// in): the damage, the charge reset and the swing.
-    pub(in crate::game::server_side) fn pvp_strike(&mut self, victim: u32) -> Option<Strike> {
-        let p = self.common.pl.player.as_ref()?;
+    pub(in crate::game::server_side) fn pvp_strike(&mut self, lp: &mut crate::game::server_side::ServerTurn, victim: u32) -> Option<Strike> {
+        let p = lp.common.pl.player.as_ref()?;
         let from = [p.position.x, p.position.y, p.position.z];
         let (amount, scale, crit, magic) =
-            self.melee_damage("minecraft:player", true, Some(victim));
-        let sweep = self.sweep_attack_position(scale, crit, "minecraft:player");
-        let strength = self.player_attack_knockback();
+            self.melee_damage(lp, "minecraft:player", true, Some(victim));
+        let sweep = self.sweep_attack_position(lp, scale, crit, "minecraft:player");
+        let strength = self.player_attack_knockback(lp);
         let knockback_attack =
-            scale > 0.9 && self.common.pl.player.as_ref().is_some_and(|p| p.sprinting);
-        let (xd, zd) = self.extra_knockback_direction();
-        self.server.pl.attack_ticks = 0;
+            scale > 0.9 && lp.common.pl.player.as_ref().is_some_and(|p| p.sprinting);
+        let (xd, zd) = self.extra_knockback_direction(lp);
+        lp.pl.attack_ticks = 0;
         self.swing_arm();
         // LivingEntity.getSecondsToDisableBlocking: the held weapon's value,
         // none while another item is in use.
-        let disable_blocking = if self.common.pl.using.is_some() {
+        let disable_blocking = if lp.common.pl.using.is_some() {
             0.0
         } else {
             self.common
-                .held()
+                .held(&lp.common)
                 .map_or(0.0, |stack| self.items().weapon_disable_blocking(stack))
         };
-        let weapon = self.held().cloned();
-        let motion = self
-            .pl
+        let weapon = self.held(&lp.common).cloned();
+        let motion = lp.common.pl
             .player
             .as_ref()
             .map_or((0.0, false), |p| (p.fall_distance, p.fall_flying));
         let damage_type = self.stack_melee_damage_type(weapon.as_ref(), motion, true);
         Some(Strike {
-            attacker: self.server.pl.lan_acting,
-            creative: self.common.pl.creative,
+            attacker: lp.pl.lan_acting,
+            creative: lp.common.pl.creative,
             amount,
             scale,
             crit,
@@ -217,7 +216,7 @@ impl crate::game::ServerGame<'_> {
             knockback_attack,
             direct_motion: Some(motion),
             team: self.player_team().cloned(),
-            item: self.main_hand_custom_name(),
+            item: self.main_hand_custom_name(lp),
             weapon,
             damage_type,
         })
@@ -313,7 +312,7 @@ impl crate::game::ServerGame<'_> {
     /// (`ServerPlayer.canHarmPlayer`; `AbstractArrow.onHitEntity` then turns
     /// the arrow back).
     pub fn projectile_hits_player(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         p: &Projectile,
         hit: Hit,
         victim: Victim,
@@ -322,7 +321,7 @@ impl crate::game::ServerGame<'_> {
             return Ok(());
         };
         if self.server.lan.is_none() {
-            return self.projectile_hit(p, hit);
+            return self.projectile_hit(lp, p, hit);
         }
         let refused = match victim {
             Victim::Guest(conn) => !self.guest_may_harm(p.guest, conn),
@@ -332,44 +331,44 @@ impl crate::game::ServerGame<'_> {
             at,
         };
         let shooter = self.player_attacker(p.guest);
-        let effect_attacker = self.player_entity_id_by_connection(p.guest);
+        let effect_attacker = self.player_entity_id_by_connection(lp, p.guest);
         let Victim::Guest(conn) = victim;
         let mut landed_arrow = None;
-        self.guest_hit_by(conn, |g, lp| {
-            g.server.pl.combat.0.refuse_player_hit = refused;
-            g.server.pl.combat.0.projectile_attacker = shooter;
+        self.guest_hit_by(lp, conn, |g, lp| {
+            lp.pl.combat.0.refuse_player_hit = refused;
+            lp.pl.combat.0.projectile_attacker = shooter;
             let saved_effect_attacker = std::mem::replace(
-                &mut g.server.pl.combat.0.enchantment_projectile_attacker,
+                &mut lp.pl.combat.0.enchantment_projectile_attacker,
                 effect_attacker,
             );
             let displaced = effect_attacker.is_some_and(|id| {
-                g.combat_player(id as u32)
+                g.combat_player(lp, id as u32)
                     .is_some_and(|player| g.displaced_depth(&player).is_some())
             });
-            let result = g.projectile_hit_deferring_player_arrow(
+            let result = g.projectile_hit_deferring_player_arrow(lp, 
                 p,
                 on_player,
                 displaced.then_some(&mut landed_arrow),
             );
-            g.server.pl.combat.0.refuse_player_hit = false;
-            g.server.pl.combat.0.projectile_attacker = None;
-            g.server.pl.combat.0.enchantment_projectile_attacker = saved_effect_attacker;
+            lp.pl.combat.0.refuse_player_hit = false;
+            lp.pl.combat.0.projectile_attacker = None;
+            lp.pl.combat.0.enchantment_projectile_attacker = saved_effect_attacker;
             result
         })
         .unwrap_or(Ok(()))?;
         if let Some(landed) = landed_arrow {
-            self.resume_guest_arrow_hit(conn, landed);
+            self.resume_guest_arrow_hit(lp, conn, landed);
         }
         Ok(())
     }
 
     /// `AbstractArrow.onHitEntity`: an arrow that hurt a player tells its owner, a player other
     /// than the one hit, with `PLAY_ARROW_HIT_SOUND`, unless the arrow is silent.
-    pub(in crate::game::server_side) fn arrow_hit_sound_to_shooter(&self, p: &Projectile) {
+    pub(in crate::game::server_side) fn arrow_hit_sound_to_shooter(&self, lp: &crate::game::server_side::ServerTurn, p: &Projectile) {
         let (Some(host), Some(shooter)) = (self.server.lan.as_ref(), p.guest) else {
             return;
         };
-        if self.server.pl.lan_acting == Some(shooter) || self.entity_silent(p.core.id) {
+        if lp.pl.lan_acting == Some(shooter) || self.entity_silent(lp, p.core.id) {
             return;
         }
         host.hub.send_to(
@@ -398,7 +397,7 @@ impl crate::game::ServerGame<'_> {
 
     /// The hit landing on the victim with its extra knockback, then the
     /// attacker's attack sound. Returns whether extra knockback was applied when hurt.
-    pub fn pvp_land(&mut self, victim: Victim, s: &Strike) -> Option<bool> {
+    pub fn pvp_land(&mut self, lp: &mut crate::game::server_side::ServerTurn, victim: Victim, s: &Strike) -> Option<bool> {
         self.server.lan.as_ref()?;
         if s.knockback_attack {
             self.server_play_sound("minecraft:entity.player.attack.knockback", s.from, 1.0, 1.0);
@@ -412,7 +411,7 @@ impl crate::game::ServerGame<'_> {
                 .guest(conn)
                 .map(|a| (a.entity_id, self.common.player_text(&a.name, a.uuid)))
         });
-        let attacker_id = self.common.pl.player.as_ref().map_or(0, |p| p.entity_id);
+        let attacker_id = lp.common.pl.player.as_ref().map_or(0, |p| p.entity_id);
         let attacker_id = attacker_note.as_ref().map_or(attacker_id, |(id, _)| *id);
         // The blow's attacker as `canHarmPlayer` asks it: the host with no attacking guest,
         // and a guest no longer here as entity -1 (with the blow's own team), as
@@ -431,15 +430,15 @@ impl crate::game::ServerGame<'_> {
         // Player.attack: the hurt (with its knockback away from the
         // attacker), then causeExtraKnockback along the attacker's yaw.
         // Taken here, before the victim is swapped in, so the attacker's hands are found.
-        let attack = self.attack_of(attacker_id);
+        let attack = self.attack_of(lp, attacker_id);
         let land = |g: &mut Self| {
-            g.with_attack(attack.clone(), |g, lp| {
-                g.server.pl.combat.0.player_attacker = Some((s.from, s.disable_blocking));
+            g.with_attack(lp, attack.clone(), |g, lp| {
+                lp.pl.combat.0.player_attacker = Some((s.from, s.disable_blocking));
                 if let Some((id, name)) = attacker_note.clone() {
-                    g.note_player_attacker(&s.damage_type, id as u32, name, s.item.clone());
+                    g.note_player_attacker(lp, &s.damage_type, id as u32, name, s.item.clone());
                 }
                 let hurt = g.mob_hits_player_from(s.amount, s.from, &s.damage_type, s.creative);
-                g.server.pl.combat.0.player_attacker = None;
+                lp.pl.combat.0.player_attacker = None;
                 if !hurt {
                     return None;
                 }
@@ -449,7 +448,7 @@ impl crate::game::ServerGame<'_> {
                 ctx.direct_motion = s.direct_motion;
                 ctx.attacker_motion = s.direct_motion;
                 let strength = s.weapon.as_ref().map_or(base, |weapon| {
-                    g.evaluate_weapon_value(
+                    g.evaluate_weapon_value(lp, 
                         weapon,
                         "minecraft:knockback",
                         Some(g.own_entity_id() as u32),
@@ -459,7 +458,7 @@ impl crate::game::ServerGame<'_> {
                 });
                 let strength = strength * 0.5 + if s.knockback_attack { 0.5 } else { 0.0 };
                 if strength > 0.0 {
-                    g.knock_back_player_full(
+                    g.knock_back_player_full(lp, 
                         f64::from(strength),
                         xd,
                         zd,
@@ -474,7 +473,7 @@ impl crate::game::ServerGame<'_> {
         };
         let landed = harm
             .then(|| match victim {
-                Victim::Guest(conn) => self.guest_struck_by(conn, land).flatten(),
+                Victim::Guest(conn) => self.guest_struck_by(lp, conn, land).flatten(),
             })
             .flatten();
         let hurt = landed.is_some();
@@ -495,10 +494,10 @@ impl crate::game::ServerGame<'_> {
                     f64::from(d.height),
                 );
                 if s.crit {
-                    self.critical_hit(s.attacker, id, feet, width, height, false);
+                    self.critical_hit(lp, s.attacker, id, feet, width, height, false);
                 }
                 if s.magic {
-                    self.critical_hit(s.attacker, id, feet, width, height, true);
+                    self.critical_hit(lp, s.attacker, id, feet, width, height, true);
                 }
             }
         }
@@ -525,14 +524,14 @@ impl crate::game::ServerGame<'_> {
             match s.attacker {
                 None => {
                     // The host is checked out here: collect the sweep for the players.
-                    self.server.pl.combat.0.sweeps = Some(Vec::new());
-                    self.sweep_attack(at, Some(s.from), target, s.scale);
-                    for sweep in self.server.pl.combat.0.sweeps.take().unwrap_or_default() {
-                        self.sweep_players(&sweep);
+                    lp.pl.combat.0.sweeps = Some(Vec::new());
+                    self.sweep_attack(lp, at, Some(s.from), target, s.scale);
+                    for sweep in lp.pl.combat.0.sweeps.take().unwrap_or_default() {
+                        self.sweep_players(lp, &sweep);
                     }
                 }
                 Some(conn) => {
-                    self.as_guest(conn, |g, lp| g.sweep_attack(at, Some(s.from), target, s.scale));
+                    self.as_guest(lp, conn, |g, lp| g.sweep_attack(lp, at, Some(s.from), target, s.scale));
                 }
             }
         }
@@ -544,13 +543,13 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// A kill by a player a nested turn has put aside: its own statistics and score.
-    fn score_displaced_kill(&mut self, depth: usize, victim: &str) {
+    fn score_displaced_kill(&mut self, lp: &mut crate::game::server_side::ServerTurn, depth: usize, victim: &str) {
         let killer = self
             .outer_boxes(depth)
             .and_then(|boxes| boxes.server.lan_acting_name.as_deref())
             .unwrap_or(PLAYER_NAME)
             .to_owned();
-        self.award_displaced_stat(depth, "player_kills", 1);
+        self.award_displaced_stat(lp, depth, "player_kills", 1);
         self.score_player_kill_for(&killer, Some(victim), true);
     }
 
@@ -560,18 +559,18 @@ impl crate::game::ServerGame<'_> {
     /// and the rose a wither's kill leaves where they fell. A mob credits no
     /// score.
     pub(in crate::game::server_side) fn guest_award_kill_score(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         victim: u32,
         at: [f64; 3],
     ) {
         let Some(id) = self
-            .guest_combat_record(victim)
-            .and_then(|c| c.kill_credit(self.common.lv.world.game_time))
+            .guest_combat_record(lp, victim)
+            .and_then(|c| c.kill_credit(lp.common.lv.world.game_time))
         else {
             return;
         };
         // `awardKillScore` excludes the victim, even when that body is in place.
-        if let Some(killer) = self.combat_player(id)
+        if let Some(killer) = self.combat_player(lp, id)
             && let Some(name) = self
                 .server
                 .lan
@@ -582,39 +581,37 @@ impl crate::game::ServerGame<'_> {
         {
             match killer {
                 CombatPlayer::InPlace => {
-                    self.award_custom_stat("player_kills", 1);
+                    self.award_custom_stat(lp, "player_kills", 1);
                     self.score_player_killed_named(Some(name), true);
                 }
-                CombatPlayer::Spare(_) => self.score_displaced_kill(0, &name),
+                CombatPlayer::Spare(_) => self.score_displaced_kill(lp, 0, &name),
                 CombatPlayer::Parked(guest) => match self.outer_depth(guest.conn) {
-                    Some(depth) => self.score_displaced_kill(depth, &name),
+                    Some(depth) => self.score_displaced_kill(lp, depth, &name),
                     None => {
-                        self.as_guest(guest.conn, |g, lp| {
-                            g.award_custom_stat("player_kills", 1);
+                        self.as_guest(lp, guest.conn, |g, lp| {
+                            g.award_custom_stat(lp, "player_kills", 1);
                             g.score_player_killed_named(Some(name), true);
                         });
                     }
                 },
             }
         }
-        self.create_wither_rose_by(at, Some(id));
+        self.create_wither_rose_by(lp, at, Some(id));
     }
 
     /// The sweep of the player in place, for the players it reaches: the
     /// damage (`1 + ratio * baseDamage`, plus the enchantments against a
     /// player, scaled by the attack strength) and who hits. The box is set
     /// by the caller.
-    pub(in crate::game::server_side) fn player_sweep(&mut self, base: f32, scale: f32) -> Sweep {
-        let from = self
-            .common
-            .pl
+    pub(in crate::game::server_side) fn player_sweep(&mut self, lp: &mut crate::game::server_side::ServerTurn, base: f32, scale: f32) -> Sweep {
+        let from = lp.common.pl
             .player
             .as_ref()
             .map_or([0.0; 3], |p| [p.position.x, p.position.y, p.position.z]);
         let enchanted_damage =
             self.common
-                .held()
-                .zip(self.common.pl.player.as_ref())
+                .held(&lp.common)
+                .zip(lp.common.pl.player.as_ref())
                 .map(|(held, player)| {
                     let weapon = self.common.item_combat_stack(held);
                     let motion = (player.fall_distance, player.fall_flying);
@@ -636,12 +633,12 @@ impl crate::game::ServerGame<'_> {
             base * scale
         };
         Sweep {
-            attacker: self.server.pl.lan_acting,
-            creative: self.common.pl.creative,
+            attacker: lp.pl.lan_acting,
+            creative: lp.common.pl.creative,
             from,
             damage,
             enchanted_damage,
-            knockback: self.extra_knockback_direction(),
+            knockback: self.extra_knockback_direction(lp),
             team: self.player_team().cloned(),
             hit_box: Aabb::new(Vec3::ZERO, Vec3::ZERO),
             skip: None,
@@ -651,20 +648,20 @@ impl crate::game::ServerGame<'_> {
     /// A sweep from a mob hit reaches the other players. Inside a guest's
     /// turn the host holds the other players (`as_guest`), so it waits for
     /// the turn to end.
-    pub(in crate::game::server_side) fn sweep_other_players(&mut self, sweep: Sweep) {
-        if let Some(collect) = self.server.pl.combat.0.sweeps.as_mut() {
+    pub(in crate::game::server_side) fn sweep_other_players(&mut self, lp: &mut crate::game::server_side::ServerTurn, sweep: Sweep) {
+        if let Some(collect) = lp.pl.combat.0.sweeps.as_mut() {
             collect.push(sweep);
-        } else if self.server.pl.lan_acting.is_some() {
+        } else if lp.pl.lan_acting.is_some() {
             self.server.sweeps.push(sweep);
         } else {
-            self.sweep_players(&sweep);
+            self.sweep_players(lp, &sweep);
         }
     }
 
     /// The sweeps guests' turns put off.
-    pub(in crate::game::server_side) fn flush_sweeps(&mut self) {
+    pub(in crate::game::server_side) fn flush_sweeps(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         for sweep in std::mem::take(&mut self.server.sweeps) {
-            self.sweep_other_players(sweep);
+            self.sweep_other_players(lp, sweep);
         }
     }
 
@@ -672,7 +669,7 @@ impl crate::game::ServerGame<'_> {
     /// closer than 3 blocks (`distanceToSqr < 9`) and not an ally
     /// (`isAlliedTo`), is hurt (`ServerPlayer.canHarmPlayer`: the `pvp` rule)
     /// and pushed 0.4 along the attacker's yaw.
-    pub fn sweep_players(&mut self, sweep: &Sweep) {
+    pub fn sweep_players(&mut self, lp: &mut crate::game::server_side::ServerTurn, sweep: &Sweep) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
@@ -696,18 +693,16 @@ impl crate::game::ServerGame<'_> {
         // The sweep uses the attacking player's source, even for a local body.
         let attacker = match sweep.attacker {
             Some(conn) => self.player_attacker(Some(conn)),
-            None => self
-                .common
-                .pl
+            None => lp.common.pl
                 .player
                 .as_ref()
-                .map(|p| (p.entity_id as u32, self.target_name(Target::Player))),
+                .map(|p| (p.entity_id as u32, self.target_name(lp, Target::Player))),
         };
-        let attacker_id = self.common.pl.player.as_ref().map_or(0, |p| p.entity_id);
-        let attack = self.attack_of(attacker.as_ref().map_or(attacker_id, |(id, _)| *id as i32));
+        let attacker_id = lp.common.pl.player.as_ref().map_or(0, |p| p.entity_id);
+        let attack = self.attack_of(lp, attacker.as_ref().map_or(attacker_id, |(id, _)| *id as i32));
         let land = |g: &mut Self| {
             let damage = if let Some(damage) = &sweep.enchanted_damage {
-                let victim = g.pl.player.as_ref().map(|player| player.entity_id as u32);
+                let victim = lp.common.pl.player.as_ref().map(|player| player.entity_id as u32);
                 g.weapon_enchanted_damage(
                     &damage.weapon,
                     victim.map(|victim| (damage.attacker, victim)),
@@ -725,13 +720,13 @@ impl crate::game::ServerGame<'_> {
                 .map_or("minecraft:player_attack", |damage| {
                     damage.damage_type.as_str()
                 });
-            g.with_attack(attack.clone(), |g, lp| {
+            g.with_attack(lp, attack.clone(), |g, lp| {
                 if let Some((id, name)) = &attacker {
-                    g.note_named_attacker(damage_type, *id, name.clone());
+                    g.note_named_attacker(lp, damage_type, *id, name.clone());
                 }
                 let hurt = g.mob_hits_player_from(damage, sweep.from, damage_type, sweep.creative);
                 if hurt {
-                    g.knock_back_player(0.4, xd, zd, PVP_SOURCE, &attack, damage);
+                    g.knock_back_player(lp, 0.4, xd, zd, PVP_SOURCE, &attack, damage);
                 }
                 hurt
             })
@@ -745,7 +740,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             let Victim::Guest(conn) = victim;
-            if self.guest_struck_by(conn, land).unwrap_or_default() {
+            if self.guest_struck_by(lp, conn, land).unwrap_or_default() {
                 let damage_type = sweep
                     .enchanted_damage
                     .as_ref()
@@ -754,7 +749,7 @@ impl crate::game::ServerGame<'_> {
                     });
                 let source = attack.player_source(damage_type, attack.attacker);
                 let weapon = sweep.enchanted_damage.as_ref().map(|damage| &damage.weapon);
-                self.post_attack(
+                self.post_attack(lp, 
                     id as u32,
                     "minecraft:player",
                     &attack,

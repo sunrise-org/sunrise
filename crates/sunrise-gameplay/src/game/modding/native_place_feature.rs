@@ -7,38 +7,38 @@ impl ServerGame<'_> {
     /// `Feature.place` of `feature` at `pos` in the level in place: the feature's own report of
     /// success. Blocks it set before reporting `false` are kept, as the command keeps them.
     pub(in crate::game) fn level_place_feature(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         feature: &str,
         pos: [i32; 3],
     ) -> Result<bool, PlaceFeatureRefusal> {
-        self.place_feature_by_id(level, feature, pos, false)
+        self.place_feature_by_id(lp, level, feature, pos, false)
     }
 
     /// `PlacedFeature.place` of `placed_feature` at `pos` in the level in place:
     /// its modifiers from `pos`, then its feature at each position.
     /// `Ok(false)` when no position remains or every feature invocation reports failure.
     pub(in crate::game) fn level_place_placed_feature(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         placed_feature: &str,
         pos: [i32; 3],
     ) -> Result<bool, PlaceFeatureRefusal> {
-        self.place_feature_by_id(level, placed_feature, pos, true)
+        self.place_feature_by_id(lp, level, placed_feature, pos, true)
     }
 
     /// The refusals and the placement both calls share; `placed` picks the registry.
     fn place_feature_by_id(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         feature: &str,
         pos: [i32; 3],
         placed: bool,
     ) -> Result<bool, PlaceFeatureRefusal> {
-        match self.native_level_world_result(level) {
+        match self.native_level_world_result(lp, level) {
             Err(LevelReadError::Unavailable) => return Err(PlaceFeatureRefusal::Client),
             Err(_) => return Err(PlaceFeatureRefusal::Stale),
-            Ok(_) if level.dimension() != self.common.lv.dim.key() => {
+            Ok(_) if level.dimension() != lp.common.lv.dim.key() => {
                 return Err(PlaceFeatureRefusal::NotInPlace);
             }
             Ok(_) => {}
@@ -50,8 +50,8 @@ impl ServerGame<'_> {
         // write gate at `pos` (height, a carrier fence).
         let (cx, cz) = (pos[0] >> 4, pos[2] >> 4);
         let ring_loaded = (cx - 1..=cx + 1)
-            .all(|x| (cz - 1..=cz + 1).all(|z| self.common.lv.world.chunks.contains_key(&(x, z))));
-        if !ring_loaded || !self.native_level_write_allowed(level, pos) {
+            .all(|x| (cz - 1..=cz + 1).all(|z| lp.common.lv.world.chunks.contains_key(&(x, z))));
+        if !ring_loaded || !self.native_level_write_allowed(lp, level, pos) {
             return Err(PlaceFeatureRefusal::NotLoaded);
         }
         // The live features the world installed as it opened, as `/place feature` reads them.
@@ -73,7 +73,7 @@ impl ServerGame<'_> {
         }
         let at = sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]);
         let answer = self
-            .with_level(|b, level, ticks| {
+            .with_level(lp, |b, level, ticks| {
                 if placed {
                     b.place_placed_feature(level, ticks, feature, at)
                         .map(|result| result.map_err(|_| PlaceFeatureRefusal::BiomeFilter))
@@ -82,7 +82,7 @@ impl ServerGame<'_> {
                 }
             })
             .ok_or(PlaceFeatureRefusal::UnknownFeature)?;
-        let _ = self.server_process_level_events();
+        let _ = self.server_process_level_events(lp);
         answer
     }
 }

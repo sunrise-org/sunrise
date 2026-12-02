@@ -11,8 +11,8 @@ pub(super) const FLOOR: i32 = 63;
 impl ServerGame<'_> {
     /// Replace the level with a fresh one seeded `seed`: the chunks within `radius` of the
     /// origin, plains, lit by the sky, with the floor, and no entity or block entity.
-    pub(super) fn hot_level(&mut self, seed: i64, radius: i32) -> Result<()> {
-        self.common.lv.world =
+    pub(super) fn hot_level(&mut self, lp: &mut crate::game::server_side::ServerTurn, seed: i64, radius: i32) -> Result<()> {
+        lp.common.lv.world =
             sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, seed);
         let plains = u32::from(world_biomes!(self).id("minecraft:plains"));
         for cx in -radius..=radius {
@@ -26,33 +26,32 @@ impl ServerGame<'_> {
                     );
                     section.light = sunrise_level::chunk::Light::Uniform(15 << 4);
                 }
-                self.common
-                    .lv
+                lp.common.lv
                     .world
                     .chunks
                     .insert((cx, cz), Arc::new(chunk));
             }
         }
-        self.common.lv.block_ticks = Ticks::new(0);
-        self.server.lv.tick_chunks.clear();
-        self.sync_tick_chunks();
-        self.common.lv.entities.mobs.clear();
-        self.common.lv.entities.dropped.clear();
-        self.common.lv.entities.orbs.clear();
-        self.server.lv.hoppers.clear();
-        self.common.lv.level_events.clear();
+        lp.common.lv.block_ticks = Ticks::new(0);
+        lp.lv.tick_chunks.clear();
+        self.sync_tick_chunks(lp);
+        lp.common.lv.entities.mobs.clear();
+        lp.common.lv.entities.dropped.clear();
+        lp.common.lv.entities.orbs.clear();
+        lp.lv.hoppers.clear();
+        lp.common.lv.level_events.clear();
         self.common.ui.rules = Default::default();
-        self.common.lv.dim = super::super::Dim::Overworld;
-        self.common.lv.world.shape = self.common.lv.dim.shape();
+        lp.common.lv.dim = super::super::Dim::Overworld;
+        lp.common.lv.world.shape = lp.common.lv.dim.shape();
         self.common.ui.difficulty = 2;
         self.common.level.seed = seed;
         self.server.rand_sequences = Default::default();
-        self.common.lv.world.game_time = 0;
-        self.common.lv.world.day_time = 6000;
+        lp.common.lv.world.game_time = 0;
+        lp.common.lv.world.day_time = 6000;
         for cx in -radius..=radius {
             for cz in -radius..=radius {
                 let (x, z) = (cx * 16, cz * 16);
-                self.hot_command(&format!(
+                self.hot_command(lp, &format!(
                     "fill {x} {FLOOR} {z} {} {FLOOR} {} minecraft:stone",
                     x + 15,
                     z + 15
@@ -61,24 +60,24 @@ impl ServerGame<'_> {
         }
         // A server ticks only the chunks someone holds: no player is here, so they are forced.
         // The level before this one may have left its own forced (the command fails with none).
-        self.run_command_quietly("forceload remove all");
+        self.run_command_quietly(lp, "forceload remove all");
         // Set the tickets without the live command's load barrier. This fixture supplies its
         // own columns and leaves streaming paused; the outer ring has no complete 3x3.
         for cx in -radius..=radius {
             for cz in -radius..=radius {
-                self.server.lv.streaming.set_forced(cx, cz, true);
+                lp.lv.streaming.set_forced(cx, cz, true);
             }
         }
         for rule in ["spawn_mobs", "advance_time", "advance_weather"] {
-            self.hot_command(&format!("gamerule {rule} false"))?;
+            self.hot_command(lp, &format!("gamerule {rule} false"))?;
         }
         Ok(())
     }
 
     /// A setup command that must succeed; its failure message is the error.
-    pub(super) fn hot_command(&mut self, command: &str) -> Result<()> {
+    pub(super) fn hot_command(&mut self, lp: &mut crate::game::server_side::ServerTurn, command: &str) -> Result<()> {
         let outer = self.server.chat_capture.replace(Vec::new());
-        let ran = self.run_command(command);
+        let ran = self.run_command(lp, command);
         let said = std::mem::replace(&mut self.server.chat_capture, outer).unwrap_or_default();
         if ran {
             return Ok(());

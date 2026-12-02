@@ -12,24 +12,24 @@ pub(in crate::game) use mod_api::{
 };
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn server_lifecycle_open_at(&mut self, epoch: WorldEpoch) {
+    pub(in crate::game) fn server_lifecycle_open_at(&mut self, lp: &mut crate::game::server_side::ServerTurn, epoch: WorldEpoch) {
         self.server.levels.0.active_closed = false;
         if self
             .server
             .levels
             .0
-            .incarnation(self.common.lv.dim)
+            .incarnation(lp.common.lv.dim)
             .is_none()
         {
-            self.server.levels.0.open_incarnation(self.common.lv.dim);
+            self.server.levels.0.open_incarnation(lp.common.lv.dim);
         }
         self.clear_composter_randoms();
-        self.reset_entity_residency();
+        self.reset_entity_residency(lp);
         self.common.entity_initialization = Default::default();
         self.common.attachment_indexes.clear();
         self.common.creatures.custom_spawners.clear();
         self.common.passages.retire_world();
-        self.clear_all_async_chunk_requests();
+        self.clear_all_async_chunk_requests(lp);
         self.close_all_saved_chunk_readers();
         self.close_all_detached_generators();
         let authority = self.common.options.execution_role.native_authority();
@@ -49,11 +49,11 @@ impl crate::game::ServerGame<'_> {
     /// `close_loaded_levels_for_stop` closes each loaded level).
     /// Idempotent and safe on every exit path (orderly close, failed open,
     /// tick failure or panic, save failure, and client disconnect).
-    pub(in crate::game) fn server_lifecycle_world_closed(&mut self) {
+    pub(in crate::game) fn server_lifecycle_world_closed(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         self.server.levels.0.clear();
-        self.finish_world_closed_common(
+        self.finish_world_closed_common(lp, 
             |game, lp| {
-                game.clear_all_async_chunk_requests();
+                game.clear_all_async_chunk_requests(lp);
                 game.close_all_saved_chunk_readers();
                 game.close_all_detached_generators();
             },
@@ -62,7 +62,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn drain_due_tasks(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
     ) -> Option<Box<dyn std::any::Any + Send>> {
         run_all(
             self,
@@ -73,14 +73,14 @@ impl crate::game::ServerGame<'_> {
                 let Some(mod_id) = owner else {
                     // Engine-owned work still follows the server's own failure policy.
                     let _: Result<(), std::convert::Infallible> =
-                        game.storage_transaction(|game, lp, _| {
-                            task(game);
+                        game.storage_transaction(lp, |game, lp, _| {
+                            task(&mut crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp });
                             Ok(())
                         });
                     return;
                 };
                 if let Err(panic) =
-                    CallbackOwner::call_scheduled_task(mod_id, game, |game| task(game))
+                    CallbackOwner::call_scheduled_task(mod_id, &mut crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }, |game| task(game))
                 {
                     report_failure(mod_id, &panic);
                     if let Some(serving) = &game.server.serving {
@@ -91,7 +91,7 @@ impl crate::game::ServerGame<'_> {
         )
     }
 
-    pub fn native_lifecycle_server_tick_start(&mut self, world_running: bool) {
+    pub fn native_lifecycle_server_tick_start(&mut self, lp: &mut crate::game::server_side::ServerTurn, world_running: bool) {
         if let Some((context, phase)) = self
             .common
             .native_lifecycle
@@ -100,7 +100,7 @@ impl crate::game::ServerGame<'_> {
             self.native_console_lines();
             self.native_server_tick(&context, phase);
             // Tasks come due after the start phase. Only unattributed engine panics unwind.
-            if let Some(payload) = self.drain_due_tasks() {
+            if let Some(payload) = self.drain_due_tasks(lp) {
                 std::panic::resume_unwind(payload);
             }
         }
@@ -137,11 +137,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// An errored tick returned at `result?` before this site.
-    pub fn native_lifecycle_server_tick_end(&mut self, paused: bool) {
+    pub fn native_lifecycle_server_tick_end(&mut self, lp: &mut crate::game::server_side::ServerTurn, paused: bool) {
         if let Some((context, phase)) = self.common.native_lifecycle.server_tick_end(paused) {
             self.native_server_tick(&context, phase);
             // Drain tasks due this tick, including delay 0 scheduled during the tick body or end hook.
-            if let Some(payload) = self.drain_due_tasks() {
+            if let Some(payload) = self.drain_due_tasks(lp) {
                 std::panic::resume_unwind(payload);
             }
         }

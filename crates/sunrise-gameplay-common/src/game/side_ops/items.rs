@@ -20,13 +20,13 @@ pub trait ItemsSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_emit_consume(&mut self, consumable: &ItemConsumable, stack: &ItemStack, count: i32) {
-        <Self::State as SideOps>::side_emit_consume(self, consumable, stack, count)
+    fn side_emit_consume(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, consumable: &ItemConsumable, stack: &ItemStack, count: i32) {
+        <Self::State as SideOps>::side_emit_consume(lp, self, consumable, stack, count)
     }
 
     #[inline(always)]
     fn side_move_bobber_response(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         id: u32,
         position: Vec3,
         ground: &mut sunrise_world::ground_support::GroundState,
@@ -34,7 +34,7 @@ pub trait ItemsSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         moved: Vec3,
         velocity: &mut Vec3,
     ) {
-        <Self::State as SideOps>::side_move_bobber_response(
+        <Self::State as SideOps>::side_move_bobber_response(lp, 
             self, id, position, ground, wanted, moved, velocity,
         )
     }
@@ -60,8 +60,8 @@ pub trait ItemsSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_bucket_liquid_user_entity_id(&self) -> Option<u32> {
-        <Self::State as SideOps>::side_bucket_liquid_user_entity_id(self)
+    fn side_bucket_liquid_user_entity_id(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<u32> {
+        <Self::State as SideOps>::side_bucket_liquid_user_entity_id(lp, self)
     }
 
     #[inline(always)]
@@ -75,18 +75,18 @@ pub trait ItemsSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_acting_player_ref(&self) -> Option<mod_api::PlayerRef> {
-        <Self::State as SideOps>::side_acting_player_ref(self)
+    fn side_acting_player_ref(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<mod_api::PlayerRef> {
+        <Self::State as SideOps>::side_acting_player_ref(lp, self)
     }
 
     #[inline(always)]
-    fn side_destroy_progress_player_ref(&self) -> Option<mod_api::PlayerRef> {
-        <Self::State as SideOps>::side_destroy_progress_player_ref(self)
+    fn side_destroy_progress_player_ref(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<mod_api::PlayerRef> {
+        <Self::State as SideOps>::side_destroy_progress_player_ref(lp, self)
     }
 
     #[inline(always)]
-    fn side_current_level_ref(&self) -> Option<mod_api::LevelRef> {
-        <Self::State as SideOps>::side_current_level_ref(self)
+    fn side_current_level_ref(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<mod_api::LevelRef> {
+        <Self::State as SideOps>::side_current_level_ref(lp, self)
     }
 }
 impl<'__sg, T: crate::game::SideGame<'__sg>> ItemsSideGameExt<'__sg> for T {}
@@ -100,13 +100,13 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     fn side_command_hook_rotation(game: &Self::Game<'_>, id: u32) -> Option<[f32; 2]>;
     fn side_fishing_hook_on_ground(game: &Self::Game<'_>, id: u32) -> Option<bool>;
 
-    fn side_emit_consume(
+    fn side_emit_consume(lp: &mut crate::game::Turn<Self::TurnSide>, 
         game: &mut Self::Game<'_>,
         consumable: &ItemConsumable,
         stack: &ItemStack,
         count: i32,
     );
-    fn side_move_bobber_response(
+    fn side_move_bobber_response(lp: &mut crate::game::Turn<Self::TurnSide>, 
         game: &mut Self::Game<'_>,
         id: u32,
         position: Vec3,
@@ -119,10 +119,10 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     fn side_on_start_using_item(game: &mut Self::Game<'_>, stack: &ItemStack);
     fn side_apply_use_cooldown(game: &mut Self::Game<'_>, stack: &ItemStack);
     fn side_item_pick(game: &Self::Game<'_>) -> Option<Hit>;
-    fn side_bucket_liquid_user_entity_id(game: &Self::Game<'_>) -> Option<u32>;
+    fn side_bucket_liquid_user_entity_id(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<u32>;
     fn side_in_rain(game: &mut Self::Game<'_>, at: Vec3, top: f64) -> bool;
     fn side_projectile_player_uuid(game: &mut Self::Game<'_>) -> Option<u128>;
-    fn side_acting_player_ref(game: &Self::Game<'_>) -> Option<mod_api::PlayerRef>;
-    fn side_destroy_progress_player_ref(game: &Self::Game<'_>) -> Option<mod_api::PlayerRef>;
-    fn side_current_level_ref(game: &Self::Game<'_>) -> Option<mod_api::LevelRef>;
+    fn side_acting_player_ref(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<mod_api::PlayerRef>;
+    fn side_destroy_progress_player_ref(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<mod_api::PlayerRef>;
+    fn side_current_level_ref(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<mod_api::LevelRef>;
 }

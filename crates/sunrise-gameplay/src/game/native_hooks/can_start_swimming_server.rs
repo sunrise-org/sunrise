@@ -3,22 +3,22 @@ use mod_api::SwimmingCheck;
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_ask_swim_eligibility(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         check: SwimmingCheck,
     ) -> Option<bool> {
-        let uuid = self.server.pl.lan_acting_uuid.or_else(|| {
+        let uuid = lp.pl.lan_acting_uuid.or_else(|| {
             self.common
                 .level
                 .player_uuid
                 .map(sunrise_sim::lan::playerdata::ints_uuid)
         })?;
         let player = self.player(uuid)?;
-        if Some(player.entity().id()) != self.common.pl.player.as_ref().map(|p| p.entity_id as u32)
+        if Some(player.entity().id()) != lp.common.pl.player.as_ref().map(|p| p.entity_id as u32)
         {
             return None;
         }
         let mut answer = None;
-        self.native_can_start_swimming(player, LogicalSide::Server, check, &mut answer);
+        self.native_can_start_swimming(lp, player, LogicalSide::Server, check, &mut answer);
         answer
     }
 }

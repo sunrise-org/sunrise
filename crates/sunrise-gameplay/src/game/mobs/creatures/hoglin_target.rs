@@ -3,14 +3,12 @@ use super::{Vec3, Who};
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn hoglin_attack_target(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         mob: u32,
         target: Who,
         player: Option<u32>,
     ) {
-        let places: Vec<(u32, Vec3)> = self
-            .common
-            .lv
+        let places: Vec<(u32, Vec3)> = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -26,22 +24,20 @@ impl crate::game::ServerGame<'_> {
             Who::Mob(id) => places.iter().find(|(i, _)| *i == id).map(|(_, p)| *p),
             Who::Player => {
                 let connection = if current { current_player } else { player };
-                let id = u32::try_from(self.player_entity_id_by_connection(connection)?).ok()?;
+                let id = u32::try_from(self.player_entity_id_by_connection(lp, connection)?).ok()?;
                 let epoch = self.common.native_lifecycle.epoch()?;
                 let p = self.entity_position(mod_api::EntityRef::new(epoch, id))?;
                 Some(Vec3::new(p[0], p[1], p[2]))
             }
         };
-        let proposal = self
-            .common
-            .lv
+        let proposal = lp.common.lv
             .entities
             .mobs
             .iter()
             .find(|m| m.core.id == mob)
             .and_then(|m| sunrise_sim::mobs::piglin::receive_attack_target(m, target, position));
         if let Some(target) = proposal {
-            self.set_event_ai_target(mob, Some(target), player);
+            self.set_event_ai_target(lp, mob, Some(target), player);
         }
     }
 }

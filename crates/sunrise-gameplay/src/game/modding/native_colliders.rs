@@ -44,20 +44,20 @@ impl crate::game::ServerGame<'_> {
     /// The entity id a handle names when it may carry a collider: a server entity that is
     /// not a player.
     pub(in crate::game::server_side) fn collider_holder(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: EntityRef,
     ) -> Result<u32, ColliderError> {
         if !self.common.is_logical_server() {
             return Err(ColliderError::StaleEntity);
         }
-        match self.native_entity_target(entity) {
+        match self.native_entity_target(lp, entity) {
             None | Some(Target::Player | Target::Guest(_)) => Err(ColliderError::StaleEntity),
             Some(_) => Ok(entity.id()),
         }
     }
 
-    pub(in crate::game) fn entity_collider(&self, entity: EntityRef) -> Option<Collider> {
-        let id = self.collider_holder(entity).ok()?;
+    pub(in crate::game) fn entity_collider(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<Collider> {
+        let id = self.collider_holder(lp, entity).ok()?;
         self.common
             .entity_attachments
             .collider(id)
@@ -65,11 +65,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn entity_set_collider(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         collider: Option<Collider>,
     ) -> Result<(), ColliderError> {
-        let id = self.collider_holder(entity)?;
+        let id = self.collider_holder(lp, entity)?;
         let Some(collider) = collider else {
             if self.common.entity_attachments.remove_collider(id) {
                 self.server.collider_changes.push(ColliderChange {
@@ -81,7 +81,7 @@ impl crate::game::ServerGame<'_> {
         };
         let state = ColliderState::from_api(&collider)?;
         let previous = self.common.entity_attachments.collider(id).cloned();
-        let level = self.common.lv.dim;
+        let level = lp.common.lv.dim;
         self.common
             .entity_attachments
             .insert_collider(id, level, state.clone());
@@ -93,11 +93,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn entity_set_collider_pose(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         pose: ColliderPose,
     ) -> Result<(), ColliderError> {
-        let id = self.collider_holder(entity)?;
+        let id = self.collider_holder(lp, entity)?;
         let pose = normalize_pose(pose)?;
         let Some(entry) = self.common.entity_attachments.collider_mut(id) else {
             return Err(ColliderError::NoCollider);
@@ -114,34 +114,34 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Reads the collider a saved entity carried. A malformed one is dropped with a log line.
-    pub fn load_saved_collider(&mut self, id: u32, tag: &Tag) {
+    pub fn load_saved_collider(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, tag: &Tag) {
         let Some(saved) = tag.get(SAVE_KEY) else {
             return;
         };
         if let Some(state) = ColliderState::from_nbt(saved) {
             self.common
                 .entity_attachments
-                .insert_collider(id, self.common.lv.dim, state);
+                .insert_collider(id, lp.common.lv.dim, state);
         } else {
             log::warn!("Sunrise: dropped a malformed saved collider of entity {id}");
         }
     }
 
     /// Where the collider entity `id` is, in the server level in place.
-    pub fn collider_origin(&self, id: u32) -> Option<Vec3> {
-        let at = self.target_position(self.level_entity(id as i32)?)?;
+    pub fn collider_origin(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<Vec3> {
+        let at = self.target_position(lp, self.level_entity(lp, id as i32)?)?;
         Some(Vec3::new(at[0], at[1], at[2]))
     }
 
     /// Every entity in the vehicle stack the entity `id` is in on the server.
-    pub fn vehicle_stack(&self, id: u32) -> Vec<u32> {
+    pub fn vehicle_stack(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Vec<u32> {
         let Some(epoch) = self.common.native_lifecycle.epoch() else {
             return vec![id];
         };
         let entity = EntityRef::new(epoch, id);
-        let root = self.entity_root_vehicle(entity).unwrap_or(entity);
+        let root = self.entity_root_vehicle(lp, entity).unwrap_or(entity);
         let mut stack = vec![root.id()];
-        let _ = self.entity_visit_indirect_passengers(root, &mut |rider| {
+        let _ = self.entity_visit_indirect_passengers(lp, root, &mut |rider| {
             stack.push(rider.id());
             ControlFlow::Continue(())
         });
@@ -153,22 +153,22 @@ impl crate::game::ServerGame<'_> {
 
     /// The frame the collider of entity `id` has now on the server.
     pub(in crate::game) fn collider_now_frame(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<sunrise_core::geometry::oriented::Frame> {
         let state = self.common.entity_attachments.collider(id)?;
-        Some(state.frame(self.collider_origin(id)?))
+        Some(state.frame(self.collider_origin(lp, id)?))
     }
 
     /// Calls `f` with each collider of the server level in place.
     pub(in crate::game::server_side) fn each_collider(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         mut f: impl FnMut(u32, &ColliderState) -> bool,
     ) -> bool {
         for id in self
             .common
             .entity_attachments
-            .colliders_in(self.common.lv.dim)
+            .colliders_in(lp.common.lv.dim)
         {
             if let Some(entry) = self.common.entity_attachments.collider(id)
                 && !f(id, entry)
@@ -180,21 +180,21 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Whether the entity `id` is in no vehicle stack but its own.
-    pub(in crate::game::server_side) fn is_alone(&self, id: u32) -> bool {
+    pub(in crate::game::server_side) fn is_alone(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
         let Some(epoch) = self.common.native_lifecycle.epoch() else {
             return true;
         };
         let entity = EntityRef::new(epoch, id);
-        self.entity_is_passenger(entity) == Some(false)
-            && self.entity_is_vehicle(entity) == Some(false)
+        self.entity_is_passenger(lp, entity) == Some(false)
+            && self.entity_is_vehicle(lp, entity) == Some(false)
     }
 
     /// Whether `kept` is still the vehicle stack of the entity `id`.
-    pub(in crate::game::server_side) fn stack_is(&self, id: u32, kept: &[u32]) -> bool {
+    pub(in crate::game::server_side) fn stack_is(&self, lp: &crate::game::server_side::ServerTurn, id: u32, kept: &[u32]) -> bool {
         if kept == [id] {
-            self.is_alone(id)
+            self.is_alone(lp, id)
         } else {
-            let mut now = self.vehicle_stack(id);
+            let mut now = self.vehicle_stack(lp, id);
             let mut kept = kept.to_vec();
             now.sort_unstable();
             kept.sort_unstable();
@@ -203,11 +203,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The colliders of the server level in place, where they stand now.
-    pub fn placed_moving_colliders(&mut self) -> sunrise_world::moving_colliders::Prepared {
+    pub fn placed_moving_colliders(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> sunrise_world::moving_colliders::Prepared {
         use sunrise_world::moving_colliders::{Placed, Prepared};
-        let level = self.common.lv.dim;
+        let level = lp.common.lv.dim;
         let mut any = false;
-        self.each_collider(|_, _| {
+        self.each_collider(lp, |_, _| {
             any = true;
             false
         });
@@ -217,10 +217,10 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(kept) = self.common.collider_placements.0.get(&level) {
             let mut at = 0;
-            let same = self.each_collider(|id, state| {
+            let same = self.each_collider(lp, |id, state| {
                 let key = kept.keys.get(at);
                 at += 1;
-                let Some(origin) = self.collider_origin(id) else {
+                let Some(origin) = self.collider_origin(lp, id) else {
                     return false;
                 };
                 key.is_some_and(|key| {
@@ -237,8 +237,8 @@ impl crate::game::ServerGame<'_> {
         let mut keys = Vec::new();
         let mut placed = Vec::new();
         self.each_collider(|id, state| {
-            if let Some(origin) = self.collider_origin(id) {
-                let stack = self.vehicle_stack(id);
+            if let Some(origin) = self.collider_origin(lp, id) {
+                let stack = self.vehicle_stack(lp, id);
                 keys.push(PlacementKey {
                     id,
                     serial: state.serial(),
@@ -277,10 +277,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The server level in place, including the world lifetime and runtime level generation.
-    pub fn collider_level(&self) -> Option<mod_api::LevelRef> {
+    pub fn collider_level(&self, lp: &crate::game::server_side::ServerTurn) -> Option<mod_api::LevelRef> {
         Some(self.level_ref(
             self.common.native_lifecycle.epoch()?,
-            self.common.lv.dim.key(),
+            lp.common.lv.dim.key(),
         ))
     }
 
@@ -288,16 +288,16 @@ impl crate::game::ServerGame<'_> {
     pub fn in_this_levels_colliders<R>(&mut self, lp: &mut crate::game::server_side::ServerTurn, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R) -> R {
         use sunrise_world::moving_colliders::{HistoryScope, Scope};
 
-        let level = self.collider_level();
+        let level = self.collider_level(lp);
         if level.is_some_and(Scope::covers) {
             return f(self, lp);
         }
-        let placed = self.placed_moving_colliders();
+        let placed = self.placed_moving_colliders(lp);
         let history = self
             .server
             .collider_histories
             .0
-            .get(&self.common.lv.dim)
+            .get(&lp.common.lv.dim)
             .cloned();
         let _history = HistoryScope::replace(history);
         let _scope = Scope::enter_level(level, placed);
@@ -306,10 +306,10 @@ impl crate::game::ServerGame<'_> {
 
     /// Records the level's colliders as its tick begins into the level's history and answers it.
     pub(in crate::game::server_side) fn collider_history(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         placed: &sunrise_world::moving_colliders::Prepared,
     ) -> Option<std::rc::Rc<std::cell::RefCell<sunrise_world::moving_colliders::History>>> {
-        let level = self.common.lv.dim;
+        let level = lp.common.lv.dim;
         if placed.is_empty() {
             self.server.collider_histories.0.remove(&level);
             return None;
@@ -327,7 +327,7 @@ impl crate::game::ServerGame<'_> {
 
     /// Sends what changed this tick to the clients that track each entity and have the
     /// channel, except those whose whole collider `fresh` is about to send.
-    pub(in crate::game) fn flush_collider_sync(&mut self, fresh: &HashSet<(u128, u32)>) {
+    pub(in crate::game) fn flush_collider_sync(&mut self, lp: &mut crate::game::server_side::ServerTurn, fresh: &HashSet<(u128, u32)>) {
         let changes = std::mem::take(&mut self.server.collider_changes);
         for change in changes {
             let senders = self.server.lan.as_ref().map_or_else(Vec::new, |host| {
@@ -355,10 +355,10 @@ impl crate::game::ServerGame<'_> {
                         None => state.messages(entity),
                     };
                     for message in &messages {
-                        self.send_collider_sync(&senders, message);
+                        self.send_collider_sync(lp, &senders, message);
                     }
                     if previous.is_some_and(|old| old.pose() != state.pose()) {
-                        self.send_collider_sync(
+                        self.send_collider_sync(lp, 
                             &senders,
                             &Message::Pose {
                                 entity,
@@ -369,7 +369,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 ColliderUpdate::Pose(pose) => {
-                    self.send_collider_sync(
+                    self.send_collider_sync(lp, 
                         &senders,
                         &Message::Pose {
                             entity,
@@ -379,7 +379,7 @@ impl crate::game::ServerGame<'_> {
                     );
                 }
                 ColliderUpdate::Clear => {
-                    self.send_collider_sync(&senders, &Message::Clear { entity })
+                    self.send_collider_sync(lp, &senders, &Message::Clear { entity })
                 }
             }
         }
@@ -387,7 +387,7 @@ impl crate::game::ServerGame<'_> {
 
     /// The whole collider of the entity `id` to one player who started tracking it.
     pub(in crate::game) fn send_collider_snapshot(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         sender: &sunrise_sim::lan::conn::PlayerSender,
         id: u32,
     ) {
@@ -396,12 +396,12 @@ impl crate::game::ServerGame<'_> {
         };
         let messages = entry.messages(id);
         for message in &messages {
-            self.send_collider_sync(std::slice::from_ref(sender), message);
+            self.send_collider_sync(lp, std::slice::from_ref(sender), message);
         }
     }
 
     pub(in crate::game) fn send_collider_sync(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         senders: &[sunrise_sim::lan::conn::PlayerSender],
         message: &Message,
     ) {
@@ -409,7 +409,7 @@ impl crate::game::ServerGame<'_> {
         use sunrise_sim::raw_payloads::Endpoint;
         let body = collider_sync::encode(message);
         for sender in senders {
-            let sent = self.queue_current_payload(
+            let sent = self.queue_current_payload(lp, 
                 Endpoint::server(sender.clone()),
                 &PayloadId(collider_sync::CHANNEL.into()),
                 PayloadBytes(body.clone()),

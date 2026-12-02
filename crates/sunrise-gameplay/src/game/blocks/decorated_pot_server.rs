@@ -12,8 +12,8 @@ use {
 impl ServerGame<'_> {
     /// `DecoratedPotBlockEntity.loadAdditional`: command edits and BlockInput
     /// loading write back to the same saved tag that live pot interactions use.
-    pub(in crate::game) fn set_pot_data(&mut self, pos: [i32; 3], input: &Tag) -> Option<bool> {
-        let before = self.common.pot_data(pos)?;
+    pub(in crate::game) fn set_pot_data(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], input: &Tag) -> Option<bool> {
+        let before = self.common.pot_data(&lp.common, pos)?;
         let mut input = input.clone();
         if let Tag::Compound(map) = &mut input {
             for key in ["id", "x", "y", "z"] {
@@ -25,18 +25,18 @@ impl ServerGame<'_> {
             map.remove(&"keepPacked".into());
         }
         let changed = tag != before;
-        spill::put_saved_entity(&mut self.common.lv.world, pos, tag);
-        self.mark_block_entity_updated((pos[0], pos[1], pos[2]));
+        spill::put_saved_entity(&mut lp.common.lv.world, pos, tag);
+        self.mark_block_entity_updated(lp, (pos[0], pos[1], pos[2]));
         Some(changed)
     }
     /// The pot's saved tag at `pos` with its loot unpacked (a new one for a
     /// pot without), or None when no pot is there.
-    pub(in crate::game) fn pot_tag(&mut self, pos: [i32; 3]) -> Option<Tag> {
-        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+    pub(in crate::game) fn pot_tag(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) -> Option<Tag> {
+        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         if &*self.common.res.facts().get(state).name != "minecraft:decorated_pot" {
             return None;
         }
-        let mut tag = spill::saved_entity(&self.common.lv.world, pos).unwrap_or_else(|| {
+        let mut tag = spill::saved_entity(&lp.common.lv.world, pos).unwrap_or_else(|| {
             Tag::compound([
                 ("id", Tag::String("minecraft:decorated_pot".into())),
                 ("x", Tag::Int(pos[0])),
@@ -48,7 +48,7 @@ impl ServerGame<'_> {
         unpack_loot(
             &mut tag,
             loot.as_deref(),
-            &mut self.common.lv.world.random,
+            &mut lp.common.lv.world.random,
             &mut self.server.rand_sequences,
             self.common.level.seed,
             self.common.res.items(),
@@ -58,7 +58,7 @@ impl ServerGame<'_> {
     }
     /// The pot's item or empty-hand method, on the captured block state.
     pub(in crate::game::server_side) fn use_decorated_pot(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: sunrise_world::registry::BlockStateId,
         held: Option<&ItemStack>,
@@ -69,7 +69,7 @@ impl ServerGame<'_> {
             return None;
         }
         if matches!(branch, sunrise_world::level::UseBranch::WithoutItem) {
-            let current = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+            let current = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
             if &*self.common.res.facts().get(current).name != "minecraft:decorated_pot" {
                 return Some(Answer::Pass);
             }
@@ -79,12 +79,12 @@ impl ServerGame<'_> {
                 1.0,
                 1.0,
             );
-            self.block_entity_event(pos, 1, WOBBLE_NEGATIVE);
-            self.lan_block_event(pos, 1, WOBBLE_NEGATIVE);
-            self.post_block_game_event("minecraft:block_change", pos, Some(Who::Player), None);
+            self.block_entity_event(lp, pos, 1, WOBBLE_NEGATIVE);
+            self.lan_block_event(lp, pos, 1, WOBBLE_NEGATIVE);
+            self.post_block_game_event(lp, "minecraft:block_change", pos, Some(Who::Player), None);
             return Some(Answer::Success);
         }
-        let Some(mut tag) = self.pot_tag(pos) else {
+        let Some(mut tag) = self.pot_tag(lp, pos) else {
             return Some(Answer::Pass);
         };
         let mut pot_item = tag.get("item").and_then(save::item_from_nbt);
@@ -94,13 +94,13 @@ impl ServerGame<'_> {
         });
         let center = pos.map(|v| f64::from(v) + 0.5);
         let Some(stack) = insertable else {
-            spill::put_saved_entity(&mut self.common.lv.world, pos, tag);
+            spill::put_saved_entity(&mut lp.common.lv.world, pos, tag);
             return Some(Answer::TryWithEmptyHand);
         };
         let stack = stack.clone();
-        self.block_entity_event(pos, 1, WOBBLE_POSITIVE);
-        self.lan_block_event(pos, 1, WOBBLE_POSITIVE);
-        self.award_stat("used", &stack.item, 1);
+        self.block_entity_event(lp, pos, 1, WOBBLE_POSITIVE);
+        self.lan_block_event(lp, pos, 1, WOBBLE_POSITIVE);
+        self.award_stat(lp, "used", &stack.item, 1);
         // consumeAndReturn(1): one item goes in (a creative player keeps theirs).
         let inserted = match &mut pot_item {
             Some(p) => {
@@ -119,10 +119,10 @@ impl ServerGame<'_> {
                 save::item_to_nbt(item, self.common.res.items()),
             );
         }
-        spill::put_saved_entity(&mut self.common.lv.world, pos, tag);
+        spill::put_saved_entity(&mut lp.common.lv.world, pos, tag);
         // The sherds and item go to the guests (BlockEntityData).
-        self.mark_block_entity_updated((pos[0], pos[1], pos[2]));
-        self.consume_held();
+        self.mark_block_entity_updated(lp, (pos[0], pos[1], pos[2]));
+        self.consume_held(lp);
         self.server_play_sound(
             "minecraft:block.decorated_pot.insert",
             center,
@@ -132,7 +132,7 @@ impl ServerGame<'_> {
         // ServerLevel.sendParticles(DUST_PLUME, x + 0.5, y + 1.2, z + 0.5, 7, 0, 0, 0, 0).
         let plume_at = [center[0], f64::from(pos[1]) + 1.2, center[2]];
         self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-            dimension: self.common.lv.dim.id(),
+            dimension: lp.common.lv.dim.id(),
             particle: sunrise_sim::lan::server_effects::ServerParticle::simple(
                 ParticleType::DustPlume,
             ),
@@ -143,7 +143,7 @@ impl ServerGame<'_> {
             randomization: 0,
             except: None,
         });
-        self.post_block_game_event("minecraft:block_change", pos, Some(Who::Player), None);
+        self.post_block_game_event(lp, "minecraft:block_change", pos, Some(Who::Player), None);
         Some(Answer::Success)
     }
 }

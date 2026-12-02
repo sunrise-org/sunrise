@@ -4,11 +4,11 @@ use sunrise_sim::lan::guest::{Guest, LiveGuestView};
 
 impl crate::game::ServerGame<'_> {
     /// Menu metadata stays on the guest while the game borrows their body and hands.
-    pub(in crate::game) fn live_guest_view<'a>(&'a self, g: &'a Guest) -> LiveGuestView<'a> {
-        if self.server.pl.lan_acting != Some(g.conn) {
+    pub(in crate::game) fn live_guest_view<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, g: &'a Guest) -> LiveGuestView<'a> {
+        if lp.pl.lan_acting != Some(g.conn) {
             return LiveGuestView::from_guest(g);
         }
-        let motion = self.common.pl.player.as_ref();
+        let motion = lp.common.pl.player.as_ref();
         let (position, eye_height) = motion.map_or_else(
             || (g.position, g.eye_height()),
             |p| {
@@ -23,11 +23,11 @@ impl crate::game::ServerGame<'_> {
             position,
             eye_height,
             creative: self.instabuild(),
-            spectator: self.common.spectator(),
+            spectator: self.common.spectator(&lp.common),
             motion: motion.map(|v| &**v),
-            inventory: &self.common.pl.inventory,
-            selected: self.common.pl.selected,
-            offhand: self.common.pl.offhand.as_ref(),
+            inventory: &lp.common.pl.inventory,
+            selected: lp.common.pl.selected,
+            offhand: lp.common.pl.offhand.as_ref(),
         }
     }
 
@@ -35,68 +35,65 @@ impl crate::game::ServerGame<'_> {
     /// boat is still there and within the guest's entity interaction range
     /// plus 4 of its box.
     pub(in crate::game::server_side) fn chest_vehicle_still_valid(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         id: i32,
         g: &Guest,
     ) -> bool {
-        let bounds = self
-            .common
-            .lv
+        let bounds = lp.common.lv
             .entities
             .carts
             .iter()
             .find(|c| c.core.id as i32 == id)
             .map(|c| c.bounds())
             .or_else(|| {
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .boats
                     .iter()
                     .find(|b| b.core.id as i32 == id)
                     .map(|b| b.bounds())
             });
-        bounds.is_some_and(|b| guest_within_entity_range(&self.live_guest_view(g), &b, 4.0))
+        bounds.is_some_and(|b| guest_within_entity_range(&self.live_guest_view(lp, g), &b, 4.0))
     }
     /// `stillValid` of the guest's open container: its blocks are still there
     /// and in reach, or its vehicle exists and is in reach. True with none open.
-    pub(in crate::game) fn container_menu_valid(&self, g: &Guest) -> bool {
+    pub(in crate::game) fn container_menu_valid(&self, lp: &crate::game::server_side::ServerTurn, g: &Guest) -> bool {
         let Some(host) = self.server.lan.as_ref() else {
             return true;
         };
         g.menu.as_ref().is_none_or(|m| {
             m.still_valid_for(
                 &host.hub.loop_context,
-                &self.common.lv.world,
-                &self.live_guest_view(g),
+                &lp.common.lv.world,
+                &self.live_guest_view(lp, g),
             ) && !matches!(m.slots, Slots::Block((_, y, id))
                     if y == sunrise_gameplay_common::game::minecarts::CART_KEY_Y
-                        && !self.chest_vehicle_still_valid(id, g))
+                        && !self.chest_vehicle_still_valid(lp, id, g))
         })
     }
     /// `Player.remove(CHANGED_DIMENSION)` removes both menus without dropping
     /// a cursor that still fits. Overflow belongs in the level the guest left.
     /// Return the retired nonzero window in case the trip fails before sending a respawn.
     pub(in crate::game::server_side) fn guest_close_menus_for_travel(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
     ) -> (Option<i32>, super::super::lan_menus::MenuOpenHold) {
         let hold = self.hold_menu_opens(conn);
-        let retired = self.guest_remove_menus(conn, MenuRemoval::ChangedDimension, false);
+        let retired = self.guest_remove_menus(lp, conn, MenuRemoval::ChangedDimension, false);
         (retired, hold)
     }
     /// `ContainerOpenersCounter.incrementOpeners` / `ContainerOpenersCounter.decrementOpeners`:
     /// the first opener and the last closer each trigger a sound and game event.
     pub(in crate::game) fn guest_container_opener(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         pos: (i32, i32, i32),
         partner: Option<(i32, i32, i32)>,
         open: bool,
     ) {
-        let acting = self.server.pl.lan_acting == Some(conn);
+        let acting = lp.pl.lan_acting == Some(conn);
         let spectator = if acting {
-            self.common.spectator()
+            self.common.spectator(&lp.common)
         } else {
             let Some(guest) = self
                 .server
@@ -108,18 +105,18 @@ impl crate::game::ServerGame<'_> {
             };
             guest.spectator()
         };
-        if spectator || !self.container_openers_changed_for(pos, partner, open) {
+        if spectator || !self.container_openers_changed_for(lp, pos, partner, open) {
             return;
         }
-        let state = self.common.lv.world.block(pos.0, pos.1, pos.2);
+        let state = lp.common.lv.world.block(pos.0, pos.1, pos.2);
         let name = &self.common.res.facts().get(state).name;
         let shulker = sunrise_gameplay_common::chests::is_shulker_box(name);
         // Resolve the sound before the game event; its listener can replace the block.
-        let sound = self.resolve_container_sound(pos, name, open);
+        let sound = self.resolve_container_sound(lp, pos, name, open);
         // ContainerOpenersCounter calls onOpen/onClose before the game event;
         // ShulkerBoxBlockEntity emits its game event before playing its sound.
         if !shulker && let Some((sound, at)) = sound {
-            self.play_container_sound(sound, at);
+            self.play_container_sound(lp, sound, at);
         }
         let event = if open {
             "minecraft:container_open"
@@ -127,7 +124,7 @@ impl crate::game::ServerGame<'_> {
             "minecraft:container_close"
         };
         let post = |game: &mut Self| {
-            game.post_block_game_event(
+            game.post_block_game_event(lp, 
                 event,
                 [pos.0, pos.1, pos.2],
                 Some(sunrise_sim::mobs::Who::Player),
@@ -137,22 +134,22 @@ impl crate::game::ServerGame<'_> {
         if acting {
             post(self);
         } else {
-            self.as_guest(conn, post);
+            self.as_guest(lp, conn, post);
         }
         if shulker && let Some((sound, at)) = sound {
-            self.play_container_sound(sound, at);
+            self.play_container_sound(lp, sound, at);
         }
     }
-    pub fn guest_disconnected(&mut self, conn: u32) {
+    pub fn guest_disconnected(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
         let hold = self.hold_menu_opens(conn);
-        self.guest_remove_menus(conn, MenuRemoval::Disconnected, false);
+        self.guest_remove_menus(lp, conn, MenuRemoval::Disconnected, false);
         self.resume_menu_opens(hold);
     }
     /// Whether the mods let the guest open the menu `kind` (`native_container_opened`),
     /// heard with the guest's state swapped in. Asked before the menu that
     /// was open closes. None if the guest's turn cannot be entered.
     pub(in crate::game) fn guest_may_open(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         kind: &str,
         pos: Option<[i32; 3]>,
@@ -168,49 +165,49 @@ impl crate::game::ServerGame<'_> {
             !cancel
         };
         // The guest whose turn it is is in place already.
-        if self.server.pl.lan_acting == Some(conn) {
+        if lp.pl.lan_acting == Some(conn) {
             Some(hook(self))
         } else {
-            self.as_guest(conn, hook)
+            self.as_guest(lp, conn, hook)
         }
     }
     /// `AbstractContainerMenu.stillValid` of whatever menu the guest has open
     /// (a container or vehicle, a trade, the crafting table, a station, a
     /// lectern, a mount's inventory). True when none is open.
-    pub(in crate::game::server_side) fn guest_menu_still_valid(&self, conn: u32) -> bool {
+    pub(in crate::game::server_side) fn guest_menu_still_valid(&self, lp: &crate::game::server_side::ServerTurn, conn: u32) -> bool {
         let Some(host) = self.server.lan.as_ref() else {
             return true;
         };
         let Some(g) = host.hub.guest(conn) else {
             return true;
         };
-        if !self.container_menu_valid(g) {
+        if !self.container_menu_valid(lp, g) {
             return false;
         }
         let p = host.play.get(&conn);
         let menus = host.menus.get(&conn);
         menus
             .and_then(|m| m.crafting.table.as_ref())
-            .is_none_or(|t| self.lan_table_valid(g, t.3))
+            .is_none_or(|t| self.lan_table_valid(lp, g, t.3))
             && menus
                 .and_then(|m| m.station.as_ref())
-                .is_none_or(|s| self.lan_station_valid(g, s))
+                .is_none_or(|s| self.lan_station_valid(lp, g, s))
             && p.and_then(|p| p.server.lectern.as_ref())
-                .is_none_or(|l| self.lan_lectern_valid(g, l.key))
+                .is_none_or(|l| self.lan_lectern_valid(lp, g, l.key))
             && menus
                 .and_then(|m| m.merchant.as_ref())
                 .and_then(|m| m.merchant.mob)
-                .is_none_or(|id| self.lan_merchant_valid(g, id))
+                .is_none_or(|id| self.lan_merchant_valid(lp, g, id))
             && p.and_then(|p| p.server.mount_window.as_ref())
-                .is_none_or(|m| self.lan_mount_valid(g, m.mob))
+                .is_none_or(|m| self.lan_mount_valid(lp, g, m.mob))
     }
     /// The check before a menu click: a menu that is no longer valid closes
     /// (returning what it held, as `ContainerClose` does) and the client's
     /// window with it, so the click lands on nothing
     /// (`ServerGamePacketListenerImpl.handleContainerClick` and the others
     /// ask `stillValid` first).
-    pub(in crate::game::server_side) fn guest_validate_menu(&mut self, conn: u32) -> bool {
-        if self.guest_menu_still_valid(conn) {
+    pub(in crate::game::server_side) fn guest_validate_menu(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) -> bool {
+        if self.guest_menu_still_valid(lp, conn) {
             return true;
         }
         self.guest_close_menus_and_tell(conn);
@@ -219,11 +216,11 @@ impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.tick`'s `stillValid`: a guest's block container closes
     /// once its block is removed or out of reach. Death removes every kind
     /// of open menu through the same cleanup and synchronous close boundary.
-    pub(in crate::game) fn lan_container_tick_one(&mut self, conn: u32) {
+    pub(in crate::game) fn lan_container_tick_one(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
         let Some(dead) = self.server.lan.as_ref().and_then(|host| {
             let g = host.hub.guest(conn).filter(|g| host.hub.here(g))?;
             let close = (g.dead && super::super::native_menus::open_menu_of(host, conn).is_some())
-                || !self.container_menu_valid(g);
+                || !self.container_menu_valid(lp, g);
             close.then_some(g.dead)
         }) else {
             return;

@@ -9,18 +9,18 @@ use sunrise_sim::{
 
 impl crate::game::ServerGame<'_> {
     /// The attacking entity's canonical UUID, already assigned on creation or admission.
-    pub fn known_attacker_uuid(&self, id: u32) -> Option<[i32; 4]> {
-        self.known_resident_entity_uuid_at(self.common.lv.dim.key(), id)
-            .or_else(|| self.common.lv.persist.uuids.get(&id).copied())
+    pub fn known_attacker_uuid(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<[i32; 4]> {
+        self.known_resident_entity_uuid_at(lp, lp.common.lv.dim.key(), id)
+            .or_else(|| lp.common.lv.persist.uuids.get(&id).copied())
     }
     /// The credited entity and its main hand: in the level in place, or a mob
     /// a kill credit found in another loaded level.
-    pub(in crate::game::server_side) fn knockback_credit_entity(&self, id: i32) -> CreditEntity {
+    pub(in crate::game::server_side) fn knockback_credit_entity(&self, lp: &crate::game::server_side::ServerTurn, id: i32) -> CreditEntity {
         if id == 0 {
             return CreditEntity::default();
         }
-        if self.entity(id as u32).is_some() {
-            let [main, _] = self.attack_of(id).held;
+        if self.entity(lp, id as u32).is_some() {
+            let [main, _] = self.attack_of(lp, id).held;
             return CreditEntity { id, main };
         }
         match self.mob_in_other_level(id as u32) {
@@ -32,19 +32,19 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game::server_side) fn knockback_player_credit(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         credit: PlayerCredit,
     ) -> (PlayerCredit, CreditEntity) {
         let id = self
-            .resolve_player_credit(credit)
-            .and_then(|connection| self.player_entity_id_by_connection(connection))
+            .resolve_player_credit(lp, credit)
+            .and_then(|connection| self.player_entity_id_by_connection(lp, connection))
             .unwrap_or(0);
-        (credit, self.knockback_credit_entity(id))
+        (credit, self.knockback_credit_entity(lp, id))
     }
     /// Capture only this victim's possible credit holders, not a table of every entity.
     /// UUID responsibility is committed by the loan at the accepted-hit memory point.
     pub fn prepare_knockback_credit(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         victim: i32,
         attacker: Option<Who>,
         attack: &Attack,
@@ -52,8 +52,7 @@ impl crate::game::ServerGame<'_> {
         let observed = mod_api::__private::listened(mod_api::HookId::LivingKnockback);
         let mob = observed
             .then(|| {
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -66,15 +65,13 @@ impl crate::game::ServerGame<'_> {
             .get(&(victim as u32))
             .copied();
         let existing_player_live =
-            existing_player.is_some_and(|credit| self.resolve_player_credit(credit).is_some());
+            existing_player.is_some_and(|credit| self.resolve_player_credit(lp, credit).is_some());
         let player = mob.and(existing_player);
         let responsibility = match attacker {
             Some(Who::Player) => attack
                 .player_uuid
                 .map(|uuid| Some(PlayerCredit(sunrise_sim::lan::playerdata::ints_uuid(uuid)))),
-            Some(Who::Mob(id)) => self
-                .common
-                .lv
+            Some(Who::Mob(id)) => lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -88,17 +85,17 @@ impl crate::game::ServerGame<'_> {
         };
         let responsibility_live = responsibility
             .flatten()
-            .is_some_and(|credit| self.resolve_player_credit(credit).is_some());
+            .is_some_and(|credit| self.resolve_player_credit(lp, credit).is_some());
         let entity = |id| {
             if observed {
-                self.knockback_credit_entity(id)
+                self.knockback_credit_entity(lp, id)
             } else {
                 CreditEntity::default()
             }
         };
         let credited_player = |credit| {
             if observed {
-                self.knockback_player_credit(credit)
+                self.knockback_player_credit(lp, credit)
             } else {
                 (credit, CreditEntity::default())
             }
@@ -110,12 +107,10 @@ impl crate::game::ServerGame<'_> {
                 Who::Player => None,
             })
             .map(|id| {
-                let credited = self.credited_entity(id).map_or(0, |e| e.id() as i32);
+                let credited = self.credited_entity(lp, id).map_or(0, |e| e.id() as i32);
                 (id, entity(credited))
             });
-        let hurt_by = self
-            .common
-            .lv
+        let hurt_by = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -124,18 +119,18 @@ impl crate::game::ServerGame<'_> {
                 // The hit's own player (a guest's cloud's owner), not whoever acts now.
                 player: attack.player_uuid,
                 attacker: match attacker {
-                    Some(Who::Mob(id)) => self.known_attacker_uuid(id).map(|uuid| (id, uuid)),
+                    Some(Who::Mob(id)) => self.known_attacker_uuid(lp, id).map(|uuid| (id, uuid)),
                     _ => None,
                 },
                 trade_feedback: attacker == Some(Who::Player)
                     && attack
                         .player_uuid
-                        .is_some_and(|uuid| self.villager_trade_will_notify(victim as u32, uuid)),
+                        .is_some_and(|uuid| self.villager_trade_will_notify(lp, victim as u32, uuid)),
             });
         let fixed = if observed && mob.is_none() {
-            self.entity(victim as u32)
+            self.entity(lp, victim as u32)
                 .and_then(|entity| self.living(entity))
-                .and_then(|living| self.living_kill_credit(living))
+                .and_then(|living| self.living_kill_credit(lp, living))
                 .map(|credit| entity(credit.id() as i32))
                 .unwrap_or_default()
         } else {

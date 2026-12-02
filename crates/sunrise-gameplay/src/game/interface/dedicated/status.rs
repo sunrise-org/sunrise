@@ -57,26 +57,26 @@ impl ServerState {
 
 impl ServerGame<'_> {
     /// Answers the requests waiting on the control endpoint.
-    pub(super) fn poll_server_control(&mut self, state: &mut ServerState) {
+    pub(super) fn poll_server_control(&mut self, lp: &mut crate::game::server_side::ServerTurn, state: &mut ServerState) {
         while let Some(request) = self.common.control.as_ref().and_then(|c| c.try_recv()) {
             // A `console stop` just before stops this server for the next request too.
             self.note_stopping(state.lists.lock().unwrap().stop);
             let reply = match request.line.trim().split_once(' ') {
-                _ if request.line.trim() == "server-status" => self.server_status(state),
+                _ if request.line.trim() == "server-status" => self.server_status(lp, state),
                 _ if request.line.trim() == "server-mods" => server_mods(),
                 // A proxy reading whether it may send players here (transfer.rs).
                 _ if request.line.trim() == "transfer-status" => self.transfer_status(),
                 Some(("server-events", since)) => {
                     super::events::since(since.trim().parse().unwrap_or(0))
                 }
-                Some(("management", rest)) => self.management(state, rest),
+                Some(("management", rest)) => self.management(lp, state, rest),
                 // A proxy moving a player here or away (transfer.rs, lan/arrivals.rs).
                 Some((verb, rest)) if verb.starts_with("player-") => {
                     self.player_request(verb, rest)
                 }
                 Some(("console", line)) => {
                     // Command feedback is logged as system chat; the reply carries the text alone.
-                    let output: Vec<String> = capture_log(|| self.console_command(state, line))
+                    let output: Vec<String> = capture_log(|| self.console_command(lp, state, line))
                         .into_iter()
                         .map(|l| {
                             l.strip_prefix("System chat: ")
@@ -105,11 +105,11 @@ impl ServerGame<'_> {
 
     /// Each level's loaded chunks and entities (players and block entities apart), the level in place
     /// first: what the Prometheus text reports by dimension.
-    fn status_levels(&self) -> Value {
+    fn status_levels(&self, lp: &crate::game::server_side::ServerTurn) -> Value {
         let mut levels = vec![json!({
-            "dimension": self.lv.dim.id(),
-            "chunks": self.lv.world.chunks.len(),
-            "entities": self.entity_count(),
+            "dimension": lp.common.lv.dim.id(),
+            "chunks": lp.common.lv.world.chunks.len(),
+            "entities": self.entity_count(lp),
         })];
         for dim in self.server.levels.0.parked_dims() {
             if let (Some(world), Some(entities)) = (
@@ -128,30 +128,29 @@ impl ServerGame<'_> {
 
     /// The entities of the level in place: mobs, items, orbs, projectiles, vehicles, falling blocks,
     /// hangings, armor stands, cushions, tridents, rockets and primed TNT.
-    fn entity_count(&self) -> usize {
-        self.common
-            .lv
+    fn entity_count(&self, lp: &crate::game::server_side::ServerTurn) -> usize {
+        lp.common.lv
             .entities
             .mobs
             .iter()
             .filter(|m| !m.removed)
             .count()
-            + self.common.lv.entities.dropped.len()
-            + self.common.lv.entities.orbs.len()
-            + self.common.lv.entities.projectiles.len()
-            + self.common.lv.entities.carts.len()
-            + self.common.lv.entities.boats.len()
-            + self.common.lv.entities.falling.len()
-            + self.common.lv.entities.paintings.len()
-            + self.common.lv.entities.item_frames.len()
-            + self.common.lv.entities.armor_stands.len()
-            + self.common.lv.entities.cushions.len()
-            + self.common.lv.entities.tridents.len()
-            + self.common.lv.entities.rockets.len()
-            + self.common.lv.entities.tnts.len()
+            + lp.common.lv.entities.dropped.len()
+            + lp.common.lv.entities.orbs.len()
+            + lp.common.lv.entities.projectiles.len()
+            + lp.common.lv.entities.carts.len()
+            + lp.common.lv.entities.boats.len()
+            + lp.common.lv.entities.falling.len()
+            + lp.common.lv.entities.paintings.len()
+            + lp.common.lv.entities.item_frames.len()
+            + lp.common.lv.entities.armor_stands.len()
+            + lp.common.lv.entities.cushions.len()
+            + lp.common.lv.entities.tridents.len()
+            + lp.common.lv.entities.rockets.len()
+            + lp.common.lv.entities.tnts.len()
     }
 
-    fn server_status(&self, state: &ServerState) -> Value {
+    fn server_status(&self, lp: &crate::game::server_side::ServerTurn, state: &ServerState) -> Value {
         let millis = |nanos: u64| nanos as f64 / 1e6;
         let samples = self.common.clock.sorted_samples();
         // The percentiles `/tick query` prints (TickCommand.percentileToString).
@@ -192,8 +191,8 @@ impl ServerGame<'_> {
             },
             "players": players,
             "max_players": max_players,
-            "chunks": self.lv.world.chunks.len(),
-            "levels": self.status_levels(),
+            "chunks": lp.common.lv.world.chunks.len(),
+            "levels": self.status_levels(lp),
             "paused": state.paused,
         })
     }

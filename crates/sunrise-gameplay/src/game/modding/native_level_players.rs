@@ -8,13 +8,13 @@ use mod_api::{ChunkRef, EntityReadError, EntityRef, LevelReadError, LevelRef, Pl
 impl ServerGame<'_> {
     /// `ServerLevel.players`: the online players of an open server level, each once.
     pub(in crate::game) fn level_visit_online_players(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         visit: &mut dyn FnMut(PlayerRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, LevelReadError> {
-        self.native_level_world_result(level)?;
+        self.native_level_world_result(lp, level)?;
         Ok(self
-            .level_player_uuids(level.dimension_id())
+            .level_player_uuids(lp, level.dimension_id())
             .filter_map(|uuid| self.player(uuid))
             .try_for_each(visit))
     }
@@ -22,12 +22,12 @@ impl ServerGame<'_> {
     /// `ChunkMap.TrackedEntity.seenBy`: the players of the level in place whose tracker holds
     /// the entity, other than the entity itself.
     pub fn entity_visit_trackers(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: EntityRef,
         visit: &mut dyn FnMut(PlayerRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, EntityReadError> {
-        let target = self.native_server_entity_target(entity)?;
-        if self.target_level(target).key() != self.common.lv.dim.key() {
+        let target = self.native_server_entity_target(lp, entity)?;
+        if self.target_level(lp, target).key() != lp.common.lv.dim.key() {
             return Err(EntityReadError::Unavailable);
         }
         let id = entity.id() as i32;
@@ -44,11 +44,11 @@ impl ServerGame<'_> {
     /// `ChunkMap.getPlayers(pos, false)`: the players the chunk was sent to and is
     /// inside the view of.
     pub(in crate::game) fn chunk_visit_watchers(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         chunk: ChunkRef,
         visit: &mut dyn FnMut(PlayerRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, LevelReadError> {
-        self.native_level_world_result(chunk.level())?;
+        self.native_level_world_result(lp, chunk.level())?;
         let dimension = chunk.level().dimension_id();
         let [x, z] = chunk.pos();
         Ok(self

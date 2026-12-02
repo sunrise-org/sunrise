@@ -410,13 +410,13 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Step on the retained block before the simulating body's inside scan.
     fn body_step_on(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         entity: (u32, &str),
         footprint: (Vec3, Aabb),
         ground: &sunrise_world::ground_support::GroundState,
         velocity: &mut Vec3,
     ) -> Vec<mod_api::EntityWrite> {
-        self.side_body_step_on(entity, footprint, ground, velocity)
+        self.side_body_step_on(lp, entity, footprint, ground, velocity)
     }
 
     fn tick_item_with_block_contacts(
@@ -480,7 +480,7 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             self.side_item_fall_on(item.core.id, on, distance);
         }
         if let Some(response) = item.move_restitution(
-            self.body_motion(&lp.common, &game_side!(lp.common; self, self.side_game_side_fields())),
+            self.body_motion(&lp.common, &game_side!(lp.common; self, self.side_game_side_fields(lp))),
             step,
         ) {
             item.core.velocity = self.side_finish_body_restitution(
@@ -521,7 +521,7 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
         if !no_physics {
             item.apply_move_speed(
-                self.body_motion(&lp.common, &game_side!(lp.common; self, self.side_game_side_fields())),
+                self.body_motion(&lp.common, &game_side!(lp.common; self, self.side_game_side_fields(lp))),
                 step,
             );
             if !self.side_item_post_move_contacts(item, client, sources) {
@@ -535,7 +535,7 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             self.res.facts(),
             self.collision,
         );
-        let side = game_side!(lp.common; self, self.side_game_side_fields());
+        let side = game_side!(lp.common; self, self.side_game_side_fields(lp));
         let alive = item.tick_settle(
             &lp.common.lv.world,
             self.pack.assets.registry,

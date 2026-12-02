@@ -16,7 +16,7 @@ pub trait BrushGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         };
         state.properties.insert("dusted".into(), dusted.to_string());
         if let Ok(state) = registry.resolve(&state) {
-            let _ = self.level_set(pos, state);
+            let _ = self.level_set(lp, pos, state);
         }
     }
 

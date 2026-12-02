@@ -14,7 +14,7 @@ impl crate::game::ServerGame<'_> {
     /// `/reload` reloads a server's (`ReloadableServerResources`).
     /// Publish tables before function admission, leaving advancement rewards queued
     /// until the reload's new function store is available.
-    pub fn install_world_tables(&mut self, prepared: PreparedWorldReload) {
+    pub fn install_world_tables(&mut self, lp: &mut crate::game::server_side::ServerTurn, prepared: PreparedWorldReload) {
         let PreparedWorldReload {
             structure_spawns,
             tables,
@@ -62,12 +62,12 @@ impl crate::game::ServerGame<'_> {
         if let Err(error) = self.install_fluid_interactions() {
             log::error!("Sunrise: {error}");
         }
-        self.install_profession_save_snapshots();
+        self.install_profession_save_snapshots(lp);
         self.install_level_environments();
         self.sync_timeline_registries();
-        self.share_mob_maps();
-        self.share_biome_keys();
-        self.common.lv.world.pois.clear();
+        self.share_mob_maps(lp);
+        self.share_biome_keys(lp);
+        lp.common.lv.world.pois.clear();
         for world in self.server.levels.0.parked_worlds() {
             world.pois.clear();
         }
@@ -81,8 +81,8 @@ impl crate::game::ServerGame<'_> {
         );
         self.refresh_recipe_property_context();
         self.server.structure_spawns = structure_spawns;
-        self.refresh_infiniburn();
-        self.install_parts(parts);
+        self.refresh_infiniburn(lp);
+        self.install_parts(lp, parts);
         self.common.damage_tag_generation = self.common.damage_tag_generation.wrapping_add(1);
         // Before the players are sent the reloaded data below.
         self.sync_recipe_content();
@@ -100,7 +100,7 @@ impl crate::game::ServerGame<'_> {
         if self.server.lan.is_some()
             && let Some(sync) = wire
         {
-            self.with_advancement_hub(|hub, owners| hub.reload_resources(sync, owners));
+            self.with_advancement_hub(lp, |hub, owners| hub.reload_resources(sync, owners));
         }
         // Clients need UpdateTags before decoding datapack snapshots with holder sets.
         if !self
@@ -113,9 +113,9 @@ impl crate::game::ServerGame<'_> {
         }
         self.common.adv.tree = advancements;
         self.common.adv.reset_tree();
-        self.refresh_attachment_codec_context();
-        self.announce_data_bound(mod_api::TagsUpdateCause::ServerDataLoad { reload: true });
-        self.announce_data_maps_updated(mod_api::DataMapsUpdateCause::ServerReload);
+        self.refresh_attachment_codec_context(lp);
+        self.announce_data_bound(lp, mod_api::TagsUpdateCause::ServerDataLoad { reload: true });
+        self.announce_data_maps_updated(lp, mod_api::DataMapsUpdateCause::ServerReload);
     }
     /// Build and publish one server snapshot for this world load or reload.
     pub fn load_server_loot(&mut self) {
@@ -170,7 +170,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// A world open's tables, and the first generation of the registries the mods declared.
     pub fn open_world_tables(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         staged: super::condition_reload_state::StagedWorldTables,
     ) -> Result<()> {
         self.common.world_biomes_base = staged
@@ -198,15 +198,15 @@ impl crate::game::ServerGame<'_> {
             self.finish_close_world_server();
             return Err(error.into());
         }
-        self.install_profession_save_snapshots();
+        self.install_profession_save_snapshots(lp);
         self.install_level_environments();
         self.sync_timeline_registries();
-        self.share_mob_maps();
-        self.share_biome_keys();
+        self.share_mob_maps(lp);
+        self.share_biome_keys(lp);
         self.sync_test_registry_ids();
         // Publish wire snapshots only after every fallible open step succeeded.
         sunrise_sim::datapack_net::serve(self.common.mods.datapack_registries.clone());
-        self.refresh_attachment_codec_context();
+        self.refresh_attachment_codec_context(lp);
         sunrise_sim::data_map_net::serve(
             self.server
                 .world_tables
@@ -311,7 +311,7 @@ impl crate::game::ServerGame<'_> {
     /// Reload the content tables with the world's packs, as
     /// `/reload` reloads a server's (`ReloadableServerResources`).
     pub fn prepare_world_reload(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         stack: &sunrise_gameplay_common::game::function_pack_stack::PackStack,
         root: &std::path::Path,
     ) -> Result<PreparedWorldReload> {
@@ -323,7 +323,7 @@ impl crate::game::ServerGame<'_> {
             datapack_vanilla_values,
             data,
             ..
-        } = self.stage_world_tables(stack, true, root)?;
+        } = self.stage_world_tables(lp, stack, true, root)?;
         let items = tables.as_ref().map_or_else(
             || self.common.res.shared_items(),
             |tables| tables.items.clone(),
@@ -392,12 +392,12 @@ impl crate::game::ServerGame<'_> {
         self.server_resolve_block_paths();
     }
     #[inline(always)]
-    pub(in crate::game) fn server_acting_player_uuid(&self) -> Option<u128> {
-        self.server.pl.lan_acting_uuid
+    pub(in crate::game) fn server_acting_player_uuid(&self, lp: &crate::game::server_side::ServerTurn) -> Option<u128> {
+        lp.pl.lan_acting_uuid
     }
     #[inline(always)]
-    pub(in crate::game) fn server_clear_random_tick_sections(&mut self) {
-        self.server.lv.chunk_ticking.random_tick_sections.clear();
+    pub(in crate::game) fn server_clear_random_tick_sections(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        lp.lv.chunk_ticking.random_tick_sections.clear();
     }
     pub(in crate::game) fn server_resolve_block_paths(&self) {
         use mod_api::{HookId, PathComputationType};
@@ -433,7 +433,7 @@ impl crate::game::ServerGame<'_> {
     /// packs, and `Resources.rest` stays in use). This re-reads the tables,
     /// so it runs once per world open and on `/reload`.
     pub fn stage_world_tables(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         stack: &sunrise_gameplay_common::game::function_pack_stack::PackStack,
         reload: bool,
         root: &std::path::Path,
@@ -677,7 +677,7 @@ impl crate::game::ServerGame<'_> {
         // First open uses the same cached data as live features. Reload binds new tags
         // to the frozen owner, just as TagLoader does before server resource reload.
         let generator = if reload {
-            self.registry_generator_data()
+            self.registry_generator_data(lp)
         } else {
             // This bundle can be unavailable independently of the resource tables.
             // Terrain preparation owns the existing diagnostics for it.

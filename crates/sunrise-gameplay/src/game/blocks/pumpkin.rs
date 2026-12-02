@@ -10,21 +10,21 @@ impl crate::game::ServerGame<'_> {
     /// `PumpkinBlock.useItemOn` with `held` in the hand that acts, the block
     /// at `pos` clicked on `face`: true when shears carved it (SUCCESS).
     pub fn use_pumpkin(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         face: [i32; 3],
         held: Option<&ItemStack>,
     ) -> Result<bool> {
-        let Some(shears) = held.filter(|s| self.stack_shears(s, ability::SHEARS_CARVE)) else {
+        let Some(shears) = held.filter(|s| self.stack_shears(lp, s, ability::SHEARS_CARVE)) else {
             return Ok(false);
         };
-        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         if &*self.common.res.facts().get(state).name != "minecraft:pumpkin" {
             return Ok(false);
         }
         // Up or down: player.getDirection().getOpposite().
         let (dx, dz) = if face[1] != 0 {
-            match ((self.common.pl.yaw / 90.0 + 0.5).floor() as i32).rem_euclid(4) {
+            match ((lp.common.pl.yaw / 90.0 + 0.5).floor() as i32).rem_euclid(4) {
                 0 => (0, -1),
                 1 => (1, 0),
                 2 => (0, 1),
@@ -44,11 +44,11 @@ impl crate::game::ServerGame<'_> {
         // (no pickup delay).
         let (dx, dz) = (f64::from(dx), f64::from(dz));
         let table = "minecraft:carve/pumpkin";
-        let actor = self.interacting_loot_entity();
-        let mut drops = self.interact_loot_at(table, pos, state, Some(actor), Some(shears));
+        let actor = self.interacting_loot_entity(lp);
+        let mut drops = self.interact_loot_at(lp, table, pos, state, Some(actor), Some(shears));
         let origin = pos.map(|c| f64::from(c) + 0.5);
         let player = Some(self.native_acting_id());
-        self.native_use_drops(
+        self.native_use_drops(lp, 
             table,
             origin,
             Some((pos, state)),
@@ -63,7 +63,7 @@ impl crate::game::ServerGame<'_> {
                 f64::from(pos[1]) + 0.1,
                 f64::from(pos[2]) + 0.5 + dz * 0.65,
             ];
-            let r = &mut self.common.lv.world.random;
+            let r = &mut lp.common.lv.world.random;
             let vx = 0.05 * dx + r.next_double() * 0.02;
             let vz = 0.05 * dz + r.next_double() * 0.02;
             self.spawn_item(seeds, at, [vx, 0.05, vz], 0);
@@ -87,13 +87,13 @@ impl crate::game::ServerGame<'_> {
                 registry.resolve(&s).ok()
             });
         if let Some(carved) = carved {
-            self.set_golem_head(pos, carved)?;
+            self.set_golem_head(lp, pos, carved)?;
         }
-        self.damage_held(1);
-        self.post_block_game_event("minecraft:shear", pos, self.sculk_actor(), None);
-        self.award_stat("used", "minecraft:shears", 1);
+        self.damage_held(lp, 1);
+        self.post_block_game_event(lp, "minecraft:shear", pos, self.sculk_actor(), None);
+        self.award_stat(lp, "used", "minecraft:shears", 1);
         // ServerPlayerGameMode.useItemOn: the action was consumed.
-        self.trigger_block("minecraft:item_used_on_block", pos, shears);
+        self.trigger_block(lp, "minecraft:item_used_on_block", pos, shears);
         Ok(true)
     }
 }

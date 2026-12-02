@@ -49,8 +49,8 @@ pub trait TablesSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_acting_player_uuid(&self) -> Option<u128> {
-        <Self::State as SideOps>::side_acting_player_uuid(self)
+    fn side_acting_player_uuid(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<u128> {
+        <Self::State as SideOps>::side_acting_player_uuid(lp, self)
     }
 
     #[inline(always)]
@@ -82,8 +82,8 @@ pub trait TablesSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_clear_random_tick_sections(&mut self) {
-        <Self::State as SideOps>::side_clear_random_tick_sections(self)
+    fn side_clear_random_tick_sections(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        <Self::State as SideOps>::side_clear_random_tick_sections(lp, self)
     }
 }
 impl<'__sg, T: crate::game::SideGame<'__sg>> TablesSideGameExt<'__sg> for T {}
@@ -124,7 +124,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     fn side_transformers<'__side_g>(
         game: &'__side_g Self::Game<'_>,
     ) -> Option<&'__side_g sunrise_sim::block_transform::Transformers>;
-    fn side_acting_player_uuid(game: &Self::Game<'_>) -> Option<u128>;
+    fn side_acting_player_uuid(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<u128>;
     fn side_tags_ready(game: &Self::Game<'_>) -> bool;
     fn side_resolve_enchant_particles(game: &Self::Game<'_>);
     fn side_resolve_block_paths(game: &Self::Game<'_>);
@@ -133,5 +133,5 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         support: sunrise_world::enchantment_answers::Answers,
     );
     fn side_clear_loot_enchantment_answers(game: &Self::Game<'_>);
-    fn side_clear_random_tick_sections(game: &mut Self::Game<'_>);
+    fn side_clear_random_tick_sections(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
 }

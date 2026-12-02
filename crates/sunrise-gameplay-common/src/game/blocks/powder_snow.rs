@@ -76,9 +76,9 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> cauldron::Player
     }
     fn drop_stack(&mut self, stack: ItemStack) {
         match self.dropper {
-            Some(uuid) => self.game.drop_after_commit(uuid, stack),
+            Some(uuid) => self.game.drop_after_commit(&mut *self.lp, uuid, stack),
             None => {
-                self.game.drop_plain(stack);
+                self.game.drop_plain(&mut *self.lp, stack);
             }
         }
     }

@@ -26,9 +26,9 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
         );
     }
 
-    fn ask_swim_entry(&self, step: Option<SwimEntry>) -> Option<(SwimEntry, bool)> {
+    fn ask_swim_entry(&self, lp: &crate::game::Turn<Self::TurnSide>, step: Option<SwimEntry>) -> Option<(SwimEntry, bool)> {
         let step = step?;
-        self.side_ask_swim_eligibility(SwimmingCheck::Entry)
+        self.side_ask_swim_eligibility(lp, SwimmingCheck::Entry)
             .map(|answer| (step, answer))
     }
 }
@@ -76,7 +76,7 @@ pub trait SprintGameExt<'g>: crate::game::SideGame<'g> {
                         .player
                         .as_ref()
                         .is_some_and(|p| p.fluid_height(sunrise_sim::motion::WATER) > 0.0)
-                        && game.side_ask_swim_eligibility(SwimmingCheck::ShallowWater)
+                        && game.side_ask_swim_eligibility(lp, SwimmingCheck::ShallowWater)
                             == Some(false))
             },
             |game, value| {

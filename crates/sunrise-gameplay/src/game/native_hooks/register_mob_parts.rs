@@ -11,19 +11,19 @@ impl crate::game::ServerGame<'_> {
     /// `Mob.registerGoals` for entity parts attached to `goals.mob()`, with a scoped
     /// server host. Server-side.
     pub(in crate::game) fn native_register_goals(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         goals: &mut mod_api::GoalRegistrar<'_>,
     ) {
-        mod_api::dispatch_register_goals(self, goals);
+        mod_api::dispatch_register_goals(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, goals);
     }
 
     /// `LivingEntity.makeBrain` for entity parts attached to `behaviors.mob()`, with
     /// a scoped server host. Server-side.
     pub(in crate::game) fn native_register_behaviors(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         behaviors: &mut mod_api::BehaviorRegistrar<'_>,
     ) {
-        mod_api::dispatch_register_behaviors(self, behaviors);
+        mod_api::dispatch_register_behaviors(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, behaviors);
     }
 }
 
@@ -33,13 +33,13 @@ enum MobTarget<'a> {
 }
 
 impl MobTarget<'_> {
-    fn get_mut<'b>(&'b mut self, game: &'b mut crate::game::ServerGame<'_>) -> Option<&'b mut Mob> {
+    fn get_mut<'b>(&'b mut self, lp: &'b mut crate::game::server_side::ServerTurn, game: &'b mut crate::game::ServerGame<'_>) -> Option<&'b mut Mob> {
         match self {
             Self::Resident { id, join } => {
-                let idx = game.lv.entities.mobs.locate(*join).filter(|&k| {
-                    game.lv.entities.mobs[k].core.id == *id && !game.lv.entities.mobs[k].removed
+                let idx = lp.common.lv.entities.mobs.locate(*join).filter(|&k| {
+                    lp.common.lv.entities.mobs[k].core.id == *id && !lp.common.lv.entities.mobs[k].removed
                 })?;
-                Some(&mut game.lv.entities.mobs[idx])
+                Some(&mut lp.common.lv.entities.mobs[idx])
             }
             Self::Unjoined(mob) => (!mob.removed).then_some(&mut **mob),
         }
@@ -49,11 +49,11 @@ impl MobTarget<'_> {
 impl crate::game::ServerGame<'_> {
     /// Drain staged `register_goals` and `register_behaviors` queued when mobs with
     /// pending parts entered `self.entities.mobs`. O(1) when no new mobs were staged.
-    pub(in crate::game) fn flush_pending_mob_parts(&mut self) {
-        if !self.lv.entities.mobs.has_pending_mod_parts() {
+    pub(in crate::game) fn flush_pending_mob_parts(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        if !lp.common.lv.entities.mobs.has_pending_mod_parts() {
             return;
         }
-        let pending = self.lv.entities.mobs.take_pending_mod_parts();
+        let pending = lp.common.lv.entities.mobs.take_pending_mod_parts();
         if !self.is_logical_server()
             || (!mod_api::__private::has_scoped_hook(mod_api::HookId::RegisterGoals)
                 && !mod_api::__private::has_scoped_hook(mod_api::HookId::RegisterBehaviors))
@@ -61,7 +61,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         for (id, join) in pending {
-            self.flush_resident_mob_parts(id, join);
+            self.flush_resident_mob_parts(lp, id, join);
         }
     }
 
@@ -69,28 +69,28 @@ impl crate::game::ServerGame<'_> {
     /// `(id, join)` in `self.entities.mobs`. Listener writes and the selector/brain apply run
     /// in one transaction; apply refuses (never recomputes) if the mob or its target
     /// selectors/brain changed while listeners ran.
-    pub fn flush_resident_mob_parts(&mut self, id: u32, join: JoinSeq) {
-        self.lv.entities.mobs.pop_pending_mod_part(id, join);
-        self.flush_mob_parts(MobTarget::Resident { id, join });
+    pub fn flush_resident_mob_parts(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, join: JoinSeq) {
+        lp.common.lv.entities.mobs.pop_pending_mod_part(id, join);
+        self.flush_mob_parts(lp, MobTarget::Resident { id, join });
     }
 
     /// Flush staged `register_goals` and `register_behaviors` for an unjoined `Mob`
     /// owned by the caller (e.g. `create_mob_reason`, `finalize_with`, off-level loads).
-    pub fn flush_unjoined_mob_parts(&mut self, mob: &mut Mob) {
-        self.flush_mob_parts(MobTarget::Unjoined(mob));
+    pub fn flush_unjoined_mob_parts(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: &mut Mob) {
+        self.flush_mob_parts(lp, MobTarget::Unjoined(mob));
     }
 
-    fn flush_mob_parts(&mut self, mut target: MobTarget<'_>) {
+    fn flush_mob_parts(&mut self, lp: &mut crate::game::server_side::ServerTurn, mut target: MobTarget<'_>) {
         if !self.is_logical_server() {
             return;
         }
-        self.flush_staged_goals(&mut target);
-        self.flush_staged_behaviors(&mut target);
+        self.flush_staged_goals(lp, &mut target);
+        self.flush_staged_behaviors(lp, &mut target);
     }
 
-    fn flush_staged_goals(&mut self, target: &mut MobTarget<'_>) {
+    fn flush_staged_goals(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: &mut MobTarget<'_>) {
         let Some((id, expected_gen, mob_id, goal_sel_gen, target_sel_gen)) =
-            target.get_mut(self).and_then(|mob| {
+            target.get_mut(lp, self).and_then(|mob| {
                 let expected_gen = mob.staged_parts.pending_goals.take()?;
                 Some((
                     mob.core.id,
@@ -111,15 +111,15 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let mut staged = Some(StagedGoals::new(id, mob_id));
-        let _ = self.storage_transaction(|game, lp, _| {
+        let _ = self.storage_transaction(lp, |game, lp, _| {
             if let Some(buffer) = staged.as_mut() {
                 let mut registrar = mod_api::GoalRegistrar::new(buffer);
-                game.native_register_goals(&mut registrar);
+                game.native_register_goals(lp, &mut registrar);
             }
             if !game.is_logical_server() {
                 return Err(());
             }
-            let Some(mob) = target.get_mut(game) else {
+            let Some(mob) = target.get_mut(lp, game) else {
                 return Ok(());
             };
             if mob.staged_parts.goal_generation != expected_gen
@@ -138,8 +138,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    fn flush_staged_behaviors(&mut self, target: &mut MobTarget<'_>) {
-        let Some((behavior_target, mob_id)) = target.get_mut(self).and_then(|mob| {
+    fn flush_staged_behaviors(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: &mut MobTarget<'_>) {
+        let Some((behavior_target, mob_id)) = target.get_mut(lp, self).and_then(|mob| {
             let behavior_target = mob.staged_parts.pending_behaviors.take()?;
             Some((behavior_target, mob.kind.id.clone()))
         }) else {
@@ -153,15 +153,15 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let mut staged = Some(StagedBehaviors::new(mob_id.clone(), behavior_target));
-        let _ = self.storage_transaction(|game, lp, _| {
+        let _ = self.storage_transaction(lp, |game, lp, _| {
             if let Some(buffer) = staged.as_mut() {
                 let mut registrar = mod_api::BehaviorRegistrar::new(buffer, &mob_id, "", "");
-                game.native_register_behaviors(&mut registrar);
+                game.native_register_behaviors(lp, &mut registrar);
             }
             if !game.is_logical_server() {
                 return Err(());
             }
-            let Some(mob) = target.get_mut(game) else {
+            let Some(mob) = target.get_mut(lp, game) else {
                 return Ok(());
             };
             if let Some(buffer) = staged.take() {

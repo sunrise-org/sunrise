@@ -10,11 +10,11 @@ use sunrise_sim::stations;
 
 impl ServerGame<'_> {
     /// Server arm of [`Game::side_station_changed`].
-    pub(in crate::game) fn server_station_changed(&mut self) {
-        let Some(mut s) = self.common.pl.station.take() else {
+    pub(in crate::game) fn server_station_changed(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let Some(mut s) = lp.common.pl.station.take() else {
             return;
         };
-        let creative = self.common.pl.creative;
+        let creative = lp.common.pl.creative;
         let (enchantments, data) = (
             std::sync::Arc::clone(self.item_enchantments()),
             self.stations(),
@@ -22,7 +22,7 @@ impl ServerGame<'_> {
         let items = self.items();
         match s.kind {
             Kind::Enchanting => {
-                s.bookcases = self.count_bookshelves(s.pos);
+                s.bookcases = self.count_bookshelves(lp, s.pos);
                 s.offers = stations::enchant_offers(
                     &enchantments,
                     items,
@@ -72,49 +72,49 @@ impl ServerGame<'_> {
             }
             Kind::Merchant | Kind::Beacon | Kind::Cartography | Kind::Loom | Kind::Stonecutter => {}
         }
-        self.common.pl.station = Some(s);
+        lp.common.pl.station = Some(s);
     }
 
     /// Server arm of [`Game::side_combiner_take_effects`].
     pub(in crate::game) fn server_combiner_take_effects(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         kind: Kind,
         pos: [i32; 3],
         level_change: i32,
     ) -> bool {
         if kind == Kind::Smithing {
-            self.server_level_event_at(1044, pos, 0);
+            self.server_level_event_at(lp, 1044, pos, 0);
             return false;
         }
-        self.give_levels(level_change);
-        self.anvil_used(pos, self.common.pl.creative)
+        self.give_levels(lp, level_change);
+        self.anvil_used(lp, pos, lp.common.pl.creative)
     }
 
     /// `AnvilMenu.onTake`'s level part: out of creative a 12% chance
     /// (`AnvilBlock.damage`) to wear the anvil a stage, or break a damaged one
     /// (level event 1029); otherwise level event 1030. True when it broke.
-    pub fn anvil_used(&mut self, pos: [i32; 3], creative: bool) -> bool {
-        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+    pub fn anvil_used(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], creative: bool) -> bool {
+        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let name = self.common.res.facts().get(state).name.clone();
         let anvil = matches!(
             &*name,
             "minecraft:anvil" | "minecraft:chipped_anvil" | "minecraft:damaged_anvil"
         );
-        if !creative && anvil && self.common.lv.world.random.next_float() < 0.12 {
+        if !creative && anvil && lp.common.lv.world.random.next_float() < 0.12 {
             match &*name {
                 "minecraft:anvil" => {
-                    let _ = self.set_state_named(pos, "minecraft:chipped_anvil", &["facing"]);
+                    let _ = self.set_state_named(lp, pos, "minecraft:chipped_anvil", &["facing"]);
                     self.native_anvil_damaged(
-                        self.common.lv.dim.id(),
+                        lp.common.lv.dim.id(),
                         pos,
                         &name,
                         "minecraft:chipped_anvil",
                     );
                 }
                 "minecraft:chipped_anvil" => {
-                    let _ = self.set_state_named(pos, "minecraft:damaged_anvil", &["facing"]);
+                    let _ = self.set_state_named(lp, pos, "minecraft:damaged_anvil", &["facing"]);
                     self.native_anvil_damaged(
-                        self.common.lv.dim.id(),
+                        lp.common.lv.dim.id(),
                         pos,
                         &name,
                         "minecraft:damaged_anvil",
@@ -122,22 +122,20 @@ impl ServerGame<'_> {
                 }
                 _ => {
                     let _ =
-                        self.common
-                            .lv
+                        lp.common.lv
                             .world
-                            .set(pos[0], pos[1], pos[2], self.common.lv.world.air);
-                    self.common
-                        .lv
+                            .set(pos[0], pos[1], pos[2], lp.common.lv.world.air);
+                    lp.common.lv
                         .world
                         .modified
                         .insert((pos[0] >> 4, pos[2] >> 4));
-                    self.native_anvil_damaged(self.common.lv.dim.id(), pos, &name, "minecraft:air");
-                    self.server_level_event_at(1029, pos, 0);
+                    self.native_anvil_damaged(lp.common.lv.dim.id(), pos, &name, "minecraft:air");
+                    self.server_level_event_at(lp, 1029, pos, 0);
                     return true;
                 }
             }
         }
-        self.server_level_event_at(1030, pos, 0);
+        self.server_level_event_at(lp, 1030, pos, 0);
         false
     }
 
@@ -145,47 +143,47 @@ impl ServerGame<'_> {
     /// `getExperienceAmount` sum): the orbs at the block's centre
     /// (`ExperienceOrb.award`), then level event 1042, the grindstone's sound
     /// for everyone around.
-    pub(in crate::game) fn grindstone_taken(&mut self, pos: [i32; 3], amount: i32) {
-        let xp = stations::grindstone_xp_roll(amount, &mut self.common.lv.world.random);
-        self.grindstone_award(pos, xp);
+    pub(in crate::game) fn grindstone_taken(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], amount: i32) {
+        let xp = stations::grindstone_xp_roll(amount, &mut lp.common.lv.world.random);
+        self.grindstone_award(lp, pos, xp);
     }
 
     /// The rest of `onTake` with the experience `xp` decided: the orbs and
     /// level event 1042.
-    pub(in crate::game) fn grindstone_award(&mut self, pos: [i32; 3], xp: u32) {
+    pub(in crate::game) fn grindstone_award(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], xp: u32) {
         if xp > 0 {
-            self.spawn_orbs(pos.map(|v| f64::from(v) + 0.5), xp);
+            self.spawn_orbs(lp, pos.map(|v| f64::from(v) + 0.5), xp);
         }
-        self.after_commit(sunrise_gameplay_common::game::transactions::After::GrindstoneEvent(pos));
+        self.after_commit(lp, sunrise_gameplay_common::game::transactions::After::GrindstoneEvent(pos));
     }
 
-    pub(in crate::game) fn give_or_drop(&mut self, stack: ItemStack) {
-        if let Some(rest) = self.add_stack_to_inventory(stack)
-            && let Some(eye) = self.common.eye_position()
+    pub(in crate::game) fn give_or_drop(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: ItemStack) {
+        if let Some(rest) = self.add_stack_to_inventory(lp, stack)
+            && let Some(eye) = self.common.eye_position(&lp.common)
         {
             // Inventory.placeItemBackInInventory: `player.drop(stack, false)`.
-            self.throw_from_eyes(rest, eye, false, false);
+            self.throw_from_eyes(lp, rest, eye, false, false);
         }
     }
 
     /// `Player.giveExperienceLevels`, and the level change reported to the mods.
-    pub(in crate::game) fn give_levels(&mut self, levels: i32) {
-        let old_level = self.common.pl.experience.level;
-        self.add_experience_levels(levels);
-        self.native_player_level_changed(old_level);
+    pub(in crate::game) fn give_levels(&mut self, lp: &mut crate::game::server_side::ServerTurn, levels: i32) {
+        let old_level = lp.common.pl.experience.level;
+        self.add_experience_levels(lp, levels);
+        self.native_player_level_changed(lp, old_level);
     }
 
     /// `ServerPlayer.giveExperienceLevels`: the mods of a server player may change
     /// or cancel the levels, and every fifth level gained plays the level-up sound
     /// (at most every 100 ticks).
-    pub(in crate::game) fn add_experience_levels(&mut self, mut levels: i32) {
+    pub(in crate::game) fn add_experience_levels(&mut self, lp: &mut crate::game::server_side::ServerTurn, mut levels: i32) {
         if levels == 0 {
             return;
         }
         if mod_api::__private::listened(mod_api::HookId::PlayerXpLevelChange)
             && let (Some(player), Some(name)) = (
-                self.server.pl.lan_acting_uuid,
-                self.server.pl.lan_acting_name.clone(),
+                lp.pl.lan_acting_uuid,
+                lp.pl.lan_acting_name.clone(),
             )
         {
             let mut cancel = false;
@@ -194,52 +192,50 @@ impl ServerGame<'_> {
                 return;
             }
         }
-        self.common.pl.experience.add_levels(levels);
-        let level = self.common.pl.experience.level;
-        self.play_level_up(levels, level);
+        lp.common.pl.experience.add_levels(levels);
+        let level = lp.common.pl.experience.level;
+        self.play_level_up(lp, levels, level);
     }
 
     /// `AbstractContainerMenu.clearContainer`: inputs go back to the player.
-    pub(in crate::game) fn close_station_server(&mut self) {
+    pub(in crate::game) fn close_station_server(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         assert!(
             self.is_logical_server(),
             "close_station_server called on Client role"
         );
-        if self
-            .common
-            .pl
+        if lp.common.pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == Kind::Merchant)
-            && let Some(stack) = self.common.pl.carried.take()
+            && let Some(stack) = lp.common.pl.carried.take()
         {
-            self.give_or_drop(stack);
+            self.give_or_drop(lp, stack);
         }
-        let Some(mut station) = self.common.pl.station.take() else {
+        let Some(mut station) = lp.common.pl.station.take() else {
             return;
         };
         if let Some(m) = station.merchant.as_mut() {
-            self.merchant_closed(m);
+            self.merchant_closed(lp, m);
         }
         for stack in station.inputs.into_iter().flatten() {
-            self.give_or_drop(stack);
+            self.give_or_drop(lp, stack);
         }
     }
 
     /// `Player.onEnchantmentPerformed`: the cost leaves the level directly, not
     /// through `giveExperienceLevels`, and the mods hear of the level change.
-    pub fn enchantment_performed(&mut self, cost: i32) {
-        self.give_levels(-cost);
+    pub fn enchantment_performed(&mut self, lp: &mut crate::game::server_side::ServerTurn, cost: i32) {
+        self.give_levels(lp, -cost);
     }
 
     /// Opens a workstation menu for the block; false when it is not one.
-    pub(in crate::game) fn open_station(&mut self, pos: [i32; 3], name: &str) -> bool {
+    pub(in crate::game) fn open_station(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], name: &str) -> bool {
         let Some(kind) = Kind::from_block(name) else {
             return false;
         };
-        self.common.pl.station = Some(Station::new(kind, pos));
+        lp.common.pl.station = Some(Station::new(kind, pos));
         self.station_changed();
-        self.common.beacon_opened();
+        self.common.beacon_opened(&mut lp.common);
         // The block's interaction statistic.
         let stat = match name {
             "minecraft:crafting_table" => "interact_with_crafting_table",
@@ -257,7 +253,7 @@ impl ServerGame<'_> {
             _ => "",
         };
         if !stat.is_empty() {
-            self.award_custom_stat(stat, 1);
+            self.award_custom_stat(lp, stat, 1);
         }
         true
     }
@@ -278,32 +274,28 @@ impl ServerGame<'_> {
     }
 
     /// `Player.giveExperienceLevels`: all players near its feet hear the sound.
-    pub(in crate::game::server_side) fn play_level_up(&mut self, amount: i32, level: i32) {
-        let Some(volume) = self.server.pl.level_up_sound.give_levels(amount, level) else {
+    pub(in crate::game::server_side) fn play_level_up(&mut self, lp: &mut crate::game::server_side::ServerTurn, amount: i32, level: i32) {
+        let Some(volume) = lp.pl.level_up_sound.give_levels(amount, level) else {
             return;
         };
         let event = "minecraft:entity.player.levelup";
-        let at = self
-            .common
-            .pl
+        let at = lp.common.pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z]);
         if let (Some(host), Some(at)) = (self.server.lan.as_ref(), at) {
             // A native write can borrow a guest's body without swapping in their level.
-            let dimension = self
-                .server
-                .pl
+            let dimension = lp.pl
                 .lan_acting
                 .and_then(|conn| host.hub.guest(conn))
-                .map_or(self.common.lv.dim, |guest| {
+                .map_or(lp.common.lv.dim, |guest| {
                     sunrise_gameplay_common::game::Dim::from_id(&guest.dimension)
                 });
             let sound = sunrise_gameplay_common::game::level_sounds_common::LevelSound::new(
                 event, at, volume, 1.0,
             )
             .in_source(mod_api::SoundSource::Players);
-            let _ = self.queue_level_sound(dimension.id(), sound, None);
+            let _ = self.queue_level_sound(lp, dimension.id(), sound, None);
         } else if let Some(at) = at {
             self.server_play_sound(event, at, volume, 1.0);
         }
@@ -311,9 +303,9 @@ impl ServerGame<'_> {
 
     /// `BrewingStandBlockEntity.serverTick` of the brewing stand at `pos`, in
     /// its place among the level's block entity tickers.
-    pub fn tick_brewing_stand(&mut self, pos: (i32, i32, i32)) -> sunrise_game_data::Result<()> {
-        let fuel = self.brewing_fuel_remainder(pos);
-        let Some(BlockEntity::Brewing(b)) = self.common.lv.world.block_entities.get_mut(&pos)
+    pub fn tick_brewing_stand(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: (i32, i32, i32)) -> sunrise_game_data::Result<()> {
+        let fuel = self.brewing_fuel_remainder(lp, pos);
+        let Some(BlockEntity::Brewing(b)) = lp.common.lv.world.block_entities.get_mut(&pos)
         else {
             return Ok(());
         };
@@ -341,7 +333,7 @@ impl ServerGame<'_> {
                 self.native_potion_brew_pre(at, &mut stacks, &mut cancel);
                 cancel.then_some(stacks)
             });
-            let Some(BlockEntity::Brewing(b)) = self.common.lv.world.block_entities.get_mut(&pos)
+            let Some(BlockEntity::Brewing(b)) = lp.common.lv.world.block_entities.get_mut(&pos)
             else {
                 return Ok(());
             };
@@ -361,7 +353,7 @@ impl ServerGame<'_> {
                 let mut stacks = b.items.clone();
                 self.native_potion_brew_post(at, &mut stacks);
                 if let Some(BlockEntity::Brewing(b)) =
-                    self.common.lv.world.block_entities.get_mut(&pos)
+                    lp.common.lv.world.block_entities.get_mut(&pos)
                 {
                     b.items = stacks;
                 }
@@ -369,13 +361,12 @@ impl ServerGame<'_> {
             if let Some(ingredient) = ingredient {
                 let rest = self.crafting_remainder(&ingredient);
                 if let Some(BlockEntity::Brewing(b)) =
-                    self.common.lv.world.block_entities.get_mut(&pos)
+                    lp.common.lv.world.block_entities.get_mut(&pos)
                 {
                     b.finish_brew(ingredient, rest, &mut out);
                 }
             }
-            self.common
-                .lv
+            lp.common.lv
                 .world
                 .modified
                 .insert((pos.0 >> 4, pos.2 >> 4));
@@ -389,27 +380,27 @@ impl ServerGame<'_> {
             self.native_brewing_start(at, &ingredient);
         }
         if !was_idle || started || out != brewing::BrewTick::default() {
-            self.container_changed(pos);
+            self.container_changed(lp, pos);
         }
         let (x, y, z) = pos;
         // `doBrew` drops the ingredient's remainder through
         // `Containers.dropItemStack`, before the brew's level event: no
         // `block_drops` test and no pickup delay.
         for d in std::mem::take(&mut out.drops) {
-            self.drop_item_stack_containers(at, d);
+            self.drop_item_stack_containers(lp, at, d);
         }
         if out.brewed {
             self.play_at("minecraft:block.brewing_stand.brew", at, 1.0, 1.0);
         }
-        let Some(BlockEntity::Brewing(b)) = self.common.lv.world.block_entities.get_mut(&pos)
+        let Some(BlockEntity::Brewing(b)) = lp.common.lv.world.block_entities.get_mut(&pos)
         else {
             return Ok(());
         };
         b.sync_bottles(&mut out);
         if out != brewing::BrewTick::default() {
-            self.common.lv.world.modified.insert((x >> 4, z >> 4));
+            lp.common.lv.world.modified.insert((x >> 4, z >> 4));
             if let Some(bottles) = out.bottles {
-                let state = self.common.lv.world.block(x, y, z);
+                let state = lp.common.lv.world.block(x, y, z);
                 if let Some(mut s) = self.common.pack.assets.registry.state(state).cloned()
                     && AsRef::<str>::as_ref(&s.name) == "minecraft:brewing_stand"
                 {
@@ -427,9 +418,9 @@ impl ServerGame<'_> {
                 }
             }
         }
-        if matches!(self.lv.world.block_entities.get(&pos), Some(BlockEntity::Brewing(b)) if b.idle())
+        if matches!(lp.common.lv.world.block_entities.get(&pos), Some(BlockEntity::Brewing(b)) if b.idle())
         {
-            self.common.lv.world.block_entities.sleep(pos);
+            lp.common.lv.world.block_entities.sleep(pos);
         }
         Ok(())
     }

@@ -12,13 +12,13 @@ use sunrise_sim::{
 impl crate::game::ServerGame<'_> {
     // Diverges from upstream: handles resolve the requested server level without
     // swapping it into place, including during hooks for another level.
-    fn native_level_raid_collections(
-        &self,
+    fn native_level_raid_collections<'a>(
+        &self, lp: &'a crate::game::server_side::ServerTurn,
         level: LevelRef,
-    ) -> Result<(&Raids, &[Mob]), LevelReadError> {
-        self.native_level_world_result(level)?;
-        let (raids, mobs) = if level.dimension() == self.common.lv.dim.key() {
-            (self.raids_in_place(), self.common.lv.entities.mobs.as_ref())
+    ) -> Result<(&'a Raids, &'a [Mob]), LevelReadError> {
+        self.native_level_world_result(lp, level)?;
+        let (raids, mobs) = if level.dimension() == lp.common.lv.dim.key() {
+            (self.raids_in_place(lp), lp.common.lv.entities.mobs.as_ref())
         } else {
             let parked = self
                 .server
@@ -33,10 +33,10 @@ impl crate::game::ServerGame<'_> {
         };
         Ok((raids.ok_or(LevelReadError::Unavailable)?, mobs))
     }
-    pub fn native_level_raids_mut(&mut self, level: LevelRef) -> Option<&mut Raids> {
-        self.native_level_world(level)?;
-        if level.dimension() == self.common.lv.dim.key() {
-            self.server.lv.raiding.raids_mut(level.dimension_id())
+    pub fn native_level_raids_mut<'a>(&mut self, lp: &'a mut crate::game::server_side::ServerTurn, level: LevelRef) -> Option<&'a mut Raids> {
+        self.native_level_world(lp, level)?;
+        if level.dimension() == lp.common.lv.dim.key() {
+            lp.lv.raiding.raids_mut(level.dimension_id())
         } else {
             self.server
                 .levels
@@ -47,20 +47,20 @@ impl crate::game::ServerGame<'_> {
                 .raids_mut(level.dimension_id())
         }
     }
-    fn native_raid_collections(&self, raid: RaidRef) -> Result<(&Raid, &[Mob]), RaidReadError> {
-        let (raids, mobs) = self.native_level_raid_collections(raid.level())?;
+    fn native_raid_collections(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Result<(&Raid, &[Mob]), RaidReadError> {
+        let (raids, mobs) = self.native_level_raid_collections(lp, raid.level())?;
         Ok((raids.get(raid.id()).ok_or(RaidReadError::Stale)?, mobs))
     }
     fn native_raid_members(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         raid: RaidRef,
     ) -> Result<impl Iterator<Item = &Mob>, RaidReadError> {
-        let (_, mobs) = self.native_raid_collections(raid)?;
+        let (_, mobs) = self.native_raid_collections(lp, raid)?;
         Ok(super::raids::members(mobs, raid.id()))
     }
     /// The raid a handle names now, or None for a stale or foreign one.
-    fn native_raid_data(&self, raid: RaidRef) -> Option<&Raid> {
-        self.native_raid_collections(raid)
+    fn native_raid_data(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<&Raid> {
+        self.native_raid_collections(lp, raid)
             .ok()
             .map(|(raid, _)| raid)
     }
@@ -74,9 +74,9 @@ impl crate::game::ServerGame<'_> {
 
     /// `ServerLevel.getRaidAt(pos)`: the closest active raid whose centre is
     /// less than 96 blocks away (`Raids.getNearbyRaid`, 9216 squared).
-    pub fn level_raid_at(&self, level: LevelRef, pos: [i32; 3]) -> Option<RaidRef> {
+    pub fn level_raid_at(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef, pos: [i32; 3]) -> Option<RaidRef> {
         let (id, _) = self
-            .native_level_raid_collections(level)
+            .native_level_raid_collections(lp, level)
             .ok()?
             .0
             .nearby(pos)?;
@@ -85,11 +85,11 @@ impl crate::game::ServerGame<'_> {
 
     /// Every raid `Raids` holds, in map order, including stopped raids until their next tick.
     pub fn level_visit_raids(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         visit: &mut dyn FnMut(RaidRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, LevelReadError> {
-        let (raids, _) = self.native_level_raid_collections(level)?;
+        let (raids, _) = self.native_level_raid_collections(lp, level)?;
         Ok(raids
             .iter_ids()
             .map(|id| RaidRef::new(level, id))
@@ -98,13 +98,11 @@ impl crate::game::ServerGame<'_> {
 
     /// `Raider.getCurrentRaid`: the raid a raider belongs to, even a stopped
     /// one. None for a mob that is no raider or in no raid.
-    pub fn mob_raid(&self, mob: MobRef) -> Option<RaidRef> {
-        let Target::Mob(id) = self.native_entity_target(mob.entity())? else {
+    pub fn mob_raid(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<RaidRef> {
+        let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
-        let raider = self
-            .common
-            .lv
+        let raider = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -126,8 +124,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `Raid.setRaidOmenLevel`: any value, as vanilla assigns it (only
     /// `absorbRaidOmen` clamps, to 0 to 5). The raid is saved with it.
-    pub fn raid_set_omen_level(&mut self, raid: RaidRef, level: i32) -> bool {
-        self.native_level_raids_mut(raid.level())
+    pub fn raid_set_omen_level(&mut self, lp: &mut crate::game::server_side::ServerTurn, raid: RaidRef, level: i32) -> bool {
+        self.native_level_raids_mut(lp, raid.level())
             .and_then(|raids| raids.set_omen_level(raid.id(), level))
             .is_some()
     }
@@ -220,23 +218,23 @@ impl crate::game::ServerGame<'_> {
 
     /// `Raid.heroesOfTheVillage`: every recorded UUID in the vanilla set's order.
     pub fn raid_visit_heroes(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         raid: RaidRef,
         visit: &mut dyn FnMut(u128) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, RaidReadError> {
-        let (raid, _) = self.native_raid_collections(raid)?;
+        let (raid, _) = self.native_raid_collections(lp, raid)?;
         Ok(raid.iter_heroes().map(ints_uuid).try_for_each(visit))
     }
 
     /// `Raid.stop`: the raid ends as `stopped` and its boss bar leaves the
     /// players; the `raid_state_change` hook fires. False if the raid is
     /// already stopped.
-    pub fn raid_stop(&mut self, raid: RaidRef) -> bool {
+    pub fn raid_stop(&mut self, lp: &mut crate::game::server_side::ServerTurn, raid: RaidRef) -> bool {
         if self.native_raid_data(raid).is_none_or(|r| r.is_stopped()) {
             return false;
         }
         let Some(center) = self
-            .native_level_raids_mut(raid.level())
+            .native_level_raids_mut(lp, raid.level())
             .and_then(|raids| raids.stop(raid.id()))
         else {
             return false;

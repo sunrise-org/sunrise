@@ -68,31 +68,31 @@ impl ServerGame<'_> {
         let (conn, dim, back) = (
             guest.conn,
             super::Dim::from_id(&guest.dimension),
-            self.common.lv.dim,
+            lp.common.lv.dim,
         );
-        self.enter_level(dim)?;
+        self.enter_level(lp, dim)?;
         let result = self
-            .with_guest_swap(conn, back, f)
+            .with_guest_swap(lp, conn, back, f)
             .ok_or("command harness: owner is already acting")?;
         if let Some(host) = self.server.lan.as_mut() {
             host.hub.sync_all_effects();
         }
         self.run_level_teleports();
-        let restored = self.enter_level(back);
+        let restored = self.enter_level(lp, back);
         restored?;
         result
     }
 
     /// The connected owner's authoritative block/crafting menu, without
     /// client prediction. Only its own slots are counted (not the inventory).
-    fn harness_owner_menu(&mut self) -> Result<(u32, usize, i32)> {
+    fn harness_owner_menu(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<(u32, usize, i32)> {
         let owner = self
             .server
             .serving
             .as_ref()
             .ok_or("menu state: no server")?
             .owner;
-        self.in_owner_level(|g, lp| {
+        self.in_owner_level(lp, |g, lp| {
             let host = g.server.lan.as_ref().ok_or("menu state: no hub")?;
             let guest = host
                 .hub
@@ -119,18 +119,18 @@ impl ServerGame<'_> {
 
     /// The player's portal process finished in the nether portal it stands
     /// in (the oracle's player is not ticked, so neither is the wait).
-    fn harness_portal(&mut self) -> Result<()> {
-        let (conn, plan) = self.harness_owner(|g, lp| {
+    fn harness_portal(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
+        let (conn, plan) = self.harness_owner(lp, |g, lp| {
             let p =
-                g.pl.player
+                lp.common.pl.player
                     .as_ref()
                     .ok_or("command harness: portal without a player")?;
             let entry = sunrise_core::position::BlockPos::containing(p.position);
-            let block = g.lv.world.block(entry.x, entry.y, entry.z);
+            let block = lp.common.lv.world.block(entry.x, entry.y, entry.z);
             if &*g.res.facts().get(block).name != "minecraft:nether_portal" {
                 return Err("command harness: the player is not in a nether portal".into());
             }
-            let plan = g.portal_plan(
+            let plan = g.portal_plan(lp, 
                 entry,
                 p.position,
                 p.dimensions.width,
@@ -138,8 +138,7 @@ impl ServerGame<'_> {
                 true,
             );
             Ok((
-                g.server
-                    .pl
+                lp.pl
                     .lan_acting
                     .ok_or("command harness: no acting owner")?,
                 plan,
@@ -156,7 +155,7 @@ impl ServerGame<'_> {
         })
     }
     /// Load terrain until the player stands in lit chunks.
-    fn harness_settle(&mut self, deadline: Instant, required: Option<&Value>) -> Result<()> {
+    fn harness_settle(&mut self, lp: &mut crate::game::server_side::ServerTurn, deadline: Instant, required: Option<&Value>) -> Result<()> {
         let required_chunks = match required.and_then(Value::as_array) {
             Some(chunks) => {
                 let mut parsed = Vec::with_capacity(chunks.len());
@@ -172,12 +171,12 @@ impl ServerGame<'_> {
             None => None,
         };
         loop {
-            self.server_update_world();
+            self.server_update_world(lp);
             // The oracle's settle takes its tickets at once (getChunk runs the
             // DistanceManager updates); a tick would refresh these too, but a
             // settle runs none, and `/execute if loaded` reads them.
             self.update_chunk_tickets();
-            if let Some(p) = &self.common.pl.player {
+            if let Some(p) = &lp.common.pl.player {
                 let (cx, cz) = (
                     (p.position.x.floor() as i32) >> 4,
                     (p.position.z.floor() as i32) >> 4,
@@ -185,19 +184,19 @@ impl ServerGame<'_> {
                 // Finish requested terrain before inspecting it, so worker
                 // timing cannot change which command positions are loaded.
                 if (std::env::var_os("SUNRISE_HARNESS_TERRAIN_ONLY").is_some()
-                    || !self.server.lv.streaming.busy())
+                    || !lp.lv.streaming.busy())
                     && match required_chunks.as_deref() {
                         None => (-1..=1).all(|dz| {
-                            (-1..=1).all(|dx| self.server.lv.streaming.is_lit(cx + dx, cz + dz))
+                            (-1..=1).all(|dx| lp.lv.streaming.is_lit(cx + dx, cz + dz))
                         }),
                         Some(chunks) => chunks.iter().all(|&(x, z)| {
-                            self.server.lv.streaming.is_lit(x, z)
-                                && self.common.lv.world.chunks.contains_key(&(x, z))
+                            lp.lv.streaming.is_lit(x, z)
+                                && lp.common.lv.world.chunks.contains_key(&(x, z))
                         }),
                     }
                 {
                     if let Some(chunks) = required_chunks.as_deref() {
-                        let levels = self.server.lv.chunk_ticking.tickets.levels();
+                        let levels = lp.lv.chunk_ticking.tickets.levels();
                         let not_ticking: Vec<(i32, i32)> = chunks
                             .iter()
                             .copied()
@@ -213,18 +212,18 @@ impl ServerGame<'_> {
                     // The oracle's settle also waits for the entities saved
                     // in those chunks (areEntitiesActuallyLoadedAndTicking):
                     // after a dimension change they come back from the save.
-                    self.spawn_loaded_entities();
-                    self.common.lv.world.entities_pending.clear();
+                    self.spawn_loaded_entities(lp);
+                    lp.common.lv.world.entities_pending.clear();
                     return Ok(());
                 }
             }
             if std::env::var_os("SUNRISE_HARNESS_DEBUG").is_some() {
                 eprintln!(
                     "settle: player {:?} center {:?} chunks {} pending {}",
-                    self.pl.player.as_ref().map(|p| p.position),
-                    self.server.lv.streaming.center,
-                    self.lv.world.chunks.len(),
-                    self.server.lv.streaming.pending()
+                    lp.common.pl.player.as_ref().map(|p| p.position),
+                    lp.lv.streaming.center,
+                    lp.common.lv.world.chunks.len(),
+                    lp.lv.streaming.pending()
                 );
             }
             if Instant::now() > deadline {
@@ -234,7 +233,7 @@ impl ServerGame<'_> {
         }
     }
     pub(in crate::game::server_side) fn run_command_harness(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         script: &Path,
         output: &Path,
     ) -> Result<()> {
@@ -252,15 +251,15 @@ impl ServerGame<'_> {
             .as_ref()
             .is_some_and(|h| h.hub.guests.iter().any(|g| g.placed && g.loaded))
         {
-            self.tick_server(true)?;
+            self.tick_server(lp, true)?;
             if Instant::now() > deadline {
                 return Err("command harness: owner did not connect".into());
             }
             std::thread::sleep(Duration::from_millis(2));
         }
-        self.harness_owner(|g, lp| g.harness_settle(deadline, None))?;
+        self.harness_owner(lp, |g, lp| g.harness_settle(lp, deadline, None))?;
         if let Some(path) = std::env::var_os("SUNRISE_FISHING_TICK_REFERENCE") {
-            let rows = self.harness_owner(|g, lp| Ok(g.fishing_tick_reference()))?;
+            let rows = self.harness_owner(lp, |g, lp| Ok(g.fishing_tick_reference()))?;
             std::fs::write(path, serde_json::to_vec(&rows)?)?;
         }
         if let Some(path) = std::env::var_os("SUNRISE_FISHING_BOBBING_REFERENCE") {
@@ -378,7 +377,7 @@ impl ServerGame<'_> {
                 }
                 "mob_damage_state" => {
                     if let Some(seed) = op["level_seed"].as_i64() {
-                        *self.common.lv.world.random =
+                        *lp.common.lv.world.random =
                             sunrise_core::random::LegacyRandom::new(seed);
                     }
                     let uuid = u128::from_str_radix(
@@ -388,7 +387,7 @@ impl ServerGame<'_> {
                             .replace('-', ""),
                         16,
                     )?;
-                    let Some(super::commands::Target::Mob(id)) = self.target_by_uuid(uuid) else {
+                    let Some(super::commands::Target::Mob(id)) = self.target_by_uuid(lp, uuid) else {
                         return Err("mob damage state: missing loaded mob".into());
                     };
                     if !op["start_sleeping"].is_null() {
@@ -399,16 +398,16 @@ impl ServerGame<'_> {
                             .epoch()
                             .ok_or("sleep fixture: no level")?;
                         let mob = mod_api::LivingRef::new(mod_api::EntityRef::new(epoch, id));
-                        if !self.living_start_sleeping(mob, bed) {
+                        if !self.living_start_sleeping(lp, mob, bed) {
                             return Err("sleep fixture: villager did not start sleeping".into());
                         }
                     }
                     let index = self
                         .common
                         .mob_index
-                        .find(&self.common.lv.entities.mobs, id)
+                        .find(&lp.common.lv.entities.mobs, id)
                         .ok_or("mob damage state: missing row")?;
-                    let mob = &mut self.common.lv.entities.mobs[index];
+                    let mob = &mut lp.common.lv.entities.mobs[index];
                     if let Some(seed) = op["no_action_time"].as_i64() {
                         mob.ai.no_action_time = i32::try_from(seed)?;
                     }
@@ -674,7 +673,7 @@ impl ServerGame<'_> {
                     }
                     let ticks = op["n"].as_u64().unwrap_or(1);
                     let count = |g: &mut Self| {
-                        Ok(g.pl
+                        Ok(lp.common.pl
                             .stats
                             .values
                             .get("minecraft:custom")
@@ -682,13 +681,13 @@ impl ServerGame<'_> {
                             .copied()
                             .unwrap_or(0))
                     };
-                    let before = self.harness_owner(count)?;
+                    let before = self.harness_owner(lp, count)?;
                     self.server.chat_capture = Some(Vec::new());
                     for _ in 0..ticks {
-                        self.tick_server(false)?;
+                        self.tick_server(lp, false)?;
                     }
                     let messages = self.server.chat_capture.take().unwrap_or_default();
-                    let delta = self.harness_owner(count)? - before;
+                    let delta = self.harness_owner(lp, count)? - before;
                     if delta != ticks as i32 {
                         return Err(format!(
                             "player loop did not advance play_time: {delta}/{ticks}"
@@ -736,7 +735,7 @@ impl ServerGame<'_> {
                         if Instant::now() > deadline {
                             return Err("align_game_time: deadline exceeded".into());
                         }
-                        self.tick_server(false)?;
+                        self.tick_server(lp, false)?;
                     }
                     if self.harness_owner(|g, lp| Ok(g.lv.world.game_time))? != target {
                         return Err("align_game_time: ticks did not reach the target".into());
@@ -759,7 +758,7 @@ impl ServerGame<'_> {
                         let tick_guard = transcript
                             .as_mut()
                             .and_then(|writer| writer.begin_tick(self));
-                        self.tick_server(false)?;
+                        self.tick_server(lp, false)?;
                         #[cfg(feature = "state-digest")]
                         {
                             drop(tick_guard);
@@ -795,7 +794,7 @@ impl ServerGame<'_> {
                 "settle" => {
                     // Finish portal arrivals using connection-only passes too.
                     while !self.server.server_trips.is_empty() {
-                        self.tick_server(true)?;
+                        self.tick_server(lp, true)?;
                         if Instant::now() > deadline {
                             return Err("command harness: portal did not arrive".into());
                         }
@@ -1327,14 +1326,14 @@ impl ServerGame<'_> {
                     }
                 }
                 "menu_state" => {
-                    let (_, own_slots, _) = self.harness_owner_menu()?;
+                    let (_, own_slots, _) = self.harness_owner_menu(lp)?;
                     let record = json!({"cmd": format!("#menu_state {}", op["label"].as_str().unwrap_or("")),
                         "messages": [], "results": [], "state": {"own_slots": own_slots}});
                     out.push_str(&record.to_string());
                     out.push('\n');
                 }
                 "close_menu" => {
-                    let (conn, _, window) = self.harness_owner_menu()?;
+                    let (conn, _, window) = self.harness_owner_menu(lp)?;
                     self.in_owner_level(|g, lp| -> Result<()> {
                         g.lan_guest_packet(
                             conn,
@@ -1478,7 +1477,7 @@ impl ServerGame<'_> {
                     let pos = std::array::from_fn(|i| op["pos"][i].as_i64().unwrap_or(0) as i32);
                     self.harness_owner(|g, lp| g.break_block(pos))?;
                 }
-                "portal" => self.harness_portal()?,
+                "portal" => self.harness_portal(lp)?,
                 "destroy_progress" => {
                     let pos = std::array::from_fn(|i| op["pos"][i].as_i64().unwrap_or(0) as i32);
                     let bits = self.harness_owner(|g, lp| {
@@ -1501,24 +1500,22 @@ impl ServerGame<'_> {
                     let dimension = op["dimension"].as_str().unwrap_or("minecraft:overworld");
                     let block = op["block"].as_str().unwrap_or("minecraft:sand");
                     let no_gravity = op["no_gravity"].as_bool().unwrap_or(false);
-                    let back = self.common.lv.dim;
-                    self.enter_level(super::Dim::from_id(dimension))?;
+                    let back = lp.common.lv.dim;
+                    self.enter_level(lp, super::Dim::from_id(dimension))?;
                     let facts = self.common.res.facts();
                     let matches = |f: &super::FallingBlock| {
                         &*facts.get(f.state).name == block && f.no_gravity == no_gravity
                     };
-                    let count = self
-                        .common
-                        .lv
+                    let count = lp.common.lv
                         .entities
                         .falling
                         .iter()
                         .filter(|f| matches(f))
                         .count();
                     if op["discard"].as_bool() == Some(true) {
-                        self.common.lv.entities.falling.retain(|f| !matches(f));
+                        lp.common.lv.entities.falling.retain(|f| !matches(f));
                     }
-                    self.enter_level(back)?;
+                    self.enter_level(lp, back)?;
                     let record = json!({
                         "cmd": format!("#falling {dimension} {block} {no_gravity}"),
                         "messages": [],

@@ -89,22 +89,22 @@ impl crate::game::ServerGame<'_> {
         sunrise_level::worldborder::WorldBorder::default()
     }
     /// Save the border of the level in place (`SavedData`, one per level).
-    pub(in crate::game::server_side) fn save_border(&self) {
+    pub(in crate::game::server_side) fn save_border(&self, lp: &crate::game::server_side::ServerTurn) {
         if !self.common.score.loaded || !self.common.is_logical_server() {
             return;
         }
-        if self.common.lv.border != sunrise_level::worldborder::WorldBorder::default()
+        if lp.common.lv.border != sunrise_level::worldborder::WorldBorder::default()
             && let Err(e) = save::write_dat(
-                &self.border_path(self.common.lv.dim),
+                &self.border_path(lp.common.lv.dim),
                 Tag::compound([
-                    ("data", self.common.lv.border.pack()),
+                    ("data", lp.common.lv.border.pack()),
                     ("DataVersion", Tag::Int(sunrise_world::DATA_VERSION)),
                 ]),
             )
         {
             log::warn!(
                 "the world border of {} was not written: {e}",
-                self.lv.dim.id()
+                lp.common.lv.dim.id()
             );
         }
     }
@@ -177,41 +177,39 @@ impl crate::game::ServerGame<'_> {
     // ---- score holders ---------------------------------------------------
 
     /// `ScoreHolder.getScoreboardName`: the player's name, an entity's UUID.
-    pub fn holder_name(&mut self, t: Target) -> Option<String> {
+    pub fn holder_name(&mut self, lp: &mut crate::game::server_side::ServerTurn, t: Target) -> Option<String> {
         match gives_uuid(t) {
-            Some(id) => Some(uuid_text(self.uuid_for(id))),
-            None => self.existing_holder_name(t),
+            Some(id) => Some(uuid_text(self.uuid_for(lp, id))),
+            None => self.existing_holder_name(lp, t),
         }
     }
     /// [`holder_name`](Self::holder_name) without giving a UUID to an entity that has none: its
     /// name on the board, if it could have a score yet.
-    pub(in crate::game::server_side) fn existing_holder_name(&self, t: Target) -> Option<String> {
+    pub(in crate::game::server_side) fn existing_holder_name(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> Option<String> {
         match t {
-            Target::Player => Some(self.acting_player_name().to_owned()),
+            Target::Player => Some(self.acting_player_name(lp).to_owned()),
             Target::Guest(conn) => self.command_guest(conn).map(|g| g.name.clone()),
             // It keeps its UUID with itself.
-            Target::Spawner(id) => self
-                .common
-                .lv
+            Target::Spawner(id) => lp.common.lv
                 .entities
                 .ominous_spawners
                 .iter()
                 .find(|s| s.id == id)
                 .map(|s| uuid_text(s.uuid)),
-            Target::Knot(id) => self.common.lv.persist.uuids.get(&id).map(|&u| uuid_text(u)),
+            Target::Knot(id) => lp.common.lv.persist.uuids.get(&id).map(|&u| uuid_text(u)),
             // Projectiles have no UUID here.
             Target::Projectile(_) | Target::DragonPart(_) => None,
             other => {
                 let id = gives_uuid(other)?;
-                self.known_resident_entity_uuid_at(self.common.lv.dim.key(), id)
-                    .or_else(|| self.common.lv.persist.uuids.get(&id).copied())
+                self.known_resident_entity_uuid_at(lp, lp.common.lv.dim.key(), id)
+                    .or_else(|| lp.common.lv.persist.uuids.get(&id).copied())
                     .map(uuid_text)
             }
         }
     }
-    pub(in crate::game::server_side) fn holder_for(&mut self, t: Target) -> Option<Holder> {
-        let name = self.holder_name(t)?;
-        let shown = feedback_name(self.target_name(t), &name);
+    pub(in crate::game::server_side) fn holder_for(&mut self, lp: &mut crate::game::server_side::ServerTurn, t: Target) -> Option<Holder> {
+        let name = self.holder_name(lp, t)?;
+        let shown = feedback_name(self.target_name(lp, t), &name);
         Some(Holder {
             display: Some(literal(&shown.plain())),
             text: shown,
@@ -219,22 +217,22 @@ impl crate::game::ServerGame<'_> {
         })
     }
     /// The entity with the given scoreboard name.
-    pub(in crate::game::server_side) fn target_of_holder(&self, name: &str) -> Option<Target> {
+    pub(in crate::game::server_side) fn target_of_holder(&self, lp: &crate::game::server_side::ServerTurn, name: &str) -> Option<Target> {
         // `PlayerList.getPlayerByName` (any case); a mod's nicknames are not scoreboard names.
-        if self.common.pl.player.is_some() && name.eq_ignore_ascii_case(self.acting_player_name()) {
+        if lp.common.pl.player.is_some() && name.eq_ignore_ascii_case(self.acting_player_name(lp)) {
             return Some(Target::Player);
         }
         if let Some(g) = self
-            .command_players()
+            .command_players(lp)
             .find(|g| g.name.eq_ignore_ascii_case(name))
         {
             return Some(Target::Guest(g.conn));
         }
         let uuid = uuid_from_text(name).filter(|_| name.len() == 36)?;
-        self.target_with_uuid(uuid)
+        self.target_with_uuid(lp, uuid)
     }
     /// The saved compound read by commands and native entity handles.
-    pub(in crate::game) fn saved_entity_compound(&self, t: Target) -> Option<&Tag> {
+    pub(in crate::game) fn saved_entity_compound<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, t: Target) -> Option<&'a Tag> {
         match t {
             Target::Mob(id)
             | Target::Item(id)
@@ -256,22 +254,18 @@ impl crate::game::ServerGame<'_> {
             | Target::Fangs(id)
             | Target::Cloud(id)
             | Target::Bolt(id)
-            | Target::Hook(id) => self.common.lv.persist.raw.get(&id),
+            | Target::Hook(id) => lp.common.lv.persist.raw.get(&id),
             Target::DragonPart(_) => None,
             Target::Player => self.common.level.player_extra.as_ref(),
             // A server's player: the saved compound the guest's file is written from.
             Target::Guest(conn) => self.command_guest(conn).and_then(|g| g.saved.as_ref()),
-            Target::Spawner(id) => self
-                .common
-                .lv
+            Target::Spawner(id) => lp.common.lv
                 .entities
                 .ominous_spawners
                 .iter()
                 .find(|s| s.id == id)
                 .and_then(|s| s.raw.as_deref()),
-            Target::Falling(id) => self
-                .common
-                .lv
+            Target::Falling(id) => lp.common.lv
                 .entities
                 .falling
                 .iter()
@@ -283,8 +277,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The saved `Tags` list read by commands and native entity handles.
-    pub(in crate::game::server_side) fn saved_entity_tags(&self, t: Target) -> EntityTags<'_> {
-        let raw = self.saved_entity_compound(t);
+    pub(in crate::game::server_side) fn saved_entity_tags<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, t: Target) -> EntityTags<'_> {
+        let raw = self.saved_entity_compound(lp, t);
         let tags = match raw.and_then(|r| r.get("Tags")) {
             Some(Tag::List(tags)) => tags.as_slice(),
             _ => &[],
@@ -293,8 +287,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The lossy UTF-8 presentation used by `/tag` and its existing write paths.
-    pub fn tags_of(&self, t: Target) -> Vec<String> {
-        self.saved_entity_tags(t)
+    pub fn tags_of(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> Vec<String> {
+        self.saved_entity_tags(lp, t)
             .iter_utf16()
             .map(String::from_utf16_lossy)
             .collect()
@@ -302,7 +296,7 @@ impl crate::game::ServerGame<'_> {
     /// The selector options that need the scoreboard or entity data: which
     /// of `candidates` pass `scores=`, `team=` and `tag=`.
     pub(in crate::game) fn selector_extra_filter(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         candidates: &[Target],
         s: &Selector,
     ) -> HashSet<Target> {
@@ -311,7 +305,7 @@ impl crate::game::ServerGame<'_> {
         for &t in candidates {
             let mut ok = true;
             if needs_holder {
-                let holder = self.holder_name(t);
+                let holder = self.holder_name(lp, t);
                 for (objective, range) in &s.scores {
                     let value = holder
                         .as_deref()
@@ -324,7 +318,7 @@ impl crate::game::ServerGame<'_> {
                 // TamableAnimal.getTeam: a tamed pet with no team of its own
                 // answers with its root owner's.
                 let team = match t {
-                    Target::Mob(id) => self.mob_team(id).map(|t| t.name.clone()),
+                    Target::Mob(id) => self.mob_team(lp, id).map(|t| t.name.clone()),
                     _ => holder
                         .as_deref()
                         .and_then(|h| self.common.score.board.players_team(h))
@@ -356,7 +350,7 @@ impl crate::game::ServerGame<'_> {
             }
             if ok && !s.nbt.is_empty() {
                 // NbtPredicate: the entity's saved data contains the pattern.
-                let data = self.command_target_nbt(t);
+                let data = self.command_target_nbt(lp, t);
                 for (pattern, negated) in &s.nbt {
                     let matches = match (&data, sunrise_core::nbt::parse_snbt(pattern)) {
                         (Some(d), Ok((p, _))) => {
@@ -372,8 +366,8 @@ impl crate::game::ServerGame<'_> {
             if ok && !s.predicates.is_empty() {
                 // EntityPredicates: the datapack predicate with the entity as
                 // `this` and the entity's position as origin.
-                let view = self.entity_view_of(t);
-                let origin = self.target_position(t).unwrap_or_default();
+                let view = self.entity_view_of(lp, t);
+                let origin = self.target_position(lp, t).unwrap_or_default();
                 for (id, negated) in &s.predicates {
                     // EntitySelectorOptions rejects a missing registry entry
                     // before applying the predicate's negation.
@@ -388,7 +382,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             if ok && !s.advancements.is_empty() {
-                ok = self.advancements_match(t, &s.advancements);
+                ok = self.advancements_match(lp, t, &s.advancements);
             }
             if ok {
                 pass.insert(t);
@@ -399,13 +393,13 @@ impl crate::game::ServerGame<'_> {
 
     /// `advancements=` of a selector, against the selected player's progress.
     pub(in crate::game::server_side) fn advancements_match(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         target: Target,
         wanted: &[(String, sunrise_command::args::AdvCondition)],
     ) -> bool {
         use sunrise_command::args::AdvCondition;
         let progress = match target {
-            Target::Player => &self.common.pl.adv_progress,
+            Target::Player => &lp.common.pl.adv_progress,
             Target::Guest(conn) => match self.command_guest(conn) {
                 Some(guest) => &guest.advancements,
                 None => return false,
@@ -478,12 +472,12 @@ impl crate::game::ServerGame<'_> {
         });
     }
     /// `ServerPlayer.doTick` score updates and the statistic criteria.
-    pub fn tick_scoreboard(&mut self) {
+    pub fn tick_scoreboard(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         self.load_scoreboard();
-        let events = std::mem::take(&mut self.common.pl.stats.events);
+        let events = std::mem::take(&mut lp.common.pl.stats.events);
         self.stat_criteria_changed(PLAYER_NAME, events);
         let mut rec = std::mem::take(&mut self.common.score.recorded);
-        self.record_player_scores(&mut rec);
+        self.record_player_scores(lp, &mut rec);
         self.common.score.recorded = rec;
         if self.common.ticks.is_multiple_of(20) {
             self.sync_score_registries();
@@ -492,14 +486,14 @@ impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.doTick`'s `updateScoreForCriteria` calls for the acting
     /// player (the host's own, or a guest swapped in): the health, food, air,
     /// armor, experience and level objectives follow what changed since `rec`.
-    pub(in crate::game::server_side) fn record_player_scores(&mut self, rec: &mut Recorded) {
+    pub(in crate::game::server_side) fn record_player_scores(&mut self, lp: &mut crate::game::server_side::ServerTurn, rec: &mut Recorded) {
         self.load_scoreboard();
         if self.common.score.board.objectives.is_empty() {
             return;
         }
         let display = self.player_display_comp();
-        let name = self.acting_player_name().to_owned();
-        let Some(p) = self.common.pl.player.as_mut() else {
+        let name = self.acting_player_name(lp).to_owned();
+        let Some(p) = lp.common.pl.player.as_mut() else {
             return;
         };
         let health_and_absorption = p.health.health() + p.health.absorption();
@@ -518,17 +512,17 @@ impl crate::game::ServerGame<'_> {
             board.for_all_objectives_with(sb::CRITERIA_HEALTH, &name, Some(&display), |_| value);
         }
         let (xp, level) = (
-            self.common.pl.experience.total,
-            self.common.pl.experience.level,
+            lp.common.pl.experience.total,
+            lp.common.pl.experience.level,
         );
         for (criteria, value) in rec.changed_scores(food, air, armor, xp, level) {
             board.for_all_objectives_with(criteria, &name, Some(&display), |_| value);
         }
     }
     /// `ServerPlayer.die`: the acting player's `deathCount` objectives go up by one.
-    pub(in crate::game::server_side) fn score_player_died(&mut self) {
+    pub(in crate::game::server_side) fn score_player_died(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let display = self.player_display_comp();
-        let me = self.acting_player_name().to_owned();
+        let me = self.acting_player_name(lp).to_owned();
         self.common.score.board.for_all_objectives_with(
             sb::CRITERIA_DEATH_COUNT,
             &me,
@@ -538,18 +532,18 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ServerPlayer.awardKillScore`: total kills, the player kills and the
     /// team kill counts, for the victim `victim`.
-    pub(in crate::game) fn score_player_killed(&mut self, victim: Target) {
-        let name = self.holder_name(victim);
+    pub(in crate::game) fn score_player_killed(&mut self, lp: &mut crate::game::server_side::ServerTurn, victim: Target) {
+        let name = self.holder_name(lp, victim);
         self.score_player_killed_named(name, matches!(victim, Target::Player | Target::Guest(_)));
     }
     /// [`score_player_killed`](Self::score_player_killed) with the victim's
     /// scoreboard name at hand.
     pub(in crate::game::server_side) fn score_player_killed_named(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         victim_name: Option<String>,
         player: bool,
     ) {
-        let killer = self.acting_player_name().to_owned();
+        let killer = self.acting_player_name(lp).to_owned();
         self.score_player_kill_for(&killer, victim_name.as_deref(), player);
     }
 
@@ -586,15 +580,14 @@ impl crate::game::ServerGame<'_> {
 
     /// `TamableAnimal.getTeam` of a mob or another player: its own team, else,
     /// when it is a tamed pet, its root owner's.
-    pub(in crate::game) fn mob_team(&self, id: u32) -> Option<&sb::Team> {
+    pub(in crate::game) fn mob_team(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<&sb::Team> {
         if self.common.score.board.teams.is_empty() {
             return None;
         }
         // The mob is looked up only when its own name has no team: the
         // owner's team is the fallback.
-        self.team_with_owner(id, || {
-            self.common
-                .lv
+        self.team_with_owner(lp, id, || {
+            lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -606,7 +599,7 @@ impl crate::game::ServerGame<'_> {
     /// The active mob and the disjoint live loan replace `self.entities.mobs` for
     /// resolving a tame owner's UUID; other live entities still use Game.
     pub(in crate::game::server_side) fn mob_team_scoped(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         m: &sunrise_sim::mobs::Mob,
         actor: &sunrise_sim::mobs::Mob,
         world: &sunrise_sim::mobs::MobWorld<'_>,
@@ -614,15 +607,14 @@ impl crate::game::ServerGame<'_> {
         if self.common.score.board.teams.is_empty() {
             return None;
         }
-        let own_uuid = *self.common.lv.persist.uuids.get(&m.core.id)?;
+        let own_uuid = *lp.common.lv.persist.uuids.get(&m.core.id)?;
         let own = self.scoreboard_name(m.core.id, own_uuid);
         if let Some(team) = self.common.score.board.players_team(&own) {
             return Some(team);
         }
         let owner = tame_owner(m)?;
         let loaned = |uuid: [i32; 4]| {
-            self.common
-                .lv
+            lp.common.lv
                 .persist
                 .uuids
                 .iter()
@@ -642,11 +634,10 @@ impl crate::game::ServerGame<'_> {
             if let Some(mob) = loaned(uuid) {
                 return tame_owner(mob);
             }
-            let Target::Mob(id) = self.target_by_uuid(ints_uuid(uuid))? else {
+            let Target::Mob(id) = self.target_by_uuid(lp, ints_uuid(uuid))? else {
                 return None;
             };
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -656,8 +647,8 @@ impl crate::game::ServerGame<'_> {
         let owner_name = if let Some(mob) = loaned(root) {
             self.scoreboard_name(mob.core.id, root)
         } else {
-            match self.target_by_uuid(ints_uuid(root))? {
-                Target::Player => self.acting_player_name().to_owned(),
+            match self.target_by_uuid(lp, ints_uuid(root))? {
+                Target::Player => self.acting_player_name(lp).to_owned(),
                 Target::Guest(conn) => self.command_guest(conn)?.name.clone(),
                 Target::Mob(id) => self.scoreboard_name(id, root),
                 _ => uuid_text(root),
@@ -665,28 +656,26 @@ impl crate::game::ServerGame<'_> {
         };
         pet_team(&self.common.score.board, &own, Some(&owner_name))
     }
-    pub(in crate::game) fn player_team(&self) -> Option<&sb::Team> {
+    pub(in crate::game) fn player_team(&self, lp: &crate::game::server_side::ServerTurn) -> Option<&sb::Team> {
         self.common
             .score
             .board
-            .players_team(self.acting_player_name())
+            .players_team(self.acting_player_name(lp))
     }
     /// The teams of the player and of the mobs on one (empty without teams).
-    pub(in crate::game) fn mob_teams(&self) -> sunrise_sim::mobs::Teams<'_> {
+    pub(in crate::game) fn mob_teams(&self, lp: &crate::game::server_side::ServerTurn) -> sunrise_sim::mobs::Teams<'_> {
         if self.common.score.board.teams.is_empty() {
             return Default::default();
         }
         // One pass over the mobs, not one per mob.
-        let tame_owners: HashMap<u32, [i32; 4]> = self
-            .common
-            .lv
+        let tame_owners: HashMap<u32, [i32; 4]> = lp.common.lv
             .entities
             .mobs
             .iter()
             .filter_map(|m| Some((m.core.id, tame_owner(m)?)))
             .collect();
         let host = self
-            .player_identity()
+            .player_identity(lp)
             .and_then(|(_, id)| Some((id, self.player_team()?)));
         let guests = self.server.lan.iter().flat_map(|lan| &lan.hub.guests);
         let players = host
@@ -701,15 +690,13 @@ impl crate::game::ServerGame<'_> {
         sunrise_sim::mobs::Teams {
             player: self.player_team(),
             players,
-            mobs: self
-                .common
-                .lv
+            mobs: lp.common.lv
                 .persist
                 .uuids
                 .keys()
                 .filter_map(|id| {
                     let owner = || tame_owners.get(id).copied();
-                    Some((*id, self.team_with_owner(*id, owner)?))
+                    Some((*id, self.team_with_owner(lp, *id, owner)?))
                 })
                 .collect(),
         }
@@ -720,7 +707,7 @@ impl crate::game::ServerGame<'_> {
     /// what its own team's and the target's collision rules allow; a still or
     /// unrideable cart pushes every minecart in its box (no team filter).
     pub(in crate::game::server_side) fn cart_push_allowed(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         carts: &[super::minecarts::Minecart],
         i: usize,
         near: &[u32],
@@ -731,21 +718,20 @@ impl crate::game::ServerGame<'_> {
         if !moving {
             return vec![true; near.len()];
         }
-        let own = self.team_with_owner(carts[i].core.id, || None);
+        let own = self.team_with_owner(lp, carts[i].core.id, || None);
         near.iter()
             .map(|&j| {
                 let target = &carts[j as usize];
-                sb::pushable_by(own, self.team_with_owner(target.core.id, || None), true)
+                sb::pushable_by(own, self.team_with_owner(lp, target.core.id, || None), true)
             })
             .collect()
     }
     /// The mobs on the player's team (`isAlliedTo`).
-    pub(in crate::game::server_side) fn player_allies(&self) -> HashSet<u32> {
+    pub(in crate::game::server_side) fn player_allies(&self, lp: &crate::game::server_side::ServerTurn) -> HashSet<u32> {
         let Some(team) = self.player_team() else {
             return HashSet::new();
         };
-        self.common
-            .lv
+        lp.common.lv
             .persist
             .uuids
             .iter()
@@ -754,8 +740,8 @@ impl crate::game::ServerGame<'_> {
             .collect()
     }
     /// `Player.getDisplayName`: the name with the team's prefix, suffix and colour.
-    pub(in crate::game::server_side) fn player_display_comp(&self) -> Comp {
-        self.player_score_display(self.acting_player_name())
+    pub(in crate::game::server_side) fn player_display_comp(&self, lp: &crate::game::server_side::ServerTurn) -> Comp {
+        self.player_score_display(self.acting_player_name(lp))
     }
     pub(in crate::game::server_side) fn player_score_display(&self, name: &str) -> Comp {
         let display = literal(name);
@@ -764,8 +750,8 @@ impl crate::game::ServerGame<'_> {
             None => display,
         }
     }
-    pub(in crate::game::server_side) fn player_display_text(&self) -> Text {
-        let name = Text::literal(self.acting_player_name());
+    pub(in crate::game::server_side) fn player_display_text(&self, lp: &crate::game::server_side::ServerTurn) -> Text {
+        let name = Text::literal(self.acting_player_name(lp));
         match self.player_team() {
             Some(t) => t.formatted_name(name),
             None => name,
@@ -776,12 +762,12 @@ impl crate::game::ServerGame<'_> {
 
     /// The scoreboard names a score holder argument resolves to.
     pub(in crate::game::server_side) fn score_holder_names(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         ctx: &Context,
         name: &str,
         default_wildcard: bool,
     ) -> super::commands::R<Vec<String>> {
-        let mut env = GameEnv { g: self };
+        let mut env = GameEnv { g: self, lp: &mut *lp };
         Ok(
             scoreboard_cmd::holders(ctx, name, &mut env, default_wildcard)?
                 .into_iter()
@@ -790,11 +776,11 @@ impl crate::game::ServerGame<'_> {
         )
     }
     pub(in crate::game::server_side) fn cmd_scoreboard(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: &str,
         ctx: &Context,
     ) -> super::commands::R<i32> {
-        let mut env = GameEnv { g: self };
+        let mut env = GameEnv { g: self, lp: &mut *lp };
         let result = scoreboard_cmd::execute(id, ctx, &mut env)
             .unwrap_or_else(|| Err(sunrise_command::CommandError::tr("command.failed", &[])));
         self.sync_score_registries();
@@ -802,11 +788,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// ComponentUtils.updateForEntity for the pieces scoreboards store:
     /// `selector` and `score` components become their text.
-    pub(in crate::game::server_side) fn resolve_component(&mut self, c: Comp) -> Comp {
+    pub(in crate::game::server_side) fn resolve_component(&mut self, lp: &mut crate::game::server_side::ServerTurn, c: Comp) -> Comp {
         match c {
             Comp::Object(mut o) => {
                 if let Some(sel) = o.get("selector").and_then(Comp::as_str).map(str::to_owned) {
-                    let text = self.resolve_selector_text(&sel);
+                    let text = self.resolve_selector_text(lp, &sel);
                     o.remove("selector");
                     o.insert("text".into(), Comp::String(text));
                 } else if let Some(score) = o.get("score").cloned() {
@@ -826,7 +812,7 @@ impl crate::game::ServerGame<'_> {
                     if let Some(Comp::Array(list)) = o.remove(key) {
                         let list = list
                             .into_iter()
-                            .map(|c| self.resolve_component(c))
+                            .map(|c| self.resolve_component(lp, c))
                             .collect();
                         o.insert(key.into(), Comp::Array(list));
                     }
@@ -835,13 +821,13 @@ impl crate::game::ServerGame<'_> {
             }
             Comp::Array(list) => Comp::Array(
                 list.into_iter()
-                    .map(|c| self.resolve_component(c))
+                    .map(|c| self.resolve_component(lp, c))
                     .collect(),
             ),
             other => other,
         }
     }
-    pub(in crate::game::server_side) fn resolve_selector_text(&mut self, raw: &str) -> String {
+    pub(in crate::game::server_side) fn resolve_selector_text(&mut self, lp: &mut crate::game::server_side::ServerTurn, raw: &str) -> String {
         let mut reader = sunrise_command::Reader::new(raw);
         let ty = sunrise_command::args::ArgType::Entity {
             single: false,
@@ -853,9 +839,9 @@ impl crate::game::ServerGame<'_> {
             return raw.to_owned();
         };
         let names: Vec<String> = self
-            .select(&sel)
+            .select(lp, &sel)
             .into_iter()
-            .map(|t| self.target_name(t).plain())
+            .map(|t| self.target_name(lp, t).plain())
             .collect();
         names.join(", ")
     }
@@ -910,6 +896,7 @@ pub(in crate::game::server_side) fn trigger_objectives_for(
 /// The commands' view of the game.
 pub(in crate::game) struct GameEnv<'a, 'b> {
     pub(in crate::game) g: &'a mut crate::game::ServerGame<'b>,
+    pub lp: &'a mut crate::game::server_side::ServerTurn,
 }
 impl Env for GameEnv<'_, '_> {
     fn sb(&self) -> &Scoreboard {
@@ -919,21 +906,21 @@ impl Env for GameEnv<'_, '_> {
         &mut self.g.score.board
     }
     fn select(&mut self, selector: &Selector) -> Vec<Holder> {
-        let found = self.g.select(selector);
+        let found = self.g.select(self.lp, selector);
         found
             .into_iter()
-            .filter_map(|t| self.g.holder_for(t))
+            .filter_map(|t| self.g.holder_for(self.lp, t))
             .collect()
     }
     fn named(&mut self, name: &str) -> Holder {
-        if name.eq_ignore_ascii_case(self.g.acting_player_name()) && self.g.pl.player.is_some() {
+        if name.eq_ignore_ascii_case(self.g.acting_player_name(&*self.lp)) && self.lp.common.pl.player.is_some() {
             return self
                 .g
-                .holder_for(Target::Player)
+                .holder_for(lp, Target::Player)
                 .unwrap_or_else(|| Holder::named(name));
         }
-        match self.g.target_of_holder(name) {
-            Some(t) => self.g.holder_for(t).unwrap_or_else(|| Holder::named(name)),
+        match self.g.target_of_holder(lp, name) {
+            Some(t) => self.g.holder_for(lp, t).unwrap_or_else(|| Holder::named(name)),
             None => Holder::named(name),
         }
     }
@@ -943,11 +930,11 @@ impl Env for GameEnv<'_, '_> {
             None => Some(Target::Player),
         }?;
         let name = match entity {
-            Target::Player => self.g.acting_player_name().to_owned(),
-            Target::Mob(id) | Target::Item(id) => uuid_text(self.g.uuid_for(id)),
+            Target::Player => self.g.acting_player_name(&*self.lp).to_owned(),
+            Target::Mob(id) | Target::Item(id) => uuid_text(self.g.uuid_for(lp, id)),
             _ => return None,
         };
-        let text = feedback_name(self.g.target_name(entity), &name);
+        let text = feedback_name(self.g.target_name(self.lp, entity), &name);
         Some((
             Holder {
                 display: Some(literal(&text.plain())),
@@ -958,10 +945,10 @@ impl Env for GameEnv<'_, '_> {
         ))
     }
     fn resolve(&mut self, c: Comp) -> Comp {
-        self.g.resolve_component(c)
+        self.g.resolve_component(&mut *self.lp, c)
     }
     fn feedback(&mut self, message: Text) {
-        self.g.feedback(message);
+        self.g.feedback(&mut *self.lp, message);
     }
 }
 

@@ -55,7 +55,7 @@ impl ServerGame<'_> {
     /// The portal block at `pos` of `level` and what it leads to, found without changing
     /// anything.
     fn probe_portal(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         size: [f64; 2],
@@ -68,10 +68,10 @@ impl ServerGame<'_> {
         {
             return Err(PortalError::InvalidSize);
         }
-        self.native_level_world_result(level)
+        self.native_level_world_result(lp, level)
             .map_err(Self::portal_error)?;
         let source = self
-            .portal_side(Dim::from_id(level.dimension_id()))
+            .portal_side(lp, Dim::from_id(level.dimension_id()))
             .ok_or(PortalError::LevelMissing)?;
         let [x, y, z] = pos;
         // `largest_rectangle_around` reads up to `RECTANGLE` blocks each way around the entry.
@@ -84,12 +84,12 @@ impl ServerGame<'_> {
             let entry = BlockPos::new(x, y, z);
             let at = Vec3::new(f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5);
             let plan =
-                self.portal_plan_from(&source, entry, at, size[0] as f32, size[1] as f32, true);
+                self.portal_plan_from(lp, &source, entry, at, size[0] as f32, size[1] as f32, true);
             if !self.may_enter(plan.dim) {
                 return Err(PortalError::EnteringNotAllowed);
             }
             let target = self
-                .portal_side(plan.dim)
+                .portal_side(lp, plan.dim)
                 .filter(|target| {
                     Self::portal_chunks_loaded(
                         target,
@@ -108,7 +108,7 @@ impl ServerGame<'_> {
             return Ok(Probe::Nether(plan, found.map(|(_, rectangle)| rectangle)));
         }
         match name {
-            "minecraft:end_portal" => self.probe_end_portal(&source),
+            "minecraft:end_portal" => self.probe_end_portal(lp, &source),
             "minecraft:end_gateway" => self.probe_end_gateway(&source, pos),
             _ => Err(PortalError::NotAPortal),
         }
@@ -116,10 +116,10 @@ impl ServerGame<'_> {
 
     /// `EndPortalBlock.getPortalDestination` for an entity other than a player, without the
     /// platform: the End's spawn point, or out of the End the world spawn in its level.
-    fn probe_end_portal(&self, source: &PortalSide<'_>) -> Result<Probe, PortalError> {
+    fn probe_end_portal(&self, lp: &crate::game::server_side::ServerTurn, source: &PortalSide<'_>) -> Result<Probe, PortalError> {
         if source.dim != Dim::End {
             let [x, y, z] = END_SPAWN;
-            self.portal_side(Dim::End)
+            self.portal_side(lp, Dim::End)
                 .ok_or(PortalError::ChunksNotLoaded)?;
             // Facing west, whatever the entity faced.
             let [yaw, pitch] =
@@ -131,13 +131,13 @@ impl ServerGame<'_> {
             ));
         }
         let [x, _, z] = self.common.level.world_spawn.unwrap_or_else(|| {
-            self.common.pl.spawn.map_or([0, 64, 0], |s| {
+            lp.common.pl.spawn.map_or([0, 64, 0], |s| {
                 [s.x.floor() as i32, s.y.floor() as i32, s.z.floor() as i32]
             })
         });
         let level = self.world_spawn_level();
         let side = self
-            .portal_side(level)
+            .portal_side(lp, level)
             .filter(|side| side.world.is_loaded_at(x, 64, z))
             .ok_or(PortalError::ChunksNotLoaded)?;
         let y = self.common.motion_top_in(side.world, level, x, z);
@@ -189,12 +189,12 @@ impl ServerGame<'_> {
 
     /// The answer for the destination `exit` of `plan` in the loaded level of `plan.dim`.
     fn nether_exit(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         plan: &Plan,
         exit: FoundRectangle,
     ) -> Result<PortalExit, PortalError> {
-        let side = self.portal_side(plan.dim).ok_or(PortalError::Unavailable)?;
+        let side = self.portal_side(lp, plan.dim).ok_or(PortalError::Unavailable)?;
         let (at, yaw_turn) = self.arrival_in(&side, plan, exit);
         let corner = exit.min_corner;
         let x_axis = self
@@ -236,14 +236,14 @@ impl ServerGame<'_> {
     /// (`getPortalDestination`). Vanilla places the exit from the two portals' axes
     /// alone.
     pub fn level_portal_destination(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         portal_pos: [i32; 3],
         size: [f64; 2],
     ) -> Result<PortalExit, PortalError> {
-        match self.probe_portal(level, portal_pos, size)? {
+        match self.probe_portal(lp, level, portal_pos, size)? {
             Probe::Fixed(dim, at, rotation) => Ok(self.fixed_exit(level, dim, at, rotation)),
-            Probe::Nether(plan, Some(exit)) => self.nether_exit(level, &plan, exit),
+            Probe::Nether(plan, Some(exit)) => self.nether_exit(lp, level, &plan, exit),
             Probe::Nether(_, None) => Err(PortalError::NoExit),
         }
     }
@@ -251,7 +251,7 @@ impl ServerGame<'_> {
     /// [`Self::level_portal_destination`], building the exit portal when none stands
     /// (`PortalForcer.createPortal`) and telling `portal_create` as travel does.
     pub fn level_find_or_create_portal_exit(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         portal_pos: [i32; 3],
         size: [f64; 2],
@@ -259,20 +259,20 @@ impl ServerGame<'_> {
         if !self.common.transactions.is_empty() {
             return Err(PortalError::InTransaction);
         }
-        let plan = match self.probe_portal(level, portal_pos, size)? {
+        let plan = match self.probe_portal(lp, level, portal_pos, size)? {
             Probe::Nether(plan, None) => plan,
-            _ => return self.level_portal_destination(level, portal_pos, size),
+            _ => return self.level_portal_destination(lp, level, portal_pos, size),
         };
         // Building works on the level in place: the destination goes in place for it, and the
         // level that was in place comes back.
-        let source = self.common.lv.dim;
-        self.enter_level(plan.dim)
+        let source = lp.common.lv.dim;
+        self.enter_level(lp, plan.dim)
             .map_err(|_| PortalError::LevelMissing)?;
-        let built = self.create_exit_portal(&plan);
-        let answer = built.map(|exit| self.nether_exit(level, &plan, exit));
+        let built = self.create_exit_portal(lp, &plan);
+        let answer = built.map(|exit| self.nether_exit(lp, level, &plan, exit));
         // The source level was parked by the swap above, so entering it again only swaps back:
         // opening a level is the one way `enter_level` fails.
-        let back = self.enter_level(source);
+        let back = self.enter_level(lp, source);
         debug_assert!(back.is_ok(), "the parked source level re-enters");
         answer.unwrap_or(Err(PortalError::NoExit))
     }

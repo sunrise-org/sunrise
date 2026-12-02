@@ -37,7 +37,7 @@ pub trait PlayerEquipGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn player_on_equip(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, slot: &str, old: Option<&ItemStack>, new: Option<&ItemStack>) {
         if !same(old, new) {
             if self.transactions.is_empty() {
-                self.player_equipped(slot, new);
+                self.player_equipped(lp, slot, new);
                 return;
             }
             let uuid = self.native_acting_id();
@@ -53,8 +53,8 @@ impl<'__sg, G: crate::game::SideGame<'__sg>> PlayerEquipGameExt1<'__sg> for G {}
 
 pub trait PlayerEquipGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     /// The body of `onEquipItem` once the item changed.
-    fn player_equipped(&mut self, slot: &str, new: Option<&ItemStack>) {
-        self.side_player_equipped(slot, new);
+    fn player_equipped(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, slot: &str, new: Option<&ItemStack>) {
+        self.side_player_equipped(lp, slot, new);
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> PlayerEquipGameExt2<'__sg> for G {}

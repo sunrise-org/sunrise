@@ -818,12 +818,12 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Tells the mods of the chunks that came into this level.
-    fn native_chunks_loaded(&mut self) {
-        self.side_chunks_loaded();
+    fn native_chunks_loaded(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        self.side_chunks_loaded(lp);
     }
     /// Tells the mods of the chunks leaving this level, after their last save.
-    fn native_chunks_unloaded(&mut self, unloaded: &[std::sync::Arc<sunrise_level::chunk::Chunk>]) {
-        self.side_chunks_unloaded(unloaded);
+    fn native_chunks_unloaded(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, unloaded: &[std::sync::Arc<sunrise_level::chunk::Chunk>]) {
+        self.side_chunks_unloaded(lp, unloaded);
     }
     /// `EntityBlock.newBlockEntity` of block `name`: Sunrise's own, else a
     /// native mod's, made as a write of the level creates it

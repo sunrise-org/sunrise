@@ -11,8 +11,8 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_apply_item_splash(game: &mut Self::Game<'_>, splash: ItemSplash) {
         game.server_apply_item_splash(splash)
     }
-    fn side_level_min_y(game: &Self::Game<'_>) -> i32 {
-        game.server_level_min_y()
+    fn side_level_min_y(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>) -> i32 {
+        game.server_level_min_y(lp)
     }
 }
 use sunrise_core::nbt::Tag;

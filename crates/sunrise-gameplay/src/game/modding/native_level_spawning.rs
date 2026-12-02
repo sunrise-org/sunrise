@@ -81,7 +81,7 @@ impl crate::game::ServerGame<'_> {
     /// velocity, rotation and owner `spawn` gives. None, with nothing spawned,
     /// for every refusal `level_spawn_entity`'s declaration lists.
     pub fn level_spawn_entity(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         kind: &str,
         pos: [f64; 3],
@@ -94,13 +94,13 @@ impl crate::game::ServerGame<'_> {
             && spawn
                 .rotation
                 .is_none_or(|r| r.iter().all(|v| v.is_finite()));
-        if !self.level_in_place(level) || !finite {
+        if !self.level_in_place(lp, level) || !finite {
             return None;
         }
         // BlockPos.containing. `as` saturates, and a value past `i32` is out of bounds.
         let block = pos.map(|v| v.floor() as i32);
-        if self.level_in_spawnable_bounds(level, block) != Some(true)
-            || !self.common.lv.world.loaded(block[0], block[2])
+        if self.level_in_spawnable_bounds(lp, level, block) != Some(true)
+            || !lp.common.lv.world.loaded(block[0], block[2])
         {
             return None;
         }
@@ -108,14 +108,14 @@ impl crate::game::ServerGame<'_> {
         // in another level refuses the spawn.
         let owner = match spawn.owner {
             Some(owner) if self.entity_level(owner) != Some(level) => return None,
-            Some(owner) => Some((owner, self.native_entity_target(owner)?)),
+            Some(owner) => Some((owner, self.native_entity_target(lp, owner)?)),
             None => None,
         };
         let velocity = Vec3::new(spawn.velocity[0], spawn.velocity[1], spawn.velocity[2]);
         let id = match &spawn.body {
             SpawnBody::Thrown { item } => {
                 let stack = sunrise_gameplay_common::game::api_values::stack_value(item).ok()?;
-                self.spawn_thrown_entity(kind, pos, velocity, spawn.rotation, owner, &stack)?
+                self.spawn_thrown_entity(lp, kind, pos, velocity, spawn.rotation, owner, &stack)?
             }
             SpawnBody::Living { reason } => {
                 // A mob takes no owner; a kind that isn't a mob makes nothing.
@@ -123,7 +123,7 @@ impl crate::game::ServerGame<'_> {
                     return None;
                 }
                 let kind = sunrise_command::args::normalized(kind);
-                if self.difficulty_id() == 0
+                if self.difficulty_id(lp) == 0
                     && self
                         .common
                         .res
@@ -134,11 +134,11 @@ impl crate::game::ServerGame<'_> {
                     return None;
                 }
                 let site = SpawnSite::Finalizing(*reason);
-                self.spawn_mob_spawned_moving(&kind, pos, site, velocity, spawn.rotation)?
+                self.spawn_mob_spawned_moving(lp, &kind, pos, site, velocity, spawn.rotation)?
             }
             SpawnBody::General => {
                 let owner = match owner {
-                    Some((owner, _)) => Some(uuid_ints(self.entity_uuid(owner)?)),
+                    Some((owner, _)) => Some(uuid_ints(self.entity_uuid(lp, owner)?)),
                     None => None,
                 };
                 self.spawn_general_entity(kind, pos, spawn.velocity, spawn.rotation, owner)?
@@ -150,14 +150,14 @@ impl crate::game::ServerGame<'_> {
     /// `LevelRef::spawn_mob`: [`level_spawn_entity`](Self::level_spawn_entity)'s
     /// living route for a mob at rest, with no owner.
     pub fn level_spawn_mob(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         kind: &str,
         pos: [f64; 3],
         reason: mod_api::SpawnReason,
     ) -> Option<EntityRef> {
         let spawn = EntitySpawn::new(SpawnBody::Living { reason });
-        self.level_spawn_entity(level, kind, pos, &spawn)
+        self.level_spawn_entity(lp, level, kind, pos, &spawn)
     }
     /// `Projectile.spawnProjectile` of a thrown item projectile at `pos`: its
     /// velocity set (`setDeltaMovement`) and its rotation given or taken from
@@ -165,7 +165,7 @@ impl crate::game::ServerGame<'_> {
     /// (`setOwner`), carrying one of `stack`. None for a type that isn't a
     /// thrown one or a stack whose spawn effects the engine can't all apply.
     fn spawn_thrown_entity(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         kind: &str,
         pos: [f64; 3],
         velocity: Vec3,
@@ -199,7 +199,7 @@ impl crate::game::ServerGame<'_> {
         carried.count = 1;
         let kind = thrown_projectile_kind(kind, &carried)?;
         let ((who, uuid, guest), vehicle) =
-            self.native_projectile_owner_fields(owner.map(|(owner, _)| owner))?;
+            self.native_projectile_owner_fields(lp, owner.map(|(owner, _)| owner))?;
         let mut shot = Projectile::new(kind, Vec3::new(pos[0], pos[1], pos[2]), who);
         (shot.owner_uuid, shot.guest, shot.owner_vehicle) = (uuid, guest, vehicle);
         shot.core.velocity = velocity;
@@ -211,7 +211,7 @@ impl crate::game::ServerGame<'_> {
             None => shot.update_rotation(),
         }
         shot.item = Some(carried);
-        self.spawn_owned_projectile(owner.map(|(_, target)| target), shot, stack)
+        self.spawn_owned_projectile(lp, owner.map(|(_, target)| target), shot, stack)
     }
     /// A new row of the general type `kind` at `pos`: a fresh UUID, the type's
     /// declared payload version and no payload bytes, through the insertion
@@ -219,7 +219,7 @@ impl crate::game::ServerGame<'_> {
     /// to mods as it joins. None for a type the registry doesn't hold, or a row
     /// a mod kept out.
     fn spawn_general_entity(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         kind: &str,
         pos: [f64; 3],
         velocity: [f64; 3],
@@ -257,34 +257,34 @@ impl crate::game::ServerGame<'_> {
         // fresh spawn's: told now, or at the root commit inside a transaction.
         let tag = record.to_tag();
         let id = self.admit_general_record(record, &tag, None).ok()??;
-        self.native_joins_flush(false, id).then_some(id)
+        self.native_joins_flush(lp, false, id).then_some(id)
     }
     /// The level's natural spawning limits. None for a stale handle or on a client.
-    pub fn level_spawn_limits(&self, level: LevelRef) -> Option<SpawnLimits> {
-        self.native_level_world(level)?;
+    pub fn level_spawn_limits(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> Option<SpawnLimits> {
+        self.native_level_world(lp, level)?;
         Some(self.spawn_policy(level.dimension()).limits)
     }
     /// The level's natural spawning flags. None for a stale handle or on a client.
-    pub fn level_spawn_flags(&self, level: LevelRef) -> Option<SpawnFlags> {
-        self.native_level_world(level)?;
+    pub fn level_spawn_flags(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> Option<SpawnFlags> {
+        self.native_level_world(lp, level)?;
         Some(self.spawn_policy(level.dimension()).flags)
     }
     /// Sets the level's natural spawning limits for the rest of the open. False for a
     /// stale handle or on a client.
-    pub fn level_set_spawn_limits(&mut self, level: LevelRef, limits: SpawnLimits) -> bool {
-        self.native_set_spawn_policy(level, |policy| policy.limits = limits)
+    pub fn level_set_spawn_limits(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: LevelRef, limits: SpawnLimits) -> bool {
+        self.native_set_spawn_policy(lp, level, |policy| policy.limits = limits)
     }
     /// Sets the level's natural spawning flags for the rest of the open. False as for
     /// `level_set_spawn_limits`.
-    pub fn level_set_spawn_flags(&mut self, level: LevelRef, flags: SpawnFlags) -> bool {
-        self.native_set_spawn_policy(level, |policy| policy.flags = flags)
+    pub fn level_set_spawn_flags(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: LevelRef, flags: SpawnFlags) -> bool {
+        self.native_set_spawn_policy(lp, level, |policy| policy.flags = flags)
     }
     fn native_set_spawn_policy(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         set: impl FnOnce(&mut natural_spawning::SpawnPolicy),
     ) -> bool {
-        if self.native_level_world(level).is_none() {
+        if self.native_level_world(lp, level).is_none() {
             return false;
         }
         set(self
@@ -301,7 +301,7 @@ impl crate::game::ServerGame<'_> {
     /// out of `world.random` (`LevelRandomLent`) is refused too: the field holds a placeholder.
     #[inline(always)]
     pub fn level_check_spawn_rules(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         kind: &str,
         pos: [i32; 3],
@@ -312,10 +312,10 @@ impl crate::game::ServerGame<'_> {
         if !self.is_logical_server() {
             return Err(LevelReadError::Unavailable);
         }
-        if !self.level_handle_current(level) {
+        if !self.level_handle_current(lp, level) {
             return Err(LevelReadError::Stale);
         }
-        if self.lv.dim.key() != level.dimension() {
+        if lp.common.lv.dim.key() != level.dimension() {
             return Err(LevelReadError::Unavailable);
         }
         let lights: Vec<Option<i32>> = match light {
@@ -331,21 +331,21 @@ impl crate::game::ServerGame<'_> {
         let Some(_checking) = CheckingSpawnRules::enter() else {
             return Err(LevelReadError::Unavailable);
         };
-        if !self.lv.world.is_loaded_at(pos[0], pos[1], pos[2]) {
+        if !lp.common.lv.world.is_loaded_at(pos[0], pos[1], pos[2]) {
             return Ok(false);
         }
         Ok(self
-            .check_spawn_rules_with_light(kind, reason, pos, &lights)
+            .check_spawn_rules_with_light(lp, kind, reason, pos, &lights)
             .unwrap_or(false))
     }
     /// `ServerLevel.canSpawnEntitiesInChunk` as natural spawning answers it. None for a
     /// stale handle or on a client.
     pub fn level_can_spawn_entities_in_chunk(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 2],
     ) -> Option<bool> {
-        let world = self.native_level_world(level)?;
+        let world = self.native_level_world(lp, level)?;
         Some(natural_spawning::can_spawn_entities_in_chunk(
             world, pos[0], pos[1],
         ))

@@ -21,12 +21,13 @@ pub(in crate::game) struct GameHive<'g, 'a> {
     /// `bees_stay_in_hive`, once asked: the time and weather it reads hold
     /// for the hive's turn, and every occupant whose time is up asks.
     pub(in crate::game) stay: std::cell::Cell<Option<bool>>,
+    pub lp: &'g mut crate::game::server_side::ServerTurn,
 }
 impl<'g, 'a> GameHive<'g, 'a> {
-    pub(in crate::game::server_side) fn new(game: &'g mut crate::game::ServerGame<'a>) -> Self {
+    pub(in crate::game::server_side) fn new(lp: &crate::game::server_side::ServerTurn, game: &'g mut crate::game::ServerGame<'a>) -> Self {
         Self {
             game,
-            stay: Default::default(),
+            stay: Default::default(), lp: &mut *lp
         }
     }
 }
@@ -35,13 +36,13 @@ impl crate::game::ServerGame<'_> {
     /// Route a target assigned outside the mob tick through the same listener
     /// as AI, before changing the player's binding or the mob's state.
     pub(in crate::game) fn set_event_ai_target(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         target: Option<Who>,
         player: Option<u32>,
     ) -> bool {
         if matches!(target, Some(Who::Player))
-            && (self.server.pl.lan_acting_fake
+            && (lp.pl.lan_acting_fake
                 || player.is_some_and(|conn| {
                     self.server
                         .lan
@@ -52,9 +53,7 @@ impl crate::game::ServerGame<'_> {
         {
             return false;
         }
-        let is_brain = self
-            .common
-            .lv
+        let is_brain = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -62,7 +61,7 @@ impl crate::game::ServerGame<'_> {
             .is_some_and(|mob| sunrise_sim::mobs::ai::brain_target(mob).is_some());
         let mut chosen = target;
         let mut player_id = (target == Some(Who::Player))
-            .then(|| self.player_entity_id_by_connection(player))
+            .then(|| self.player_entity_id_by_connection(lp, player))
             .flatten()
             .and_then(|id| u32::try_from(id).ok());
         let mut redirected = false;
@@ -87,11 +86,11 @@ impl crate::game::ServerGame<'_> {
                     )))
                 }
             };
-            let Some(result) = self.native_mob_target_event(mob, original, is_brain) else {
+            let Some(result) = self.native_mob_target_event(lp, mob, original, is_brain) else {
                 return false;
             };
             if result != original {
-                let Some(bound) = self.native_mob_bind_target(id, result) else {
+                let Some(bound) = self.native_mob_bind_target(lp, id, result) else {
                     return false;
                 };
                 chosen = bound;
@@ -112,9 +111,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        let Some(mob) = self
-            .common
-            .lv
+        let Some(mob) = lp.common.lv
             .entities
             .mobs
             .iter_mut()
@@ -140,13 +137,13 @@ impl crate::game::ServerGame<'_> {
     }
     /// `BeehiveBlockEntity.serverTick` of the hive at `key`, after an
     /// emergency exit if fire is beside it (`BeehiveBlock.updateShape`).
-    pub fn tick_beehive(&mut self, key: (i32, i32, i32)) {
+    pub fn tick_beehive(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: (i32, i32, i32)) {
         let at = [key.0, key.1, key.2];
-        let Some((honey, facing)) = self.common.hive_state(at) else {
+        let Some((honey, facing)) = self.common.hive_state(&lp.common, at) else {
             return;
         };
         let Some((lease, BlockEntity::Beehive(mut hive))) =
-            self.common.lv.world.block_entities.take(&key)
+            lp.common.lv.world.block_entities.take(&key)
         else {
             return;
         };
@@ -160,9 +157,7 @@ impl crate::game::ServerGame<'_> {
         ]
         .iter()
         .any(|d| {
-            let state = self
-                .common
-                .lv
+            let state = lp.common.lv
                 .world
                 .block(at[0] + d[0], at[1] + d[1], at[2] + d[2]);
             &*self.common.res.facts().get(state).name == "minecraft:fire"
@@ -172,19 +167,16 @@ impl crate::game::ServerGame<'_> {
             hive.release_all(at, facing, honey, Release::Emergency, &mut host);
         }
         hive.server_tick(at, facing, honey, &mut host);
-        self.common
-            .lv
+        lp.common.lv
             .world
             .block_entities
             .put(lease, BlockEntity::Beehive(hive));
     }
     /// `BeehiveBlockEntity.addOccupant` for a bee its `BeeEnterHiveGoal`
     /// sent in: off its lead, its tag stored, the bee gone.
-    pub fn bee_enter_hive(&mut self, mob: u32, at: [i32; 3]) {
+    pub fn bee_enter_hive(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: u32, at: [i32; 3]) {
         let key = (at[0], at[1], at[2]);
-        if !self
-            .common
-            .lv
+        if !lp.common.lv
             .entities
             .mobs
             .iter()
@@ -192,20 +184,18 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         };
-        if !matches!(self.lv.world.block_entities.get(&key), Some(BlockEntity::Beehive(h)) if !h.full())
+        if !matches!(lp.common.lv.world.block_entities.get(&key), Some(BlockEntity::Beehive(h)) if !h.full())
         {
             return;
         }
         // The hive stops the bee riding and ejects its passengers before
         // storing one occupant. Any vetoed edge is asked again at discard.
-        self.dismount_mob(mob);
-        if let Some(entity) = self.entity(mob) {
-            self.entity_eject_passengers(entity);
+        self.dismount_mob(lp, mob);
+        if let Some(entity) = self.entity(lp, mob) {
+            self.entity_eject_passengers(lp, entity);
         }
-        self.break_leash(mob, true, false);
-        let Some(i) = self
-            .common
-            .lv
+        self.break_leash(lp, mob, true, false);
+        let Some(i) = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -214,22 +204,21 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let tag = self.mob_own_nbt(i);
-        let flower = bee::get(&self.common.lv.entities.mobs[i]).and_then(|b| b.flower);
-        let kind = self.common.lv.entities.mobs[i].kind.id.clone();
+        let flower = bee::get(&lp.common.lv.entities.mobs[i]).and_then(|b| b.flower);
+        let kind = lp.common.lv.entities.mobs[i].kind.id.clone();
         let Some((lease, BlockEntity::Beehive(mut hive))) =
-            self.common.lv.world.block_entities.take(&key)
+            lp.common.lv.world.block_entities.take(&key)
         else {
             return;
         };
         let stored = hive.add_occupant(at, tag, flower, &mut GameHive::new(self));
-        self.common
-            .lv
+        lp.common.lv
             .world
             .block_entities
             .put(lease, BlockEntity::Beehive(hive));
         if stored {
-            let state = self.common.lv.world.block(at[0], at[1], at[2]);
-            self.post_block_game_event(
+            let state = lp.common.lv.world.block(at[0], at[1], at[2]);
+            self.post_block_game_event(lp, 
                 "minecraft:block_change",
                 at,
                 Some(Who::Mob(mob)),
@@ -239,29 +228,28 @@ impl crate::game::ServerGame<'_> {
                 .common
                 .res
                 .facts()
-                .get(self.common.lv.world.block(at[0], at[1], at[2]))
+                .get(lp.common.lv.world.block(at[0], at[1], at[2]))
                 .name
                 .clone();
-            self.remove_mob_now(mob, false);
+            self.remove_mob_now(lp, mob, false);
             self.native_entity_enter_block(mob, &kind, at, &block);
         }
     }
     /// `BeehiveBlockEntity.emptyAllLivingFromHive` with no player about.
     pub(in crate::game::server_side) fn empty_hive(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         at: [i32; 3],
         facing: [i32; 2],
         status: Release,
     ) {
         let key = (at[0], at[1], at[2]);
         let Some((lease, BlockEntity::Beehive(mut hive))) =
-            self.common.lv.world.block_entities.take(&key)
+            lp.common.lv.world.block_entities.take(&key)
         else {
             return;
         };
         hive.release_all(at, facing, None, status, &mut GameHive::new(self));
-        self.common
-            .lv
+        lp.common.lv
             .world
             .block_entities
             .put(lease, BlockEntity::Beehive(hive));
@@ -270,7 +258,7 @@ impl crate::game::ServerGame<'_> {
     /// angry at the player unless smoke calms them, then
     /// `angerNearbyBees`.
     pub(in crate::game::server_side) fn hive_broken_by_player(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         at: [i32; 3],
         mut hive: Beehive,
         honey: Option<i32>,
@@ -283,11 +271,9 @@ impl crate::game::ServerGame<'_> {
             Release::Emergency,
             &mut GameHive::new(self),
         );
-        let sedated = beehive::smokey(&self.mob_world_base(&[]), at);
-        if let Some(p) = self.player_view().map(|p| p.position) {
-            let ids: Vec<u32> = self
-                .common
-                .lv
+        let sedated = beehive::smokey(&self.mob_world_base(lp, &[]), at);
+        if let Some(p) = self.player_view(lp).map(|p| p.position) {
+            let ids: Vec<u32> = lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -296,9 +282,7 @@ impl crate::game::ServerGame<'_> {
                 .collect();
             for id in ids {
                 if sedated {
-                    if let Some(m) = self
-                        .common
-                        .lv
+                    if let Some(m) = lp.common.lv
                         .entities
                         .mobs
                         .iter_mut()
@@ -307,23 +291,23 @@ impl crate::game::ServerGame<'_> {
                         bee::set_stay_out_of_hive_countdown(m);
                     }
                 } else {
-                    self.set_event_ai_target(id, Some(Who::Player), self.server.pl.lan_acting);
+                    self.set_event_ai_target(lp, id, Some(Who::Player), lp.pl.lan_acting);
                 }
             }
         }
-        self.anger_nearby_bees(at);
+        self.anger_nearby_bees(lp, at);
     }
     /// `BeehiveBlock.useItemOn` with `held` in the acting hand: shears take
     /// the honeycombs and a glass bottle a honey bottle from a full hive
     /// (honey level 5), then the honey level resets and, unless a campfire
     /// smokes the hive, the bees come out angry. True when it took the click.
-    pub fn use_beehive(&mut self, pos: [i32; 3], held: Option<&ItemStack>) -> Result<bool> {
+    pub fn use_beehive(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], held: Option<&ItemStack>) -> Result<bool> {
         let Some(held) = held else { return Ok(false) };
-        let shears = self.stack_shears(held, ability::SHEARS_HARVEST);
+        let shears = self.stack_shears(lp, held, ability::SHEARS_HARVEST);
         if !shears && &*held.item != "minecraft:glass_bottle" {
             return Ok(false);
         }
-        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         if !matches!(
             &*self.res.facts().get(state).name,
             "minecraft:beehive" | "minecraft:bee_nest"
@@ -342,55 +326,53 @@ impl crate::game::ServerGame<'_> {
             return Ok(false);
         }
         let facing = beehive::facing_step(prop("facing").as_deref());
-        let at = self
-            .common
-            .pl
+        let at = lp.common.pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z]);
         if shears {
             // dropHoneycomb (harvest/beehive), the shear sound, hurtAndBreak.
-            let actor = self.interacting_loot_entity();
-            for stack in self.interact_loot_at(
+            let actor = self.interacting_loot_entity(lp);
+            for stack in self.interact_loot_at(lp, 
                 "minecraft:harvest/beehive",
                 pos,
                 state,
                 Some(actor),
                 Some(held),
             ) {
-                self.pop_resource(pos, stack);
+                self.pop_resource(lp, pos, stack);
             }
             if let Some(at) = at {
                 self.server_play_sound("minecraft:block.beehive.shear", at, 1.0, 1.0);
             };
-            self.damage_held(1);
-            self.post_block_game_event("minecraft:shear", pos, self.sculk_actor(), None);
+            self.damage_held(lp, 1);
+            self.post_block_game_event(lp, "minecraft:shear", pos, self.sculk_actor(), None);
         } else {
             // shrink(1), then the honey bottle in the hand, the inventory or
             // on the ground.
             if let Some(at) = at {
                 self.server_play_sound("minecraft:item.bottle.fill", at, 1.0, 1.0);
             };
-            self.consume_player_slot(self.common.held_slot(), 1);
+            self.consume_player_slot(lp, self.common.held_slot(&lp.common), 1);
             let bottle = ItemStack::new("minecraft:honey_bottle", 1);
-            if self.common.held().is_none() {
-                *self.common.held_mut() = Some(bottle);
-            } else if let Some(rest) = self.add_stack_to_inventory(bottle)
-                && let Some(eye) = self.common.eye_position()
+            if self.common.held(&lp.common).is_none() {
+                *self.common.held_mut(&lp.common) = Some(bottle);
+            } else if let Some(rest) = self.add_stack_to_inventory(lp, bottle)
+                && let Some(eye) = self.common.eye_position(&lp.common)
             {
                 // `player.drop(stack, false, PREDICTED)`: thrown from below
                 // the eyes along the view, with no thrower.
-                self.throw_from_eyes(rest, eye, false, false);
+                self.throw_from_eyes(lp, rest, eye, false, false);
             }
-            self.post_block_game_event("minecraft:fluid_pickup", pos, self.sculk_actor(), None);
+            self.post_block_game_event(lp, "minecraft:fluid_pickup", pos, self.sculk_actor(), None);
         }
-        self.award_stat("used", &held.item, 1);
-        let smokey = beehive::smokey(&self.mob_world_base(&[]), pos);
+        self.award_stat(lp, "used", &held.item, 1);
+        let smokey = beehive::smokey(&self.mob_world_base(lp, &[]), pos);
         let key = (pos[0], pos[1], pos[2]);
         if !smokey
-            && matches!(self.lv.world.block_entities.get(&key), Some(BlockEntity::Beehive(h)) if !h.bees.is_empty())
+            && matches!(lp.common.lv.world.block_entities.get(&key), Some(BlockEntity::Beehive(h)) if !h.bees.is_empty())
         {
-            self.anger_nearby_bees(pos);
+            self.anger_nearby_bees(lp, pos);
         }
         // resetHoneyLevel.
         if let Some(reset) = self.common.with_props(state, &[("honey_level", "0")]) {
@@ -398,7 +380,7 @@ impl crate::game::ServerGame<'_> {
         }
         if !smokey
             && let Some((lease, BlockEntity::Beehive(mut hive))) =
-                self.common.lv.world.block_entities.take(&key)
+                lp.common.lv.world.block_entities.take(&key)
         {
             // emptyAllLivingFromHive: the bees within 4 blocks of the player
             // go for them.
@@ -409,15 +391,12 @@ impl crate::game::ServerGame<'_> {
                 Release::Emergency,
                 &mut GameHive::new(self),
             );
-            self.common
-                .lv
+            lp.common.lv
                 .world
                 .block_entities
                 .put(lease, BlockEntity::Beehive(hive));
-            if let Some(p) = self.player_view().map(|p| p.position) {
-                let ids: Vec<u32> = self
-                    .common
-                    .lv
+            if let Some(p) = self.player_view(lp).map(|p| p.position) {
+                let ids: Vec<u32> = lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -425,18 +404,18 @@ impl crate::game::ServerGame<'_> {
                     .map(|m| m.core.id)
                     .collect();
                 for id in ids {
-                    self.set_event_ai_target(id, Some(Who::Player), self.server.pl.lan_acting);
+                    self.set_event_ai_target(lp, id, Some(Who::Player), lp.pl.lan_acting);
                 }
             }
         }
         // ServerPlayerGameMode.useItemOn: the action was consumed.
-        self.trigger_block("minecraft:item_used_on_block", pos, held);
+        self.trigger_block(lp, "minecraft:item_used_on_block", pos, held);
         Ok(true)
     }
     /// `BeehiveBlock.angerNearbyBees`: bees within 8 blocks (6 up and down)
     /// without a target go for a random player in the same box, the window's
     /// own or a guest (`None` is the window's player).
-    pub(in crate::game::server_side) fn anger_nearby_bees(&mut self, at: [i32; 3]) {
+    pub(in crate::game::server_side) fn anger_nearby_bees(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: [i32; 3]) {
         let min = Vec3::new(
             f64::from(at[0]) - 8.0,
             f64::from(at[1]) - 6.0,
@@ -445,7 +424,7 @@ impl crate::game::ServerGame<'_> {
         let area = Aabb::new(min, Vec3::new(min.x + 17.0, min.y + 13.0, min.z + 17.0));
         let mut players: Vec<Option<u32>> = Vec::new();
         if self
-            .player_view()
+            .player_view(lp)
             .is_some_and(|p| p.bounds.intersects(area))
         {
             players.push(None);
@@ -463,26 +442,24 @@ impl crate::game::ServerGame<'_> {
         if players.is_empty() {
             return;
         }
-        let mut bees: Vec<usize> = (0..self.common.lv.entities.mobs.len())
+        let mut bees: Vec<usize> = (0..lp.common.lv.entities.mobs.len())
             .filter(|&i| {
-                let m = &self.common.lv.entities.mobs[i];
+                let m = &lp.common.lv.entities.mobs[i];
                 m.species() == sunrise_sim::mobs::Species::Bee
                     && !m.removed
                     && m.bounds().intersects(area)
             })
             .collect();
-        bees.retain(|&i| self.common.lv.entities.mobs[i].ai.target.is_none());
+        bees.retain(|&i| lp.common.lv.entities.mobs[i].ai.target.is_none());
         for i in bees {
             // Util.getRandom over the players.
-            let pick = self
-                .common
-                .lv
+            let pick = lp.common.lv
                 .world
                 .random
                 .next_int_bound(players.len() as i32)
                 .unwrap_or(0) as usize;
-            self.set_event_ai_target(
-                self.common.lv.entities.mobs[i].core.id,
+            self.set_event_ai_target(lp, 
+                lp.common.lv.entities.mobs[i].core.id,
                 Some(Who::Player),
                 players[pick],
             );

@@ -819,39 +819,39 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `RuntimeLevels::unload`: check the request now, queue it for after the level loop.
-    pub fn runtime_level_unload(&mut self, id: &str) -> Result<(), RuntimeLevelError> {
-        let result = self.runtime_level_queue_unload(id);
+    pub fn runtime_level_unload(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str) -> Result<(), RuntimeLevelError> {
+        let result = self.runtime_level_queue_unload(lp, id);
         if let Err(error) = &result {
             self.runtime_refusal("unload", id, *error);
         }
         result
     }
 
-    fn runtime_level_queue_unload(&mut self, id: &str) -> Result<(), RuntimeLevelError> {
+    fn runtime_level_queue_unload(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str) -> Result<(), RuntimeLevelError> {
         let owner = self.runtime_caller()?;
         Self::valid_runtime_level_id(id)?;
-        if self.server.levels.0.runtime.is_open(id) && self.level_has_players(Dim::from_id(id)) {
+        if self.server.levels.0.runtime.is_open(id) && self.level_has_players(lp, Dim::from_id(id)) {
             return Err(RuntimeLevelError::PlayersInside);
         }
         self.server.levels.0.runtime.queue_unload(owner, id)
     }
 
     /// `RuntimeLevels::delete`: check the request now, queue it for after the level loop.
-    pub fn runtime_level_delete(&mut self, id: &str) -> Result<(), RuntimeLevelError> {
-        let result = self.runtime_level_queue_delete(id);
+    pub fn runtime_level_delete(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str) -> Result<(), RuntimeLevelError> {
+        let result = self.runtime_level_queue_delete(lp, id);
         if let Err(error) = &result {
             self.runtime_refusal("delete", id, *error);
         }
         result
     }
 
-    fn runtime_level_queue_delete(&mut self, id: &str) -> Result<(), RuntimeLevelError> {
+    fn runtime_level_queue_delete(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str) -> Result<(), RuntimeLevelError> {
         let owner = self.runtime_caller()?;
         Self::valid_runtime_level_id(id)?;
         if !self.server.levels.0.runtime.holds(id) && Dim::exists(id) {
             return Err(RuntimeLevelError::ReservedId);
         }
-        if self.server.levels.0.runtime.is_open(id) && self.level_has_players(Dim::from_id(id)) {
+        if self.server.levels.0.runtime.is_open(id) && self.level_has_players(lp, Dim::from_id(id)) {
             return Err(RuntimeLevelError::PlayersInside);
         }
         if self.levels_below(id) {
@@ -899,7 +899,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Whether a player, or an arrival on its way, is in the level `dim`.
-    fn level_has_players(&self, dim: Dim) -> bool {
+    fn level_has_players(&self, lp: &crate::game::server_side::ServerTurn, dim: Dim) -> bool {
         let id = dim.id();
         self.server
             .lan
@@ -907,8 +907,8 @@ impl crate::game::ServerGame<'_> {
             .is_some_and(|host| host.hub.guests.as_slice().iter().any(|g| g.dimension == id))
             || !self.arrival_chunks(dim).is_empty()
             || (self.common.options.dedicated.is_none()
-                && self.common.pl.player.is_some()
-                && self.common.lv.dim == dim)
+                && lp.common.pl.player.is_some()
+                && lp.common.lv.dim == dim)
     }
 
     /// A handle to the server level `key`, of the generation it is open with.
@@ -920,19 +920,19 @@ impl crate::game::ServerGame<'_> {
     /// Apply the requests mods made since the last time, in order. Runs after the level loop of a
     /// server tick, on the server thread, with no level in the middle of a tick. A request
     /// that no longer holds is dropped, with a line in the log.
-    pub fn apply_runtime_levels(&mut self) {
+    pub fn apply_runtime_levels(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         for request in self.server.levels.0.runtime.take_queue() {
             match request {
                 Request::Open(id) => {
                     let owner = self.server.levels.0.runtime.owner_of(&id);
-                    if let Err(why) = self.apply_runtime_open(&id) {
+                    if let Err(why) = self.apply_runtime_open(lp, &id) {
                         // Nothing of it stays: `is_open` says false and the id opens again.
                         self.unpublish_runtime_level(&id);
                         log::warn!("mod {owner}: runtime level {id} did not open: {why}");
                     }
                 }
                 Request::Unload(owner, id) => {
-                    if let Err(why) = self.apply_runtime_unload(&id) {
+                    if let Err(why) = self.apply_runtime_unload(lp, &id) {
                         // Still open: `is_open` says true and the mod can unload it again.
                         self.server.levels.0.runtime.keep_open(&id);
                         log::warn!(
@@ -945,7 +945,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    fn apply_runtime_open(&mut self, id: &str) -> sunrise_game_data::Result<()> {
+    fn apply_runtime_open(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str) -> sunrise_game_data::Result<()> {
         if self.server.levels.0.runtime.is_erasing(id) {
             return Err("the files of an earlier delete are not all removed".into());
         }
@@ -983,31 +983,31 @@ impl crate::game::ServerGame<'_> {
         if self.server.levels.0.runtime.fail_open_after_publication {
             return Err("injected level construction failure".into());
         }
-        let mut parked = self.open_runtime_level(dim)?;
-        parked.lv.world.game_time = self.common.lv.world.game_time;
+        let mut parked = self.open_runtime_level(lp, dim)?;
+        parked.lv.world.game_time = lp.common.lv.world.game_time;
         self.server.levels.0.parked.insert(dim, parked);
         self.server.levels.0.runtime.mark_open(id);
-        self.native_level_opened(dim);
-        self.validate_mod_chunk_tickets(dim);
+        self.native_level_opened(lp, dim);
+        self.validate_mod_chunk_tickets(lp, dim);
         Ok(())
     }
 
-    fn apply_runtime_unload(&mut self, id: &str) -> sunrise_game_data::Result<()> {
+    fn apply_runtime_unload(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str) -> sunrise_game_data::Result<()> {
         let dim = Dim::extra(id).ok_or("the level is not open")?;
-        if self.level_has_players(dim) {
+        if self.level_has_players(lp, dim) {
             return Err("a player came in".into());
         }
         // The level in place is parked by leaving it; the Overworld is always there to enter.
-        let back = self.common.lv.dim;
-        if self.common.lv.dim == dim {
-            self.enter_level(Dim::Overworld)?;
+        let back = lp.common.lv.dim;
+        if lp.common.lv.dim == dim {
+            self.enter_level(lp, Dim::Overworld)?;
         }
         if self.server.levels.0.parked.contains_key(&dim)
-            && let Err(why) = self.close_parked_level(dim)
+            && let Err(why) = self.close_parked_level(lp, dim)
         {
             // The level stays as it was, and in place if it was.
-            if self.common.lv.dim != back {
-                self.enter_level(back)?;
+            if lp.common.lv.dim != back {
+                self.enter_level(lp, back)?;
             }
             return Err(why);
         }
@@ -1018,8 +1018,8 @@ impl crate::game::ServerGame<'_> {
     /// Delete the level `id`: close it if it is open, then remove its files. A level that cannot
     /// close, or has a level below it, stays as it was. One that closed but whose files cannot
     /// all be removed stays closed, with its id kept from `open` until a `delete` finishes.
-    fn apply_runtime_delete(&mut self, owner: &'static str, id: &str) {
-        if let Err(why) = self.close_to_delete(id) {
+    fn apply_runtime_delete(&mut self, lp: &mut crate::game::server_side::ServerTurn, owner: &'static str, id: &str) {
+        if let Err(why) = self.close_to_delete(lp, id) {
             // Still open, for another try.
             self.server.levels.0.runtime.keep_open(id);
             log::warn!("mod {owner}: runtime level {id} was not deleted: {why}");
@@ -1037,7 +1037,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    fn close_to_delete(&mut self, id: &str) -> sunrise_game_data::Result<()> {
+    fn close_to_delete(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str) -> sunrise_game_data::Result<()> {
         // Admission already checked the id's syntax and portability. Recheck live-level safeguards.
         if !self.server.levels.0.runtime.holds(id) && Dim::exists(id) {
             return Err("a level every world has".into());
@@ -1047,7 +1047,7 @@ impl crate::game::ServerGame<'_> {
         }
         // A level whose open is still waiting comes after this request: only files are removed.
         if self.server.levels.0.runtime.is_live(id) {
-            self.apply_runtime_unload(id)?;
+            self.apply_runtime_unload(lp, id)?;
         }
         Ok(())
     }

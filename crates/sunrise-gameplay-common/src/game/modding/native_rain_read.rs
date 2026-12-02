@@ -90,7 +90,7 @@ pub trait NativeRainReadGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `Level.getSkyDarken` for an active or parked level, without switching dimensions.
     fn level_get_sky_darken(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<i32> {
         let world = self.native_level_read_world(lp, level)?;
-        if level.dimension() == self.native_level_key() {
+        if level.dimension() == self.native_level_key(lp) {
             return Some(self.sky_darken(lp));
         }
         Some(self.sky_darken_in(lp, world, Dim::from_id(level.dimension_id())))

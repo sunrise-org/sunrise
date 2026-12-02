@@ -8,19 +8,19 @@ impl ServerGame<'_> {
     /// Use the resident server level as the origin of the shared parameter write.
     /// Returns false for a negative time, inside `weather_change`, a stale handle or a client.
     pub(in crate::game) fn level_set_weather(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         clear_ticks: i32,
         weather_ticks: i32,
         raining: bool,
         thundering: bool,
     ) -> bool {
-        if let Err(error) = self.native_level_world_result(level) {
+        if let Err(error) = self.native_level_world_result(lp, level) {
             let mod_id = mod_api::content::crash::current_native_mod().unwrap_or("unknown");
             log::warn!("mod {mod_id}: set_weather refused for {level:?}: {error:?}");
             return false;
         }
-        self.set_weather_parameters(
+        self.set_weather_parameters(lp, 
             level.dimension_id(),
             clear_ticks,
             weather_ticks,
@@ -32,7 +32,7 @@ impl ServerGame<'_> {
     /// at once, clamped to 0 to 1, so the change shows without fading in. False for a value
     /// that isn't finite, a parked level, a stale handle or a client.
     pub(in crate::game) fn level_set_weather_levels(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         rain: f32,
         thunder: f32,
@@ -44,10 +44,10 @@ impl ServerGame<'_> {
             );
             return false;
         }
-        let world = if !self.is_logical_server() || !self.level_handle_current(level) {
+        let world = if !self.is_logical_server() || !self.level_handle_current(lp, level) {
             None
-        } else if level.dimension() == self.lv.dim.key() {
-            Some(&mut self.common.lv.world)
+        } else if level.dimension() == lp.common.lv.dim.key() {
+            Some(&mut lp.common.lv.world)
         } else {
             self.server
                 .levels

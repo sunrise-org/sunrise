@@ -33,15 +33,15 @@ impl LootingLevel for crate::game::server_side::ServerAt<'_, '_> {
         data: bool,
     ) -> bool {
         let prepared = sunrise_gameplay_common::game::CommonGame::equip_stack(self.g, stack);
-        EquipAnswersGameExt1::can_equip(self.g, &prepared, slot, entity, kind, data)
+        EquipAnswersGameExt1::can_equip(self.g,&*self.lp,  &prepared, slot, entity, kind, data)
     }
     fn mob_equip_event(&mut self, id: u32, at: [f64; 3], equip: bool) {
-        crate::game::ServerGame::mob_equip_event(self.g, id, at, equip);
+        crate::game::ServerGame::mob_equip_event(self.g,&mut *self.lp,  id, at, equip);
     }
     fn stack_facts(&self, index: usize, stack: &ItemStack, slot: Slot) -> Facts {
         crate::game::ServerGame::stack_facts(
             self.g,
-            &self.g.common.lv.entities.mobs[index],
+            &self.lp.common.lv.entities.mobs[index],
             stack,
             slot,
         )
@@ -50,8 +50,8 @@ impl LootingLevel for crate::game::server_side::ServerAt<'_, '_> {
 
 impl crate::game::ServerGame<'_> {
     /// `Mob.aiStep`'s looting block, once per mob per tick.
-    pub(in crate::game) fn tick_mob_looting(&mut self) {
-        sunrise_gameplay::mob_looting::tick_mob_looting(self);
+    pub(in crate::game) fn tick_mob_looting(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        sunrise_gameplay::mob_looting::tick_mob_looting(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp });
     }
 
     /// `Mob.equipItemIfPossible`, as the tests ask it.
@@ -107,7 +107,7 @@ impl crate::game::ServerGame<'_> {
     /// `LivingEntity.onItemPickup`: the advancement of whoever threw the item,
     /// whichever mob took it.
     pub(in crate::game::server_side) fn mob_item_pickup_trigger(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         e: &ItemEntity,
     ) {
@@ -115,8 +115,8 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let stack = e.stack.clone();
-        let target = self.mob_entity(&self.common.lv.entities.mobs[index]);
-        self.for_each_player(|g, lp| {
+        let target = self.mob_entity(lp, &lp.common.lv.entities.mobs[index]);
+        self.for_each_player(lp, |g, lp| {
             if g.acting_uuid() == owner {
                 g.trigger_item_entity("minecraft:thrown_item_picked_up_by_entity", &stack, &target);
             }

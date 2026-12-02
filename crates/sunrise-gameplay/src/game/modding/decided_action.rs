@@ -113,7 +113,7 @@ impl<'a, 'g, G: sunrise_gameplay_common::game::SideGame<'g>> ActionTarget<GameHo
 impl crate::game::ServerGame<'_> {
     /// Run a decision whose action target is distinct from its acting player.
     pub(in crate::game) fn decided_action_on<'p>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         name: &'static str,
         target: DecidedTarget,
         epoch: Epoch,
@@ -133,9 +133,9 @@ impl crate::game::ServerGame<'_> {
             }),
         };
         // The action's savepoint needs a transaction to nest in: the open one, or this one.
-        let outcome = self.storage_scope(|game, lp, _| {
+        let outcome = self.storage_scope(lp, |game, lp, _| {
             let mut host = GameHost::new(game, identity);
-            let outcome = decision::run(&mut host, &target, |_, _| Plan, |host| fire(host.game));
+            let outcome = decision::run(lp, &mut host, &target, |_, _| Plan, |host| fire(host.game));
             let commit = matches!(outcome, Ok(Outcome::Applied));
             (outcome, commit)
         });
@@ -163,7 +163,7 @@ impl crate::game::ServerGame<'_> {
 
     /// Keep guest `conn`'s inventory, armor, off hand, equipment and cursor (and their crafting
     /// grid, ender chest and mod menu storage), as they are, in the open transaction.
-    pub(in crate::game) fn journal_guest_click(&mut self, conn: u32) {
+    pub(in crate::game) fn journal_guest_click(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
         let Some(uuid) = self
             .server
             .lan
@@ -173,7 +173,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        self.native_as_player(uuid, |game, lp| game.journal_player(uuid));
+        self.native_as_player(lp, uuid, |game, lp| game.journal_player(uuid));
         if let Some(player) = self.player(uuid) {
             self.journal_menus(player);
         }

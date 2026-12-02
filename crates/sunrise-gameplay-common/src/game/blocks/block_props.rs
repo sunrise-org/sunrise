@@ -124,7 +124,7 @@ pub trait BlockPropsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             self.outline_boxes_iter(lp, 
                 &lp.common.lv.world,
                 lp.common.lv.world.block(at[0], at[1], at[2]),
-                crate::game::Side::shulkers(self.side_state()),
+                crate::game::Side::shulkers(self.side_state(), lp),
                 at,
                 true,
             ),

@@ -34,14 +34,14 @@ pub(in crate::game) struct ItemTables<'a> {
 }
 
 impl<'w> crate::game::ServerGame<'w> {
-    pub(in crate::game::server_side) fn item_tables(&self) -> ItemTables<'_> {
+    pub(in crate::game::server_side) fn item_tables<'a>(&self, lp: &'a crate::game::server_side::ServerTurn) -> ItemTables<'_> {
         ItemTables {
-            world: &self.common.lv.world,
+            world: &lp.common.lv.world,
             facts: self.common.res.facts(),
             collision: self.common.collision,
             motion: self.common.res.motion(),
             registry: self.common.pack.assets.registry,
-            border: self.common.lv.border.geometry(),
+            border: lp.common.lv.border.geometry(),
             context: &self.common.loop_context,
             side: game_side!(lp; self),
         }
@@ -244,7 +244,7 @@ pub struct Moves {
 impl Moves {
     /// The moves of the items that will tick (`ticks`), on the helper threads; none while the
     /// parallel tick is off, for few items, or with a mod that could see an item's move.
-    pub fn work_out(
+    pub fn work_out(lp: &crate::game::server_side::ServerTurn, 
         game: &crate::game::ServerGame<'_>,
         items: &[ItemEntity],
         obstacles: &ObstacleGrid,
@@ -258,7 +258,7 @@ impl Moves {
         {
             return Self {
                 planned: Vec::new(),
-                revision: game.common.lv.world.revision,
+                revision: lp.common.lv.world.revision,
             };
         }
         let todo: Vec<usize> = (0..items.len())
@@ -266,11 +266,11 @@ impl Moves {
                 ticks(&items[i])
                     && !game
                         .common
-                        .persist_raw(items[i].core.id)
+                        .persist_raw(&lp.common, items[i].core.id)
                         .is_some_and(|t| sunrise_sim::entity_nbt::flag(t, "HasVisualFire"))
             })
             .collect();
-        let tables = game.item_tables();
+        let tables = game.item_tables(lp);
         let done = sunrise_sim::parallel::par_map(&todo, MIN_ITEMS / 4, |part, out| {
             let (mut found, mut near) = (Vec::new(), Vec::new());
             for &i in part {
@@ -297,7 +297,7 @@ impl Moves {
         }
         Self {
             planned: moves,
-            revision: game.common.lv.world.revision,
+            revision: lp.common.lv.world.revision,
         }
     }
     /// Take the planned move only if the world revision and item state still match.

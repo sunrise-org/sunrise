@@ -6,7 +6,7 @@ impl crate::game::ServerGame<'_> {
     /// Expose the actual cast hook to the listener, then resume only that same
     /// cast. Cancellation skips hooking and redirection, never Entity.move.
     pub(in crate::game::server_side) fn fishing_impact(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         h: Hook,
         hit: Hit,
     ) -> Option<(Hook, bool)> {
@@ -14,27 +14,23 @@ impl crate::game::ServerGame<'_> {
             return Some((h, false));
         }
         let (id, join, position, velocity) = (h.id, h.join, h.position, h.velocity);
-        let target = self.native_impact_target(hit);
-        self.common.pl.hook.put_back(h);
-        let canceled = self.native_separate_projectile_impact(
+        let target = self.native_impact_target(lp, hit);
+        lp.common.pl.hook.put_back(h);
+        let canceled = self.native_separate_projectile_impact(lp, 
             id,
             "minecraft:fishing_bobber",
             Some(Who::Player),
             hit,
         );
-        if !self
-            .common
-            .pl
+        if !lp.common.pl
             .hook
             .as_ref()
             .is_some_and(|h| h.id == id && h.join == join)
         {
             return None;
         }
-        let h = self.common.pl.hook.extract()?;
-        if self
-            .common
-            .lv
+        let h = lp.common.pl.hook.extract()?;
+        if lp.common.lv
             .persist
             .removals
             .contains(&super::super::commands::Target::Hook(id))
@@ -46,7 +42,7 @@ impl crate::game::ServerGame<'_> {
         let changed = h.position != position
             || h.velocity != velocity
             || h.state != State::Flying
-            || target != self.native_impact_target(hit);
+            || target != self.native_impact_target(lp, hit);
         Some((h, canceled || changed))
     }
 }

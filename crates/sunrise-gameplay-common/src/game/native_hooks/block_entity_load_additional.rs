@@ -65,7 +65,7 @@ pub trait BlockEntityLoadAdditionalGameExt1<'__sg>: crate::game::SideGame<'__sg>
     fn notify_block_entity_load_additional(&self, lp: &crate::game::Turn<Self::TurnSide>, pos: Pos) {
         if self.is_logical_server()
             && mod_api::__private::has_part_hook(HookId::BlockEntityLoadAdditional)
-            && let Some(level) = self.level(lp.common.lv.dim.id())
+            && let Some(level) = self.level(lp, lp.common.lv.dim.id())
             && let Some((id, subject, tag)) = loaded_payload(&lp.common.lv.world, level, pos)
         {
             let host = ReadLevel::new(&*lp, self, level, &lp.common.lv.world);

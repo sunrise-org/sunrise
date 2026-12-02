@@ -11,11 +11,11 @@ impl SideOps for crate::game::server_side::ServerState {
         self.lan.iter().flat_map(|h| h.hub.online_players())
     }
 
-    fn side_object_target(
+    fn side_object_target(lp: &crate::game::server_side::ServerTurn, 
         game: &Self::Game<'_>,
         id: i32,
     ) -> Option<([f64; 3], [f64; 3], [f64; 3])> {
-        game.server_object_target(id)
+        game.server_object_target(lp, id)
     }
 }
 use sunrise_gameplay_common::game::side_ops::lan::SideOps;

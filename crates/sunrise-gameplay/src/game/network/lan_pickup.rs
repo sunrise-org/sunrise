@@ -21,14 +21,14 @@ impl crate::game::ServerGame<'_> {
     /// A pickup the mods listen to is frozen, decided and then run inside the decision's
     /// savepoint; a refused one changes nothing and gives `None`, as does a guest who is gone.
     pub(in crate::game) fn guest_menu_op_decided<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         menu: &mut Menu,
         click: Option<Click>,
         prepare: Option<&dyn Fn(&mut Menu, &Env)>,
         op: impl FnOnce(&mut Menu, &Env) -> R,
     ) -> Option<R> {
-        self.guest_menu_op_settled(gi, menu, click, prepare, op, |_, _, _| {})
+        self.guest_menu_op_settled(lp, gi, menu, click, prepare, op, |_, _, _| {})
     }
 
     /// `guest_menu_op_decided` for a menu whose click is written back to storage outside the menu
@@ -36,7 +36,7 @@ impl crate::game::ServerGame<'_> {
     /// what `op` returned, and runs right after `op`, inside the decision's savepoint when there
     /// is one, so an outer abort restores the storage together with the cursor and the slots.
     pub(in crate::game::server_side) fn guest_menu_op_settled<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         menu: &mut Menu,
         click: Option<Click>,
@@ -44,8 +44,8 @@ impl crate::game::ServerGame<'_> {
         op: impl FnOnce(&mut Menu, &Env) -> R,
         write_back: impl FnOnce(&mut crate::game::ServerGame<'_>, &mut Menu, &R),
     ) -> Option<R> {
-        self.guest_menu_action(gi, menu, click, prepare, |game, menu, stacked| {
-            let ran = game.guest_menu_op_with(gi, menu, stacked, op)?;
+        self.guest_menu_action(lp, gi, menu, click, prepare, |game, menu, stacked| {
+            let ran = game.guest_menu_op_with(lp, gi, menu, stacked, op)?;
             write_back(game, menu, &ran);
             Some(ran)
         })
@@ -54,7 +54,7 @@ impl crate::game::ServerGame<'_> {
     /// Run an authoritative menu action, deciding a pickup click first when a mod listens.
     /// The action can release the menu's `Env` between takes and continue inside the savepoint.
     pub(in crate::game) fn guest_menu_action<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         menu: &mut Menu,
         click: Option<Click>,
@@ -105,7 +105,7 @@ impl crate::game::ServerGame<'_> {
             frozen.primary,
         );
         let mut probe = copy.clone();
-        let pickup = self.stacked_pickup(
+        let pickup = self.stacked_pickup(lp, 
             route,
             frozen,
             move |game, lp| {

@@ -4,7 +4,7 @@ use sunrise_gameplay_common::game::Dim;
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn resume_raw_inbox(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         hub: &mut Hub,
         entities: &[sunrise_sim::lan::entity::EntityState],
         spawn: [f64; 3],
@@ -13,13 +13,11 @@ impl crate::game::ServerGame<'_> {
         // now; no callback captures a TickCtx or an as_guest world swap.
         let clock_rate = self.network_clock_rate();
         let mut ctx = TickCtx {
-            sea_level: self
-                .common
-                .lv
+            sea_level: lp.common.lv
                 .end
                 .locator()
                 .map_or(63, |terrain| terrain.sea_level()),
-            world: &mut self.common.lv.world,
+            world: &mut lp.common.lv.world,
             entities,
             next_entity: &mut self.server.next_entity,
             spawn,
@@ -33,9 +31,9 @@ impl crate::game::ServerGame<'_> {
             tick_frozen: self.common.clock.frozen(),
             tick_steps: self.common.clock.step_state(),
             collision: Some(self.common.collision),
-            border: &self.common.lv.border,
-            streaming: Some(&self.server.lv.streaming),
-            ticking: Some(self.server.lv.chunk_ticking.tickets.levels()),
+            border: &lp.common.lv.border,
+            streaming: Some(&lp.lv.streaming),
+            ticking: Some(lp.lv.chunk_ticking.tickets.levels()),
         };
         hub.drain_packets(&mut ctx)
     }
@@ -43,27 +41,27 @@ impl crate::game::ServerGame<'_> {
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn drain_raw_turns(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         mut host: LanHost,
         mut events: Vec<HostEvent>,
         entities: &[sunrise_sim::lan::entity::EntityState],
         spawn: [f64; 3],
     ) -> Option<LanHost> {
-        let source = self.common.lv.dim;
+        let source = lp.common.lv.dim;
         let mut other_entities = States::default();
         let mut active_spawn = spawn;
         loop {
-            let active_entities = if self.common.lv.dim == source {
+            let active_entities = if lp.common.lv.dim == source {
                 entities
             } else {
                 other_entities.as_slice()
             };
             let back = sunrise_level::spans::time("lan_events", || {
-                self.lan_process_events(host, events, active_entities, active_spawn)
+                self.lan_process_events(lp, host, events, active_entities, active_spawn)
             });
             let Some(back) = back else {
-                if self.common.lv.dim != source
-                    && let Err(error) = self.enter_level(source)
+                if lp.common.lv.dim != source
+                    && let Err(error) = self.enter_level(lp, source)
                 {
                     log::error!("could not reopen {}: {error}", source.id());
                 }
@@ -75,14 +73,14 @@ impl crate::game::ServerGame<'_> {
                 .hub
                 .packet_resume_dimension()
                 .map_or(source, Dim::from_id);
-            if next != self.common.lv.dim {
-                if self.common.lv.dim != source {
+            if next != lp.common.lv.dim {
+                if lp.common.lv.dim != source {
                     host.states = std::mem::take(&mut other_entities);
                 }
                 // The teleport has already opened its destination. Resume only the
                 // travelling connection there, with that level's world and solids.
                 self.server.lan = Some(host);
-                if let Err(error) = self.enter_level(next) {
+                if let Err(error) = self.enter_level(lp, next) {
                     log::error!("could not reopen {}: {error}", next.id());
                     return None;
                 }
@@ -94,19 +92,19 @@ impl crate::game::ServerGame<'_> {
                     self.world_spawn_position()
                 };
                 let mut solids = std::mem::take(&mut host.hub.move_solids);
-                self.fill_move_solids(&mut solids, !host.hub.guests.is_empty());
+                self.fill_move_solids(lp, &mut solids, !host.hub.guests.is_empty());
                 host.hub.move_solids = solids;
             }
             if !host.hub.packets_paused() {
                 return Some(host);
             }
-            let active_entities = if self.common.lv.dim == source {
+            let active_entities = if lp.common.lv.dim == source {
                 entities
             } else {
                 other_entities.as_slice()
             };
             events = sunrise_level::spans::time("lan_drain", || {
-                self.resume_raw_inbox(&mut host.hub, active_entities, active_spawn)
+                self.resume_raw_inbox(lp, &mut host.hub, active_entities, active_spawn)
             });
         }
     }

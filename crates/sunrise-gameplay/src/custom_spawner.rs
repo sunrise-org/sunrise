@@ -78,7 +78,7 @@ pub trait CustomSpawnerLevel {
     /// The entries of a structure tag.
     fn structure_tag(&self, tag: &str) -> Vec<String>;
     /// The structures with a piece at a block position.
-    fn structures_at(&self, pos: [i32; 3]) -> Vec<String>;
+    fn structures_at(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3]) -> Vec<String>;
 }
 
 #[cfg(test)]

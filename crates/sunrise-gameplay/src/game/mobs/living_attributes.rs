@@ -107,7 +107,7 @@ impl ServerGame<'_> {
     /// With the owning level restored, observe each remaining slot in order so
     /// an earlier listener's writes to a later slot are visible this tick.
     pub fn detect_mob_equipment_updates(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         join: sunrise_sim::join_seq::JoinSeq,
         first: EquipmentSlot,
@@ -117,16 +117,16 @@ impl ServerGame<'_> {
             let Some(i) = self
                 .common
                 .mob_index
-                .find(&self.common.lv.entities.mobs, id)
+                .find(&lp.common.lv.entities.mobs, id)
                 .filter(|&i| {
-                    self.common.lv.entities.mobs[i].core.join == join
-                        && !self.common.lv.entities.mobs[i].removed
+                    lp.common.lv.entities.mobs[i].core.join == join
+                        && !lp.common.lv.entities.mobs[i].removed
                 })
             else {
                 return;
             };
             let Some(change) =
-                finalize::changed_equipment_slot(&self.common.lv.entities.mobs[i], slot)
+                finalize::changed_equipment_slot(&lp.common.lv.entities.mobs[i], slot)
             else {
                 continue;
             };
@@ -146,16 +146,16 @@ impl ServerGame<'_> {
         if let Some(i) = self
             .common
             .mob_index
-            .find(&self.common.lv.entities.mobs, id)
+            .find(&lp.common.lv.entities.mobs, id)
             .filter(|&i| {
-                self.common.lv.entities.mobs[i].core.join == join
-                    && !self.common.lv.entities.mobs[i].removed
+                lp.common.lv.entities.mobs[i].core.join == join
+                    && !lp.common.lv.entities.mobs[i].removed
             })
         {
             let catalog = self.common.motion.attributes().clone();
             let items = server_world_items!(self);
             finalize::finish_equipment_tick(
-                &mut self.common.lv.entities.mobs[i],
+                &mut lp.common.lv.entities.mobs[i],
                 &catalog,
                 items,
                 deltas,
@@ -164,13 +164,13 @@ impl ServerGame<'_> {
     }
 
     /// Attribute upkeep for the separately simulated stands and dragon.
-    pub fn refresh_stand_and_dragon_equipment_attributes(&mut self) {
+    pub fn refresh_stand_and_dragon_equipment_attributes(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         if !self.common.is_logical_server() {
             return;
         }
         let catalog = self.common.motion.attributes().clone();
         let items = server_world_items!(self);
-        for a in self.common.lv.entities.armor_stands.iter_mut() {
+        for a in lp.common.lv.entities.armor_stands.iter_mut() {
             if a.equipment.is_empty() && !a.live.has_worn() {
                 continue;
             }
@@ -183,7 +183,7 @@ impl ServerGame<'_> {
             );
             warn_failed(a.core.id, "minecraft:armor_stand", changed);
         }
-        if let Some(d) = self.common.lv.entities.dragon.as_mut()
+        if let Some(d) = lp.common.lv.entities.dragon.as_mut()
             && !(d.equipment.is_empty() && !d.live.has_worn())
         {
             let changed = d.live.collect_equipment_changes(
@@ -200,15 +200,13 @@ impl ServerGame<'_> {
     /// Snapshot before any write that can refresh or invalidate the live map.
     /// The non-transactional paths never read or allocate a modifier snapshot.
     pub(in crate::game::server_side) fn snapshot_mob_modifiers(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<ModifierSnapshot> {
         if self.common.transactions.is_empty() {
             return None;
         }
-        let mob = self
-            .common
-            .lv
+        let mob = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -219,7 +217,7 @@ impl ServerGame<'_> {
     /// Refresh equipment immediately, keeping the live diff if the caller took
     /// a transaction snapshot. The ordinary tick remains the other writers' safety net.
     pub(in crate::game::server_side) fn collect_mob_equipment_attributes(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         before: Option<ModifierSnapshot>,
     ) {
@@ -228,9 +226,7 @@ impl ServerGame<'_> {
         }
         let catalog = self.common.motion.attributes().clone();
         let items = server_world_items!(self);
-        let Some(m) = self
-            .common
-            .lv
+        let Some(m) = lp.common.lv
             .entities
             .mobs
             .iter_mut()
@@ -243,7 +239,7 @@ impl ServerGame<'_> {
             && let Some(after) = snapshot(&catalog, m)
             && let Some(changes) = before.diff(&after)
         {
-            let dim = self.common.lv.dim;
+            let dim = lp.common.lv.dim;
             self.common
                 .transactions
                 .journal_modifier_changes(dim, id, changes);
@@ -435,13 +431,13 @@ impl ServerGame<'_> {
     /// (the dragon, as `/attribute` refuses it); `Some(false)` when an add
     /// finds the id taken or a remove finds none.
     pub fn write_attribute(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         name: &str,
         write: AttributeWrite,
     ) -> Option<bool> {
         let before = match t {
-            Target::Mob(id) => self.snapshot_mob_modifiers(id),
+            Target::Mob(id) => self.snapshot_mob_modifiers(lp, id),
             _ => None,
         };
         let explicit = if self.common.transactions.is_empty() || !matches!(t, Target::Mob(_)) {
@@ -449,7 +445,7 @@ impl ServerGame<'_> {
         } else {
             write.transient_record().map(|(id, _)| id.to_owned())
         };
-        let done = self.apply_attribute_write(t, name, write)?;
+        let done = self.apply_attribute_write(lp, t, name, write)?;
         // A finalize write drops the mob's live map (its seed changed), which
         // takes the equipment's modifiers with it: collect them again at
         // once, so the next read — a hit's armor, the attribute sync — sees
@@ -460,11 +456,11 @@ impl ServerGame<'_> {
             // after it, even when both steps write the same modifier key.
             let after_write = before
                 .as_ref()
-                .and_then(|_| self.snapshot_mob_modifiers(id));
+                .and_then(|_| self.snapshot_mob_modifiers(lp, id));
             if let (Some(before), Some(after)) = (before.as_ref(), after_write.as_ref())
                 && let Some(changes) = before.diff(after)
             {
-                let dim = self.common.lv.dim;
+                let dim = lp.common.lv.dim;
                 self.common
                     .transactions
                     .journal_modifier_changes(dim, id, changes);
@@ -473,18 +469,18 @@ impl ServerGame<'_> {
                 // The explicit write persists through abort. Earlier entries
                 // for that row must not undo it; the subsequent refresh,
                 // however, is journaled against the newly written value.
-                let dim = self.common.lv.dim;
+                let dim = lp.common.lv.dim;
                 self.common
                     .transactions
                     .keep_explicit_modifier_write(dim, id, name, &modifier);
             }
-            self.collect_mob_equipment_attributes(id, after_write);
+            self.collect_mob_equipment_attributes(lp, id, after_write);
         }
         Some(done)
     }
 
     fn apply_attribute_write(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         name: &str,
         write: AttributeWrite,
@@ -492,13 +488,13 @@ impl ServerGame<'_> {
         let catalog = self.common.motion.attributes().clone();
         let id = catalog.id(name)?;
         let default = match write {
-            AttributeWrite::ResetBase => catalog.default_base(&self.target_type(t), id)?,
+            AttributeWrite::ResetBase => catalog.default_base(&self.target_type(lp, t), id)?,
             _ => 0.0,
         };
         match t {
             Target::Player | Target::Guest(_) => self
-                .for_player(t, |g, lp| {
-                    let live = &mut g.pl.player.as_mut()?.attributes;
+                .for_player(lp, t, |g, lp| {
+                    let live = &mut lp.common.pl.player.as_mut()?.attributes;
                     let handle = live.get_instance(Some(live.key(name)?)).ok()??;
                     live.edit(&handle, |value, observer| {
                         write.apply(value, observer, default)
@@ -507,14 +503,12 @@ impl ServerGame<'_> {
                 })
                 .flatten(),
             Target::Mob(mob) => {
-                if self.sulfur_archetype_attribute(t, name) {
-                    let done = self.write_generic_attribute(t, name, id, write.clone(), default)?;
+                if self.sulfur_archetype_attribute(lp, t, name) {
+                    let done = self.write_generic_attribute(lp, t, name, id, write.clone(), default)?;
                     // The body's map owns the command value, while bodiless physics
                     // reads the base and permanent modifiers from finalize's cache.
                     if done && name == "minecraft:knockback_resistance" {
-                        let m = self
-                            .common
-                            .lv
+                        let m = lp.common.lv
                             .entities
                             .mobs
                             .iter_mut()
@@ -538,9 +532,7 @@ impl ServerGame<'_> {
                     }
                     return Some(done);
                 }
-                let m = self
-                    .common
-                    .lv
+                let m = lp.common.lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -548,22 +540,22 @@ impl ServerGame<'_> {
                 if let Some(a) = own_attribute(m, name) {
                     return Some(write_own_attribute(m, a, write));
                 }
-                self.write_generic_attribute(t, name, id, write, default)
+                self.write_generic_attribute(lp, t, name, id, write, default)
             }
-            Target::Stand(_) => self.write_generic_attribute(t, name, id, write, default),
+            Target::Stand(_) => self.write_generic_attribute(lp, t, name, id, write, default),
             _ => None,
         }
     }
 
     fn write_generic_attribute(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         name: &str,
         id: AttributeId,
         write: AttributeWrite,
         default: f64,
     ) -> Option<bool> {
-        let map = self.generic_attributes(t)?;
+        let map = self.generic_attributes(lp, t)?;
         if !map.has(id) {
             return None;
         }
@@ -573,12 +565,11 @@ impl ServerGame<'_> {
             })?
             .ok()?;
         if done {
-            self.write_live_attributes(t, name, write, default);
+            self.write_live_attributes(lp, t, name, write, default);
             // `onAttributeUpdated(SCALE)`: the mob's dimensions follow.
             if name == "minecraft:scale"
                 && let Target::Mob(id) = t
-                && let Some(m) = self
-                    .lv
+                && let Some(m) = lp.common.lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -594,7 +585,7 @@ impl ServerGame<'_> {
     /// permanent modifiers go to the map's saved entries, a transient modifier
     /// to its own list, so a rebuilt map has them again.
     fn write_live_attributes(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         name: &str,
         write: AttributeWrite,
@@ -603,9 +594,7 @@ impl ServerGame<'_> {
         let catalog = self.common.motion.attributes().clone();
         let (live, entity, seed) = match t {
             Target::Mob(id) => {
-                let Some(m) = self
-                    .common
-                    .lv
+                let Some(m) = lp.common.lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -625,9 +614,7 @@ impl ServerGame<'_> {
                 (&mut m.extra.live, m.kind.id.clone(), seed)
             }
             Target::Stand(id) => {
-                let Some(a) = self
-                    .common
-                    .lv
+                let Some(a) = lp.common.lv
                     .entities
                     .armor_stands
                     .iter_mut()

@@ -3,11 +3,11 @@ use sunrise_sim::mobs::Who;
 
 impl ServerGame<'_> {
     /// A named name tag names the mob under the crosshair.
-    pub(in crate::game::server_side) fn name_mob(&mut self, index: usize) -> bool {
+    pub(in crate::game::server_side) fn name_mob(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize) -> bool {
         // `NameTagItem`: the mob takes the tag's `custom_name` component, style and all.
         let Some((name, text)) = self
             .common
-            .held()
+            .held(&lp.common)
             .filter(|h| &*h.item == "minecraft:name_tag")
             .and_then(|h| {
                 let text = h.data()?.other("minecraft:custom_name");
@@ -19,7 +19,7 @@ impl ServerGame<'_> {
         else {
             return false;
         };
-        let m = &mut self.common.lv.entities.mobs[index];
+        let m = &mut lp.common.lv.entities.mobs[index];
         if !m.alive() {
             return false;
         }
@@ -31,15 +31,15 @@ impl ServerGame<'_> {
         let at = [m.core.position.x, m.core.position.y, m.core.position.z];
         // itemStack.shrink(1); `Player.interactOn` puts a creative player's
         // count back, which `consume_held` skips for them.
-        self.consume_held();
+        self.consume_held(lp);
         // `Mob.interact`: the tag consumed the use, so
         // `gameEvent(GameEvent.ENTITY_INTERACT, player)` at the mob.
-        let ctx = self.who_context(Some(Who::Player), None);
-        self.post_game_event("minecraft:entity_interact", at, ctx);
+        let ctx = self.who_context(lp, Some(Who::Player), None);
+        self.post_game_event(lp, "minecraft:entity_interact", at, ctx);
         self.swing_arm();
         if let (Some(player), Some(player_name)) = (
-            self.server.pl.lan_acting_uuid,
-            self.server.pl.lan_acting_name.clone(),
+            lp.pl.lan_acting_uuid,
+            lp.pl.lan_acting_name.clone(),
         ) {
             self.native_player_name_entity(player, &player_name, entity_id, &entity_name);
         }

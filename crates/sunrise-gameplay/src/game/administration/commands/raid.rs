@@ -5,8 +5,8 @@ use sunrise_core::random::RandomSource;
 use sunrise_sim::mobs::raider;
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game::server_side) fn cmd_raid(&mut self, id: &str, ctx: &Context) -> R<i32> {
-        let Some(player) = self.common.pl.player.as_ref().map(|p| p.position) else {
+    pub(in crate::game::server_side) fn cmd_raid(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
+        let Some(player) = lp.common.pl.player.as_ref().map(|p| p.position) else {
             return Ok(0);
         };
         let at = [
@@ -15,25 +15,25 @@ impl crate::game::ServerGame<'_> {
             player.z.floor() as i32,
         ];
         let fail = |game: &mut Self, message: &str| {
-            game.command_failure(Text::literal(message));
+            game.command_failure(lp, Text::literal(message));
         };
         match id {
             "raid.start" => {
-                if self.raiding_nearby(at).is_some() {
+                if self.raiding_nearby(lp, at).is_some() {
                     fail(self, "Raid already started close by");
                     return Ok(-1);
                 }
                 let level = Self::int(ctx, "omenlvl").unwrap_or(0);
-                match self.raid_command_create(at, level) {
-                    true => self.feedback(Text::literal("Created a raid in your local village")),
+                match self.raid_command_create(lp, at, level) {
+                    true => self.feedback(lp, Text::literal("Created a raid in your local village")),
                     false => fail(self, "Failed to create a raid in your local village"),
                 }
                 Ok(1)
             }
-            "raid.stop" => match self.raiding_nearby(at) {
+            "raid.stop" => match self.raiding_nearby(lp, at) {
                 Some(raid) => {
-                    self.raid_command_stop(raid);
-                    self.feedback(Text::literal("Stopped raid"));
+                    self.raid_command_stop(lp, raid);
+                    self.feedback(lp, Text::literal("Stopped raid"));
                     Ok(1)
                 }
                 None => {
@@ -42,11 +42,11 @@ impl crate::game::ServerGame<'_> {
                 }
             },
             // RaidCommand.getRaid is getRaidAt: a raid still counting down is found too (#11372).
-            "raid.check" => match self.raiding_nearby(at) {
+            "raid.check" => match self.raiding_nearby(lp, at) {
                 Some(raid) => {
-                    self.feedback(Text::literal("Found a started raid!"));
-                    let status = self.raid_status_text(raid);
-                    self.feedback(Text::literal(&status));
+                    self.feedback(lp, Text::literal("Found a started raid!"));
+                    let status = self.raid_status_text(lp, raid);
+                    self.feedback(lp, Text::literal(&status));
                     Ok(1)
                 }
                 None => {
@@ -56,7 +56,7 @@ impl crate::game::ServerGame<'_> {
             },
             "raid.spawnleader" => {
                 let kind = "minecraft:pillager";
-                match self.spawn_mob(
+                match self.spawn_mob(lp, 
                     kind,
                     [player.x, player.y, player.z],
                     true,
@@ -65,9 +65,7 @@ impl crate::game::ServerGame<'_> {
                     ),
                 ) {
                     Some(id) => {
-                        if let Some(m) = self
-                            .common
-                            .lv
+                        if let Some(m) = lp.common.lv
                             .entities
                             .mobs
                             .iter_mut()
@@ -76,7 +74,7 @@ impl crate::game::ServerGame<'_> {
                             raider::set_patrol_leader(m, true);
                             raider::finalize(m, raider::Reason::Other);
                         }
-                        self.feedback(Text::literal("Spawned a raid captain"));
+                        self.feedback(lp, Text::literal("Spawned a raid captain"));
                         Ok(1)
                     }
                     None => {
@@ -87,7 +85,7 @@ impl crate::game::ServerGame<'_> {
             }
             "raid.setomen" => {
                 let level = Self::int(ctx, "level").unwrap_or(0);
-                let Some(raid) = self.raiding_nearby(at) else {
+                let Some(raid) = self.raiding_nearby(lp, at) else {
                     fail(self, "No raid found here");
                     return Ok(1);
                 };
@@ -100,16 +98,16 @@ impl crate::game::ServerGame<'_> {
                         ),
                     );
                 } else {
-                    let before = self.raid_set_omen(raid, level);
-                    self.feedback(Text::literal(format!(
+                    let before = self.raid_set_omen(lp, raid, level);
+                    self.feedback(lp, Text::literal(format!(
                         "Changed village's raid omen level from {before} to {level}"
                     )));
                 }
                 Ok(1)
             }
             "raid.glow" => {
-                if let Some(raid) = self.raiding_nearby(at) {
-                    self.raid_glow(raid);
+                if let Some(raid) = self.raiding_nearby(lp, at) {
+                    self.raid_glow(lp, raid);
                 }
                 Ok(1)
             }
@@ -121,7 +119,7 @@ impl crate::game::ServerGame<'_> {
                     _ => "",
                 };
                 if matches!(kind, "local" | "\"local\"" | "'local'") {
-                    let seed = self.common.lv.world.random.next_long();
+                    let seed = lp.common.lv.world.random.next_long();
                     let at = [player.x + 5.0, player.y, player.z];
                     self.server_play_sound_seeded("minecraft:event.raid.horn", at, 2.0, 1.0, seed);
                 }

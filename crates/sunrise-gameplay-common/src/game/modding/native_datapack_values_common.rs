@@ -530,7 +530,7 @@ pub trait DatapackValuesSide<'g>: SideGame<'g> {
     fn active_datapack_vanilla_values(&self) -> Option<&DatapackVanillaValues>;
     fn datapack_block_tags(&self) -> &HashMap<String, HashSet<String>>;
     fn is_datapack_block_unobstructed(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         world: &World,
         position: [i32; 3],
@@ -579,7 +579,7 @@ pub fn datapack_active_world_entities_unobstructed<'g, G: SideGame<'g>>(lp: &cra
     let common = game.common();
     let mut mob_obstructs = false;
     let _ = game
-        .level_visit_entities_in(
+        .level_visit_entities_in(lp, 
             level,
             cell.min_position().components(),
             cell.max_position().components(),
@@ -636,6 +636,7 @@ pub struct DatapackReadWorld<'a, 'g, G: DatapackValuesSide<'g>> {
     dimension: LevelDimension,
     sea_level: i32,
     _marker: std::marker::PhantomData<&'g ()>,
+    pub lp: &'a crate::game::CommonTurn,
 }
 
 impl<'g, G: DatapackValuesSide<'g>> FeatureWorld for DatapackReadWorld<'_, 'g, G> {
@@ -795,7 +796,7 @@ pub trait GameDatapackValues<'g>: DatapackValuesSide<'g> {
             block_tags,
             dimension,
             sea_level,
-            _marker: std::marker::PhantomData,
+            _marker: std::marker::PhantomData, lp: &lp.common
         })
     }
 

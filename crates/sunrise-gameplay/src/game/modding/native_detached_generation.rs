@@ -272,16 +272,16 @@ impl DetachedGeneratorBackend for EngineDetachedGenerator {
 impl ServerGame<'_> {
     /// Server-side backend for `LevelRef::detached_generator`.
     pub(in crate::game) fn level_detached_generator(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
     ) -> Option<DetachedChunkGenerator> {
         if !self.common.is_logical_server() {
             return None;
         }
-        let world = self.native_level_world(level)?;
+        let world = self.native_level_world(lp, level)?;
         let dim = dim_of(level.dimension());
-        let terrain = if dim == self.common.lv.dim {
-            self.common.lv.end.locator()
+        let terrain = if dim == lp.common.lv.dim {
+            lp.common.lv.end.locator()
         } else {
             self.server.levels.0.parked_locator_of(level.dimension_id())
         }?;

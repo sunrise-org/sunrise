@@ -20,9 +20,9 @@ use sunrise_sim::{mobs::Mob, save};
 impl crate::game::ServerGame<'_> {
     /// Vanilla containers and `WorldlyContainerHolder`s keep their direct automation path.
     /// This owner check borrows storage; it never builds a container view on the tick path.
-    pub(in crate::game::server_side) fn vanilla_automation_container(&self, pos: Pos) -> bool {
+    pub(in crate::game::server_side) fn vanilla_automation_container(&self, lp: &crate::game::server_side::ServerTurn, pos: Pos) -> bool {
         use sunrise_level::containers::BlockEntity;
-        match self.common.lv.world.block_entities.get(&pos) {
+        match lp.common.lv.world.block_entities.get(&pos) {
             Some(
                 BlockEntity::Mod(_)
                 | BlockEntity::Beehive(_)
@@ -34,7 +34,7 @@ impl crate::game::ServerGame<'_> {
             _ => matches!(
                 self.res
                     .facts()
-                    .get(self.lv.world.block(pos.0, pos.1, pos.2))
+                    .get(lp.common.lv.world.block(pos.0, pos.1, pos.2))
                     .name
                     .as_ref(),
                 "minecraft:composter" | "minecraft:decorated_pot"
@@ -42,8 +42,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `HopperBlockEntity.inventoryFull`: every slot holds exactly a full item stack.
-    pub(in crate::game::server_side) fn hopper_is_stacked(&self, view: &View) -> bool {
-        let c = self.containers();
+    pub(in crate::game::server_side) fn hopper_is_stacked(&self, lp: &crate::game::server_side::ServerTurn, view: &View) -> bool {
+        let c = self.containers(lp);
         (0..view.len()).all(|slot| {
             c.get(view, slot)
                 .is_some_and(|stack| stack.count == c.max_stack(stack))
@@ -52,7 +52,7 @@ impl crate::game::ServerGame<'_> {
     /// `DropperBlock.dispenseFrom`: always commit a storage attempt, including refusal.
     /// Accepted source removal precedes root-commit callbacks that can re-enter the source.
     pub(in crate::game::server_side) fn dropper_into_part(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         part: &mod_api::Capability<dyn mod_api::ResourceHandler<mod_api::ItemResource>>,
         stack: &ItemStack,
         source: &View,
@@ -63,16 +63,16 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let resource = mod_api::ItemResource::of(&snapshot);
-        self.storage_transaction(|game, lp, tx| {
+        self.storage_transaction(lp, |game, lp, tx| {
             let (pos, index) = source.locate(slot).ok_or(())?;
-            game.journal_block_entity_slot(pos, index);
+            game.journal_block_entity_slot(lp, pos, index);
             // Reserve the offered item before writable insertion notices can re-enter.
-            let reserved = game.take_one(source, slot).ok_or(())?;
+            let reserved = game.take_one(lp, source, slot).ok_or(())?;
             // A part answering more than it was offered is a broken mod: abort, undoing
             // whatever its insertion moved. A plain refusal still commits.
-            let accepted = part.insert(game, tx, &resource, 1).map_err(|_| ())? == 1;
+            let accepted = part.insert(&mut crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }, tx, &resource, 1).map_err(|_| ())? == 1;
             if !accepted {
-                match game.slot_mut_at(source, slot).ok_or(())? {
+                match game.slot_mut_at(lp, source, slot).ok_or(())? {
                     Some(held) if held.same_item_same_components(&reserved) => {
                         held.count = held.count.checked_add(1).ok_or(())?;
                     }
@@ -94,24 +94,24 @@ impl crate::game::ServerGame<'_> {
     }
     /// The level in place, as a handle: where the game's capability lookups (a hopper's) are.
     /// None where no world is simulated.
-    pub fn native_level_here(&self) -> Option<LevelRef> {
+    pub fn native_level_here(&self, lp: &crate::game::server_side::ServerTurn) -> Option<LevelRef> {
         let epoch = self.common.native_lifecycle.epoch()?;
         self.native_simulates()
-            .then(|| self.level_ref(epoch, self.common.lv.dim.key()))
+            .then(|| self.level_ref(epoch, lp.common.lv.dim.key()))
     }
 }
 
 impl crate::game::ServerGame<'_> {
     /// Up to `count` out of slot `slot` of `view`, without `setChanged`.
-    fn take_up_to(&mut self, view: &View, slot: usize, count: u32) -> Option<ItemStack> {
+    fn take_up_to(&mut self, lp: &mut crate::game::server_side::ServerTurn, view: &View, slot: usize, count: u32) -> Option<ItemStack> {
         if matches!(view.kind, Kind::Composter(_)) {
             let (x, y, z) = view.first.0;
-            return self.composter_capability_extract([x, y, z], count);
+            return self.composter_capability_extract(lp, [x, y, z], count);
         }
         if view.kind == Kind::Pot {
             let pos = view.first.0;
             let at = [pos.0, pos.1, pos.2];
-            let mut tag = saved_entity(&self.common.lv.world, at)?;
+            let mut tag = saved_entity(&lp.common.lv.world, at)?;
             let mut item = tag.get("item").and_then(save::item_from_nbt)?;
             let out = item.split_off(count);
             Self::set_pot_slot(
@@ -119,11 +119,11 @@ impl crate::game::ServerGame<'_> {
                 &mut tag,
                 (item.count != 0).then_some(item),
             );
-            put_saved_entity(&mut self.common.lv.world, at, tag);
+            put_saved_entity(&mut lp.common.lv.world, at, tag);
             return Some(out);
         }
-        self.containers().get(view, slot)?;
-        let target = self.slot_mut_at(view, slot)?;
+        self.containers(lp).get(view, slot)?;
+        let target = self.slot_mut_at(lp, view, slot)?;
         let current = target.as_mut()?;
         let out = current.split_off(count);
         if current.count == 0 {
@@ -134,14 +134,14 @@ impl crate::game::ServerGame<'_> {
     /// The container at `at` the item capability reaches, including the composter's
     /// state-backed ports. Inactive composter ports use its inert level-7 rules, so an input
     /// can never expose bone meal and an output can never accept compost.
-    fn capability_view(&self, at: BlockSide) -> Option<View> {
-        if !self.level_in_place(at.level) {
+    fn capability_view(&self, lp: &crate::game::server_side::ServerTurn, at: BlockSide) -> Option<View> {
+        if !self.level_in_place(lp, at.level) {
             return None;
         }
-        self.containers().capability_view(at)
+        self.containers(lp).capability_view(at)
     }
     pub(in crate::game) fn container_set_stack_limit(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         at: BlockSide,
         limit: u32,
         tx: &TransactionContext,
@@ -152,7 +152,7 @@ impl crate::game::ServerGame<'_> {
         if !(1..=99).contains(&limit) {
             return false;
         }
-        let Some(view) = self.capability_view(at) else {
+        let Some(view) = self.capability_view(lp, at) else {
             return false;
         };
         if matches!(view.kind, Kind::Composter(_)) {
@@ -160,39 +160,39 @@ impl crate::game::ServerGame<'_> {
         }
         for (pos, _) in view.parts() {
             self.journal_block_entity(pos);
-            self.common.lv.world.set_container_stack_limit(pos, limit);
+            lp.common.lv.world.set_container_stack_limit(pos, limit);
         }
-        self.view_told(&view);
+        self.view_told(lp, &view);
         true
     }
     /// How many slots `at`'s side reaches, including a composter's one-slot ports.
     /// None without supported storage, in a level not in place, or on a client's copy.
-    pub(in crate::game) fn container_size(&self, at: BlockSide) -> Option<usize> {
-        self.level_in_place(at.level).then_some(())?;
-        self.containers().capability_size(at)
+    pub(in crate::game) fn container_size(&self, lp: &crate::game::server_side::ServerTurn, at: BlockSide) -> Option<usize> {
+        self.level_in_place(lp, at.level).then_some(())?;
+        self.containers(lp).capability_size(at)
     }
 
     /// Lend the resident stack in a side-local slot of the level in place.
     pub(in crate::game) fn lend_container_stack(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         at: BlockSide,
         slot: usize,
         read: &mut dyn for<'a> FnMut(ItemStackView<'a>),
     ) {
-        if self.level_in_place(at.level) {
-            self.containers().lend_capability_stack(at, slot, read);
+        if self.level_in_place(lp, at.level) {
+            self.containers(lp).lend_capability_stack(at, slot, read);
         }
     }
 
     /// The block entity slot that slot `slot` of those `at`'s side reaches (`container_size`) is:
     /// each slot of a double chest reports the half that owns it, and a composter has none.
     pub(in crate::game) fn container_slot_backing(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         at: BlockSide,
         slot: usize,
     ) -> Option<StorageSlot> {
-        self.level_in_place(at.level).then_some(())?;
-        self.containers().capability_slot_backing(at, slot)
+        self.level_in_place(lp, at.level).then_some(())?;
+        self.containers(lp).capability_slot_backing(at, slot)
     }
     pub(in crate::game) fn level_containers<'a>(
         &'a self,
@@ -232,10 +232,10 @@ impl crate::game::ServerGame<'_> {
     }
     /// Keeps what a capability write to slot `slot` of `view` changes: that slot alone where a
     /// write there changes nothing else, else each block entity of the view whole.
-    pub(in crate::game::server_side) fn journal_view_slot(&mut self, view: &View, slot: usize) {
+    pub(in crate::game::server_side) fn journal_view_slot(&mut self, lp: &mut crate::game::server_side::ServerTurn, view: &View, slot: usize) {
         match view.kind {
             Kind::Composter(_) => return,
-            Kind::Pot => return self.journal_saved_pot(view.first.0),
+            Kind::Pot => return self.journal_saved_pot(lp, view.first.0),
             _ => {}
         }
         let slot_only = match view.kind {
@@ -251,26 +251,26 @@ impl crate::game::ServerGame<'_> {
             Kind::Pot | Kind::Composter(_) => unreachable!("handled above"),
         };
         if slot_only && let Some((pos, slot)) = view.locate(slot) {
-            return self.journal_block_entity_slot(pos, slot);
+            return self.journal_block_entity_slot(lp, pos, slot);
         }
         for (part, _) in view.parts() {
             self.journal_block_entity(part);
         }
     }
     /// Default capability writes to engine-managed containers notify once at root commit.
-    fn view_told(&mut self, view: &View) {
+    fn view_told(&mut self, lp: &mut crate::game::server_side::ServerTurn, view: &View) {
         if matches!(view.kind, Kind::Composter(_)) {
             return;
         }
         for (pos, _) in view.parts() {
-            self.after_commit(After::Changed(pos));
+            self.after_commit(lp, After::Changed(pos));
         }
     }
     /// Puts as much of `stack` as slot `slot` of those `at`'s side reaches takes, as a hopper
     /// would (`canPlaceItem`, the slot's limit, the same item and components), in transaction
     /// `tx`; what didn't fit.
     pub(in crate::game) fn container_insert(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         at: BlockSide,
         slot: usize,
         resource: &ItemStack,
@@ -287,7 +287,7 @@ impl crate::game::ServerGame<'_> {
             count: amount,
             ..resource.clone()
         };
-        let Some(view) = self.capability_view(at) else {
+        let Some(view) = self.capability_view(lp, at) else {
             return Some(stack);
         };
         let Some(slot) = view.capability_slots(at.side).nth(slot) else {
@@ -295,8 +295,8 @@ impl crate::game::ServerGame<'_> {
         };
         if matches!(view.kind, Kind::Composter(_)) {
             if amount == 0
-                || self.containers().planning_room(&view, slot, &stack) == 0
-                || !self.composter_capability_insert(at.pos, &stack)
+                || self.containers(lp).planning_room(&view, slot, &stack) == 0
+                || !self.composter_capability_insert(lp, at.pos, &stack)
             {
                 return Some(stack);
             }
@@ -305,7 +305,7 @@ impl crate::game::ServerGame<'_> {
                 ..stack
             });
         }
-        let (rest, result) = self.move_in_item(
+        let (rest, result) = self.move_in_item(lp, 
             Insertion::Capability,
             &view,
             stack,
@@ -314,7 +314,7 @@ impl crate::game::ServerGame<'_> {
         );
         // A jukebox's disc starts at the root commit (`JukeboxBlockEntity.setTheItem`).
         if result == MoveIn::Moved {
-            self.view_told(&view);
+            self.view_told(lp, &view);
         }
         rest
     }
@@ -322,14 +322,14 @@ impl crate::game::ServerGame<'_> {
     /// in one pass over one view of the container.
     /// None where the total does not fit in 64 bits.
     pub(in crate::game) fn container_kind_amount(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         at: BlockSide,
         resource: &ItemStack,
     ) -> Option<u64> {
-        let Some(view) = self.capability_view(at) else {
+        let Some(view) = self.capability_view(lp, at) else {
             return Some(0);
         };
-        let c = self.containers();
+        let c = self.containers(lp);
         view.capability_slots(at.side)
             .filter_map(|slot| c.insertion_item(&view, slot))
             .filter(|held| held.same_item_same_components(resource))
@@ -339,14 +339,14 @@ impl crate::game::ServerGame<'_> {
     /// This is a bound for planning, not an admission decision on an offered count.
     /// None where the total does not fit in 64 bits.
     pub(in crate::game) fn container_kind_space(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         at: BlockSide,
         resource: &ItemStack,
     ) -> Option<u64> {
-        let Some(view) = self.capability_view(at) else {
+        let Some(view) = self.capability_view(lp, at) else {
             return Some(0);
         };
-        let c = self.containers();
+        let c = self.containers(lp);
         view.capability_slots(at.side)
             .try_fold(0u64, |total, slot| {
                 total.checked_add(u64::from(c.planning_room(&view, slot, resource)))
@@ -354,15 +354,15 @@ impl crate::game::ServerGame<'_> {
     }
     /// Visits the occupied slots `at`'s side reaches, in order, converting only reached stacks.
     pub(in crate::game) fn container_visit_entries(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         at: BlockSide,
         visitor: &mut dyn FnMut(&ItemResource, u64) -> std::ops::ControlFlow<()>,
     ) -> Result<(), LevelReadError> {
         use sunrise_gameplay_common::game::api_values::TryIntoApi;
-        let Some(view) = self.capability_view(at) else {
+        let Some(view) = self.capability_view(lp, at) else {
             return Ok(());
         };
-        let c = self.containers();
+        let c = self.containers(lp);
         for stack in view
             .capability_slots(at.side)
             .filter_map(|slot| c.insertion_item(&view, slot))
@@ -381,7 +381,7 @@ impl crate::game::ServerGame<'_> {
     /// first and then the empty ones, in transaction `tx`, on one view of the container: what
     /// went in. Each slot is kept and filled as `container_insert` keeps and fills it.
     pub(in crate::game) fn container_insert_kind(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         at: BlockSide,
         resource: &ItemStack,
         amount: u64,
@@ -393,13 +393,13 @@ impl crate::game::ServerGame<'_> {
         if amount == 0 {
             return 0;
         }
-        let Some(view) = self.capability_view(at) else {
+        let Some(view) = self.capability_view(lp, at) else {
             return 0;
         };
         if matches!(view.kind, Kind::Composter(_)) {
             return u64::from(
-                self.containers().capacity(&view, 0, resource) > 0
-                    && self.composter_capability_insert(at.pos, resource),
+                self.containers(lp).capacity(&view, 0, resource) > 0
+                    && self.composter_capability_insert(lp, at.pos, resource),
             );
         }
         let (mut left, mut told) = (amount, false);
@@ -409,7 +409,7 @@ impl crate::game::ServerGame<'_> {
                 if left == 0 {
                     break;
                 }
-                let pick = match self.containers().insertion_item(&view, slot) {
+                let pick = match self.containers(lp).insertion_item(&view, slot) {
                     Some(held) => holding && held.same_item_same_components(resource),
                     None => !holding,
                 };
@@ -422,7 +422,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 let offered = stack.count;
                 let (rest, result) =
-                    self.move_in_item(Insertion::Capability, &view, stack, slot, &mut attempt);
+                    self.move_in_item(lp, Insertion::Capability, &view, stack, slot, &mut attempt);
                 if result == MoveIn::Moved {
                     left -= u64::from(offered - rest.map_or(0, |stack| stack.count));
                     told = true;
@@ -430,14 +430,14 @@ impl crate::game::ServerGame<'_> {
             }
         }
         if told {
-            self.view_told(&view);
+            self.view_told(lp, &view);
         }
         amount - left
     }
     /// Takes up to `amount` of `resource` out of the slots `at`'s side reaches and may take
     /// from, in transaction `tx`, on one view of the container: what came out.
     pub(in crate::game) fn container_extract_kind(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         at: BlockSide,
         resource: &ItemStack,
         amount: u64,
@@ -449,7 +449,7 @@ impl crate::game::ServerGame<'_> {
         if amount == 0 {
             return 0;
         }
-        let Some(view) = self.capability_view(at) else {
+        let Some(view) = self.capability_view(lp, at) else {
             return 0;
         };
         let (mut left, mut told) = (amount, false);
@@ -458,7 +458,7 @@ impl crate::game::ServerGame<'_> {
             if left == 0 {
                 break;
             }
-            let c = self.containers();
+            let c = self.containers(lp);
             let Some(held) = c.insertion_item(&view, slot) else {
                 continue;
             };
@@ -473,15 +473,15 @@ impl crate::game::ServerGame<'_> {
             {
                 continue;
             }
-            self.journal_view_slot(&view, slot);
+            self.journal_view_slot(lp, &view, slot);
             let ask = left.min(u64::from(u32::MAX)) as u32;
-            if let Some(out) = self.take_up_to(&view, slot, ask) {
+            if let Some(out) = self.take_up_to(lp, &view, slot, ask) {
                 left -= u64::from(out.count);
                 told = true;
             }
         }
         if told {
-            self.view_told(&view);
+            self.view_told(lp, &view);
         }
         amount - left
     }
@@ -490,16 +490,16 @@ impl crate::game::ServerGame<'_> {
     /// furnace's output, `canPlaceItem`), else the slot's limit for it. `None` asks for the
     /// general slot limit before item-specific rules.
     pub(in crate::game) fn container_capacity(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         at: BlockSide,
         slot: usize,
         stack: Option<&ItemStack>,
     ) -> u32 {
-        let Some(view) = self.capability_view(at) else {
+        let Some(view) = self.capability_view(lp, at) else {
             return 0;
         };
         view.capability_slots(at.side).nth(slot).map_or(0, |slot| {
-            let containers = self.containers();
+            let containers = self.containers(lp);
             match stack {
                 Some(stack) => containers.capacity(&view, slot, stack),
                 None => containers.slot_stack_limit(&view, slot, None),
@@ -509,7 +509,7 @@ impl crate::game::ServerGame<'_> {
     /// Takes up to `max` out of slot `slot` of those `at`'s side reaches, in transaction `tx`;
     /// through a side, only what that side may take (`canTakeItemThroughFace`). What came out.
     pub(in crate::game) fn container_extract(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         at: BlockSide,
         slot: usize,
         max: u32,
@@ -518,9 +518,9 @@ impl crate::game::ServerGame<'_> {
         if !self.transaction_context_is_current(tx) {
             return None;
         }
-        let view = self.capability_view(at)?;
+        let view = self.capability_view(lp, at)?;
         let slot = view.capability_slots(at.side).nth(slot)?;
-        let c = self.containers();
+        let c = self.containers(lp);
         let stack = c.insertion_item(&view, slot)?;
         if max == 0
             || at.side.is_some_and(|face| {
@@ -533,10 +533,10 @@ impl crate::game::ServerGame<'_> {
         {
             return None;
         }
-        self.journal_view_slot(&view, slot);
-        let out = self.take_up_to(&view, slot, max)?;
+        self.journal_view_slot(lp, &view, slot);
+        let out = self.take_up_to(lp, &view, slot, max)?;
         // A jukebox's song stops at the root commit (`JukeboxBlockEntity.removeItem`).
-        self.view_told(&view);
+        self.view_told(lp, &view);
         Some(out)
     }
 }

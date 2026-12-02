@@ -51,7 +51,7 @@ impl ServerGame<'_> {
     }
 
     /// The tick's bound sounds, in the order they played, for the players.
-    pub(in crate::game::server_side) fn send_bound_sounds(&mut self) {
+    pub(in crate::game::server_side) fn send_bound_sounds(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         for s in std::mem::take(&mut self.server.bound_sounds) {
             let sound = LevelSound {
                 name: &s.name,
@@ -61,17 +61,17 @@ impl ServerGame<'_> {
                 source: s.source,
                 emitter: Some(s.emitter),
             };
-            self.send_level_sound(sound, s.except);
+            self.send_level_sound(lp, sound, s.except);
         }
     }
 
     /// `Level.playSound`'s packet for the players near the sound's position in
     /// the level in place, but the player on connection `except`, once the
     /// mods allowed it.
-    pub(in crate::game) fn send_level_sound(&mut self, sound: LevelSound<'_>, except: Option<u32>) {
+    pub(in crate::game) fn send_level_sound(&mut self, lp: &mut crate::game::server_side::ServerTurn, sound: LevelSound<'_>, except: Option<u32>) {
         let at = sound.at;
-        let dimension = self.common.lv.dim.id();
-        let Some(heard) = self.ask_level_sound(dimension, sound) else {
+        let dimension = lp.common.lv.dim.id();
+        let Some(heard) = self.ask_level_sound(lp, dimension, sound) else {
             return;
         };
         if let Some(host) = self.server.lan.as_ref() {
@@ -88,10 +88,10 @@ impl ServerGame<'_> {
 
     /// A synchronous level sound, not captured again at the end of the tick.
     pub(in crate::game::server_side) fn play_immediate_level_sound(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         sound: LevelSound<'_>,
     ) {
-        self.send_level_sound(sound, None);
+        self.send_level_sound(lp, sound, None);
     }
 
     /// `ServerLevel.playSeededSound`'s `EventHooks.onPlaySoundAtEntity` or
@@ -101,7 +101,7 @@ impl ServerGame<'_> {
     /// or pitch that isn't finite and at least 0). With no listener, the sound
     /// as asked, borrowed.
     pub(in crate::game) fn ask_level_sound<'a>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         sound: LevelSound<'a>,
     ) -> Option<HeardSound<'a>> {
@@ -128,7 +128,7 @@ impl ServerGame<'_> {
         };
         let (mut source_now, mut volume_now, mut pitch_now, mut cancel) =
             (source, volume, pitch, false);
-        let entity = emitter.and_then(|id| self.entity(id));
+        let entity = emitter.and_then(|id| self.entity(lp, id));
         // A missing client emitter must not become an AtPosition request.
         if emitter.is_some() && entity.is_none() && !self.common.is_logical_server() {
             return None;
@@ -159,7 +159,7 @@ impl ServerGame<'_> {
             queued_before,
         };
         match entity {
-            Some(entity) => guard.game.native_play_level_sound_at_entity(
+            Some(entity) => guard.game.native_play_level_sound_at_entity(lp, 
                 mod_api::__private::PlayLevelSoundAtEntityCall {
                     entity,
                     sound: &mut id,
@@ -173,7 +173,7 @@ impl ServerGame<'_> {
             ),
             None => {
                 let level = guard.game.level(dimension)?;
-                guard.game.native_play_level_sound_at_position(
+                guard.game.native_play_level_sound_at_position(lp, 
                     mod_api::__private::PlayLevelSoundAtPositionCall {
                         level,
                         position: at,

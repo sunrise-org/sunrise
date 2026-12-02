@@ -22,6 +22,7 @@ pub struct GeneralTickAccess<'g, 'w, 'k> {
     pub subject: EntityRef,
     pub kind: &'k str,
     pub kind_key: Option<mod_api::EntityTypeKey>,
+    pub lp: &'g mut crate::game::server_side::ServerTurn,
 }
 
 /// The authoritative tick of one general entity row of type `kind`
@@ -43,9 +44,7 @@ impl EntityServerAccess for GeneralTickAccess<'_, '_, '_> {
     fn with_view(&mut self, call: &mut dyn FnMut(EntitySubjectView<'_>)) {
         if !self.game.is_logical_server()
             || self.game.native_lifecycle.epoch() != Some(self.subject.epoch())
-            || self
-                .game
-                .lv
+            || self.lp.common.lv
                 .persist
                 .removals
                 .contains(&Target::General(self.subject.id()))
@@ -53,7 +52,7 @@ impl EntityServerAccess for GeneralTickAccess<'_, '_, '_> {
             return;
         }
         let common = &mut self.game.common;
-        let Some(row) = common.lv.entities.general.row_mut(self.subject.id()) else {
+        let Some(row) = self.lp.common.lv.entities.general.row_mut(self.subject.id()) else {
             return;
         };
         let mut data = ResidentGeneralRow {
@@ -64,8 +63,8 @@ impl EntityServerAccess for GeneralTickAccess<'_, '_, '_> {
         call(EntitySubjectView::new(self.subject, &mut data));
     }
 
-    fn host(&mut self) -> &mut dyn ServerHost {
-        self.game
+    fn host<'a>(&mut self) -> &'a mut dyn ServerHost {
+        &mut crate::game::server_side::ServerAt { g: &mut *self.game, lp: &mut *self.lp }
     }
 
     fn with_current_transaction_scope(
@@ -92,12 +91,12 @@ impl EntityServerAccess for GeneralTickAccess<'_, '_, '_> {
     ) -> Result<bool, mod_api::TransactionScopeError> {
         let (subject, kind, kind_key) = (self.subject, self.kind, self.kind_key);
         self.game
-            .scoped_storage(|game, lp, tx| {
+            .scoped_storage(self.lp, |game, self.lp, tx| {
                 let mut child = GeneralTickAccess {
                     game,
                     subject,
                     kind,
-                    kind_key,
+                    kind_key, lp: &mut *self.lp
                 };
                 callback(&mut child, tx).then_some(())
             })
@@ -161,7 +160,7 @@ impl crate::game::ServerGame<'_> {
     /// Dispatch the authoritative tick of one resident general entity row of type `kind`,
     /// lending its live row sequentially with `ServerHost`.
     pub(crate) fn tick_general_row_scoped(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         kind: &str,
         kind_key: Option<mod_api::EntityTypeKey>,
         subject: mod_api::EntityRef,
@@ -170,7 +169,7 @@ impl crate::game::ServerGame<'_> {
             game: self,
             subject,
             kind,
-            kind_key,
+            kind_key, lp: &mut *lp
         };
         native_general_entity_tick(mod_api::__private::GeneralEntityTickCall {
             kind,
