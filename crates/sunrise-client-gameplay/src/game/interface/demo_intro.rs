@@ -193,7 +193,7 @@ impl crate::game::ClientGame<'_> {
         if self.client.demo_intro.is_none() || tag > 1 {
             return false;
         }
-        self.play_audio_button_click();
+        self.play_audio_button_click(lp);
         if tag == 0 {
             self.confirm_trusted_link(lp, BUY_MINECRAFT_JAVA, Screen::Playing);
         } else {
@@ -219,7 +219,7 @@ impl crate::game::ClientGame<'_> {
         }) else {
             return false;
         };
-        self.play_audio_button_click();
+        self.play_audio_button_click(lp);
         if button == 0 {
             self.confirm_trusted_link(lp, BUY_MINECRAFT_JAVA, Screen::Playing);
         } else {

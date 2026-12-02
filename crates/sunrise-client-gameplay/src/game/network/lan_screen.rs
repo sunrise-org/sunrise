@@ -1255,17 +1255,17 @@ impl crate::game::ClientGame<'_> {
                     match btn {
                         Button::DefaultMode => {
                             o.default_mode = (o.default_mode + step).rem_euclid(4);
-                            self.play_audio_button_click();
+                            self.play_audio_button_click(lp);
                             return true;
                         }
                         Button::PersonalMode => {
                             o.personal_mode = (o.personal_mode + step).rem_euclid(4);
-                            self.play_audio_button_click();
+                            self.play_audio_button_click(lp);
                             return true;
                         }
                         Button::Difficulty => {
                             o.difficulty = ((o.difficulty as i32 + step).rem_euclid(4)) as u8;
-                            self.play_audio_button_click();
+                            self.play_audio_button_click(lp);
                             return true;
                         }
                         Button::Cheats => {
@@ -1274,23 +1274,23 @@ impl crate::game::ClientGame<'_> {
                                 o.default_mode = o.initial.default_mode;
                                 o.personal_mode = o.default_mode;
                             }
-                            self.play_audio_button_click();
+                            self.play_audio_button_click(lp);
                             return true;
                         }
                         Button::Lan => {
                             o.lan = !o.lan;
                             o.port.focused = false;
-                            self.play_audio_button_click();
+                            self.play_audio_button_click(lp);
                             return true;
                         }
                         Button::CommandAccess => {
                             o.guest_commands = !o.guest_commands;
-                            self.play_audio_button_click();
+                            self.play_audio_button_click(lp);
                             return true;
                         }
                         Button::Force => {
                             o.force = !o.force;
-                            self.play_audio_button_click();
+                            self.play_audio_button_click(lp);
                             return true;
                         }
                         _ => {}
@@ -1354,7 +1354,7 @@ impl crate::game::ClientGame<'_> {
                     });
                 self.client.world_options.0 = Some(o);
                 if clicked {
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                 }
                 if let Some(exit) = exit {
                     self.close_game_rules(lp, exit);
@@ -1363,12 +1363,12 @@ impl crate::game::ClientGame<'_> {
             }
             View::LockQuestion => match tag {
                 t if t == (1u64 << 32) => {
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                     self.apply_and_close_world_options(lp, o);
                     true
                 }
                 t if t == ((1u64 << 32) | 1) => {
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                     o.view = View::Options;
                     self.client.world_options.0 = Some(o);
                     true
@@ -1386,7 +1386,7 @@ impl crate::game::ClientGame<'_> {
                         (w, h),
                     );
                     if r.action.is_some() {
-                        self.play_audio_button_click();
+                        self.play_audio_button_click(lp);
                         o.view = View::Options;
                         self.client.world_options.0 = Some(o);
                         self.open_options_at(lp, false, sunrise_client::options_ui::Page::Chat);
@@ -1398,7 +1398,7 @@ impl crate::game::ClientGame<'_> {
                     }
                 }
                 t if t == ((2u64 << 32) | 1) => {
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                     o.view = View::Options;
                     self.client.world_options.0 = Some(o);
                     true
@@ -1452,7 +1452,7 @@ impl crate::game::ClientGame<'_> {
 
     fn apply_world_options_button(&mut self, lp: &mut crate::game::ClientTurn, mut o: WorldOptions, b: Button) {
         o.focused_button = Some(b);
-        self.play_audio_button_click();
+        self.play_audio_button_click(lp);
         match b {
             Button::DefaultMode => o.default_mode = (o.default_mode + 1) % 4,
             Button::PersonalMode => o.personal_mode = (o.personal_mode + 1) % 4,
@@ -1515,7 +1515,7 @@ impl crate::game::ClientGame<'_> {
                     });
                 self.client.world_options.0 = Some(o);
                 if clicked {
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                 }
                 if let Some(exit) = exit {
                     self.close_game_rules(lp, exit);
@@ -1528,7 +1528,7 @@ impl crate::game::ClientGame<'_> {
                     ui::hovered(self.client.cursor, bx, by, POPUP_BUTTON, 20.0)
                 });
                 if hit.is_some() {
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                 }
                 match hit {
                     // Yes: apply, then back to the pause menu; No: back to the options.
@@ -1555,7 +1555,7 @@ impl crate::game::ClientGame<'_> {
                 let (dx, dy) = Restrictions::done(w, h);
                 let done = ui::hovered(self.client.cursor, dx, dy, 200.0, 20.0);
                 if action || done {
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                     o.view = View::Options;
                 }
                 self.client.world_options.0 = Some(o);
@@ -1651,7 +1651,7 @@ impl crate::game::ClientGame<'_> {
                 | winit::keyboard::KeyCode::NumpadEnter
                 | winit::keyboard::KeyCode::Space => {
                     let yes = o.popup_focus == Some(0);
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                     let mut o = self.client.world_options.0.take().unwrap();
                     if yes {
                         self.apply_and_close_world_options(lp, o);
@@ -1700,7 +1700,7 @@ impl crate::game::ClientGame<'_> {
                 | winit::keyboard::KeyCode::Space => {
                     let action = r.action.is_some() && o.popup_focus == Some(0);
                     o.view = View::Options;
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                     if action {
                         self.open_options_at(lp, false, sunrise_client::options_ui::Page::Chat);
                         self.client.options_to_world_options = true;
@@ -1837,7 +1837,7 @@ impl crate::game::ClientGame<'_> {
             | winit::keyboard::KeyCode::NumpadEnter
             | winit::keyboard::KeyCode::Space => {
                 if let Some(btn) = o.focused_button {
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                     let mut o = self.client.world_options.0.take().unwrap();
                     match btn {
                         Button::DefaultMode => o.default_mode = (o.default_mode + 1) % 4,

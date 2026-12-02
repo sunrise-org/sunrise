@@ -49,7 +49,7 @@ impl crate::game::ClientGame<'_> {
                 is_fire_charge,
                 &mut lp.common.lv.world.random,
             );
-            self.play_audio(sound, Some(at), 1.0, pitch);
+            self.play_audio(lp, sound, Some(at), 1.0, pitch);
             if is_fire_charge && !lp.common.pl.creative {
                 self.with_hand(lp, hand, ItemUseStacksGameExt1::consume_held);
             }
@@ -74,7 +74,7 @@ impl crate::game::ClientGame<'_> {
                 f64::from(target[1]) + 0.5,
                 f64::from(target[2]) + 0.5,
             ];
-            self.play_audio(sound, Some(target_at), 1.0, pitch);
+            self.play_audio(lp, sound, Some(target_at), 1.0, pitch);
             if is_fire_charge && !lp.common.pl.creative {
                 self.with_hand(lp, hand, ItemUseStacksGameExt1::consume_held);
             }

@@ -509,7 +509,7 @@ impl crate::game::ClientGame<'_> {
     pub fn handle_option_events(&mut self, lp: &mut crate::game::ClientTurn, events: Vec<Event>) -> Result<()> {
         for e in events {
             match e {
-                Event::ButtonClick => self.play_audio_button_click(),
+                Event::ButtonClick => self.play_audio_button_click(lp),
                 Event::DebugEntriesChanged => self.client.debug_entries.0.invalidate(),
                 Event::Changed => {
                     self.client

@@ -25,7 +25,7 @@ impl ClientGame<'_> {
         let Some(s) = definition else {
             return;
         };
-        let id = self.play_audio_jukebox_song(&s.sound, pos);
+        let id = self.play_audio_jukebox_song(lp, &s.sound, pos);
         self.client
             .jukebox_sounds
             .insert((pos[0], pos[1], pos[2]), id);

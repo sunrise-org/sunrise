@@ -224,7 +224,7 @@ impl crate::game::ClientGame<'_> {
                             s.beacon[1] = Some(effect);
                         }
                     }
-                    self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+                    self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
                     true
                 } else {
                     false
@@ -237,7 +237,7 @@ impl crate::game::ClientGame<'_> {
                     && let Some(s) = lp.common.pl.station.as_mut()
                 {
                     s.beacon[1] = Some(p);
-                    self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+                    self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
                     true
                 } else {
                     false
@@ -245,7 +245,7 @@ impl crate::game::ClientGame<'_> {
             }
             BeaconAction::Confirm => {
                 if paid && sel[0].is_some() {
-                    self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+                    self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
                     self.confirm_beacon(lp, sel);
                     self.close_beacon_screen(lp);
                     true
@@ -254,7 +254,7 @@ impl crate::game::ClientGame<'_> {
                 }
             }
             BeaconAction::Cancel => {
-                self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+                self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
                 self.close_beacon_screen(lp);
                 true
             }
@@ -290,7 +290,7 @@ impl crate::game::ClientGame<'_> {
                         s.beacon[1] = Some(e);
                     }
                 }
-                self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+                self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
             }
             return true;
         }
@@ -302,7 +302,7 @@ impl crate::game::ClientGame<'_> {
                 && let Some(s) = lp.common.pl.station.as_mut()
             {
                 s.beacon[1] = Some(p);
-                self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+                self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
             }
             return true;
         }
@@ -312,14 +312,14 @@ impl crate::game::ClientGame<'_> {
                 .as_ref()
                 .is_some_and(|s| s.inputs[0].is_some());
             if paid && sel[0].is_some() {
-                self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+                self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
                 self.confirm_beacon(lp, sel);
                 self.close_beacon_screen(lp);
             }
             return true;
         }
         if inside(l, 190.0, 107.0, 22.0, 22.0) {
-            self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+            self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
             self.close_beacon_screen(lp);
             return true;
         }

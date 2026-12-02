@@ -997,7 +997,7 @@ impl crate::game::ClientGame<'_> {
             if !open {
                 self.client.recipe_ui.0.overlay = None;
             }
-            self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+            self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
             return true;
         }
         if !self.book_open(book_type) || self.common.spectator(&lp.common) {
@@ -1034,14 +1034,14 @@ impl crate::game::ClientGame<'_> {
                 self.common.level.recipe_book.filtering[book_type.index()] = filtering;
                 self.send_book_settings(lp, book_type);
                 self.client.recipe_ui.0.page = 0;
-                self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+                self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
                 true
             }
             RecipeBookAction::PageForward => {
                 let pages = self.client.recipe_ui.0.view.buttons.len().div_ceil(20);
                 if pages > 1 && self.client.recipe_ui.0.page + 1 < pages {
                     self.client.recipe_ui.0.page += 1;
-                    self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+                    self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
                     true
                 } else {
                     false
@@ -1051,7 +1051,7 @@ impl crate::game::ClientGame<'_> {
                 let pages = self.client.recipe_ui.0.view.buttons.len().div_ceil(20);
                 if pages > 1 && self.client.recipe_ui.0.page > 0 {
                     self.client.recipe_ui.0.page -= 1;
-                    self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+                    self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
                     true
                 } else {
                     false
@@ -1065,7 +1065,7 @@ impl crate::game::ClientGame<'_> {
                     self.client.recipe_ui.0.tab = Some(tab);
                     self.client.recipe_ui.0.page = 0;
                 }
-                self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+                self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
                 true
             }
             RecipeBookAction::Slot(slot_idx) => {
@@ -1333,7 +1333,7 @@ impl crate::game::ClientGame<'_> {
         else {
             return false;
         };
-        self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+        self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
         let shift = self.shift_down();
         self.try_place(lp, entry, shift)
     }

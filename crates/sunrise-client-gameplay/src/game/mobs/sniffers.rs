@@ -40,7 +40,7 @@ impl ClientGame<'_> {
             let id = m.core.id;
             let at = [m.core.position.x, m.core.position.y, m.core.position.z];
             if sniffer::state(m) == sniffer::SEARCHING && m.age.is_multiple_of(20) {
-                self.play_audio("minecraft:entity.sniffer.searching", Some(at), 1.0, 1.0);
+                self.play_audio(lp, "minecraft:entity.sniffer.searching", Some(at), 1.0, 1.0);
                 continue;
             }
             if !sniffer::digging(m) {
@@ -83,7 +83,7 @@ impl ClientGame<'_> {
                                 mod_api::BlockSoundCause::Dig,
                             )
                             .event;
-                        self.play_audio(hit.as_str(), Some(at), 0.5, 0.5);
+                        self.play_audio(lp, hit.as_str(), Some(at), 0.5, 0.5);
                     }
                 }
             }

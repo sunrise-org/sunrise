@@ -824,7 +824,7 @@ impl crate::game::ClientGame<'_> {
                 if self.client.stats_ui.tab != payload && self.stats_tab_active(lp, payload) {
                     self.client.stats_ui.tab = payload;
                     self.client.stats_ui.scroll.amount = 0.0;
-                    self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+                    self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
                     true
                 } else {
                     false
@@ -836,11 +836,11 @@ impl crate::game::ClientGame<'_> {
                     Some((sc, _)) if sc == payload => None,
                     _ => Some((payload, -1)),
                 };
-                self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+                self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
                 true
             }
             2 => {
-                self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+                self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
                 self.set_screen(lp, Screen::Paused);
                 true
             }
@@ -858,7 +858,7 @@ impl crate::game::ClientGame<'_> {
         let handled = self.client.stats_ui.key(key, ctrl, shift, active);
         if handled && self.client.stats_ui.tab != before {
             // TabManager.setCurrentTab(.., true): the click of a tab press.
-            self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+            self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
         }
         handled
     }
@@ -877,7 +877,7 @@ impl crate::game::ClientGame<'_> {
             {
                 self.client.stats_ui.tab = i;
                 self.client.stats_ui.scroll.amount = 0.0;
-                self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+                self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
                 return true;
             }
         }
@@ -888,7 +888,7 @@ impl crate::game::ClientGame<'_> {
             200.0,
             20.0,
         ) {
-            self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+            self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
             self.set_screen(lp, Screen::Paused);
             return true;
         }
@@ -906,7 +906,7 @@ impl crate::game::ClientGame<'_> {
                         Some((sc, _)) if sc == c => None,
                         _ => Some((c, -1)),
                     };
-                    self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+                    self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
                 }
             }
         }

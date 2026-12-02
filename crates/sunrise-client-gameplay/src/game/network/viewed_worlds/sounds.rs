@@ -97,7 +97,7 @@ impl crate::game::ClientGame<'_> {
             _ => None,
         };
         if let Some(play) = play {
-            self.play_audio_on_seeded(
+            self.play_audio_on_seeded(lp, 
                 play.source.index(),
                 &play.name,
                 Some(play.at),

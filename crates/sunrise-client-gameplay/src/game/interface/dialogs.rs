@@ -1104,12 +1104,12 @@ impl ClientGame<'_> {
             .answer_at(cursor);
             match answer {
                 Some(true) => {
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                     let reason = Text::translate("menu.custom_screen_info.disconnect", &[]);
                     self.leave_server(lp, Some(reason))?;
                 }
                 Some(false) => {
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                     self.return_from_dialog_warning(lp);
                 }
                 None => {}
@@ -1124,7 +1124,7 @@ impl ClientGame<'_> {
                 ((h - 53.0) / 2.0).trunc() + 33.0,
             );
             if active && ui::hovered(cursor, bx, by, 200.0, 20.0) {
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 self.client.dialogs.0.waiting = None;
                 self.dialog_receiver_changed(lp);
                 return Ok(true);
@@ -1136,7 +1136,7 @@ impl ClientGame<'_> {
         };
         let [wx, wy, ww, wh] = layout.warning;
         if ui::hovered(cursor, wx, wy, ww, wh) {
-            self.play_audio_button_click();
+            self.play_audio_button_click(lp);
             self.open_screen_overlay(lp, "dialog", |game, _lp| game.client.dialogs.0.warning = true);
             return Ok(true);
         }
@@ -1258,7 +1258,7 @@ impl ClientGame<'_> {
             self.run_dialog_action(lp, Some(click), after)?;
             return Ok(true);
         };
-        self.play_audio_button_click();
+        self.play_audio_button_click(lp);
         let Some(index) = action else {
             return Ok(true);
         };
@@ -1387,13 +1387,13 @@ impl ClientGame<'_> {
         if self.client.dialogs.0.warning {
             return match (kind, payload) {
                 (0, 0) => {
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                     let reason = Text::translate("menu.custom_screen_info.disconnect", &[]);
                     self.leave_server(lp, Some(reason))?;
                     Ok(true)
                 }
                 (0, 1) => {
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                     self.return_from_dialog_warning(lp);
                     Ok(true)
                 }
@@ -1402,7 +1402,7 @@ impl ClientGame<'_> {
         }
         if let Some(since) = self.client.dialogs.0.waiting {
             if kind == 1 && waiting_button((since.elapsed().as_millis() / 50) as u32).2 {
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 self.client.dialogs.0.waiting = None;
                 self.dialog_receiver_changed(lp);
                 return Ok(true);
@@ -1410,7 +1410,7 @@ impl ClientGame<'_> {
             return Ok(false);
         }
         if kind == 2 {
-            self.play_audio_button_click();
+            self.play_audio_button_click(lp);
             self.open_screen_overlay(lp, "dialog", |game, _lp| game.client.dialogs.0.warning = true);
             return Ok(true);
         }
@@ -1450,7 +1450,7 @@ impl ClientGame<'_> {
                 if let Some(InputValue::Bool(b)) = open.values.get_mut(input) {
                     *b = !*b;
                     open.focus = None;
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                     Ok(true)
                 } else {
                     Ok(false)
@@ -1461,7 +1461,7 @@ impl ClientGame<'_> {
                 if input < open.dialog.inputs.len() {
                     cycle(open, input, if shift { -1 } else { 1 });
                     open.focus = None;
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                     Ok(true)
                 } else {
                     Ok(false)
@@ -1495,7 +1495,7 @@ impl ClientGame<'_> {
                     .as_ref()
                     .and_then(|a| a.click(&d.inputs, &open.values));
                 let after = d.after_action;
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 self.run_dialog_action(lp, click, after)?;
                 Ok(true)
             }
@@ -1562,7 +1562,7 @@ impl ClientGame<'_> {
             }
             6 if open.dragging == Some(payload) => {
                 open.dragging = None;
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 true
             }
             _ => false,
@@ -1593,7 +1593,7 @@ impl ClientGame<'_> {
                 return true;
             }
             if open.dragging.take().is_some() {
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 return true;
             }
         }

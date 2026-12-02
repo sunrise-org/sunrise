@@ -38,7 +38,7 @@ impl ClientGame<'_> {
             30,
             None,
         );
-        self.play_audio_unshared("minecraft:item.totem.use", Some(body.bounds.feet), 1.0, 1.0);
+        self.play_audio_unshared(lp, "minecraft:item.totem.use", Some(body.bounds.feet), 1.0, 1.0);
         if target == TrackingTarget::LocalPlayer {
             // findTotem, then LocalPlayer.displayItemActivation. The offsets
             // come from the player's own random in vanilla, not the level's:

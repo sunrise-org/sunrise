@@ -7,7 +7,7 @@ impl ClientGame<'_> {
     pub(in crate::game) fn client_play_at_feet(&mut self, lp: &mut crate::game::ClientTurn, sound: &str) {
         if let Some(p) = &lp.common.pl.player {
             let at = [p.position.x, p.position.y, p.position.z];
-            self.play_audio(sound, Some(at), 1.0, 1.0);
+            self.play_audio(lp, sound, Some(at), 1.0, 1.0);
         }
     }
     /// `getTicksSinceLastKineticHitFeedback` of this window's player.
@@ -49,7 +49,7 @@ impl ClientGame<'_> {
         if let (Some(kinetic), Some(at)) = (item.as_deref().and_then(Kinetic::of), at)
             && self.common.kinetic_hit_feedback(&mut lp.common, if own { OWN } else { id })
         {
-            self.play_audio_unshared(kinetic.hit_sound, Some(at.components()), 1.0, 1.0);
+            self.play_audio_unshared(lp, kinetic.hit_sound, Some(at.components()), 1.0, 1.0);
         }
     }
 }

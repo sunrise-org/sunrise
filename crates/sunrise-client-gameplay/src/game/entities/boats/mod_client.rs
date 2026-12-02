@@ -123,7 +123,7 @@ impl crate::game::ClientGame<'_> {
         use sunrise_level::particle_options::{ParticleOptions, ParticleType};
         let p = lp.common.lv.entities.boats[i].core.position;
         let pitch = 0.8 + 0.4 * lp.common.lv.world.random.next_float();
-        self.play_audio(
+        self.play_audio(lp, 
             "minecraft:entity.generic.splash",
             Some([p.x, p.y, p.z]),
             1.0,

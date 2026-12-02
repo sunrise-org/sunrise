@@ -343,7 +343,7 @@ impl ClientGame<'_> {
         if tag != 0 || self.client.sign_edit.is_none() {
             return false;
         }
-        self.play_audio_button_click();
+        self.play_audio_button_click(lp);
         self.close_sign_editor(lp);
         true
     }
@@ -354,7 +354,7 @@ impl ClientGame<'_> {
         let (x, y) = done_button(b.width, b.height);
         let (mx, my) = self.client.cursor;
         if mx >= x && mx < x + 200.0 && my >= y && my < y + 20.0 {
-            self.play_audio_button_click();
+            self.play_audio_button_click(lp);
             self.close_sign_editor(lp);
             return true;
         }

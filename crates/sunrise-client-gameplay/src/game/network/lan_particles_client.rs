@@ -66,7 +66,7 @@ impl ClientGame<'_> {
             let sound = self
                 .remote_sound_name(&p.sound)
                 .unwrap_or_else(|| "minecraft:entity.generic.explode".to_owned());
-            self.play_audio(&sound, Some(p.center), 4.0, pitch);
+            self.play_audio(lp, &sound, Some(p.center), 4.0, pitch);
         }
         if let Some(options) = self.received_particle(lp, &p.particle, p.center) {
             let level = ParticleLevel::new(

@@ -22,7 +22,7 @@ impl crate::game::ClientGame<'_> {
         if !sound.is_empty() {
             let at = pos.map(|v| f64::from(v) + 0.5);
             // Each client plays it from the event itself.
-            self.play_audio_unshared(sound, Some(at), 1.0, 1.0);
+            self.play_audio_unshared(lp, sound, Some(at), 1.0, 1.0);
         }
         self.destroy_particles(lp, pos, state);
     }

@@ -352,14 +352,14 @@ impl crate::game::ClientGame<'_> {
                     return Ok(false);
                 };
                 prompt.stop_showing = !prompt.stop_showing;
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 Ok(true)
             }
             1 | 2 => {
                 if self.client.code_of_conduct.is_none() {
                     return Ok(false);
                 }
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 self.answer_code_of_conduct(lp, tag == 1)?;
                 Ok(true)
             }
@@ -388,7 +388,7 @@ impl crate::game::ClientGame<'_> {
         if !toggled && answer.is_none() {
             return Ok(false);
         }
-        self.play_audio_button_click();
+        self.play_audio_button_click(lp);
         if let Some(accepted) = answer {
             self.answer_code_of_conduct(lp, accepted)?;
         }

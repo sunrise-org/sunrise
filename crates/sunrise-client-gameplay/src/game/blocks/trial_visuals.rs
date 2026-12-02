@@ -49,7 +49,7 @@ impl ClientGame<'_> {
     /// in turn with the particles' (`Particles::level_random`).
     fn local_sound(&mut self, name: &str, pos: [i32; 3], volume: f32, pitch: f32) {
         let seed = self.client.particles.0.level_random().next_long();
-        self.play_audio_seeded(
+        self.play_audio_seeded(lp, 
             &format!("minecraft:{name}"),
             Some(center(pos)),
             volume,

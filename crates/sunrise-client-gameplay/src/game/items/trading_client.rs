@@ -292,7 +292,7 @@ impl ClientGame<'_> {
         else {
             return false;
         };
-        self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+        self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
         self.try_move_items(lp, index);
         true
     }
@@ -326,7 +326,7 @@ impl ClientGame<'_> {
                 {
                     m.focused = Some(i);
                 }
-                self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+                self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
                 self.try_move_items(lp, index);
                 return true;
             }
@@ -387,7 +387,7 @@ impl ClientGame<'_> {
         else {
             return false;
         };
-        self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+        self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
         self.try_move_items(lp, index);
         true
     }

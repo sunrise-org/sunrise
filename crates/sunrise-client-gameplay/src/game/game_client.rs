@@ -3180,7 +3180,7 @@ impl crate::game::ClientGame<'_> {
                     let (x, y) = sunrise_client::level_loading::file_fixer_cancel(w, h);
                     if sunrise_client::ui::hovered(self.client.cursor, x, y, 200.0, 20.0) {
                         upgrade.set_canceled();
-                        self.play_audio_button_click();
+                        self.play_audio_button_click(lp);
                     }
                 }
                 _ => {}
@@ -3321,7 +3321,7 @@ impl crate::game::ClientGame<'_> {
                 } => {
                     self.growth_particles(lp, pos, data);
                     let at = [pos.x, pos.y, pos.z].map(|v| f64::from(v) + 0.5);
-                    self.play_audio("minecraft:item.bone_meal.use", Some(at), 1.0, 1.0);
+                    self.play_audio(lp, "minecraft:item.bone_meal.use", Some(at), 1.0, 1.0);
                 }
                 LevelEvent::LevelEvent {
                     id: 2015,
@@ -3447,15 +3447,15 @@ impl crate::game::ClientGame<'_> {
                     ];
                     match id {
                         1000 => {
-                            self.play_audio("minecraft:block.dispenser.dispense", Some(c), 1.0, 1.0)
+                            self.play_audio(lp, "minecraft:block.dispenser.dispense", Some(c), 1.0, 1.0)
                         }
                         1001 => {
-                            self.play_audio("minecraft:block.dispenser.fail", Some(c), 1.0, 1.2)
+                            self.play_audio(lp, "minecraft:block.dispenser.fail", Some(c), 1.0, 1.2)
                         }
                         1002 => {
-                            self.play_audio("minecraft:block.dispenser.launch", Some(c), 1.0, 1.2)
+                            self.play_audio(lp, "minecraft:block.dispenser.launch", Some(c), 1.0, 1.2)
                         }
-                        1004 => self.play_audio(
+                        1004 => self.play_audio(lp, 
                             "minecraft:entity.firework_rocket.shoot",
                             Some(c),
                             1.0,
@@ -3464,20 +3464,20 @@ impl crate::game::ClientGame<'_> {
                         1018 => {
                             let r = self.client.particles.0.random();
                             let pitch = (r.next_float() - r.next_float()) * 0.2 + 1.0;
-                            self.play_audio("minecraft:entity.blaze.shoot", Some(c), 2.0, pitch);
+                            self.play_audio(lp, "minecraft:entity.blaze.shoot", Some(c), 2.0, pitch);
                         }
                         1051 => {
                             let pitch =
                                 0.4 / (self.client.particles.0.random().next_float() * 0.4 + 0.8);
-                            self.play_audio(
+                            self.play_audio(lp, 
                                 "minecraft:entity.wind_charge.throw",
                                 Some(c),
                                 0.5,
                                 pitch,
                             );
                         }
-                        1049 => self.play_audio("minecraft:block.crafter.craft", Some(c), 1.0, 1.0),
-                        1050 => self.play_audio("minecraft:block.crafter.fail", Some(c), 1.0, 1.0),
+                        1049 => self.play_audio(lp, "minecraft:block.crafter.craft", Some(c), 1.0, 1.0),
+                        1050 => self.play_audio(lp, "minecraft:block.crafter.fail", Some(c), 1.0, 1.0),
                         2000 | 2010 => {
                             use sunrise_level::particle_options::{ParticleOptions, ParticleType};
                             let particle = if id == 2010 {
@@ -3769,12 +3769,12 @@ impl crate::game::ClientGame<'_> {
         );
         let random = self.client.particles.0.level_random();
         let pitch = (1.0 + (random.next_float() - random.next_float()) * 0.2) * 0.7;
-        self.play_audio_unshared("minecraft:block.end_gateway.spawn", Some(at), 10.0, pitch);
+        self.play_audio_unshared(lp, "minecraft:block.end_gateway.spawn", Some(at), 10.0, pitch);
     }
     #[inline(always)]
     pub(in crate::game) fn process_level_events_portal_travel_client(&mut self) {
         let pitch = self.client.particles.0.level_random().next_float() * 0.4 + 0.8;
-        self.play_audio_on(
+        self.play_audio_on(lp, 
             sunrise_game_data::sound_source::AMBIENT,
             "minecraft:block.portal.travel",
             None,
@@ -3839,9 +3839,9 @@ impl crate::game::ClientGame<'_> {
         ) {
             // Clients play these sounds from their level events;
             // capturing it also sends a duplicate sound packet.
-            self.play_audio_unshared(name, c, volume, pitch);
+            self.play_audio_unshared(lp, name, c, volume, pitch);
         } else {
-            self.play_audio(name, c, volume, pitch);
+            self.play_audio(lp, name, c, volume, pitch);
         }
     }
     pub(in crate::game::client_side) fn project_window_cursor(
@@ -5244,7 +5244,7 @@ impl crate::game::ClientGame<'_> {
             let handled = widget || self.preset_editor_mouse_clicked(lp, code, double_click);
             self.save_title_options();
             if sound {
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
             }
             self.title_action(lp, action)?;
             self.reopen_data_packs(lp)?;
@@ -5586,7 +5586,7 @@ impl crate::game::ClientGame<'_> {
             .and_then(|t| t.tab_bar_key(key, ctrl, shift))
         {
             if sound {
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
             }
             return Ok(true);
         }
@@ -5610,7 +5610,7 @@ impl crate::game::ClientGame<'_> {
                 let handled = sound || !matches!(action, Action::None);
                 self.save_title_options();
                 if sound {
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                 }
                 self.title_action(lp, action)?;
                 Ok(handled)

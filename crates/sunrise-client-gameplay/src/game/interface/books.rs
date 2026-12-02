@@ -804,7 +804,7 @@ impl ClientGame<'_> {
             self.lectern_button(lp, key, if forward { 2 } else { 1 });
             return;
         }
-        self.play_audio("minecraft:item.book.page_turn", None, 1.0, 1.0);
+        self.play_audio(lp, "minecraft:item.book.page_turn", None, 1.0, 1.0);
     }
     /// `LecternBlock.openScreen`: reading the lectern's book.
     #[allow(dead_code)]
@@ -956,7 +956,7 @@ impl ClientGame<'_> {
             .map_or([1, 1], |r| [r.config.width, r.config.height]);
         let b = HudBatch::new(size, self.client.settings.gui_scale_inputs());
         let left = ((b.width - 192.0) / 2.0).floor();
-        let click = |game: &mut Self| game.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+        let click = |game: &mut Self| game.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
         match tag {
             0 => {
                 // Page forward
@@ -1112,7 +1112,7 @@ impl ClientGame<'_> {
         self.client.book_last_click = Some(now);
         let inside =
             |x: f32, y: f32, bw: f32, bh: f32| mx >= x && my >= y && mx < x + bw && my < y + bh;
-        let click = |game: &mut Self| game.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+        let click = |game: &mut Self| game.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
         match &self.client.book {
             Some(BookScreen::Edit {
                 signing: true,

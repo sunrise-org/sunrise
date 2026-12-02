@@ -1190,7 +1190,7 @@ impl crate::game::ClientGame<'_> {
         if button > 2 {
             return false;
         }
-        self.play_audio_button_click();
+        self.play_audio_button_click(lp);
         if button == LINK_COPY {
             use sunrise_client::clipboard::Clipboard;
             self.client.clipboard.0.set(&prompt.url);
@@ -1206,7 +1206,7 @@ impl crate::game::ClientGame<'_> {
             .link_prompt_layout(&prompt, self.gui_size())
             .pressed_at(self.client.cursor);
         if let Some(button) = pressed {
-            self.play_audio_button_click();
+            self.play_audio_button_click(lp);
             if button == LINK_COPY {
                 // ConfirmLinkScreen.copyToClipboard, then the callback's no.
                 use sunrise_client::clipboard::Clipboard;

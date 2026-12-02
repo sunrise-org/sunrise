@@ -23,7 +23,7 @@ impl ClientGame<'_> {
         }
         let view = crate::game::client_side::ClientAtRef { g: &*self, lp: &*lp };
         let sound = self.selected_block_sound(&*lp, &view, pos, state, None, BlockSoundCause::Break);
-        self.play_audio_on(
+        self.play_audio_on(lp, 
             SoundSource::Blocks.index(),
             sound.event.as_str(),
             Some(pos.map(|v| f64::from(v) + 0.5)),

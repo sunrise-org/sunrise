@@ -201,7 +201,7 @@ impl crate::game::ClientGame<'_> {
         let social_screen::Click::Action(action) = kind else {
             return false;
         };
-        self.play_audio_button_click();
+        self.play_audio_button_click(lp);
         match action {
             Action::Page(page) => {
                 self.client.social.page = page;

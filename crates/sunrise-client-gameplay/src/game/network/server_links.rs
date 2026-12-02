@@ -324,17 +324,17 @@ impl crate::game::ClientGame<'_> {
                 let Some(link) = links.get(payload) else {
                     return Ok(false);
                 };
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 self.click_link(lp, &link.link);
                 Ok(true)
             }
             1 => {
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 self.set_screen(lp, Screen::DialogWarning);
                 Ok(true)
             }
             2 => {
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 self.set_screen(lp, Screen::Paused);
                 Ok(true)
             }
@@ -353,7 +353,7 @@ impl crate::game::ClientGame<'_> {
                 .iter()
                 .position(|(x, y)| ui::hovered(self.client.cursor, *x, *y, LINK_WIDTH, 20.0))
         {
-            self.play_audio_button_click();
+            self.play_audio_button_click(lp);
             self.click_link(lp, &links[i].link);
             return Ok(true);
         }
@@ -361,13 +361,13 @@ impl crate::game::ClientGame<'_> {
         let tw = self.client.gui.atlas.font.width_text(&title);
         let (wx, wy) = warning_button(w, h, tw);
         if ui::hovered(self.client.cursor, wx, wy, WARNING_BUTTON, WARNING_BUTTON) {
-            self.play_audio_button_click();
+            self.play_audio_button_click(lp);
             self.set_screen(lp, Screen::DialogWarning);
             return Ok(true);
         }
         let (bx, by) = back_button(w, h);
         if ui::hovered(self.client.cursor, bx, by, 200.0, 20.0) {
-            self.play_audio_button_click();
+            self.play_audio_button_click(lp);
             self.set_screen(lp, Screen::Paused);
             return Ok(true);
         }
@@ -482,7 +482,7 @@ impl crate::game::ClientGame<'_> {
             return false;
         }
         let url = self.client.links_ui.confirm.clone().unwrap_or_default();
-        self.play_audio_button_click();
+        self.play_audio_button_click(lp);
         match tag {
             0 => open_uri(&url),
             1 => {
@@ -508,7 +508,7 @@ impl crate::game::ClientGame<'_> {
             if !ui::hovered(self.client.cursor, *x, *y, 100.0, 20.0) {
                 continue;
             }
-            self.play_audio_button_click();
+            self.play_audio_button_click(lp);
             match i {
                 0 => open_uri(&url),
                 1 => {
@@ -571,7 +571,7 @@ impl crate::game::ClientGame<'_> {
         if tag > 1 {
             return Ok(false);
         }
-        self.play_audio_button_click();
+        self.play_audio_button_click(lp);
         if tag == 0 {
             self.leave_server(lp, Some(Text::translate_with_fallback(
                 "menu.custom_screen_info.disconnect",
@@ -591,7 +591,7 @@ impl crate::game::ClientGame<'_> {
             if !ui::hovered(self.client.cursor, *x, *y, 150.0, 20.0) {
                 continue;
             }
-            self.play_audio_button_click();
+            self.play_audio_button_click(lp);
             if i == 0 {
                 // DialogConnectionAccess.disconnect: leave with the custom
                 // screens' reason.

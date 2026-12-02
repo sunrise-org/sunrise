@@ -605,7 +605,7 @@ impl crate::game::ClientGame<'_> {
         if self.client.server_packs.0.prompt.is_none() || tag > 1 {
             return Ok(false);
         }
-        self.play_audio_button_click();
+        self.play_audio_button_click(lp);
         self.answer_pack_prompt(lp, tag == 0)?;
         Ok(true)
     }
@@ -620,7 +620,7 @@ impl crate::game::ClientGame<'_> {
             .answer_at(self.client.cursor);
         match answer {
             Some(yes) => {
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 self.answer_pack_prompt(lp, yes)?;
                 Ok(true)
             }

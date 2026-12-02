@@ -40,14 +40,14 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn connect_screen_press_child(&mut self, lp: &mut crate::game::ClientTurn, tag: u64) -> Result<bool> {
         if let Some(since) = self.client.remote.as_ref().and_then(|r| r.reconfiguring) {
             if tag == 0 && self.common.ticks.saturating_sub(since) >= 600 {
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 self.leave_server(lp, None)?;
                 return Ok(true);
             }
             return Ok(false);
         }
         if tag == 1 && self.connect_cancel(lp, self.gui_size()).is_some() {
-            self.play_audio_button_click();
+            self.play_audio_button_click(lp);
             self.finish_leave_server(lp, None)?;
             return Ok(true);
         }
@@ -63,7 +63,7 @@ impl crate::game::ClientGame<'_> {
             if self.common.ticks.saturating_sub(since) >= 600
                 && sunrise_client::ui::hovered(self.client.cursor, x, y, 150.0, 20.0)
             {
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 self.leave_server(lp, None)?;
                 return Ok(true);
             }
@@ -73,7 +73,7 @@ impl crate::game::ClientGame<'_> {
             return Ok(false);
         };
         if sunrise_client::ui::hovered(self.client.cursor, x, y, 200.0, 20.0) {
-            self.play_audio_button_click();
+            self.play_audio_button_click(lp);
             // ConnectScreen Cancel aborts the pending connection and returns to
             // its parent screen without calling Minecraft.disconnect.
             self.finish_leave_server(lp, None)?;

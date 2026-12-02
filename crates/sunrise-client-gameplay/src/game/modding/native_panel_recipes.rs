@@ -789,17 +789,17 @@ impl crate::game::ClientGame<'_> {
             if let Some(p) = self.client.panel.recipes.as_mut() {
                 p.page = to;
             }
-            self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+            self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
             self.panel_event(lp, owner, BrowserEvent::Page(starts[to] as u32));
             return true;
         }
         if let Some((tab, _, _)) = self.recipe_tab_hovered(layout) {
-            self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+            self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
             self.panel_event(lp, owner, BrowserEvent::Tab(tab as u32));
             return true;
         }
         if inside(cursor, self.back_button(layout).0) {
-            self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+            self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
             self.panel_event(lp, owner, BrowserEvent::Back);
             return true;
         }
@@ -822,7 +822,7 @@ impl crate::game::ClientGame<'_> {
         });
         if let Some((i, _)) = action {
             if pages.recipes[i].action == Some(true) {
-                self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
+                self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
                 self.panel_event(lp, owner, BrowserEvent::Action(i as u32));
             }
             return true;

@@ -111,7 +111,7 @@ impl crate::game::ClientGame<'_> {
                 sound,
                 volume,
                 pitch,
-            } => self.play_audio_on(
+            } => self.play_audio_on(lp, 
                 6,
                 arrow_sound_name(sound),
                 Some([at.x, at.y, at.z]),
@@ -423,13 +423,13 @@ impl crate::game::ClientGame<'_> {
                     } else {
                         format!("minecraft:{name}")
                     };
-                    self.play_audio(&id, Some(at), volume, pitch);
+                    self.play_audio(lp, &id, Some(at), volume, pitch);
                 }
                 MobEvent::SoundId(name, at, volume, pitch) => {
-                    self.play_audio(&name, Some(at), volume, pitch);
+                    self.play_audio(lp, &name, Some(at), volume, pitch);
                 }
                 MobEvent::ProfessionWorkSound(name, at, volume, pitch) => {
-                    self.play_audio(&name, Some(at), volume, pitch);
+                    self.play_audio(lp, &name, Some(at), volume, pitch);
                 }
                 MobEvent::LocalSound(name, at, volume, pitch) => {
                     let id = if name.contains(':') {
@@ -437,7 +437,7 @@ impl crate::game::ClientGame<'_> {
                     } else {
                         format!("minecraft:{name}")
                     };
-                    self.play_audio_unshared(&id, Some(at), volume, pitch);
+                    self.play_audio_unshared(lp, &id, Some(at), volume, pitch);
                 }
                 MobEvent::LandingDust {
                     state,

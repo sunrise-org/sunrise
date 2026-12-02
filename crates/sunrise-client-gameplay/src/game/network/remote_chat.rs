@@ -610,7 +610,7 @@ impl crate::game::ClientGame<'_> {
             KeyCode::ArrowLeft | KeyCode::ArrowRight => choice.arrow(key == KeyCode::ArrowLeft),
             KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => {
                 if let Some(button) = choice.pressed() {
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                     self.answer_command_prompt(lp, button == 0);
                     return true;
                 }
@@ -629,7 +629,7 @@ impl crate::game::ClientGame<'_> {
         if self.client.command_prompt.0.is_none() || tag > 1 {
             return false;
         }
-        self.play_audio_button_click();
+        self.play_audio_button_click(lp);
         self.answer_command_prompt(lp, tag == 0);
         true
     }
@@ -642,7 +642,7 @@ impl crate::game::ClientGame<'_> {
             .command_prompt_layout(prompt, self.gui_size())
             .pressed_at(self.client.cursor);
         if let Some(button) = pressed {
-            self.play_audio_button_click();
+            self.play_audio_button_click(lp);
             self.answer_command_prompt(lp, button == 0);
         }
         pressed.is_some()

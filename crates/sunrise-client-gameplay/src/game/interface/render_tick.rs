@@ -1115,9 +1115,9 @@ impl crate::game::ClientGame<'_> {
             std::mem::take(&mut self.client.particles.0.sounds)
         {
             if delayed {
-                self.play_audio_distance_delayed(name, at, volume, pitch, camera);
+                self.play_audio_distance_delayed(lp, name, at, volume, pitch, camera);
             } else {
-                self.play_audio(name, Some(at), volume, pitch);
+                self.play_audio(lp, name, Some(at), volume, pitch);
             }
         }
     }
@@ -1312,7 +1312,7 @@ pub(in crate::game::client_side) fn tick_client_weather_effects(lp: &mut crate::
             let p = at.map(|c| f64::from(c) + 0.5);
             // playLocalSound: guests make their own rain, so a host
             // must not capture it for them.
-            game.play_audio_unshared(name, Some(p), volume, pitch);
+            game.play_audio_unshared(lp, name, Some(p), volume, pitch);
         }
     }
     laps.lap("tp_rain");

@@ -53,10 +53,10 @@ impl ClientGame<'_> {
             } else {
                 "minecraft:ui.toast.out"
             };
-            self.play_audio(event, None, 1.0, 1.0);
+            self.play_audio(lp, event, None, 1.0, 1.0);
         }
         if challenge_sound {
-            self.play_audio("minecraft:ui.toast.challenge_complete", None, 1.0, 1.0);
+            self.play_audio(lp, "minecraft:ui.toast.challenge_complete", None, 1.0, 1.0);
         }
         let atlas = &self.client.gui.atlas;
         let mut drawn = Vec::with_capacity(self.client.toast_manager.visible.len());

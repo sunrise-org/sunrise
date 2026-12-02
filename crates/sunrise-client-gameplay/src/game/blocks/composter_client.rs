@@ -42,7 +42,7 @@ impl ClientGame<'_> {
             "minecraft:block.composter.fill"
         };
         // `handleFill` is `playLocalSound`: capture would echo a sound packet.
-        self.play_audio_unshared(sound, Some(center), 1.0, 1.0);
+        self.play_audio_unshared(lp, sound, Some(center), 1.0, 1.0);
         // getShape(..).max(Y, 0.5, 0.5): the compost surface (SHAPES[8] = SHAPES[7]).
         let level = composter_level(lp, self, [pos.x, pos.y, pos.z]).unwrap_or(0);
         let height = f64::from((1 + level.min(7) * 2).clamp(2, 16)) / 16.0 + 0.03125;

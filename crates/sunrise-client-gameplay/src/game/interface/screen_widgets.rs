@@ -3278,7 +3278,7 @@ impl crate::game::ClientGame<'_> {
                         .get(idx)
                         .and_then(Option::as_ref)
                         .map(|e| e.id);
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                     let accepted =
                         self.with_mounted_widget(idx, |game, entry| entry.press_button(lp, game));
                     if accepted == Some(true)
@@ -3360,7 +3360,7 @@ impl crate::game::ClientGame<'_> {
                         })
                     {
                         if button == 0 {
-                            self.play_audio_button_click();
+                            self.play_audio_button_click(lp);
                         }
                         if take_focus {
                             self.set_mounted_widget_focus(Some(idx));
@@ -3563,7 +3563,7 @@ impl crate::game::ClientGame<'_> {
                 {
                     return false;
                 }
-                game.play_audio_button_click();
+                game.play_audio_button_click(lp);
                 entry.press_button(lp, game);
                 true
             }
@@ -4171,7 +4171,7 @@ impl ScreenWidgets for crate::game::client_side::ClientAt<'_, '_> {
         match target {
             None => false,
             Some(TargetKind::MountedButton(idx)) => {
-                self.g.play_audio_button_click();
+                self.g.play_audio_button_click(lp);
                 let accepted =
                     self.g.with_mounted_widget(idx, |game, entry| entry.press_button(&mut *self.lp, game));
                 if self.g.client.screen_state.0.widgets.generation() == generation {

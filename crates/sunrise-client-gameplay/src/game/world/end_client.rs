@@ -376,7 +376,7 @@ impl crate::game::ClientGame<'_> {
                 flash.x_angle,
                 flash.y_angle,
             );
-            self.play_audio_instance_after(instance, 30);
+            self.play_audio_instance_after(lp, instance, 30);
         }
     }
 }

@@ -621,7 +621,7 @@ impl ClientGame<'_> {
             );
         }
         if let Some(pitch) = growl {
-            self.play_audio("minecraft:entity.ender_dragon.growl", Some(at), 2.5, pitch);
+            self.play_audio(lp, "minecraft:entity.ender_dragon.growl", Some(at), 2.5, pitch);
         }
     }
     /// One client tick of the dragon. `lerp`: the step toward its last
@@ -697,7 +697,7 @@ impl ClientGame<'_> {
                 }
             }
             if let Some((at, pitch)) = growl {
-                self.play_audio("minecraft:entity.ender_dragon.growl", Some(at), 2.5, pitch);
+                self.play_audio(lp, "minecraft:entity.ender_dragon.growl", Some(at), 2.5, pitch);
             }
             let Some(d) = lp.common.lv.entities.dragon.as_mut() else {
                 return;
@@ -727,7 +727,7 @@ impl ClientGame<'_> {
         let at = [d.position.x, d.position.y, d.position.z];
         if flap_was <= -0.3 && flap_now >= -0.3 {
             let pitch = 0.8 + lp.common.lv.world.random.next_float() * 0.3;
-            self.play_audio("minecraft:entity.ender_dragon.flap", Some(at), 5.0, pitch);
+            self.play_audio(lp, "minecraft:entity.ender_dragon.flap", Some(at), 5.0, pitch);
         }
         let d = lp.common.lv.entities.dragon.as_mut().expect("dragon");
         if !d.phase.sitting() {
@@ -735,7 +735,7 @@ impl ClientGame<'_> {
             if d.growl < 0 {
                 d.growl = 200 + d.random.next_int_bound(200).unwrap_or(0);
                 let pitch = 0.8 + lp.common.lv.world.random.next_float() * 0.3;
-                self.play_audio("minecraft:entity.ender_dragon.growl", Some(at), 2.5, pitch);
+                self.play_audio(lp, "minecraft:entity.ender_dragon.growl", Some(at), 2.5, pitch);
             }
         }
         // checkCrystals' search runs on a client too (the healing beam).

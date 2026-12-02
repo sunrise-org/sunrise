@@ -627,7 +627,7 @@ impl crate::game::ClientGame<'_> {
             });
         if let Some(id) = hit {
             self.client.pause_focus = Some(id);
-            self.play_audio_button_click();
+            self.play_audio_button_click(lp);
             self.execute_pause_action(lp, id)?;
             return Ok(true);
         }
@@ -807,7 +807,7 @@ impl crate::game::ClientGame<'_> {
             }
             KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => {
                 if let Some(hit) = self.client.pause_focus.filter(|id| active_ids.contains(id)) {
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                     self.execute_pause_action(lp, hit)?;
                     Ok(true)
                 } else {
@@ -988,7 +988,7 @@ impl crate::game::ClientGame<'_> {
         self.client.death_focus = Some(payload);
         if payload == 1 && !self.common.level.hardcore {
             self.client.chat_ui.death_confirm = Some(std::time::Instant::now());
-            self.play_audio_button_click();
+            self.play_audio_button_click(lp);
             return Ok(true);
         }
         self.death_action(lp, Some(payload))?;
@@ -1058,7 +1058,7 @@ impl crate::game::ClientGame<'_> {
         // handleExitToTitleScreen: outside hardcore, Title Screen asks first.
         if hit == Some(1) && !self.common.level.hardcore {
             self.client.chat_ui.death_confirm = Some(std::time::Instant::now());
-            self.play_audio_button_click();
+            self.play_audio_button_click(lp);
             return Ok(true);
         }
         self.death_action(lp, hit)?;
@@ -1079,7 +1079,7 @@ impl crate::game::ClientGame<'_> {
             }
             return match key {
                 KeyCode::Escape => {
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                     self.death_confirm_answer(lp, false)?;
                     Ok(true)
                 }
@@ -1108,7 +1108,7 @@ impl crate::game::ClientGame<'_> {
                 }
                 KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => {
                     let yes = self.client.death_focus != Some(1);
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                     self.death_confirm_answer(lp, yes)?;
                     Ok(true)
                 }
@@ -1143,7 +1143,7 @@ impl crate::game::ClientGame<'_> {
                 let Some(hit) = self.client.death_focus else {
                     return Ok(false);
                 };
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 if hit == 1 && !self.common.level.hardcore {
                     self.client.chat_ui.death_confirm = Some(std::time::Instant::now());
                     self.client.death_focus = Some(0);
@@ -1160,7 +1160,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn death_confirm_answer(&mut self, lp: &mut crate::game::ClientTurn, yes: bool) -> Result<()> {
         self.client.chat_ui.death_confirm = None;
         if yes {
-            self.play_audio_button_click();
+            self.play_audio_button_click(lp);
             self.close_world(lp)
         } else {
             self.death_action(lp, Some(0))
@@ -1174,7 +1174,7 @@ impl crate::game::ClientGame<'_> {
             _ => {}
         }
         if hit.is_some() {
-            self.play_audio_button_click();
+            self.play_audio_button_click(lp);
         }
         Ok(())
     }

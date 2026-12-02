@@ -411,7 +411,7 @@ impl crate::game::ClientGame<'_> {
                 if self.client.debug_entries.0.status(&path) == status_of {
                     return false;
                 }
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 self.client.debug_entries.0.set_status(&path, status_of);
                 true
             }
@@ -439,17 +439,17 @@ impl crate::game::ClientGame<'_> {
                         if self.client.debug_entries.0.is_using_profile(profile) {
                             return false;
                         }
-                        self.play_audio_button_click();
+                        self.play_audio_button_click(lp);
                         self.client.debug_entries.0.load_profile(profile);
                         true
                     }
                     2 => {
-                        self.play_audio_button_click();
+                        self.play_audio_button_click(lp);
                         self.cycle_debug_gui_scale(shift);
                         true
                     }
                     3 => {
-                        self.play_audio_button_click();
+                        self.play_audio_button_click(lp);
                         self.close_debug_options(lp);
                         true
                     }
@@ -510,7 +510,7 @@ impl crate::game::ClientGame<'_> {
         self.client.debug_options = Some(s);
         if let Some((path, status)) = clicked {
             // OptionEntry.setValue.
-            self.play_audio_button_click();
+            self.play_audio_button_click(lp);
             self.client.debug_entries.0.set_status(&path, status);
             return true;
         }
@@ -530,15 +530,15 @@ impl crate::game::ClientGame<'_> {
                 if self.client.debug_entries.0.is_using_profile(profile) {
                     return search;
                 }
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 self.client.debug_entries.0.load_profile(profile);
             }
             2 => {
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 self.cycle_debug_gui_scale(shift);
             }
             _ => {
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 self.close_debug_options(lp);
             }
         }

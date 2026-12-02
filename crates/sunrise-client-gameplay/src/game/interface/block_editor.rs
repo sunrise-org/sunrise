@@ -543,7 +543,7 @@ impl crate::game::ClientGame<'_> {
                     active,
                     ..
                 } if *active && ui::hovered(cursor, *x, *y, *w, 20.0) => {
-                    self.play_audio_button_click();
+                    self.play_audio_button_click(lp);
                     let id = *id;
                     if let Some(outcome) = self.with_block_editor(lp, |s, e| {
                         let pos = s.pos;
@@ -599,7 +599,7 @@ impl crate::game::ClientGame<'_> {
         match kind {
             0 => {
                 let id = payload as u8;
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 if let Some(outcome) = self.with_block_editor(lp, |s, e| {
                     let pos = s.pos;
                     s.editor.press(e, pos, id, shift, alt)

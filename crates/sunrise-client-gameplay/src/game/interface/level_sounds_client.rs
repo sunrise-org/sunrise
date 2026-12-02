@@ -37,7 +37,7 @@ impl ClientGame<'_> {
             return;
         };
         match entity {
-            Some(entity) => self.play_audio_entity_seeded(
+            Some(entity) => self.play_audio_entity_seeded(lp, 
                 &heard.name,
                 heard.source.index(),
                 heard.volume,
@@ -45,7 +45,7 @@ impl ClientGame<'_> {
                 seed,
                 entity,
             ),
-            None => self.play_audio_on_seeded(
+            None => self.play_audio_on_seeded(lp, 
                 heard.source.index(),
                 &heard.name,
                 Some(at),
@@ -73,7 +73,7 @@ impl ClientGame<'_> {
         );
         let at = sound.at;
         if let Some(heard) = self.client_ask_level_sound(lp, lp.common.lv.dim.id(), sound) {
-            self.play_audio_on_seeded(
+            self.play_audio_on_seeded(lp, 
                 heard.source.index(),
                 &heard.name,
                 Some(at),

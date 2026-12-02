@@ -83,7 +83,7 @@ impl crate::game::ClientGame<'_> {
             Some(*flag)
         });
         if taken {
-            self.play_audio("minecraft:ui.loom.select_pattern", None, 1.0, 1.0);
+            self.play_audio(lp, "minecraft:ui.loom.select_pattern", None, 1.0, 1.0);
             self.remote_station_button(lp, index as i32);
         }
         taken

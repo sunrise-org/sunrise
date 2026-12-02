@@ -141,7 +141,7 @@ impl ClientGame<'_> {
             if stopped.contains(&id) {
                 continue;
             }
-            let instance = self.play_audio_mod_sound(&sound, after);
+            let instance = self.play_audio_mod_sound(lp, &sound, after);
             self.client.mod_sounds.started.insert(id, instance);
         }
         let sounds = &mut self.client.mod_sounds;

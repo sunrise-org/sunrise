@@ -327,32 +327,32 @@ impl crate::game::ClientGame<'_> {
         }
         match tag {
             1 => {
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 s.track_output = !s.track_output;
                 if let Some(block) = self.edit_base(lp, &s) {
                     s.show_previous(block);
                 }
             }
             2 => {
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 s.mode = s.mode.next();
             }
             3 => {
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 s.conditional = !s.conditional;
             }
             4 => {
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 s.auto = !s.auto;
             }
             5 => {
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 self.set_command_block(lp, &s);
                 self.close_command_block(lp);
                 return true;
             }
             6 => {
-                self.play_audio_button_click();
+                self.play_audio_button_click(lp);
                 self.close_command_block(lp);
                 return true;
             }
@@ -405,7 +405,7 @@ impl crate::game::ClientGame<'_> {
             .find(|(_, x, y, bw)| ui::hovered(self.client.cursor, *x, *y, *bw, 20.0))
             .map(|b| b.0);
         if hit.is_some() {
-            self.play_audio_button_click();
+            self.play_audio_button_click(lp);
         }
         match hit {
             Some(Button::Output) => {

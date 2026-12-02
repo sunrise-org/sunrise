@@ -42,13 +42,13 @@ impl ClientGame<'_> {
                         0.5 + b.random.next_float() * 0.2,
                     )
                 });
-                self.play_audio(
+                self.play_audio(lp, 
                     "minecraft:entity.lightning_bolt.thunder",
                     Some(at),
                     10000.0,
                     thunder_pitch,
                 );
-                self.play_audio(
+                self.play_audio(lp, 
                     "minecraft:entity.lightning_bolt.impact",
                     Some(at),
                     2.0,
