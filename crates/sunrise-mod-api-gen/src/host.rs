@@ -669,14 +669,6 @@ impl<'a> ForwarderTarget<'a> {
         }
     }
 
-    fn base(self) -> Self {
-        match self {
-            Self::ServerRef => Self::Server,
-            Self::ClientRef => Self::Client,
-            other => other,
-        }
-    }
-
     /// What the forwarders are implemented on: the side's view of its game and its turn.
     fn view_name(self) -> &'a str {
         match self {
@@ -965,7 +957,7 @@ fn render_forwarders(
                     let package = split.map_or(GameplayPackage::Common, |(_, package)| package);
                     let (this, turn) = match (view, receiver, crate::gameplay::takes_lp(package, &method)) {
                         (true, Some(ForwarderBorrow::Mutable), turn) => ("&mut *self.g", turn.map(|_| "&mut *self.lp")),
-                        (true, Some(ForwarderBorrow::Shared), turn) => ("&*self.g", turn.map(|_| "&*self.lp")),
+                        (true, Some(ForwarderBorrow::Shared), turn) => ("self.g", turn.map(|_| "self.lp")),
                         _ => ("self", None),
                     };
                     let args = match (receiver.is_none(), args.is_empty(), turn) {

@@ -1121,7 +1121,12 @@ pub(super) fn emit<'a>(
                     (_, Some(crate::GameplayPackage::Client)) => "crate::game::ClientTurn",
                     _ => "crate::game::CommonTurn",
                 };
-                parameters.push(format!("lp: &{}{turn}", if mutable { "mut " } else { "" }));
+                let lp_name = if matches!(&owner, FireOwner::Game | FireOwner::Shared) {
+                    "lp"
+                } else {
+                    "_lp"
+                };
+                parameters.push(format!("{lp_name}: &{}{turn}", if mutable { "mut " } else { "" }));
             }
             let mut forwarded = Vec::new();
             let mut parameter = |name: &str, ty: &str| {

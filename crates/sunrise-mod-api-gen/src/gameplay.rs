@@ -143,10 +143,10 @@ pub(crate) fn takes_lp(package: GameplayPackage, method: &str) -> Option<bool> {
                             let path = entry.path();
                             if path.is_dir() {
                                 stack.push(path);
-                            } else if path.extension().is_some_and(|e| e == "rs") {
-                                if let Ok(text) = std::fs::read_to_string(&path) {
-                                    scan_lp(&text, &mut found);
-                                }
+                            } else if path.extension().is_some_and(|e| e == "rs")
+                                && let Ok(text) = std::fs::read_to_string(&path)
+                            {
+                                scan_lp(&text, &mut found);
                             }
                         }
                     }
@@ -192,8 +192,12 @@ fn scan_lp(text: &str, found: &mut std::collections::HashMap<String, bool>) {
         let owner = enclosing_owner(text, start);
         if params.contains("lp:") && !owner.is_empty() {
             let after = params[params.find("lp:").unwrap() + 3..].trim_start();
-            if after.starts_with('&') {
-                found.insert(format!("{owner}::{name}"), after[1..].trim_start().starts_with("mut ") || after[1..].trim_start().starts_with('\'') && after.contains("mut "));
+            if let Some(rest) = after.strip_prefix('&') {
+                let rest = rest.trim_start();
+                found.insert(
+                    format!("{owner}::{name}"),
+                    rest.starts_with("mut ") || (rest.starts_with('\'') && after.contains("mut ")),
+                );
             }
         }
         if params[1..].trim_start().starts_with("at:") {
@@ -201,8 +205,10 @@ fn scan_lp(text: &str, found: &mut std::collections::HashMap<String, bool>) {
         }
         if let Some(p) = params.find("lp:") {
             let after = params[p + 3..].trim_start();
-            if after.starts_with('&') {
-                let mutable = after[1..].trim_start().starts_with("mut ") || after[1..].trim_start().starts_with("'") && after.contains("mut ");
+            if let Some(rest) = after.strip_prefix('&') {
+                let rest = rest.trim_start();
+                let mutable =
+                    rest.starts_with("mut ") || (rest.starts_with('\'') && after.contains("mut "));
                 let entry = found.entry(name.to_owned()).or_insert(false);
                 *entry |= mutable;
             }
@@ -281,7 +287,7 @@ impl HostRoute {
             (_, Borrow::None, _) => None,
             (RouteKind::Common, Borrow::Shared, _) if view => Some("&self.g.common"),
             (RouteKind::Common, Borrow::Mutable, _) if view => Some("&mut self.g.common"),
-            (_, Borrow::Shared, _) if view => Some("&*self.g"),
+            (_, Borrow::Shared, _) if view => Some("self.g"),
             (_, Borrow::Mutable, _) if view => Some("&mut *self.g"),
             _ => Some("self"),
         };
@@ -293,7 +299,7 @@ impl HostRoute {
                 (RouteKind::Common, true) => "&mut self.lp.common",
                 (RouteKind::Common, false) => "&self.lp.common",
                 (_, true) => "&mut *self.lp",
-                (_, false) => "&*self.lp",
+                (_, false) => "self.lp",
             }),
             _ => None,
         };
