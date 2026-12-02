@@ -396,7 +396,7 @@ fn fire<'__sg, __Side: crate::game::SideGame<'__sg>>(
         let mut canceled = false;
         let mut click = click_for(frozen, direction, lent);
         crate::game::native_hooks::item_stacked_on_other::ItemStackedPartGameExt::item_stacked_on_other_part(
-            game,
+            game,lp, 
             item,
             &mut click,
             &mut canceled,
