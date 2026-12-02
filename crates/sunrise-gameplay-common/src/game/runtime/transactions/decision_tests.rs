@@ -11,7 +11,7 @@ fn run(
     decide: impl FnOnce(&MenuState) -> Plan,
     fire: impl FnOnce(&mut Harness) -> Reply,
 ) -> Result<Outcome, Admission> {
-    super::run(host, menu, |_, state| decide(state), fire)
+    super::run(&mut (), host, menu, |_, state| decide(state), |host, _| fire(host))
 }
 
 // Observable root-publication labels, independent of the plan representation.
@@ -121,7 +121,7 @@ impl Harness {
         }
     }
 
-    fn place(&mut self, lp: &mut crate::game::CommonTurn, menu: &Menu, fire: impl FnOnce(&mut Self, &mut crate::game::CommonTurn) -> Reply) -> Outcome {
+    fn place(&mut self, menu: &Menu, fire: impl FnOnce(&mut Self) -> Reply) -> Outcome {
         run(self, menu, placement, fire).unwrap()
     }
 
@@ -132,10 +132,11 @@ impl Harness {
 }
 
 impl ActionHost for Harness {
+    type Turn = ();
     fn identity(&self) -> Identity {
         self.identity
     }
-    fn residence(&self, holder: EntityRef) -> Residence {
+    fn residence(&self, _lp: &(), holder: EntityRef) -> Residence {
         if holder == self.identity.actor {
             self.actor
         } else {
@@ -150,7 +151,7 @@ impl ActionHost for Harness {
             .iter()
             .any(|f| f.action.as_ref().is_some_and(|a| a.menu == menu))
     }
-    fn open_action(&mut self, menu: MenuId) -> TransactionFrame {
+    fn open_action(&mut self, _lp: &mut (), menu: MenuId) -> TransactionFrame {
         self.open(Some(menu))
     }
     fn action_is_current(&self, savepoint: TransactionFrame, menu: MenuId) -> bool {
@@ -158,7 +159,7 @@ impl ActionHost for Harness {
             .last()
             .is_some_and(|f| f.id == savepoint && f.action.as_ref().is_some_and(|a| a.menu == menu))
     }
-    fn close_action(&mut self, savepoint: TransactionFrame, commit: bool) {
+    fn close_action(&mut self, _lp: &mut (), savepoint: TransactionFrame, commit: bool) {
         let at = self.frames.iter().position(|f| f.id == savepoint).unwrap();
         while self.frames.len() > at + 1 {
             self.close(false);
@@ -239,7 +240,7 @@ fn quick_fixture() -> (Harness, Menu) {
 #[test]
 fn accept_placement_cursor_zero_slot_stone_three_one_apply() {
     let (mut host, menu) = fixture();
-    assert_eq!(host.place(&menu, |_, lp| Reply::Allow), Outcome::Applied);
+    assert_eq!(host.place(&menu, |_| Reply::Allow), Outcome::Applied);
     menu.read(|s| {
         assert_eq!(s.cursor, None);
         assert_eq!(s.slots, [stack("minecraft:stone", 3), None, None]);
@@ -253,7 +254,7 @@ fn accept_placement_cursor_zero_slot_stone_three_one_apply() {
 #[test]
 fn cancel_after_unrelated_listener_write_restores_all_zero_apply() {
     let (mut host, menu) = fixture();
-    let result = host.place(&menu, |host, lp| {
+    let result = host.place(&menu, |host| {
         menu.edit(host, |s| s.slots[2] = stack("minecraft:dirt", 2));
         host.defer(dropped());
         host.defer(cost(2));
@@ -292,7 +293,7 @@ fn listener_changes_cursor_to_four_stale_restored_zero_recompute() {
 #[test]
 fn input_a_b_a_stale_by_version_even_when_snapshot_matches() {
     let (mut host, menu) = fixture();
-    let result = host.place(&menu, |host, lp| {
+    let result = host.place(&menu, |host| {
         menu.edit(host, |s| s.cursor = stack("minecraft:dirt", 3));
         menu.edit(host, |s| s.cursor = stack("minecraft:stone", 3));
         assert_eq!(menu.read(Clone::clone), state());
@@ -307,7 +308,7 @@ fn input_a_b_a_stale_by_version_even_when_snapshot_matches() {
 fn replaced_menu_generation_seven_to_eight_stale_no_replacement_write() {
     let (mut host, menu) = fixture();
     assert_eq!(
-        host.place(&menu, |host, lp| {
+        host.place(&menu, |host| {
             menu.edit(host, |s| s.instance = 8);
             Reply::Allow
         }),
@@ -361,7 +362,7 @@ fn quick_move_capacity_change_refuses_whole_move_source_ten() {
 fn nested_commit_then_outer_trap_rolls_back_next_placement_succeeds() {
     let (mut host, menu) = fixture();
     assert_eq!(
-        host.place(&menu, |host, lp| {
+        host.place(&menu, |host| {
             host.open(None);
             menu.edit(host, |s| s.slots[2] = stack("minecraft:dirt", 2));
             host.defer(dropped());
@@ -373,7 +374,7 @@ fn nested_commit_then_outer_trap_rolls_back_next_placement_succeeds() {
     assert_eq!(menu.read(Clone::clone), state());
     host.no_success();
     assert_eq!(host.frames.len(), 1);
-    assert_eq!(host.place(&menu, |_, lp| Reply::Allow), Outcome::Applied);
+    assert_eq!(host.place(&menu, |_| Reply::Allow), Outcome::Applied);
     assert_eq!(host.applies, 1);
     host.close(true);
     assert_eq!(host.published, [Published::Packet]);
@@ -383,7 +384,7 @@ fn nested_commit_then_outer_trap_rolls_back_next_placement_succeeds() {
 fn reentrant_same_menu_admission_busy_zero_inner_tokens() {
     let (mut host, menu) = fixture();
     assert_eq!(
-        host.place(&menu, |host, lp| {
+        host.place(&menu, |host| {
             assert_eq!(
                 run(
                     host,
@@ -402,7 +403,7 @@ fn reentrant_same_menu_admission_busy_zero_inner_tokens() {
 }
 
 fn token(host: &mut Harness, menu: &Menu, plan: Plan) -> Decision {
-    let savepoint = host.open_action(menu.id);
+    let savepoint = host.open_action(&mut (), menu.id);
     let inner = menu.inner.borrow();
     Decision(Proposed {
         identity: host.identity,
@@ -463,7 +464,7 @@ fn nan_infinity_and_overflowing_listener_count_invalid_full_rollback() {
         1.5,
     ] {
         let (mut host, menu) = fixture();
-        let outcome = host.place(&menu, |host, lp| {
+        let outcome = host.place(&menu, |host| {
             menu.edit(host, |s| s.slots[2] = stack("minecraft:dirt", 2));
             host.defer(dropped());
             match listener_count(value, u32::MAX) {
@@ -477,11 +478,11 @@ fn nan_infinity_and_overflowing_listener_count_invalid_full_rollback() {
         ));
         assert_eq!(menu.read(Clone::clone), state());
         host.no_success();
-        assert_eq!(host.place(&menu, |_, lp| Reply::Allow), Outcome::Applied);
+        assert_eq!(host.place(&menu, |_| Reply::Allow), Outcome::Applied);
     }
     let (mut host, menu) = fixture();
     assert_eq!(
-        host.place(&menu, |host, lp| {
+        host.place(&menu, |host| {
             menu.edit(host, |s| s.cost = 99);
             Reply::Invalid(add_count(u32::MAX, 1).unwrap_err())
         }),
@@ -521,7 +522,7 @@ fn outer_abort_after_applied_restores_cursor_slots_cost_rng_and_effects() {
 fn save_during_action_savepoint_refused() {
     let (mut host, menu) = fixture();
     assert_eq!(
-        host.place(&menu, |_, lp| {
+        host.place(&menu, |_| {
             // Production save admission uses this exact process-wide signal.
             assert!(!sunrise_sim::join_seq::visibility::passes_settled());
             Reply::Allow
@@ -579,7 +580,7 @@ fn taken_holder_busy_at_admission_stale_at_apply_no_retry() {
         );
         host.actor = Residence::Found;
         host.target = Residence::Found;
-        let result = host.place(&menu, |host, lp| {
+        let result = host.place(&menu, |host| {
             if actor {
                 host.actor = Residence::Taken;
             } else {
@@ -615,7 +616,7 @@ fn whole_menu_epoch_covers_rules_recipe_permissions_backing_drag_and_rng() {
     for edit in edits {
         let (mut host, menu) = fixture();
         assert_eq!(
-            host.place(&menu, |host, lp| {
+            host.place(&menu, |host| {
                 menu.edit(host, edit);
                 Reply::Allow
             }),
@@ -656,8 +657,8 @@ fn nested_other_menu_commit_is_owned_by_outer_action() {
     let (mut host, menu) = fixture();
     let other = Menu::new(state());
     assert_eq!(
-        host.place(&menu, |host, lp| {
-            assert_eq!(host.place(&other, |_, lp| Reply::Allow), Outcome::Applied);
+        host.place(&menu, |host| {
+            assert_eq!(host.place(&other, |_| Reply::Allow), Outcome::Applied);
             assert_eq!(other.read(|s| s.cursor.clone()), None);
             Reply::Cancel
         }),
@@ -714,7 +715,7 @@ fn recipe_two_stone_accept_consumes_once_changed_input_stale_restored() {
 fn abandoned_nested_listener_transaction_refuses_and_rolls_back() {
     let (mut host, menu) = fixture();
     assert_eq!(
-        host.place(&menu, |host, lp| {
+        host.place(&menu, |host| {
             host.open(None);
             menu.edit(host, |s| s.cost = 3);
             Reply::Allow
@@ -731,7 +732,7 @@ fn same_value_write_and_rolled_back_child_still_invalidate_epoch() {
     for abort_child in [false, true] {
         let (mut host, menu) = fixture();
         assert_eq!(
-            host.place(&menu, |host, lp| {
+            host.place(&menu, |host| {
                 host.open(None);
                 menu.edit(host, |s| s.cursor = stack("minecraft:stone", 3));
                 host.close(!abort_child);
@@ -749,7 +750,7 @@ fn token_from_another_session_invalid_input_zero_mutations() {
     let (mut first, menu) = fixture();
     let decision = token(&mut first, &menu, menu.read(placement));
     let mut other = Harness::new();
-    other.open_action(menu.id);
+    other.open_action(&mut (), menu.id);
     let epoch = menu.inner.borrow().epoch;
     assert_eq!(
         apply(&mut other, decision, Reply::Allow),
@@ -768,7 +769,7 @@ fn changed_world_or_side_stale_without_retry_or_retarget() {
     for change_world in [false, true] {
         let (mut host, menu) = fixture();
         assert_eq!(
-            host.place(&menu, |host, lp| {
+            host.place(&menu, |host| {
                 if change_world {
                     host.identity.world = WorldEpoch::new(18);
                 } else {
@@ -793,7 +794,7 @@ fn malformed_listener_slot_or_layout_invalid_full_rollback() {
     for layout in [false, true] {
         let (mut host, menu) = fixture();
         assert_eq!(
-            host.place(&menu, |host, lp| {
+            host.place(&menu, |host| {
                 menu.edit(host, |s| {
                     if layout {
                         s.capacities.pop();
@@ -814,7 +815,7 @@ fn malformed_listener_slot_or_layout_invalid_full_rollback() {
         );
         assert_eq!(menu.read(Clone::clone), state());
         host.no_success();
-        assert_eq!(host.place(&menu, |_, lp| Reply::Allow), Outcome::Applied);
+        assert_eq!(host.place(&menu, |_| Reply::Allow), Outcome::Applied);
     }
 }
 
@@ -822,7 +823,7 @@ fn malformed_listener_slot_or_layout_invalid_full_rollback() {
 fn full_stack_components_participate_and_component_a_b_a_is_stale() {
     let (mut host, menu) = fixture();
     assert_eq!(
-        host.place(&menu, |host, lp| {
+        host.place(&menu, |host| {
             menu.edit(host, |s| s.cursor.as_mut().unwrap().damage = 1);
             menu.edit(host, |s| s.cursor.as_mut().unwrap().damage = 0);
             Reply::Allow
@@ -865,7 +866,7 @@ fn decide_unwind_releases_action_and_next_placement_succeeds() {
     assert_eq!(host.frames.len(), 1);
     assert!(!host.menu_busy(menu.id));
     assert_eq!(host.dispatches, 0);
-    assert_eq!(host.place(&menu, |_, lp| Reply::Allow), Outcome::Applied);
+    assert_eq!(host.place(&menu, |_| Reply::Allow), Outcome::Applied);
 }
 
 #[test]
@@ -873,7 +874,7 @@ fn live_pre_fire_validation_refuses_before_listener_dispatch() {
     let (mut host, menu) = fixture();
     host.before_fire = Some(|host| host.target = Residence::Missing);
     assert_eq!(
-        host.place(&menu, |_, lp| panic!("must validate before fire")),
+        host.place(&menu, |_| panic!("must validate before fire")),
         Outcome::Stale(StaleReason::Target)
     );
     assert_eq!((host.decisions, host.dispatches), (1, 0));
@@ -886,7 +887,7 @@ fn live_pre_fire_validation_refuses_before_listener_dispatch() {
 fn every_refused_action_publishes_zero_listener_packets_drops_and_costs_at_root() {
     for case in 0..6 {
         let (mut host, menu) = fixture();
-        let result = host.place(&menu, |host, lp| {
+        let result = host.place(&menu, |host| {
             host.defer(packet());
             host.defer(dropped());
             host.defer(cost(2));
@@ -939,7 +940,7 @@ fn abandoned_token_closes_savepoint_and_publishes_nothing() {
         if !unwind {
             host.before_fire = Some(|host| host.identity.side = Side::Client);
         }
-        let outcome = host.place(&menu, |host, lp| {
+        let outcome = host.place(&menu, |host| {
             menu.edit(host, |s| s.slots[2] = stack("minecraft:dirt", 2));
             host.defer(dropped());
             panic!("listener trap with a live decision");

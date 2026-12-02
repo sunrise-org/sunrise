@@ -3883,7 +3883,7 @@ pub use sunrise_gameplay_common::game_master_blocks::is_game_master_block;
 pub mod test_neighbourhood {
     //! Shared fixture step for tests that tick entities on prepared data.
 
-    impl crate::game::CommonGame<'_> {
+    impl crate::game::CommonTurn {
         /// Loads the chunks within 2 columns of `(cx, cz)` that are not loaded yet.
         /// Entity ticking waits for every chunk in that 5x5 neighbourhood
         /// (`ChunkMap.prepareEntityTickingChunk`), so a fixture that ticks mobs,

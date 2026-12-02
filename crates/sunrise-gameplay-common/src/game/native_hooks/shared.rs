@@ -830,7 +830,7 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// (`GameLevel::new_block_entity`). Only a declared mod type builds the
     /// level.
     #[cfg(any(test, feature = "test-support"))]
-    fn new_block_entity(&mut self, name: &str) -> Option<BlockEntity> {
+    fn new_block_entity(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, name: &str) -> Option<BlockEntity> {
         if sunrise_game_data::block_entity_types::type_for(name).is_none() {
             return block_entity_for_block(
                 self.pack.assets.registry,
@@ -839,7 +839,7 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 Compound::default(),
             );
         }
-        self.with_level(|_, level, _| level.new_block_entity(name))
+        self.with_level(lp, |_, level, _| level.new_block_entity(name))
     }
     /// Compile static state-factory ownership once per level, including on clients.
     fn ensure_stateful_entity_table(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {

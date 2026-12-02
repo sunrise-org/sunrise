@@ -180,10 +180,11 @@ impl<'__sg, G: crate::game::SideGame<'__sg>> DryLevelGameExt1<'__sg> for G {}
 pub trait DryLevelGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     fn check_dry_fire_odds_view(
         &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         stage: impl FnOnce(&sunrise_world::level::Behaviours, &mut dyn LevelAccess, &mut Ticks),
         check: impl FnOnce(&dyn mod_api::LevelHost),
     ) {
-        self.with_level(|behaviours, base, _| {
+        self.with_level(lp, |behaviours, base, _| {
             let mut dry = DryLevel::new(base);
             stage(behaviours, &mut dry, &mut Ticks::default());
             check(
