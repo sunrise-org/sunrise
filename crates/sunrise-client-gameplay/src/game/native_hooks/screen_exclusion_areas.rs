@@ -8,7 +8,8 @@ impl crate::game::ClientGame<'_> {
     /// (`EmiExclusionArea`, JEI's `IGuiContainerHandler.getGuiExtraAreas`).
     /// Client-side.
     pub(in crate::game) fn native_screen_exclusion_areas(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         screen: &ScreenView<'_>,
         areas: &mut Vec<[f32; 4]>,
     ) {

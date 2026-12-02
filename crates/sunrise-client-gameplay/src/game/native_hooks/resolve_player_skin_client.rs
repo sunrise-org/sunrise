@@ -18,7 +18,8 @@ pub(in crate::game) struct PlayerSkinSlot {
 impl ClientGame<'_> {
     /// Install the resolved appearance on the render-only avatar and return the original pair.
     pub(crate) fn apply_player_skin_override(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         panorama: bool,
     ) -> Option<(Option<String>, bool)> {
         if !mod_api::__private::listened(HookId::ResolvePlayerSkin)

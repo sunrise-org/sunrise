@@ -5,7 +5,13 @@ use sunrise_world::block_landing::FarmlandTrample;
 impl crate::game::ServerGame<'_> {
     /// Apply the owning-host decision inside `FarmlandBlock.fallOn`, while the
     /// landing is paused. The caller resumes fall damage even when this refuses.
-    pub(crate) fn trample_farmland(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: u32, player: bool, trample: FarmlandTrample) {
+    pub(crate) fn trample_farmland(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        entity: u32,
+        player: bool,
+        trample: FarmlandTrample,
+    ) {
         let FarmlandTrample {
             position: pos,
             state,
@@ -57,7 +63,8 @@ impl crate::game::ServerGame<'_> {
             } else {
                 Who::Mob(entity)
             };
-            self.after_commit(lp, 
+            self.after_commit(
+                lp,
                 sunrise_gameplay_common::game::transactions::After::BlockGameEvent(
                     "minecraft:block_change",
                     at,

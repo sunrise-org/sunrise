@@ -4,7 +4,12 @@ use sunrise_gameplay_common::game::api_values::with_live_level_random;
 
 impl crate::game::ServerGame<'_> {
     /// Lend the named level's live stream directly.
-    pub(in crate::game) fn with_level_random(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: LevelRef, draw: RandomDraw<'_>) {
+    pub(in crate::game) fn with_level_random(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        level: LevelRef,
+        draw: RandomDraw<'_>,
+    ) {
         let Some(random) = self.level_random_mut(lp, level) else {
             return;
         };
@@ -13,7 +18,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Select a current, resident server level's stream without bringing the level into place.
     pub(in crate::game) fn level_random_mut<'a>(
-        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
         level: LevelRef,
     ) -> Option<&'a mut LegacyRandom> {
         if !self.common.is_logical_server() || !self.level_handle_current(lp, level) {

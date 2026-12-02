@@ -3,7 +3,8 @@ use super::*;
 impl crate::game::ServerGame<'_> {
     /// The mods' say on a broken block's drops (`native_loot_drops`).
     pub(in crate::game) fn native_block_loot(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         player: Option<u128>,
@@ -46,7 +47,8 @@ impl crate::game::ServerGame<'_> {
     /// is the loot table rolled, if any, and `player` the user, none for a
     /// dispenser.
     pub(in crate::game) fn native_use_drops(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         table: &str,
         origin: [f64; 3],
         block: Option<([i32; 3], BlockStateId)>,

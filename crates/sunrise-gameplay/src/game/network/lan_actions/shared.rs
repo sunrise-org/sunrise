@@ -183,7 +183,15 @@ pub mod tests {
                             .load_slot(0, (existing > 0).then(|| ItemStack::new(item, existing)));
                         prediction.carried = Some(stack.clone());
                         prediction
-                            .click(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&game, lp)), 0, 0, Input::Pickup)
+                            .click(
+                                &game.menu_env(
+                                    lp,
+                                    &sunrise_gameplay_common::game::SideGame::at_ref(&game, lp),
+                                ),
+                                0,
+                                0,
+                                Input::Pickup,
+                            )
                             .unwrap();
                         game.server
                             .lan
@@ -265,7 +273,15 @@ pub mod tests {
                             [(-999, kind), (0, kind | 1), (1, kind | 1), (-999, kind | 2)]
                         {
                             prediction
-                                .click(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&game, lp)), slot, button, Input::QuickCraft)
+                                .click(
+                                    &game.menu_env(
+                                        lp,
+                                        &sunrise_gameplay_common::game::SideGame::at_ref(&game, lp),
+                                    ),
+                                    slot,
+                                    button,
+                                    Input::QuickCraft,
+                                )
                                 .unwrap();
                             game.lan_guest_packet(
                                 12,
@@ -328,7 +344,15 @@ pub mod tests {
                         Some(sunrise_items::items::ItemStack::new("minecraft:dirt", 4)),
                     );
                     prediction
-                        .click(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&game, lp)), 27, 0, Input::QuickMove)
+                        .click(
+                            &game.menu_env(
+                                lp,
+                                &sunrise_gameplay_common::game::SideGame::at_ref(&game, lp),
+                            ),
+                            27,
+                            0,
+                            Input::QuickMove,
+                        )
                         .unwrap();
                     game.server
                         .lan
@@ -479,68 +503,70 @@ pub mod tests {
         use std::sync::Arc;
         use sunrise_level::chunk::Chunk;
         use sunrise_protocol::packets::play::{ContainerClick, Serverbound};
-        super::super::native_guest_turn_tests::with_guests(|game| game.with_turn(|game, lp| {
-            lp.common
-                .lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let table = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:crafting_table")
-                .unwrap();
-            lp.common.lv.world.set(1, 64, 1, table).unwrap();
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .update(0, |guest| {
-                    guest.inventory[0] =
-                        Some(sunrise_items::items::ItemStack::new("minecraft:stone", 8));
-                });
-            game.lan_open_crafting(lp, 12, [1, 64, 1]);
-            let window = game
-                .server
-                .lan
-                .as_ref()
-                .unwrap()
-                .menus
-                .get(&12)
-                .unwrap()
-                .crafting
-                .table
-                .as_ref()
-                .unwrap()
-                .0;
-            game.lan_guest_packet(
-                lp,
-                12,
-                Serverbound::ContainerClick(ContainerClick {
-                    container: window,
-                    state: 0,
-                    slot: 37,
-                    button: 0,
-                    input: 2,
-                    changed: Vec::new(),
-                    carried: None,
-                }),
-            );
-            let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-            assert_eq!(guest.inventory[0].as_ref().unwrap().count, 8);
-            assert_eq!(
-                guest
-                    .inventory
-                    .iter()
-                    .flatten()
-                    .map(|s| s.count)
-                    .sum::<u32>(),
-                8
-            );
-        }));
+        super::super::native_guest_turn_tests::with_guests(|game| {
+            game.with_turn(|game, lp| {
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let table = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:crafting_table")
+                    .unwrap();
+                lp.common.lv.world.set(1, 64, 1, table).unwrap();
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .update(0, |guest| {
+                        guest.inventory[0] =
+                            Some(sunrise_items::items::ItemStack::new("minecraft:stone", 8));
+                    });
+                game.lan_open_crafting(lp, 12, [1, 64, 1]);
+                let window = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .menus
+                    .get(&12)
+                    .unwrap()
+                    .crafting
+                    .table
+                    .as_ref()
+                    .unwrap()
+                    .0;
+                game.lan_guest_packet(
+                    lp,
+                    12,
+                    Serverbound::ContainerClick(ContainerClick {
+                        container: window,
+                        state: 0,
+                        slot: 37,
+                        button: 0,
+                        input: 2,
+                        changed: Vec::new(),
+                        carried: None,
+                    }),
+                );
+                let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                assert_eq!(guest.inventory[0].as_ref().unwrap().count, 8);
+                assert_eq!(
+                    guest
+                        .inventory
+                        .iter()
+                        .flatten()
+                        .map(|s| s.count)
+                        .sum::<u32>(),
+                    8
+                );
+            })
+        });
     }
 
     #[test]
@@ -553,186 +579,192 @@ pub mod tests {
             Hit, native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
         };
         use sunrise_level::chunk::Chunk;
-        super::super::native_guest_turn_tests::with_guests(|game| game.with_turn(|game, lp| {
-            game.options.dedicated = Some(Vec::new());
-            lp.common
-                .lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(lp, "minecraft:overworld").unwrap();
-            let pos = (3, 64, 4);
-            let at = [pos.0, pos.1, pos.2];
-            let hit = Hit {
-                pos: at,
-                inside: false,
-                face: [0, 1, 0],
-                point: [3.5, 65.0, 4.5],
-            };
-            let use_menu = |game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn| {
-                assert_eq!(
-                    game.as_guest(lp, 12, |game, lp| game.use_hand(lp, Some(&hit)).unwrap()),
-                    Some(true)
-                );
-            };
-            let take_signals = |game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn| {
-                let lids = std::mem::take(&mut lp.lv.lan_queues.block_events)
-                    .into_iter()
-                    .filter_map(|(p, id, count, _)| (p == at && id == 1).then_some(count))
-                    .collect::<Vec<_>>();
-                let sounds = std::mem::take(&mut game.server.pending_sounds)
-                    .into_iter()
-                    .map(|sound| sound.event)
-                    .collect::<Vec<_>>();
-                let events = TEST_POSTED_EVENTS.with(|posted| {
-                    std::mem::take(posted.borrow_mut().as_mut().unwrap())
-                        .into_iter()
-                        .map(|(event, _, _)| event)
-                        .collect::<Vec<_>>()
-                });
-                (lids, sounds, events)
-            };
-            for block in ["chest", "ender_chest", "shulker_box"] {
-                game.stop_audio_capture();
-                let state = game
-                    .pack
-                    .assets
-                    .registry
-                    .default_state(&format!("minecraft:{block}"))
-                    .unwrap();
-                assert_eq!(
-                    game.level_set_block(lp, level, at, state, BlockUpdateFlags::NEIGHBORS),
-                    Ok(true)
-                );
-                game.start_audio_capture();
-                TEST_POSTED_EVENTS.with(|posted| *posted.borrow_mut() = Some(Vec::new()));
-                let count = |_game: &crate::game::ServerGame<'_>, lp: &crate::game::server_side::ServerTurn| {
-                    if block == "shulker_box" {
-                        lp.lv
-                            .anims
-                            .shulkers
-                            .get(&at)
-                            .map_or(0, |s| s.open_count)
-                    } else {
-                        lp.lv.lid_openers.get(&pos).copied().unwrap_or(0)
-                    }
+        super::super::native_guest_turn_tests::with_guests(|game| {
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let level = game.level(lp, "minecraft:overworld").unwrap();
+                let pos = (3, 64, 4);
+                let at = [pos.0, pos.1, pos.2];
+                let hit = Hit {
+                    pos: at,
+                    inside: false,
+                    face: [0, 1, 0],
+                    point: [3.5, 65.0, 4.5],
                 };
-                // A shulker's veto can change the acting player to spectator, but
-                // the use still spends the click and must never touch its opener count.
-                let switch = (block == "shulker_box").then_some(GameMode::Spectator);
-                mod_platform::testing::with_mods(
-                    vec![mod_api::ModEntry::new(
-                        "stop_menu",
-                        Box::new(StopMenu(switch)),
-                    )]
-                    .into(),
-                    || {
-                        use_menu(game, lp);
-                        let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                        assert!(guest.menu.is_none());
-                        assert_eq!(guest.spectator(), switch.is_some());
-                        assert_eq!(count(game, lp), 0, "{block}");
-                        assert_eq!(take_signals(game, lp), (vec![], vec![], vec![]), "{block}");
-                    },
-                );
-                if switch.is_some() {
-                    // In the reverse direction the rejected spectator must not
-                    // remove the other player's actual opener.
+                let use_menu =
+                    |game: &mut crate::game::ServerGame<'_>,
+                     lp: &mut crate::game::server_side::ServerTurn| {
+                        assert_eq!(
+                            game.as_guest(lp, 12, |game, lp| game
+                                .use_hand(lp, Some(&hit))
+                                .unwrap()),
+                            Some(true)
+                        );
+                    };
+                let take_signals =
+                    |game: &mut crate::game::ServerGame<'_>,
+                     lp: &mut crate::game::server_side::ServerTurn| {
+                        let lids = std::mem::take(&mut lp.lv.lan_queues.block_events)
+                            .into_iter()
+                            .filter_map(|(p, id, count, _)| (p == at && id == 1).then_some(count))
+                            .collect::<Vec<_>>();
+                        let sounds = std::mem::take(&mut game.server.pending_sounds)
+                            .into_iter()
+                            .map(|sound| sound.event)
+                            .collect::<Vec<_>>();
+                        let events = TEST_POSTED_EVENTS.with(|posted| {
+                            std::mem::take(posted.borrow_mut().as_mut().unwrap())
+                                .into_iter()
+                                .map(|(event, _, _)| event)
+                                .collect::<Vec<_>>()
+                        });
+                        (lids, sounds, events)
+                    };
+                for block in ["chest", "ender_chest", "shulker_box"] {
+                    game.stop_audio_capture();
+                    let state = game
+                        .pack
+                        .assets
+                        .registry
+                        .default_state(&format!("minecraft:{block}"))
+                        .unwrap();
                     assert_eq!(
-                        game.open_block_menu(lp, 13, pos),
-                        sunrise_gameplay_common::game::lan_actions::MenuOpen::Opened
+                        game.level_set_block(lp, level, at, state, BlockUpdateFlags::NEIGHBORS),
+                        Ok(true)
                     );
-                    assert_eq!(count(game, lp), 1);
-                    take_signals(game, lp);
+                    game.start_audio_capture();
+                    TEST_POSTED_EVENTS.with(|posted| *posted.borrow_mut() = Some(Vec::new()));
+                    let count =
+                        |_game: &crate::game::ServerGame<'_>,
+                         lp: &crate::game::server_side::ServerTurn| {
+                            if block == "shulker_box" {
+                                lp.lv.anims.shulkers.get(&at).map_or(0, |s| s.open_count)
+                            } else {
+                                lp.lv.lid_openers.get(&pos).copied().unwrap_or(0)
+                            }
+                        };
+                    // A shulker's veto can change the acting player to spectator, but
+                    // the use still spends the click and must never touch its opener count.
+                    let switch = (block == "shulker_box").then_some(GameMode::Spectator);
                     mod_platform::testing::with_mods(
                         vec![mod_api::ModEntry::new(
                             "stop_menu",
-                            Box::new(StopMenu(Some(GameMode::Survival))),
+                            Box::new(StopMenu(switch)),
                         )]
                         .into(),
                         || {
-                            assert_eq!(
-                                game.as_guest(lp, 12, |game, lp| {
-                                    game.spectator_open_menu(lp, at);
-                                    lp.common.pl.container == Some(pos)
-                                }),
-                                Some(true)
-                            );
+                            use_menu(game, lp);
                             let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                            assert!(!guest.spectator());
                             assert!(guest.menu.is_none());
-                            assert_eq!(count(game, lp), 1);
-                            assert_eq!(take_signals(game, lp), (vec![], vec![], vec![]));
+                            assert_eq!(guest.spectator(), switch.is_some());
+                            assert_eq!(count(game, lp), 0, "{block}");
+                            assert_eq!(take_signals(game, lp), (vec![], vec![], vec![]), "{block}");
                         },
                     );
-                    game.guest_close_all(lp, 13);
-                    assert_eq!(count(game, lp), 0);
-                    take_signals(game, lp);
-                }
-                for direct in [false, true] {
-                    if direct {
+                    if switch.is_some() {
+                        // In the reverse direction the rejected spectator must not
+                        // remove the other player's actual opener.
                         assert_eq!(
-                            game.open_block_menu(lp, 12, pos),
+                            game.open_block_menu(lp, 13, pos),
                             sunrise_gameplay_common::game::lan_actions::MenuOpen::Opened
                         );
-                    } else {
-                        use_menu(game, lp);
+                        assert_eq!(count(game, lp), 1);
+                        take_signals(game, lp);
+                        mod_platform::testing::with_mods(
+                            vec![mod_api::ModEntry::new(
+                                "stop_menu",
+                                Box::new(StopMenu(Some(GameMode::Survival))),
+                            )]
+                            .into(),
+                            || {
+                                assert_eq!(
+                                    game.as_guest(lp, 12, |game, lp| {
+                                        game.spectator_open_menu(lp, at);
+                                        lp.common.pl.container == Some(pos)
+                                    }),
+                                    Some(true)
+                                );
+                                let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                                assert!(!guest.spectator());
+                                assert!(guest.menu.is_none());
+                                assert_eq!(count(game, lp), 1);
+                                assert_eq!(take_signals(game, lp), (vec![], vec![], vec![]));
+                            },
+                        );
+                        game.guest_close_all(lp, 13);
+                        assert_eq!(count(game, lp), 0);
+                        take_signals(game, lp);
                     }
-                    assert!(
-                        game.server.lan.as_ref().unwrap().hub.guests[0]
-                            .menu
-                            .is_some()
-                    );
-                    assert_eq!(count(game, lp), 1, "{block}");
+                    for direct in [false, true] {
+                        if direct {
+                            assert_eq!(
+                                game.open_block_menu(lp, 12, pos),
+                                sunrise_gameplay_common::game::lan_actions::MenuOpen::Opened
+                            );
+                        } else {
+                            use_menu(game, lp);
+                        }
+                        assert!(
+                            game.server.lan.as_ref().unwrap().hub.guests[0]
+                                .menu
+                                .is_some()
+                        );
+                        assert_eq!(count(game, lp), 1, "{block}");
+                        assert_eq!(
+                            take_signals(game, lp),
+                            (
+                                vec![1],
+                                vec![format!("minecraft:block.{block}.open")],
+                                vec!["minecraft:container_open"],
+                            ),
+                            "{block}"
+                        );
+                        game.guest_close_all(lp, 12);
+                        assert_eq!(count(game, lp), 0, "{block}");
+                        assert_eq!(
+                            take_signals(game, lp),
+                            (
+                                vec![0],
+                                vec![format!("minecraft:block.{block}.close")],
+                                vec!["minecraft:container_close"],
+                            ),
+                            "{block}"
+                        );
+                    }
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .update(0, |guest| {
+                            guest.game_mode = 3;
+                        });
                     assert_eq!(
-                        take_signals(game, lp),
-                        (
-                            vec![1],
-                            vec![format!("minecraft:block.{block}.open")],
-                            vec!["minecraft:container_open"],
-                        ),
-                        "{block}"
+                        game.open_block_menu(lp, 12, pos),
+                        sunrise_gameplay_common::game::lan_actions::MenuOpen::Opened
                     );
-                    game.guest_close_all(lp, 12);
                     assert_eq!(count(game, lp), 0, "{block}");
-                    assert_eq!(
-                        take_signals(game, lp),
-                        (
-                            vec![0],
-                            vec![format!("minecraft:block.{block}.close")],
-                            vec!["minecraft:container_close"],
-                        ),
-                        "{block}"
-                    );
+                    game.guest_close_all(lp, 12);
+                    assert_eq!(take_signals(game, lp), (vec![], vec![], vec![]), "{block}");
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .update(0, |guest| {
+                            guest.game_mode = 0;
+                        });
                 }
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.game_mode = 3;
-                    });
-                assert_eq!(
-                    game.open_block_menu(lp, 12, pos),
-                    sunrise_gameplay_common::game::lan_actions::MenuOpen::Opened
-                );
-                assert_eq!(count(game, lp), 0, "{block}");
-                game.guest_close_all(lp, 12);
-                assert_eq!(take_signals(game, lp), (vec![], vec![], vec![]), "{block}");
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.game_mode = 0;
-                    });
-            }
-            TEST_POSTED_EVENTS.with(|posted| *posted.borrow_mut() = None);
-        }));
+                TEST_POSTED_EVENTS.with(|posted| *posted.borrow_mut() = None);
+            })
+        });
     }
 
     #[test]
@@ -771,33 +803,35 @@ pub mod tests {
         .into();
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         mod_platform::testing::with_mods(mods, || {
-            with_game(|game| game.with_turn(|game, lp| {
-                game.options.dedicated = Some(Vec::new());
-                lp.common
-                    .lv
-                    .world
-                    .chunks
-                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let registry = game.pack.assets.registry;
-                let stone = registry.default_state("minecraft:stone").unwrap();
-                let lever = game
-                    .with_props(
-                        registry.default_state("minecraft:lever").unwrap(),
-                        &[("face", "floor")],
-                    )
-                    .unwrap();
-                lp.common.lv.world.set(0, 63, 4, stone).unwrap();
-                lp.common.lv.world.set(0, 64, 4, lever).unwrap();
-                let hit = sunrise_gameplay_common::game::Hit {
-                    pos: [0, 64, 4],
-                    face: [0, 1, 0],
-                    point: [0.5, 65.0, 4.5],
-                    inside: false,
-                };
-                assert!(game.use_hand(lp, Some(&hit)).unwrap());
-                assert_eq!(lp.common.lv.world.block(0, 64, 4), lever);
-                assert_eq!(calls.load(SeqCst), 1);
-            }));
+            with_game(|game| {
+                game.with_turn(|game, lp| {
+                    game.options.dedicated = Some(Vec::new());
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                    let registry = game.pack.assets.registry;
+                    let stone = registry.default_state("minecraft:stone").unwrap();
+                    let lever = game
+                        .with_props(
+                            registry.default_state("minecraft:lever").unwrap(),
+                            &[("face", "floor")],
+                        )
+                        .unwrap();
+                    lp.common.lv.world.set(0, 63, 4, stone).unwrap();
+                    lp.common.lv.world.set(0, 64, 4, lever).unwrap();
+                    let hit = sunrise_gameplay_common::game::Hit {
+                        pos: [0, 64, 4],
+                        face: [0, 1, 0],
+                        point: [0.5, 65.0, 4.5],
+                        inside: false,
+                    };
+                    assert!(game.use_hand(lp, Some(&hit)).unwrap());
+                    assert_eq!(lp.common.lv.world.block(0, 64, 4), lever);
+                    assert_eq!(calls.load(SeqCst), 1);
+                })
+            });
         });
     }
 
@@ -840,36 +874,44 @@ pub mod tests {
         .into();
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         mod_platform::testing::with_mods(mods, || {
-            with_game(|game| game.with_turn(|game, lp| {
-                game.options.dedicated = Some(Vec::new());
-                lp.common
-                    .lv
-                    .world
-                    .chunks
-                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let note = game
-                    .pack
-                    .assets
-                    .registry
-                    .default_state("minecraft:note_block")
-                    .unwrap();
-                lp.common.lv.world.set(0, 64, 4, note).unwrap();
-                let hit = sunrise_gameplay_common::game::Hit {
-                    pos: [0, 64, 4],
-                    face: [0, 1, 0],
-                    point: [0.5, 65.0, 4.5],
-                    inside: false,
-                };
-                assert!(game.use_hand(lp, Some(&hit)).unwrap());
-                assert_eq!(lp.common.lv.world.block(0, 64, 4), note);
-                assert_eq!(lp.common.pl.stats.get("custom", "minecraft:tune_noteblock"), 0);
+            with_game(|game| {
+                game.with_turn(|game, lp| {
+                    game.options.dedicated = Some(Vec::new());
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                    let note = game
+                        .pack
+                        .assets
+                        .registry
+                        .default_state("minecraft:note_block")
+                        .unwrap();
+                    lp.common.lv.world.set(0, 64, 4, note).unwrap();
+                    let hit = sunrise_gameplay_common::game::Hit {
+                        pos: [0, 64, 4],
+                        face: [0, 1, 0],
+                        point: [0.5, 65.0, 4.5],
+                        inside: false,
+                    };
+                    assert!(game.use_hand(lp, Some(&hit)).unwrap());
+                    assert_eq!(lp.common.lv.world.block(0, 64, 4), note);
+                    assert_eq!(
+                        lp.common.pl.stats.get("custom", "minecraft:tune_noteblock"),
+                        0
+                    );
 
-                // Delegating still runs the actual method and awards its stat.
-                replace.store(false, SeqCst);
-                assert!(game.use_hand(lp, Some(&hit)).unwrap());
-                assert_ne!(lp.common.lv.world.block(0, 64, 4), note);
-                assert_eq!(lp.common.pl.stats.get("custom", "minecraft:tune_noteblock"), 1);
-            }));
+                    // Delegating still runs the actual method and awards its stat.
+                    replace.store(false, SeqCst);
+                    assert!(game.use_hand(lp, Some(&hit)).unwrap());
+                    assert_ne!(lp.common.lv.world.block(0, 64, 4), note);
+                    assert_eq!(
+                        lp.common.pl.stats.get("custom", "minecraft:tune_noteblock"),
+                        1
+                    );
+                })
+            });
         });
     }
 
@@ -988,29 +1030,33 @@ pub(in crate::game) mod hotbar_tests {
         let heard = Heard::default();
         let mods = vec![ModEntry::new("hotbar", Box::new(Hotbar(heard.clone())))].into();
         mod_platform::testing::with_mods(mods, || {
-            with_game(|game| game.with_turn(|game, lp| {
-                open_to_lan(game, lp);
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest(1));
-                let switch = |game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, slot| {
-                    game.lan_guest_packet(
-                        lp,
-                        1,
-                        play::Serverbound::SetCarriedItem(play::SetCarriedItem { slot }),
+            with_game(|game| {
+                game.with_turn(|game, lp| {
+                    open_to_lan(game, lp);
+                    game.server.lan.as_mut().unwrap().hub.guests.push(guest(1));
+                    let switch = |game: &mut crate::game::ServerGame<'_>,
+                                  lp: &mut crate::game::server_side::ServerTurn,
+                                  slot| {
+                        game.lan_guest_packet(
+                            lp,
+                            1,
+                            play::Serverbound::SetCarriedItem(play::SetCarriedItem { slot }),
+                        );
+                        game.server.lan.as_ref().unwrap().hub.guests[0].selected
+                    };
+                    assert_eq!(switch(game, lp, 3), 3);
+                    assert_eq!(switch(game, lp, 3), 3);
+                    assert_eq!(switch(game, lp, 8), 3);
+                    assert_eq!(
+                        *heard.lock().unwrap(),
+                        [
+                            ("pre", 123, 20, 0, 3),
+                            ("post", 123, 20, 0, 3),
+                            ("pre", 123, 20, 3, 8),
+                        ]
                     );
-                    game.server.lan.as_ref().unwrap().hub.guests[0].selected
-                };
-                assert_eq!(switch(game, lp, 3), 3);
-                assert_eq!(switch(game, lp, 3), 3);
-                assert_eq!(switch(game, lp, 8), 3);
-                assert_eq!(
-                    *heard.lock().unwrap(),
-                    [
-                        ("pre", 123, 20, 0, 3),
-                        ("post", 123, 20, 0, 3),
-                        ("pre", 123, 20, 3, 8),
-                    ]
-                );
-            }));
+                })
+            });
         });
     }
 }
@@ -1063,33 +1109,35 @@ pub(in crate::game) mod respawn_position_tests {
         let heard = Heard::default();
         let mods = vec![ModEntry::new("east", Box::new(East(heard.clone())))].into();
         mod_platform::testing::with_mods(mods, || {
-            with_game(|game| game.with_turn(|game, lp| {
-                open_to_lan(game, lp);
-                game.options.dedicated = Some(Vec::new());
-                lp.common
-                    .lv
-                    .world
-                    .chunks
-                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let mut player = guest(1);
-                player.dead = true;
-                player.spawn = Some([5.5, 64.0, 5.5]);
-                game.server.lan.as_mut().unwrap().hub.guests.push(player);
-                game.guest_respawn(lp, 1);
-                let heard = heard.lock().unwrap();
-                let [(uuid, level, original, missing)] = heard[..] else {
-                    panic!("heard {heard:?}");
-                };
-                assert_eq!(
-                    (uuid, level, missing),
-                    (123, LevelDimension::Overworld, false)
-                );
-                let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                assert!(!g.dead);
-                assert_eq!(g.position, [original[0] + 10.0, original[1], original[2]]);
-                assert_eq!(g.yaw, 180.0);
-                assert_eq!((g.spawn, &g.respawn_elsewhere), (None, &None));
-            }));
+            with_game(|game| {
+                game.with_turn(|game, lp| {
+                    open_to_lan(game, lp);
+                    game.options.dedicated = Some(Vec::new());
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                    let mut player = guest(1);
+                    player.dead = true;
+                    player.spawn = Some([5.5, 64.0, 5.5]);
+                    game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                    game.guest_respawn(lp, 1);
+                    let heard = heard.lock().unwrap();
+                    let [(uuid, level, original, missing)] = heard[..] else {
+                        panic!("heard {heard:?}");
+                    };
+                    assert_eq!(
+                        (uuid, level, missing),
+                        (123, LevelDimension::Overworld, false)
+                    );
+                    let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                    assert!(!g.dead);
+                    assert_eq!(g.position, [original[0] + 10.0, original[1], original[2]]);
+                    assert_eq!(g.yaw, 180.0);
+                    assert_eq!((g.spawn, &g.respawn_elsewhere), (None, &None));
+                })
+            });
         });
     }
 
@@ -1119,31 +1167,33 @@ pub(in crate::game) mod respawn_position_tests {
         )]
         .into();
         mod_platform::testing::with_mods(mods, || {
-            with_game(|game| game.with_turn(|game, lp| {
-                open_to_lan(game, lp);
-                game.options.dedicated = Some(Vec::new());
-                lp.common
-                    .lv
-                    .world
-                    .chunks
-                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let mut player = guest(1);
-                player.dead = true;
-                (player.yaw, player.pitch) = (90.0, 30.0);
-                player.spawn = Some([5.5, 64.0, 5.5]);
-                game.server.lan.as_mut().unwrap().hub.guests.push(player);
-                game.guest_respawn(lp, 1);
-                let heard = heard.lock().unwrap();
-                let [(found, yaw, pitch)] = heard[..] else {
-                    panic!("heard {heard:?}");
-                };
-                assert_eq!((yaw, pitch), (0.0, 0.0), "told the respawn facing");
-                let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                assert!(!g.dead);
-                assert_eq!(g.position, found);
-                assert_eq!((g.yaw, g.pitch), (0.0, 0.0));
-                assert_eq!(g.spawn, Some([5.5, 64.0, 5.5]));
-            }));
+            with_game(|game| {
+                game.with_turn(|game, lp| {
+                    open_to_lan(game, lp);
+                    game.options.dedicated = Some(Vec::new());
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                    let mut player = guest(1);
+                    player.dead = true;
+                    (player.yaw, player.pitch) = (90.0, 30.0);
+                    player.spawn = Some([5.5, 64.0, 5.5]);
+                    game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                    game.guest_respawn(lp, 1);
+                    let heard = heard.lock().unwrap();
+                    let [(found, yaw, pitch)] = heard[..] else {
+                        panic!("heard {heard:?}");
+                    };
+                    assert_eq!((yaw, pitch), (0.0, 0.0), "told the respawn facing");
+                    let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                    assert!(!g.dead);
+                    assert_eq!(g.position, found);
+                    assert_eq!((g.yaw, g.pitch), (0.0, 0.0));
+                    assert_eq!(g.spawn, Some([5.5, 64.0, 5.5]));
+                })
+            });
         });
     }
 }
@@ -1262,20 +1312,22 @@ pub(in crate::game) mod pickup_xp_tests {
     /// guest's total experience after.
     fn take_orb() -> (bool, i32) {
         let mut out = (false, 0);
-        with_game(|game| game.with_turn(|game, lp| {
-            open_to_lan(game, lp);
-            let mut g = guest(1);
-            g.loaded = true;
-            g.position = [0.5, 70.0, 0.5];
-            game.server.lan.as_mut().unwrap().hub.guests.push(g);
-            lp.common.lv.entities.orbs.push(make_orb(7, 1));
-            game.guest_orbs(lp, 0);
-            let left = lp.common.lv.entities.orbs.iter().any(|o| o.core.id == 40);
-            out = (
-                left,
-                game.server.lan.as_ref().unwrap().hub.guests[0].xp_total,
-            );
-        }));
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                open_to_lan(game, lp);
+                let mut g = guest(1);
+                g.loaded = true;
+                g.position = [0.5, 70.0, 0.5];
+                game.server.lan.as_mut().unwrap().hub.guests.push(g);
+                lp.common.lv.entities.orbs.push(make_orb(7, 1));
+                game.guest_orbs(lp, 0);
+                let left = lp.common.lv.entities.orbs.iter().any(|o| o.core.id == 40);
+                out = (
+                    left,
+                    game.server.lan.as_ref().unwrap().hub.guests[0].xp_total,
+                );
+            })
+        });
         out
     }
 
@@ -1287,27 +1339,29 @@ pub(in crate::game) mod pickup_xp_tests {
     ) -> (Option<(i32, u32)>, i32, u32, Option<Tag>) {
         let mut out = (None, 0, 0, None);
         mod_platform::testing::with_mods(mods.into(), || {
-            with_game(|game| game.with_turn(|game, lp| {
-                open_to_lan(game, lp);
-                let mut g = guest(1);
-                g.loaded = true;
-                g.position = [0.5, 70.0, 0.5];
-                g.xp_total = initial_xp;
-                game.server.lan.as_mut().unwrap().hub.guests.push(g);
-                lp.common
-                    .lv
-                    .entities
-                    .orbs
-                    .push(make_orb(initial_value, initial_count));
-                game.guest_orbs(lp, 0);
-                let surviving = lp.common.lv.entities.orbs.iter().find(|o| o.core.id == 40);
-                let saved = surviving.map(|o| orb_to_nbt(o, [0; 4]));
-                let state = surviving.map(|o| (o.value, o.count));
-                let host = game.server.lan.as_ref().unwrap();
-                let xp = host.hub.guests[0].xp_total;
-                let delay = host.play.get(&1).map_or(0, |p| p.server.xp_delay);
-                out = (state, xp, delay, saved);
-            }));
+            with_game(|game| {
+                game.with_turn(|game, lp| {
+                    open_to_lan(game, lp);
+                    let mut g = guest(1);
+                    g.loaded = true;
+                    g.position = [0.5, 70.0, 0.5];
+                    g.xp_total = initial_xp;
+                    game.server.lan.as_mut().unwrap().hub.guests.push(g);
+                    lp.common
+                        .lv
+                        .entities
+                        .orbs
+                        .push(make_orb(initial_value, initial_count));
+                    game.guest_orbs(lp, 0);
+                    let surviving = lp.common.lv.entities.orbs.iter().find(|o| o.core.id == 40);
+                    let saved = surviving.map(|o| orb_to_nbt(o, [0; 4]));
+                    let state = surviving.map(|o| (o.value, o.count));
+                    let host = game.server.lan.as_ref().unwrap();
+                    let xp = host.hub.guests[0].xp_total;
+                    let delay = host.play.get(&1).map_or(0, |p| p.server.xp_delay);
+                    out = (state, xp, delay, saved);
+                })
+            });
         });
         out
     }
@@ -1519,41 +1573,43 @@ pub(in crate::game) mod pickup_xp_tests {
         )]
         .into();
         mod_platform::testing::with_mods(mods, || {
-            with_game(|game| game.with_turn(|game, lp| {
-                open_to_lan(game, lp);
-                let mut g = guest(1);
-                g.loaded = true;
-                g.position = [0.5, 70.0, 0.5];
-                game.server.lan.as_mut().unwrap().hub.guests.push(g);
-                lp.common.lv.entities.orbs.push(make_orb(7, 2));
+            with_game(|game| {
+                game.with_turn(|game, lp| {
+                    open_to_lan(game, lp);
+                    let mut g = guest(1);
+                    g.loaded = true;
+                    g.position = [0.5, 70.0, 0.5];
+                    game.server.lan.as_mut().unwrap().hub.guests.push(g);
+                    lp.common.lv.entities.orbs.push(make_orb(7, 2));
 
-                game.guest_orbs(lp, 0);
-                assert_eq!(calls.load(Ordering::Relaxed), 1);
-                assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].xp_total, 7);
-                assert_eq!(
-                    game.server.lan.as_ref().unwrap().play[&1].server.xp_delay,
-                    2
-                );
+                    game.guest_orbs(lp, 0);
+                    assert_eq!(calls.load(Ordering::Relaxed), 1);
+                    assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].xp_total, 7);
+                    assert_eq!(
+                        game.server.lan.as_ref().unwrap().play[&1].server.xp_delay,
+                        2
+                    );
 
-                // Tick while delayed: takeXpDelay drops 2 -> 1 and pickup_xp does not fire.
-                game.guest_orbs(lp, 0);
-                assert_eq!(calls.load(Ordering::Relaxed), 1);
-                assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].xp_total, 7);
-                assert_eq!(
-                    game.server.lan.as_ref().unwrap().play[&1].server.xp_delay,
-                    1
-                );
+                    // Tick while delayed: takeXpDelay drops 2 -> 1 and pickup_xp does not fire.
+                    game.guest_orbs(lp, 0);
+                    assert_eq!(calls.load(Ordering::Relaxed), 1);
+                    assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].xp_total, 7);
+                    assert_eq!(
+                        game.server.lan.as_ref().unwrap().play[&1].server.xp_delay,
+                        1
+                    );
 
-                // Next tick: takeXpDelay drops 1 -> 0, pickup_xp fires and takes the last orb.
-                game.guest_orbs(lp, 0);
-                assert_eq!(calls.load(Ordering::Relaxed), 2);
-                assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].xp_total, 14);
-                assert_eq!(
-                    game.server.lan.as_ref().unwrap().play[&1].server.xp_delay,
-                    2
-                );
-                assert!(lp.common.lv.entities.orbs.is_empty());
-            }));
+                    // Next tick: takeXpDelay drops 1 -> 0, pickup_xp fires and takes the last orb.
+                    game.guest_orbs(lp, 0);
+                    assert_eq!(calls.load(Ordering::Relaxed), 2);
+                    assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].xp_total, 14);
+                    assert_eq!(
+                        game.server.lan.as_ref().unwrap().play[&1].server.xp_delay,
+                        2
+                    );
+                    assert!(lp.common.lv.entities.orbs.is_empty());
+                })
+            });
         });
 
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -1593,27 +1649,29 @@ pub(in crate::game) mod pickup_xp_tests {
     ) -> (Option<(i32, u32)>, i32, u32) {
         let mut out = (None, 0, 0);
         mod_platform::testing::with_mods(mods.into(), || {
-            with_game(|game| game.with_turn(|game, lp| {
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(0.5, 70.0, 0.5),
-                )));
-                crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
-                lp.pl.xp_delay = 0;
-                lp.common.pl.experience = Default::default();
-                lp.common
-                    .lv
-                    .entities
-                    .orbs
-                    .push(make_orb(initial_value, initial_count));
-                game.tick_experience(lp);
-                let surviving = lp.common.lv.entities.orbs.iter().find(|o| o.core.id == 40);
-                out = (
-                    surviving.map(|o| (o.value, o.count)),
-                    lp.common.pl.experience.total,
-                    lp.pl.xp_delay,
-                );
-            }));
+            with_game(|game| {
+                game.with_turn(|game, lp| {
+                    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        Vec3::new(0.5, 70.0, 0.5),
+                    )));
+                    crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
+                    lp.pl.xp_delay = 0;
+                    lp.common.pl.experience = Default::default();
+                    lp.common
+                        .lv
+                        .entities
+                        .orbs
+                        .push(make_orb(initial_value, initial_count));
+                    game.tick_experience(lp);
+                    let surviving = lp.common.lv.entities.orbs.iter().find(|o| o.core.id == 40);
+                    out = (
+                        surviving.map(|o| (o.value, o.count)),
+                        lp.common.pl.experience.total,
+                        lp.pl.xp_delay,
+                    );
+                })
+            });
         });
         out
     }

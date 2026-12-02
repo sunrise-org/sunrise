@@ -27,17 +27,13 @@ pub mod sweep_tests {
                 sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5),
             )));
         }
-        lp.common
-            .pl
-            .player
-            .as_mut()
-            .unwrap()
-            .history
-            .add(sunrise_world::entity_move::MovementRecord {
+        lp.common.pl.player.as_mut().unwrap().history.add(
+            sunrise_world::entity_move::MovementRecord {
                 from: sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5),
                 to: sunrise_core::geometry::Vec3::new(2.5, 100.0, 0.5),
                 original: None,
-            });
+            },
+        );
         sweep_game_player_live(
             game,
             lp,

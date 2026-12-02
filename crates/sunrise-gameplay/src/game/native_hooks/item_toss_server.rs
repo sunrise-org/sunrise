@@ -7,7 +7,8 @@ impl crate::game::ServerGame<'_> {
     /// (`ServerLevel.addFreshEntity`). Its id, or None when a mod canceled
     /// the toss or kept it out of the level.
     pub(crate) fn toss_item(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         thrown: ItemStack,
         at: [f64; 3],
         v: [f64; 3],
@@ -28,7 +29,9 @@ impl crate::game::ServerGame<'_> {
             self.common.native_lifecycle.held_joins.pop();
             if canceled {
                 // A canceled toss never enters the world; what was thrown is gone.
-                if let Some(at) = lp.common.lv
+                if let Some(at) = lp
+                    .common
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -43,7 +46,8 @@ impl crate::game::ServerGame<'_> {
             }
         }
         let _ = self.join_item_entity(lp, id, at);
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .dropped
             .iter()

@@ -17,7 +17,7 @@ class BlockHighlightHookTests(unittest.TestCase):
         call = source.index("self.native_block_highlight(")
         start = source.rindex(".filter(|h| {", 0, call)
         end = source.index(".map(|h| {", call)
-        self.assertLess(source.index(".block_outline_hit()"), start)
+        self.assertLess(source.index(".block_outline_hit(lp)"), start)
         gate_hit = rust_fn("block_outline_hit", owner="sunrise-client-gameplay")
         gate_fn = rust_fn("should_render_block_outline_for_hit", owner="sunrise-client-gameplay")
         fixture = r"""
@@ -93,16 +93,25 @@ struct CommonLevel {
     world: World,
     entities: EntityStore,
 }
-struct CommonGame {
+struct CommonTurn {
     lv: Box<CommonLevel>,
-    mob_index: MobIndex,
     spectator_mode: bool,
     local_held: Option<ItemStack>,
 }
-impl CommonGame {
-    fn spectator(&self) -> bool { self.spectator_mode }
-    fn held(&self) -> Option<&ItemStack> { self.local_held.as_ref() }
+struct CommonGame {
+    mob_index: MobIndex,
 }
+impl CommonGame {
+    fn spectator(&self, lp: &CommonTurn) -> bool { lp.spectator_mode }
+    fn held<'a>(&self, lp: &'a CommonTurn) -> Option<&'a ItemStack> { lp.local_held.as_ref() }
+}
+
+mod game {
+    pub struct ClientTurn {
+        pub common: super::CommonTurn,
+    }
+}
+use game::ClientTurn;
 
 #[derive(Clone)]
 struct ResolvedCameraEntity {
@@ -129,19 +138,19 @@ mod game_impl {
     }
 
     impl ClientGame {
-        fn camera_subject(&self) -> Option<ResolvedCameraEntity> { self.camera.clone() }
-        fn entity_targeted(&self) -> bool { self.entity_hit }
-        fn pick(&self) -> Option<Hit> { self.hit }
-        fn shows_panorama(&self) -> bool { self.panorama }
-        fn block_interactable_for_spectator(&self, _hit: &Hit) -> bool { self.interactable }
-        fn stack_adventure_predicate(&self, stack: &ItemStack, component: &str, _pos: [i32; 3]) -> bool {
+        fn camera_subject(&self, _lp: &ClientTurn) -> Option<ResolvedCameraEntity> { self.camera.clone() }
+        fn entity_targeted(&self, _lp: &mut ClientTurn) -> bool { self.entity_hit }
+        fn pick(&self, _lp: &mut ClientTurn) -> Option<Hit> { self.hit }
+        fn shows_panorama(&self, _lp: &ClientTurn) -> bool { self.panorama }
+        fn block_interactable_for_spectator(&self, _lp: &ClientTurn, _hit: &Hit) -> bool { self.interactable }
+        fn stack_adventure_predicate(&self, _lp: &ClientTurn, stack: &ItemStack, component: &str, _pos: [i32; 3]) -> bool {
             match component {
                 "minecraft:can_break" => stack.can_break,
                 "minecraft:can_place_on" => stack.can_place_on,
                 _ => false,
             }
         }
-        fn native_block_highlight(&self, pos: [i32; 3], state: BlockStateId, partial: f32, canceled: &mut bool) {
+        fn native_block_highlight(&self, _lp: &ClientTurn, pos: [i32; 3], state: BlockStateId, partial: f32, canceled: &mut bool) {
             assert_eq!(pos, [1, 2, 3]);
             assert_eq!(state, BlockStateId(42));
             assert_eq!(partial, 0.5);
@@ -150,23 +159,28 @@ mod game_impl {
         }
 GATE_HIT
 GATE_FN
-        pub fn run_outline(&self) -> Option<Hit> {
+        pub fn run_outline(&self, lp: &mut ClientTurn) -> Option<Hit> {
             let alpha = 0.5;
-            self.block_outline_hit() FILTER
+            self.block_outline_hit(lp) FILTER
         }
     }
 }
 
 use game_impl::ClientGame;
 
-fn base_game() -> ClientGame {
-    ClientGame {
-        common: CommonGame {
+fn base_turn() -> ClientTurn {
+    ClientTurn {
+        common: CommonTurn {
             lv: Box::new(CommonLevel { world: World, entities: EntityStore { mobs: Vec::new() } }),
-            mob_index: MobIndex,
             spectator_mode: false,
             local_held: None,
         },
+    }
+}
+
+fn base_game() -> ClientGame {
+    ClientGame {
+        common: CommonGame { mob_index: MobIndex },
         client: ClientState { chat_ui: ChatUi { hide_gui: false } },
         camera: Some(ResolvedCameraEntity {
             entity_id: 1,
@@ -188,10 +202,11 @@ fn base_game() -> ClientGame {
 fn cancelled_default_and_missing_target() {
     for cancel in [false, true] {
         let mut game = base_game();
+        let mut lp = base_turn();
         game.cancel = cancel;
-        assert_eq!(game.run_outline(), if cancel { None } else { game.hit });
+        assert_eq!(game.run_outline(&mut lp), if cancel { None } else { game.hit });
         game.hit = None;
-        assert_eq!(game.run_outline(), None);
+        assert_eq!(game.run_outline(&mut lp), None);
         assert_eq!(game.calls.get(), 1);
     }
 }
@@ -200,6 +215,7 @@ fn cancelled_default_and_missing_target() {
 fn camera_entity_and_mode_gate_block_outline_before_hook() {
     // Non-player camera never outlines or invokes highlight hook.
     let mut game = base_game();
+    let mut lp = base_turn();
     game.camera = Some(ResolvedCameraEntity {
         entity_id: 9,
         is_local_player: false,
@@ -207,28 +223,31 @@ fn camera_entity_and_mode_gate_block_outline_before_hook() {
         may_build: false,
         detached_hud: None,
     });
-    assert_eq!(game.run_outline(), None);
+    assert_eq!(game.run_outline(&mut lp), None);
     assert_eq!(game.calls.get(), 0);
 
     // Local spectator outlines only interactable blocks.
     let mut game = base_game();
+    let mut lp = base_turn();
     game.camera.as_mut().unwrap().may_build = false;
-    game.common.spectator_mode = true;
+    lp.common.spectator_mode = true;
     game.interactable = false;
-    assert_eq!(game.run_outline(), None);
+    assert_eq!(game.run_outline(&mut lp), None);
     game.interactable = true;
-    assert_eq!(game.run_outline(), game.hit);
+    assert_eq!(game.run_outline(&mut lp), game.hit);
 
     // Local adventure requires can_break or can_place_on on camera player's main hand.
     let mut game = base_game();
+    let mut lp = base_turn();
     game.camera.as_mut().unwrap().may_build = false;
-    assert_eq!(game.run_outline(), None);
-    game.common.local_held = Some(ItemStack { can_break: false, can_place_on: true });
-    assert_eq!(game.run_outline(), game.hit);
+    assert_eq!(game.run_outline(&mut lp), None);
+    lp.common.local_held = Some(ItemStack { can_break: false, can_place_on: true });
+    assert_eq!(game.run_outline(&mut lp), game.hit);
 
     // Spectating a remote player uses remote player's may_build (true) even when viewer is spectator.
     let mut game = base_game();
-    game.common.spectator_mode = true;
+    let mut lp = base_turn();
+    lp.common.spectator_mode = true;
     game.interactable = false;
     game.camera = Some(ResolvedCameraEntity {
         entity_id: 22,
@@ -237,11 +256,11 @@ fn camera_entity_and_mode_gate_block_outline_before_hook() {
         may_build: true,
         detached_hud: None,
     });
-    assert_eq!(game.run_outline(), game.hit);
+    assert_eq!(game.run_outline(&mut lp), game.hit);
 
     // Hidden HUD suppresses outline.
     game.client.chat_ui.hide_gui = true;
-    assert_eq!(game.run_outline(), None);
+    assert_eq!(game.run_outline(&mut lp), None);
 }
 """.replace("GATE_HIT", gate_hit).replace("GATE_FN", gate_fn).replace("FILTER", source[start:end])
         with tempfile.TemporaryDirectory() as folder:

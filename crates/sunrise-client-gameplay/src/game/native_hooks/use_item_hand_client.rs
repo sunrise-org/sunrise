@@ -3,8 +3,14 @@ use sunrise_gameplay_common::game::side_ops::presentation::PresentationSideGameE
 
 impl crate::game::ClientGame<'_> {
     /// `Player.interactOn`: Fail skips this interaction, not the hand loop.
-    pub(in crate::game) fn entity_interaction(&mut self, lp: &mut crate::game::ClientTurn, hand: Hand, id: i32) -> Option<bool> {
-        if self.common.spectator(&lp.common) || !mod_api::__private::listened(mod_api::HookId::EntityInteract)
+    pub(in crate::game) fn entity_interaction(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        hand: Hand,
+        id: i32,
+    ) -> Option<bool> {
+        if self.common.spectator(&lp.common)
+            || !mod_api::__private::listened(mod_api::HookId::EntityInteract)
         {
             return None;
         }
@@ -19,7 +25,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_item_interaction(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         hand: Hand,
         stack: &ItemStack,
     ) -> Option<bool> {

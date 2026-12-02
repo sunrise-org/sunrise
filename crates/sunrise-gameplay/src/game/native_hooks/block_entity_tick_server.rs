@@ -46,7 +46,8 @@ pub struct ResidentBlockEntityAccess<'g, 'w> {
 }
 
 impl<'g, 'w> ResidentBlockEntityAccess<'g, 'w> {
-    pub fn new(lp: &'g mut crate::game::server_side::ServerTurn, 
+    pub fn new(
+        lp: &'g mut crate::game::server_side::ServerTurn,
         game: &'g mut crate::game::ServerGame<'w>,
         subject: Option<BlockEntityRef>,
         loan: Loan,
@@ -59,7 +60,8 @@ impl<'g, 'w> ResidentBlockEntityAccess<'g, 'w> {
         }
     }
 
-    pub(in crate::game) fn on_load(lp: &'g mut crate::game::server_side::ServerTurn, 
+    pub(in crate::game) fn on_load(
+        lp: &'g mut crate::game::server_side::ServerTurn,
         game: &'g mut crate::game::ServerGame<'w>,
         subject: BlockEntityRef,
     ) -> Self {
@@ -249,7 +251,9 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
         let Some(subject) = self.subject else { return };
         let target = subject.fields();
         let [x, y, z] = target.position;
-        if !self.at.g.level_in_place(self.at.lp, target.level) || !self.at.lp.common.lv.world.loaded(x, z) {
+        if !self.at.g.level_in_place(self.at.lp, target.level)
+            || !self.at.lp.common.lv.world.loaded(x, z)
+        {
             return;
         }
         let live_state = self.at.lp.common.lv.world.block(x, y, z);
@@ -259,14 +263,22 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
         let Ok(state) = live_state.try_into_api() else {
             return;
         };
-        let slot_count = self.at.lp.common.lv
+        let slot_count = self
+            .at
+            .lp
+            .common
+            .lv
             .world
             .block_entities
             .mod_container(live_state.0)
             .map_or(0, |c| c.slots);
         let pos = (x, y, z);
         let common = &mut self.at.g.common;
-        let Some(loan) = self.at.lp.common.lv
+        let Some(loan) = self
+            .at
+            .lp
+            .common
+            .lv
             .world
             .block_entities
             .loan_mod_entity(pos, target.generation)
@@ -291,8 +303,10 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
             chunks: &self.at.lp.common.lv.world.chunks,
             names: &self.at.lp.common.lv.world.block_names,
             hoppers: &self.at.lp.lv.hoppers,
-            menu: matches!(self.loan, Loan::Menu(_))
-                .then_some((&mut self.at.lp.common.lv.world.modified, &mut self.items_changed)),
+            menu: matches!(self.loan, Loan::Menu(_)).then_some((
+                &mut self.at.lp.common.lv.world.modified,
+                &mut self.items_changed,
+            )),
             dirty: false,
         };
         call(BlockEntityView::new(subject, state, &mut data));
@@ -339,7 +353,11 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
 
 impl crate::game::ServerGame<'_> {
     /// The resident mod block entity and admitted block state behind a menu callback.
-    pub fn resident_block_entity_target(&self, lp: &crate::game::server_side::ServerTurn, pos: Pos) -> Option<(BlockEntityRef, BlockStateId)> {
+    pub fn resident_block_entity_target(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> Option<(BlockEntityRef, BlockStateId)> {
         let level = self.level(lp, lp.common.lv.dim.id())?;
         let handle = self.block_entity(lp, level, [pos.0, pos.1, pos.2])?;
         matches!(
@@ -351,7 +369,11 @@ impl crate::game::ServerGame<'_> {
     /// `LevelChunk.BoundTickingBlockEntity.tick` for a resident mod block entity.
     /// Returns whether a ticker ran, so skipped rows have no after-slot: one whose only ticker a
     /// panic switched off is skipped like one of a mod that is off (#7314).
-    pub(crate) fn tick_mod_block_entity_loaded(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) -> bool {
+    pub(crate) fn tick_mod_block_entity_loaded(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> bool {
         use sunrise_level::block_entities::Ticking;
 
         if !lp.common.lv.world.block_entities.has_states() {
@@ -369,7 +391,9 @@ impl crate::game::ServerGame<'_> {
         let live_state = lp.common.lv.world.block(pos.0, pos.1, pos.2);
         // A typed ticker is only bound to a registered type with a numeric id.
         let numeric = entity.numeric_id().expect("registered ticker type");
-        match lp.common.lv
+        match lp
+            .common
+            .lv
             .world
             .block_entities
             .mod_ticking(live_state.0, numeric)
@@ -377,7 +401,9 @@ impl crate::game::ServerGame<'_> {
             Ticking::Yes => {}
             Ticking::Idle => return false,
             Ticking::No => {
-                if let Some(id) = lp.common.lv
+                if let Some(id) = lp
+                    .common
+                    .lv
                     .world
                     .block_entities
                     .record_invalid_mod_tick(pos, generation)
@@ -400,7 +426,8 @@ impl crate::game::ServerGame<'_> {
         let mut access =
             ResidentBlockEntityAccess::new(lp, self, Some(subject), Loan::Tick(Some(live_state)));
         native_block_entity_tick(kind, BlockEntityScope::new(&mut access));
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .block_entities
             .clear_ticker_warning(pos, generation);
@@ -409,10 +436,14 @@ impl crate::game::ServerGame<'_> {
 }
 
 impl<'g, 'w> ResidentBlockEntityAccess<'g, 'w> {
-    pub fn blockless(lp: &'g mut crate::game::server_side::ServerTurn, game: &'g mut crate::game::ServerGame<'w>) -> Self {
+    pub fn blockless(
+        lp: &'g mut crate::game::server_side::ServerTurn,
+        game: &'g mut crate::game::ServerGame<'w>,
+    ) -> Self {
         Self::new(lp, game, None, Loan::OnLoad)
     }
-    pub fn for_handle(lp: &'g mut crate::game::server_side::ServerTurn, 
+    pub fn for_handle(
+        lp: &'g mut crate::game::server_side::ServerTurn,
         game: &'g mut crate::game::ServerGame<'w>,
         subject: BlockEntityRef,
         state: BlockStateId,

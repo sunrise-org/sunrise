@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import unittest
 
-from rust_items import rust_fn
+from tests.rust_items import rust_fn
 
 
 @unittest.skipUnless(shutil.which("rustc"), "requires Rust")
@@ -90,6 +90,7 @@ impl Clock {
 struct Settings { main_hand_left: bool }
 struct ClientState { remote: Option<Remote>, settings: Settings, particles: (Particles,) }
 mod game {
+    pub use super::ClientTurn;
     pub struct Side;
     impl Side {
         pub fn main_hand_left(side: &crate::ClientState) -> bool { side.settings.main_hand_left }
@@ -107,10 +108,9 @@ struct CommonPlayer {
     hotbar: Option<ItemStack>, offhand: Option<ItemStack>, selected: usize,
     yaw: f32, pitch: f32,
 }
-struct CommonGame {
-    clock: Clock, pl: Box<CommonPlayer>,
-    lv: Box<CommonLevel>,
-}
+struct CommonGame { clock: Clock }
+pub struct CommonTurn { pl: Box<CommonPlayer>, lv: Box<CommonLevel> }
+pub struct ClientTurn { common: CommonTurn }
 struct ClientGame {
     common: CommonGame,
     client: ClientState,
@@ -124,16 +124,14 @@ impl std::ops::DerefMut for ClientGame {
 }
 impl ClientGame {
 fn side_state(&self) -> &ClientState { &self.client }
-fn stack_in(&self, slot: usize) -> Option<&ItemStack> { self.common.pl.hotbar.as_ref().filter(|_| slot == 3) }
+fn stack_in<'a>(&self, common: &'a CommonTurn, slot: usize) -> Option<&'a ItemStack> { common.pl.hotbar.as_ref().filter(|_| slot == 3) }
 // The pick-section index is not the subject of this physics fixture.
 fn pick_section_move(&mut self, _: u32, _: [f64; 3]) {}
 METHODS
 }
 fn rocket() -> Option<ItemStack> { Some(ItemStack { item: "minecraft:firework_rocket".into() }) }
-fn game(runs: bool) -> ClientGame {
-    ClientGame {
-        common: CommonGame {
-            clock: Clock { runs },
+fn game(runs: bool) -> (ClientGame, ClientTurn) {
+    let lp = ClientTurn { common: CommonTurn {
             // Where the player's own tick has just moved it, facing west.
             pl: Box::new(CommonPlayer {
             player: Some(Player {
@@ -149,44 +147,46 @@ fn game(runs: bool) -> ClientGame {
                 Rocket { attached_to: Some(8), core: Core { position: Vec3::new(1.0, 2.0, 3.0), ..Core::default() } },
                 Rocket { attached_to: None, core: Core { position: Vec3::new(4.0, 5.0, 6.0), ..Core::default() } },
             ] }, world: World { random: sunrise_core::random::LegacyRandom(vec![3.0, -2.0, 3.0, -2.0]) } }),
-        },
+    } };
+    (ClientGame {
+        common: CommonGame { clock: Clock { runs } },
         client: ClientState {
             remote: Some(Remote { entity_id: 7 }),
             settings: Settings { main_hand_left: false },
             particles: (Particles::default(),),
         },
-    }
+    }, lp)
 }
 fn near(a: [f64; 3], b: [f64; 3]) -> bool { a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-4) }
 fn at(v: Vec3) -> [f64; 3] { [v.x, v.y, v.z] }
 // The rocket's spot after one tick with this hand setup.
 fn hand(main_hand_left: bool, main: Option<ItemStack>, offhand: Option<ItemStack>) -> [f64; 3] {
-    let mut g = game(true);
+    let (mut g, mut lp) = game(true);
     g.client.settings.main_hand_left = main_hand_left;
-    g.common.pl.hotbar = main;
-    g.common.pl.offhand = offhand;
-    g.tick_own_rockets();
-    at(g.common.lv.entities.rockets[0].core.position)
+    lp.common.pl.hotbar = main;
+    lp.common.pl.offhand = offhand;
+    g.tick_own_rockets(&mut lp);
+    at(lp.common.lv.entities.rockets[0].core.position)
 }
 fn main() {
-    let mut g = game(true);
-    g.tick_own_rockets();
+    let (mut g, mut lp) = game(true);
+    g.tick_own_rockets(&mut lp);
     // Looking west (-x): movement + look * 0.1 + (look * 1.5 - movement) * 0.5.
     let boosted = [-0.85, -0.1, 0.5];
-    assert!(near(at(g.common.pl.player.as_ref().unwrap().velocity), boosted), "{:?}", g.common.pl.player.as_ref().unwrap().velocity);
-    assert_eq!(g.common.pl.player.as_ref().unwrap().position, Vec3::new(10.0, 70.0, 20.0));
+    assert!(near(at(lp.common.pl.player.as_ref().unwrap().velocity), boosted), "{:?}", lp.common.pl.player.as_ref().unwrap().velocity);
+    assert_eq!(lp.common.pl.player.as_ref().unwrap().position, Vec3::new(10.0, 70.0, 20.0));
     // Facing west the right hand is north: half a block out at yaw + 80.
     let right = [10.0 - 0.0868, 70.0, 20.0 - 0.4924];
-    assert!(near(at(g.common.lv.entities.rockets[0].core.position), right), "{:?}", g.common.lv.entities.rockets[0].core.position);
-    assert!(near(at(g.common.lv.entities.rockets[0].core.velocity), boosted));
+    assert!(near(at(lp.common.lv.entities.rockets[0].core.position), right), "{:?}", lp.common.lv.entities.rockets[0].core.position);
+    assert!(near(at(lp.common.lv.entities.rockets[0].core.velocity), boosted));
     // One firework spark at the rocket, drifting against the boosted motion
     // with a gaussian spread of 0.05 across it.
     let sparks = &g.client.particles.0.added;
     assert_eq!(sparks.len(), 1);
     assert!(near(sparks[0].0, right) && near(sparks[0].1, [0.15, 0.05, -0.1]), "{:?}", sparks);
     // Rockets of another entity, or free ones, tick with the other entities.
-    assert_eq!(g.common.lv.entities.rockets[1].core.position, Vec3::new(1.0, 2.0, 3.0));
-    assert_eq!(g.common.lv.entities.rockets[2].core.position, Vec3::new(4.0, 5.0, 6.0));
+    assert_eq!(lp.common.lv.entities.rockets[1].core.position, Vec3::new(1.0, 2.0, 3.0));
+    assert_eq!(lp.common.lv.entities.rockets[2].core.position, Vec3::new(4.0, 5.0, 6.0));
 
     // The other arm: a left main arm, or a rocket only in the offhand.
     let left = [10.0 - 0.0868, 70.0, 20.0 + 0.4924];
@@ -196,20 +196,20 @@ fn main() {
     assert!(near(hand(false, rocket(), rocket()), right));
 
     // Not gliding: it follows the player itself, without boosting it.
-    let mut g = game(true);
-    g.common.pl.player.as_mut().unwrap().fall_flying = false;
-    g.tick_own_rockets();
-    assert_eq!(g.common.pl.player.as_ref().unwrap().velocity, Vec3::new(0.0, -0.2, 1.0));
-    assert_eq!(g.common.lv.entities.rockets[0].core.position, Vec3::new(10.0, 70.0, 20.0));
+    let (mut g, mut lp) = game(true);
+    lp.common.pl.player.as_mut().unwrap().fall_flying = false;
+    g.tick_own_rockets(&mut lp);
+    assert_eq!(lp.common.pl.player.as_ref().unwrap().velocity, Vec3::new(0.0, -0.2, 1.0));
+    assert_eq!(lp.common.lv.entities.rockets[0].core.position, Vec3::new(10.0, 70.0, 20.0));
     assert_eq!(g.client.particles.0.added.len(), 1);
 
     // A frozen level ticks no entities.
-    let mut g = game(false);
-    g.tick_own_rockets();
+    let (mut g, mut lp) = game(false);
+    g.tick_own_rockets(&mut lp);
     assert!(g.client.particles.0.added.is_empty());
-    assert_eq!(g.common.pl.player.as_ref().unwrap().velocity, Vec3::new(0.0, -0.2, 1.0));
+    assert_eq!(lp.common.pl.player.as_ref().unwrap().velocity, Vec3::new(0.0, -0.2, 1.0));
 }
-'''.replace("METHODS", methods)
+'''.replace("METHODS", methods.replace("crate::game::Turn<Self::TurnSide>", "crate::game::ClientTurn"))
         with tempfile.TemporaryDirectory(prefix="remote-own-rockets-") as directory:
             path = Path(directory)
             (path / "main.rs").write_text(fixture)

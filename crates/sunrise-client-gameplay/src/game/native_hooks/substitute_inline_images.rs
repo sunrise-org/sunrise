@@ -86,13 +86,18 @@ pub fn substitute(
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     /// Chat, screens and signs all name a dynamic texture or an atlas sprite by the same rule.
-    pub(in crate::game) fn substitute_inline_images(&self, lp: &crate::game::ClientTurn, text: &Text) -> Option<Text> {
+    pub(in crate::game) fn substitute_inline_images(
+        &self,
+        lp: &crate::game::ClientTurn,
+        text: &Text,
+    ) -> Option<Text> {
         substitute(
             &self.client.gui.atlas,
             &self.client.dynamic_textures,
             text,
             |run, images| {
-                self.native_substitute_inline_images(lp, 
+                self.native_substitute_inline_images(
+                    lp,
                     mod_api::__private::SubstituteInlineImagesCall { run, images },
                 );
             },
@@ -101,7 +106,8 @@ impl crate::game::ClientGame<'_> {
 
     /// Ask client mods for replacement atlas images before laying out this text run.
     pub(in crate::game) fn native_substitute_inline_images(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         call: mod_api::__private::SubstituteInlineImagesCall<'_>,
     ) {
         self.fire_substitute_inline_images(lp, call);

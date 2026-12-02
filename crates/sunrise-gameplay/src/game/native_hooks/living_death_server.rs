@@ -4,7 +4,8 @@ use super::*;
 impl crate::game::ServerGame<'_> {
     /// A veto skips the dragon's dying transition, kill credit, and post hook.
     pub(in crate::game) fn dragon_death_canceled(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dragon: u32,
         source: &HurtSource<'_>,
         weapon: Option<&sunrise_items::items::ItemStack>,
@@ -14,7 +15,8 @@ impl crate::game::ServerGame<'_> {
         }
         let weapon = weapon.and_then(|stack| stack.try_into_api().ok());
         let mut cancel = false;
-        self.native_living_death(lp, 
+        self.native_living_death(
+            lp,
             dragon,
             "minecraft:ender_dragon",
             source,
@@ -24,7 +26,11 @@ impl crate::game::ServerGame<'_> {
         cancel
     }
     /// `LivingEntity.die`: a veto skips its whole tail, without supplying revive health.
-    pub(crate) fn mob_death_canceled(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: &sunrise_sim::mobs::Mob) -> bool {
+    pub(crate) fn mob_death_canceled(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mob: &sunrise_sim::mobs::Mob,
+    ) -> bool {
         if mob.death_canceled {
             return true;
         }
@@ -54,9 +60,18 @@ impl crate::game::ServerGame<'_> {
         let weapon = weapon.and_then(|stack| stack.try_into_api().ok());
         let kind = super::mob_kind(mob);
         let mut cancel = false;
-        self.native_living_death(lp, mob.core.id, &kind, &source, weapon.as_ref(), &mut cancel);
+        self.native_living_death(
+            lp,
+            mob.core.id,
+            &kind,
+            &source,
+            weapon.as_ref(),
+            &mut cancel,
+        );
         if cancel
-            && let Some(body) = lp.common.lv
+            && let Some(body) = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -78,7 +93,8 @@ impl crate::game::ServerGame<'_> {
     /// before any loot, experience or death message. Cancelling leaves health
     /// exactly where the listener left it; an unhealed body ticks away without loot.
     pub(in crate::game) fn native_living_death(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: u32,
         kind: &str,
         source: &HurtSource<'_>,

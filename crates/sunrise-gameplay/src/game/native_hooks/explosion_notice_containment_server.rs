@@ -5,7 +5,8 @@ impl crate::game::ServerGame<'_> {
     // as crash::contain recovers from other mod-controlled work, and let the
     // caller finish removal even if the callback already changed the world.
     pub(in crate::game) fn contained_block_exploded(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: BlockPos,
         state: BlockStateId,
         block_entity: Option<BlockEntityRef>,

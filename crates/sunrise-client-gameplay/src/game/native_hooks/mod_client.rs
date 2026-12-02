@@ -276,7 +276,8 @@ pub fn seed_native_menu(
 ) -> u64 {
     if game.client.remote.is_none() {
         let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
-        game.connect_local(lp, pipe, "Native screen fixture").unwrap();
+        game.connect_local(lp, pipe, "Native screen fixture")
+            .unwrap();
     }
     if game.client.remote.as_ref().unwrap().menu.as_ref().is_some() {
         game.remote_close_local(lp);
@@ -290,7 +291,10 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn client_acting_id(&mut self, lp: &mut crate::game::ClientTurn) -> u128 {
         self.own_uuid(lp)
     }
-    pub(in crate::game) fn client_clicker(&mut self, lp: &mut crate::game::ClientTurn) -> (u128, i32) {
+    pub(in crate::game) fn client_clicker(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> (u128, i32) {
         (self.own_uuid(lp), self.own_entity_id(lp))
     }
     pub(in crate::game) fn client_acting_or_local_player(&self) -> Option<PlayerRef> {
@@ -304,11 +308,16 @@ impl crate::game::ClientGame<'_> {
         _unloaded: &[std::sync::Arc<sunrise_level::chunk::Chunk>],
     ) {
     }
-    pub(in crate::game) fn client_apply_after_use_components(&mut self, lp: &mut crate::game::ClientTurn, stack: &ItemStack) {
+    pub(in crate::game) fn client_apply_after_use_components(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        stack: &ItemStack,
+    ) {
         self.client_apply_use_cooldown(lp, stack);
     }
     pub(in crate::game) fn observe_client_packet(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         packet: &sunrise_protocol::packets::play::Clientbound,
     ) {
         if !mod_api::__private::listened(mod_api::HookId::ClientPacket) {
@@ -320,7 +329,8 @@ impl crate::game::ClientGame<'_> {
     /// Whether a mod cancelled `packet` on its way to the server (`client_packet_send`).
     /// Builds the packet's view only when a mod listens.
     pub fn client_packet_send_canceled(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         packet: &sunrise_protocol::packets::play::Serverbound,
     ) -> bool {
         if !mod_api::__private::listened(mod_api::HookId::ClientPacketSend) {
@@ -343,19 +353,31 @@ impl crate::game::ClientGame<'_> {
     /// What `set_screen` does once the hooks have answered: `screen` opens,
     /// and the mod `owner`'s own screen when one answered `ModScreen`.
     /// Clears `screen_parent_stack` so replacement opens behave exactly as before.
-    pub(in crate::game) fn apply_screen(&mut self, lp: &mut crate::game::ClientTurn, screen: Screen, owner: Option<&str>) {
+    pub(in crate::game) fn apply_screen(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        screen: Screen,
+        owner: Option<&str>,
+    ) {
         self.apply_screen_inner(lp, screen, owner, true);
     }
     /// Variant of `apply_screen` for child-screen opens and returns that preserve
     /// `screen_parent_stack`.
     pub(in crate::game) fn apply_screen_keeping_parents(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         screen: Screen,
         owner: Option<&str>,
     ) {
         self.apply_screen_inner(lp, screen, owner, false);
     }
-    fn apply_screen_inner(&mut self, lp: &mut crate::game::ClientTurn, screen: Screen, owner: Option<&str>, clear_parents: bool) {
+    fn apply_screen_inner(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        screen: Screen,
+        owner: Option<&str>,
+        clear_parents: bool,
+    ) {
         self.client.pointer_grab_request.set(None);
         if self.client.screen_grab {
             self.capture(lp, false);
@@ -458,7 +480,8 @@ impl crate::game::ClientGame<'_> {
     /// menu, then `Gui.setScreen(null)`. Keep the old screen and its view for
     /// `ScreenEvent.Closing` before running its removal, not its user close.
     pub(crate) fn close_screen_to_level(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         show_death_screen: bool,
     ) -> sunrise_game_data::Result<()> {
         let overlay = self.observed_overlay_now();
@@ -487,7 +510,9 @@ impl crate::game::ClientGame<'_> {
             screen.detached = true;
         }
         let has_level = self.client.remote.as_ref().is_some_and(|r| r.has_level());
-        let dead = lp.common.pl
+        let dead = lp
+            .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|player| player.health.health() <= 0.0);
@@ -512,13 +537,15 @@ impl crate::game::ClientGame<'_> {
             let old = outgoing.as_ref().map(ObservedScreen::view);
             let new = self
                 .screen_overlay_view(title.as_ref().map_or(screen.id(), |title| title.mode.id()));
-            let answer = self.screen_change(lp, 
+            let answer = self.screen_change(
+                lp,
                 old.as_ref().unwrap_or(&none),
                 &new,
                 title.is_some() || screen != Screen::Playing,
                 old.is_some(),
             );
-            self.screen_decision_for_context(lp, 
+            self.screen_decision_for_context(
+                lp,
                 answer,
                 true,
                 title.is_some() || self.client.title.0.is_some(),
@@ -571,7 +598,8 @@ impl crate::game::ClientGame<'_> {
             }
             self.apply_screen_with_mod_book(lp, screen, owner);
         }
-        self.capture(lp, 
+        self.capture(
+            lp,
             self.client.screen == Screen::Playing
                 && self.client.title.0.is_none()
                 && !self.screen_over_playing(),
@@ -602,7 +630,8 @@ impl crate::game::ClientGame<'_> {
     /// decision, so `ScreenOpening::ModScreen` and `ScreenOpening::Vanilla`
     /// answers remain eligible even when replacing an overlay.
     pub(in crate::game) fn decide_screen_for_mod_open(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         current: &ScreenView<'_>,
         new: &ScreenView<'_>,
         closes: bool,
@@ -612,7 +641,13 @@ impl crate::game::ClientGame<'_> {
     /// The open mod screen: a plain panel with its slots' frames, the mod's
     /// drawing over it, then the title and the inventory's label. False when
     /// none is showing.
-    pub fn draw_native_screen(&self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch, ox: f32, oy: f32) -> bool {
+    pub fn draw_native_screen(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+        ox: f32,
+        oy: f32,
+    ) -> bool {
         let Some(s) = self.shown_native_screen(lp) else {
             return false;
         };
@@ -653,9 +688,17 @@ impl crate::game::ClientGame<'_> {
         if s.screen.has_draw() && !sunrise_client::widgets::is_collecting_widgets() {
             let frame = s.frame(batch, (ox, oy), self.client.cursor);
             let mut draw = crate::game::host::draw::GameDrawContext::new(&*lp, self, batch);
-            s.screen.draw(&crate::game::client_side::ClientAtRef { g: self, lp: &*lp }, frame, &mut draw);
+            s.screen.draw(
+                &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
+                frame,
+                &mut draw,
+            );
         }
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         if s.layout().own_labels {
             return true;
         }
@@ -675,7 +718,11 @@ impl crate::game::ClientGame<'_> {
         true
     }
     /// The open mod screen's tooltip under the cursor.
-    pub(crate) fn draw_native_screen_tooltip(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(crate) fn draw_native_screen_tooltip(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         if sunrise_client::widgets::is_collecting_widgets() {
             return;
         }
@@ -688,9 +735,18 @@ impl crate::game::ClientGame<'_> {
         }
         let mut lines = Vec::new();
         self.native_screen_tooltip_lines(lp, batch, slot, &mut lines);
-        self.draw_tooltip_lines(lp, batch, &lines, self.client.cursor.0, self.client.cursor.1);
+        self.draw_tooltip_lines(
+            lp,
+            batch,
+            &lines,
+            self.client.cursor.0,
+            self.client.cursor.1,
+        );
     }
-    pub(in crate::game) fn headless_screen_snapshot(&self, lp: &crate::game::ClientTurn) -> Option<ObservedScreen> {
+    pub(in crate::game) fn headless_screen_snapshot(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<ObservedScreen> {
         if self.client.renderer.0.is_some() || self.remote_loading(lp) {
             return None;
         }
@@ -731,7 +787,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Deliver a non-repeat key press to the native panel.
     pub(in crate::game) fn native_panel_key_event(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: KeyCode,
         pressed: bool,
         repeat: bool,
@@ -751,7 +808,13 @@ impl crate::game::ClientGame<'_> {
     }
     /// A data slot of window `window`'s menu (`ContainerSetData`); false
     /// when no mod screen is showing for that active remote window.
-    pub fn native_screen_data(&mut self, lp: &mut crate::game::ClientTurn, window: i32, index: usize, value: i32) -> bool {
+    pub fn native_screen_data(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        window: i32,
+        index: usize,
+        value: i32,
+    ) -> bool {
         if self.shown_active_native_screen(lp).is_none() {
             return false;
         }
@@ -762,11 +825,17 @@ impl crate::game::ClientGame<'_> {
             .is_some_and(|s| s.set_data(window, index, value))
     }
     /// The open mod screen's inventory's left column.
-    pub(in crate::game) fn native_screen_inventory_x(&self, lp: &crate::game::ClientTurn) -> Option<f32> {
+    pub(in crate::game) fn native_screen_inventory_x(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<f32> {
         self.shown_native_screen(lp).map(|s| s.layout().inventory_x)
     }
     /// The first row of the player's inventory on the open mod screen.
-    pub(in crate::game) fn native_screen_inventory_y(&self, lp: &crate::game::ClientTurn) -> Option<f32> {
+    pub(in crate::game) fn native_screen_inventory_y(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<f32> {
         self.shown_native_screen(lp).map(|s| s.layout().inventory_y)
     }
     /// The menu type resolved for this client's opening, including in ScreenOpening.
@@ -779,7 +848,11 @@ impl crate::game::ClientGame<'_> {
         (menu.window == window && menu.name == name).then_some(menu.mod_type)?
     }
     /// A press consumed by the shown screen goes to the server as a menu button click.
-    pub(crate) fn native_screen_press(&mut self, lp: &mut crate::game::ClientTurn, right: bool) -> bool {
+    pub(crate) fn native_screen_press(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        right: bool,
+    ) -> bool {
         let Some(r) = self.client.renderer.0.as_ref() else {
             return false;
         };
@@ -790,7 +863,12 @@ impl crate::game::ClientGame<'_> {
         self.native_screen_press_at(lp, &batch, right)
     }
     /// Dispatch a press in the given GUI viewport, with inventory slots taking priority.
-    pub fn native_screen_press_at(&mut self, lp: &mut crate::game::ClientTurn, batch: &HudBatch, right: bool) -> bool {
+    pub fn native_screen_press_at(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &HudBatch,
+        right: bool,
+    ) -> bool {
         let Some(screen) = self.shown_native_screen(lp) else {
             return false;
         };
@@ -802,7 +880,11 @@ impl crate::game::ClientGame<'_> {
         }
         let opening = (screen.menu.window, screen.menu.generation);
         let frame = screen.frame(batch, self.inventory_origin(lp, batch), self.client.cursor);
-        let Some(button) = screen.screen.click(&crate::game::client_side::ClientAtRef { g: self, lp: &*lp }, frame, right) else {
+        let Some(button) = screen.screen.click(
+            &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
+            frame,
+            right,
+        ) else {
             return false;
         };
         // Numeric container IDs can be reused. Send only for the active opening that heard the press.
@@ -819,7 +901,11 @@ impl crate::game::ClientGame<'_> {
     /// Where the open mod screen puts container slot `slot` this frame: where
     /// a mod last moved it, else where the screen declared it; None when
     /// inactive/hidden.
-    pub fn native_screen_slot(&self, lp: &crate::game::ClientTurn, slot: usize) -> Option<(f32, f32)> {
+    pub fn native_screen_slot(
+        &self,
+        lp: &crate::game::ClientTurn,
+        slot: usize,
+    ) -> Option<(f32, f32)> {
         let s = self.shown_native_screen(lp)?;
         let declared = s
             .layout()
@@ -830,7 +916,11 @@ impl crate::game::ClientGame<'_> {
         let [x, y] = s.slot_moves.position(slot, declared)?;
         Some((x, y))
     }
-    pub(in crate::game) fn native_screen_slot_icon(&self, lp: &crate::game::ClientTurn, slot: usize) -> Option<&str> {
+    pub(in crate::game) fn native_screen_slot_icon(
+        &self,
+        lp: &crate::game::ClientTurn,
+        slot: usize,
+    ) -> Option<&str> {
         self.shown_native_screen(lp)?
             .layout()
             .slots
@@ -850,7 +940,8 @@ impl crate::game::ClientGame<'_> {
     /// The screen-specific line override, shared by filled-slot and empty-space tooltips.
     /// Item images and component gathering remain on the stack's normal drawing path.
     pub fn native_screen_tooltip_lines(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         batch: &HudBatch,
         slot: Option<usize>,
         lines: &mut Vec<(sunrise_game_data::text::Text, u32)>,
@@ -871,8 +962,12 @@ impl crate::game::ClientGame<'_> {
             Self::menu_slot_index(&screen.menu.name, slot).map(|slot| slot as u32)
         });
         let frame = screen.frame(batch, self.inventory_origin(lp, batch), self.client.cursor);
-        if screen.screen.tooltip(&crate::game::client_side::ClientAtRef { g: self, lp: &*lp }, frame, menu_slot, &mut snapshot)
-            && let Ok(replacement) = snapshot.try_into_engine(&())
+        if screen.screen.tooltip(
+            &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
+            frame,
+            menu_slot,
+            &mut snapshot,
+        ) && let Ok(replacement) = snapshot.try_into_engine(&())
         {
             *lines = replacement;
         }
@@ -888,7 +983,11 @@ impl crate::game::ClientGame<'_> {
     /// overlay closing, is announced here, through the same `screen_change`
     /// and in the same order, but after the change. `screen_init_post`
     /// follows on opening and when a resize rebuilds the receiver's children.
-    pub fn observe_change(&mut self, lp: &mut crate::game::ClientTurn, current: Option<ObservedScreen>) {
+    pub fn observe_change(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        current: Option<ObservedScreen>,
+    ) {
         let changed = match (&self.client.screen_state.0.observed, &current) {
             (Some(old), Some(new)) => !old.same_receiver(new),
             (None, None) => false,
@@ -908,7 +1007,8 @@ impl crate::game::ClientGame<'_> {
                 let none = self.screen_change_view(lp, Screen::Playing);
                 let from = old.map(ObservedScreen::view);
                 let to = current.as_ref().map(ObservedScreen::view);
-                self.screen_change(lp, 
+                self.screen_change(
+                    lp,
                     from.as_ref().unwrap_or(&none),
                     to.as_ref().unwrap_or(&none),
                     opens,
@@ -1166,7 +1266,10 @@ impl crate::game::ClientGame<'_> {
         hasher.finish()
     }
     /// Snapshot of the receiving screen for screen input hooks, including overlays.
-    pub(in crate::game) fn observed_input_screen(&self, lp: &crate::game::ClientTurn) -> Option<ObservedScreen> {
+    pub(in crate::game) fn observed_input_screen(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<ObservedScreen> {
         let view = self.observed_screen_view(lp)?;
         let regions = view.regions.to_vec();
         let mut snapshot = self.observe_view(view);
@@ -1174,7 +1277,10 @@ impl crate::game::ClientGame<'_> {
         Some(snapshot)
     }
     /// What `observe_screen` compares with the last frame's.
-    pub(in crate::game) fn observed_now(&self, lp: &crate::game::ClientTurn) -> Option<ObservedScreen> {
+    pub(in crate::game) fn observed_now(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<ObservedScreen> {
         // Only the title's screens and the overlays show over `Screen::Playing`.
         self.observed_screen_view(lp)
             .map(|view| self.observe_view(view))
@@ -1194,7 +1300,10 @@ impl crate::game::ClientGame<'_> {
             (self.client.sign_edit.is_some(), "sign_editor"),
         ])
     }
-    pub(in crate::game) fn observed_screen_view(&self, lp: &crate::game::ClientTurn) -> Option<ScreenView<'_>> {
+    pub(in crate::game) fn observed_screen_view(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<ScreenView<'_>> {
         let Some(id) = self.observed_overlay_now() else {
             return self.screen_view_now(lp);
         };
@@ -1212,7 +1321,12 @@ impl crate::game::ClientGame<'_> {
     /// sets the overlay and `screen_init_post` follows. Returns whether
     /// `open` ran. With no mod loaded, on a server's `Game` and on a guest's
     /// behalf, `open` just runs.
-    pub fn open_screen_overlay(&mut self, lp: &mut crate::game::ClientTurn, id: &'static str, open: impl FnOnce(&mut Self, &mut crate::game::ClientTurn)) -> bool {
+    pub fn open_screen_overlay(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: &'static str,
+        open: impl FnOnce(&mut Self, &mut crate::game::ClientTurn),
+    ) -> bool {
         if !self.screen_hooks_heard() {
             open(self, lp);
             self.release_mappings_on_screen_open();
@@ -1234,7 +1348,13 @@ impl crate::game::ClientGame<'_> {
                 .filter(|old| old.overlay);
             let from = from.map(ObservedScreen::view);
             let to = screen_view_with_id(&none, id);
-            self.decide_screen(lp, from.as_ref().unwrap_or(&none), &to, from.is_some(), false)
+            self.decide_screen(
+                lp,
+                from.as_ref().unwrap_or(&none),
+                &to,
+                from.is_some(),
+                false,
+            )
         };
         match decision {
             ScreenDecision::Keep => return false,
@@ -1257,7 +1377,11 @@ impl crate::game::ClientGame<'_> {
     /// Opens vanilla screen `target` as it opens on its own, in place of the
     /// one asked for (`ScreenOpening::Vanilla`, which `screen_decision` let
     /// through): the change fires no screen hook again, and commits once.
-    pub(in crate::game) fn open_screen_target(&mut self, lp: &mut crate::game::ClientTurn, target: ScreenTarget) {
+    pub(in crate::game) fn open_screen_target(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        target: ScreenTarget,
+    ) {
         let before_instance = self.client.screen_state.0.screen_instance;
         self.client.screen_state.0.replacing = true;
         self.client.screen_state.0.build.reopened();
@@ -1360,9 +1484,14 @@ impl crate::game::ClientGame<'_> {
     }
     /// `screen` as the screen hooks see it while it opens or closes: no
     /// renderer (a test, a window not yet up) leaves its rectangle empty.
-    pub(crate) fn screen_change_view(&self, lp: &crate::game::ClientTurn, screen: Screen) -> ScreenView<'_> {
+    pub(crate) fn screen_change_view(
+        &self,
+        lp: &crate::game::ClientTurn,
+        screen: Screen,
+    ) -> ScreenView<'_> {
         let rect = match &self.client.renderer.0 {
-            Some(renderer) => self.screen_rect(lp, 
+            Some(renderer) => self.screen_rect(
+                lp,
                 &HudBatch::new(
                     [renderer.config.width, renderer.config.height],
                     self.client.settings.gui_scale_inputs(),
@@ -1381,7 +1510,8 @@ impl crate::game::ClientGame<'_> {
     /// the focused box's edit: what the listeners leave of `field` goes back
     /// to the box before the character does. Whether they cancelled the character.
     pub(crate) fn screen_char_canceled_on(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         receiver: Option<&ObservedScreen>,
         c: char,
     ) -> bool {
@@ -1409,7 +1539,8 @@ impl crate::game::ClientGame<'_> {
     /// vanilla `KeyboardHandler.charTyped` reading `minecraft.screen` each call)
     /// and never falls through into a replacement screen opened mid-character.
     pub(in crate::game) fn screen_chars_dispatch(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         text: &str,
         mut take: impl FnMut(&mut Self, &mut crate::game::ClientTurn, &str) -> bool,
     ) {
@@ -1419,7 +1550,9 @@ impl crate::game::ClientGame<'_> {
             if c.is_control() {
                 continue;
             }
-            if self.observed_screen_view(lp).is_none() && self.headless_screen_snapshot(lp).is_none() {
+            if self.observed_screen_view(lp).is_none()
+                && self.headless_screen_snapshot(lp).is_none()
+            {
                 break;
             }
             let receiver = self.observed_input_screen(lp);
@@ -1439,7 +1572,12 @@ impl crate::game::ClientGame<'_> {
     }
     /// `ScreenEvent.CharacterTyped.Post` for a character that neither mounted
     /// widgets nor any text box took, on the captured receiving screen.
-    pub(crate) fn screen_chars_post_on(&mut self, lp: &mut crate::game::ClientTurn, receiver: Option<&ObservedScreen>, c: char) {
+    pub(crate) fn screen_chars_post_on(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        receiver: Option<&ObservedScreen>,
+        c: char,
+    ) {
         if self.client.synthetic_input.get()
             || !mod_api::__private::listened(mod_api::HookId::ScreenCharTypedPost)
         {
@@ -1473,7 +1611,9 @@ impl crate::game::ClientGame<'_> {
         if text.is_empty() {
             return;
         }
-        self.screen_chars_dispatch(lp, &text, |game, lp, c| game.type_chars_into_screen(lp, c).is_ok());
+        self.screen_chars_dispatch(lp, &text, |game, lp, c| {
+            game.type_chars_into_screen(lp, c).is_ok()
+        });
     }
     /// What a mod's `screen_opening` answer does here: a `ModScreen` only
     /// where a mod's screen can open (`mod_screen_blocked`), a `Vanilla`
@@ -1482,14 +1622,16 @@ impl crate::game::ClientGame<'_> {
     /// goes ahead and the refused target is logged. Records whether a mod's
     /// answer changed what shows (`ScreenState::answered`).
     pub(in crate::game) fn screen_decision(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         answer: Option<Answered<ScreenOpening>>,
         clears_overlays: bool,
     ) -> ScreenDecision {
         self.screen_decision_for_context(lp, answer, clears_overlays, self.client.title.0.is_some())
     }
     pub(in crate::game) fn screen_decision_for_context(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         answer: Option<Answered<ScreenOpening>>,
         clears_overlays: bool,
         title_available: bool,
@@ -1571,7 +1713,8 @@ impl crate::game::ClientGame<'_> {
     /// game's own key handling, which a cancel then skips. False with no
     /// subscriber, no receiving screen, or a key with no vanilla name.
     pub(crate) fn screen_key_post_on(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         receiver: Option<&ObservedScreen>,
         key: KeyCode,
         pressed: bool,
@@ -1595,7 +1738,14 @@ impl crate::game::ClientGame<'_> {
         let mut canceled = false;
         let screen = receiver.view();
         if pressed {
-            self.native_screen_key_pressed_post(lp, &screen, name, repeat, modifiers, &mut canceled);
+            self.native_screen_key_pressed_post(
+                lp,
+                &screen,
+                name,
+                repeat,
+                modifiers,
+                &mut canceled,
+            );
         } else {
             self.native_screen_key_released_post(lp, &screen, name, modifiers, &mut canceled);
         }
@@ -1606,7 +1756,8 @@ impl crate::game::ClientGame<'_> {
     /// control socket's `key` command both ask before a screen acts on a key.
     /// False when no receiving screen is open, and for a key with no vanilla name.
     pub(crate) fn screen_key_pressed_on(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         receiver: Option<&ObservedScreen>,
         key: KeyCode,
         repeat: bool,
@@ -1618,7 +1769,8 @@ impl crate::game::ClientGame<'_> {
             return false;
         };
         let mut canceled = false;
-        self.native_screen_key_pressed_pre(lp, 
+        self.native_screen_key_pressed_pre(
+            lp,
             &receiver.view(),
             name,
             repeat,
@@ -1628,7 +1780,8 @@ impl crate::game::ClientGame<'_> {
         canceled
     }
     pub(crate) fn screen_key_released_on(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         receiver: Option<&ObservedScreen>,
         key: KeyCode,
     ) -> bool {
@@ -1639,7 +1792,8 @@ impl crate::game::ClientGame<'_> {
             return false;
         };
         let mut canceled = false;
-        self.native_screen_key_released_pre(lp, 
+        self.native_screen_key_released_pre(
+            lp,
             &receiver.view(),
             name,
             glfw_modifiers(self.client.modifiers),
@@ -1647,7 +1801,11 @@ impl crate::game::ClientGame<'_> {
         );
         canceled
     }
-    pub(in crate::game) fn screen_mouse_dragged(&mut self, lp: &mut crate::game::ClientTurn, delta: [f32; 2]) -> ScreenMousePre {
+    pub(in crate::game) fn screen_mouse_dragged(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        delta: [f32; 2],
+    ) -> ScreenMousePre {
         if self.menu_focus_synthetic_pointer()
             || self.client.synthetic_input.get()
             || delta == [0.0; 2]
@@ -1667,7 +1825,8 @@ impl crate::game::ClientGame<'_> {
         let button = glfw_button(button);
         let modifiers = glfw_modifiers(self.client.modifiers);
         let mut canceled = false;
-        self.native_screen_mouse_dragged_pre(lp, 
+        self.native_screen_mouse_dragged_pre(
+            lp,
             &receiver.view(),
             button,
             delta,
@@ -1714,7 +1873,12 @@ impl crate::game::ClientGame<'_> {
     /// The open screen's container panel in GUI pixels (`screen`'s, the one
     /// this frame draws), or the whole window for a screen with none
     /// (`ScreenView.rect`).
-    pub(in crate::game) fn screen_rect(&self, lp: &crate::game::ClientTurn, batch: &HudBatch, screen: Screen) -> [f32; 4] {
+    pub(in crate::game) fn screen_rect(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &HudBatch,
+        screen: Screen,
+    ) -> [f32; 4] {
         if screen != Screen::Inventory && screen != Screen::Creative {
             return [0.0, 0.0, batch.width, batch.height];
         }
@@ -1732,7 +1896,12 @@ impl crate::game::ClientGame<'_> {
     /// printable one snapshots the current receiving screen, is offered to
     /// `native_screen_char_typed_pre`, and `take` gets it unless cancelled,
     /// before the next is offered. A control character goes straight to `take`.
-    pub(crate) fn screen_text_each(&mut self, lp: &mut crate::game::ClientTurn, text: &str, mut take: impl FnMut(&mut Self, &mut crate::game::ClientTurn, &str)) {
+    pub(crate) fn screen_text_each(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        text: &str,
+        mut take: impl FnMut(&mut Self, &mut crate::game::ClientTurn, &str),
+    ) {
         let mut encoded = [0; 4];
         for c in text.chars() {
             if c.is_control() {
@@ -1769,7 +1938,8 @@ impl crate::game::ClientGame<'_> {
     /// before it applies: what a screen's own `onClose` does only when it really
     /// closes (a container screen's close packet).
     pub(in crate::game) fn set_screen_with(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         screen: Screen,
         before: impl FnOnce(&mut Self, &mut crate::game::ClientTurn),
     ) {
@@ -1777,7 +1947,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Dismisses the current screen without a vetoable opening.
-    pub(in crate::game) fn dismiss_screen_with(&mut self, lp: &mut crate::game::ClientTurn, before: impl FnOnce(&mut Self)) {
+    pub(in crate::game) fn dismiss_screen_with(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        before: impl FnOnce(&mut Self),
+    ) {
         if self.client.screen == Screen::Playing {
             before(self);
             return;
@@ -1796,7 +1970,8 @@ impl crate::game::ClientGame<'_> {
 
     /// Runs preparation after admission, passing the accepted screen or None for a redirect.
     pub(in crate::game) fn transition_screen(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         screen: Screen,
         new_instance: bool,
         before: impl FnOnce(&mut Self, &mut crate::game::ClientTurn, Option<Screen>),
@@ -1826,7 +2001,9 @@ impl crate::game::ClientGame<'_> {
         let mut owner = None;
         if self.screen_hooks_heard() {
             let decision = {
-                let observed = new_instance.then(|| self.observed_screen_view(lp)).flatten();
+                let observed = new_instance
+                    .then(|| self.observed_screen_view(lp))
+                    .flatten();
                 let current =
                     observed.unwrap_or_else(|| self.screen_change_view(lp, self.client.screen));
                 let new = self.screen_change_view(lp, screen);
@@ -1958,7 +2135,8 @@ impl crate::game::ClientGame<'_> {
         {
             let decision = if heard {
                 let from = self.screen_change_view(lp, Screen::Options);
-                let to = screen_view_for_mod(&self.screen_change_view(lp, Screen::Mod), &parent_mod);
+                let to =
+                    screen_view_for_mod(&self.screen_change_view(lp, Screen::Mod), &parent_mod);
                 self.decide_screen(lp, &from, &to, true, false)
             } else {
                 ScreenDecision::Open
@@ -2069,7 +2247,10 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// The shown native screen whose remote window is still the active logical menu.
-    pub(in crate::game) fn shown_active_native_screen(&self, lp: &crate::game::ClientTurn) -> Option<&OpenNativeScreen> {
+    pub(in crate::game) fn shown_active_native_screen(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<&OpenNativeScreen> {
         self.active_native_screen().filter(|s| {
             s.shown
                 && self.client.screen == Screen::Inventory
@@ -2077,7 +2258,10 @@ impl crate::game::ClientGame<'_> {
         })
     }
     #[cfg(any(test, feature = "test-support"))]
-    pub fn test_observed_title(&self, lp: &crate::game::ClientTurn) -> Option<std::sync::Arc<mod_api::Text>> {
+    pub fn test_observed_title(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<std::sync::Arc<mod_api::Text>> {
         self.observe_view(self.screen_change_view(lp, self.client.screen))
             .title
     }
@@ -2085,7 +2269,8 @@ impl crate::game::ClientGame<'_> {
     /// (`None`), from what shows now, and a mod's answer. What changed before
     /// is told first.
     pub(in crate::game) fn title_change(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         to: Option<&'static str>,
     ) -> Option<Answered<ScreenOpening>> {
         let now = self.observed_now(lp);
@@ -2106,7 +2291,8 @@ impl crate::game::ClientGame<'_> {
             (None, None) => None,
         };
         let to = to.map(|id| screen_view_with_id(&none, id));
-        self.screen_change(lp, 
+        self.screen_change(
+            lp,
             from.as_ref().unwrap_or(&none),
             to.as_ref().unwrap_or(&none),
             true,
@@ -2143,20 +2329,23 @@ impl crate::game::ClientGame<'_> {
     }
     /// Runs `screen_change` from `current` to `new`, then resolves the hooks' decision.
     pub(in crate::game) fn decide_screen(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         current: &ScreenView<'_>,
         new: &ScreenView<'_>,
         closes: bool,
         removes_overlays: bool,
     ) -> ScreenDecision {
-        self.screen_decision(lp, 
+        self.screen_decision(
+            lp,
             self.screen_change(lp, current, new, true, closes),
             removes_overlays,
         )
     }
     /// Fires `screen_opening` and `screen_closing` in order for a screen transition.
     pub(in crate::game) fn screen_change(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         current: &ScreenView<'_>,
         new: &ScreenView<'_>,
         opens: bool,
@@ -2179,7 +2368,11 @@ impl crate::game::ClientGame<'_> {
         outcome
     }
     /// Shows `title` (`Minecraft.setScreen(new TitleScreen())`) with the game-rule registry attached.
-    pub fn show_title(&mut self, lp: &mut crate::game::ClientTurn, mut title: sunrise_client::title::Title) {
+    pub fn show_title(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        mut title: sunrise_client::title::Title,
+    ) {
         title.set_rule_registry(Arc::new(
             sunrise_gameplay_common::game::api_values::game_rule_registry(),
         ));
@@ -2187,7 +2380,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Admission for ordinary toasts; mandatory callback-panic diagnostics bypass mod admission.
     pub(in crate::game) fn admit_toast(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         kind: mod_api::ToastKind,
         title: &mut Text,
         description: &mut Option<Text>,
@@ -2222,7 +2416,10 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// Local player's heart kind (`Hud.HeartType.forPlayer`, then `player_heart_type`).
-    pub fn player_heart_kind(&mut self, lp: &mut crate::game::ClientTurn) -> Option<mod_api::client::hud_layout::HeartKind> {
+    pub fn player_heart_kind(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Option<mod_api::client::hud_layout::HeartKind> {
         use mod_api::client::hud_layout::HeartKind;
         let p = lp.common.pl.player.as_ref()?;
         let effects = &lp.common.pl.potion_effects;
@@ -2283,21 +2480,41 @@ impl crate::game::ClientGame<'_> {
         .any(mod_api::__private::listened)
     }
     /// `Render.Pre`: whether the screen draws.
-    pub(crate) fn screen_render_begin(&self, lp: &crate::game::ClientTurn, draw: &mut HudBatch, screen: &ScreenView<'_>) -> bool {
+    pub(crate) fn screen_render_begin(
+        &self,
+        lp: &crate::game::ClientTurn,
+        draw: &mut HudBatch,
+        screen: &ScreenView<'_>,
+    ) -> bool {
         let mut canceled = false;
         self.native_screen_render_pre(lp, draw, screen, &mut canceled);
         !canceled
     }
     /// `Render.Post`, including when Pre cancelled the screen's drawing.
-    pub(crate) fn screen_render_end(&self, lp: &crate::game::ClientTurn, draw: &mut HudBatch, screen: &ScreenView<'_>) {
+    pub(crate) fn screen_render_end(
+        &self,
+        lp: &crate::game::ClientTurn,
+        draw: &mut HudBatch,
+        screen: &ScreenView<'_>,
+    ) {
         self.native_screen_render_post(lp, draw, screen);
     }
     /// Borrowed `ScreenView` of the open screen for this frame.
-    pub fn screen_view(&self, lp: &crate::game::ClientTurn, batch: &HudBatch, screen: Screen) -> ScreenView<'_> {
+    pub fn screen_view(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &HudBatch,
+        screen: Screen,
+    ) -> ScreenView<'_> {
         self.screen_view_at(lp, screen, self.screen_rect(lp, batch, screen))
     }
     /// `screen_view` with an explicit panel `rect` for container layout.
-    pub fn screen_view_at(&self, lp: &crate::game::ClientTurn, screen: Screen, rect: [f32; 4]) -> ScreenView<'_> {
+    pub fn screen_view_at(
+        &self,
+        lp: &crate::game::ClientTurn,
+        screen: Screen,
+        rect: [f32; 4],
+    ) -> ScreenView<'_> {
         // Only the inventory screen shows a server's menu.
         let menu_shown = screen == Screen::Inventory;
         let shown_native = menu_shown.then(|| self.shown_native_screen(lp)).flatten();
@@ -2339,7 +2556,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Button Post sees the original receiver and its answer; return the final handled bit.
     pub(in crate::game) fn screen_button_post(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         receiver: &ObservedScreen,
         button: i32,
         pressed: bool,
@@ -2353,7 +2571,8 @@ impl crate::game::ClientGame<'_> {
         let screen = receiver.view();
         let mut result = TriState::Default;
         if pressed {
-            self.native_screen_mouse_button_pressed_post(lp, 
+            self.native_screen_mouse_button_pressed_post(
+                lp,
                 &screen,
                 button,
                 modifiers,
@@ -2362,7 +2581,8 @@ impl crate::game::ClientGame<'_> {
                 &mut result,
             );
         } else {
-            self.native_screen_mouse_button_released_post(lp, 
+            self.native_screen_mouse_button_released_post(
+                lp,
                 &screen,
                 button,
                 modifiers,
@@ -2373,7 +2593,11 @@ impl crate::game::ClientGame<'_> {
         result.or(handled)
     }
     /// Unhandled scroll/drag notices go to the receiver captured before handling.
-    pub(in crate::game) fn screen_mouse_post(&mut self, lp: &mut crate::game::ClientTurn, post: ScreenMousePost) {
+    pub(in crate::game) fn screen_mouse_post(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        post: ScreenMousePost,
+    ) {
         if post.handled || self.client.synthetic_input.get() {
             return;
         }
@@ -2387,26 +2611,44 @@ impl crate::game::ClientGame<'_> {
             }
         }
     }
-    pub(in crate::game) fn native_screen_player_slot(&self, lp: &crate::game::ClientTurn, slot: usize) -> Option<(f32, f32)> {
+    pub(in crate::game) fn native_screen_player_slot(
+        &self,
+        lp: &crate::game::ClientTurn,
+        slot: usize,
+    ) -> Option<(f32, f32)> {
         let [x, y] = self.shown_native_screen(lp)?.player_slot_position(slot)?;
         Some((x, y))
     }
 
     /// Where the open mod screen puts equipment slot `slot` (500..505), for a menu type
     /// declaring `player_equipment`.
-    pub(in crate::game) fn native_screen_equipment_slot(&self, lp: &crate::game::ClientTurn, slot: usize) -> Option<(f32, f32)> {
-        let [x, y] = self.shown_native_screen(lp)?.equipment_slot_position(slot)?;
+    pub(in crate::game) fn native_screen_equipment_slot(
+        &self,
+        lp: &crate::game::ClientTurn,
+        slot: usize,
+    ) -> Option<(f32, f32)> {
+        let [x, y] = self
+            .shown_native_screen(lp)?
+            .equipment_slot_position(slot)?;
         Some((x, y))
     }
 
     /// Next-frame position of menu slot `slot` on open mod menu `menu`.
-    pub fn screen_slot(&self, lp: &crate::game::ClientTurn, menu: &str, slot: usize) -> Option<[f32; 2]> {
-        let s = self.shown_native_screen(lp).filter(|s| s.menu.name == menu)?;
+    pub fn screen_slot(
+        &self,
+        lp: &crate::game::ClientTurn,
+        menu: &str,
+        slot: usize,
+    ) -> Option<[f32; 2]> {
+        let s = self
+            .shown_native_screen(lp)
+            .filter(|s| s.menu.name == menu)?;
         s.slot_moves.latest(slot, s.declared_slot(slot))
     }
     /// Moves, activates, or hides menu slot `slot` on open mod menu `menu` from next frame.
     pub fn set_screen_slot(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         menu: &str,
         slot: usize,
         pos: Option<[f32; 2]>,
@@ -2505,7 +2747,12 @@ impl crate::game::ClientGame<'_> {
             .collect()
     }
     /// Persists a changed setting on native mod `i`'s page and fires `setting_changed`.
-    pub(crate) fn native_setting_event(&mut self, lp: &mut crate::game::ClientTurn, i: usize, j: usize) {
+    pub(crate) fn native_setting_event(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        i: usize,
+        j: usize,
+    ) {
         let Some(row) = self.client.settings.mods.installed.get(i) else {
             return;
         };
@@ -2633,7 +2880,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Validated category and icon of a custom recipe type, or None before load or outside a world.
     pub(in crate::game) fn recipe_book_category(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         kind: &str,
     ) -> Option<RecipeBookCategory> {
         if self.common.outside_world(&lp.common) || self.common.res.rest.get().is_none() {
@@ -2673,7 +2921,11 @@ pub(in crate::game) fn ui_setting_value(
 #[cfg(any(test, feature = "test-support"))]
 impl crate::game::ClientGame<'_> {
     #[inline(always)]
-    pub fn test_frame_camera(&mut self, lp: &mut crate::game::ClientTurn, partial: f32) -> Option<(glam::DVec3, f32, f32, f32)> {
+    pub fn test_frame_camera(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        partial: f32,
+    ) -> Option<(glam::DVec3, f32, f32, f32)> {
         self.frame_camera(lp, partial)
     }
 

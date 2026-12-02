@@ -28,13 +28,19 @@ impl crate::game::ClientGame<'_> {
         self.shown_native_screen(lp).is_some()
     }
     /// The open mod screen's height.
-    pub(in crate::game) fn native_screen_height(&self, lp: &crate::game::ClientTurn) -> Option<f32> {
+    pub(in crate::game) fn native_screen_height(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<f32> {
         self.shown_native_screen(lp).map(|s| s.layout().height)
     }
     pub(crate) fn native_screen_menu(&self, lp: &crate::game::ClientTurn) -> Option<&str> {
         Some(&self.shown_native_screen(lp)?.menu.name)
     }
-    pub(crate) fn native_screen_toggle(&self, lp: &crate::game::ClientTurn) -> Option<mod_api::RecipeBookToggle> {
+    pub(crate) fn native_screen_toggle(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<mod_api::RecipeBookToggle> {
         self.shown_native_screen(lp)?.layout().recipe_book_toggle
     }
     pub(crate) fn native_screen_big_result(&self, lp: &crate::game::ClientTurn) -> bool {
@@ -45,7 +51,10 @@ impl crate::game::ClientGame<'_> {
         self.shown_native_screen(lp)?.menu.block.as_deref()
     }
     /// The explicitly assigned book; declarations bind it to the actual menu.
-    pub(in crate::game) fn native_screen_book(&self, lp: &crate::game::ClientTurn) -> Option<&mod_api::RecipeBookTypeKey> {
+    pub(in crate::game) fn native_screen_book(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<&mod_api::RecipeBookTypeKey> {
         self.shown_native_screen(lp)?.layout().recipe_book.as_ref()
     }
 }

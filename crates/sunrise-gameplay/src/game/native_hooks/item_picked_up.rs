@@ -11,7 +11,8 @@ impl crate::game::ServerGame<'_> {
     /// window's own player of a world it ticks itself, whose pickup pass
     /// lifts the items out of the level, it reads as unavailable. Server-side.
     pub(in crate::game) fn native_item_picked_up(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         item: ItemEntityRef,
         can_pickup: &mut TriState,
@@ -34,7 +35,8 @@ impl crate::game::ServerGame<'_> {
     /// `item_picked_up` changes none of this. A creative player always takes
     /// the whole stack. Server-side.
     pub(in crate::game) fn native_item_picked_up_post(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         item: ItemEntityRef,
         original: &ItemStack,

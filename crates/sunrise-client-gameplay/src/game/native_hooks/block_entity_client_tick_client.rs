@@ -26,7 +26,11 @@ impl<'g, 'w> ClientBlockEntityAccess<'g, 'w> {
         subject: BlockEntityRef,
         kind: Option<mod_api::BlockEntityTypeKey>,
     ) -> Self {
-        Self { at: crate::game::client_side::ClientAt { g: game, lp }, subject, kind }
+        Self {
+            at: crate::game::client_side::ClientAt { g: game, lp },
+            subject,
+            kind,
+        }
     }
 }
 
@@ -62,14 +66,19 @@ impl BlockEntityClientAccess for ClientBlockEntityAccess<'_, '_> {
         {
             return;
         }
-        let Some(BlockEntity::Mod(entity)) = self.at.lp.common.lv.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::Mod(entity)) = self.at.lp.common.lv.world.block_entities.get(&pos)
+        else {
             return;
         };
         let state_id = self.at.lp.common.lv.world.block(x, y, z);
         let Ok(state) = state_id.try_into_api() else {
             return;
         };
-        let slot_count = self.at.lp.common.lv
+        let slot_count = self
+            .at
+            .lp
+            .common
+            .lv
             .world
             .block_entities
             .mod_container(state_id.0)
@@ -131,8 +140,7 @@ impl crate::game::ClientGame<'_> {
                 continue;
             }
             // Ticks before this one can remove it (`TickingBlockEntity.isRemoved`).
-            let Some((entity, generation)) =
-                lp.common.lv.world.block_entities.live_entity(ticker)
+            let Some((entity, generation)) = lp.common.lv.world.block_entities.live_entity(ticker)
             else {
                 continue;
             };
@@ -186,7 +194,9 @@ impl crate::game::ClientGame<'_> {
                     kind,
                 } => {
                     if let Some(level) = level {
-                        self.client_tick_mod_block_entity(lp, level, key, generation, numeric_id, kind);
+                        self.client_tick_mod_block_entity(
+                            lp, level, key, generation, numeric_id, kind,
+                        );
                     }
                 }
             }
@@ -197,7 +207,8 @@ impl crate::game::ClientGame<'_> {
 
     /// The client tick of the resident mod copy at `pos`, lending its storage directly.
     pub(in crate::game) fn client_tick_mod_block_entity(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         level: mod_api::LevelRef,
         pos: (i32, i32, i32),
         generation: u64,
@@ -217,9 +228,13 @@ impl crate::game::ClientGame<'_> {
     }
     /// Builds the table of the states that tick on the client (once), so a block entity's
     /// ticker is decided when its block changes (`LevelChunk.updateBlockEntityTicker`).
-    pub(in crate::game) fn ensure_client_ticking_states(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game) fn ensure_client_ticking_states(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if !lp.common.lv.world.block_entities.has_states() {
-            lp.common.lv
+            lp.common
+                .lv
                 .world
                 .block_entities
                 .set_mod_ticker_states(mod_ticker_states(mod_api::LogicalSide::Client));
@@ -278,7 +293,11 @@ impl crate::game::ClientGame<'_> {
 
 impl crate::game::ClientGame<'_> {
     /// `CampfireBlockEntity.particleTick` of the campfire at `key`.
-    pub(in crate::game) fn client_tick_campfire(&mut self, lp: &mut crate::game::ClientTurn, (x, y, z): (i32, i32, i32)) {
+    pub(in crate::game) fn client_tick_campfire(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        (x, y, z): (i32, i32, i32),
+    ) {
         let cooking = match lp.common.lv.world.block_entities.get(&(x, y, z)) {
             Some(BlockEntity::Campfire(c)) => c.items.each_ref().map(Option::is_some),
             _ => return,

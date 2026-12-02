@@ -27,7 +27,8 @@ impl crate::game::ServerGame<'_> {
     /// granted at once, not through the transaction. Mod effects that this
     /// tick's air update causes (drowning, drying out) are not part of the call.
     pub(in crate::game) fn native_living_breathe(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: mod_api::LivingRef,
         can_breathe: &mut bool,
         consume: &mut i32,

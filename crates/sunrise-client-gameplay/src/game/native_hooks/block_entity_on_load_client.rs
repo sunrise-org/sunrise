@@ -3,7 +3,10 @@ use super::*;
 use mod_api::{BlockEntityClientScope, BlockEntitySideScope};
 
 impl crate::game::ClientGame<'_> {
-    pub(in crate::game) fn client_fire_pending_block_entity_loads(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game) fn client_fire_pending_block_entity_loads(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if !lp.common.lv.world.block_entities.has_pending_on_load() {
             return;
         }
@@ -11,7 +14,9 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         let mut remaining = lp.common.lv.world.block_entities.pending_on_load_len();
-        while let Some((pos, generation)) = lp.common.lv
+        while let Some((pos, generation)) = lp
+            .common
+            .lv
             .world
             .block_entities
             .next_on_load_in_batch(&mut remaining)
@@ -19,8 +24,7 @@ impl crate::game::ClientGame<'_> {
             if !mod_api::__private::has_part_hook(mod_api::HookId::BlockEntityOnLoad) {
                 continue;
             }
-            let Some(BlockEntity::Mod(entity)) = lp.common.lv.world.block_entities.get(&pos)
-            else {
+            let Some(BlockEntity::Mod(entity)) = lp.common.lv.world.block_entities.get(&pos) else {
                 continue;
             };
             let Some(id) = mod_api::__private::block_entity_type_key(entity.id()) else {

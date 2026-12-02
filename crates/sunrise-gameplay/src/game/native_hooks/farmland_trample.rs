@@ -6,7 +6,8 @@ impl crate::game::ServerGame<'_> {
     /// its crop stay as they are. Asked inside the landing before anything is lifted, changed
     /// or hurt by the fall.
     pub(in crate::game) fn native_farmland_trample(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: mod_api::LivingRef,
         pos: BlockPos,
         state: BlockStateId,
@@ -19,7 +20,8 @@ impl crate::game::ServerGame<'_> {
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn apply_farmland_trample(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         trample: FarmlandTrample,
         still: impl Fn(&Self, &crate::game::server_side::ServerTurn) -> bool,
         journalled: bool,

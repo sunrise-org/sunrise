@@ -6,7 +6,8 @@ use sunrise_gameplay_common::game::api_values::engine_display_context;
 impl crate::game::ClientGame<'_> {
     /// `ItemStackRenderState.usesBlockLight` of `stack` resolved for `context`.
     pub fn item_uses_block_light(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         stack: &ItemStack,
         context: mod_api::ItemDisplayContext,
     ) -> bool {

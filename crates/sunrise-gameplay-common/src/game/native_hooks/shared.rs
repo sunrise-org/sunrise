@@ -690,7 +690,8 @@ impl crate::game::CommonGame<'_> {
 pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The chosen phase's broadcast event, before its scoped behaviour.
     fn use_item_on_block(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         hit: &super::Hit,
         hand: Hand,
         stack: Option<&ItemStack>,
@@ -722,7 +723,8 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// event's `ItemBeforeBlock` phase, then the held item's Part. Canceling skips that Part.
     /// Only `Pass` continues to the block.
     fn item_use_first(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         hit: &super::Hit,
         hand: Hand,
         stack: &ItemStack,
@@ -742,14 +744,15 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let click = self.block_click(lp, hit, hand, Some(&snapshot));
         self.with_block_click_part(lp, &click, state, Some(stack), |game, lp, answer| {
             crate::game::native_hooks::on_item_use_first::GameHooks::native_on_item_use_first(
-                game,&mut *lp,  &snapshot, &click, answer,
+                game, &mut *lp, &snapshot, &click, answer,
             );
         })
     }
 
     /// Run the captured block's selected behaviour, only if that key subscribes.
     fn predict_block_part(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         hit: &super::Hit,
         state: BlockStateId,
         hand: Hand,
@@ -778,11 +781,16 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// be applied or retried against a different block or hand. The server's
     /// Parts may write and deliberately do not have this prediction guard.
     fn with_block_click_part(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         click: &BlockClick<'_>,
         state: BlockStateId,
         held: Option<&ItemStack>,
-        dispatch: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>, &mut Option<mod_api::InteractionResult>),
+        dispatch: impl FnOnce(
+            &mut Self,
+            &mut crate::game::Turn<Self::TurnSide>,
+            &mut Option<mod_api::InteractionResult>,
+        ),
     ) -> Result<Option<mod_api::InteractionResult>, StaleBlockClick> {
         let predicting = click.side == LogicalSide::Client;
         if predicting
@@ -802,7 +810,10 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 && lp.common.lv.dim.level() == click.dimension
                 && lp.common.lv.world.block(x, y, z) == state
                 && match click.hand {
-                    Hand::Main => lp.common.pl.selected == selected && game.stack_in(&lp.common, selected) == held,
+                    Hand::Main => {
+                        lp.common.pl.selected == selected
+                            && game.stack_in(&lp.common, selected) == held
+                    }
                     Hand::Off => lp.common.pl.offhand.as_ref() == held,
                 }
         };
@@ -822,7 +833,11 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.side_chunks_loaded(lp);
     }
     /// Tells the mods of the chunks leaving this level, after their last save.
-    fn native_chunks_unloaded(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, unloaded: &[std::sync::Arc<sunrise_level::chunk::Chunk>]) {
+    fn native_chunks_unloaded(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        unloaded: &[std::sync::Arc<sunrise_level::chunk::Chunk>],
+    ) {
         self.side_chunks_unloaded(lp, unloaded);
     }
     /// `EntityBlock.newBlockEntity` of block `name`: Sunrise's own, else a
@@ -830,7 +845,11 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// (`GameLevel::new_block_entity`). Only a declared mod type builds the
     /// level.
     #[cfg(any(test, feature = "test-support"))]
-    fn new_block_entity(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, name: &str) -> Option<BlockEntity> {
+    fn new_block_entity(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        name: &str,
+    ) -> Option<BlockEntity> {
         if sunrise_game_data::block_entity_types::type_for(name).is_none() {
             return block_entity_for_block(
                 self.pack.assets.registry,
@@ -843,7 +862,13 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
     /// Compile static state-factory ownership once per level, including on clients.
     fn ensure_stateful_entity_table(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
-        if lp.common.lv.world.block_entities.has_stateful_entity_table() {
+        if lp
+            .common
+            .lv
+            .world
+            .block_entities
+            .has_stateful_entity_table()
+        {
             return;
         }
         let registry = self.pack.assets.registry;
@@ -863,10 +888,18 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 })
             })
             .collect();
-        lp.common.lv.world.block_entities.set_stateful_entities(states);
+        lp.common
+            .lv
+            .world
+            .block_entities
+            .set_stateful_entities(states);
     }
     /// Create a block entity from an actual state using the level's creation hook.
-    fn new_block_entity_for_state(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, state: BlockStateId) -> Option<BlockEntity> {
+    fn new_block_entity_for_state(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        state: BlockStateId,
+    ) -> Option<BlockEntity> {
         self.with_level(lp, |_, level, _| level.new_block_entity_for_state(state))
     }
 }

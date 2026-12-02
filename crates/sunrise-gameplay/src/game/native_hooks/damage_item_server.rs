@@ -6,7 +6,8 @@ impl crate::game::ServerGame<'_> {
     /// `wearer`: the points it takes, or all the durability it has left when a
     /// part breaks it now (the vanilla break then runs where the wear lands).
     pub(in crate::game) fn damage_item_loss(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         loss: u32,
         wearer: Wearer,
@@ -18,7 +19,14 @@ impl crate::game::ServerGame<'_> {
         };
         let mut points = loss.min(i32::MAX as u32) as i32;
         let (mut canceled, mut break_now) = (false, false);
-        self.native_damage_item(lp, stack, entity, &mut points, &mut canceled, &mut break_now);
+        self.native_damage_item(
+            lp,
+            stack,
+            entity,
+            &mut points,
+            &mut canceled,
+            &mut break_now,
+        );
         if break_now {
             let max = stack.max_damage(self.items().get(&stack.item));
             let damage = stack.damage.min(i32::MAX as u32) as i32;

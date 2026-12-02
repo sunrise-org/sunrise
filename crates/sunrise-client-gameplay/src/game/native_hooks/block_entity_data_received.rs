@@ -44,14 +44,19 @@ impl BlockEntityClientReadAccess for ClientDataReadAccess<'_, '_> {
         {
             return;
         }
-        let Some(BlockEntity::Mod(entity)) = self.at.lp.common.lv.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::Mod(entity)) = self.at.lp.common.lv.world.block_entities.get(&pos)
+        else {
             return;
         };
         let state_id = self.at.lp.common.lv.world.block(x, y, z);
         let Ok(state) = state_id.try_into_api() else {
             return;
         };
-        let slot_count = self.at.lp.common.lv
+        let slot_count = self
+            .at
+            .lp
+            .common
+            .lv
             .world
             .block_entities
             .mod_container(state_id.0)
@@ -68,7 +73,8 @@ impl BlockEntityClientReadAccess for ClientDataReadAccess<'_, '_> {
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn notify_block_entity_data_received(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         pos: [i32; 3],
         source: BlockEntityDataSource,
         tag: &sunrise_core::nbt::Compound,

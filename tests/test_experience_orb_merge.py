@@ -18,7 +18,11 @@ mod game {
     macro_rules! record_turn { ($($t:tt)*) => {}; }
     macro_rules! record_departure { ($($t:tt)*) => {}; }
     pub(crate) use {record_departure, record_turn};
+    pub mod server_side {
+        pub struct ServerTurn { pub common: crate::CommonTurn }
+    }
 }
+use game::server_side::ServerTurn;
 mod sunrise_sim {
     pub mod join_seq { pub type JoinSeq = u32; }
     pub mod orb_limits { pub const MAX_COUNT: u32 = i32::MAX as u32; }
@@ -57,7 +61,8 @@ struct Dim;
 impl Dim { fn id(&self) -> &'static str { "minecraft:overworld" } }
 struct EntityStore { orbs: Vec<ExperienceOrb> }
 struct CommonLevel { entities: EntityStore, dim: Dim }
-struct CommonGame { lv: Box<CommonLevel>, remote: Option<()> }
+struct CommonTurn { lv: Box<CommonLevel> }
+struct CommonGame { remote: Option<()> }
 impl CommonGame {
     fn is_logical_server(&self) -> bool { self.remote.is_none() }
 }
@@ -67,27 +72,27 @@ struct ServerGame { common: CommonGame, added: Vec<u32>,
                     // and a change to the source's value that makes the decision stale.
                     write: Option<(i32, u32)>, stale: bool, seen: Vec<(i32, u32, i32, u32)> }
 impl ServerGame {
-    fn native_experience_orb_can_merge(&mut self, _: &str, into: u32, from: u32, iv: i32, fv: i32,
+    fn native_experience_orb_can_merge(&mut self, _lp: &mut ServerTurn, _: &str, into: u32, from: u32, iv: i32, fv: i32,
                                        can_merge: &mut bool) {
         self.asked.push((into, from, iv, fv));
         if self.flip { *can_merge = !*can_merge; }
     }
-    fn native_experience_orb_merge(&mut self, call: mod_api::__private::ExperienceOrbMergeCall<'_>) {
+    fn native_experience_orb_merge(&mut self, lp: &mut ServerTurn, call: mod_api::__private::ExperienceOrbMergeCall<'_>) {
         let _ = call.dimension;
         self.merged.push((call.into, call.from));
         self.seen.push((call.into_value, call.into_count, call.from_value, call.from_count));
         *call.canceled = self.cancel;
         if let Some((value, count)) = self.write {
-            let o = self.common.lv.entities.orbs.iter_mut().find(|o| o.core.id == call.into).unwrap();
+            let o = lp.common.lv.entities.orbs.iter_mut().find(|o| o.core.id == call.into).unwrap();
             (o.value, o.count) = (value, count);
         }
         if self.stale {
-            self.common.lv.entities.orbs.iter_mut().find(|o| o.core.id == call.from).unwrap().value += 1;
+            lp.common.lv.entities.orbs.iter_mut().find(|o| o.core.id == call.from).unwrap().value += 1;
         }
     }
-    fn add_orb(&mut self, _: [f64; 3], value: u32) { self.added.push(value); }
+    fn add_orb(&mut self, _lp: &mut ServerTurn, _: [f64; 3], value: u32) { self.added.push(value); }
     // This isolated hook fixture has no open transaction.
-    fn journal_orb_merge(&mut self, _: sunrise_sim::join_seq::JoinSeq, _: (i32, u32, i32)) {}
+    fn journal_orb_merge(&mut self, _lp: &mut ServerTurn, _: sunrise_sim::join_seq::JoinSeq, _: (i32, u32, i32)) {}
     RESTORE_ORB
     ORB_MERGES
     AWARD_ORB
@@ -97,9 +102,10 @@ impl ServerGame {
 fn orb(id: u32, x: f64, value: i32, ticks: u32) -> ExperienceOrb {
     ExperienceOrb { core: Core { join: id, id }, x, value, count: 1, age: 10, ticks }
 }
-fn game(orbs: Vec<ExperienceOrb>, flip: bool, cancel: bool) -> ServerGame {
-    ServerGame { common: CommonGame { lv: Box::new(CommonLevel { entities: EntityStore { orbs }, dim: Dim }), remote: None }, added: vec![], flip, cancel, asked: vec![], merged: vec![],
-                 write: None, stale: false, seen: vec![] }
+fn game(orbs: Vec<ExperienceOrb>, flip: bool, cancel: bool) -> (ServerGame, ServerTurn) {
+    let lp = ServerTurn { common: CommonTurn { lv: Box::new(CommonLevel { entities: EntityStore { orbs }, dim: Dim }) } };
+    (ServerGame { common: CommonGame { remote: None }, added: vec![], flip, cancel, asked: vec![], merged: vec![],
+                  write: None, stale: false, seen: vec![] }, lp)
 }
 fn counted(id: u32, x: f64, value: i32, count: u32) -> ExperienceOrb {
     ExperienceOrb { count, ..orb(id, x, value, 0) }
@@ -107,114 +113,114 @@ fn counted(id: u32, x: f64, value: i32, count: u32) -> ExperienceOrb {
 #[test]
 fn a_merge_hook_write_is_the_merged_orb() {
     // 3 points x2 takes 5 points x1: the mod writes the exact total, 11 x1.
-    let mut g = game(vec![counted(1, 0.0, 3, 2), counted(41, 0.2, 5, 1)], true, false);
+    let (mut g, mut lp) = game(vec![counted(1, 0.0, 3, 2), counted(41, 0.2, 5, 1)], true, false);
     g.write = Some((11, 1));
-    g.merge_orb(0);
+    g.merge_orb(&mut lp, 0);
     assert_eq!(g.seen, [(3, 2, 5, 1)]);
-    assert_eq!((g.common.lv.entities.orbs.len(), g.common.lv.entities.orbs[0].value, g.common.lv.entities.orbs[0].count), (1, 11, 1));
+    assert_eq!((lp.common.lv.entities.orbs.len(), lp.common.lv.entities.orbs[0].value, lp.common.lv.entities.orbs[0].count), (1, 11, 1));
     // A spawning 5 into 3 x2: from is 0 and counts as 1; the write is not counted again.
-    let mut g = game(vec![counted(41, 0.0, 3, 2)], true, false);
+    let (mut g, mut lp) = game(vec![counted(41, 0.0, 3, 2)], true, false);
     g.write = Some((11, 1));
-    g.award_orb([0.0, 0.0, 0.0], 5, 1);
+    g.award_orb(&mut lp, [0.0, 0.0, 0.0], 5, 1);
     assert_eq!((g.merged.clone(), g.seen.clone()), (vec![(41, 0)], vec![(3, 2, 5, 1)]));
-    assert_eq!((g.common.lv.entities.orbs[0].value, g.common.lv.entities.orbs[0].count, g.common.lv.entities.orbs[0].age, g.added.len()), (11, 1, 0, 0));
+    assert_eq!((lp.common.lv.entities.orbs[0].value, lp.common.lv.entities.orbs[0].count, lp.common.lv.entities.orbs[0].age, g.added.len()), (11, 1, 0, 0));
     // A canceled merge keeps both orbs as they were, whatever the mod wrote to into.
-    let mut g = game(vec![counted(1, 0.0, 3, 2), counted(41, 0.2, 5, 1)], true, true);
+    let (mut g, mut lp) = game(vec![counted(1, 0.0, 3, 2), counted(41, 0.2, 5, 1)], true, true);
     g.write = Some((11, 1));
-    g.merge_orb(0);
-    let left: Vec<_> = g.common.lv.entities.orbs.iter().map(|o| (o.value, o.count)).collect();
+    g.merge_orb(&mut lp, 0);
+    let left: Vec<_> = lp.common.lv.entities.orbs.iter().map(|o| (o.value, o.count)).collect();
     assert_eq!(left, [(3, 2), (5, 1)]);
     // The same for a spawning orb: the write is put back and a fresh orb spawns.
-    let mut g = game(vec![counted(41, 0.0, 3, 2)], true, true);
+    let (mut g, mut lp) = game(vec![counted(41, 0.0, 3, 2)], true, true);
     g.write = Some((11, 1));
-    g.award_orb([0.0, 0.0, 0.0], 5, 1);
-    assert_eq!((g.common.lv.entities.orbs[0].value, g.common.lv.entities.orbs[0].count, g.common.lv.entities.orbs[0].age), (3, 2, 10));
-    assert_eq!((g.common.lv.entities.orbs.len(), g.added.clone()), (1, vec![5]));
+    g.award_orb(&mut lp, [0.0, 0.0, 0.0], 5, 1);
+    assert_eq!((lp.common.lv.entities.orbs[0].value, lp.common.lv.entities.orbs[0].count, lp.common.lv.entities.orbs[0].age), (3, 2, 10));
+    assert_eq!((lp.common.lv.entities.orbs.len(), g.added.clone()), (1, vec![5]));
 }
 #[test]
 fn a_spawning_merge_tells_the_hook_the_signed_value() {
     // A destination of -7 x2 is reported as it is, not clamped to the 0 points it pays.
-    let mut g = game(vec![counted(41, 0.0, -7, 2)], true, false);
-    g.award_orb([0.0, 0.0, 0.0], 5, 1);
+    let (mut g, mut lp) = game(vec![counted(41, 0.0, -7, 2)], true, false);
+    g.award_orb(&mut lp, [0.0, 0.0, 0.0], 5, 1);
     assert_eq!(g.seen, [(-7, 2, 5, 1)]);
 }
 #[test]
 fn a_stale_or_overflowing_merge_leaves_both_orbs() {
     // The source changed during the hook: the write to into is put back.
-    let mut g = game(vec![counted(1, 0.0, 3, 2), counted(41, 0.2, 5, 1)], true, false);
+    let (mut g, mut lp) = game(vec![counted(1, 0.0, 3, 2), counted(41, 0.2, 5, 1)], true, false);
     g.write = Some((11, 1));
     g.stale = true;
-    g.merge_orb(0);
-    let left: Vec<_> = g.common.lv.entities.orbs.iter().map(|o| (o.value, o.count)).collect();
+    g.merge_orb(&mut lp, 0);
+    let left: Vec<_> = lp.common.lv.entities.orbs.iter().map(|o| (o.value, o.count)).collect();
     assert_eq!(left, [(3, 2), (6, 1)]);
     // A count past what a save holds refuses rather than saturating.
-    let mut g = game(vec![counted(1, 0.0, 3, i32::MAX as u32), counted(41, 0.2, 3, 1)], false, false);
-    g.merge_orb(0);
-    let left: Vec<_> = g.common.lv.entities.orbs.iter().map(|o| o.count).collect();
+    let (mut g, mut lp) = game(vec![counted(1, 0.0, 3, i32::MAX as u32), counted(41, 0.2, 3, 1)], false, false);
+    g.merge_orb(&mut lp, 0);
+    let left: Vec<_> = lp.common.lv.entities.orbs.iter().map(|o| o.count).collect();
     assert_eq!(left, [i32::MAX as u32, 1]);
-    let mut g = game(vec![counted(41, 0.0, 3, i32::MAX as u32)], false, false);
-    g.award_orb([0.0, 0.0, 0.0], 3, 1);
-    assert_eq!((g.common.lv.entities.orbs[0].count, g.added.clone()), (i32::MAX as u32, vec![3]));
+    let (mut g, mut lp) = game(vec![counted(41, 0.0, 3, i32::MAX as u32)], false, false);
+    g.award_orb(&mut lp, [0.0, 0.0, 0.0], 3, 1);
+    assert_eq!((lp.common.lv.entities.orbs[0].count, g.added.clone()), (i32::MAX as u32, vec![3]));
 }
 #[test]
 fn spawn_merge_is_vanilla_unless_a_mod_decides() {
     // vanilla: same value, ids 40 apart -> merges
-    let mut g = game(vec![orb(41, 0.0, 3, 0)], false, false);
-    g.award_orb([0.0, 0.0, 0.0], 3, 1);
-    assert_eq!((g.common.lv.entities.orbs[0].count, g.common.lv.entities.orbs[0].age, g.added.len()), (2, 0, 0));
+    let (mut g, mut lp) = game(vec![orb(41, 0.0, 3, 0)], false, false);
+    g.award_orb(&mut lp, [0.0, 0.0, 0.0], 3, 1);
+    assert_eq!((lp.common.lv.entities.orbs[0].count, lp.common.lv.entities.orbs[0].age, g.added.len()), (2, 0, 0));
     assert_eq!(g.asked, [(41, 0, 3, 3)]);
     // different value: vanilla refuses, a mod flips it
-    let mut g = game(vec![orb(41, 0.0, 3, 0)], true, false);
-    g.award_orb([0.0, 0.0, 0.0], 7, 1);
-    assert_eq!(g.common.lv.entities.orbs[0].count, 2);
+    let (mut g, mut lp) = game(vec![orb(41, 0.0, 3, 0)], true, false);
+    g.award_orb(&mut lp, [0.0, 0.0, 0.0], 7, 1);
+    assert_eq!(lp.common.lv.entities.orbs[0].count, 2);
     // vanilla yes, a mod flips to no -> fresh orb
-    let mut g = game(vec![orb(41, 0.0, 3, 0)], true, false);
-    g.award_orb([0.0, 0.0, 0.0], 3, 1);
-    assert_eq!((g.common.lv.entities.orbs[0].count, g.added.clone()), (1, vec![3]));
+    let (mut g, mut lp) = game(vec![orb(41, 0.0, 3, 0)], true, false);
+    g.award_orb(&mut lp, [0.0, 0.0, 0.0], 3, 1);
+    assert_eq!((lp.common.lv.entities.orbs[0].count, g.added.clone()), (1, vec![3]));
     // canceled -> fresh orb; out of reach is not asked
-    let mut g = game(vec![orb(41, 0.0, 3, 0), orb(81, 5.0, 3, 0)], false, true);
-    g.award_orb([0.0, 0.0, 0.0], 3, 1);
-    assert_eq!((g.common.lv.entities.orbs[0].count, g.added.clone(), g.merged.clone()), (1, vec![3], vec![(41, 0)]));
+    let (mut g, mut lp) = game(vec![orb(41, 0.0, 3, 0), orb(81, 5.0, 3, 0)], false, true);
+    g.award_orb(&mut lp, [0.0, 0.0, 0.0], 3, 1);
+    assert_eq!((lp.common.lv.entities.orbs[0].count, g.added.clone(), g.merged.clone()), (1, vec![3], vec![(41, 0)]));
     // a client of a server never merges or asks
-    let mut g = game(vec![orb(41, 0.0, 3, 0)], false, false);
+    let (mut g, mut lp) = game(vec![orb(41, 0.0, 3, 0)], false, false);
     g.common.remote = Some(());
-    g.award_orb([0.0, 0.0, 0.0], 3, 1);
-    assert_eq!((g.common.lv.entities.orbs[0].count, g.added.clone(), g.asked.len()), (1, vec![3], 0));
+    g.award_orb(&mut lp, [0.0, 0.0, 0.0], 3, 1);
+    assert_eq!((lp.common.lv.entities.orbs[0].count, g.added.clone(), g.asked.len()), (1, vec![3], 0));
 }
 #[test]
 fn tick_merge_is_vanilla_unless_a_mod_decides() {
     let two = |a, b| vec![orb(1, 0.0, 3, a), orb(41, 0.2, 3, b)];
-    let mut g = game(two(0, 0), false, false);
-    g.merge_orb(0);
-    assert_eq!((g.common.lv.entities.orbs.len(), g.common.lv.entities.orbs[0].count, g.common.lv.entities.orbs[0].age), (1, 2, 10));
+    let (mut g, mut lp) = game(two(0, 0), false, false);
+    g.merge_orb(&mut lp, 0);
+    assert_eq!((lp.common.lv.entities.orbs.len(), lp.common.lv.entities.orbs[0].count, lp.common.lv.entities.orbs[0].age), (1, 2, 10));
     assert_eq!(g.asked, [(1, 41, 3, 3)]);
     // Hooks see the signed value, including values which yield no pickup points.
     for value in [-7, 0] {
-        let mut g = game(vec![orb(1, 0.0, value, 0), orb(41, 0.2, value, 0)], false, false);
-        g.merge_orb(0);
+        let (mut g, mut lp) = game(vec![orb(1, 0.0, value, 0), orb(41, 0.2, value, 0)], false, false);
+        g.merge_orb(&mut lp, 0);
         assert_eq!(g.asked, [(1, 41, value, value)]);
-        assert_eq!((g.common.lv.entities.orbs.len(), g.common.lv.entities.orbs[0].count), (1, 2));
+        assert_eq!((lp.common.lv.entities.orbs.len(), lp.common.lv.entities.orbs[0].count), (1, 2));
     }
     // only an orb on its scan tick asks: tickCount 20 is not the cadence
-    let mut g = game(two(19, 0), false, false);
-    g.merge_orb(0);
-    assert_eq!((g.common.lv.entities.orbs.len(), g.asked.len()), (2, 0));
+    let (mut g, mut lp) = game(two(19, 0), false, false);
+    g.merge_orb(&mut lp, 0);
+    assert_eq!((lp.common.lv.entities.orbs.len(), g.asked.len()), (2, 0));
     // vanilla yes, mod no
-    let mut g = game(two(0, 0), true, false);
-    g.merge_orb(0);
-    assert_eq!(g.common.lv.entities.orbs.len(), 2);
+    let (mut g, mut lp) = game(two(0, 0), true, false);
+    g.merge_orb(&mut lp, 0);
+    assert_eq!(lp.common.lv.entities.orbs.len(), 2);
     // different ids: vanilla no, mod yes
-    let mut g = game(vec![orb(1, 0.0, 3, 0), orb(2, 0.2, 3, 5)], true, false);
-    g.merge_orb(0);
-    assert_eq!((g.common.lv.entities.orbs.len(), g.common.lv.entities.orbs[0].count), (1, 2));
+    let (mut g, mut lp) = game(vec![orb(1, 0.0, 3, 0), orb(2, 0.2, 3, 5)], true, false);
+    g.merge_orb(&mut lp, 0);
+    assert_eq!((lp.common.lv.entities.orbs.len(), lp.common.lv.entities.orbs[0].count), (1, 2));
     // canceled merge keeps both
-    let mut g = game(two(0, 0), false, true);
-    g.merge_orb(0);
-    assert_eq!((g.common.lv.entities.orbs.len(), g.merged.clone()), (2, vec![(1, 41)]));
+    let (mut g, mut lp) = game(two(0, 0), false, true);
+    g.merge_orb(&mut lp, 0);
+    assert_eq!((lp.common.lv.entities.orbs.len(), g.merged.clone()), (2, vec![(1, 41)]));
     // every eligible orb in reach is absorbed in the one scan
-    let mut g = game(vec![orb(1, 0.0, 3, 0), orb(41, 0.2, 3, 0), orb(81, 0.4, 3, 5)], false, false);
-    g.merge_orb(0);
-    assert_eq!((g.common.lv.entities.orbs.len(), g.common.lv.entities.orbs[0].count), (1, 3));
+    let (mut g, mut lp) = game(vec![orb(1, 0.0, 3, 0), orb(41, 0.2, 3, 0), orb(81, 0.4, 3, 5)], false, false);
+    g.merge_orb(&mut lp, 0);
+    assert_eq!((lp.common.lv.entities.orbs.len(), lp.common.lv.entities.orbs[0].count), (1, 3));
 }
 """
 

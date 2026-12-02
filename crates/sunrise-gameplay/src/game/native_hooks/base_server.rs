@@ -3,19 +3,28 @@ use super::*;
 /// The hook points. Each does nothing in Sunrise.
 impl crate::game::ServerGame<'_> {
     /// The server is starting a world save cycle, before any writes.
-    pub(in crate::game) fn native_world_save_start(&mut self, lp: &mut crate::game::server_side::ServerTurn, wait: bool) {
+    pub(in crate::game) fn native_world_save_start(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        wait: bool,
+    ) {
         self.fire_world_save_start(lp, wait);
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn test_native_world_save_start(&mut self, lp: &mut crate::game::server_side::ServerTurn, wait: bool) {
+    pub fn test_native_world_save_start(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        wait: bool,
+    ) {
         self.native_world_save_start(lp, wait);
     }
 
     /// `WorldlyContainer.canTakeItemThroughFace` for a block entity's subscribed part: whether
     /// `stack` in `slot` may leave through `face`, replacing the declared output slots.
     pub(in crate::game) fn native_can_take_item_through_face(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         entity: &mod_api::ModBlockEntity,
         pos: BlockPos,
         state: mod_api::BlockState,
@@ -28,7 +37,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A player took an anvil's result at `pos` and the levels, inputs and anvil wear are done (`AnvilCraftEvent.Post`); a broken anvil is already air. `inputs` borrows the input stacks and result from before the take. Not called when `native_anvil_craft_pre` cancelled.
     pub(in crate::game) fn native_anvil_craft_post(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         pos: [i32; 3],
@@ -38,7 +48,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A player took an anvil's result at `pos` (`AnvilCraftEvent.Pre`), before the levels are charged, the inputs used up and the anvil worn. `inputs` borrows the input stacks and result from before the take. Set `cancel` to return early before charging levels, consuming inputs, damaging the anvil or firing `anvil_craft_post`, without undoing the click's item move (matching NeoForge `AnvilMenu.onTake`).
     pub(in crate::game) fn native_anvil_craft_pre(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         pos: [i32; 3],
@@ -60,7 +71,8 @@ impl crate::game::ServerGame<'_> {
     /// drop), a dispenser putting armour on one, a mod's own changes.
     /// Server-side, for every player of the world.
     pub(in crate::game) fn native_armor_stand_manipulate(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         stand_id: i32,
@@ -78,7 +90,8 @@ impl crate::game::ServerGame<'_> {
     /// LAN guests; a remote client's own release path is not covered. Crossbows
     /// are not covered; `native_arrow_nock` is the bow's start.
     pub(crate) fn native_arrow_loose(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         has_ammo: bool,
         charge: &mut i32,
@@ -96,7 +109,8 @@ impl crate::game::ServerGame<'_> {
     /// knockback, the frame keeps its item). Server-side, for every player of
     /// the world (`native_acting_player` says who).
     pub(crate) fn native_attack_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: i32,
         kind: &str,
         pos: [f64; 3],
@@ -107,7 +121,8 @@ impl crate::game::ServerGame<'_> {
     /// A beacon at `pos` activated or deactivated after its beam was checked.
     /// `active` says whether it now has a complete pyramid. Server-side.
     pub(in crate::game) fn native_beacon_state_change(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         pos: [i32; 3],
         active: bool,
@@ -117,7 +132,8 @@ impl crate::game::ServerGame<'_> {
     /// A server guest's block-breaking animation changed to `progress` at
     /// `pos` (0 through 9).
     pub(crate) fn native_block_break_progress_update(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         pos: [i32; 3],
@@ -126,13 +142,25 @@ impl crate::game::ServerGame<'_> {
         self.fire_block_break_progress_update(lp, player, name, pos, progress);
     }
     /// A block finished cooking `item` into `result` at `pos`.
-    pub(crate) fn native_block_cook(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], item: &str, result: &str) {
+    pub(crate) fn native_block_cook(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        item: &str,
+        result: &str,
+    ) {
         self.fire_block_cook(lp, pos, item, result);
     }
     /// A server player stopped digging `pos` before the block broke, after
     /// the server cleared the dig and sent the block back to the client.
     /// The player's state is not swapped in.
-    pub(crate) fn native_block_damage_abort(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: u128, name: &str, pos: [i32; 3]) {
+    pub(crate) fn native_block_damage_abort(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        player: u128,
+        name: &str,
+        pos: [i32; 3],
+    ) {
         self.fire_block_damage_abort(lp, player, name, pos);
     }
     /// Block `block`'s registered item slots (`WorldlyContainer`), read from
@@ -184,7 +212,8 @@ impl crate::game::ServerGame<'_> {
     /// A sculk sensor or shrieker received a vibration for `event` at `pos`.
     /// Set `cancel` to suppress its response. Server-side.
     pub(in crate::game) fn native_block_receive_game(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         pos: [i32; 3],
         block: &str,
@@ -200,7 +229,8 @@ impl crate::game::ServerGame<'_> {
     /// guest sees it back. Server-side, for every player of the world (the
     /// helpers read the acting one).
     pub fn native_break_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         canceled: &mut bool,
@@ -212,11 +242,21 @@ impl crate::game::ServerGame<'_> {
         *exp_to_drop = exp_to_drop.or(initial);
     }
     /// A brewing stand at `pos` consumed `fuel` and gained brewing fuel. Server-side.
-    pub(crate) fn native_brewing_fuel(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], fuel: &str) {
+    pub(crate) fn native_brewing_fuel(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        fuel: &str,
+    ) {
         self.fire_brewing_fuel(lp, pos, fuel);
     }
     /// A brewing stand at `pos` began brewing `ingredient`, after fuel and the timer were set. Server-side.
-    pub(crate) fn native_brewing_start(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], ingredient: &str) {
+    pub(crate) fn native_brewing_start(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        ingredient: &str,
+    ) {
         self.fire_brewing_start(lp, pos, ingredient);
     }
     /// A server player empties a bucket at `pos` (`fluid`: `minecraft:water`,
@@ -229,7 +269,8 @@ impl crate::game::ServerGame<'_> {
     /// the filling one) without the player and the fluid. Not heard: a
     /// dispenser, a cauldron, and a fluid a block places itself.
     pub(crate) fn native_bucket_empty(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         pos: [i32; 3],
@@ -239,7 +280,12 @@ impl crate::game::ServerGame<'_> {
         self.fire_bucket_empty(lp, player, name, pos, fluid, cancel);
     }
     /// An item was placed on a campfire at `pos` and began cooking.
-    pub(crate) fn native_campfire_start(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], item: &str) {
+    pub(crate) fn native_campfire_start(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        item: &str,
+    ) {
         self.fire_campfire_start(lp, pos, item);
     }
     /// Chunk `chunk` (`[x, z]`, in chunks) of `dimension` came into the world
@@ -254,7 +300,8 @@ impl crate::game::ServerGame<'_> {
     /// before `WorldOpenReady`. Not told of a chunk a client receives.
     /// Server-side.
     pub(in crate::game) fn native_chunk_load(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         chunk: [i32; 2],
         new: bool,
@@ -262,7 +309,12 @@ impl crate::game::ServerGame<'_> {
         self.fire_chunk_load(lp, dimension, chunk, new);
     }
     /// A compostable item was added to the composter at `pos`.
-    pub(crate) fn native_compost_item(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], item: &str) {
+    pub(crate) fn native_compost_item(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        item: &str,
+    ) {
         self.fire_compost_item(lp, pos, item);
     }
     /// A creative-mode player sets a slot of their inventory from the
@@ -279,7 +331,8 @@ impl crate::game::ServerGame<'_> {
     /// creative player gets other ways (middle-click pick block, `/give`).
     /// Server-side, for every player of the world.
     pub(crate) fn native_creative_slot(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         slot: i32,
@@ -290,16 +343,28 @@ impl crate::game::ServerGame<'_> {
         self.fire_creative_slot(lp, player, name, slot, item, count, cancel);
     }
     /// A player ignited a creeper with an item.
-    pub(in crate::game) fn native_creeper_ignite(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: u32, player: u128, item: &str) {
+    pub(in crate::game) fn native_creeper_ignite(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        entity: u32,
+        player: u128,
+        item: &str,
+    ) {
         self.fire_creeper_ignite(lp, entity, player, item);
     }
     /// Lightning charged a creeper.
-    pub(in crate::game) fn native_creeper_power(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: u32, lightning: [f64; 3]) {
+    pub(in crate::game) fn native_creeper_power(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        entity: u32,
+        lightning: [f64; 3],
+    ) {
         self.fire_creeper_power(lp, entity, lightning);
     }
     /// A server player applied an enchantment at `pos`; `item` is the finished item and `levels` the levels charged. The player's state is not swapped in.
     pub(in crate::game) fn native_enchant_item(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         pos: [i32; 3],
@@ -320,7 +385,8 @@ impl crate::game::ServerGame<'_> {
     /// An owner moved, removed, killed or put to sleep by a listener is not moved
     /// again using the old decision. The impact hook still hears the hit.
     pub(in crate::game) fn native_ender_pearl_teleport(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         call: mod_api::__private::EnderPearlTeleportCall<'_>,
     ) {
         self.fire_ender_pearl_teleport(lp, call);
@@ -328,7 +394,8 @@ impl crate::game::ServerGame<'_> {
     /// Entities in `chunk` left the active server world and were queued for
     /// saving. `count` is the number of entity records.
     pub(in crate::game) fn native_entities_unload(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         chunk: [i32; 2],
         count: usize,
@@ -337,7 +404,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A mob broke the door at `pos`.
     pub(in crate::game) fn native_entity_break_door(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: u32,
         kind: &str,
         pos: [i32; 3],
@@ -347,7 +415,8 @@ impl crate::game::ServerGame<'_> {
     /// Two mobs completed a breeding action. `child` is absent when vanilla
     /// lays an egg instead of creating a baby.
     pub(in crate::game) fn native_entity_breed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         parent: u32,
         partner: u32,
         child: Option<u32>,
@@ -356,7 +425,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A mob changed a block at `pos`, after the new state was applied.
     pub(in crate::game) fn native_entity_change_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: u32,
         kind: &str,
         pos: [i32; 3],
@@ -368,7 +438,8 @@ impl crate::game::ServerGame<'_> {
     /// A mob is about to drop `count` of `item` at `pos` (Bukkit's
     /// `EntityDropItemEvent`).
     pub(in crate::game) fn native_entity_drop_item(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: u32,
         item: &str,
         count: i32,
@@ -378,7 +449,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A bee entered the hive at `pos` and was stored there.
     pub(crate) fn native_entity_enter_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: u32,
         kind: &str,
         pos: [i32; 3],
@@ -389,7 +461,8 @@ impl crate::game::ServerGame<'_> {
     /// A mob entered love mode after player interaction. `player` is the
     /// feeder when known.
     pub(in crate::game) fn native_entity_enter_love_mode(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: u32,
         kind: &str,
         player: Option<u128>,
@@ -415,7 +488,8 @@ impl crate::game::ServerGame<'_> {
     /// before it ticks again. Not told: the entities Sunrise keeps without
     /// simulating (displays, markers, interactions). Server-side.
     pub(crate) fn native_entity_join_level(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         kind: &str,
         pos: [f64; 3],
@@ -423,12 +497,21 @@ impl crate::game::ServerGame<'_> {
         subject: mod_api::EntityRef,
         canceled: &mut bool,
     ) {
-        self.fire_entity_join_level(lp, dimension, kind, pos, loaded_from_disk, subject, canceled);
+        self.fire_entity_join_level(
+            lp,
+            dimension,
+            kind,
+            pos,
+            loaded_from_disk,
+            subject,
+            canceled,
+        );
     }
     /// A server entity finished its portal wait and is beginning to leave
     /// `dimension` through `pos`. The destination follows the portal rules.
     pub(in crate::game) fn native_entity_portal(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         entity: u32,
         pos: [i32; 3],
@@ -437,7 +520,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A guest player's synchronized pose changed from `from` to `to`.
     pub(in crate::game) fn native_entity_pose_change(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         from: &str,
@@ -447,7 +531,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A mob became tamed after its owner and persistent state were set.
     pub(in crate::game) fn native_entity_tame(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: u32,
         kind: &str,
         owner: Option<u128>,
@@ -456,11 +541,22 @@ impl crate::game::ServerGame<'_> {
     }
     /// A guest's fall flying state changed on the server. The change has
     /// already been applied.
-    pub(crate) fn native_entity_toggle_glide(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: u128, name: &str, gliding: bool) {
+    pub(crate) fn native_entity_toggle_glide(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        player: u128,
+        name: &str,
+        gliding: bool,
+    ) {
         self.fire_entity_toggle_glide(lp, player, name, gliding);
     }
     /// An experience bottle broke and its experience was awarded.
-    pub(crate) fn native_exp_bottle(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [f64; 3], experience: u32) {
+    pub(crate) fn native_exp_bottle(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [f64; 3],
+        experience: u32,
+    ) {
         self.fire_exp_bottle(lp, pos, experience);
     }
     /// Whether the experience orb `into` takes the orb `from` in (vanilla's
@@ -473,7 +569,8 @@ impl crate::game::ServerGame<'_> {
     /// raises `into`'s value with `set_experience_orb` in `native_experience_orb_merge`.
     /// Server-side.
     pub(crate) fn native_experience_orb_can_merge(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         into: u32,
         from: u32,
@@ -481,13 +578,14 @@ impl crate::game::ServerGame<'_> {
         from_value: i32,
         can_merge: &mut bool,
     ) {
-        self.fire_experience_orb_can_merge(lp, 
-            dimension, into, from, into_value, from_value, can_merge,
+        self.fire_experience_orb_can_merge(
+            lp, dimension, into, from, into_value, from_value, can_merge,
         );
     }
     /// The experience orb merge hook's entry point: its arguments are declared on the hook.
     pub(crate) fn native_experience_orb_merge(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         call: mod_api::__private::ExperienceOrbMergeCall<'_>,
     ) {
         self.fire_experience_orb_merge(lp, call);
@@ -497,7 +595,8 @@ impl crate::game::ServerGame<'_> {
     /// and the bucket does nothing. Server-side, for every player of the
     /// world (`native_acting_player` says who).
     pub(in crate::game) fn native_fill_bucket(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         pos: [i32; 3],
         canceled: &mut bool,
@@ -505,21 +604,43 @@ impl crate::game::ServerGame<'_> {
         self.fire_fill_bucket(lp, stack, pos, canceled);
     }
     /// A firework rocket completed its explosion effects.
-    pub(crate) fn native_firework_explode(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: u32, pos: [f64; 3], bursts: usize) {
+    pub(crate) fn native_firework_explode(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        entity: u32,
+        pos: [f64; 3],
+        bursts: usize,
+    ) {
         self.fire_firework_explode(lp, entity, pos, bursts);
     }
     /// A furnace at `pos` consumed fuel and began or resumed burning it.
     /// `fuel` is the item consumed from its fuel slot. Server-side.
-    pub(crate) fn native_furnace_burn(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], fuel: &str) {
+    pub(crate) fn native_furnace_burn(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        fuel: &str,
+    ) {
         self.fire_furnace_burn(lp, pos, fuel);
     }
     /// A furnace finished smelting `item` into `result` at `pos`. Server-side.
-    pub(crate) fn native_furnace_smelt(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], item: &str, result: &str) {
+    pub(crate) fn native_furnace_smelt(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        item: &str,
+        result: &str,
+    ) {
         self.fire_furnace_smelt(lp, pos, item, result);
     }
     /// A furnace at `pos` began cooking `item` (its cooking timer advanced
     /// from zero). Server-side.
-    pub(crate) fn native_furnace_start_smelt(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], item: &str) {
+    pub(crate) fn native_furnace_start_smelt(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        item: &str,
+    ) {
         self.fire_furnace_start_smelt(lp, pos, item);
     }
     /// A server player places a hanging entity: an item frame
@@ -534,7 +655,8 @@ impl crate::game::ServerGame<'_> {
     /// guests of a server; `/summon`, a dispenser and the game's own player
     /// are not heard, nor is a lead tied to a mob or a boat.
     pub(crate) fn native_hanging_place(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         kind: &str,
@@ -546,7 +668,8 @@ impl crate::game::ServerGame<'_> {
     /// A hopper selected a container while searching for items to push or
     /// pull. Exactly one of `container` and `entity` identifies the target.
     pub(in crate::game) fn native_hopper_inventory_search(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         hopper: [i32; 3],
         container: Option<[i32; 3]>,
         entity: Option<u32>,
@@ -559,7 +682,8 @@ impl crate::game::ServerGame<'_> {
     /// hears. Another player as the target isn't told yet. Server-side, for
     /// every player of the world (the helpers read the acting one).
     pub(in crate::game) fn native_hurt_enemy(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: mod_api::ItemStackView<'_>,
         entity: u32,
         kind: &str,
@@ -577,7 +701,8 @@ impl crate::game::ServerGame<'_> {
     /// `stack`'s item hear it. Server-side, for every living player of the world
     /// (the helpers read the acting one).
     pub(in crate::game) fn native_inventory_tick(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         item: mod_api::ItemKey,
         place: &mod_api::ItemPlace,
         slot: i32,
@@ -598,7 +723,8 @@ impl crate::game::ServerGame<'_> {
     /// (`native_acting_player`); a fox's full-host callback runs at its inline
     /// consumption boundary, before living AI and movement.
     pub(in crate::game) fn native_item_consumption_teleport(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         consumer: mod_api::LivingRef,
         consumed: &mod_api::ItemStack,
         from: [f64; 3],
@@ -613,7 +739,8 @@ impl crate::game::ServerGame<'_> {
     /// longer, zero or less lets it expire. Extensions are capped at 32766
     /// ticks.
     pub(crate) fn native_item_expire(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         item: mod_api::ItemEntityRef,
         extra_life: &mut i32,
     ) {
@@ -628,7 +755,8 @@ impl crate::game::ServerGame<'_> {
     /// predicted crack still shows to the clicking player). Server-side, for
     /// every player of the world (the helpers read the acting one).
     pub(crate) fn native_left_click_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         face: [i32; 3],
         state: BlockStateId,
@@ -646,7 +774,11 @@ impl crate::game::ServerGame<'_> {
     /// An explicitly opened runtime level can fire while parked: `dimension`
     /// names that level, not the Host's current one. Once for each open;
     /// `native_level_unload` follows. Server-side.
-    pub(crate) fn native_level_load(&mut self, lp: &mut crate::game::server_side::ServerTurn, dimension: &str) {
+    pub(crate) fn native_level_load(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dimension: &str,
+    ) {
         self.fire_level_load(lp, dimension);
     }
     /// `dimension`'s level closed (NeoForge's `LevelEvent.Unload`, posted after
@@ -658,7 +790,11 @@ impl crate::game::ServerGame<'_> {
     /// when the server stops, before `WorldCloseFinal`, and when its open or
     /// its loop fails, before `WorldOpenFailed` or `WorldCloseFailed`. Once for
     /// each `native_level_load`. Don't read its blocks. Server-side.
-    pub(crate) fn native_level_unload(&mut self, lp: &mut crate::game::server_side::ServerTurn, dimension: &str) {
+    pub(crate) fn native_level_unload(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dimension: &str,
+    ) {
         self.fire_level_unload(lp, dimension);
     }
     /// A mob's, an armor stand's or a connected player's equipment slot took a
@@ -671,7 +807,8 @@ impl crate::game::ServerGame<'_> {
     /// are never told. The world host's own player is heard by `native_on_equip`.
     /// It only hears. Server-side.
     pub(crate) fn native_living_equipment_change(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         call: mod_api::__private::LivingEquipmentChangeCall<'_>,
     ) {
         self.fire_living_equipment_change(lp, call);
@@ -679,7 +816,8 @@ impl crate::game::ServerGame<'_> {
     /// A server click in a mod menu before the default slot action. A listener sets
     /// `handled` after doing the click itself.
     pub(in crate::game) fn native_menu_clicked(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         call: mod_api::__private::MenuClickedCall<'_>,
     ) {
         self.fire_menu_clicked(lp, call);
@@ -689,7 +827,8 @@ impl crate::game::ServerGame<'_> {
     /// signed integer semantics; count is kept at least one.
     /// Canceling leaves the orb and pickup delay unchanged. Server-side.
     pub(in crate::game) fn native_pickup_xp(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         dimension: &str,
         orb: ExperienceOrbRef,
@@ -698,18 +837,30 @@ impl crate::game::ServerGame<'_> {
         self.fire_pickup_xp(lp, player, dimension, orb, canceled);
     }
     /// A guest's arm swing was handled by the server. `hand` is `mainhand`. Server-side.
-    pub(crate) fn native_player_arm_swing(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: u128, name: &str, hand: &str) {
+    pub(crate) fn native_player_arm_swing(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        player: u128,
+        name: &str,
+        hand: &str,
+    ) {
         self.fire_player_arm_swing(lp, player, name, hand);
     }
     /// A server player reset their attack strength by swinging (`handlePunch`). The swing and reset
     /// have already happened. The player's state is not swapped in. Server-side.
-    pub(crate) fn native_player_attack_cooldown_reset(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: u128, name: &str) {
+    pub(crate) fn native_player_attack_cooldown_reset(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        player: u128,
+        name: &str,
+    ) {
         self.fire_player_attack_cooldown_reset(lp, player, name);
     }
     /// A server player caught a mob in a bucket, after it was removed and the filled bucket was given.
     /// Server-side.
     pub(in crate::game) fn native_player_bucket_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         entity_id: i32,
@@ -720,7 +871,8 @@ impl crate::game::ServerGame<'_> {
     /// A server player selected a bundle item in `slot` at `index`. The guest's
     /// state is not swapped in during packet handling.
     pub(crate) fn native_player_bundle_item_select(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         slot: i32,
@@ -731,7 +883,8 @@ impl crate::game::ServerGame<'_> {
     /// A server player changed a beacon's selected effects, after they were stored. Each selected
     /// effect is its load-owned key; None means no effect. Server-side.
     pub(in crate::game) fn native_player_change_beacon_effect(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         pos: [i32; 3],
@@ -748,7 +901,8 @@ impl crate::game::ServerGame<'_> {
     /// `PlayerList.respawn` replacements, including the return after credits,
     /// use `native_player_respawned` instead.
     pub(crate) fn native_player_changed_dimension(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         from: &str,
@@ -760,7 +914,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// A server player finished loading the world around them after joining, respawning or changing
     /// dimension. The guest's state is not swapped in. Server-side.
-    pub(in crate::game) fn native_player_client_loaded_world(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: u128, name: &str) {
+    pub(in crate::game) fn native_player_client_loaded_world(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        player: u128,
+        name: &str,
+    ) {
         self.fire_player_client_loaded_world(lp, player, name);
     }
     /// A player's data was copied to their new player (NeoForge's
@@ -770,7 +929,8 @@ impl crate::game::ServerGame<'_> {
     /// complete data until this hook returns; `player` names the replacement.
     /// Heard before the new player is placed, on a server. Not cancellable.
     pub(crate) fn native_player_clone(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         was_death: bool,
@@ -791,7 +951,8 @@ impl crate::game::ServerGame<'_> {
     /// server refuses before reading it (unsigned chat arguments, the chat
     /// rate limit) never reaches it.
     pub(crate) fn native_player_command(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         command: &str,
@@ -802,13 +963,19 @@ impl crate::game::ServerGame<'_> {
     }
     /// A server player has slept for 100 ticks in a bed and now counts as deeply asleep for the
     /// night-skip check.
-    pub(crate) fn native_player_deep_sleep(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: u128, name: &str) {
+    pub(crate) fn native_player_deep_sleep(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        player: u128,
+        name: &str,
+    ) {
         self.fire_player_deep_sleep(lp, player, name);
     }
     /// A server player's book edit or signing packet is about to be applied. `pages` is its page
     /// count; `signing` means the packet has a title. Set `cancel` to drop the edit.
     pub(crate) fn native_player_edit_book(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         pages: i32,
@@ -819,18 +986,29 @@ impl crate::game::ServerGame<'_> {
     }
     /// A server player threw an egg, after its projectile was launched and the use was applied.
     /// Server-side.
-    pub(in crate::game) fn native_player_egg_throw(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: u128, name: &str) {
+    pub(in crate::game) fn native_player_egg_throw(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        player: u128,
+        name: &str,
+    ) {
         self.fire_player_egg_throw(lp, player, name);
     }
     /// A server player used a firework rocket to boost while gliding, after the rocket was launched
     /// and consumed. Server-side.
-    pub(crate) fn native_player_elytra_boost(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: u128, name: &str) {
+    pub(crate) fn native_player_elytra_boost(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        player: u128,
+        name: &str,
+    ) {
         self.fire_player_elytra_boost(lp, player, name);
     }
     /// A server player's XP orb pickup cooldown changed to `ticks`. It is
     /// reported after the value changes. Server-side.
     pub(in crate::game) fn native_player_exp_cooldown_change(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         ticks: u32,
@@ -851,7 +1029,8 @@ impl crate::game::ServerGame<'_> {
     /// and the item helpers reach them. Once for each cast, bite and reel-in,
     /// on a server.
     pub(in crate::game) fn native_player_fish(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         state: i32,
@@ -862,7 +1041,8 @@ impl crate::game::ServerGame<'_> {
     /// A server player put a plant into a flower pot, after the potted block state was stored and the
     /// item consumed. `plant` is the item id and `pos` the pot position. Server-side.
     pub(crate) fn native_player_flower_pot_manipulate(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         pos: [i32; 3],
@@ -872,7 +1052,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// An eligible connection is waiting for the server's pre-profile login decision.
     pub(in crate::game) fn native_player_handshake(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         requested_host: &mut String,
         requested_port: u16,
         protocol_version: i32,
@@ -882,7 +1063,10 @@ impl crate::game::ServerGame<'_> {
     ) {
         // Keep the reason typed until it crosses the login packet serialization boundary.
         mod_api::dispatch_player_handshake(
-            &mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp },
+            &mut crate::game::server_side::ServerAt {
+                g: &mut *self,
+                lp: &mut *lp,
+            },
             requested_host,
             requested_port,
             protocol_version,
@@ -892,13 +1076,20 @@ impl crate::game::ServerGame<'_> {
         );
     }
     /// A guest sent the server's current `PlayerInput` flags, after they were applied to the hub. The guest's state is swapped in. Server-side.
-    pub(in crate::game) fn native_player_input(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: u128, name: &str, flags: i32) {
+    pub(in crate::game) fn native_player_input(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        player: u128,
+        name: &str,
+        flags: i32,
+    ) {
         self.fire_player_input(lp, player, name, flags);
     }
     /// A server player inserted a book into a lectern, after the block entity and inventory changed.
     /// `book` is the item id. Server-side.
     pub(crate) fn native_player_insert_lectern_book(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         pos: [i32; 3],
@@ -910,7 +1101,8 @@ impl crate::game::ServerGame<'_> {
     /// `put`, `rotate`, `remove_item` or `break`; `item` is empty when no item remains, and `rotation`
     /// is the resulting step. Server-side.
     pub(crate) fn native_player_item_frame_change(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         entity_id: u32,
@@ -923,7 +1115,8 @@ impl crate::game::ServerGame<'_> {
     /// Mending repaired a server player's item with experience from an orb. `repair` is durability
     /// restored and `experience` is the orb's value. Server-side.
     pub(crate) fn native_player_item_mend(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         item: &str,
@@ -934,13 +1127,20 @@ impl crate::game::ServerGame<'_> {
     }
     /// A network or fake guest was kicked, after the hub recorded the rendered `reason`. The guest's state is
     /// swapped in unless they were already removed in the same poll.
-    pub(in crate::game) fn native_player_kicked(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: u128, name: &str, reason: &str) {
+    pub(in crate::game) fn native_player_kicked(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        player: u128,
+        name: &str,
+        reason: &str,
+    ) {
         self.fire_player_kicked(lp, player, name, reason);
     }
     /// A server player changed the page of a lectern, after its page and redstone pulse changed.
     /// `page` is the zero-based new page. Server-side.
     pub(crate) fn native_player_lectern_page_change(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         pos: [i32; 3],
@@ -957,7 +1157,8 @@ impl crate::game::ServerGame<'_> {
     /// owner of an integrated server as for anyone else, on a server, with no
     /// player's state swapped in. Not cancellable.
     pub(in crate::game) fn native_player_load_from_file(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         directory: &std::path::Path,
@@ -968,7 +1169,12 @@ impl crate::game::ServerGame<'_> {
     /// `PlayerLoggedInEvent`): placed in the world and listed in
     /// `host.players().server_players()`, so `PlayerRef::send_payload` can reach them.
     /// Once a join, with no player's state swapped in. Server-side.
-    pub(crate) fn native_player_logged_in(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: u128, name: &str) {
+    pub(crate) fn native_player_logged_in(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        player: u128,
+        name: &str,
+    ) {
         self.fire_player_logged_in(lp, player, name);
     }
     /// A player whose login the server has accepted (NeoForge's
@@ -985,7 +1191,8 @@ impl crate::game::ServerGame<'_> {
     /// the proxy's forwarding) refuse earlier, on the connection, and this
     /// hook does not hear those players.
     pub(in crate::game) fn native_player_login(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         cancel: &mut bool,
@@ -995,7 +1202,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `player_login_profile`: the mods' edit of an admitted login's properties.
     pub(in crate::game) fn native_player_login_profile(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         properties: &mut Vec<mod_api::AccountProfileProperty>,
@@ -1005,7 +1213,8 @@ impl crate::game::ServerGame<'_> {
     /// A server player selected a loom pattern, after the loom menu accepted the button. `pattern` is
     /// the zero-based button index. Server-side.
     pub(in crate::game) fn native_player_loom_pattern_select(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         pattern: i32,
@@ -1014,13 +1223,20 @@ impl crate::game::ServerGame<'_> {
     }
     /// A server player filled an empty map, after the filled map and its saved data were created.
     /// Server-side.
-    pub(crate) fn native_player_map_filled(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: u128, name: &str, map_id: i32) {
+    pub(crate) fn native_player_map_filled(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        player: u128,
+        name: &str,
+        map_id: i32,
+    ) {
         self.fire_player_map_filled(lp, player, name, map_id);
     }
     /// A server player named a mob with a name tag, after its name and persistence changed and the tag
     /// was consumed. Server-side.
     pub(in crate::game) fn native_player_name_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         entity_id: u32,
@@ -1032,7 +1248,8 @@ impl crate::game::ServerGame<'_> {
     /// zero for an entity; `entity_id` is zero for a block. The player's state is swapped in. Set
     /// `cancel` to leave the inventory and client unchanged.
     pub(crate) fn native_player_pick_item(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         from_entity: bool,
@@ -1045,7 +1262,8 @@ impl crate::game::ServerGame<'_> {
     /// A server player picked up an arrow after it was removed and its pickup was applied. `item` is
     /// the arrow's pickup item id. Server-side.
     pub(in crate::game) fn native_player_pickup_arrow(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         entity_id: u32,
@@ -1057,7 +1275,8 @@ impl crate::game::ServerGame<'_> {
     /// their crafting grid. `recipe` is the recipe id; `all` is the shift
     /// click form. Server-side.
     pub(crate) fn native_player_recipe_book_click(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         recipe: &str,
@@ -1068,7 +1287,8 @@ impl crate::game::ServerGame<'_> {
     /// A server player's authoritative recipe book flags changed.
     /// Typed identity keeps custom books separate from vanilla ordinals.
     pub(crate) fn native_player_recipe_book_settings_change(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         book: mod_api::RecipeBookIdentity,
@@ -1081,14 +1301,16 @@ impl crate::game::ServerGame<'_> {
     /// `original_*` arguments are that point; the mods may change `level`, `position`, `yaw`,
     /// `pitch` and `copy_original_spawn_position` (`game/world/respawn_position.rs` applies them).
     pub(crate) fn native_player_respawn_position(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         call: mod_api::__private::PlayerRespawnPositionCall<'_>,
     ) {
         self.fire_player_respawn_position(lp, call);
     }
     /// NeoForge's `PlayerRespawnEvent`, after `PlayerList.respawn` placed the new player.
     pub(crate) fn native_player_respawned(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         end_conquered: bool,
@@ -1098,13 +1320,19 @@ impl crate::game::ServerGame<'_> {
     /// A server player launched with a riptide trident, after the velocity,
     /// spin attack and grounded lift have been applied. The player's state is
     /// swapped in. No reply is needed.
-    pub(crate) fn native_player_riptide(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: u128, name: &str) {
+    pub(crate) fn native_player_riptide(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        player: u128,
+        name: &str,
+    ) {
         self.fire_player_riptide(lp, player, name);
     }
     /// A player shearing a mob is about to do so. Set `cancel` to leave the mob and shears unchanged.
     /// The guest's state is swapped in.
     pub(crate) fn native_player_shear_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         entity_id: i32,
@@ -1121,7 +1349,13 @@ impl crate::game::ServerGame<'_> {
     /// what the server does: a sprint that ends by itself (a hit's knockback,
     /// hunger, a wall) is not reported. The player's state is swapped in, so
     /// the helpers and `native_tell` work. Once for each change, on a server.
-    pub(crate) fn native_player_sprint(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: u128, name: &str, sprinting: bool) {
+    pub(crate) fn native_player_sprint(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        player: u128,
+        name: &str,
+        sprinting: bool,
+    ) {
         self.fire_player_sprint(lp, player, name, sprinting);
     }
     /// A client started tracking an entity (NeoForge's
@@ -1140,7 +1374,8 @@ impl crate::game::ServerGame<'_> {
     /// remove or teleport entities from here. No player's state is swapped in.
     /// Server-side.
     pub(in crate::game) fn native_player_start_tracking(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         entity: u32,
@@ -1152,7 +1387,8 @@ impl crate::game::ServerGame<'_> {
     /// A server player selected a stonecutter recipe, after the menu accepted
     /// its button. `recipe` is the zero-based button index. Server-side.
     pub(in crate::game) fn native_player_stonecutter_recipe_select(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         recipe: i32,
@@ -1161,7 +1397,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A server player stopped spectating `entity_id`, after their camera returned to the player.
     pub(crate) fn native_player_stop_spectating_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         entity_id: i32,
@@ -1183,7 +1420,8 @@ impl crate::game::ServerGame<'_> {
     /// walking its tracker: don't spawn, remove or teleport entities from
     /// here. No player's state is swapped in. Server-side.
     pub(in crate::game) fn native_player_stop_tracking(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         entity: u32,
@@ -1195,7 +1433,8 @@ impl crate::game::ServerGame<'_> {
     /// A server player swapped their main and off hands, after both inventory slots changed.
     /// Server-side.
     pub(crate) fn native_player_swap_with_equipment_slot(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         slot: &str,
@@ -1206,7 +1445,8 @@ impl crate::game::ServerGame<'_> {
     /// to `new_slot`, after the selected slot changed and a main-hand item use stopped. The
     /// player's state is not swapped in.
     pub(crate) fn native_player_switch_hotbar_slot_post(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         player_entity_id: i32,
         old_slot: i32,
@@ -1219,14 +1459,16 @@ impl crate::game::ServerGame<'_> {
     /// Fired only when the slot differs. The player's state is not swapped in. Set `cancel` to keep
     /// the old slot; the client is sent that slot again, and the post hook doesn't fire.
     pub(crate) fn native_player_switch_hotbar_slot_pre(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         player_entity_id: i32,
         old_slot: i32,
         new_slot: i32,
         cancel: &mut bool,
     ) {
-        self.fire_player_switch_hotbar_slot_pre(lp, 
+        self.fire_player_switch_hotbar_slot_pre(
+            lp,
             player,
             player_entity_id,
             old_slot,
@@ -1237,7 +1479,8 @@ impl crate::game::ServerGame<'_> {
     /// A server player took the book from a lectern, after the menu and block entity changed. `book`
     /// is the removed item id. Server-side.
     pub(crate) fn native_player_take_lectern_book(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         pos: [i32; 3],
@@ -1248,7 +1491,8 @@ impl crate::game::ServerGame<'_> {
     /// A server player is about to travel through an End gateway at `gateway`. Set `cancel` to leave
     /// them at the entrance; the gateway is not consumed and its cooldown does not start. Server-side.
     pub(crate) fn native_player_teleport_end_gateway(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         gateway: [i32; 3],
@@ -1259,7 +1503,8 @@ impl crate::game::ServerGame<'_> {
     /// A server player toggled an ageable mob's age lock with a golden
     /// dandelion, after the lock and item use changed.
     pub(in crate::game) fn native_player_toggle_entity_age_lock(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         entity_id: u32,
@@ -1278,7 +1523,8 @@ impl crate::game::ServerGame<'_> {
     /// client asks for is heard: not the flight a game-mode change starts or
     /// ends (`/gamemode`), and not a LAN host's own player.
     pub(crate) fn native_player_toggle_flight(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         flying: bool,
@@ -1289,7 +1535,8 @@ impl crate::game::ServerGame<'_> {
     /// A guest's client changed sneaking in its player input packet, after the hub applied the new state.
     /// The guest's state is swapped in. Server-side.
     pub(in crate::game) fn native_player_toggle_sneak(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         sneaking: bool,
@@ -1297,31 +1544,52 @@ impl crate::game::ServerGame<'_> {
         self.fire_player_toggle_sneak(lp, player, name, sneaking);
     }
     /// A server applied `velocity` to a player, when syncing changed motion to that player's client.
-    pub(crate) fn native_player_velocity(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: u128, name: &str, velocity: [f64; 3]) {
+    pub(crate) fn native_player_velocity(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        player: u128,
+        name: &str,
+        velocity: [f64; 3],
+    ) {
         self.fire_player_velocity(lp, player, name, velocity);
     }
     /// A Nether portal was built for a dimension travel, or an End platform
     /// was made for an arrival. `pos` is the lower corner of the Nether
     /// portal rectangle or the End platform origin. The completed blocks are
     /// already in the world.
-    pub(in crate::game) fn native_portal_create(&mut self, lp: &mut crate::game::server_side::ServerTurn, dimension: &str, pos: [i32; 3]) {
+    pub(in crate::game) fn native_portal_create(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dimension: &str,
+        pos: [i32; 3],
+    ) {
         #[cfg(test)]
         crate::game::state_seam::tests::record_arrival_ticket(self, lp, false);
         self.fire_portal_create(lp, dimension, pos);
     }
     /// A thrown splash or lingering potion applied its hit effects.
-    pub(in crate::game) fn native_potion_splash(&mut self, lp: &mut crate::game::server_side::ServerTurn, item: &str, pos: [f64; 3]) {
+    pub(in crate::game) fn native_potion_splash(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        item: &str,
+        pos: [f64; 3],
+    ) {
         self.fire_potion_splash(lp, item, pos);
     }
     /// A hopper at `pos` began an item transfer attempt. This runs after its
     /// cooldown and enabled checks, before pushing or pulling any items.
     /// Server-side, including the single-player server.
-    pub(in crate::game) fn native_prepare_hopper_transfer(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
+    pub(in crate::game) fn native_prepare_hopper_transfer(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) {
         self.fire_prepare_hopper_transfer(lp, pos);
     }
     /// A crafting-grid result was prepared for a server player; `pos` is the crafting table, or None for the inventory grid. Change `result` before it is sent.
     pub(crate) fn native_prepare_item_craft(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         pos: Option<[i32; 3]>,
@@ -1331,7 +1599,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// Enchanting offers were calculated for a server player at `pos`. Change `costs` before they are sent to the menu.
     pub(in crate::game) fn native_prepare_item_enchant(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         pos: [i32; 3],
@@ -1341,7 +1610,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A smithing result was prepared for a server player at `pos`. Change it before it is sent.
     pub(in crate::game) fn native_prepare_smithing(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         pos: [i32; 3],
@@ -1372,7 +1642,8 @@ impl crate::game::ServerGame<'_> {
     /// dragon or crystal. Heard only when a mod also sets
     /// `native_hears_projectile_impacts`. Server-side.
     pub(in crate::game) fn native_projectile_impact(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         call: mod_api::__private::ProjectileImpactCall<'_>,
     ) {
         self.fire_projectile_impact(lp, call);
@@ -1380,7 +1651,8 @@ impl crate::game::ServerGame<'_> {
     /// A raid wave has been spawned at `pos`; `wave` is its one-based wave
     /// number and `raiders` counts the raiders, not the mobs they ride.
     pub(crate) fn native_raid_spawn_wave(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         raid: i32,
         pos: [i32; 3],
         wave: i32,
@@ -1394,7 +1666,8 @@ impl crate::game::ServerGame<'_> {
     /// the hub reuses the session registration. Every player's chat box completes them
     /// within their level. A name vanilla has is left out.
     pub(crate) fn native_register_commands(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         commands: &mut Vec<mod_api::Answered<mod_api::CommandRegistration>>,
     ) {
         self.fire_register_commands(lp, commands);
@@ -1409,7 +1682,13 @@ impl crate::game::ServerGame<'_> {
     /// (`resource-pack` in `server.properties`) is answered before the
     /// player has joined, and those answers are not heard. Once for each
     /// answer, on a server.
-    pub(crate) fn native_resource_pack_status(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: u128, name: &str, status: i32) {
+    pub(crate) fn native_resource_pack_status(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        player: u128,
+        name: &str,
+        status: i32,
+    ) {
         self.fire_resource_pack_status(lp, player, name, status);
     }
     /// The server is about to open its worlds: nothing of the world is
@@ -1420,16 +1699,28 @@ impl crate::game::ServerGame<'_> {
     /// followed by `native_server_started` or
     /// `native_world_lifecycle`'s `WorldOpenFailed`. `dedicated` tells a dedicated server from the single
     /// player one.
-    pub fn native_server_about_to_start(&mut self, lp: &mut crate::game::server_side::ServerTurn, dedicated: bool) {
+    pub fn native_server_about_to_start(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dedicated: bool,
+    ) {
         self.fire_server_about_to_start(lp, dedicated);
     }
     /// Before play can be accepted: after the dedicated world loads or at
     /// the integrated server's early startup notice.
-    pub fn native_server_starting(&mut self, lp: &mut crate::game::server_side::ServerTurn, dedicated: bool) {
+    pub fn native_server_starting(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dedicated: bool,
+    ) {
         self.fire_server_starting(lp, dedicated);
     }
     /// Server teardown has finished, including the final save if possible.
-    pub fn native_server_stopped(&mut self, lp: &mut crate::game::server_side::ServerTurn, dedicated: bool) {
+    pub fn native_server_stopped(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dedicated: bool,
+    ) {
         self.fire_server_stopped(lp, dedicated);
     }
     /// The server begins teardown (NeoForge's `ServerStoppingEvent`):
@@ -1438,7 +1729,11 @@ impl crate::game::ServerGame<'_> {
     /// mod can save its own data or tell them. `native_world_lifecycle`'s
     /// `WorldCloseFinal` follows once the worlds are saved. A server whose loop
     /// fails still fires this before the final save attempt and `native_server_stopped`.
-    pub fn native_server_stopping(&mut self, lp: &mut crate::game::server_side::ServerTurn, dedicated: bool) {
+    pub fn native_server_stopping(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dedicated: bool,
+    ) {
         self.fire_server_stopping(lp, dedicated);
     }
     /// The authoritative server tick's phases: `ServerTickStart` before any
@@ -1447,7 +1742,12 @@ impl crate::game::ServerGame<'_> {
     /// dimension: which level `self.world` holds here is not defined. A paused
     /// pass fires nothing; a frozen world carries `world_running` false except
     /// during a requested step.
-    pub fn native_server_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn, context: &LifecycleContext, phase: ServerTickPhase) {
+    pub fn native_server_tick(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        context: &LifecycleContext,
+        phase: ServerTickPhase,
+    ) {
         self.fire_server_tick(lp, context, phase);
     }
     /// A player finished editing a sign: `ServerGamePacketListenerImpl.updateSignText`
@@ -1465,7 +1765,11 @@ impl crate::game::ServerGame<'_> {
     /// (the editor writes into their world directly), and the sign changes
     /// that are no edit of the text (dyeing, glow ink, waxing, `/data`,
     /// `/setblock`, mods' `native_with_mod_block_entity`).
-    pub(crate) fn native_sign_changed(&mut self, lp: &mut crate::game::server_side::ServerTurn, call: mod_api::__private::SignChangedCall<'_>) {
+    pub(crate) fn native_sign_changed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        call: mod_api::__private::SignChangedCall<'_>,
+    ) {
         self.fire_sign_changed(lp, call);
     }
     /// Enough players slept through the night in level `dimension` and the clock is about to
@@ -1477,7 +1781,8 @@ impl crate::game::ServerGame<'_> {
     /// clock lacks, moves to the morning. `native_time_skip` then hears the jump and may cancel
     /// it. Set `canceled` and the clock stays, and `native_time_skip` is not asked.
     pub(crate) fn native_sleep_finished_time(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         current: i64,
         new_time: i64,
@@ -1491,7 +1796,8 @@ impl crate::game::ServerGame<'_> {
     /// the clock moves, the sleepers wake and the rain ends. Set `canceled` and none of it
     /// happens this tick.
     pub(in crate::game) fn native_sleep_skip_night(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         percentage: i32,
         sleeping: i64,
@@ -1503,7 +1809,8 @@ impl crate::game::ServerGame<'_> {
     /// A guest asked to complete `command`; `suggestions` may be added to or
     /// filtered. `range` is the replaced byte range.
     pub(crate) fn native_tab_complete(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         command: &str,
@@ -1514,12 +1821,19 @@ impl crate::game::ServerGame<'_> {
     }
     /// A projectile hit the target block at `pos`, which now has `strength`
     /// output power. Server-side.
-    pub(crate) fn native_target_hit(&mut self, lp: &mut crate::game::server_side::ServerTurn, dimension: &str, pos: [i32; 3], strength: i32) {
+    pub(crate) fn native_target_hit(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dimension: &str,
+        pos: [i32; 3],
+        strength: i32,
+    ) {
         self.fire_target_hit(lp, dimension, pos, strength);
     }
     /// A server player selected trade `index` from `villager` in the trading menu.
     pub(crate) fn native_trade_select(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         villager: Option<u32>,
@@ -1530,7 +1844,8 @@ impl crate::game::ServerGame<'_> {
     /// A vault at `pos` changed to `state`. Its block state is updated.
     /// Server-side.
     pub(crate) fn native_vault_change_state(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         pos: [i32; 3],
         state: &str,
@@ -1538,7 +1853,12 @@ impl crate::game::ServerGame<'_> {
         self.fire_vault_change_state(lp, dimension, pos, state);
     }
     /// A vault at `pos` is about to eject a loot item.
-    pub(crate) fn native_vault_loot(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], item: &str) {
+    pub(crate) fn native_vault_loot(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        item: &str,
+    ) {
         self.fire_vault_loot(lp, pos, item);
     }
     /// A boat or minecart (`kind`, `minecraft:oak_boat`) moved since the last
@@ -1554,7 +1874,8 @@ impl crate::game::ServerGame<'_> {
     /// (horse, pig...) or a vehicle carrying only a mob. Server-side, in the
     /// level the vehicle is in.
     pub(crate) fn native_vehicle_moved(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: Option<u128>,
         kind: &str,
         from: [f64; 3],
@@ -1565,14 +1886,19 @@ impl crate::game::ServerGame<'_> {
     /// A timed world-border size change finished on the server, after its
     /// final size was applied. Server-side, including the single-player
     /// server.
-    pub(crate) fn native_world_border_bounds_change_finish(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: LevelRef) {
+    pub(crate) fn native_world_border_bounds_change_finish(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        level: LevelRef,
+    ) {
         self.fire_world_border_bounds_change_finish(lp, level);
     }
 
     /// An anvil at `pos` took damage, changing its block from `from` to `to`.
     /// `to` is air when the anvil broke. Server-side.
     pub(in crate::game) fn native_anvil_damaged(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         pos: [i32; 3],
         from: &str,
@@ -1585,7 +1911,8 @@ impl crate::game::ServerGame<'_> {
     /// The equip, item consumption, sound and game event have completed.
     /// Server-side.
     pub(in crate::game) fn native_block_dispense_armor(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         pos: [i32; 3],
         item: &str,
@@ -1595,7 +1922,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A dispenser at `pos` failed to dispense `item`. Server-side.
     pub(in crate::game) fn native_block_failed_dispense(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         pos: [i32; 3],
         item: &str,
@@ -1605,7 +1933,8 @@ impl crate::game::ServerGame<'_> {
     /// A guest's block inventory lock check at `pos`. `locked` is the
     /// vanilla result and may be changed. The guest's state is not swapped in.
     pub(in crate::game) fn native_block_lock_check(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         pos: [i32; 3],
@@ -1616,7 +1945,8 @@ impl crate::game::ServerGame<'_> {
     /// A dispenser sheared `entity` of kind `kind` at the block in front of
     /// its own block at `pos`, after the shearing effects. Server-side.
     pub(in crate::game) fn native_block_shear_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         pos: [i32; 3],
         entity: u32,
@@ -1627,7 +1957,8 @@ impl crate::game::ServerGame<'_> {
     /// A custom entry of the effective consumable, with its pre-shrink stack
     /// and the living entity consuming it. Unclaimed kinds do nothing.
     pub fn native_consume_effect(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         effect: &sunrise_items::items::NativeConsumeEffect,
         stack: &ItemStack,
         user: mod_api::EntityRef,
@@ -1645,7 +1976,17 @@ impl crate::game::ServerGame<'_> {
                 return false;
             }
         };
-        mod_api::dispatch_consume_effect(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, &effect.kind, &effect.data, &stack, user, binding)
+        mod_api::dispatch_consume_effect(
+            &mut crate::game::server_side::ServerAt {
+                g: &mut *self,
+                lp: &mut *lp,
+            },
+            &effect.kind,
+            &effect.data,
+            &stack,
+            user,
+            binding,
+        )
     }
     /// A player opens one of the game's own menus (`ServerPlayer.openMenu`; the
     /// job of NeoForge's `PlayerContainerEvent.Open`, which comes after the
@@ -1663,7 +2004,8 @@ impl crate::game::ServerGame<'_> {
     /// (`open_menu`, unlike `open_mod_menu`), the inventory screen, and the editors (sign,
     /// book, command block). Server-side, for every player of the world.
     pub(in crate::game) fn native_container_opened(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         kind: &str,
@@ -1673,7 +2015,12 @@ impl crate::game::ServerGame<'_> {
         self.fire_container_opened(lp, player, name, kind, pos, cancel);
     }
     /// A crafter at `pos` completed recipe `recipe`.
-    pub(in crate::game) fn native_crafter_craft(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], recipe: &str) {
+    pub(in crate::game) fn native_crafter_craft(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        recipe: &str,
+    ) {
         self.fire_crafter_craft(lp, pos, recipe);
     }
     /// The folders of JSON files native mods read from the data
@@ -1693,13 +2040,18 @@ impl crate::game::ServerGame<'_> {
     /// Contributed files sit below the world's own data packs: a pack's file
     /// for the same path still overrides a mod's. Server-side (the single
     /// player's integrated server included).
-    pub(in crate::game) fn native_data_pack_files(&mut self, lp: &mut crate::game::server_side::ServerTurn, files: &mut Vec<(String, Vec<u8>)>) {
+    pub(in crate::game) fn native_data_pack_files(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        files: &mut Vec<(String, Vec<u8>)>,
+    ) {
         self.fire_data_pack_files(lp, files);
     }
     /// After admission, collect once before building and sending this player's recipes.
     /// Reload asks once per online player before their recipes are re-sent; none when empty.
     pub(in crate::game) fn native_datapack_sync(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         call: mod_api::__private::DatapackSyncCall<'_>,
     ) {
         self.fire_datapack_sync(lp, call);
@@ -1710,7 +2062,12 @@ impl crate::game::ServerGame<'_> {
     /// dedicated server's management and a test environment's difficulty all
     /// go through, and it is told only when the difficulty is another one. It
     /// only hears: the change has already happened. Server-side.
-    pub(in crate::game) fn native_difficulty_changed(&mut self, lp: &mut crate::game::server_side::ServerTurn, from: &str, to: &str) {
+    pub(in crate::game) fn native_difficulty_changed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        from: &str,
+        to: &str,
+    ) {
         self.fire_difficulty_changed(lp, from, to);
     }
     /// `DispenserBlock.getDispenseMethod`: choose a behaviour for any item,
@@ -1725,7 +2082,8 @@ impl crate::game::ServerGame<'_> {
     /// nothing at all (`DispenseItemBehavior.NOOP`). To drop one normally,
     /// answer `(dispense_default(..), 1000)`.
     pub fn native_dispense_item(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         pos: [i32; 3],
         facing: Direction,
@@ -1737,7 +2095,8 @@ impl crate::game::ServerGame<'_> {
     /// Entities from `chunk` finished loading into the server world. `count`
     /// is the number of saved entity records read.
     pub(in crate::game) fn native_entities_load(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         chunk: [i32; 2],
         count: usize,
@@ -1755,7 +2114,8 @@ impl crate::game::ServerGame<'_> {
     /// again; resident riders also retry in entity-ticking chunks, while rejected
     /// passengers do not tick. Loading a save does not notify. Server-side.
     pub(in crate::game) fn native_entity_mount(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         call: mod_api::__private::EntityMountCall<'_>,
     ) {
         self.fire_entity_mount(lp, call);
@@ -1766,7 +2126,8 @@ impl crate::game::ServerGame<'_> {
     /// use Sunrise's same-level target path; it does not change vanilla's
     /// movement.
     pub(in crate::game) fn native_entity_teleport(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         entity: u32,
         from: [f64; 3],
@@ -1776,13 +2137,23 @@ impl crate::game::ServerGame<'_> {
     }
     /// A leashed mob's leash was removed, before any lead drop is handled
     /// (Bukkit's `EntityUnleashEvent`).
-    pub(in crate::game) fn native_entity_unleash(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: u32, kind: &str) {
+    pub(in crate::game) fn native_entity_unleash(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        entity: u32,
+        kind: &str,
+    ) {
         self.fire_entity_unleash(lp, entity, kind);
     }
     /// A server explosion is about to begin at `center`, with `radius` (Bukkit's
     /// `ExplosionPrimeEvent`). This is listen-only: the explosion proceeds as
     /// usual. Server-side, including the single-player server.
-    pub(in crate::game) fn native_explosion_prime(&mut self, lp: &mut crate::game::server_side::ServerTurn, center: [f64; 3], radius: f32) {
+    pub(in crate::game) fn native_explosion_prime(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        center: [f64; 3],
+        radius: f32,
+    ) {
         self.fire_explosion_prime(lp, center, radius);
     }
     /// The food level of the server player `player` (`name`) is about to change
@@ -1796,7 +2167,8 @@ impl crate::game::ServerGame<'_> {
     /// world. The player's state is swapped in, so `native_acting_player`,
     /// `native_tell` and the item helpers reach them. On a server.
     pub(in crate::game) fn native_food_level_changed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         from: i32,
@@ -1816,7 +2188,8 @@ impl crate::game::ServerGame<'_> {
     /// frame and is not asked. The game's own player's hit is not asked, nor
     /// is `/kill`.
     pub(in crate::game) fn native_hanging_break(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: Option<u128>,
         kind: &str,
         pos: [i32; 3],
@@ -1828,7 +2201,8 @@ impl crate::game::ServerGame<'_> {
     /// `pos`. Set `cancel` to leave the inventory closed. The player's state
     /// is not swapped in.
     pub(in crate::game) fn native_inventory_block_start(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         pos: [i32; 3],
@@ -1838,7 +2212,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A dropped item entity was successfully added to the server level.
     pub(in crate::game) fn native_item_spawn(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: u32,
         item: &str,
         count: i32,
@@ -1851,7 +2226,8 @@ impl crate::game::ServerGame<'_> {
     /// A bolt a monster spawner makes from its spawn data does not fire it.
     /// Set `cancel` to prevent the bolt and its effects.
     pub(in crate::game) fn native_lightning_strike(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: Option<u128>,
         pos: [i32; 3],
         cause: &str,
@@ -1879,7 +2255,8 @@ impl crate::game::ServerGame<'_> {
     /// creative break or a tool that can't harvest the block, nor experience.
     /// Server-side, for every player.
     pub(in crate::game) fn native_loot_drops(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         context: &LootDrops<'_>,
         drops: &mut Vec<ItemStack>,
     ) {
@@ -1894,7 +2271,8 @@ impl crate::game::ServerGame<'_> {
     /// scheduled rechecks run every five ticks while open and repair lost
     /// openers. Also called by a recheck when the count is unchanged. Server-side.
     pub(in crate::game) fn native_mod_container_viewers(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         pos: [i32; 3],
         viewers: u32,
@@ -1904,7 +2282,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A server player completed an advancement, after progress was recorded.
     pub(in crate::game) fn native_player_advancement_done(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         advancement: &str,
@@ -1916,7 +2295,8 @@ impl crate::game::ServerGame<'_> {
     /// The call carries a snapshot of all criterion dates and requirement results at this mutation;
     /// no player-progress storage is borrowed while listeners run.
     pub(in crate::game) fn native_player_advancement_progress(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         call: mod_api::__private::PlayerAdvancementProgressCall<'_>,
     ) {
         self.fire_player_advancement_progress(lp, call);
@@ -1924,7 +2304,8 @@ impl crate::game::ServerGame<'_> {
     /// A server player is about to enter a bed after the sleep checks pass. Set `cancel` to keep them
     /// out. The player's state is swapped in.
     pub(in crate::game) fn native_player_bed_enter(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         pos: [i32; 3],
@@ -1947,7 +2328,8 @@ impl crate::game::ServerGame<'_> {
     /// and does not ask again; the integrated server's owner is not asked
     /// when the world's cheats are switched.
     pub(in crate::game) fn native_player_commands_sent(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         call: mod_api::__private::PlayerCommandsSentCall<'_>,
     ) {
         self.fire_player_commands_sent(lp, call);
@@ -1963,7 +2345,8 @@ impl crate::game::ServerGame<'_> {
     /// back in the inventory. State swapped in, when the player has a body.
     /// Server-side.
     pub(in crate::game) fn native_player_container_close(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         menu_type: &str,
         pos: Option<[i32; 3]>,
@@ -1984,7 +2367,8 @@ impl crate::game::ServerGame<'_> {
     /// Replacing a menu follows its close; even inside one tick, open precedes
     /// `native_player_container_close`. The player's state is swapped in. Server-side.
     pub(in crate::game) fn native_player_container_open(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         dimension: &str,
@@ -1998,7 +2382,8 @@ impl crate::game::ServerGame<'_> {
     /// duration. The player's state is not swapped in. Set `cancel` to skip starting the cooldown.
     /// Server-side.
     pub(in crate::game) fn native_player_item_cooldown(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         item: &str,
@@ -2009,7 +2394,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A server player's experience level changed, after the new level was applied.
     pub(in crate::game) fn native_player_level_change(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         from: i32,
@@ -2027,13 +2413,19 @@ impl crate::game::ServerGame<'_> {
     /// a player still get a last message. A kicked fake has already left the list
     /// and is not saved.
     /// Server-side.
-    pub fn native_player_logged_out(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: u128, name: &str) {
+    pub fn native_player_logged_out(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        player: u128,
+        name: &str,
+    ) {
         self.fire_player_logged_out(lp, player, name);
     }
     /// A server player opened a sign for editing, after the editor state was made. `front` selects the
     /// front or back side. Server-side.
     pub(in crate::game) fn native_player_open_sign(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         pos: [i32; 3],
@@ -2044,7 +2436,8 @@ impl crate::game::ServerGame<'_> {
     /// A recipe is about to be unlocked for a server player. Set `cancel` to keep it locked. The
     /// player's state is not swapped in. Server-side.
     pub(in crate::game) fn native_player_recipe_discovered(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         recipe: &str,
@@ -2065,7 +2458,8 @@ impl crate::game::ServerGame<'_> {
     /// Live state may have advanced beyond the saved snapshot; a process exit
     /// before completions are drained can prevent notification delivery.
     pub(in crate::game) fn native_player_save_to_file(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         directory: &std::path::Path,
@@ -2077,7 +2471,8 @@ impl crate::game::ServerGame<'_> {
     /// the guest through `self.lan` may find nothing during packet handling.
     /// Server-side. 276.
     pub(in crate::game) fn native_player_shield_disable(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         ticks: u32,
@@ -2088,7 +2483,8 @@ impl crate::game::ServerGame<'_> {
     /// change. `stat_type` and `stat` are ids such as `minecraft:mined` and `minecraft:stone`, and
     /// `value` the amount; all three are writable. Invalid rewrites retain the original. Set `cancel` to award nothing.
     pub(in crate::game) fn native_player_stat_award(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         stat_type: &mut String,
@@ -2110,7 +2506,8 @@ impl crate::game::ServerGame<'_> {
     /// have their own hooks; a spectator's teleport menu is not heard yet;
     /// portals and respawns are not teleports here.
     pub(in crate::game) fn native_player_teleported(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         from: [f64; 3],
@@ -2121,7 +2518,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A server player removed an entity's leash, after it was cleared.
     pub(in crate::game) fn native_player_unleash_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         entity_id: u32,
@@ -2131,7 +2529,8 @@ impl crate::game::ServerGame<'_> {
     /// A raid at `pos` changed to `state` (`triggered`, `victory`, `loss` or
     /// `stopped`). The handle identifies its owning level, even if parked.
     pub(in crate::game) fn native_raid_state_change(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         raid: mod_api::RaidRef,
         pos: [i32; 3],
         state: &str,
@@ -2140,18 +2539,28 @@ impl crate::game::ServerGame<'_> {
     }
     /// A sculk catalyst at `pos` has begun blooming after taking experience.
     /// The catalyst block state has changed. Server-side.
-    pub(in crate::game) fn native_sculk_bloom(&mut self, lp: &mut crate::game::server_side::ServerTurn, dimension: &str, pos: [i32; 3]) {
+    pub(in crate::game) fn native_sculk_bloom(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dimension: &str,
+        pos: [i32; 3],
+    ) {
         self.fire_sculk_bloom(lp, dimension, pos);
     }
     /// The server opened its worlds and is about to tick (NeoForge's
     /// `ServerStartedEvent`): every level loaded, no player joined. Where
     /// `WorldOpenReady` fired: the end of the open, before the tick loop.
-    pub fn native_server_started(&mut self, lp: &mut crate::game::server_side::ServerTurn, dedicated: bool) {
+    pub fn native_server_started(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dedicated: bool,
+    ) {
         self.fire_server_started(lp, dedicated);
     }
     /// The world's spawn point changed to `pos` in level `dimension`, facing `angle`.
     pub(in crate::game) fn native_spawn_change(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         pos: [i32; 3],
         angle: [f32; 2],
@@ -2161,7 +2570,8 @@ impl crate::game::ServerGame<'_> {
     /// The overworld clock is about to jump, from sleep or `/time`. Set
     /// `cancel` to keep `from`.
     pub(in crate::game) fn native_time_skip(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         from: i64,
         to: i64,
@@ -2182,7 +2592,8 @@ impl crate::game::ServerGame<'_> {
     /// blocks), a TNT minecart and a sulfur cube. Server-side and in single
     /// player.
     pub(in crate::game) fn native_tnt_primed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: Option<u128>,
         pos: [i32; 3],
         cancel: &mut bool,
@@ -2192,7 +2603,8 @@ impl crate::game::ServerGame<'_> {
     /// Non-cancellable collect for one villager or wandering-trader take. True when a
     /// validated answer changed the offer; observing alone leaves the input untouched.
     pub(in crate::game) fn native_trade_with_villager(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         merchant: u32,
         kind: &str,
         offer: &mut MerchantOffer,
@@ -2206,7 +2618,15 @@ impl crate::game::ServerGame<'_> {
         }
         let original = offer.try_into_api().map_err(|_| InvalidReason::Plan)?;
         let mut answer = original.clone();
-        mod_api::dispatch_trade_with_villager(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, merchant, kind, &mut answer);
+        mod_api::dispatch_trade_with_villager(
+            &mut crate::game::server_side::ServerAt {
+                g: &mut *self,
+                lp: &mut *lp,
+            },
+            merchant,
+            kind,
+            &mut answer,
+        );
         if answer == original
             && answer.price_multiplier.to_bits() == original.price_multiplier.to_bits()
         {
@@ -2223,7 +2643,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// A boat or minecart was created at `pos`, after it joined the level.
     /// `kind` is the vehicle type. Server-side.
-    pub(in crate::game) fn native_vehicle_create(&mut self, lp: &mut crate::game::server_side::ServerTurn, kind: &str, pos: [f64; 3]) {
+    pub(in crate::game) fn native_vehicle_create(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        kind: &str,
+        pos: [f64; 3],
+    ) {
         self.fire_vehicle_create(lp, kind, pos);
     }
     /// A vehicle is about to take damage from a player's attack. `kind` is
@@ -2231,7 +2656,8 @@ impl crate::game::ServerGame<'_> {
     /// to leave its damage and wobble unchanged. The attack itself still
     /// completes. Server-side.
     pub(in crate::game) fn native_vehicle_damage(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         kind: &str,
         damage: &mut f32,
         cancel: &mut bool,
@@ -2240,14 +2666,20 @@ impl crate::game::ServerGame<'_> {
     }
     /// A boat or minecart is about to be destroyed at `pos`. TNT minecarts
     /// that prime instead of breaking are not heard. Server-side.
-    pub(in crate::game) fn native_vehicle_destroy(&mut self, lp: &mut crate::game::server_side::ServerTurn, kind: &str, pos: [f64; 3]) {
+    pub(in crate::game) fn native_vehicle_destroy(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        kind: &str,
+        pos: [f64; 3],
+    ) {
         self.fire_vehicle_destroy(lp, kind, pos);
     }
     /// The server changed its weather parameters. `raining` and `thundering`
     /// are the requested final states. Set `cancel` to keep the previous
     /// weather parameters. Server-side.
     pub(in crate::game) fn native_weather_change(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         clear_ticks: i32,
         weather_ticks: i32,
@@ -2255,7 +2687,8 @@ impl crate::game::ServerGame<'_> {
         thundering: bool,
         cancel: &mut bool,
     ) {
-        self.fire_weather_change(lp, 
+        self.fire_weather_change(
+            lp,
             dimension,
             clear_ticks,
             weather_ticks,
@@ -2265,25 +2698,38 @@ impl crate::game::ServerGame<'_> {
         );
     }
     /// The dedicated server's whitelist changed to `enabled`. 305.
-    pub(in crate::game) fn native_whitelist_state_update(&mut self, lp: &mut crate::game::server_side::ServerTurn, enabled: bool) {
+    pub(in crate::game) fn native_whitelist_state_update(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        enabled: bool,
+    ) {
         self.fire_whitelist_state_update(lp, enabled);
     }
     /// The server world's border bounds changed, either immediately or when
     /// its timed size change was requested.
     pub(in crate::game) fn native_world_border_bounds_changed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         lerp_ticks: Option<i64>,
     ) {
         self.fire_world_border_bounds_changed(lp, level, lerp_ticks);
     }
     /// The server world's border center changed.
-    pub(in crate::game) fn native_world_border_center_changed(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: LevelRef) {
+    pub(in crate::game) fn native_world_border_center_changed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        level: LevelRef,
+    ) {
         self.fire_world_border_center_changed(lp, level);
     }
     /// The server completed a world save cycle. `wait` says chunk writes were
     /// flushed before returning.
-    pub(in crate::game) fn native_world_saved(&mut self, lp: &mut crate::game::server_side::ServerTurn, wait: bool) {
+    pub(in crate::game) fn native_world_saved(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        wait: bool,
+    ) {
         self.fire_world_saved(lp, wait);
     }
     /// On a server `RecipesHost::known_recipes` has no client recipe-book UI state.
@@ -2304,7 +2750,8 @@ impl crate::game::ServerGame<'_> {
     /// Whether the owner of this menu accepts button `id`. The active menu's owner
     /// decides its own IDs; the game does not impose a shared numeric range.
     pub(in crate::game) fn native_menu_button_valid(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         menu: &str,
         block: Option<&str>,
         id: i32,
@@ -2314,14 +2761,20 @@ impl crate::game::ServerGame<'_> {
     }
     /// A server broadcast line is about to be logged and sent. Change `line`
     /// or set `cancel` to drop it.
-    pub(in crate::game) fn native_broadcast_message(&self, lp: &crate::game::server_side::ServerTurn, line: &mut Text, cancel: &mut bool) {
+    pub(in crate::game) fn native_broadcast_message(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        line: &mut Text,
+        cancel: &mut bool,
+    ) {
         self.fire_broadcast_message(lp, line, cancel);
     }
     /// A hopper is about to move one item between containers, a composter's
     /// bone meal included. Set `cancel` to leave it in its source slot. A chest
     /// boat or minecart is reported at the block it is in.
     pub(in crate::game) fn native_inventory_move_item(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         source: [i32; 3],
         destination: [i32; 3],
         item: &str,

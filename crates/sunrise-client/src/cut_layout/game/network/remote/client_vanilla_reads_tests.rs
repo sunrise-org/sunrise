@@ -1034,10 +1034,8 @@ fn a_client_reads_whether_a_vehicle_shows_its_health_from_its_type() {
                                  lp: &sunrise_client_gameplay::game::ClientTurn,
                                  id: u32| {
                         game.entity(lp, id)?.shows_vehicle_health(
-                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
-                                g: game,
-                                lp,
-                            } as &dyn ClientHost,
+                            &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp }
+                                as &dyn ClientHost,
                         )
                     };
                     assert_eq!(shows(game, lp2, PLAYER), Some(true));

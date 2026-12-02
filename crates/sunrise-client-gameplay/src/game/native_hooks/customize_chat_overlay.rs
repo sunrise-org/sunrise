@@ -4,7 +4,8 @@ impl crate::game::ClientGame<'_> {
     /// The in-game chat is about to be drawn (`CustomizeGuiOverlayEvent.Chat`): `x`, `y` are its
     /// bottom-left corner in GUI pixels, which a mod may move.
     pub(in crate::game) fn native_customize_chat_overlay(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         gui_width: i32,
         gui_height: i32,
         focused: bool,

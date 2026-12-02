@@ -11,19 +11,33 @@ impl crate::game::ServerGame<'_> {
     /// `Mob.registerGoals` for entity parts attached to `goals.mob()`, with a scoped
     /// server host. Server-side.
     pub(in crate::game) fn native_register_goals(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         goals: &mut mod_api::GoalRegistrar<'_>,
     ) {
-        mod_api::dispatch_register_goals(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, goals);
+        mod_api::dispatch_register_goals(
+            &mut crate::game::server_side::ServerAt {
+                g: &mut *self,
+                lp: &mut *lp,
+            },
+            goals,
+        );
     }
 
     /// `LivingEntity.makeBrain` for entity parts attached to `behaviors.mob()`, with
     /// a scoped server host. Server-side.
     pub(in crate::game) fn native_register_behaviors(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         behaviors: &mut mod_api::BehaviorRegistrar<'_>,
     ) {
-        mod_api::dispatch_register_behaviors(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, behaviors);
+        mod_api::dispatch_register_behaviors(
+            &mut crate::game::server_side::ServerAt {
+                g: &mut *self,
+                lp: &mut *lp,
+            },
+            behaviors,
+        );
     }
 }
 
@@ -33,11 +47,16 @@ enum MobTarget<'a> {
 }
 
 impl MobTarget<'_> {
-    fn get_mut<'b>(&'b mut self, lp: &'b mut crate::game::server_side::ServerTurn, _game: &'b mut crate::game::ServerGame<'_>) -> Option<&'b mut Mob> {
+    fn get_mut<'b>(
+        &'b mut self,
+        lp: &'b mut crate::game::server_side::ServerTurn,
+        _game: &'b mut crate::game::ServerGame<'_>,
+    ) -> Option<&'b mut Mob> {
         match self {
             Self::Resident { id, join } => {
                 let idx = lp.common.lv.entities.mobs.locate(*join).filter(|&k| {
-                    lp.common.lv.entities.mobs[k].core.id == *id && !lp.common.lv.entities.mobs[k].removed
+                    lp.common.lv.entities.mobs[k].core.id == *id
+                        && !lp.common.lv.entities.mobs[k].removed
                 })?;
                 Some(&mut lp.common.lv.entities.mobs[idx])
             }
@@ -49,7 +68,10 @@ impl MobTarget<'_> {
 impl crate::game::ServerGame<'_> {
     /// Drain staged `register_goals` and `register_behaviors` queued when mobs with
     /// pending parts entered `self.entities.mobs`. O(1) when no new mobs were staged.
-    pub(in crate::game) fn flush_pending_mob_parts(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn flush_pending_mob_parts(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if !lp.common.lv.entities.mobs.has_pending_mod_parts() {
             return;
         }
@@ -69,18 +91,31 @@ impl crate::game::ServerGame<'_> {
     /// `(id, join)` in `self.entities.mobs`. Listener writes and the selector/brain apply run
     /// in one transaction; apply refuses (never recomputes) if the mob or its target
     /// selectors/brain changed while listeners ran.
-    pub fn flush_resident_mob_parts(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, join: JoinSeq) {
+    pub fn flush_resident_mob_parts(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        join: JoinSeq,
+    ) {
         lp.common.lv.entities.mobs.pop_pending_mod_part(id, join);
         self.flush_mob_parts(lp, MobTarget::Resident { id, join });
     }
 
     /// Flush staged `register_goals` and `register_behaviors` for an unjoined `Mob`
     /// owned by the caller (e.g. `create_mob_reason`, `finalize_with`, off-level loads).
-    pub fn flush_unjoined_mob_parts(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: &mut Mob) {
+    pub fn flush_unjoined_mob_parts(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mob: &mut Mob,
+    ) {
         self.flush_mob_parts(lp, MobTarget::Unjoined(mob));
     }
 
-    fn flush_mob_parts(&mut self, lp: &mut crate::game::server_side::ServerTurn, mut target: MobTarget<'_>) {
+    fn flush_mob_parts(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mut target: MobTarget<'_>,
+    ) {
         if !self.is_logical_server() {
             return;
         }
@@ -88,7 +123,11 @@ impl crate::game::ServerGame<'_> {
         self.flush_staged_behaviors(lp, &mut target);
     }
 
-    fn flush_staged_goals(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: &mut MobTarget<'_>) {
+    fn flush_staged_goals(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: &mut MobTarget<'_>,
+    ) {
         let Some((id, expected_gen, mob_id, goal_sel_gen, target_sel_gen)) =
             target.get_mut(lp, self).and_then(|mob| {
                 let expected_gen = mob.staged_parts.pending_goals.take()?;
@@ -138,7 +177,11 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    fn flush_staged_behaviors(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: &mut MobTarget<'_>) {
+    fn flush_staged_behaviors(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: &mut MobTarget<'_>,
+    ) {
         let Some((behavior_target, mob_id)) = target.get_mut(lp, self).and_then(|mob| {
             let behavior_target = mob.staged_parts.pending_behaviors.take()?;
             Some((behavior_target, mob.kind.id.clone()))
@@ -547,7 +590,8 @@ mod tests {
                         lp.common.lv.world.air,
                         "panicking host write rolled back"
                     );
-                    let mob = lp.common
+                    let mob = lp
+                        .common
                         .lv
                         .entities
                         .mobs
@@ -580,7 +624,8 @@ mod tests {
                         lp.common.lv.world.air,
                         "panicking host write still rolled back"
                     );
-                    let mob = lp.common
+                    let mob = lp
+                        .common
                         .lv
                         .entities
                         .mobs

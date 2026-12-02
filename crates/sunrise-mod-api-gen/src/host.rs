@@ -855,6 +855,14 @@ fn render_forwarders(
     } in plan
     {
         let plan_target = *target;
+        if split.is_none()
+            && matches!(
+                plan_target,
+                ForwarderTarget::ServerRef | ForwarderTarget::ClientRef
+            )
+        {
+            continue;
+        }
         if split.is_none() && matches!(target, ForwarderTarget::Client | ForwarderTarget::ClientRef)
         {
             code.push_str("#[cfg(feature = \"client\")]\n");
@@ -2359,7 +2367,9 @@ mod tests {
             }));
             let generated = crate::gameplay::host_source(&root, package).unwrap();
             let generated: String = generated.chars().filter(|ch| !ch.is_whitespace()).collect();
-            assert!(generated.contains("::native_level_can_survive(self,level,pos,state)"));
+            assert!(
+                generated.contains("::native_level_can_survive(self.g,self.lp,level,pos,state)")
+            );
         }
     }
 
@@ -2394,11 +2404,11 @@ mod tests {
             // puts before a closing `>` or `)` when it breaks a list over lines.
             let generated: String = generated.chars().filter(|ch| !ch.is_whitespace()).collect();
             let generated = generated.replace(",>", ">").replace(",)", ")");
-            assert!(
-                generated.contains(&format!("{side}>::block_state_is_suffocating(self,state)"))
-            );
             assert!(generated.contains(&format!(
-                "{side}>::block_state_correct_tool_for_drops(self,"
+                "{side}>::block_state_is_suffocating(self.g,state)"
+            )));
+            assert!(generated.contains(&format!(
+                "{side}>::block_state_correct_tool_for_drops(self.g,"
             )));
             assert!(!generated.contains(&format!("{common}::block_state_is_suffocating(")));
             assert!(!generated.contains(&format!("{common}::block_state_correct_tool_for_drops(")));

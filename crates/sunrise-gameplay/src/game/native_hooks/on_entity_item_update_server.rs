@@ -31,16 +31,20 @@ impl<'g, 'w> ItemEntityTickAccess<'g, 'w> {
         subject: mod_api::ItemEntityRef,
         index: usize,
     ) -> Self {
-        Self { at: crate::game::server_side::ServerAt { g: game, lp }, subject, index }
+        Self {
+            at: crate::game::server_side::ServerAt { g: game, lp },
+            subject,
+            index,
+        }
     }
 }
 
 impl mod_api::ItemEntityServerAccess for ItemEntityTickAccess<'_, '_> {
     fn with_view(&mut self, call: &mut dyn FnMut(mod_api::ItemEntitySubjectView<'_>)) {
-        let Some(index) = self
-            .at
-            .g
-            .native_item_entity_index(self.at.lp, self.subject, Some(self.index))
+        let Some(index) =
+            self.at
+                .g
+                .native_item_entity_index(self.at.lp, self.subject, Some(self.index))
         else {
             return;
         };
@@ -48,7 +52,8 @@ impl mod_api::ItemEntityServerAccess for ItemEntityTickAccess<'_, '_> {
         let mut data = ResidentDroppedItem {
             game: &mut *self.at.g,
             subject: self.subject,
-            index, lp: &mut *self.at.lp
+            index,
+            lp: &mut *self.at.lp,
         };
         call(mod_api::ItemEntitySubjectView::new(self.subject, &mut data));
     }
@@ -129,15 +134,18 @@ impl mod_api::ResidentItemEntity for ResidentDroppedItem<'_, '_> {
     ) -> Result<bool, mod_api::StackWriteError> {
         use sunrise_gameplay_common::game::api_values::TryIntoEngine;
         let stack = stack.try_into_engine(self.game.res.items())?;
-        self.game.journal_set_item_entity_at(&mut *self.lp, self.index, stack);
+        self.game
+            .journal_set_item_entity_at(&mut *self.lp, self.index, stack);
         Ok(true)
     }
     fn set_pickup_delay(&mut self, ticks: i32) -> bool {
-        self.game.journal_set_item_pickup_delay(&mut *self.lp, self.index, ticks);
+        self.game
+            .journal_set_item_pickup_delay(&mut *self.lp, self.index, ticks);
         true
     }
     fn set_target(&mut self, target: Option<u128>) -> bool {
-        self.game.journal_set_item_target(&mut *self.lp, 
+        self.game.journal_set_item_target(
+            &mut *self.lp,
             self.index,
             target.map(sunrise_sim::lan::playerdata::uuid_ints),
         );
@@ -161,7 +169,11 @@ impl crate::game::ServerGame<'_> {
     /// Asks the parts of the item entity at `index` of `dropped` whether its tick
     /// ends here. An item no part is attached to is told nothing: its stack is not
     /// converted and no scope is made.
-    pub(crate) fn item_update_halts(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize) -> bool {
+    pub(crate) fn item_update_halts(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+    ) -> bool {
         let item = &lp.common.lv.entities.dropped[index];
         if !mod_api::__private::item_listens(mod_api::HookId::OnEntityItemUpdate, &item.stack.item)
         {
@@ -185,7 +197,10 @@ impl crate::game::ServerGame<'_> {
         });
         canceled
     }
-    pub(crate) fn item_update_round(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> native_ticks::TickRound {
+    pub(crate) fn item_update_round(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> native_ticks::TickRound {
         let mut round = self.native_tick_round(lp);
         let merging = self.common.is_logical_server();
         // One read says whether any item part listens; with none, no stack is looked at.
@@ -221,7 +236,11 @@ pub mod on_entity_item_update_tests {
 
     /// One stack of `item` at rest on the floor, a pickup delay of 20 ticks.
     pub fn rest(
-        game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, item: &str, x: f64, z: f64,
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        item: &str,
+        x: f64,
+        z: f64,
     ) -> u32 {
         game.spawn_item(lp, ItemStack::new(item, 1), [x, 64.0, z], [0.0; 3], 20);
         game.server.ticked_entities_through = game.server.next_entity;

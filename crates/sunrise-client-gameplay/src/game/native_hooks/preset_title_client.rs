@@ -17,7 +17,12 @@ impl crate::game::ClientGame<'_> {
             })
     }
     /// Forward a mouse press to the open bound preset editor.
-    pub fn preset_editor_mouse_clicked(&self, lp: &crate::game::ClientTurn, button: i32, double_click: bool) -> bool {
+    pub fn preset_editor_mouse_clicked(
+        &self,
+        lp: &crate::game::ClientTurn,
+        button: i32,
+        double_click: bool,
+    ) -> bool {
         let Some(session) = self
             .preset_editor_title(lp)
             .and_then(|title| title.preset_editor_session())
@@ -54,7 +59,8 @@ impl crate::game::ClientGame<'_> {
         self.client.title.0 = Some(title);
     }
     pub(in crate::game) fn show_title_with_registry(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         title: sunrise_client::title::Title,
     ) {
         let answer = self

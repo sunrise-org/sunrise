@@ -9,7 +9,8 @@ impl crate::game::ServerGame<'_> {
     /// client joined with, as NeoForge fires it when `ServerPlayer` first sets
     /// it. The player is not swapped in. Server-side.
     pub(in crate::game) fn native_client_information_updated(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         player_entity_id: i32,
         name: &str,

@@ -14,7 +14,8 @@ impl crate::game::ClientGame<'_> {
     /// Once a frame, in a world or not, after Sunrise's extras and just
     /// before the frame is rendered (`RenderFrameEvent.Pre`).
     pub fn native_render_frame_pre(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         elapsed: Duration,
         world_partial_tick: f32,
         partial_tick: f32,

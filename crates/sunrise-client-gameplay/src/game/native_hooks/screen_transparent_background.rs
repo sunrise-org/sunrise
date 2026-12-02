@@ -7,7 +7,8 @@ impl crate::game::ClientGame<'_> {
     /// allowing a mod to draw its own background or apply menu background blur
     /// via `Host::apply_screen_blur`. API @API:screen_transparent_background@.
     pub(in crate::game) fn native_screen_transparent_background(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         screen: &str,
         batch: &mut HudBatch,
         canceled: &mut bool,

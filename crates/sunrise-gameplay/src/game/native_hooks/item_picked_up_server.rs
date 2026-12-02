@@ -22,7 +22,11 @@ enum PickupSlot<'a> {
 impl crate::game::ServerGame<'_> {
     /// `item_picked_up` for the acting player touching the item entity
     /// `item`: the mods' answer, `Default` when no mod listens.
-    pub(in crate::game) fn native_pickup_answer(&mut self, lp: &mut crate::game::server_side::ServerTurn, item: u32) -> TriState {
+    pub(in crate::game) fn native_pickup_answer(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        item: u32,
+    ) -> TriState {
         let mut can_pickup = TriState::Default;
         if mod_api::__private::listened(mod_api::HookId::ItemPickedUp)
             && let Some(item) = self.native_item_handle(item)
@@ -36,7 +40,11 @@ impl crate::game::ServerGame<'_> {
     /// `Inventory.add` of the ground `stack` the acting player picks up: what
     /// did not fit. An empty stack inserts nothing (`Inventory.add(EMPTY) == false`).
     /// A player with infinite materials (creative) takes all of a non-empty stack.
-    pub(in crate::game) fn native_pickup_insert(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack) -> Option<ItemStack> {
+    pub(in crate::game) fn native_pickup_insert(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+    ) -> Option<ItemStack> {
         if stack.count == 0 || &*stack.item == "minecraft:air" {
             return Some(stack.clone());
         }
@@ -49,14 +57,16 @@ impl crate::game::ServerGame<'_> {
     /// in-place mutation on return, and never resurrects an item removed from
     /// `self.common.entities.dropped`. Returns `(result, still_present_in_items, removed)`.
     fn lend_lifted_item<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         items: &mut JoinList<ItemEntity>,
         index: usize,
         notice: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> (R, bool, bool) {
         let (id, join) = (items[index].core.id, items[index].join_seq());
         let lent = items.extract(join).expect("in its pass");
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .dropped
             .put_back(lp.common.lv.entities.dropped.len(), lent);
@@ -74,7 +84,8 @@ impl crate::game::ServerGame<'_> {
     /// `original` from the item entity `item`, leaving `remaining` (`None`
     /// when all of it went in): the remainder after listener edits.
     pub(in crate::game) fn native_pickup_post(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         item: u32,
         original: &ItemStack,
         mut remaining: Option<ItemStack>,
@@ -95,7 +106,8 @@ impl crate::game::ServerGame<'_> {
     /// level meanwhile, so the mod reaches it, and one that removes it keeps it
     /// removed: the stat and criterion still run.
     pub(crate) fn native_player_pickups(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         items: &mut JoinList<ItemEntity>,
         (min, max): ([f64; 3], [f64; 3]),
         _feet: [f64; 3],
@@ -114,7 +126,8 @@ impl crate::game::ServerGame<'_> {
                 i += 1;
                 continue;
             }
-            self.native_touch_item_entity(lp, 
+            self.native_touch_item_entity(
+                lp,
                 PickupSlot::Lifted {
                     items,
                     index: &mut i,
@@ -129,13 +142,15 @@ impl crate::game::ServerGame<'_> {
     /// host player, appending `(item_id, taken)` to `taken` when a take packet
     /// should be broadcast.
     pub(in crate::game) fn native_guest_pickup(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         item_id: u32,
         player: [i32; 4],
         taken: &mut Vec<(u32, u32)>,
     ) {
-        self.native_touch_item_entity(lp, 
+        self.native_touch_item_entity(
+            lp,
             PickupSlot::Resident {
                 conn,
                 item_id,
@@ -148,8 +163,14 @@ impl crate::game::ServerGame<'_> {
     /// `ItemEntity.playerTouch` now, for the player in place (the host's own, or the guest whose
     /// turn it is), on the resident item `id`: the pickup the pass runs, with its hooks, its
     /// statistic and its take animation. The count the inventory took.
-    pub(in crate::game) fn native_touch_item_now(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) -> u32 {
-        let Some(before) = lp.common.lv
+    pub(in crate::game) fn native_touch_item_now(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> u32 {
+        let Some(before) = lp
+            .common
+            .lv
             .entities
             .dropped
             .iter()
@@ -192,7 +213,8 @@ impl crate::game::ServerGame<'_> {
         let mut items = lp.common.lv.entities.dropped.lift();
         let found = (0..items.len()).find(|&i| items[i].core.id == id);
         if let Some(mut index) = found {
-            self.native_touch_item_entity(lp, 
+            self.native_touch_item_entity(
+                lp,
                 PickupSlot::Lifted {
                     items: &mut items,
                     index: &mut index,
@@ -201,7 +223,9 @@ impl crate::game::ServerGame<'_> {
             );
         }
         self.common.put_back_dropped(&mut lp.common, items);
-        let after = lp.common.lv
+        let after = lp
+            .common
+            .lv
             .entities
             .dropped
             .iter()
@@ -212,7 +236,12 @@ impl crate::game::ServerGame<'_> {
 
     /// Unified `ItemEntity.playerTouch` sequence shared by host-player and guest
     /// pickups (matching NeoForge `ItemEntityPickupEvent.Pre` and `Post`).
-    fn native_touch_item_entity(&mut self, lp: &mut crate::game::server_side::ServerTurn, mut slot: PickupSlot<'_>, player: [i32; 4]) {
+    fn native_touch_item_entity(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mut slot: PickupSlot<'_>,
+        player: [i32; 4],
+    ) {
         let listens_pre = mod_api::__private::listened(mod_api::HookId::ItemPickedUp);
         let (id, captured, stack_revision) = match &mut slot {
             PickupSlot::Lifted { items, index } => {
@@ -237,7 +266,9 @@ impl crate::game::ServerGame<'_> {
                 if lp.common.lv.persist.removals.contains(&Target::Item(id)) {
                     return;
                 }
-                let Some(at) = lp.common.lv
+                let Some(at) = lp
+                    .common
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -263,7 +294,9 @@ impl crate::game::ServerGame<'_> {
         let answer = if listens_pre {
             let (answer, present, removed) = match &mut slot {
                 PickupSlot::Lifted { items, index } => {
-                    self.lend_lifted_item(lp, items, **index, |game, lp| game.native_pickup_answer(lp, id))
+                    self.lend_lifted_item(lp, items, **index, |game, lp| {
+                        game.native_pickup_answer(lp, id)
+                    })
                 }
                 PickupSlot::Resident { conn, .. } => {
                     let Some(answer) =
@@ -271,7 +304,9 @@ impl crate::game::ServerGame<'_> {
                     else {
                         return;
                     };
-                    let present = lp.common.lv
+                    let present = lp
+                        .common
+                        .lv
                         .entities
                         .dropped
                         .iter()
@@ -297,7 +332,9 @@ impl crate::game::ServerGame<'_> {
         let live = match &slot {
             PickupSlot::Lifted { items, index } => &items[**index],
             PickupSlot::Resident { .. } => {
-                let Some(live) = lp.common.lv
+                let Some(live) = lp
+                    .common
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -323,9 +360,9 @@ impl crate::game::ServerGame<'_> {
         let rest = match &slot {
             PickupSlot::Lifted { .. } => self.native_pickup_insert(lp, &captured),
             PickupSlot::Resident { conn, .. } => {
-                let Some(rest) =
-                    self.as_guest_here(lp, *conn, |game, lp| game.native_pickup_insert(lp, &captured))
-                else {
+                let Some(rest) = self.as_guest_here(lp, *conn, |game, lp| {
+                    game.native_pickup_insert(lp, &captured)
+                }) else {
                     return;
                 };
                 rest
@@ -350,7 +387,9 @@ impl crate::game::ServerGame<'_> {
                 match &mut slot {
                     PickupSlot::Lifted { items, index } => items[**index].stack = during,
                     PickupSlot::Resident { .. } => {
-                        if let Some(at) = lp.common.lv
+                        if let Some(at) = lp
+                            .common
+                            .lv
                             .entities
                             .dropped
                             .iter()
@@ -373,9 +412,13 @@ impl crate::game::ServerGame<'_> {
                     // the insert above. A refused turn heard nothing: what `Inventory.add` left
                     // stays the remainder, never "all of it fit".
                     let told = self
-                        .as_guest_here(lp, *conn, |game, lp| game.native_pickup_post(lp, id, &captured, rest))
+                        .as_guest_here(lp, *conn, |game, lp| {
+                            game.native_pickup_post(lp, id, &captured, rest)
+                        })
                         .unwrap_or_else(|| rest_before.clone());
-                    let present = lp.common.lv
+                    let present = lp
+                        .common
+                        .lv
                         .entities
                         .dropped
                         .iter()
@@ -389,7 +432,8 @@ impl crate::game::ServerGame<'_> {
                 let left = told.as_ref().filter(|s| s.count > 0);
                 let taken = before.saturating_sub(left.map_or(0, |s| s.count));
                 if taken > 0 {
-                    self.record_item_pickup(lp, 
+                    self.record_item_pickup(
+                        lp,
                         &slot,
                         &kind,
                         taken,
@@ -435,7 +479,9 @@ impl crate::game::ServerGame<'_> {
                 }
                 PickupSlot::Resident { taken, .. } => {
                     let mut amount = before;
-                    if let Some(at) = lp.common.lv
+                    if let Some(at) = lp
+                        .common
+                        .lv
                         .entities
                         .dropped
                         .iter()
@@ -457,7 +503,9 @@ impl crate::game::ServerGame<'_> {
             match &mut slot {
                 PickupSlot::Lifted { items, index } => items[**index].stack = rem.clone(),
                 PickupSlot::Resident { .. } => {
-                    if let Some(at) = lp.common.lv
+                    if let Some(at) = lp
+                        .common
+                        .lv
                         .entities
                         .dropped
                         .iter()
@@ -481,7 +529,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn record_item_pickup(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         slot: &PickupSlot<'_>,
         kind: &str,
         count: u32,

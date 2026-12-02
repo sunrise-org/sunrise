@@ -3,7 +3,10 @@ use super::*;
 use mod_api::{BlockEntityScope, BlockEntitySideScope};
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn server_fire_pending_block_entity_loads(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn server_fire_pending_block_entity_loads(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         self.fire_pending_block_entity_data_loads(lp);
         if !lp.common.lv.world.block_entities.has_pending_on_load() {
             return;
@@ -12,7 +15,9 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let mut remaining = lp.common.lv.world.block_entities.pending_on_load_len();
-        while let Some((pos, generation)) = lp.common.lv
+        while let Some((pos, generation)) = lp
+            .common
+            .lv
             .world
             .block_entities
             .next_on_load_in_batch(&mut remaining)
@@ -20,8 +25,7 @@ impl crate::game::ServerGame<'_> {
             if !mod_api::__private::has_part_hook(mod_api::HookId::BlockEntityOnLoad) {
                 continue;
             }
-            let Some(BlockEntity::Mod(entity)) = lp.common.lv.world.block_entities.get(&pos)
-            else {
+            let Some(BlockEntity::Mod(entity)) = lp.common.lv.world.block_entities.get(&pos) else {
                 continue;
             };
             let Some(id) = mod_api::__private::block_entity_type_key(entity.id()) else {
@@ -45,7 +49,11 @@ impl crate::game::ServerGame<'_> {
     /// A replacement can inherit a ticker slot later in the current pass.
     /// Deliver its attachment notice before lending its resident row to that tick.
     /// Returns whether the resident ticker was dispatched.
-    pub fn tick_mod_block_entity(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) -> bool {
+    pub fn tick_mod_block_entity(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> bool {
         if mod_api::__private::any_mod_disabled()
             && let Some(BlockEntity::Mod(entity)) = lp.common.lv.world.block_entities.get(&pos)
             && mod_api::__private::block_entity_owner_disabled(entity.id())

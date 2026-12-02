@@ -37,7 +37,8 @@ fn filled_slot_tooltip_replaces_lines_but_keeps_item_image_and_visibility() {
             }
             sunrise_client::tooltip_components::with_test_factories(factories, || {
                 mod_platform::__private::part_tests::install_parts_fixture(&mods).unwrap();
-                crate::game::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
+                crate::game::native_entity_refs::tests::with_client_game(|game| {
+                    game.with_here(|game, lp| {
                     let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
                     game.connect_local(lp, pipe, "tips").unwrap();
                     sunrise_level::containers::with_mod_menu_types(
@@ -167,7 +168,8 @@ fn filled_slot_tooltip_replaces_lines_but_keeps_item_image_and_visibility() {
                             }
                         },
                     );
-                }));
+                })
+                });
             });
         });
     }

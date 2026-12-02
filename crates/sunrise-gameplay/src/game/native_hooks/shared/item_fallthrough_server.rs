@@ -2,7 +2,8 @@ use super::*;
 
 impl crate::game::ServerGame<'_> {
     pub(crate) fn use_item_fallthrough(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         on_block: bool,
     ) -> Option<bool> {
@@ -19,7 +20,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// Finish all useOn handlers, including placement, before entering Item.use.
     pub(crate) fn use_target_then_item(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         hit: &sunrise_gameplay_common::game::Hit,
     ) -> sunrise_game_data::Result<bool> {
         self.server.guest_use = Some(sunrise_gameplay_common::game::GuestUse::on_block(

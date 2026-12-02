@@ -30,7 +30,8 @@ impl crate::game::ServerGame<'_> {
     /// Create's positional `contents_changed` injection for depots, packages and
     /// schematic inventories; NeoForge has no corresponding bus event.
     pub(in crate::game) fn native_contents_changed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: BlockPos,
         state: BlockStateId,
@@ -39,7 +40,9 @@ impl crate::game::ServerGame<'_> {
         if self.contents_notice_active(level, pos) {
             return;
         }
-        let observers = lp.common.lv
+        let observers = lp
+            .common
+            .lv
             .world
             .block_entities
             .contents_watches
@@ -50,7 +53,10 @@ impl crate::game::ServerGame<'_> {
             .game
             .fire_contents_changed(lp, level, pos, state, observer);
         for observer in observers.iter() {
-            let Some(entity) = notice.game.block_entity_identity(lp, level, observer.position) else {
+            let Some(entity) = notice
+                .game
+                .block_entity_identity(lp, level, observer.position)
+            else {
                 continue;
             };
             if entity.fields().generation == observer.generation {

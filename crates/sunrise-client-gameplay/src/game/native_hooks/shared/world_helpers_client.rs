@@ -83,7 +83,11 @@ impl crate::game::ClientGame<'_> {
                                 return;
                             }
                             ScreenDecision::Open => {
-                                self.apply_screen_keeping_parents(lp, Screen::Mod, Some(&parent_id));
+                                self.apply_screen_keeping_parents(
+                                    lp,
+                                    Screen::Mod,
+                                    Some(&parent_id),
+                                );
                                 return;
                             }
                         }
@@ -114,7 +118,13 @@ impl crate::game::ClientGame<'_> {
         let decision = if self.screen_hooks_heard() {
             let current = self.screen_change_view(lp, Screen::Mod);
             let none = self.screen_change_view(lp, Screen::Playing);
-            self.decide_screen(lp, &current, &screen_view_with_id(&none, "title"), true, false)
+            self.decide_screen(
+                lp,
+                &current,
+                &screen_view_with_id(&none, "title"),
+                true,
+                false,
+            )
         } else {
             ScreenDecision::Open
         };
@@ -134,7 +144,8 @@ impl crate::game::ClientGame<'_> {
 
 impl<'g> crate::game::ClientGame<'g> {
     pub(in crate::game) fn draw_gui_layer_body(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         body: &GuiLayerBody,
         vanilla: Option<&mut VanillaGuiDraw<'_, 'g>>,
@@ -151,7 +162,13 @@ impl<'g> crate::game::ClientGame<'g> {
             GuiLayerBody::Native { owner, draw } => {
                 if let Some(owner) = owner.as_ref().filter(|owner| owner.is_enabled()) {
                     let _ = owner.call("HUD layer", "gui_layer_draw", || {
-                        draw(&crate::game::client_side::ClientAtRef { g: &*self, lp: &*lp }, &mut GameDrawContext::new(&*lp, &*self, batch));
+                        draw(
+                            &crate::game::client_side::ClientAtRef {
+                                g: &*self,
+                                lp: &*lp,
+                            },
+                            &mut GameDrawContext::new(&*lp, &*self, batch),
+                        );
                     });
                 }
             }
@@ -178,7 +195,12 @@ impl<'g> crate::game::ClientGame<'g> {
     /// Draws inserted layers not drawn yet this frame, below `until` or to the end with `None`.
     /// A vanilla slot keeps its place even if its original body emits no paint.
     /// Inserted layers do not draw outside the layer walk.
-    pub fn draw_mod_gui_layers(&mut self, lp: &mut crate::game::ClientTurn, until: Option<VanillaGuiLayer>, batch: &mut HudBatch) {
+    pub fn draw_mod_gui_layers(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        until: Option<VanillaGuiLayer>,
+        batch: &mut HudBatch,
+    ) {
         let Some(next) = self.client.hud_layer_next else {
             return;
         };
@@ -200,14 +222,20 @@ impl<'g> crate::game::ClientGame<'g> {
     /// a body leaves the slot's ID, order and hooks unchanged. The original body's eligibility
     /// applies only to the original paint, including when a wrapper delegates to it.
     pub fn gui_layer(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         layer: VanillaGuiLayer,
         batch: &mut HudBatch,
-        draw: &mut dyn FnMut(&mut crate::game::ClientGame<'g>, &mut crate::game::ClientTurn, &mut HudBatch),
+        draw: &mut dyn FnMut(
+            &mut crate::game::ClientGame<'g>,
+            &mut crate::game::ClientTurn,
+            &mut HudBatch,
+        ),
     ) {
         self.draw_mod_gui_layers(lp, Some(layer), batch);
         sunrise_client::spans::time(layer.span_name(), || {
-            self.run_gui_layer(lp, 
+            self.run_gui_layer(
+                lp,
                 layer.id(),
                 batch,
                 gui_layers::order().map_or(&GuiLayerBody::Vanilla, |order| {
@@ -226,7 +254,8 @@ impl<'g> crate::game::ClientGame<'g> {
         });
     }
     pub(crate) fn run_gui_layer(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         id: &'static str,
         batch: &mut HudBatch,
         body: &GuiLayerBody,
@@ -272,12 +301,19 @@ impl GuiLayerWrapContext for GuiLayerWrapFrame<'_, '_, '_> {
     }
 
     fn with_draw(&mut self, draw: &mut dyn FnMut(&mut dyn DrawContext)) {
-        draw(&mut GameDrawContext::new(&*self.at.lp, &*self.at.g, self.batch));
+        draw(&mut GameDrawContext::new(
+            &*self.at.lp,
+            &*self.at.g,
+            self.batch,
+        ));
     }
 
     fn draw_previous(&mut self) {
-        self.at
-            .g
-            .draw_gui_layer_body(self.at.lp, self.batch, self.previous, self.vanilla.as_deref_mut());
+        self.at.g.draw_gui_layer_body(
+            self.at.lp,
+            self.batch,
+            self.previous,
+            self.vanilla.as_deref_mut(),
+        );
     }
 }

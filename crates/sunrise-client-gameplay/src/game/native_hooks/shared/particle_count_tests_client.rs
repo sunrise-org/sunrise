@@ -36,46 +36,60 @@ fn orb(at: Vec3) -> ExperienceOrb {
 #[test]
 #[ignore = "daily"]
 fn a_client_mod_counts_and_clears_particles() {
-    super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-        let host: &dyn ClientHost = &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
-        assert_eq!(host.particle_count(), 0);
-        fill(game, lp);
-        assert_eq!(game.client.pickups.0.live.len(), 1, "the pickup is live");
-        let engine = game.client.particles.0.group_count();
-        assert_eq!(engine, 5, "three flames, one starter and one guardian");
-        let host: &dyn ClientHost = &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
-        assert_eq!(host.particle_count() as usize, engine + 1);
-        // A clear asked between frames: it reads 0 at once, and the next frame clears
-        // every group without a particle tick.
-        game.client.particles.0.tracking_emitter(
-            ParticleOptions::simple(ParticleType::Crit),
-            sunrise_client::particles::TrackingTarget::Entity(0),
-            sunrise_client::particles::TrackingBody {
-                feet: [0.0; 3],
-                width: 1.0,
-                height: 1.0,
-            },
-            None,
-        );
-        assert!(host_clear(game, lp));
-        let host: &dyn ClientHost = &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
-        assert_eq!(host.particle_count(), 0);
-        game.extras_frame(lp, Duration::ZERO);
-        assert_eq!(game.client.particles.0.group_count(), 0);
-        assert!(game.client.pickups.0.live.is_empty());
-        assert!(game.client.particles.0.elder_guardians().is_empty());
-        // The emitter and the queue went too: a tick brings nothing back.
-        game.tick_particles(lp);
-        assert_eq!(game.client_particle_count(), 0);
-        // A clear asked before a particle tick lands at that tick.
-        fill(game, lp);
-        assert!(host_clear(game, lp));
-        game.tick_particles(lp);
-        assert_eq!(game.client.particles.0.group_count(), 0);
-        assert!(game.client.pickups.0.live.is_empty());
-        let host: &dyn ClientHost = &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
-        assert_eq!(host.particle_count(), 0);
-    }));
+    super::super::native_entity_refs::tests::with_client_game(|game| {
+        game.with_here(|game, lp| {
+            let host: &dyn ClientHost = &crate::game::client_side::ClientAtRef {
+                g: &*game,
+                lp: &*lp,
+            };
+            assert_eq!(host.particle_count(), 0);
+            fill(game, lp);
+            assert_eq!(game.client.pickups.0.live.len(), 1, "the pickup is live");
+            let engine = game.client.particles.0.group_count();
+            assert_eq!(engine, 5, "three flames, one starter and one guardian");
+            let host: &dyn ClientHost = &crate::game::client_side::ClientAtRef {
+                g: &*game,
+                lp: &*lp,
+            };
+            assert_eq!(host.particle_count() as usize, engine + 1);
+            // A clear asked between frames: it reads 0 at once, and the next frame clears
+            // every group without a particle tick.
+            game.client.particles.0.tracking_emitter(
+                ParticleOptions::simple(ParticleType::Crit),
+                sunrise_client::particles::TrackingTarget::Entity(0),
+                sunrise_client::particles::TrackingBody {
+                    feet: [0.0; 3],
+                    width: 1.0,
+                    height: 1.0,
+                },
+                None,
+            );
+            assert!(host_clear(game, lp));
+            let host: &dyn ClientHost = &crate::game::client_side::ClientAtRef {
+                g: &*game,
+                lp: &*lp,
+            };
+            assert_eq!(host.particle_count(), 0);
+            game.extras_frame(lp, Duration::ZERO);
+            assert_eq!(game.client.particles.0.group_count(), 0);
+            assert!(game.client.pickups.0.live.is_empty());
+            assert!(game.client.particles.0.elder_guardians().is_empty());
+            // The emitter and the queue went too: a tick brings nothing back.
+            game.tick_particles(lp);
+            assert_eq!(game.client_particle_count(), 0);
+            // A clear asked before a particle tick lands at that tick.
+            fill(game, lp);
+            assert!(host_clear(game, lp));
+            game.tick_particles(lp);
+            assert_eq!(game.client.particles.0.group_count(), 0);
+            assert!(game.client.pickups.0.live.is_empty());
+            let host: &dyn ClientHost = &crate::game::client_side::ClientAtRef {
+                g: &*game,
+                lp: &*lp,
+            };
+            assert_eq!(host.particle_count(), 0);
+        })
+    });
 }
 
 #[test]
@@ -88,52 +102,54 @@ fn a_model_callback_clear_discards_particle_geometry_already_extracted() {
     )]
     .into();
     mod_platform::testing::with_mods(mods, || {
-        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-            game.options.execution_role = super::ExecutionRole::Client;
-            fill(game, lp);
-            let camera = glam::DVec3::from_array(game.client.particles.0.camera);
-            let mut out = Vec::new();
-            game.client_particle_geometry(lp, camera, 0.0, 70.0, None, &mut out);
-            let previous = out.len();
-            assert!(previous > 0);
-            let positions: Vec<_> = out.iter().map(|v| v.pos).collect();
-            let motion = game.client.entity_motion.borrow().clone();
-            // An actual picked-up item resolves a conditional model while the
-            // preceding ordinary-particle pass has already produced geometry.
-            let renderer =
-                std::sync::Arc::get_mut(&mut game.client.client_pack.item_renderer).unwrap();
-            std::sync::Arc::make_mut(&mut renderer.models)
-                .definitions
-                .insert(
-                    "minecraft:stick".into(),
-                    sunrise_assets::item_model::ClientItem::from_json(
-                        r#"{"model":{
+        super::super::native_entity_refs::tests::with_client_game(|game| {
+            game.with_here(|game, lp| {
+                game.options.execution_role = super::ExecutionRole::Client;
+                fill(game, lp);
+                let camera = glam::DVec3::from_array(game.client.particles.0.camera);
+                let mut out = Vec::new();
+                game.client_particle_geometry(lp, camera, 0.0, 70.0, None, &mut out);
+                let previous = out.len();
+                assert!(previous > 0);
+                let positions: Vec<_> = out.iter().map(|v| v.pos).collect();
+                let motion = game.client.entity_motion.borrow().clone();
+                // An actual picked-up item resolves a conditional model while the
+                // preceding ordinary-particle pass has already produced geometry.
+                let renderer =
+                    std::sync::Arc::get_mut(&mut game.client.client_pack.item_renderer).unwrap();
+                std::sync::Arc::make_mut(&mut renderer.models)
+                    .definitions
+                    .insert(
+                        "minecraft:stick".into(),
+                        sunrise_assets::item_model::ClientItem::from_json(
+                            r#"{"model":{
                     "type":"minecraft:condition", "property":"test:clear",
                     "on_true":{"type":"minecraft:model","model":"minecraft:item/stick"},
                     "on_false":{"type":"minecraft:model","model":"minecraft:item/stick"}
                 }}"#,
-                    )
-                    .unwrap(),
+                        )
+                        .unwrap(),
+                    );
+                game.pack.item_models = std::sync::Arc::clone(&renderer.models);
+                let at = game.client.particles.0.camera;
+                let item = sunrise_sim::entities::ItemEntity::new(
+                    1,
+                    sunrise_items::items::ItemStack::new("minecraft:stick", 1),
+                    Vec3::new(at[0], at[1], at[2]),
+                    Vec3::ZERO,
+                    0.0,
                 );
-            game.pack.item_models = std::sync::Arc::clone(&renderer.models);
-            let at = game.client.particles.0.camera;
-            let item = sunrise_sim::entities::ItemEntity::new(
-                1,
-                sunrise_items::items::ItemStack::new("minecraft:stick", 1),
-                Vec3::new(at[0], at[1], at[2]),
-                Vec3::ZERO,
-                0.0,
-            );
-            game.add_pickup_toward(lp, Taken::Item(Box::new(item)), Collector::Player, at);
-            game.tick_particles(lp);
-            game.client_particle_geometry(lp, camera, 0.0, 70.0, None, &mut out);
-            assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 1);
-            assert_eq!(out.iter().map(|v| v.pos).collect::<Vec<_>>(), positions);
-            assert_eq!(&game.client.entity_motion.borrow()[..motion.len()], &motion);
-            assert_eq!(game.client_particle_count(), 0);
-            game.tick_particles(lp);
-            assert_eq!(game.client_particle_count(), 0);
-        }));
+                game.add_pickup_toward(lp, Taken::Item(Box::new(item)), Collector::Player, at);
+                game.tick_particles(lp);
+                game.client_particle_geometry(lp, camera, 0.0, 70.0, None, &mut out);
+                assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 1);
+                assert_eq!(out.iter().map(|v| v.pos).collect::<Vec<_>>(), positions);
+                assert_eq!(&game.client.entity_motion.borrow()[..motion.len()], &motion);
+                assert_eq!(game.client_particle_count(), 0);
+                game.tick_particles(lp);
+                assert_eq!(game.client_particle_count(), 0);
+            })
+        });
     });
 }
 
@@ -335,34 +351,39 @@ fn late_gui_clear_prevents_same_frame_particle_geometry_without_a_tick() {
     let mods: mod_api::Mods =
         vec![mod_api::ModEntry::new("clear_gui", Box::new(ClearInGui))].into();
     mod_platform::testing::with_mods(mods, || {
-        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-            game.options.execution_role = super::ExecutionRole::Client;
-            fill(game, lp);
-            game.extras_frame(lp, Duration::ZERO);
-            let camera = glam::DVec3::from_array(game.client.particles.0.camera);
-            let mut before = Vec::new();
-            game.client_particle_geometry(lp, camera, 0.0, 70.0, None, &mut before);
-            assert!(
-                !before.is_empty(),
-                "live guardian, pickup and ordinary particles draw"
-            );
-            game.native_render_gui_pre(lp, &mut false);
-            assert_eq!(
-                mod_api::prelude::EffectsClientHost::particle_count(
-                    &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp }
-                ),
-                0
-            );
-            let (mut after, _, _, _) =
-                game.entity_geometry(lp, camera, 0.0, None, Vec::new(), &mut Vec::new());
-            game.client_particle_geometry(lp, camera, 0.0, 70.0, None, &mut after);
-            assert!(
-                after.is_empty(),
-                "no stale pickup, guardian or ordinary quads"
-            );
-            assert_eq!(game.client_particle_count(), 0);
-            game.tick_particles(lp);
-            assert_eq!(game.client_particle_count(), 0);
-        }));
+        super::super::native_entity_refs::tests::with_client_game(|game| {
+            game.with_here(|game, lp| {
+                game.options.execution_role = super::ExecutionRole::Client;
+                fill(game, lp);
+                game.extras_frame(lp, Duration::ZERO);
+                let camera = glam::DVec3::from_array(game.client.particles.0.camera);
+                let mut before = Vec::new();
+                game.client_particle_geometry(lp, camera, 0.0, 70.0, None, &mut before);
+                assert!(
+                    !before.is_empty(),
+                    "live guardian, pickup and ordinary particles draw"
+                );
+                game.native_render_gui_pre(lp, &mut false);
+                assert_eq!(
+                    mod_api::prelude::EffectsClientHost::particle_count(
+                        &crate::game::client_side::ClientAtRef {
+                            g: &*game,
+                            lp: &*lp
+                        }
+                    ),
+                    0
+                );
+                let (mut after, _, _, _) =
+                    game.entity_geometry(lp, camera, 0.0, None, Vec::new(), &mut Vec::new());
+                game.client_particle_geometry(lp, camera, 0.0, 70.0, None, &mut after);
+                assert!(
+                    after.is_empty(),
+                    "no stale pickup, guardian or ordinary quads"
+                );
+                assert_eq!(game.client_particle_count(), 0);
+                game.tick_particles(lp);
+                assert_eq!(game.client_particle_count(), 0);
+            })
+        });
     });
 }

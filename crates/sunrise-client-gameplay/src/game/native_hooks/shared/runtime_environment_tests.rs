@@ -7,9 +7,13 @@ fn client_host_reads_current_pause_state() {
     with_client_game(|game| {
         game.with_here(|game, lp| {
             game.pause = false;
-            assert!(!mod_api::prelude::ClientViewClientHost::is_paused(&game.at_ref(lp)));
+            assert!(!mod_api::prelude::ClientViewClientHost::is_paused(
+                &game.at_ref(lp)
+            ));
             game.pause = true;
-            assert!(mod_api::prelude::ClientViewClientHost::is_paused(&game.at_ref(lp)));
+            assert!(mod_api::prelude::ClientViewClientHost::is_paused(
+                &game.at_ref(lp)
+            ));
         });
     });
 }

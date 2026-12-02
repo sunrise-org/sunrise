@@ -19,7 +19,8 @@ impl ServerGame<'_> {
     /// the row and the server host are lent sequentially, as to its tick. A hit nothing answers
     /// is refused.
     pub(in crate::game) fn hurt_general_row_scoped(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         kind: &str,
         subject: EntityRef,
         source: &HurtSource<'_>,

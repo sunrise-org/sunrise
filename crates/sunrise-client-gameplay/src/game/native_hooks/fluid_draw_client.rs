@@ -2,16 +2,23 @@ use super::*;
 
 impl crate::game::ClientGame<'_> {
     /// `stack`'s tooltip lines: the game's own, as `fluid_tooltip` listeners left them.
-    pub fn fluid_tooltip_lines(&self, lp: &crate::game::ClientTurn, stack: &FluidStack) -> Vec<(Text, u32)> {
+    pub fn fluid_tooltip_lines(
+        &self,
+        lp: &crate::game::ClientTurn,
+        stack: &FluidStack,
+    ) -> Vec<(Text, u32)> {
         let mut lines =
             sunrise_client::fluid_tooltip::lines(stack, self.options_advanced_tooltips());
         if mod_api::__private::listened(mod_api::HookId::FluidTooltip) {
             use sunrise_gameplay_common::game::api_values::{TryIntoApi, TryIntoEngine};
             if let Ok(mut snapshot) = lines.try_into_api() {
-                self.native_fluid_tooltip(lp, mod_api::__private::FluidTooltipCall {
-                    stack,
-                    lines: &mut snapshot,
-                });
+                self.native_fluid_tooltip(
+                    lp,
+                    mod_api::__private::FluidTooltipCall {
+                        stack,
+                        lines: &mut snapshot,
+                    },
+                );
                 if let Ok(replacement) = snapshot.try_into_engine(&()) {
                     lines = replacement;
                 }
@@ -22,7 +29,8 @@ impl crate::game::ClientGame<'_> {
 
     /// `stack`'s tooltip at `x`, `y`, laid out and drawn as every tooltip is.
     pub(in crate::game) fn draw_fluid_tooltip(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: &FluidStack,
         x: f32,

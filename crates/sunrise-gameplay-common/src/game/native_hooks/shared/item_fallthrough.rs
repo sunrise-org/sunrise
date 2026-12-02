@@ -3,14 +3,17 @@ use super::*;
 pub trait ItemFallthroughGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Item.use after the same hand's target passed, or for a server UseItem packet.
     fn right_click_item(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         hand: Hand,
         stack: &ItemStack,
     ) -> Option<mod_api::InteractionResult> {
         if !mod_api::__private::listened(mod_api::HookId::RightClickItem) {
             return None;
         }
-        let pos = lp.common.pl
+        let pos = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z])?
@@ -34,7 +37,9 @@ pub trait ItemFallthroughGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let (mut result, mut canceled) = (mod_api::InteractionResult::Pass, false);
         self.native_right_click_item(lp, &click, &mut result, &mut canceled);
         if canceled && instant && result.consumes_action() {
-            self.with_hand(lp, hand, |game, lp| game.side_apply_after_use_components(lp, stack));
+            self.with_hand(lp, hand, |game, lp| {
+                game.side_apply_after_use_components(lp, stack)
+            });
         }
         canceled.then_some(result)
     }

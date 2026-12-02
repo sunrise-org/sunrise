@@ -102,12 +102,14 @@ impl GameLevel {
 struct ViewDistances { furthest: f64 }
 impl ViewDistances { fn renders(&self, state: u32) -> bool { state != 2 } }
 struct CommonLevel { world: World }
-struct CommonGame { lv: Box<CommonLevel>, res: Res }
+struct CommonTurn { lv: Box<CommonLevel> }
+struct CommonGame { res: Res }
+mod game { pub struct ClientTurn { pub common: super::CommonTurn } }
 struct ClientGame { common: CommonGame }
 impl ClientGame {
     // The parts' view distances are their own test (`view_distances_are_asked_once_per_mod_block`).
-    fn has_mod_block_entity_renderers(&self) -> bool { true }
-    fn view_distances(&self) -> ViewDistances { ViewDistances { furthest: VIEW_DISTANCE } }
+    fn has_mod_block_entity_renderers(&self, _lp: &game::ClientTurn) -> bool { true }
+    fn view_distances(&self, _lp: &game::ClientTurn) -> ViewDistances { ViewDistances { furthest: VIEW_DISTANCE } }
     UNTEMPLATED
 }
 BLOCK_WRITE
@@ -197,16 +199,14 @@ fn a_carry_answer_moves_mod_and_vanilla_block_entities_alike() {
 }
 #[test]
 fn the_render_list_holds_mod_entities_of_templates_without_one() {
-    let game = ClientGame {
-        common: CommonGame {
-            lv: Box::new(CommonLevel { world: World { block_entities: Entities([((0, 64, 0), BlockEntity::Mod(0)), ((1, 64, 0), BlockEntity::Mod(0)),
-                                            ((2, 64, 0), BlockEntity::Chest(0)), ((3, 64, 0), BlockEntity::Mod(0))].into_iter().collect()) } }),
-            res: Res,
-        },
-    };
+    let game = ClientGame { common: CommonGame { res: Res } };
+    let lp = game::ClientTurn { common: CommonTurn {
+        lv: Box::new(CommonLevel { world: World { block_entities: Entities([((0, 64, 0), BlockEntity::Mod(0)), ((1, 64, 0), BlockEntity::Mod(0)),
+                                        ((2, 64, 0), BlockEntity::Chest(0)), ((3, 64, 0), BlockEntity::Mod(0))].into_iter().collect()) } }),
+    } };
     // x == 0 gives state 0 (rendered, template without an entity); x == 1 state 1 (template has one:
     // the mesher lists it); x == 3 state 2 (no registered renderer: skipped).
-    let mut listed = game.untemplated_mod_block_entities(DVec3 { x: 0.0, z: 0.0 });
+    let mut listed = game.untemplated_mod_block_entities(&lp, DVec3 { x: 0.0, z: 0.0 });
     listed.sort();
     assert_eq!(listed, vec![([0, 64, 0], 0)]);
 }

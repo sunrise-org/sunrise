@@ -6,7 +6,8 @@ impl crate::game::ServerGame<'_> {
     /// `flags` selects vanilla's neighbour, shape and client updates. A block
     /// entity block gets its block entity.
     pub fn native_set_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         pos: [i32; 3],
         state: BlockStateId,

@@ -8,7 +8,11 @@ impl crate::game::ClientGame<'_> {
         ProjectionFrame(PROJECT_VIEW.replace(self as *const Self as usize))
     }
     /// `Minecraft.setCameraEntity`: follows the local player or a tracked mob, else false.
-    pub(in crate::game) fn set_camera_entity(&mut self, lp: &mut crate::game::ClientTurn, entity: EntityRef) -> bool {
+    pub(in crate::game) fn set_camera_entity(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> bool {
         use sunrise_gameplay_common::game::commands_common::Target;
         let id = match self.native_client_entity_target(lp, entity) {
             Some(Target::Player | Target::Mob(_)) => entity.id() as i32,

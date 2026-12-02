@@ -3,7 +3,8 @@ use sunrise_gameplay_common::game::spill_common::{BlockDropEntity, BlockDrops};
 
 impl crate::game::ServerGame<'_> {
     pub fn entity_block_dropped(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         breaker: Option<u32>,
@@ -30,7 +31,8 @@ impl crate::game::ServerGame<'_> {
     /// The block entity at `key` as a player's break finds it before the removal takes it out of
     /// the world. The saved data is read only when a `block_drops` listener will want it.
     pub(in crate::game) fn live_block_entity(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         block: &str,
     ) -> Option<LiveBlockEntity> {
@@ -46,7 +48,8 @@ impl crate::game::ServerGame<'_> {
     /// state; `who` the breaker's UUID, their tool and the block entity's payload; `loot`
     /// the stacks and an experience override.
     pub(in crate::game) fn player_block_dropped(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         at: ([i32; 3], BlockStateId),
         who: (Option<u128>, Option<&ItemStack>, Option<&Compound>),
         loot: (Vec<ItemStack>, Option<u32>),
@@ -70,7 +73,8 @@ impl crate::game::ServerGame<'_> {
         })
     }
     pub(crate) fn prepare_part_break_experience(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         experience: &mut Option<u32>,

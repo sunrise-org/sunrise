@@ -4,7 +4,8 @@ impl crate::game::ClientGame<'_> {
     /// `y` are its top-left corner and `increment` the spacing to the next bar, in GUI pixels,
     /// which a mod may change; `cancel` skips drawing it.
     pub(in crate::game) fn native_customize_boss_event_progress(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         bar: &mod_api::ClientBossBar,
         x: &mut i32,
         y: &mut i32,

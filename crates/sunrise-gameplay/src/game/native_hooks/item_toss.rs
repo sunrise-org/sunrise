@@ -8,7 +8,8 @@ impl crate::game::ServerGame<'_> {
     /// it never joins the level; the items are already out of the inventory
     /// and are lost. Server-side.
     pub(in crate::game) fn native_item_toss(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         item: ItemEntityRef,
         canceled: &mut bool,

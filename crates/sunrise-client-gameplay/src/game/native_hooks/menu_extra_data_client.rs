@@ -7,7 +7,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Applies the `sunrise:menu_extra` payload sent before `OpenScreen`, or disconnects on error.
     pub(in crate::game) fn receive_menu_extra(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         data: &[u8],
     ) -> sunrise_gameplay_common::game::Result<()> {
         let Some(remote) = self.client.remote.as_mut() else {

@@ -3,7 +3,8 @@ use mod_api::SwimmingCheck;
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_ask_swim_eligibility(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         check: SwimmingCheck,
     ) -> Option<bool> {
         let uuid = lp.pl.lan_acting_uuid.or_else(|| {
@@ -13,8 +14,7 @@ impl crate::game::ServerGame<'_> {
                 .map(sunrise_sim::lan::playerdata::ints_uuid)
         })?;
         let player = self.player(lp, uuid)?;
-        if Some(player.entity().id()) != lp.common.pl.player.as_ref().map(|p| p.entity_id as u32)
-        {
+        if Some(player.entity().id()) != lp.common.pl.player.as_ref().map(|p| p.entity_id as u32) {
             return None;
         }
         let mut answer = None;

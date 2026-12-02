@@ -8,7 +8,12 @@ impl crate::game::ServerGame<'_> {
     /// Not told when the world closes, which `level_unload` and server shutdown
     /// (`server_stopping` / `server_stopped`) tell.
     /// Server-side.
-    pub fn native_chunk_unload(&mut self, lp: &mut crate::game::server_side::ServerTurn, dimension: &str, chunk: [i32; 2]) {
+    pub fn native_chunk_unload(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dimension: &str,
+        chunk: [i32; 2],
+    ) {
         self.fire_chunk_unload(lp, dimension, chunk);
         if let Some(level) = self.level(lp, dimension) {
             self.forget_composter_chunk(level.dimension(), chunk);
@@ -18,7 +23,8 @@ impl crate::game::ServerGame<'_> {
     /// Chunk `chunk` of this server level `dimension` left it, after its last save: the
     /// parts of its mod block entities are told, then the mods of the chunk.
     pub(in crate::game) fn native_chunk_and_block_entities_unload(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         chunk: [i32; 2],
     ) {

@@ -33,12 +33,16 @@ impl crate::game::ClientGame<'_> {
     /// Creative mode only: `stack` into the local player's inventory as `Inventory.add` does,
     /// each changed slot sent at once (`ServerboundSetCreativeModeSlotPacket`); what did not fit.
     pub fn player_give_creative(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         player: mod_api::PlayerRef,
         stack: &mod_api::ItemStack,
     ) -> Result<Option<mod_api::ItemStack>, mod_api::CreativeGiveError> {
         use mod_api::CreativeGiveError;
-        if self.is_logical_server() || lp.common.pl.player.is_none() || self.res.rest.get().is_none() {
+        if self.is_logical_server()
+            || lp.common.pl.player.is_none()
+            || self.res.rest.get().is_none()
+        {
             return Err(CreativeGiveError::Unavailable);
         }
         let local = self.local_player().ok_or(CreativeGiveError::Unavailable)?;
@@ -49,7 +53,10 @@ impl crate::game::ClientGame<'_> {
     }
     /// The `book_id`s of the recipes the player's recipe book holds now
     /// (the server's book on a server); empty outside a world.
-    pub(in crate::game) fn known_recipes(&mut self, lp: &mut crate::game::ClientTurn) -> Arc<[i32]> {
+    pub(in crate::game) fn known_recipes(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Arc<[i32]> {
         if lp.common.pl.player.is_none() {
             return Arc::from([]);
         }
@@ -96,7 +103,10 @@ impl crate::game::ClientGame<'_> {
             _ => None,
         }
     }
-    fn current_screen_view_for_mod_open(&self, lp: &crate::game::ClientTurn) -> mod_api::ScreenView<'_> {
+    fn current_screen_view_for_mod_open(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> mod_api::ScreenView<'_> {
         if self.screen_over_playing() {
             self.observed_screen_view(lp)
                 .unwrap_or_else(|| self.screen_change_view(lp, self.client.screen))
@@ -109,7 +119,12 @@ impl crate::game::ClientGame<'_> {
             self.screen_change_view(lp, self.client.screen)
         }
     }
-    fn open_mod_screen_inner(&mut self, lp: &mut crate::game::ClientTurn, mod_id: &str, as_child: bool) -> bool {
+    fn open_mod_screen_inner(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        mod_id: &str,
+        as_child: bool,
+    ) -> bool {
         let unavailable = self.client.renderer.0.is_none()
             || (lp.common.pl.player.is_none() && self.client.title.0.is_none())
             || self.remote_loading(lp);
@@ -182,7 +197,11 @@ impl crate::game::ClientGame<'_> {
     /// container screen, or when `screen_opening` cancels it. A `Vanilla` answer returns false
     /// too, but that screen opens in place of the container screen and the menu closes with it,
     /// as for `mod_screen_open`; the container screen then hears `screen_closing`.
-    pub fn mod_screen_open_over_menu(&mut self, lp: &mut crate::game::ClientTurn, mod_id: &str) -> bool {
+    pub fn mod_screen_open_over_menu(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        mod_id: &str,
+    ) -> bool {
         if self.client.renderer.0.is_none()
             || lp.common.pl.player.is_none()
             || self.remote_loading(lp)
@@ -192,7 +211,11 @@ impl crate::game::ClientGame<'_> {
         self.open_mod_screen_over_menu(lp, mod_id)
     }
     /// `mod_screen_open_over_menu` once a window is up: the menu kept and the transition.
-    pub fn open_mod_screen_over_menu(&mut self, lp: &mut crate::game::ClientTurn, mod_id: &str) -> bool {
+    pub fn open_mod_screen_over_menu(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        mod_id: &str,
+    ) -> bool {
         let over_sub_screen = self.mod_screen_menu().is_some();
         let kept = if over_sub_screen {
             self.mod_screen_menu()
@@ -256,7 +279,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// Opens mod `mod_id`'s screen as a child of the currently open screen, preserving the actual
     /// parent so Done/Escape returns to it. Refusal or cancellation leaves the caller intact.
-    pub fn mod_screen_open_child(&mut self, lp: &mut crate::game::ClientTurn, mod_id: &str) -> bool {
+    pub fn mod_screen_open_child(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        mod_id: &str,
+    ) -> bool {
         self.open_mod_screen_inner(lp, mod_id, true)
     }
     /// Current parent-screen stack depth (tests only).
@@ -273,7 +300,11 @@ impl crate::game::ClientGame<'_> {
     /// child-screen return semantics (`VideoSettings`, `HdrCalibration`) are accepted; others
     /// return `false` and leave the caller intact. Refusal or `screen_opening` cancellation
     /// leaves the caller intact.
-    pub fn open_vanilla_screen_child(&mut self, lp: &mut crate::game::ClientTurn, target: mod_api::ScreenTarget) -> bool {
+    pub fn open_vanilla_screen_child(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        target: mod_api::ScreenTarget,
+    ) -> bool {
         use crate::game::client_side::ParentScreen;
         use mod_api::ScreenTarget;
 
@@ -369,7 +400,12 @@ impl crate::game::ClientGame<'_> {
     /// and calls that when the season turns. The dark forest's modifier
     /// still applies to the grass set here; the swamp's noise colours
     /// replace it.
-    pub(in crate::game) fn native_biome_colors(&self, lp: &crate::game::ClientTurn, biome: &str, colors: &mut BiomeColors) {
+    pub(in crate::game) fn native_biome_colors(
+        &self,
+        lp: &crate::game::ClientTurn,
+        biome: &str,
+        colors: &mut BiomeColors,
+    ) {
         self.fire_biome_colors(lp, biome, colors);
     }
     /// Where the mod block entity at `pos` draws, for culling
@@ -381,7 +417,8 @@ impl crate::game::ClientGame<'_> {
     /// (`block_entity_view_distance`) still applies. Asked once a frame for each
     /// within its view distance (`block_entity_view_distance`) whose chunk is drawn.
     pub(in crate::game) fn native_block_entity_render_bounding_box(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         pos: [i32; 3],
         block: &str,
         state: BlockStateId,
@@ -404,7 +441,8 @@ impl crate::game::ClientGame<'_> {
     /// block's lower north-west corner, in blocks; `draw` also has the partial
     /// tick, the game time and the block's light.
     pub(in crate::game) fn native_block_entity_submit(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         pos: [i32; 3],
         block: &str,
         state: BlockStateId,
@@ -416,7 +454,8 @@ impl crate::game::ClientGame<'_> {
     /// Before an eligible targeted block's selection outline is built.
     /// Cancel skips only the default block highlight, after normal HUD and game-mode gates.
     pub(in crate::game) fn native_block_highlight(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         pos: [i32; 3],
         state: BlockStateId,
         partial: f32,
@@ -428,7 +467,8 @@ impl crate::game::ClientGame<'_> {
     /// `entity` includes its living scale/distance and optional mount scale/distance.
     /// Only finite requests in 0..=1024 blocks replace the vanilla distance.
     pub(crate) fn native_camera_distance(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         partial: f32,
         mirrored: bool,
         entity: &mod_api::client::camera::CameraEntity,
@@ -443,7 +483,11 @@ impl crate::game::ClientGame<'_> {
     /// `native_client_level_unload` follows this, as `Minecraft.setLevel`
     /// tells it after the new level is made. Client-side, on the window; the
     /// server's levels have `native_level_load`.
-    pub(crate) fn native_client_level_load(&mut self, lp: &mut crate::game::ClientTurn, dimension: &str) {
+    pub(crate) fn native_client_level_load(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        dimension: &str,
+    ) {
         self.fire_client_level_load(lp, dimension);
     }
     /// The client dropped its level for `dimension` (`LevelEvent.Unload`
@@ -451,7 +495,11 @@ impl crate::game::ClientGame<'_> {
     /// dimension's, or on leaving the server. Once for each
     /// `native_client_level_load`. Not told when the game itself quits.
     /// Client-side.
-    pub(crate) fn native_client_level_unload(&mut self, lp: &mut crate::game::ClientTurn, dimension: &str) {
+    pub(crate) fn native_client_level_unload(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        dimension: &str,
+    ) {
         self.fire_client_level_unload(lp, dimension);
     }
     /// Render-thread notification after a resource-pack reload has applied successfully.
@@ -459,12 +507,16 @@ impl crate::game::ClientGame<'_> {
     /// Selection/F3+T and server-pack reloads share this point; initial startup does not
     /// (`client_setup` is the once-only moment after the initial load).
     pub fn native_client_resources_reloaded(&mut self, lp: &mut crate::game::ClientTurn) {
-        native_client_resources_reloaded(&crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp });
+        native_client_resources_reloaded(&crate::game::client_side::ClientAt {
+            g: &mut *self,
+            lp: &mut *lp,
+        });
     }
     /// Computed world fog RGB, after ordinary effects and before upload. Title panoramas skip it.
     /// Only finite RGB components in 0..=1 are accepted; alpha and distances stay unchanged.
     pub(crate) fn native_compute_fog_color(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         partial: f32,
         camera: [f64; 3],
         fog_type: mod_api::client::fog::FogType,
@@ -475,7 +527,13 @@ impl crate::game::ClientGame<'_> {
     /// World field of view, after normal calculation and zoom and before projection/Nausea.
     /// Called for world rendering and near-plane overlays; hand/HUD FOV uses its own path.
     /// Only finite values in 1..=179 degrees replace the computed FOV.
-    pub(crate) fn native_compute_fov(&self, lp: &crate::game::ClientTurn, partial: f32, camera: [f64; 3], degrees: &mut f32) {
+    pub(crate) fn native_compute_fov(
+        &self,
+        lp: &crate::game::ClientTurn,
+        partial: f32,
+        camera: [f64; 3],
+        degrees: &mut f32,
+    ) {
         self.fire_compute_fov(lp, partial, camera, degrees);
     }
     /// A rectangle in GUI pixels, `argb` (0x78000000 is the extras' box).
@@ -491,7 +549,8 @@ impl crate::game::ClientGame<'_> {
     /// lower `limit` or raise it up to unlimited (260), `0` skips the frame's render, and
     /// below 0 keeps the game's limit.
     pub(crate) fn native_framerate_limit(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         focused: bool,
         minimized: bool,
         in_world: bool,
@@ -502,7 +561,12 @@ impl crate::game::ClientGame<'_> {
     /// After the entire installed HUD slot body (`RenderGuiLayerEvent.Post`), once
     /// with the ID from `native_gui_layer_pre`. Does not fire when Pre canceled the slot.
     /// Paint into `draw` to put something above the layer.
-    pub(crate) fn native_gui_layer_post(&self, lp: &crate::game::ClientTurn, layer: &str, draw: &mut HudBatch) {
+    pub(crate) fn native_gui_layer_post(
+        &self,
+        lp: &crate::game::ClientTurn,
+        layer: &str,
+        draw: &mut HudBatch,
+    ) {
         self.fire_gui_layer_post(lp, layer, draw);
     }
     /// Before a vanilla or registered HUD slot runs (`RenderGuiLayerEvent.Pre`), even under F1.
@@ -511,7 +575,8 @@ impl crate::game::ClientGame<'_> {
     /// keeps the slot's ID and order, but does not inherit its visibility rules; those stay
     /// in the original body. Focused chat paints separately in its screen without dispatching the HUD slot again.
     pub(crate) fn native_gui_layer_pre(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         layer: &str,
         draw: &mut HudBatch,
         canceled: &mut bool,
@@ -573,14 +638,16 @@ impl crate::game::ClientGame<'_> {
     /// Item `item`'s icon drawn at `at`, `size` GUI pixels square, when the caller has
     /// already verified `item` exists in `self.common.res.items()`.
     pub(in crate::game) fn native_item_registered(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         item: Arc<str>,
         at: [f32; 2],
         size: f32,
     ) -> bool {
         let start = batch.vertices.len();
-        self.draw_item_model(lp, 
+        self.draw_item_model(
+            lp,
             batch,
             &ItemStack {
                 item,
@@ -605,7 +672,12 @@ impl crate::game::ClientGame<'_> {
     /// (the damage bar, or a bundle's fullness already applied) and may be
     /// replaced (width `0..=13`, colour `rgb`) or set to `None` to hide it.
     /// Asked each frame a stack is drawn. Client-side.
-    pub fn native_item_bar(&self, lp: &crate::game::ClientTurn, stack: &ItemStack, bar: &mut Option<(i32, u32)>) {
+    pub fn native_item_bar(
+        &self,
+        lp: &crate::game::ClientTurn,
+        stack: &ItemStack,
+        bar: &mut Option<(i32, u32)>,
+    ) {
         self.fire_item_bar(lp, stack, bar);
     }
     /// Append an item's custom decorations after its default bar, cooldown and count.
@@ -614,7 +686,8 @@ impl crate::game::ClientGame<'_> {
     /// Runs wherever the shared item-decoration path is used (hotbar, menus, tooltips,
     /// and the other screens that draw item icons: advancements, beacon, stats, trading).
     pub(in crate::game) fn native_item_decorations(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         stack: &ItemStack,
         x: f32,
         y: f32,
@@ -626,7 +699,8 @@ impl crate::game::ClientGame<'_> {
     /// `mymod:wheel_icon`, an `item_model` of a content mod's), as `native_item_registered`
     /// draws one, when the caller has already verified `item` exists in `self.common.res.items()`.
     pub(in crate::game) fn native_item_model(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         item: Arc<str>,
         model: &str,
@@ -657,7 +731,8 @@ impl crate::game::ClientGame<'_> {
     /// `size` GUI pixels square, when the caller has already verified `stack.item`
     /// exists in `self.common.res.items()`. False for an empty stack (air or count 0).
     pub(in crate::game) fn native_item_stack_registered(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: &ItemStack,
         at: [f32; 2],
@@ -691,20 +766,28 @@ impl crate::game::ClientGame<'_> {
     /// The client half of `MapDecorationType` and `addDecoration`: a type
     /// registered on the server and saved in the map's data is not here.
     pub(crate) fn native_map_decorations(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         map: &mod_api::MapInfo<'_>,
         decorations: &mut Vec<mod_api::MapDecoration>,
     ) {
         self.fire_map_decorations(lp, map, decorations);
     }
     /// An accepted raw button event finished dispatch, including a screen handler's early return.
-    pub(crate) fn native_mouse_button_post(&mut self, lp: &mut crate::game::ClientTurn, button: i32, pressed: bool, modifiers: u32) {
+    pub(crate) fn native_mouse_button_post(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        button: i32,
+        pressed: bool,
+        modifiers: u32,
+    ) {
         self.fire_mouse_button_post(lp, button, pressed, modifiers);
     }
     /// Raw mouse button input on any screen, before dispatch; cancel skips dispatch and Post.
     /// Button/modifiers use the same GLFW encoding as screen hooks. Synthetic clicks skip it.
     pub(crate) fn native_mouse_button_pre(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         button: i32,
         pressed: bool,
         modifiers: u32,
@@ -716,7 +799,8 @@ impl crate::game::ClientGame<'_> {
     /// `scroll` is scaled x/y, `accumulated` whole x/y steps, `buttons` left/middle/right,
     /// and `cursor` the GUI position. Cancel skips gameplay scrolling.
     pub(crate) fn native_mouse_scrolling(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         scroll: [f64; 2],
         accumulated: [i32; 2],
         buttons: [bool; 3],
@@ -724,7 +808,15 @@ impl crate::game::ClientGame<'_> {
         modifiers: u32,
         canceled: &mut bool,
     ) {
-        self.fire_mouse_scrolling(lp, scroll, accumulated, buttons, cursor, modifiers, canceled);
+        self.fire_mouse_scrolling(
+            lp,
+            scroll,
+            accumulated,
+            buttons,
+            cursor,
+            modifiers,
+            canceled,
+        );
     }
     /// Choose this client's music, once a client tick: `music` and `volume`
     /// hold what vanilla chose (`Minecraft.getSituationalMusic` and
@@ -734,7 +826,12 @@ impl crate::game::ClientGame<'_> {
     /// `Music::new("mymod:music.spring", 1200, 6000, false)` (the delays in
     /// ticks between songs, and whether it cuts off a different song playing),
     /// None to keep vanilla's quiet, or change `volume` (0 to 1) to fade it.
-    pub(crate) fn native_music(&self, lp: &crate::game::ClientTurn, music: &mut Option<Music>, volume: &mut f32) {
+    pub(crate) fn native_music(
+        &self,
+        lp: &crate::game::ClientTurn,
+        music: &mut Option<Music>,
+        volume: &mut f32,
+    ) {
         self.fire_music(lp, music, volume);
     }
     /// The tracks to play over (or instead of) the music on this client,
@@ -745,12 +842,21 @@ impl crate::game::ClientGame<'_> {
     /// piece from the start, the silent ones at volume 0, and raise them (a
     /// fuller arrangement as a village grows). Their sound events should be
     /// `stream: true` in `sounds.json`.
-    pub(crate) fn native_music_layers(&self, lp: &crate::game::ClientTurn, layers: &mut Vec<MusicLayer>) {
+    pub(crate) fn native_music_layers(
+        &self,
+        lp: &crate::game::ClientTurn,
+        layers: &mut Vec<MusicLayer>,
+    ) {
         self.fire_music_layers(lp, layers);
     }
     /// The player did `event` on mod `mod_id`'s panel (`panel_items`):
     /// act on it when it is yours.
-    pub(crate) fn native_panel_event(&mut self, lp: &mut crate::game::ClientTurn, mod_id: &str, event: &PanelEvent) {
+    pub(crate) fn native_panel_event(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        mod_id: &str,
+        event: &PanelEvent,
+    ) {
         self.fire_panel_event(lp, mod_id, event);
     }
     /// A quad of corners `points` (in order round it) in GUI pixels, `argb`:
@@ -774,7 +880,11 @@ impl crate::game::ClientGame<'_> {
     /// the server stopped sending them and the window is back on its own
     /// recipes. A recipe the
     /// window's own recipe book doesn't know has `book_id` -1. Client-side.
-    pub(in crate::game) fn native_recipes_received(&mut self, lp: &mut crate::game::ClientTurn, recipe_types: &[String]) {
+    pub(in crate::game) fn native_recipes_received(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        recipe_types: &[String],
+    ) {
         self.fire_recipes_received(lp, recipe_types);
     }
     /// The client's own commands (`RegisterClientCommandsEvent`), which
@@ -784,7 +894,8 @@ impl crate::game::ClientGame<'_> {
     /// the game already has keeps that command's behaviour. A client command
     /// has no operator level: one with a nonzero level is left out.
     pub(in crate::game) fn native_register_client_commands(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         commands: &mut Vec<mod_api::Answered<mod_api::ClientCommandRegistration>>,
     ) {
         self.fire_register_client_commands(lp, commands);
@@ -793,7 +904,8 @@ impl crate::game::ClientGame<'_> {
     /// option, before upload. Title panoramas skip it. Invalid color or distance values retain the
     /// original whole fog.
     pub(crate) fn native_render_fog(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         partial: f32,
         camera: [f64; 3],
         fog_type: mod_api::client::fog::FogType,
@@ -836,7 +948,8 @@ impl crate::game::ClientGame<'_> {
     /// backspace. Same screens as the key press, and it fires with no text box
     /// focused (there is nothing to take the character then).
     pub(in crate::game) fn native_screen_char_typed_pre(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         screen: &ScreenView<'_>,
         c: char,
         modifiers: u32,
@@ -868,7 +981,8 @@ impl crate::game::ClientGame<'_> {
     /// are GLFW's separate char callback and still come; see
     /// `native_screen_char_typed_pre`.
     pub fn native_screen_key_pressed_pre(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         screen: &ScreenView<'_>,
         key: &str,
         repeat: bool,
@@ -880,7 +994,8 @@ impl crate::game::ClientGame<'_> {
     /// Before an open screen handles a named key's release (same screen gate as key presses).
     /// Cancel bypasses screen handling; physical keys and mapped keyboard hold/toggle state release.
     pub(in crate::game) fn native_screen_key_released_pre(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         screen: &ScreenView<'_>,
         key: &str,
         modifiers: u32,
@@ -910,14 +1025,16 @@ impl crate::game::ClientGame<'_> {
     /// click there stays the game's own. A gamepad click or a click the
     /// keyboard's focus sends is not the mouse and fires nothing.
     pub(in crate::game) fn native_screen_mouse_button_pressed_pre(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         screen: &ScreenView<'_>,
         button: i32,
         modifiers: u32,
         double_click: bool,
         canceled: &mut bool,
     ) {
-        self.fire_screen_mouse_button_pressed_pre(lp, 
+        self.fire_screen_mouse_button_pressed_pre(
+            lp,
             screen,
             button,
             modifiers,
@@ -938,7 +1055,8 @@ impl crate::game::ClientGame<'_> {
     /// does in vanilla, and no guard here un-cancels it. Same screens as the
     /// press; a press that opened another screen ends on that one.
     pub(in crate::game) fn native_screen_mouse_button_released_pre(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         screen: &ScreenView<'_>,
         button: i32,
         modifiers: u32,
@@ -950,7 +1068,8 @@ impl crate::game::ClientGame<'_> {
     /// The pointer moved over the open screen (`Screen.mouseMoved`): before the drag hook
     /// of the same move. Cancel keeps the new cursor position and skips the rest of the move.
     pub(in crate::game) fn native_screen_mouse_moved_pre(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         screen: &ScreenView<'_>,
         delta: [f32; 2],
         modifiers: u32,
@@ -963,7 +1082,8 @@ impl crate::game::ClientGame<'_> {
     /// `MouseHandler.onDrop` with the whole drop): `paths` are the operating system's, in its
     /// order. Observe only.
     pub(in crate::game) fn native_screen_files_dropped(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         screen: &ScreenView<'_>,
         paths: &[std::path::PathBuf],
     ) {
@@ -971,7 +1091,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Raw device motion while the open mod screen holds the pointer grab.
     pub(in crate::game) fn native_screen_pointer_motion(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         screen: &ScreenView<'_>,
         delta: [f64; 2],
     ) {
@@ -981,7 +1102,8 @@ impl crate::game::ClientGame<'_> {
     /// `screen.mouse` is the current GUI position; `delta` is its GUI-space movement.
     /// Cancel keeps the new cursor position but skips all screen drag handlers.
     pub(in crate::game) fn native_screen_mouse_dragged_pre(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         screen: &ScreenView<'_>,
         button: i32,
         delta: [f32; 2],
@@ -1015,7 +1137,8 @@ impl crate::game::ClientGame<'_> {
     /// own. A wheel a gamepad or the keyboard's focus sends is not the mouse
     /// and fires nothing.
     pub(in crate::game) fn native_screen_mouse_scrolled_pre(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         screen: &ScreenView<'_>,
         scroll: [f64; 2],
         modifiers: u32,
@@ -1041,7 +1164,12 @@ impl crate::game::ClientGame<'_> {
     /// screens (`title`, `world_select`, `world_create`, `multiplayer`…) fire
     /// it too, their `screen.id` from the title state machine and the whole
     /// window their `rect`, when no dialog or prompt covers them.
-    pub fn native_screen_render_post(&self, lp: &crate::game::ClientTurn, draw: &mut HudBatch, screen: &ScreenView<'_>) {
+    pub fn native_screen_render_post(
+        &self,
+        lp: &crate::game::ClientTurn,
+        draw: &mut HudBatch,
+        screen: &ScreenView<'_>,
+    ) {
         self.fire_screen_render_post(lp, draw, screen);
     }
     /// The GUI's size in GUI pixels, width then height.
@@ -1118,7 +1246,8 @@ impl crate::game::ClientGame<'_> {
     /// the stack hides its tooltip or for a crossbow's loaded projectile. `context` shares
     /// the player, flags and vanilla client-level tick rate with component tooltip appenders.
     pub(crate) fn native_tooltip(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         stack: &ItemStack,
         context: &mod_api::TooltipAppendContext,
         lines: &mut Vec<(Text, u32)>,
@@ -1131,7 +1260,8 @@ impl crate::game::ClientGame<'_> {
     /// `render_tooltip_gather_components` runs. Answer `None` to leave the vanilla tooltip
     /// component unchanged. Client-side.
     pub(in crate::game) fn native_tooltip_image(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         stack: &ItemStack,
         component: &mut Option<mod_api::TooltipComponent>,
     ) {
@@ -1139,7 +1269,12 @@ impl crate::game::ClientGame<'_> {
     }
     /// The world frame's local visual sources. Push requests; Sunrise validates
     /// and limits them before rendering. Called only while a world is visible.
-    pub(crate) fn native_visuals(&self, lp: &crate::game::ClientTurn, rims: &mut Vec<BlockRim>, lights: &mut Vec<ColoredLight>) {
+    pub(crate) fn native_visuals(
+        &self,
+        lp: &crate::game::ClientTurn,
+        rims: &mut Vec<BlockRim>,
+        lights: &mut Vec<ColoredLight>,
+    ) {
         self.fire_visuals(lp, rims, lights);
     }
     /// Shows the panel beside container screens with these items (at most
@@ -1163,7 +1298,12 @@ impl crate::game::ClientGame<'_> {
     /// crafting table's. `all` places as many as the items allow, as with
     /// Shift. Refused while no such screen is open and for a recipe the
     /// player's book doesn't hold; one missing items shows as a ghost.
-    pub(in crate::game) fn place_recipe(&mut self, lp: &mut crate::game::ClientTurn, book_id: i32, all: bool) -> Result<(), String> {
+    pub(in crate::game) fn place_recipe(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        book_id: i32,
+        all: bool,
+    ) -> Result<(), String> {
         self.recipe_place(lp, book_id, all)
     }
     /// The open menu's title (the block's name, or the one it was given),
@@ -1172,7 +1312,11 @@ impl crate::game::ClientGame<'_> {
         self.remote_menu_title().map(|t| t.plain())
     }
     /// Transfer a viewer recipe without learning it.
-    pub(in crate::game) fn transfer_recipe(&mut self, lp: &mut crate::game::ClientTurn, book_id: i32) {
+    pub(in crate::game) fn transfer_recipe(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        book_id: i32,
+    ) {
         self.transfer_viewer_recipe(lp, book_id);
     }
 }

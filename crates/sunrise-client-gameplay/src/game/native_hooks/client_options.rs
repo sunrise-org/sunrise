@@ -13,30 +13,32 @@ pub(in crate::game) mod tests {
     #[ignore = "daily"]
     fn a_vsync_change_during_a_frame_waits_for_the_renderer() {
         use mod_api::prelude::ClientOptionsClientHost;
-        crate::game::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-            assert!(game.client.renderer.0.is_none());
-            ClientOptionsClientHost::set_session_vsync(&mut game.at(lp), Some(false));
-            assert!(
-                !game.client.present_mode_pending,
-                "no frame runs: nothing waits"
-            );
-            game.client
-                .render_snapshot
-                .set(Some(crate::game::RenderSnapshot {
-                    framebuffer: [800, 600],
-                    prepared_generation: None,
-                    staged_prepared_draws: 0,
-                }));
-            ClientOptionsClientHost::set_session_vsync(&mut game.at(lp), Some(true));
-            assert!(game.client.present_mode_pending);
-            assert!(ClientOptionsClientHost::graphics_options(&game.at_ref(lp)).vsync);
-            game.client.render_snapshot.set(None);
-            game.apply_pending_present_mode();
-            assert!(
-                !game.client.present_mode_pending,
-                "applied once the frame ends"
-            );
-        }));
+        crate::game::native_entity_refs::tests::with_client_game(|game| {
+            game.with_here(|game, lp| {
+                assert!(game.client.renderer.0.is_none());
+                ClientOptionsClientHost::set_session_vsync(&mut game.at(lp), Some(false));
+                assert!(
+                    !game.client.present_mode_pending,
+                    "no frame runs: nothing waits"
+                );
+                game.client
+                    .render_snapshot
+                    .set(Some(crate::game::RenderSnapshot {
+                        framebuffer: [800, 600],
+                        prepared_generation: None,
+                        staged_prepared_draws: 0,
+                    }));
+                ClientOptionsClientHost::set_session_vsync(&mut game.at(lp), Some(true));
+                assert!(game.client.present_mode_pending);
+                assert!(ClientOptionsClientHost::graphics_options(&game.at_ref(lp)).vsync);
+                game.client.render_snapshot.set(None);
+                game.apply_pending_present_mode();
+                assert!(
+                    !game.client.present_mode_pending,
+                    "applied once the frame ends"
+                );
+            })
+        });
     }
 
     /// The creative inventory's exclusion areas (its tab rows) are read during a frame, while
@@ -44,24 +46,26 @@ pub(in crate::game) mod tests {
     #[test]
     #[ignore = "daily"]
     fn screen_exclusion_is_read_during_a_frame() {
-        crate::game::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-            game.client.screen = sunrise_gameplay_common::game::Screen::Creative;
-            assert!(game.screen_exclusion(lp).is_empty(), "no window, no screen");
-            game.client
-                .render_snapshot
-                .set(Some(crate::game::RenderSnapshot {
-                    framebuffer: [800, 600],
-                    prepared_generation: None,
-                    staged_prepared_draws: 0,
-                }));
-            let batch = sunrise_client::hud::HudBatch::new(
-                [800, 600],
-                game.client.settings.gui_scale_inputs(),
-            );
-            let own = game.screen_own_exclusion(lp, &batch);
-            assert!(!own.is_empty());
-            assert_eq!(game.screen_exclusion(lp), own);
-        }));
+        crate::game::native_entity_refs::tests::with_client_game(|game| {
+            game.with_here(|game, lp| {
+                game.client.screen = sunrise_gameplay_common::game::Screen::Creative;
+                assert!(game.screen_exclusion(lp).is_empty(), "no window, no screen");
+                game.client
+                    .render_snapshot
+                    .set(Some(crate::game::RenderSnapshot {
+                        framebuffer: [800, 600],
+                        prepared_generation: None,
+                        staged_prepared_draws: 0,
+                    }));
+                let batch = sunrise_client::hud::HudBatch::new(
+                    [800, 600],
+                    game.client.settings.gui_scale_inputs(),
+                );
+                let own = game.screen_own_exclusion(lp, &batch);
+                assert!(!own.is_empty());
+                assert_eq!(game.screen_exclusion(lp), own);
+            })
+        });
     }
 
     /// Session-only VSync, clouds and view bobbing take effect in the host's reads and never reach
@@ -72,61 +76,69 @@ pub(in crate::game) mod tests {
     #[ignore = "daily"]
     fn session_video_options_take_effect_without_being_saved() {
         use mod_api::{CloudStatus, prelude::ClientOptionsClientHost};
-        crate::game::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-            game.client.settings.vsync = true;
-            game.client.settings.clouds = "true".into();
-            game.client.settings.view_bobbing = true;
-            assert!(ClientOptionsClientHost::graphics_options(&game.at_ref(lp)).vsync);
-            assert!(ClientOptionsClientHost::graphics_options(&game.at_ref(lp)).view_bobbing);
-            assert_eq!(
-                ClientOptionsClientHost::cloud_status(&game.at_ref(lp)),
-                CloudStatus::Fancy
-            );
+        crate::game::native_entity_refs::tests::with_client_game(|game| {
+            game.with_here(|game, lp| {
+                game.client.settings.vsync = true;
+                game.client.settings.clouds = "true".into();
+                game.client.settings.view_bobbing = true;
+                assert!(ClientOptionsClientHost::graphics_options(&game.at_ref(lp)).vsync);
+                assert!(ClientOptionsClientHost::graphics_options(&game.at_ref(lp)).view_bobbing);
+                assert_eq!(
+                    ClientOptionsClientHost::cloud_status(&game.at_ref(lp)),
+                    CloudStatus::Fancy
+                );
 
-            ClientOptionsClientHost::set_session_vsync(&mut game.at(lp), Some(false));
-            ClientOptionsClientHost::set_session_clouds(&mut game.at(lp), Some(CloudStatus::Fast));
-            ClientOptionsClientHost::set_session_view_bobbing(&mut game.at(lp), Some(false));
-            assert!(!ClientOptionsClientHost::graphics_options(&game.at_ref(lp)).vsync);
-            assert!(!ClientOptionsClientHost::graphics_options(&game.at_ref(lp)).view_bobbing);
-            assert_eq!(
-                ClientOptionsClientHost::cloud_status(&game.at_ref(lp)),
-                CloudStatus::Fast
-            );
-            assert!(game.client.settings.vsync);
-            assert_eq!(game.client.settings.clouds, "true");
-            assert!(game.client.settings.view_bobbing);
-            let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("options.txt");
-            game.client.settings.save(&path);
-            let saved = std::fs::read_to_string(&path).unwrap();
-            assert!(
-                saved.lines().any(|line| line == "enableVsync:true"),
-                "{saved}"
-            );
-            assert!(
-                saved.lines().any(|line| {
-                    line.strip_prefix("renderClouds:")
-                        .is_some_and(|value| value.trim_matches('"') == "true")
-                }),
-                "{saved}"
-            );
-            assert!(saved.lines().any(|line| line == "bobView:true"), "{saved}");
+                ClientOptionsClientHost::set_session_vsync(&mut game.at(lp), Some(false));
+                ClientOptionsClientHost::set_session_clouds(
+                    &mut game.at(lp),
+                    Some(CloudStatus::Fast),
+                );
+                ClientOptionsClientHost::set_session_view_bobbing(&mut game.at(lp), Some(false));
+                assert!(!ClientOptionsClientHost::graphics_options(&game.at_ref(lp)).vsync);
+                assert!(!ClientOptionsClientHost::graphics_options(&game.at_ref(lp)).view_bobbing);
+                assert_eq!(
+                    ClientOptionsClientHost::cloud_status(&game.at_ref(lp)),
+                    CloudStatus::Fast
+                );
+                assert!(game.client.settings.vsync);
+                assert_eq!(game.client.settings.clouds, "true");
+                assert!(game.client.settings.view_bobbing);
+                let dir = tempfile::tempdir().unwrap();
+                let path = dir.path().join("options.txt");
+                game.client.settings.save(&path);
+                let saved = std::fs::read_to_string(&path).unwrap();
+                assert!(
+                    saved.lines().any(|line| line == "enableVsync:true"),
+                    "{saved}"
+                );
+                assert!(
+                    saved.lines().any(|line| {
+                        line.strip_prefix("renderClouds:")
+                            .is_some_and(|value| value.trim_matches('"') == "true")
+                    }),
+                    "{saved}"
+                );
+                assert!(saved.lines().any(|line| line == "bobView:true"), "{saved}");
 
-            ClientOptionsClientHost::set_session_clouds(&mut game.at(lp), Some(CloudStatus::Off));
-            assert_eq!(
-                ClientOptionsClientHost::cloud_status(&game.at_ref(lp)),
-                CloudStatus::Off
-            );
-            ClientOptionsClientHost::set_session_vsync(&mut game.at(lp), None);
-            ClientOptionsClientHost::set_session_clouds(&mut game.at(lp), None);
-            ClientOptionsClientHost::set_session_view_bobbing(&mut game.at(lp), None);
-            assert!(ClientOptionsClientHost::graphics_options(&game.at_ref(lp)).vsync);
-            assert!(ClientOptionsClientHost::graphics_options(&game.at_ref(lp)).view_bobbing);
-            assert_eq!(
-                ClientOptionsClientHost::cloud_status(&game.at_ref(lp)),
-                CloudStatus::Fancy
-            );
-        }));
+                ClientOptionsClientHost::set_session_clouds(
+                    &mut game.at(lp),
+                    Some(CloudStatus::Off),
+                );
+                assert_eq!(
+                    ClientOptionsClientHost::cloud_status(&game.at_ref(lp)),
+                    CloudStatus::Off
+                );
+                ClientOptionsClientHost::set_session_vsync(&mut game.at(lp), None);
+                ClientOptionsClientHost::set_session_clouds(&mut game.at(lp), None);
+                ClientOptionsClientHost::set_session_view_bobbing(&mut game.at(lp), None);
+                assert!(ClientOptionsClientHost::graphics_options(&game.at_ref(lp)).vsync);
+                assert!(ClientOptionsClientHost::graphics_options(&game.at_ref(lp)).view_bobbing);
+                assert_eq!(
+                    ClientOptionsClientHost::cloud_status(&game.at_ref(lp)),
+                    CloudStatus::Fancy
+                );
+            })
+        });
     }
 
     #[test]
