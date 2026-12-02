@@ -47,7 +47,7 @@ use sunrise_world::registry::BlockStateId;
 pub use sunrise_gameplay_common::game::commands_common::*;
 
 macro_rules! target_entity_mut {
-    ($game:expr, $target:expr, $e:ident => $body:expr) => {{
+    ($lp:expr; $game:expr, $target:expr, $e:ident => $body:expr) => {{
         use super::entity::Entity as _;
         let handle = $game.entity_handles().find(|h| {
             super::entity::with_entity!($game, *h, entity => entity.selector_target() == Some($target))
@@ -884,7 +884,7 @@ impl crate::game::ServerGame<'_> {
             Target::Hook(_) | Target::DragonPart(_) | Target::Knot(_) => {}
         }
         if !matches!(t, Target::Player | Target::Guest(_) | Target::Mob(_)) {
-            target_entity_mut!(self, t, entity => {
+            target_entity_mut!(lp; self, t, entity => {
                 let velocity = entity.velocity_mut();
                 *velocity = teleport_velocity(*velocity, relative, false);
             });

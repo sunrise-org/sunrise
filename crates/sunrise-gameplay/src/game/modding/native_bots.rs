@@ -84,7 +84,7 @@ impl crate::game::ServerGame<'_> {
             self.level_suffocation(),
         );
         let sprinting = sprints(&input) && !body.item_use_slows_sprint;
-        let mut side = server_game_side!(self);
+        let mut side = server_game_side!(lp; self);
         if let Some(conn) = unswapped {
             let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
             side.player_equipment = acting_equipment!(guest);

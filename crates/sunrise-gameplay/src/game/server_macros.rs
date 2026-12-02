@@ -1,6 +1,6 @@
 #[allow(unused_macros)]
 macro_rules! server_world_items {
-    ($s:ident) => {
+    ($s:expr) => {
         match (&$s.common.server_items, $s.server.world_tables.0.as_ref()) {
             (Some(items), _) => &**items,
             (None, Some(t)) => &t.items,
@@ -11,7 +11,7 @@ macro_rules! server_world_items {
 
 #[allow(unused_macros)]
 macro_rules! server_world_recipes {
-    ($s:ident) => {
+    ($s:expr) => {
         match $s.server.world_tables.0.as_ref() {
             Some(t) => &t.recipes,
             None => $s.common.res.recipes(),
@@ -21,7 +21,7 @@ macro_rules! server_world_recipes {
 
 #[allow(unused_macros)]
 macro_rules! server_world_stations {
-    ($s:ident) => {
+    ($s:expr) => {
         match $s.server.world_tables.0.as_ref() {
             Some(t) => &t.stations,
             None => $s.common.res.stations(),
@@ -32,9 +32,9 @@ macro_rules! server_world_stations {
 /// Direct `self.server` borrows leave sibling fields available for ordered ticks.
 #[allow(unused_macros)]
 macro_rules! server_game_side {
-    ($s:expr) => {{
+    ($lp:expr; $s:expr) => {{
         let level = $s.common.native_lifecycle.epoch().and_then(|epoch| {
-            let key = $s.common.lv.dim.key();
+            let key = $lp.common.lv.dim.key();
             let id = mod_api::__private::dimension_id(key)?;
             Some(mod_api::LevelRef::with_generation(
                 epoch,
@@ -42,9 +42,9 @@ macro_rules! server_game_side {
                 $s.server.levels.0.runtime.generation_of(id),
             ))
         });
-        let player_uuid = $s.server.pl.lan_acting_uuid;
+        let player_uuid = $lp.pl.lan_acting_uuid;
         let session_lock = $s.server.session_lock.0.is_some();
-        sunrise_gameplay_common::game_side!(
+        sunrise_gameplay_common::game_side!($lp.common; 
             $s.common,
             (player_uuid, level, session_lock),
             $s.common.level.enabled_features.as_arc(),
@@ -55,7 +55,7 @@ macro_rules! server_game_side {
 }
 
 macro_rules! world_paintings {
-    ($s:ident) => {
+    ($s:expr) => {
         match $s.server.world_tables.0.as_ref() {
             Some(tables) => &tables.painting_variants,
             None => &$s.common.painting_variants,
@@ -64,7 +64,7 @@ macro_rules! world_paintings {
 }
 
 macro_rules! world_variants {
-    ($s:ident) => {
+    ($s:expr) => {
         match $s.server.world_tables.0.as_ref() {
             Some(tables) => &*tables.variants,
             None => $s.common.res.variants(),
@@ -73,25 +73,25 @@ macro_rules! world_variants {
 }
 
 macro_rules! world_items {
-    ($s:ident) => {
+    ($s:expr) => {
         server_world_items!($s)
     };
 }
 
 macro_rules! world_recipes {
-    ($s:ident) => {
+    ($s:expr) => {
         server_world_recipes!($s)
     };
 }
 
 macro_rules! world_stations {
-    ($s:ident) => {
+    ($s:expr) => {
         server_world_stations!($s)
     };
 }
 
 macro_rules! game_side {
-    ($s:expr) => {
-        server_game_side!($s)
+    ($lp:expr; $s:expr) => {
+        server_game_side!($lp; $s)
     };
 }

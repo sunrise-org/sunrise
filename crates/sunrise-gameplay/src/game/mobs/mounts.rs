@@ -441,7 +441,7 @@ impl ServerGame<'_> {
         if m.health < m.attrs.max_health && heal > 0.0 {
             m.heal(
                 &self.common.loop_context,
-                &|| crate::game::entity_server::hit_reads_of!(self),
+                &|| crate::game::entity_server::hit_reads_of!(lp; self),
                 heal,
             );
             used = true;
@@ -976,7 +976,7 @@ impl ServerGame<'_> {
                 {
                     break;
                 }
-                let level = crate::game::entity_server::damage_level_of!(
+                let level = crate::game::entity_server::damage_level_of!(lp; 
                     self,
                     &sunrise_sim::health::NO_ATTACK,
                     no_push,
@@ -1013,7 +1013,7 @@ impl ServerGame<'_> {
         let Some(player) = self.common.pl.player.as_mut() else {
             return;
         };
-        let side = server_game_side!(self);
+        let side = server_game_side!(lp; self);
         let _ = MotionWorld {
             side: &side,
             entities: &[],

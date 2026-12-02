@@ -177,20 +177,18 @@ impl Rideable for minecarts::Minecart {
 
 /// The hub's view of the server for packets sent outside its own tick.
 macro_rules! server_ctx {
-    ($s:ident) => {{
+    ($lp:expr; $s:ident) => {{
         let spawn = $s.world_spawn_position();
         let clock_rate = $s.network_clock_rate();
         TickCtx {
-            world: &mut $s.common.lv.world,
+            world: &mut $lp.common.lv.world,
             entities: &[],
             next_entity: &mut $s.server.next_entity,
             spawn,
             spawn_angle: $s.common.level.world_spawn_angle,
             spawn_dimension: sunrise_gameplay_common::game::Dim::of_world_spawn(&$s.common.level)
                 .id(),
-            sea_level: $s
-                .common
-                .lv
+            sea_level: $lp.common.lv
                 .end
                 .locator()
                 .map_or(63, |terrain| terrain.sea_level()),
@@ -201,9 +199,9 @@ macro_rules! server_ctx {
             tick_frozen: $s.common.clock.frozen(),
             tick_steps: $s.common.clock.step_state(),
             collision: Some($s.common.collision),
-            border: &$s.common.lv.border,
-            streaming: Some(&$s.server.lv.streaming),
-            ticking: Some($s.server.lv.chunk_ticking.tickets.levels()),
+            border: &$lp.common.lv.border,
+            streaming: Some(&$lp.lv.streaming),
+            ticking: Some($lp.lv.chunk_ticking.tickets.levels()),
         }
     }};
 }
@@ -1061,7 +1059,7 @@ impl crate::game::ServerGame<'_> {
             None => scaled,
         };
         let at = [destination.x, destination.y, destination.z];
-        let ctx = server_ctx!(self);
+        let ctx = server_ctx!(lp; self);
         // Through a portal: the client waits on its loading screen until
         // the exit is found (`arrive_server_trips`). The cooldown is the one
         // Entity.handlePortal set before the teleport.
@@ -1076,7 +1074,7 @@ impl crate::game::ServerGame<'_> {
             .begin_level_change(i, at, yaw, None, PLAYER_DELAY, &ctx);
         self.send_player_command_tree(conn);
         let i = arrival_actor.map_or(i, |actor| actor.resume_transfer_slot(self, source_level, i));
-        let ctx = server_ctx!(self);
+        let ctx = server_ctx!(lp; self);
         if let Some(host) = self.server.lan.as_mut() {
             host.hub.finish_level_change(i, change, true, &ctx);
         }
@@ -1824,7 +1822,7 @@ impl crate::game::ServerGame<'_> {
             }
             return;
         };
-        let ctx = server_ctx!(self);
+        let ctx = server_ctx!(lp; self);
         let Some(host) = self.server.lan.as_mut() else {
             if let Some(hold) = menu_hold {
                 self.resume_menu_opens(hold);
@@ -1843,7 +1841,7 @@ impl crate::game::ServerGame<'_> {
             .begin_level_change(i, t.at, yaw, Some(pitch), cooldown, &ctx);
         change.keep_motion = matches!(t.motion, crate::teleport_transition::TeleportMotion::Keep);
         self.send_player_command_tree(t.conn);
-        let ctx = server_ctx!(self);
+        let ctx = server_ctx!(lp; self);
         if let Some(host) = self.server.lan.as_mut() {
             host.hub.finish_level_change(i, change, false, &ctx);
             host.hub.guests.update(i, |g| g.vehicle = t.vehicle);

@@ -640,7 +640,7 @@ impl crate::game::ServerGame<'_> {
         let mob = &mut self.common.lv.entities.mobs[index];
         let (queued, old_health) = (mob.outbox.len(), mob.health);
         let hurt = mob.damage(
-            crate::game::server_side::entity_server::damage_level_of!(
+            crate::game::server_side::entity_server::damage_level_of!(lp; 
                 self,
                 attack,
                 &mut credit,
@@ -747,7 +747,7 @@ impl crate::game::ServerGame<'_> {
             position,
             direct_type: None,
         };
-        if crate::game::server_side::entity_server::damage_level_of!(
+        if crate::game::server_side::entity_server::damage_level_of!(lp; 
             self,
             self.server.pl.combat.0.attack(),
             no_push,

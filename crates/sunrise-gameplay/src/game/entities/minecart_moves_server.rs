@@ -60,7 +60,7 @@ impl ServerGame<'_> {
                 c.core.position.y + moved.y,
                 c.core.position.z + moved.z,
             );
-            let side = game_side!(self);
+            let side = game_side!(lp; self);
             let motion = sunrise_sim::motion::BodyMotion {
                 world: &self.common.lv.world,
                 collision: self.common.collision,
@@ -110,7 +110,7 @@ impl ServerGame<'_> {
                 }
             }
             let entity = (c.core.id, c.kind.id());
-            let response = self.common.body_motion(&game_side!(self)).restitute(
+            let response = self.common.body_motion(&game_side!(lp; self)).restitute(
                 entity,
                 sunrise_sim::motion::BodyMove {
                     wanted: delta,
@@ -124,7 +124,7 @@ impl ServerGame<'_> {
             );
             c.core.velocity = self.finish_body_restitution(entity, c.core.position, response);
             self.common
-                .body_motion(&game_side!(self))
+                .body_motion(&game_side!(lp; self))
                 .apply_block_speed(c.core.position, &mut c.core.velocity);
         }
         // OldMinecartBehavior applies block effects here and at tick end.

@@ -133,7 +133,7 @@ impl ServerGame<'_> {
                     )
                     .with_variants(world_variants!(game))
                     .with_mob_uuids(&game.common.lv.persist.uuids)
-                    .with_reads(crate::game::entity_server::hit_reads_of!(game));
+                    .with_reads(crate::game::entity_server::hit_reads_of!(lp; game));
                     let mut cx = Cx {
                         w: &w,
                         level: &mut level,

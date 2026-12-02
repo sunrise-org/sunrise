@@ -819,7 +819,7 @@ impl crate::game::ServerGame<'_> {
                         .find(&self.common.lv.entities.mobs, id)
                     {
                         self.common.lv.entities.mobs[index].damage(
-                            crate::game::server_side::entity_server::damage_level_of!(
+                            crate::game::server_side::entity_server::damage_level_of!(lp; 
                                 self,
                                 &attack,
                                 &mut credit,

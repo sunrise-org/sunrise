@@ -909,7 +909,7 @@ impl crate::game::ServerGame<'_> {
         // The blast's causing entity, lent to the hit's listeners: decided once, before the
         // player is borrowed for the hit.
         let causing = attacker.map_or(0, |(id, _)| *id as i32);
-        let decision = crate::game::entity_server::causer_decision!(self, causing);
+        let decision = crate::game::entity_server::causer_decision!(lp; self, causing);
         if let Some(p) = self.common.pl.player.as_mut()
             && let Some(id) = self.common.health_resources.damage.id(damage_type)
         {
@@ -917,11 +917,11 @@ impl crate::game::ServerGame<'_> {
             if !spectator
                 && hurtable
                 && let Ok(o) = p.hurt_caused_by(
-                    crate::game::entity_server::damage_level_of!(
+                    crate::game::entity_server::damage_level_of!(lp; 
                         self,
                         blast_attack,
                         no_push,
-                        crate::game::entity_server::player_victim_causer!(self, decision),
+                        crate::game::entity_server::player_victim_causer!(lp; self, decision),
                         acting_equipment!(self.common.pl)
                     ),
                     &self.common.health_resources,
@@ -1274,7 +1274,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 let creative = self.creative_damage_source_id(source.causing);
                 let vanilla = self.saved_refuses_damage($id as u32, damage_type, creative);
-                crate::game::entity_server::damage_level_of!(
+                crate::game::entity_server::damage_level_of!(lp; 
                     self,
                     self.server.pl.combat.0.attack(),
                     no_push,
@@ -1439,13 +1439,13 @@ impl crate::game::ServerGame<'_> {
                         );
                         // The blast's causing entity, lent beside its victim.
                         let causing = attacker.as_ref().map_or(0, |&(id, _)| id as i32);
-                        let decision = crate::game::entity_server::causer_decision!(self, causing);
+                        let decision = crate::game::entity_server::causer_decision!(lp; self, causing);
                         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-                        let (victim_mob, lend) = crate::game::entity_server::victim_and_causer!(
+                        let (victim_mob, lend) = crate::game::entity_server::victim_and_causer!(lp; 
                             self, i, causing, decision
                         );
                         let hurt = hurt_mob(
-                            crate::game::entity_server::damage_level_of!(
+                            crate::game::entity_server::damage_level_of!(lp; 
                                 self,
                                 &blast_attack,
                                 &mut credit,
@@ -1857,7 +1857,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 let creative = self.creative_damage_source_id(source.causing);
                 let vanilla = self.saved_refuses_damage(id, damage_type, creative);
-                if crate::game::entity_server::damage_level_of!(
+                if crate::game::entity_server::damage_level_of!(lp; 
                     self,
                     self.server.pl.combat.0.attack(),
                     no_push,

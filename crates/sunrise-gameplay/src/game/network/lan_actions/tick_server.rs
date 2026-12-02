@@ -60,7 +60,7 @@ impl crate::game::ServerGame<'_> {
             player.position = Vec3::new(from[0], from[1], from[2]);
             player.yaw = yaw;
             player.ground.on_ground = true;
-            let side = server_game_side!(game);
+            let side = server_game_side!(lp; game);
             let mut w = MotionWorld {
                 side: &side,
                 entities: &[],

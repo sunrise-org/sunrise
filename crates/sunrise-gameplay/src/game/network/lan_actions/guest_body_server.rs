@@ -59,12 +59,12 @@ impl crate::game::ServerGame<'_> {
 /// A macro so that the borrow can end where the game itself is needed (a hook's owning host)
 /// and begin again after it.
 macro_rules! motion_world {
-    ($game:ident, $side:ident, $player:ident) => {
+    ($lp:expr; $game:ident, $side:ident, $player:ident) => {
         MotionWorld {
             side: &$side,
             entities: &[],
             player: $player,
-            scene: &mut $game.common.lv.world,
+            scene: &mut $lp.common.lv.world,
             assets: &$game.common.pack.assets,
             collision_binding: $game.common.collision,
             resources: $game.common.motion,
@@ -80,22 +80,20 @@ macro_rules! motion_world {
 // End the low-level body loan before its death or protection has to use Game. At a
 // distinct hurt site the next operation must already see the same hit's settlement.
 macro_rules! settle_guest_hit {
-    ($game:ident, $side:ident, $world:ident, $id:ident) => {
+    ($lp:expr; $game:ident, $side:ident, $world:ident, $id:ident) => {
         if $world.player.health.damage_completion.is_some() {
             if let Err(collected) = $game.finish_guest_damage_before_resume() {
                 return (collected, None);
             }
-            let Some(player) = $game
-                .common
-                .pl
+            let Some(player) = $lp.common.pl
                 .player
                 .as_mut()
                 .filter(|p| p.entity_id as u32 == $id)
             else {
                 return (Vec::new(), None);
             };
-            $side = server_game_side!($game);
-            $world = motion_world!($game, $side, player);
+            $side = server_game_side!($lp; $game);
+            $world = motion_world!($lp; $game, $side, player);
         }
     };
 }
@@ -141,8 +139,8 @@ impl crate::game::ServerGame<'_> {
             player.leather_boots = leather_boots;
             player.shift_key_down = accepted.sneaking;
             player.record_fall_reset = game.common.pl.adv_marks.fall.is_some();
-            let mut side = server_game_side!(game);
-            let mut w = motion_world!(game, side, player);
+            let mut side = server_game_side!(lp; game);
+            let mut w = motion_world!(lp; game, side, player);
             let [x, y, z] = accepted.delta;
             let movement = Vec3::new(x, y, z);
             if w.set_on_ground_with_movement(accepted.on_ground, horizontal_collision, movement)
@@ -173,8 +171,8 @@ impl crate::game::ServerGame<'_> {
                         };
                         collected.append(&mut player.events);
                         player.events = collected;
-                        side = server_game_side!(game);
-                        w = motion_world!(game, side, player);
+                        side = server_game_side!(lp; game);
+                        w = motion_world!(lp; game, side, player);
                         w.finish_trample_fall(trample).ok().flatten()
                     }
                     Ok(Some(PlayerLandingPause::Damage(tail))) => Some(tail),
@@ -193,8 +191,8 @@ impl crate::game::ServerGame<'_> {
                     else {
                         return Vec::new();
                     };
-                    side = server_game_side!(game);
-                    w = motion_world!(game, side, player);
+                    side = server_game_side!(lp; game);
+                    w = motion_world!(lp; game, side, player);
                     let _ = w.finish_guest_landing(tail);
                 }
             }
@@ -206,8 +204,8 @@ impl crate::game::ServerGame<'_> {
             let moved = player
                 .position
                 .subtract(Vec3::new(from[0], from[1], from[2]));
-            let side = server_game_side!(game);
-            let _ = motion_world!(game, side, player).check_movement_statistics(moved);
+            let side = server_game_side!(lp; game);
+            let _ = motion_world!(lp; game, side, player).check_movement_statistics(moved);
             game.movement_stats(moved);
             let Some(player) = game.common.pl.player.as_mut() else {
                 return Vec::new();
@@ -471,12 +469,12 @@ impl crate::game::ServerGame<'_> {
                 player.health.advance_body_clock();
                 let _ = player.peaceful_regeneration(
                     &game.common.loop_context,
-                    &|| crate::game::entity_server::hit_reads_of!(game),
+                    &|| crate::game::entity_server::hit_reads_of!(lp; game),
                     rules,
                 );
                 let _ = player.food_tick(
                     &game.common.loop_context,
-                    crate::game::entity_server::damage_level_of!(
+                    crate::game::entity_server::damage_level_of!(lp; 
                         game,
                         &sunrise_sim::health::NO_ATTACK,
                         no_push,
@@ -532,8 +530,8 @@ impl crate::game::ServerGame<'_> {
             };
             player.fluids.boat = boat;
             player.leather_boots = leather_boots;
-            let mut side = server_game_side!(game);
-            let mut w = motion_world!(game, side, player);
+            let mut side = server_game_side!(lp; game);
+            let mut w = motion_world!(lp; game, side, player);
             w.player.health.advance_body_clock();
             if w.begin_fluid_tick().is_ok() {
                 let decision = if swim_listener { w.swim_entry() } else { None };
@@ -547,10 +545,10 @@ impl crate::game::ServerGame<'_> {
                 else {
                     return (Vec::new(), None);
                 };
-                side = server_game_side!(game);
-                w = motion_world!(game, side, player);
+                side = server_game_side!(lp; game);
+                w = motion_world!(lp; game, side, player);
                 if w.swim_and_burn_tick(answer).is_ok() {
-                    settle_guest_hit!(game, side, w, id);
+                    settle_guest_hit!(lp; game, side, w, id);
                     w.finish_fluid_base_tick();
                 }
             }
@@ -608,7 +606,7 @@ impl crate::game::ServerGame<'_> {
             let mut contact = None;
             let inside_effects = loop {
                 let progress = w.server_block_damage_until_hit(start, &mut contact);
-                settle_guest_hit!(game, side, w, id);
+                settle_guest_hit!(lp; game, side, w, id);
                 match progress {
                     Ok(Some(effects)) => break effects,
                     Ok(None) => continue,
@@ -625,11 +623,11 @@ impl crate::game::ServerGame<'_> {
                 };
                 collected.append(&mut player.events);
                 player.events = collected;
-                side = server_game_side!(game);
-                w = motion_world!(game, side, player);
+                side = server_game_side!(lp; game);
+                w = motion_world!(lp; game, side, player);
             }
             let _ = w.finish_server_block_damage_freezing();
-            settle_guest_hit!(game, side, w, id);
+            settle_guest_hit!(lp; game, side, w, id);
             let _ = w.update_soul_speed_block();
             // LivingEntity.baseTick's air supply: decided here, then `living_breathe` is
             // asked with the game itself, which `w` borrows, and its answer applied.
@@ -647,21 +645,21 @@ impl crate::game::ServerGame<'_> {
                 };
                 collected.append(&mut player.events);
                 player.events = collected;
-                side = server_game_side!(game);
-                w = motion_world!(game, side, player);
+                side = server_game_side!(lp; game);
+                w = motion_world!(lp; game, side, player);
                 if let Some((step, breath)) = answer {
                     let _ = w.apply_air(step, breath);
-                    settle_guest_hit!(game, side, w, id);
+                    settle_guest_hit!(lp; game, side, w, id);
                 }
                 let _ = w.tick_lava_contact();
-                settle_guest_hit!(game, side, w, id);
+                settle_guest_hit!(lp; game, side, w, id);
             }
             w.reset_unlit_fire();
             if w.check_below_world().is_ok() {
-                settle_guest_hit!(game, side, w, id);
+                settle_guest_hit!(lp; game, side, w, id);
                 if in_wall {
                     let _ = w.suffocation_hurt();
-                    settle_guest_hit!(game, side, w, id);
+                    settle_guest_hit!(lp; game, side, w, id);
                 }
             }
             let mut events = std::mem::take(&mut w.player.events);
@@ -685,8 +683,8 @@ impl crate::game::ServerGame<'_> {
             let Some(player) = game.common.pl.player.as_mut() else {
                 return (events, None);
             };
-            let side = server_game_side!(game);
-            let mut w = motion_world!(game, side, player);
+            let side = server_game_side!(lp; game);
+            let mut w = motion_world!(lp; game, side, player);
             if riding {
                 let _ = w.player.refresh_attributes();
                 let _ = w.passenger_pose_tick();
@@ -701,12 +699,12 @@ impl crate::game::ServerGame<'_> {
             };
             let _ = player.peaceful_regeneration(
                 &game.common.loop_context,
-                &|| crate::game::entity_server::hit_reads_of!(game),
+                &|| crate::game::entity_server::hit_reads_of!(lp; game),
                 rules,
             );
             let _ = player.food_tick(
                 &game.common.loop_context,
-                crate::game::entity_server::damage_level_of!(
+                crate::game::entity_server::damage_level_of!(lp; 
                     game,
                     &sunrise_sim::health::NO_ATTACK,
                     no_push,
@@ -728,8 +726,8 @@ impl crate::game::ServerGame<'_> {
             };
             events.append(&mut player.events);
             player.carry_client_movement(tick_movement);
-            let side = server_game_side!(game);
-            let _ = motion_world!(game, side, player).server_travel();
+            let side = server_game_side!(lp; game);
+            let _ = motion_world!(lp; game, side, player).server_travel();
             game.finish_guest_damage();
             // Player.aiStep's entity contacts run with the player's body,
             // even when the level and its mobs are frozen. Flush their damage

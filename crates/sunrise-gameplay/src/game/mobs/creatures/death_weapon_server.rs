@@ -205,13 +205,13 @@ impl crate::game::ServerGame<'_> {
         );
         // The projectile's shooter, the hit's causing entity.
         let shooter = self.server.pl.combat.0.attack().attacker;
-        let decision = crate::game::server_side::entity_server::causer_decision!(self, shooter);
+        let decision = crate::game::server_side::entity_server::causer_decision!(lp; self, shooter);
         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-        let (victim, lend) = crate::game::server_side::entity_server::victim_and_causer!(
+        let (victim, lend) = crate::game::server_side::entity_server::victim_and_causer!(lp; 
             self, index, shooter, decision
         );
         let hurt = victim.damage_projectile(
-            crate::game::server_side::entity_server::damage_level_of!(
+            crate::game::server_side::entity_server::damage_level_of!(lp; 
                 self,
                 self.server.pl.combat.0.attack(),
                 &mut credit,

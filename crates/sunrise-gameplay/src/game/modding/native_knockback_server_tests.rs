@@ -98,7 +98,7 @@ fn with_detached_credit<R>(
 ) -> R {
     let plan = game.prepare_knockback_credit(victim, None, &NO_ATTACK);
     let mut credit = plan.lend(&mut game.server.last_hurt_by_player);
-    push(damage_level_of!(game, &NO_ATTACK, &mut credit, None))
+    push(damage_level_of!(lp; game, &NO_ATTACK, &mut credit, None))
 }
 
 #[test]
@@ -224,7 +224,7 @@ fn knockback_fires_and_lends_views_when_stacks_have_unprojectable_components_or_
             mob.core.velocity = Vec3::ZERO;
             mob.ground.on_ground = false;
             mob.knockback(
-                damage_level_of!(game, &attack, &mut credit, None),
+                damage_level_of!(lp; game, &attack, &mut credit, None),
                 0.4,
                 1.0,
                 0.0,

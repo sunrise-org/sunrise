@@ -233,12 +233,12 @@ impl ServerGame<'_> {
             let plan = self.prepare_knockback_credit(id as i32, attacker, &attack);
             // The hit's causing entity, lent to its listeners beside the victim.
             let causing = self.causer_id(attacker);
-            let decision = crate::game::entity_server::causer_decision!(self, causing);
+            let decision = crate::game::entity_server::causer_decision!(lp; self, causing);
             let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
             let (victim, lend) =
-                crate::game::entity_server::victim_and_causer!(self, index, causing, decision);
+                crate::game::entity_server::victim_and_causer!(lp; self, index, causing, decision);
             let hurt = victim.damage(
-                crate::game::entity_server::damage_level_of!(self, &attack, &mut credit, lend),
+                crate::game::entity_server::damage_level_of!(lp; self, &attack, &mut credit, lend),
                 6.0,
                 sunrise_sim::mobs::Damage {
                     kind: if owner.is_some() {

@@ -980,7 +980,7 @@ impl crate::game::ServerGame<'_> {
             direct_type: None,
             position: None,
         };
-        if damage_level_of!(self, self.server.pl.combat.0.attack(), no_push, None)
+        if damage_level_of!(lp; self, self.server.pl.combat.0.attack(), no_push, None)
             .invulnerability_check(
                 sunrise_sim::health::Hurting::Entity(id as i32, &entity_kind, source),
                 vanilla,
@@ -1135,7 +1135,7 @@ impl crate::game::ServerGame<'_> {
         velocity: &mut Vec3,
     ) -> Vec<mod_api::EntityWrite> {
         use sunrise_sim::block_contact::{StepLevel, step_listens, step_on};
-        let side = game_side!(self);
+        let side = game_side!(lp; self);
         let motion = self.common.body_motion(&side);
         let Some(step) = motion.step_contact(entity, footprint, ground, velocity) else {
             return Vec::new();
@@ -1480,8 +1480,8 @@ impl crate::game::ServerGame<'_> {
             Some(&self.common.pack.block_registries),
             &self.common.damage_hooks,
         )
-        .with_effects(crate::game::entity_server::hit_effects_of!(self, None))
-        .with_reads(crate::game::entity_server::hit_reads_of!(self));
+        .with_effects(crate::game::entity_server::hit_effects_of!(lp; self, None))
+        .with_reads(crate::game::entity_server::hit_reads_of!(lp; self));
         if let Some(hooks) = sunrise_sim::block_contact::HOOKS.get() {
             (hooks.inside_fire)(
                 &mut level, dimension, entity, kind, state, at, precise, effects,
@@ -1509,16 +1509,16 @@ macro_rules! define_server_entity_handles {
 
         impl $crate::game::ServerGame<'_> {
             /// Moves every list out; give it back with `restore_entities`.
-            pub fn take_entities(&mut self) -> TakenEntities {
+            pub fn take_entities(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> TakenEntities {
                 TakenEntities {
-                    $($field: self.common$(.$list)+.lift(),)*
+                    $($field: lp.common$(.$list)+.lift(),)*
                 }
             }
-            pub fn restore_entities(&mut self, taken: TakenEntities) {
+            pub fn restore_entities(&mut self, lp: &mut crate::game::server_side::ServerTurn, taken: TakenEntities) {
                 $({
-                    let expected = self.common$(.$list)+.len() + taken.$field.len();
-                    self.common$(.$list)+.restore(taken.$field, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
-                    debug_assert_eq!(self.common$(.$list)+.len(), expected);
+                    let expected = lp.common$(.$list)+.len() + taken.$field.len();
+                    lp.common$(.$list)+.restore(taken.$field, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
+                    debug_assert_eq!(lp.common$(.$list)+.len(), expected);
                 })*
             }
             /// Lends every typed entity list out for a pass and restores survivors before spawns.
@@ -1533,33 +1533,33 @@ macro_rules! define_server_entity_handles {
                 result
             }
 
-            pub(in crate::game::server_side) fn entity_id_cursor(&self) -> EntityIdCursor {
+            pub(in crate::game::server_side) fn entity_id_cursor(&self, lp: &crate::game::server_side::ServerTurn) -> EntityIdCursor {
                 EntityIdCursor {
                     before: JoinSeq::upcoming(),
-                    $($field: (self.common$(.$list)+.first().map(|e| (e.id(), e.join_seq())), 0, self.common$(.$list)+.len()),)*
+                    $($field: (lp.common$(.$list)+.first().map(|e| (e.id(), e.join_seq())), 0, lp.common$(.$list)+.len()),)*
                 }
             }
 
             /// Verify a stable identity before returning any index-bearing handle.
             /// Removed next identities resume at the next surviving original join.
             /// The captured join ceiling excludes entities spawned by callbacks.
-            pub(in crate::game::server_side) fn next_entity_id(&self, cursor: &mut EntityIdCursor) -> Option<(u32, EntityHandle)> {
+            pub(in crate::game::server_side) fn next_entity_id(&self, lp: &crate::game::server_side::ServerTurn, cursor: &mut EntityIdCursor) -> Option<(u32, EntityHandle)> {
                 $({
                     let (next, hint, remaining) = &mut cursor.$field;
                     if *remaining > 0 {
                         if let Some((id, join)) = *next {
-                            let index = if self.common$(.$list)+.get(*hint).is_some_and(|e| e.id() == id && e.join_seq() == join) {
+                            let index = if lp.common$(.$list)+.get(*hint).is_some_and(|e| e.id() == id && e.join_seq() == join) {
                                 Some(*hint)
                             } else {
-                                self.common$(.$list)+.iter().position(|e| e.id() == id && e.join_seq() == join).or_else(|| {
-                                    self.common$(.$list)+.iter().position(|e| e.join_seq() > join && e.join_seq() < cursor.before)
+                                lp.common$(.$list)+.iter().position(|e| e.id() == id && e.join_seq() == join).or_else(|| {
+                                    lp.common$(.$list)+.iter().position(|e| e.join_seq() > join && e.join_seq() < cursor.before)
                                 })
                             };
                             if let Some(i) = index {
                                 *remaining -= 1;
                                 *hint = i + 1;
-                                *next = self.common$(.$list)+.get(i + 1).filter(|e| e.join_seq() < cursor.before).map(|e| (e.id(), e.join_seq()));
-                                return Some((self.common$(.$list)+[i].id(), EntityHandle::$kind(i)));
+                                *next = lp.common$(.$list)+.get(i + 1).filter(|e| e.join_seq() < cursor.before).map(|e| (e.id(), e.join_seq()));
+                                return Some((lp.common$(.$list)+[i].id(), EntityHandle::$kind(i)));
                             }
                         }
                         *remaining = 0;
@@ -1569,29 +1569,29 @@ macro_rules! define_server_entity_handles {
             }
 
             /// Resolve one stable ID, checking its cheap index hint before searching.
-            pub(in crate::game) fn refresh_entity_handle(&self, id: u32, hint: EntityHandle) -> Option<EntityHandle> {
+            pub(in crate::game) fn refresh_entity_handle(&self, lp: &crate::game::server_side::ServerTurn, id: u32, hint: EntityHandle) -> Option<EntityHandle> {
                 match hint {
                     $(EntityHandle::$kind(i) => {
-                        if self.common$(.$list)+.get(i).is_some_and(|e| e.id() == id) { Some(hint) }
-                        else { self.common$(.$list)+.iter().position(|e| e.id() == id).map(EntityHandle::$kind) }
+                        if lp.common$(.$list)+.get(i).is_some_and(|e| e.id() == id) { Some(hint) }
+                        else { lp.common$(.$list)+.iter().position(|e| e.id() == id).map(EntityHandle::$kind) }
                     })*
                 }
             }
 
             /// Takes the entity out of its list (`Entity.discard` before it ever ticked).
-            pub(in crate::game::server_side) fn discard_entity(&mut self, handle: EntityHandle) {
+            pub(in crate::game::server_side) fn discard_entity(&mut self, lp: &mut crate::game::server_side::ServerTurn, handle: EntityHandle) {
                 match handle {
                     $(EntityHandle::$kind(i) => {
-                        self.common$(.$list)+.remove(i);
+                        lp.common$(.$list)+.remove(i);
                     })*
                 }
             }
 
             /// [`Self::entity_handles`], last of each list first, so the
             /// caller can remove the entity it is on.
-            pub(in crate::game::server_side) fn entity_handles_rev(&self) -> impl Iterator<Item = EntityHandle> + use<> {
+            pub(in crate::game::server_side) fn entity_handles_rev(&self, lp: &crate::game::server_side::ServerTurn) -> impl Iterator<Item = EntityHandle> + use<> {
                 std::iter::empty()
-                    $(.chain((0..self.common$(.$list)+.len()).rev().map(EntityHandle::$kind)))*
+                    $(.chain((0..lp.common$(.$list)+.len()).rev().map(EntityHandle::$kind)))*
             }
         }
 
@@ -1682,20 +1682,20 @@ impl crate::game::ServerGame<'_> {
 macro_rules! hit_effects_of {
     // A site whose `$game` is borrowed whole queues into its own `$sounds`, which it appends to
     // `creatures.lan_sounds` once the level is dropped (the seeds are still drawn at the call).
-    ($game:ident, $lend:expr, in $sounds:expr) => {
+    ($lp:expr; $game:ident, $lend:expr, in $sounds:expr) => {
         sunrise_sim::health::HitEffects::new(
             &mut $sounds,
             $game.server.lan.as_ref().map(|lan| &lan.hub),
-            $game.common.lv.dim.id(),
+            $lp.common.lv.dim.id(),
             $game.common.native_lifecycle.epoch(),
             $lend,
         )
     };
-    ($game:ident, $lend:expr) => {
+    ($lp:expr; $game:ident, $lend:expr) => {
         sunrise_sim::health::HitEffects::new(
             &mut $game.server.pending_native_sounds,
             $game.server.lan.as_ref().map(|lan| &lan.hub),
-            $game.common.lv.dim.id(),
+            $lp.common.lv.dim.id(),
             $game.common.native_lifecycle.epoch(),
             $lend,
         )
@@ -1706,7 +1706,7 @@ macro_rules! hit_effects_of {
 /// world has an epoch. It asks nothing: the views it backs exist only inside a callback the
 /// hit dispatches, behind that callback's own subscription check.
 macro_rules! hit_reads_of {
-    ($game:expr) => {
+    ($lp:expr; $game:expr) => {
         $game
             .common
             .native_lifecycle
@@ -1715,10 +1715,10 @@ macro_rules! hit_reads_of {
                 epoch,
                 living_types: $game.common.res.living_type_keys(),
                 attributes: $game.common.motion.attributes(),
-                player_effects: Some(&$game.common.pl.potion_effects),
-                player_equipment: acting_equipment!($game.common.pl),
-                player_uuid: $game.server.pl.lan_acting_uuid,
-                player_attachments: Some(&$game.common.pl.player_attachments),
+                player_effects: Some(&$lp.common.pl.potion_effects),
+                player_equipment: acting_equipment!($lp.common.pl),
+                player_uuid: $lp.pl.lan_acting_uuid,
+                player_attachments: Some(&$lp.common.pl.player_attachments),
                 entity_attachments: Some(&*$game.common.entity_attachments),
             })
     };
@@ -1732,23 +1732,19 @@ pub(in crate::game) use hit_reads_of;
 /// `(i32, bool, Option<usize>, Option<u32>)`: the causing id with the three; without a
 /// listener it looks nothing up.
 macro_rules! causer_decision {
-    ($game:ident, $causing:expr) => {{
+    ($lp:expr; $game:ident, $causing:expr) => {{
         let causing: i32 = $causing;
         let listened = causing != 0 && sunrise_sim::health::hit_host_listened();
         let mob = listened
             .then(|| {
-                $game
-                    .common
-                    .lv
+                $lp.common.lv
                     .entities
                     .mobs
                     .iter()
                     .position(|m| m.core.id as i32 == causing)
             })
             .flatten();
-        let in_place = $game
-            .common
-            .pl
+        let in_place = $lp.common.pl
             .player
             .as_ref()
             .is_some_and(|p| p.entity_id == causing);
@@ -1766,29 +1762,27 @@ pub(in crate::game) use causer_decision;
 /// (read-only, as its `LivingRef` reads answer from it). A mob that caused its own hit is not
 /// lent again: the listener reads it as the victim. Expands to `(&mut Mob, Option<HitLend>)`.
 macro_rules! victim_and_causer {
-    ($game:ident, $index:expr, $causing:expr, $decision:expr) => {{
+    ($lp:expr; $game:ident, $index:expr, $causing:expr, $decision:expr) => {{
         let (index, causing): (usize, i32) = ($index, $causing);
         let (_, listened, mob, parked): (i32, bool, Option<usize>, Option<u32>) = $decision;
         match mob {
             Some(other) if other != index => {
-                let [victim, causer] = $game
-                    .common
-                    .lv
+                let [victim, causer] = $lp.common.lv
                     .entities
                     .mobs
                     .get_disjoint_mut([index, other])
                     .expect("the victim and its causer are two mobs");
                 (victim, sunrise_sim::health::HitLend::mob(causer))
             }
-            Some(_) => (&mut $game.common.lv.entities.mobs[index], None),
+            Some(_) => (&mut $lp.common.lv.entities.mobs[index], None),
             None => (
-                &mut $game.common.lv.entities.mobs[index],
+                &mut $lp.common.lv.entities.mobs[index],
                 if listened {
                     sunrise_sim::health::HitLend::attacking_player(
-                        $game.common.pl.player.as_deref_mut(),
+                        $lp.common.pl.player.as_deref_mut(),
                         causing,
-                        &$game.common.pl.potion_effects,
-                        acting_equipment!($game.common.pl),
+                        &$lp.common.pl.potion_effects,
+                        acting_equipment!($lp.common.pl),
                     )
                     .or_else(|| {
                         sunrise_sim::health::HitLend::parked_guest(
@@ -1809,14 +1803,12 @@ pub(in crate::game) use victim_and_causer;
 /// ([`causer_decision`]) decided: a mob of `$game.entities.mobs`, or a parked guest's record. The player
 /// causing its own hit is not lent again: the listener reads it as the victim.
 macro_rules! player_victim_causer {
-    ($game:ident, $decision:expr) => {{
+    ($lp:expr; $game:ident, $decision:expr) => {{
         let (causing, _, mob, parked): (i32, bool, Option<usize>, Option<u32>) = $decision;
         match mob {
             // The decision may be older than this level (the player's hurt builds three): the
             // row must still be the causer.
-            Some(index) => $game
-                .common
-                .lv
+            Some(index) => $lp.common.lv
                 .entities
                 .mobs
                 .get_mut(index)
@@ -1842,9 +1834,9 @@ pub(in crate::game) use player_victim_causer;
 /// (`$lend`: the attacker the site holds a live borrow of, built with `HitLend`, or `None` where
 /// it cannot lend one).
 macro_rules! damage_level_of {
-    ($game:ident, $attack:expr, no_push, $lend:expr $(, $equipment:expr)?) => {
+    ($lp:expr; $game:ident, $attack:expr, no_push, $lend:expr $(, $equipment:expr)?) => {
         &mut sunrise_sim::health::DamageLevel::of(
-            &mut $game.common.lv.world,
+            &mut $lp.common.lv.world,
             $game.common.pack.assets.registry,
             Some(server_world_items!($game)),
             Some(&$game.common.pack.block_registries),
@@ -1854,13 +1846,13 @@ macro_rules! damage_level_of {
         .no_push()
         .with_variants(world_variants!($game))
         .with_mob_hurt_handoff(&mut $game.server.paused_mob_hurt.0)
-        .with_effects(crate::game::entity_server::hit_effects_of!($game, $lend))
-        .with_reads(crate::game::entity_server::hit_reads_of!($game))
+        .with_effects(crate::game::entity_server::hit_effects_of!($lp; $game, $lend))
+        .with_reads(crate::game::entity_server::hit_reads_of!($lp; $game))
         $(.with_player_equipment($equipment))?
     };
-    ($game:ident, $attack:expr, $credit:expr, $lend:expr) => {
+    ($lp:expr; $game:ident, $attack:expr, $credit:expr, $lend:expr) => {
         &mut sunrise_sim::health::DamageLevel::of(
-            &mut $game.common.lv.world,
+            &mut $lp.common.lv.world,
             $game.common.pack.assets.registry,
             Some(server_world_items!($game)),
             Some(&$game.common.pack.block_registries),
@@ -1870,8 +1862,8 @@ macro_rules! damage_level_of {
         .with_knockback_credit($credit)
         .with_variants(world_variants!($game))
         .with_mob_hurt_handoff(&mut $game.server.paused_mob_hurt.0)
-        .with_effects(crate::game::entity_server::hit_effects_of!($game, $lend))
-        .with_reads(crate::game::entity_server::hit_reads_of!($game))
+        .with_effects(crate::game::entity_server::hit_effects_of!($lp; $game, $lend))
+        .with_reads(crate::game::entity_server::hit_reads_of!($lp; $game))
     };
 }
 #[allow(unused_imports)]
@@ -1879,12 +1871,10 @@ pub(in crate::game) use damage_level_of;
 /// `$game`'s [`PlayerResolver`](sunrise_client::health::PlayerResolver),
 /// borrowing only the fields it reads (`Game::acting_uuid`'s).
 macro_rules! player_resolver {
-    ($game:ident) => {
+    ($lp:expr; $game:ident) => {
         sunrise_sim::health::PlayerResolver {
-            in_place: $game.common.pl.player.is_some().then(|| {
-                $game
-                    .server
-                    .pl
+            in_place: $lp.common.pl.player.is_some().then(|| {
+                $lp.pl
                     .lan_acting_uuid
                     .map(sunrise_sim::lan::playerdata::uuid_ints)
                     .or($game.common.level.player_uuid)
@@ -1923,16 +1913,16 @@ macro_rules! for_each_entity_mut {
 pub(in crate::game) use for_each_entity_mut;
 
 macro_rules! save_lists {
-    (($game:expr, $keys:expr, $out:expr, $include_transient:expr)
+    (($lp:expr, $game:expr, $keys:expr, $out:expr, $include_transient:expr)
      $($kind:ident($ty:ty) $field:ident: $($list:ident).+,)*) => {
-        $(for i in 0..$game$(.$list)+.len() {
-            let id = $game$(.$list)+[i].id();
-            if ($include_transient || !$game.lv.persist.transient.contains(&id)) {
+        $(for i in 0..$lp.common$(.$list)+.len() {
+            let id = $lp.common$(.$list)+[i].id();
+            if ($include_transient || !$lp.common.lv.persist.transient.contains(&id)) {
                 if let Some((key, mut tag)) = <$ty as $crate::game::entity_server::ServerEntity>::save_nbt($game, i, $keys) {
                     if !<$ty as $crate::game::entity_server::ServerEntity>::SERIALIZES_ATTACHMENTS {
                         $game.write_entity_attachments(&mut tag, id);
                     }
-                    $out.entry(key).or_default().push((id, $game$(.$list)+[i].join_seq(), tag));
+                    $out.entry(key).or_default().push((id, $lp.common$(.$list)+[i].join_seq(), tag));
                 }
             }
         })*
@@ -1947,9 +1937,10 @@ pub(crate) use save_lists;
 /// nothing allocated beyond the tags. A kind added to the lists cannot be left
 /// out, since `save_nbt` has no default.
 macro_rules! save_entities_of_every_kind {
-    ($game:expr, $keys:expr, $out:expr, $include_transient:expr) => {
+    ($lp:expr; $game:expr, $keys:expr, $out:expr, $include_transient:expr) => {
         sunrise_gameplay_common::game::entity::entity_lists!(
             $crate::game::entity_server::save_lists,
+            $lp,
             $game,
             $keys,
             $out,
@@ -1974,7 +1965,7 @@ macro_rules! load_with_transfer {
 pub(in crate::game) use load_with_transfer;
 
 macro_rules! load_lists {
-    (($game:expr, $kind:expr, $uuid:expr, $player:expr, $tag:expr, $transferred:expr)
+    (($lp:expr, $game:expr, $kind:expr, $uuid:expr, $player:expr, $tag:expr, $transferred:expr)
      $($kind_name:ident($ty:ty) $field:ident: $($list:ident).+,)*) => {{
         let mut tag = $tag;
         $(match <$ty as $crate::game::entity_server::ServerEntity>::load_nbt($game, $kind, $uuid, $player, tag, $transferred) {
@@ -1994,9 +1985,10 @@ pub(crate) use load_lists;
 /// otherwise. A kind added to the lists cannot be left out, since `load_nbt`
 /// has no default.
 macro_rules! load_entity_of_any_kind {
-    ($game:expr, $kind:expr, $uuid:expr, $player:expr, $tag:expr, $transferred:expr) => {
+    ($lp:expr; $game:expr, $kind:expr, $uuid:expr, $player:expr, $tag:expr, $transferred:expr) => {
         sunrise_gameplay_common::game::entity::entity_lists!(
             $crate::game::entity_server::load_lists,
+            $lp,
             $game,
             $kind,
             $uuid,
@@ -2048,7 +2040,7 @@ impl crate::game::ServerGame<'_> {
         player_uuid: Option<[i32; 4]>,
         tag: Tag,
     ) -> Result<(), Tag> {
-        load_entity_of_any_kind!(self, kind, uuid, player_uuid, tag, &mut None)
+        load_entity_of_any_kind!(lp; self, kind, uuid, player_uuid, tag, &mut None)
     }
     /// Restore a live portal object with its explicitly captured runtime ownership.
     /// This dispatch covers only reconstructible portal kinds; ordinary disk loads
@@ -2062,7 +2054,7 @@ impl crate::game::ServerGame<'_> {
         state: super::entity_initialization::TransferredEntityState,
     ) -> Result<(), Tag> {
         let mut state = Some(state);
-        load_entity_of_any_kind!(self, kind, uuid, player_uuid, tag, &mut state)
+        load_entity_of_any_kind!(lp; self, kind, uuid, player_uuid, tag, &mut state)
             .or_else(|tag| {
                 self.load_unlisted_transferred(
                     Self::chunk_of(sunrise_sim::entity_nbt::position(&tag).unwrap_or_default()),
@@ -2142,7 +2134,7 @@ impl crate::game::ServerGame<'_> {
         out: &mut HashMap<ChunkKey, Vec<(u32, JoinSeq, Tag)>>,
         include_transient: bool,
     ) {
-        save_entities_of_every_kind!(self, keys, out, include_transient);
+        save_entities_of_every_kind!(lp; self, keys, out, include_transient);
     }
 }
 
@@ -2166,7 +2158,7 @@ impl ServerEntity for Mob {
         if !game.loads_as_mob(kind) {
             return Err(tag);
         }
-        load_with_transfer!(game, transferred, load_mob, load_mob_transferred, tag, None);
+        load_with_transfer!(game, transferred, load_mob, load_mob_transferred, lp, tag, None);
         Ok(())
     }
     fn portal_size(&self) -> Option<(f32, f32)> {
@@ -2204,7 +2196,7 @@ impl ServerEntity for ItemEntity {
             transferred,
             load_item,
             load_item_transferred,
-            tag,
+            lp, tag,
             uuid
         );
         Ok(())
@@ -2233,7 +2225,7 @@ impl ServerEntity for ExperienceOrb {
         if !(kind == "minecraft:experience_orb") {
             return Err(tag);
         }
-        load_with_transfer!(game, transferred, load_orb, load_orb_transferred, tag, uuid);
+        load_with_transfer!(game, transferred, load_orb, load_orb_transferred, lp, tag, uuid);
         Ok(())
     }
     fn portal_size(&self) -> Option<(f32, f32)> {
@@ -2265,7 +2257,7 @@ impl ServerEntity for Boat {
             transferred,
             load_boat,
             load_boat_transferred,
-            tag,
+            lp, tag,
             uuid,
             kind
         );
@@ -2306,7 +2298,7 @@ impl ServerEntity for Minecart {
             transferred,
             load_cart,
             load_cart_transferred,
-            tag,
+            lp, tag,
             uuid,
             kind
         );
@@ -2347,7 +2339,7 @@ impl ServerEntity for ArmorStand {
             transferred,
             load_armor_stand,
             load_armor_stand_transferred,
-            tag,
+            lp, tag,
             uuid
         );
         Ok(())
@@ -2385,7 +2377,7 @@ impl ServerEntity for PrimedTnt {
         if !loads_as_tnt(kind) {
             return Err(tag);
         }
-        load_with_transfer!(game, transferred, load_tnt, load_tnt_transferred, tag, uuid);
+        load_with_transfer!(game, transferred, load_tnt, load_tnt_transferred, lp, tag, uuid);
         Ok(())
     }
     /// `PrimedTnt` is 0.98 across.
@@ -2421,7 +2413,7 @@ impl ServerEntity for FallingBlock {
             transferred,
             load_falling,
             load_falling_transferred,
-            tag,
+            lp, tag,
             uuid
         );
         Ok(())
@@ -2458,7 +2450,7 @@ impl ServerEntity for Projectile {
                     transferred,
                     load_arrow,
                     load_arrow_transferred,
-                    tag,
+                    lp, tag,
                     uuid,
                     player_uuid
                 )
@@ -2469,7 +2461,7 @@ impl ServerEntity for Projectile {
                     transferred,
                     load_spit_or_bullet,
                     load_spit_or_bullet_transferred,
-                    tag,
+                    lp, tag,
                     uuid,
                     player_uuid
                 )
@@ -2484,7 +2476,7 @@ impl ServerEntity for Projectile {
                 transferred,
                 load_fireball,
                 load_fireball_transferred,
-                tag,
+                lp, tag,
                 uuid,
                 player_uuid
             ),
@@ -2494,7 +2486,7 @@ impl ServerEntity for Projectile {
                     transferred,
                     load_throwable,
                     load_throwable_transferred,
-                    tag,
+                    lp, tag,
                     uuid,
                     player_uuid
                 )
@@ -2540,7 +2532,7 @@ impl ServerEntity for Rocket {
             transferred,
             load_rocket,
             load_rocket_transferred,
-            tag,
+            lp, tag,
             uuid,
             player_uuid
         );
@@ -2582,7 +2574,7 @@ impl ServerEntity for ThrownTrident {
             transferred,
             load_trident,
             load_trident_transferred,
-            tag,
+            lp, tag,
             uuid
         );
         Ok(())

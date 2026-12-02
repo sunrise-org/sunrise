@@ -482,7 +482,7 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             self.side_item_fall_on(item.core.id, on, distance);
         }
         if let Some(response) = item.move_restitution(
-            self.body_motion(&game_side!(self, self.side_game_side_fields())),
+            self.body_motion(&game_side!(lp.common; self, self.side_game_side_fields())),
             step,
         ) {
             item.core.velocity = self.side_finish_body_restitution(
@@ -523,7 +523,7 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
         if !no_physics {
             item.apply_move_speed(
-                self.body_motion(&game_side!(self, self.side_game_side_fields())),
+                self.body_motion(&game_side!(lp.common; self, self.side_game_side_fields())),
                 step,
             );
             if !self.side_item_post_move_contacts(item, client, sources) {
@@ -537,7 +537,7 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             self.res.facts(),
             self.collision,
         );
-        let side = game_side!(self, self.side_game_side_fields());
+        let side = game_side!(lp.common; self, self.side_game_side_fields());
         let alive = item.tick_settle(
             &self.lv.world,
             self.pack.assets.registry,

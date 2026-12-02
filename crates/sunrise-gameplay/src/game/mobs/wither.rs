@@ -322,13 +322,13 @@ impl ServerGame<'_> {
                         );
                         // The hit's causing entity, lent to its listeners beside the victim.
                         let causing = self.causer_id(source.attacker);
-                        let decision = crate::game::entity_server::causer_decision!(self, causing);
+                        let decision = crate::game::entity_server::causer_decision!(lp; self, causing);
                         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-                        let (victim, lend) = crate::game::entity_server::victim_and_causer!(
+                        let (victim, lend) = crate::game::entity_server::victim_and_causer!(lp; 
                             self, index, causing, decision
                         );
                         let hit = victim.damage(
-                            crate::game::entity_server::damage_level_of!(
+                            crate::game::entity_server::damage_level_of!(lp; 
                                 self,
                                 self.server.pl.combat.0.attack(),
                                 &mut credit,
@@ -471,7 +471,7 @@ impl ServerGame<'_> {
                 {
                     w.heal(
                         &self.common.loop_context,
-                        &|| crate::game::entity_server::hit_reads_of!(self),
+                        &|| crate::game::entity_server::hit_reads_of!(lp; self),
                         5.0,
                     );
                 }

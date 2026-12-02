@@ -1812,7 +1812,7 @@ impl crate::game::ServerGame<'_> {
             if hooks.invulnerability
                 && let Some(source) = hook_source
             {
-                let level = super::entity_server::damage_level_of!(
+                let level = super::entity_server::damage_level_of!(lp; 
                     self,
                     self.server.pl.combat.0.attack(),
                     no_push,
@@ -1842,7 +1842,7 @@ impl crate::game::ServerGame<'_> {
                 else {
                     return false;
                 };
-                let level = super::entity_server::damage_level_of!(
+                let level = super::entity_server::damage_level_of!(lp; 
                     self,
                     self.server.pl.combat.0.attack(),
                     no_push,
@@ -2100,7 +2100,7 @@ impl crate::game::ServerGame<'_> {
                     .as_ref()
                     .or(origin.attack)
                     .unwrap_or_else(|| self.server.pl.combat.0.attack());
-                let level = super::entity_server::damage_level_of!(self, attack, no_push, None);
+                let level = super::entity_server::damage_level_of!(lp; self, attack, no_push, None);
                 if level.invulnerability_check(
                     sunrise_sim::health::Hurting::Dragon(id as i32, hook_source),
                     vanilla,
@@ -2149,7 +2149,7 @@ impl crate::game::ServerGame<'_> {
                 .as_ref()
                 .or(origin.attack)
                 .unwrap_or_else(|| self.server.pl.combat.0.attack());
-            let level = super::entity_server::damage_level_of!(self, attack, &mut credit, None);
+            let level = super::entity_server::damage_level_of!(lp; self, attack, &mut credit, None);
             let outcome = hurt_part_from_outcome(
                 d,
                 level,
@@ -3215,7 +3215,7 @@ impl crate::game::ServerGame<'_> {
                     );
                     let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
                     if sunrise_gameplay::dragon_contacts::contact_part(
-                        crate::game::entity_server::damage_level_of!(
+                        crate::game::entity_server::damage_level_of!(lp; 
                             self,
                             &sunrise_sim::health::NO_ATTACK,
                             &mut credit,

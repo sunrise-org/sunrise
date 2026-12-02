@@ -299,7 +299,7 @@ impl crate::game::ServerGame<'_> {
                 );
                 let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
                 self.common.lv.entities.mobs[index].attacker_aim = aim;
-                let level = crate::game::server_side::entity_server::damage_level_of!(
+                let level = crate::game::server_side::entity_server::damage_level_of!(lp; 
                     self,
                     &attack,
                     &mut credit,

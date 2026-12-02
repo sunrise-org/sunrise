@@ -46,7 +46,7 @@ impl crate::game::ServerGame<'_> {
         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
         if let Some(p) = self.common.pl.player.as_mut() {
             let level =
-                crate::game::entity_server::damage_level_of!(self, attack, &mut credit, None);
+                crate::game::entity_server::damage_level_of!(lp; self, attack, &mut credit, None);
             apply_player_knockback(p, level, power, (xd, zd), source);
         }
     }

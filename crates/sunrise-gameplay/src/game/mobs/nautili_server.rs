@@ -98,7 +98,7 @@ impl ServerGame<'_> {
                 let m = &mut self.common.lv.entities.mobs[index];
                 m.heal(
                     &self.common.loop_context,
-                    &|| crate::game::entity_server::hit_reads_of!(self),
+                    &|| crate::game::entity_server::hit_reads_of!(lp; self),
                     nautilus::feed_heal(nutrition),
                 );
                 self.use_nautilus_food(item);

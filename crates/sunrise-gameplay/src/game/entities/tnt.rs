@@ -145,7 +145,7 @@ impl ServerGame<'_> {
             t.core.velocity,
         );
         let writes = self.body_step_on((id, "minecraft:tnt"), footprint, &ground, &mut velocity);
-        let side = server_game_side!(self);
+        let side = server_game_side!(lp; self);
         let t = &mut self.common.lv.entities.tnts[i];
         let known = t.core.velocity;
         t.core.velocity = velocity;
@@ -217,7 +217,7 @@ impl ServerGame<'_> {
             return Ok(());
         };
         let response = self.common.lv.entities.tnts[i]
-            .move_restitution(self.common.body_motion(&game_side!(self)), movement);
+            .move_restitution(self.common.body_motion(&game_side!(lp; self)), movement);
         let mut velocity = self.finish_body_restitution((id, "minecraft:tnt"), position, response);
         let Some(i) =
             super::native_ticks::place(&self.common.lv.entities.tnts, i, |t, lp| t.core.id == id)
@@ -225,7 +225,7 @@ impl ServerGame<'_> {
             return Ok(());
         };
         self.common
-            .body_motion(&game_side!(self))
+            .body_motion(&game_side!(lp; self))
             .apply_block_speed(position, &mut velocity);
         let ground = self.common.lv.entities.tnts[i].ground;
         let writes = self.body_step_on(
@@ -234,7 +234,7 @@ impl ServerGame<'_> {
             &ground,
             &mut velocity,
         );
-        let side = server_game_side!(self);
+        let side = server_game_side!(lp; self);
         let t = &mut self.common.lv.entities.tnts[i];
         t.core.velocity = velocity;
         super::entity::apply_contact_writes(

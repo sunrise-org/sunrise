@@ -1142,7 +1142,7 @@ impl crate::game::ServerGame<'_> {
                 )
             };
             hurt = mob.resume_hurt(
-                crate::game::server_side::entity_server::damage_level_of!(
+                crate::game::server_side::entity_server::damage_level_of!(lp; 
                     self,
                     &attack,
                     &mut credit,
@@ -2604,7 +2604,7 @@ impl crate::game::ServerGame<'_> {
                         .find(&self.common.lv.entities.mobs, mob)
                     {
                         self.common.lv.entities.mobs[index].damage(
-                            crate::game::server_side::entity_server::damage_level_of!(
+                            crate::game::server_side::entity_server::damage_level_of!(lp; 
                                 self,
                                 self.server.pl.combat.0.attack(),
                                 &mut credit,
@@ -4136,7 +4136,7 @@ impl crate::game::ServerGame<'_> {
                 // then playEatingSound, which wolves leave empty.
                 m.heal(
                     &self.common.loop_context,
-                    &|| crate::game::entity_server::hit_reads_of!(self),
+                    &|| crate::game::entity_server::hit_reads_of!(lp; self),
                     heal,
                 );
                 consume = true;
@@ -4292,7 +4292,7 @@ impl crate::game::ServerGame<'_> {
                 // TamableAnimal.feed.
                 m.heal(
                     &self.common.loop_context,
-                    &|| crate::game::entity_server::hit_reads_of!(self),
+                    &|| crate::game::entity_server::hit_reads_of!(lp; self),
                     heal,
                 );
                 consume = true;
@@ -4363,7 +4363,7 @@ impl crate::game::ServerGame<'_> {
             {
                 m.heal(
                     &self.common.loop_context,
-                    &|| crate::game::entity_server::hit_reads_of!(self),
+                    &|| crate::game::entity_server::hit_reads_of!(lp; self),
                     25.0,
                 );
                 consume = true;
@@ -4418,7 +4418,7 @@ impl crate::game::ServerGame<'_> {
                     && !self.common.lv.entities.mobs[index].removed
                 {
                     let hurt = self.common.lv.entities.mobs[index].damage(
-                        crate::game::server_side::entity_server::damage_level_of!(
+                        crate::game::server_side::entity_server::damage_level_of!(lp; 
                             self,
                             &sunrise_sim::health::NO_ATTACK,
                             &mut credit_plan.lend(&mut self.server.last_hurt_by_player),
@@ -5105,7 +5105,7 @@ impl crate::game::ServerGame<'_> {
                     .find(|m| m.core.id == id)
                 {
                     m.attacker_aim = aim;
-                    let level = crate::game::entity_server::damage_level_of!(
+                    let level = crate::game::entity_server::damage_level_of!(lp; 
                         self,
                         &attack,
                         &mut credit,
@@ -5193,7 +5193,7 @@ impl crate::game::ServerGame<'_> {
             };
             let previous_invulnerable = t.invulnerable;
             let hit = t.damage_aimed(
-                crate::game::server_side::entity_server::damage_level_of!(
+                crate::game::server_side::entity_server::damage_level_of!(lp; 
                     self,
                     &attack,
                     &mut credit,
@@ -6386,7 +6386,7 @@ impl crate::game::ServerGame<'_> {
     /// Resolve `EntityReference.getEntity` across levels. None inside means
     /// the player in place; Some is a guest connection.
     pub fn resolve_player_credit(&self, credit: PlayerCredit) -> Option<Option<u32>> {
-        crate::game::server_side::entity_server::player_resolver!(self)
+        crate::game::server_side::entity_server::player_resolver!(lp; self)
             .resolve(credit.0)
             .map(|guest| guest.or(self.server.pl.lan_acting))
     }

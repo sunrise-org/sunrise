@@ -816,7 +816,7 @@ pub mod tests {
             assert!(game.lv.world.set_stored(0, 64, 0, lava));
             game.pl.player.as_mut().unwrap().position = Vec3::new(0.5, 64.0, 0.5);
             let tick_lava = |game: &mut crate::game::ServerGame<'_>| {
-                let side = game_side!(game);
+                let side = game_side!(lp; game);
                 let mut world = MotionWorld {
                     side: &side,
                     entities: &[],

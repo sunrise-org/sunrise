@@ -138,7 +138,7 @@ impl ServerGame<'_> {
                 };
                 let plan = self.prepare_knockback_credit(id as i32, None, &NO_ATTACK);
                 let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-                let level = crate::game::server_side::entity_server::damage_level_of!(
+                let level = crate::game::server_side::entity_server::damage_level_of!(lp; 
                     self,
                     &NO_ATTACK,
                     &mut credit,
@@ -158,7 +158,7 @@ impl ServerGame<'_> {
                 let resistance = self.dragon_knockback_resistance();
                 let plan = self.prepare_knockback_credit(id as i32, None, &NO_ATTACK);
                 let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-                let level = crate::game::server_side::entity_server::damage_level_of!(
+                let level = crate::game::server_side::entity_server::damage_level_of!(lp; 
                     self,
                     &NO_ATTACK,
                     &mut credit,
@@ -279,7 +279,7 @@ impl ServerGame<'_> {
             .unwrap_or(0.0);
         let plan = self.prepare_knockback_credit(id as i32, None, attack);
         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-        let level = crate::game::server_side::entity_server::damage_level_of!(
+        let level = crate::game::server_side::entity_server::damage_level_of!(lp; 
             self,
             attack,
             &mut credit,
@@ -709,7 +709,7 @@ impl ServerGame<'_> {
                 };
                 m.heal(
                     &self.common.loop_context,
-                    &|| crate::game::entity_server::hit_reads_of!(self),
+                    &|| crate::game::entity_server::hit_reads_of!(lp; self),
                     amount,
                 );
                 m.needs_sync = true;

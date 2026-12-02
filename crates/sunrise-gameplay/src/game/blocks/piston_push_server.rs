@@ -1096,7 +1096,7 @@ impl crate::game::ServerGame<'_> {
                                 &game.common.damage_hooks,
                             )
                             .with_variants(world_variants!(game))
-                            .with_reads(crate::game::entity_server::hit_reads_of!(game))
+                            .with_reads(crate::game::entity_server::hit_reads_of!(lp; game))
                             .with_mob_hurt_handoff(&mut paused_hurt);
                             mobs[i].update_pushed_support(&world, wanted, moved);
                             if authoritative {
@@ -1145,7 +1145,7 @@ impl crate::game::ServerGame<'_> {
         let Some((id, feet, effect)) = with_entity!(self, handle, entity => {
             (!entity.is_removed()).then(|| entity.ground_state()).flatten().map(|ground| {
                 let feet = entity.position();
-                (entity.id(), feet, self.body_motion(&game_side!(self)).legacy_contact(feet, ground))
+                (entity.id(), feet, self.body_motion(&game_side!(lp; self)).legacy_contact(feet, ground))
             })
         }) else {
             return Some(target);
@@ -1215,7 +1215,7 @@ impl crate::game::ServerGame<'_> {
             }
         };
         let response = with_entity!(self, handle, entity => {
-            self.body_motion(&game_side!(self)).restitute((id, kind),
+            self.body_motion(&game_side!(lp; self)).restitute((id, kind),
                 sunrise_sim::motion::BodyMove { wanted, moved, effect },
                 entity.get_gravity(), drag, entity.velocity(), entity.body_fall_distance())
         });
@@ -1283,7 +1283,7 @@ impl crate::game::ServerGame<'_> {
             wanted.y != moved.y || differs(wanted.x, moved.x) || differs(wanted.z, moved.z);
         let velocity = if collided {
             let response = {
-                let side = game_side!(self);
+                let side = game_side!(lp; self);
                 let motion = self.common.body_motion(&side);
                 let effect = motion.legacy_contact(feet, &ground);
                 motion.restitute(
@@ -1311,7 +1311,7 @@ impl crate::game::ServerGame<'_> {
         };
         let mut velocity = velocity;
         {
-            let side = game_side!(self);
+            let side = game_side!(lp; self);
             self.common
                 .body_motion(&side)
                 .apply_block_speed(feet, &mut velocity);
@@ -1350,7 +1350,7 @@ impl crate::game::ServerGame<'_> {
                 else {
                     return Ok(None);
                 };
-                let side = server_game_side!(self);
+                let side = server_game_side!(lp; self);
                 let _sections =
                     section_scope.map(|scope| scope.begin(&mut self.common.native_lifecycle));
                 let mut $world = MotionWorld {

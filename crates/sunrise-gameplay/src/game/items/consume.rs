@@ -345,7 +345,7 @@ impl crate::game::ServerGame<'_> {
                 {
                     mob.heal(
                         &game.common.loop_context,
-                        &|| crate::game::entity_server::hit_reads_of!(game),
+                        &|| crate::game::entity_server::hit_reads_of!(lp; game),
                         4.0,
                     );
                 }
@@ -421,7 +421,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let bounds = player.dimensions.bounds(at);
-        let side = server_game_side!(self);
+        let side = server_game_side!(lp; self);
         let free = sunrise_sim::motion::MotionWorld {
             side: &side,
             entities: &entities,

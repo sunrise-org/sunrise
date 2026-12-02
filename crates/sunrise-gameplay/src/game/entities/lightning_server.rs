@@ -841,7 +841,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 Species::Turtle => {
                     m.damage(
-                        crate::game::entity_server::damage_level_of!(
+                        crate::game::entity_server::damage_level_of!(lp; 
                             self,
                             &sunrise_sim::health::NO_ATTACK,
                             no_push,
@@ -880,7 +880,7 @@ impl crate::game::ServerGame<'_> {
             }
 
             m.damage(
-                crate::game::entity_server::damage_level_of!(
+                crate::game::entity_server::damage_level_of!(lp; 
                     self,
                     &sunrise_sim::health::NO_ATTACK,
                     no_push,

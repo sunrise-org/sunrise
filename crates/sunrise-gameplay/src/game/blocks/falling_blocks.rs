@@ -293,7 +293,7 @@ impl crate::game::ServerGame<'_> {
             f.fall_distance = 0.0;
         }
         let entity = (f.core.id, "minecraft:falling_block");
-        let response = self.common.body_motion(&game_side!(self)).restitute(
+        let response = self.common.body_motion(&game_side!(lp; self)).restitute(
             entity,
             sunrise_sim::motion::BodyMove {
                 wanted,
@@ -306,7 +306,7 @@ impl crate::game::ServerGame<'_> {
             f.fall_distance,
         );
         f.core.velocity = self.finish_body_restitution(entity, f.core.position, response);
-        let side = game_side!(self);
+        let side = game_side!(lp; self);
         let body = self.common.body_motion(&side);
         body.apply_block_speed(f.core.position, &mut f.core.velocity);
         let writes = self.body_step_on(

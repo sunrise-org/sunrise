@@ -4070,7 +4070,7 @@ pub(in crate::game) mod tests {
                 .update(0, |g| g.fall_flying = true);
             game.as_guest(1, |game, lp| {
                 let player = game.player.as_mut().unwrap();
-                let side = game_side!(game);
+                let side = game_side!(lp; game);
                 MotionWorld {
                     side: &side,
                     entities: &[],

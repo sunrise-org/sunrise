@@ -148,7 +148,7 @@ impl crate::game::ServerGame<'_> {
             kind,
             self.creative_source_of(causing),
         );
-        if crate::game::server_side::entity_server::damage_level_of!(
+        if crate::game::server_side::entity_server::damage_level_of!(lp; 
             self,
             self.server.pl.combat.0.attack(),
             no_push,

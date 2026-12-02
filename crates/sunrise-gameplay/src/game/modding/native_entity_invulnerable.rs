@@ -30,7 +30,7 @@ impl crate::game::ServerGame<'_> {
         source: sunrise_sim::health::HurtSource<'_>,
         vanilla: bool,
     ) -> bool {
-        crate::game::server_side::entity_server::damage_level_of!(
+        crate::game::server_side::entity_server::damage_level_of!(lp; 
             self,
             self.server.pl.combat.0.attack(),
             no_push,

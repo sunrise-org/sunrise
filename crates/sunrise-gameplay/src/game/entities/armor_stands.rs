@@ -525,7 +525,7 @@ impl crate::game::ServerGame<'_> {
             position: None,
             direct_type: None,
         };
-        if super::entity_server::damage_level_of!(
+        if super::entity_server::damage_level_of!(lp; 
             self,
             self.server.pl.combat.0.attack(),
             no_push,
@@ -839,7 +839,7 @@ impl crate::game::ServerGame<'_> {
                 binding: collision,
                 subject: None,
             };
-            let side = game_side!(self);
+            let side = game_side!(lp; self);
             let step = a.tick_move(
                 &scene,
                 facts,
@@ -1385,7 +1385,7 @@ impl crate::game::ServerGame<'_> {
             position,
             direct_type: None,
         };
-        if super::entity_server::damage_level_of!(
+        if super::entity_server::damage_level_of!(lp; 
             self,
             self.server.pl.combat.0.attack(),
             no_push,

@@ -540,15 +540,15 @@ impl crate::game::ServerGame<'_> {
                 .with_mob_hurt_handoff(&mut paused_hurt)
                 .with_mob_uuids(&self.common.lv.persist.uuids)
                 .with_player_resolver(
-                    crate::game::server_side::entity_server::player_resolver!(self),
+                    crate::game::server_side::entity_server::player_resolver!(lp; self),
                     &mut player_credit,
                 )
-                .with_effects(crate::game::server_side::entity_server::hit_effects_of!(
+                .with_effects(crate::game::server_side::entity_server::hit_effects_of!(lp; 
                     self,
                     None,
                     in hit_sounds
                 ))
-                .with_reads(crate::game::server_side::entity_server::hit_reads_of!(self));
+                .with_reads(crate::game::server_side::entity_server::hit_reads_of!(lp; self));
                 let path_changes = sunrise_sim::mobs::collision_changes(&base, &path_writes);
                 laps.lap("creature_prepare");
                 let mut cached_difficulty: Option<((i32, i32), spawning::LocalDifficulty)> = None;

@@ -2208,7 +2208,7 @@ impl crate::game::ServerGame<'_> {
     /// (An end gateway's or a vehicle's transition carries its motion.)
     pub(in crate::game) fn teleport_stops(&mut self, t: Target) {
         let _ = self.in_target_level(t, |g, lp| {
-            target_entity_mut!(g, t, e => *e.velocity_mut() = Vec3::ZERO);
+            target_entity_mut!(lp; g, t, e => *e.velocity_mut() = Vec3::ZERO);
             // The dragon's flight builds on the motion it carries.
             if let Target::Dragon(id) = t
                 && let Some(d) = g.lv.entities.dragon.as_mut().filter(|d| d.id == id)
@@ -2251,7 +2251,7 @@ impl crate::game::ServerGame<'_> {
             }
             let common = &mut g.common;
             let server = &g.server;
-            target_entity_mut!(common, t, e => {
+            target_entity_mut!(lp; common, t, e => {
                 e.velocity_mut().y = 0.0;
                 let items = match (&common.server_items, server.world_tables.0.as_ref()) {
                     (Some(items), _) => &**items,

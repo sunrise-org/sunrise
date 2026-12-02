@@ -804,7 +804,7 @@ impl crate::game::ServerGame<'_> {
             EffectAction::Heal(mut amount) => {
                 if let Some(player) = self.common.pl.player.as_ref() {
                     let mut cancel = false;
-                    let reads = || crate::game::server_side::entity_server::hit_reads_of!(self);
+                    let reads = || crate::game::server_side::entity_server::hit_reads_of!(lp; self);
                     let healed = sunrise_sim::mobs::LivingLend::player(
                         player.entity_id,
                         &player.attributes,
@@ -846,7 +846,7 @@ impl crate::game::ServerGame<'_> {
                 let mut canceled = false;
                 if let Some(id) = self.common.health_resources.damage.id(source)
                     && let Ok(o) = p.hurt_caused_by(
-                        crate::game::server_side::entity_server::damage_level_of!(
+                        crate::game::server_side::entity_server::damage_level_of!(lp; 
                             self,
                             self.server.pl.combat.0.attack(),
                             no_push,
@@ -874,7 +874,7 @@ impl crate::game::ServerGame<'_> {
                     && let Some(id) = self.common.health_resources.damage.id("minecraft:magic")
                 {
                     let _ = p.hurt(
-                        crate::game::server_side::entity_server::damage_level_of!(
+                        crate::game::server_side::entity_server::damage_level_of!(lp; 
                             self,
                             self.server.pl.combat.0.attack(),
                             no_push,
@@ -1023,7 +1023,7 @@ impl crate::game::ServerGame<'_> {
                             // tick hurts with magic (6 << amp) or heals (4 << amp).
                             if (effect == "instant_damage") != inverted {
                                 m.damage(
-                                    crate::game::server_side::entity_server::damage_level_of!(
+                                    crate::game::server_side::entity_server::damage_level_of!(lp; 
                                         self,
                                         self.server.pl.combat.0.attack(),
                                         no_push,
@@ -1037,7 +1037,7 @@ impl crate::game::ServerGame<'_> {
                                 m.heal(
                                     &self.common.loop_context,
                                     &|| {
-                                        crate::game::server_side::entity_server::hit_reads_of!(self)
+                                        crate::game::server_side::entity_server::hit_reads_of!(lp; self)
                                     },
                                     (4 << amp.min(30)) as f32,
                                 );
@@ -1222,7 +1222,7 @@ impl crate::game::ServerGame<'_> {
                                     return;
                                 };
                                 self.common.lv.entities.mobs[index].damage_by(
-                                    crate::game::server_side::entity_server::damage_level_of!(
+                                    crate::game::server_side::entity_server::damage_level_of!(lp; 
                                         self,
                                         &attack,
                                         &mut credit,
@@ -1237,7 +1237,7 @@ impl crate::game::ServerGame<'_> {
                                 m.heal(
                                     &self.common.loop_context,
                                     &|| {
-                                        crate::game::server_side::entity_server::hit_reads_of!(self)
+                                        crate::game::server_side::entity_server::hit_reads_of!(lp; self)
                                     },
                                     amount(4),
                                 );
@@ -1788,7 +1788,7 @@ impl crate::game::ServerGame<'_> {
                     let plan = self.prepare_knockback_credit(mob as i32, owner.who(), &attack);
                     let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
                     self.common.lv.entities.mobs[i].damage_by(
-                        crate::game::server_side::entity_server::damage_level_of!(
+                        crate::game::server_side::entity_server::damage_level_of!(lp; 
                             self,
                             &attack,
                             &mut credit,
@@ -1802,7 +1802,7 @@ impl crate::game::ServerGame<'_> {
                 } else {
                     m.heal(
                         &self.common.loop_context,
-                        &|| crate::game::server_side::entity_server::hit_reads_of!(self),
+                        &|| crate::game::server_side::entity_server::hit_reads_of!(lp; self),
                         (intensity * f64::from(4 << amp) + 0.5) as i32 as f32,
                     );
                 }

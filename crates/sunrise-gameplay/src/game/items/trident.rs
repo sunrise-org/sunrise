@@ -861,7 +861,7 @@ impl crate::game::ServerGame<'_> {
                                         .prepare_knockback_credit(id as i32, owner_who, &attack);
                                     // The hit's causing entity, lent to its listeners beside the victim.
                                     let causing = self.causer_id(owner_who);
-                                    let decision = crate::game::server_side::entity_server::causer_decision!(
+                                    let decision = crate::game::server_side::entity_server::causer_decision!(lp; 
                                         self, causing
                                     );
                                     let mut credit =
@@ -872,11 +872,11 @@ impl crate::game::ServerGame<'_> {
                                         t.core.position.z,
                                     ]);
                                     let join = self.common.lv.entities.mobs[mob_idx].core.join;
-                                    let (victim, lend) = crate::game::server_side::entity_server::victim_and_causer!(
+                                    let (victim, lend) = crate::game::server_side::entity_server::victim_and_causer!(lp; 
                                         self, mob_idx, causing, decision
                                     );
                                     let hurt = victim.damage_projectile(
-                                        crate::game::server_side::entity_server::damage_level_of!(
+                                        crate::game::server_side::entity_server::damage_level_of!(lp; 
                                             self,
                                             &attack,
                                             &mut credit,

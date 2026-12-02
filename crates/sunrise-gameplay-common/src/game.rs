@@ -118,11 +118,11 @@ macro_rules! acting_equipment {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! game_side {
-    ($s:expr) => {
+    ($lp:expr; $s:expr) => {
         $crate::game::native_surface::GameSide {
-            dim: $s.lv.dim,
+            dim: $lp.lv.dim,
             level: $s.native_lifecycle.epoch().and_then(|epoch| {
-                let key = $s.lv.dim.key();
+                let key = $lp.lv.dim.key();
                 let id = mod_api::__private::dimension_id(key)?;
                 Some(mod_api::LevelRef::with_generation(
                     epoch,
@@ -149,16 +149,16 @@ macro_rules! game_side {
             ),
             items: $s.res.items(),
             damage_types: &$s.health_resources.damage,
-            player_equipment: $crate::acting_equipment!($s.pl),
+            player_equipment: $crate::acting_equipment!($lp.pl),
             hit_borrows: $crate::game::native_surface::HitBorrows {
                 living_types: $s.res.living_type_keys(),
                 attributes: $s.motion.attributes(),
-                player_effects: &$s.pl.potion_effects,
+                player_effects: &$lp.pl.potion_effects,
                 player_uuid: $crate::game::Side::lan_acting_uuid({
                     use $crate::game::SideGame as _;
                     ($s).side_state()
                 }),
-                player_attachments: &$s.pl.player_attachments,
+                player_attachments: &$lp.pl.player_attachments,
                 entity_attachments: &*$s.entity_attachments,
             },
             tag_items: $crate::game::side_ops::tables::SideOps::side_game_tag_items(
@@ -170,10 +170,10 @@ macro_rules! game_side {
             ),
         }
     };
-    ($s:expr, $meta:expr) => {{
+    ($lp:expr; $s:expr, $meta:expr) => {{
         let (player_uuid, level, session_lock): (Option<u128>, Option<mod_api::LevelRef>, bool) =
             $meta;
-        $crate::game_side!(
+        $crate::game_side!($lp; 
             $s,
             (player_uuid, level, session_lock),
             $crate::game::side_ops::tables::SideOps::side_level_features(
@@ -190,11 +190,11 @@ macro_rules! game_side {
             }
         )
     }};
-    ($s:expr, $meta:expr, $features:expr, $tags:expr) => {{
+    ($lp:expr; $s:expr, $meta:expr, $features:expr, $tags:expr) => {{
         let (player_uuid, level, _session_lock): (Option<u128>, Option<mod_api::LevelRef>, bool) =
             $meta;
         $crate::game::native_surface::GameSide {
-            dim: $s.lv.dim,
+            dim: $lp.lv.dim,
             level,
             facts: $s.res.facts(),
             tables: $crate::game::native_block_tables::BlockTables::new(&$s.res, &$s.pack),
@@ -203,13 +203,13 @@ macro_rules! game_side {
             features: $features,
             items: $s.res.items(),
             damage_types: &$s.health_resources.damage,
-            player_equipment: $crate::acting_equipment!($s.pl),
+            player_equipment: $crate::acting_equipment!($lp.pl),
             hit_borrows: $crate::game::native_surface::HitBorrows {
                 living_types: $s.res.living_type_keys(),
                 attributes: $s.motion.attributes(),
-                player_effects: &$s.pl.potion_effects,
+                player_effects: &$lp.pl.potion_effects,
                 player_uuid,
-                player_attachments: &$s.pl.player_attachments,
+                player_attachments: &$lp.pl.player_attachments,
                 entity_attachments: &*$s.entity_attachments,
             },
             tag_items: $tags,

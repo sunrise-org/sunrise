@@ -551,7 +551,7 @@ impl crate::game::ServerGame<'_> {
             let plan = self.prepare_knockback_credit(id as i32, attacker, &attack);
             // The hit's causing entity, lent to its listeners beside the victim.
             let causing = self.causer_id(attacker);
-            let decision = crate::game::entity_server::causer_decision!(self, causing);
+            let decision = crate::game::entity_server::causer_decision!(lp; self, causing);
             let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
             if let Some(index) = self
                 .common
@@ -561,9 +561,9 @@ impl crate::game::ServerGame<'_> {
                 let before = self.common.lv.entities.mobs[index].health;
                 let join = self.common.lv.entities.mobs[index].core.join;
                 let (victim, lend) =
-                    crate::game::entity_server::victim_and_causer!(self, index, causing, decision);
+                    crate::game::entity_server::victim_and_causer!(lp; self, index, causing, decision);
                 let hurt = victim.damage(
-                    crate::game::entity_server::damage_level_of!(self, &attack, &mut credit, lend),
+                    crate::game::entity_server::damage_level_of!(lp; self, &attack, &mut credit, lend),
                     amount,
                     Damage::fireworks(attacker, at),
                 );
@@ -631,7 +631,7 @@ impl crate::game::ServerGame<'_> {
         (from, wanted, moved, restored): (Vec3, Vec3, Vec3, Vec3),
         water: bool,
     ) {
-        let movement = r.flight_contact(self.common.body_motion(&game_side!(self)), wanted, moved);
+        let movement = r.flight_contact(self.common.body_motion(&game_side!(lp; self)), wanted, moved);
         r.fall_distance = self.common.vehicle_fall_reset(r.fall_distance, from, moved);
         if !water && moved.y < 0.0 {
             r.fall_distance -= f64::from(moved.y as f32);
@@ -655,7 +655,7 @@ impl crate::game::ServerGame<'_> {
             r.fall_distance = 0.0;
         }
         let entity = (r.core.id, "minecraft:firework_rocket");
-        let response = self.common.body_motion(&game_side!(self)).restitute(
+        let response = self.common.body_motion(&game_side!(lp; self)).restitute(
             entity,
             movement,
             0.0,
@@ -664,7 +664,7 @@ impl crate::game::ServerGame<'_> {
             r.fall_distance,
         );
         r.core.velocity = self.finish_body_restitution(entity, r.core.position, response);
-        let side = game_side!(self);
+        let side = game_side!(lp; self);
         let motion = self.common.body_motion(&side);
         motion.apply_block_speed(r.core.position, &mut r.core.velocity);
         let writes = self.body_step_on(

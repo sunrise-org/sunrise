@@ -573,9 +573,9 @@ macro_rules! define_entity_handles {
 impl $crate::game::CommonGame<'_> {
             /// Every entity's handle: lengths read now, nothing allocated, and
             /// no borrow of `Game` held, so the caller can change it mid-walk.
-            pub fn entity_handles(&self) -> impl Iterator<Item = EntityHandle> + use<> {
+            pub fn entity_handles(&self, lp: &$crate::game::CommonTurn) -> impl Iterator<Item = EntityHandle> + use<> {
                 std::iter::empty()
-                    $(.chain((0..self$(.$list)+.len()).map(EntityHandle::$kind)))*
+                    $(.chain((0..lp$(.$list)+.len()).map(EntityHandle::$kind)))*
             }
 }
     };

@@ -299,17 +299,17 @@ impl ServerGame<'_> {
         self.common.lv.entities.mobs[index].attacker_aim = aim;
         self.common.lv.entities.mobs[index].dealt_absorbed = 0;
         let decision =
-            crate::game::server_side::entity_server::causer_decision!(self, attack.attacker);
+            crate::game::server_side::entity_server::causer_decision!(lp; self, attack.attacker);
         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
         let hurt = {
-            let (victim, lend) = crate::game::server_side::entity_server::victim_and_causer!(
+            let (victim, lend) = crate::game::server_side::entity_server::victim_and_causer!(lp; 
                 self,
                 index,
                 attack.attacker,
                 decision
             );
             victim.damage(
-                crate::game::server_side::entity_server::damage_level_of!(
+                crate::game::server_side::entity_server::damage_level_of!(lp; 
                     self,
                     &attack,
                     &mut credit,
@@ -802,7 +802,7 @@ impl ServerGame<'_> {
                 let plan = self.prepare_knockback_credit(id as i32, None, &attack);
                 let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
                 self.common.lv.entities.mobs[i].attacker_aim = aim;
-                let level = crate::game::server_side::entity_server::damage_level_of!(
+                let level = crate::game::server_side::entity_server::damage_level_of!(lp; 
                     self,
                     &attack,
                     &mut credit,

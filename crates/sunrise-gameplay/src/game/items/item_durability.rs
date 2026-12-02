@@ -21,7 +21,7 @@ impl crate::game::ServerGame<'_> {
         let rules = self.common.lv.world.health_rules;
         // One decision about the hit's causing entity for its three levels.
         let decision =
-            crate::game::server_side::entity_server::causer_decision!(self, attack.attacker);
+            crate::game::server_side::entity_server::causer_decision!(lp; self, attack.attacker);
         let helmet = self.common.pl.armor[0]
             .as_ref()
             .is_some_and(|s| s.count > 0 && &*s.item != "minecraft:air");
@@ -32,11 +32,11 @@ impl crate::game::ServerGame<'_> {
             .as_mut()
             .ok_or("missing damage target")?
             .start_hurt(
-                crate::game::server_side::entity_server::damage_level_of!(
+                crate::game::server_side::entity_server::damage_level_of!(lp; 
                     self,
                     attack,
                     no_push,
-                    crate::game::server_side::entity_server::player_victim_causer!(self, decision),
+                    crate::game::server_side::entity_server::player_victim_causer!(lp; self, decision),
                     acting_equipment!(self.common.pl)
                 ),
                 &self.common.health_resources,
@@ -63,11 +63,11 @@ impl crate::game::ServerGame<'_> {
             .as_mut()
             .ok_or("missing damage target")?
             .select_equipment_hurt(
-                crate::game::server_side::entity_server::damage_level_of!(
+                crate::game::server_side::entity_server::damage_level_of!(lp; 
                     self,
                     attack,
                     no_push,
-                    crate::game::server_side::entity_server::player_victim_causer!(self, decision)
+                    crate::game::server_side::entity_server::player_victim_causer!(lp; self, decision)
                 ),
                 &self.common.health_resources,
                 rules,
@@ -84,11 +84,11 @@ impl crate::game::ServerGame<'_> {
             .as_mut()
             .ok_or("missing damage target")?
             .finish_hurt(
-                crate::game::server_side::entity_server::damage_level_of!(
+                crate::game::server_side::entity_server::damage_level_of!(lp; 
                     self,
                     attack,
                     no_push,
-                    crate::game::server_side::entity_server::player_victim_causer!(self, decision),
+                    crate::game::server_side::entity_server::player_victim_causer!(lp; self, decision),
                     acting_equipment!(self.common.pl)
                 ),
                 &self.common.health_resources,

@@ -382,7 +382,7 @@ pub trait NativeSurfaceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             side: &GameSide {
                 dim: Dim::from_id(level.dimension_id()),
                 level: Some(level),
-                ..game_side!(
+                ..game_side!(lp.common; 
                     self,
                     crate::game::side_ops::world::WorldSideGameExt::side_game_side_meta(self)
                 )
@@ -417,7 +417,7 @@ pub trait BoatFrictionGameExt<'g>: crate::game::SideGame<'g> {
             world: &self.lv.world,
             registry: self.pack.assets.registry,
             context: &self.loop_context,
-            side: &game_side!(
+            side: &game_side!(lp.common; 
                 self,
                 crate::game::side_ops::world::WorldSideGameExt::side_game_side_meta(self)
             ),

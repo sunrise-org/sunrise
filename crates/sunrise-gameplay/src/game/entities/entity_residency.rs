@@ -194,63 +194,64 @@ pub(crate) use resident_lifetime_slot;
 
 macro_rules! define_resident_access {
     (($this:ident) $($kind:ident => $target:ident: $($field:tt).+,)*) => {
-        pub(in crate::game::server_side) fn bind_resident_owners(&mut $this, journal: &Journal, dimension: DimensionKey, track_saved_uuids: bool) {
+        pub(in crate::game::server_side) fn bind_resident_owners(&mut $this, lp: &mut crate::game::server_side::ServerTurn, journal: &Journal, dimension: DimensionKey, track_saved_uuids: bool) {
             if track_saved_uuids {
-                $this.lv.persist.uuids.bind(journal, dimension);
+                lp.common.lv.persist.uuids.bind(journal, dimension);
             }
-            $(sunrise_gameplay_common::game::resident_state::bind_resident_list!($kind, $this$(.$field)+, journal, Owner { dimension, kind: Kind::$kind });)*
-            $this.lv.entities.projectiles.bind_residency(journal, Owner { dimension, kind: Kind::Projectile }, |entity| (entity.core.id, entity.join_seq()));
-            $this.lv.entities.dragon.bind_residency_specialized(journal, Owner { dimension, kind: Kind::Dragon }, |entity| (entity.id, entity.join_seq()), sunrise_sim::join_seq::residency::Source::Ordinary, Some((Kind::DragonPart, 8, |dragon, offset| dragon.parts.get(usize::from(offset)).map(|part| part.3))), None);
+            $(sunrise_gameplay_common::game::resident_state::bind_resident_list!($kind, lp.common$(.$field)+, journal, Owner { dimension, kind: Kind::$kind });)*
+            lp.common.lv.entities.projectiles.bind_residency(journal, Owner { dimension, kind: Kind::Projectile }, |entity| (entity.core.id, entity.join_seq()));
+            lp.common.lv.entities.dragon.bind_residency_specialized(journal, Owner { dimension, kind: Kind::Dragon }, |entity| (entity.id, entity.join_seq()), sunrise_sim::join_seq::residency::Source::Ordinary, Some((Kind::DragonPart, 8, |dragon, offset| dragon.parts.get(usize::from(offset)).map(|part| part.3))), None);
         }
         pub(in crate::game::server_side) fn with_resident_owner_slot<R>(
             &mut $this,
+            lp: &mut crate::game::server_side::ServerTurn,
             at: Location,
             visit: impl FnOnce(&mut sunrise_mod_runtime::attachments::AttachmentLifetime) -> R,
         ) -> $crate::game::entity_residency::SlotAccess<R> {
             use $crate::game::entity_residency::SlotAccess;
             match at.owner.kind {
-                $(Kind::$kind => $crate::game::entity_residency::resident_lifetime_slot!($kind, $this$(.$field)+, at.join, visit),)*
-                Kind::Projectile => $crate::game::entity_residency::resident_lifetime_slot!(Projectile, $this.lv.entities.projectiles, at.join, visit),
+                $(Kind::$kind => $crate::game::entity_residency::resident_lifetime_slot!($kind, lp.common$(.$field)+, at.join, visit),)*
+                Kind::Projectile => $crate::game::entity_residency::resident_lifetime_slot!(Projectile, lp.common.lv.entities.projectiles, at.join, visit),
                 Kind::Dragon => {
-                    $this.lv.entities.dragon.locate(at.join).map_or(SlotAccess::Missing, |_| {
+                    lp.common.lv.entities.dragon.locate(at.join).map_or(SlotAccess::Missing, |_| {
                         use sunrise_mod_runtime::attachments::HasAttachmentLifetime;
-                        SlotAccess::Done(visit($this.lv.entities.dragon.as_mut().unwrap().attachment_lifetime()))
+                        SlotAccess::Done(visit(lp.common.lv.entities.dragon.as_mut().unwrap().attachment_lifetime()))
                     })
                 },
                 Kind::DragonPart => {
                     use sunrise_sim::join_seq::residency::Source;
                     use sunrise_mod_runtime::attachments::HasAttachmentLifetime;
                     let Source::DragonPart(offset) = at.source else { return SlotAccess::Missing; };
-                    if $this.lv.entities.dragon.locate(at.join).is_none() { return SlotAccess::Missing; }
-                    let Some(part) = $this.lv.entities.dragon.as_mut().and_then(|dragon| dragon.parts.get_mut(usize::from(offset))) else { return SlotAccess::Missing; };
+                    if lp.common.lv.entities.dragon.locate(at.join).is_none() { return SlotAccess::Missing; }
+                    let Some(part) = lp.common.lv.entities.dragon.as_mut().and_then(|dragon| dragon.parts.get_mut(usize::from(offset))) else { return SlotAccess::Missing; };
                     SlotAccess::Done(visit(part.attachment_lifetime()))
                 },
                 Kind::Player | Kind::Hook => SlotAccess::UnsupportedKind(at.owner.kind),
             }
         }
-        pub(in crate::game::server_side) fn locate_resident_attachment_owner(&$this, at: Location) -> Option<SourceEntity<(Target, bool)>> {
+        pub(in crate::game::server_side) fn locate_resident_attachment_owner(&$this, lp: &crate::game::server_side::ServerTurn, at: Location) -> Option<SourceEntity<(Target, bool)>> {
             let source = match at.owner.kind {
                 $(Kind::$kind => {
-                    let index = $this$(.$field)+.locate(at.join)?;
-                    let entity = &$this$(.$field)+[index];
+                    let index = lp.common$(.$field)+.locate(at.join)?;
+                    let entity = &lp.common$(.$field)+[index];
                     let visible = $crate::game::entity_residency::resident_visible!($kind, entity);
                     let id = $crate::game::entity_residency::resident_id!($kind, entity);
                     Some(SourceEntity { id, value: (Target::$target(id), visible) })
                 })*
                 Kind::Projectile => {
-                    let index = $this.lv.entities.projectiles.locate(at.join)?;
-                    let id = $this.lv.entities.projectiles[index].core.id;
+                    let index = lp.common.lv.entities.projectiles.locate(at.join)?;
+                    let id = lp.common.lv.entities.projectiles[index].core.id;
                     Some(SourceEntity { id, value: (Target::Projectile(id), true) })
                 }
                 Kind::Dragon => {
-                    $this.lv.entities.dragon.locate(at.join)?;
-                    let id = $this.lv.entities.dragon.as_ref()?.id;
+                    lp.common.lv.entities.dragon.locate(at.join)?;
+                    let id = lp.common.lv.entities.dragon.as_ref()?.id;
                     Some(SourceEntity { id, value: (Target::Dragon(id), true) })
                 }
                 Kind::DragonPart => {
                     let sunrise_sim::join_seq::residency::Source::DragonPart(offset) = at.source else { return None; };
-                    $this.lv.entities.dragon.locate(at.join)?;
-                    let dragon = $this.lv.entities.dragon.as_ref()?;
+                    lp.common.lv.entities.dragon.locate(at.join)?;
+                    let dragon = lp.common.lv.entities.dragon.as_ref()?;
                     if dragon.id == 0 { return None; }
                     dragon.parts.get(usize::from(offset))?;
                     let id = sunrise_gameplay_common::game::dragon_common::dragon_part_id(dragon.id, usize::from(offset));
@@ -261,18 +262,18 @@ macro_rules! define_resident_access {
             };
             source
         }
-        pub(in crate::game::server_side) fn locate_resident_owner(&$this, at: Location) -> Option<SourceEntity<(Target, bool)>> {
-            let source = $this.locate_resident_attachment_owner(at).map(|mut source| {
+        pub(in crate::game::server_side) fn locate_resident_owner(&$this, lp: &crate::game::server_side::ServerTurn, at: Location) -> Option<SourceEntity<(Target, bool)>> {
+            let source = $this.locate_resident_attachment_owner(lp, at).map(|mut source| {
                 if let Target::DragonPart(_) = source.value.0 {
-                    source.value.1 &= $this.lv.entities.dragon.as_ref().is_some_and(|dragon| !$this.lv.persist.removals.contains(&Target::Dragon(dragon.id)));
+                    source.value.1 &= lp.common.lv.entities.dragon.as_ref().is_some_and(|dragon| !lp.common.lv.persist.removals.contains(&Target::Dragon(dragon.id)));
                 }
                 source
             });
             // Logical visibility is not physical absence: filtering here would
             // incorrectly evict reversible conversion rows or report Taken.
             source.map(|mut source| {
-                source.value.1 &= !$this.lv.persist.removals.contains(&source.value.0);
-                source.value.1 &= !$this.lv.persist.destroying_vehicles.contains(&source.value.0);
+                source.value.1 &= !lp.common.lv.persist.removals.contains(&source.value.0);
+                source.value.1 &= !lp.common.lv.persist.destroying_vehicles.contains(&source.value.0);
                 source
             })
         }

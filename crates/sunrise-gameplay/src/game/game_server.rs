@@ -682,7 +682,7 @@ impl crate::game::ServerGame<'_> {
                 Some(&self.common.pack.block_registries),
                 &self.common.damage_hooks,
             )
-            .with_effects(crate::game::entity_server::hit_effects_of!(self, None));
+            .with_effects(crate::game::entity_server::hit_effects_of!(lp; self, None));
             let contact = sunrise_sim::block_contact::Contact {
                 entity: id as i32,
                 kind: "minecraft:item",
@@ -2689,7 +2689,7 @@ impl crate::game::ServerGame<'_> {
             debug: self.server.world_debug,
             native_sounds: &mut self.server.pending_native_sounds,
             loop_context: &self.common.loop_context,
-            side: server_game_side!(self),
+            side: server_game_side!(lp; self),
             native_particles: &mut self.server.pending_particles,
             sound_seeds: self.server.lan.as_ref().map(|host| &host.hub),
             drop_tool: None,

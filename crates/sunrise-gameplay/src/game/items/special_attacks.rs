@@ -99,7 +99,7 @@ impl crate::game::ServerGame<'_> {
             "minecraft:player_attack",
             self.common.pl.creative,
         );
-        if !crate::game::entity_server::damage_level_of!(
+        if !crate::game::entity_server::damage_level_of!(lp; 
             self,
             self.server.pl.combat.0.attack(),
             no_push,

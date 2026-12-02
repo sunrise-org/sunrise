@@ -119,7 +119,7 @@ fn player_motion_values(game: &mut ServerGame<'_>) -> (f32, f32, f32) {
     let Some(player) = game.common.pl.player.as_mut() else {
         panic!("a player in place");
     };
-    let side = server_game_side!(game);
+    let side = server_game_side!(lp; game);
     let mut w = MotionWorld {
         side: &side,
         entities: &[],
@@ -251,7 +251,7 @@ fn heals() {
         p.health.tick_count = 20;
         p.peaceful_regeneration(
             &game.common.loop_context,
-            &|| crate::game::entity_server::hit_reads_of!(game),
+            &|| crate::game::entity_server::hit_reads_of!(lp; game),
             rules,
         )
         .unwrap();
@@ -274,7 +274,7 @@ fn heals() {
             let p = game.common.pl.player.as_mut().unwrap();
             p.food_tick(
                 &game.common.loop_context,
-                crate::game::entity_server::damage_level_of!(
+                crate::game::entity_server::damage_level_of!(lp; 
                     game,
                     &sunrise_sim::health::NO_ATTACK,
                     no_push,

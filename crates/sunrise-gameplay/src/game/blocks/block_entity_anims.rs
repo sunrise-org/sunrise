@@ -605,7 +605,7 @@ impl ServerGame<'_> {
         let m = &mut self.common.lv.entities.mobs[index];
         let at = [m.core.position.x, m.core.position.y, m.core.position.z];
         m.damage(
-            crate::game::server_side::entity_server::damage_level_of!(
+            crate::game::server_side::entity_server::damage_level_of!(lp; 
                 self,
                 &sunrise_sim::health::NO_ATTACK,
                 no_push,

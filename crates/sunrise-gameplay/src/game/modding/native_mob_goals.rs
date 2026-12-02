@@ -258,7 +258,7 @@ impl crate::game::ServerGame<'_> {
                     )
                     .with_variants(world_variants!(game))
                     .with_mob_uuids(&game.common.lv.persist.uuids)
-                    .with_reads(crate::game::server_side::entity_server::hit_reads_of!(game));
+                    .with_reads(crate::game::server_side::entity_server::hit_reads_of!(lp; game));
                     let m = &mut mobs[index];
                     let mut selector = if targets {
                         std::mem::take(&mut m.ai.targets)

@@ -382,7 +382,7 @@ impl crate::game::ServerGame<'_> {
                             .get_or_insert_with(random_source::entity)
                             .next_float()
                     };
-                    let side = server_game_side!(self);
+                    let side = server_game_side!(lp; self);
                     let motion = sunrise_sim::motion::BodyMotion {
                         world: &self.common.lv.world,
                         collision: self.common.collision,
@@ -407,7 +407,7 @@ impl crate::game::ServerGame<'_> {
                         continue;
                     };
                     let response = self.common.lv.entities.orbs[i]
-                        .move_restitution(self.common.body_motion(&game_side!(self)), tick);
+                        .move_restitution(self.common.body_motion(&game_side!(lp; self)), tick);
                     let entity = (orb_id, "minecraft:experience_orb");
                     let mut velocity = self.finish_body_restitution(
                         entity,
@@ -420,7 +420,7 @@ impl crate::game::ServerGame<'_> {
                     let orb = &self.common.lv.entities.orbs[i];
                     let (footprint, ground) = ((orb.core.position, orb.bounds()), orb.ground);
                     self.common
-                        .body_motion(&game_side!(self))
+                        .body_motion(&game_side!(lp; self))
                         .apply_block_speed(orb.core.position, &mut velocity);
                     if !tick.burnt_out {
                         let writes = self.body_step_on(entity, footprint, &ground, &mut velocity);
@@ -490,7 +490,7 @@ impl crate::game::ServerGame<'_> {
                     let tags = server_world_items!(self);
                     let block_registries = &self.common.pack.block_registries;
                     let hooks = &self.common.damage_hooks;
-                    let side = server_game_side!(self);
+                    let side = server_game_side!(lp; self);
                     let o = &mut self.common.lv.entities.orbs[i];
                     o.core.velocity = velocity;
                     let pending_sounds = &mut self.server.pending_sounds;
@@ -613,7 +613,7 @@ impl crate::game::ServerGame<'_> {
         let o = &self.common.lv.entities.orbs[i];
         let effect = self
             .common
-            .body_motion(&game_side!(self))
+            .body_motion(&game_side!(lp; self))
             .legacy_contact(o.core.position, &o.ground);
         self.orb_fall(i, step, effect);
     }

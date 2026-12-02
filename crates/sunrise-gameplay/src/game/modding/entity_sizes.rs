@@ -459,7 +459,7 @@ pub(in crate::game) mod tests {
                     let mut restored = body.clone();
                     assert_eq!(restored.pose_fit_sizes, body.pose_fit_sizes);
                     body.pose_fit_sizes = [None; 3];
-                    let side = game_side!(game);
+                    let side = game_side!(lp; game);
                     let mut world = MotionWorld {
                         side: &side,
                         entities: &[],

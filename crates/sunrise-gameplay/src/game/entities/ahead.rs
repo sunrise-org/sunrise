@@ -43,7 +43,7 @@ impl<'w> crate::game::ServerGame<'w> {
             registry: self.common.pack.assets.registry,
             border: self.common.lv.border.geometry(),
             context: &self.common.loop_context,
-            side: game_side!(self),
+            side: game_side!(lp; self),
         }
     }
 }

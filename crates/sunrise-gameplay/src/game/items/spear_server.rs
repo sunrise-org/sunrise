@@ -285,7 +285,7 @@ impl crate::game::ServerGame<'_> {
             let plan = self.prepare_knockback_credit(id as i32, None, &attack);
             let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
             self.common.lv.entities.mobs[index].attacker_aim = aim;
-            let level = crate::game::server_side::entity_server::damage_level_of!(
+            let level = crate::game::server_side::entity_server::damage_level_of!(lp; 
                 self,
                 &attack,
                 &mut credit,
@@ -299,7 +299,7 @@ impl crate::game::ServerGame<'_> {
                 let plan = self.prepare_knockback_credit(id as i32, None, &attack);
                 let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
                 self.common.lv.entities.mobs[index].attacker_aim = aim;
-                let level = crate::game::server_side::entity_server::damage_level_of!(
+                let level = crate::game::server_side::entity_server::damage_level_of!(lp; 
                     self,
                     &attack,
                     &mut credit,

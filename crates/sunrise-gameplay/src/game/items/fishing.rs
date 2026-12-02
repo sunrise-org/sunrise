@@ -1575,7 +1575,7 @@ impl crate::game::ServerGame<'_> {
         moved: Vec3,
         velocity: &mut Vec3,
     ) {
-        let side = game_side!(self);
+        let side = game_side!(lp; self);
         let motion = self.common.body_motion(&side);
         let authoritative =
             motion.context.side() == sunrise_world::native_load_context::LoopSide::Server;
@@ -1604,7 +1604,7 @@ impl crate::game::ServerGame<'_> {
             0.0,
         );
         *velocity = self.finish_body_restitution(entity, position, response);
-        let side = game_side!(self);
+        let side = game_side!(lp; self);
         let motion = self.common.body_motion(&side);
         motion.apply_block_speed(position, velocity);
         let writes = self.body_step_on(entity, (position, bounds(position)), ground, velocity);

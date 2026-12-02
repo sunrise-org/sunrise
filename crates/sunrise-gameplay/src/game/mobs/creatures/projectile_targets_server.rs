@@ -512,7 +512,7 @@ impl<'r> crate::game::ServerGame<'r> {
             direct_type: None,
         };
         let vanilla = self.saved_refuses_damage(id, info.damage_type, creative);
-        crate::game::server_side::entity_server::damage_level_of!(
+        crate::game::server_side::entity_server::damage_level_of!(lp; 
             self,
             self.server.pl.combat.0.attack(),
             no_push,

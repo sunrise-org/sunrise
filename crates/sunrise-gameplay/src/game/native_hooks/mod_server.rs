@@ -302,7 +302,7 @@ impl crate::game::ServerGame<'_> {
             });
             (victim, lend)
         };
-        let level = crate::game::server_side::entity_server::damage_level_of!(
+        let level = crate::game::server_side::entity_server::damage_level_of!(lp; 
             self,
             &sunrise_sim::health::NO_ATTACK,
             no_push,
