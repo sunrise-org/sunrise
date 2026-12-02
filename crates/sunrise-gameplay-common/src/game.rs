@@ -1531,34 +1531,6 @@ pub trait Side:
     fn operator_items_tab(&self) -> bool;
     fn mods_list(&self) -> &sunrise_mod_package::mod_list::ModList;
     fn mods_list_mut(&mut self) -> &mut sunrise_mod_package::mod_list::ModList;
-    fn host_side<'a, 'g>(game: &'g mut Self::Nominal<'a>) -> mod_api::HostSide<'g>;
-    fn as_host<'a, 'g>(game: &'g Self::Nominal<'a>) -> &'g dyn mod_api::Host;
-    fn as_block_states_backend<'a, 'g>(
-        game: &'g Self::Nominal<'a>,
-    ) -> &'g dyn mod_api::prelude::BlockStatesBackend;
-    fn as_config_context<'a, 'g>(game: &'g Self::Nominal<'a>) -> &'g dyn mod_api::ConfigContext;
-    fn as_reload_context<'a, 'g>(game: &'g Self::Nominal<'a>) -> &'g dyn mod_api::ReloadContext;
-    fn as_pack_discovery_context_mut<'a, 'g>(
-        game: &'g mut Self::Nominal<'a>,
-    ) -> &'g mut dyn mod_api::PackDiscoveryContext;
-    fn as_server_host_mut<'a, 'g>(
-        _game: &'g mut Self::Nominal<'a>,
-    ) -> Option<&'g mut dyn mod_api::ServerHost> {
-        None
-    }
-    fn as_client_host_mut<'a, 'g>(
-        _game: &'g mut Self::Nominal<'a>,
-    ) -> Option<&'g mut dyn mod_api::ClientHost> {
-        None
-    }
-    fn as_client_text_host<'a, 'g>(
-        _game: &'g Self::Nominal<'a>,
-    ) -> Option<&'g dyn mod_api::prelude::ClientTextClientHost> {
-        None
-    }
-    fn attachment_store<'a, 'g>(
-        game: &'g mut Self::Nominal<'a>,
-    ) -> &'g mut dyn mod_api::AttachmentStore;
     fn world_tables(&self) -> Option<&WorldTables> {
         None
     }
@@ -4303,12 +4275,41 @@ pub use tables::WorldTablesExt as _;
 pub use transactions::TransactionsGameExt as _;
 pub use weather::WeatherGameExt as _;
 
-pub trait SideGame<'g>:
-    std::ops::DerefMut<Target = CommonGame<'g>>
-    + sunrise_sim::crafting::CraftingRemainder
-    + sunrise_sim::menu::SlotRules
-    + Sized
-{
+/// What a shared view of a side's game answers as a host.
+pub trait SideAtRef {
+    fn as_host(&self) -> &dyn mod_api::Host;
+    fn as_block_states_backend(&self) -> &dyn mod_api::prelude::BlockStatesBackend;
+    fn as_config_context(&self) -> &dyn mod_api::ConfigContext;
+    fn as_reload_context(&self) -> &dyn mod_api::ReloadContext;
+    fn as_client_text_host(&self) -> Option<&dyn mod_api::prelude::ClientTextClientHost> {
+        None
+    }
+}
+
+/// What the mutable view of a side's game answers as a host.
+pub trait SideAt: SideAtRef {
+    fn host_side(&mut self) -> mod_api::HostSide<'_>;
+    fn as_pack_discovery_context_mut(&mut self) -> &mut dyn mod_api::PackDiscoveryContext;
+    fn as_server_host_mut(&mut self) -> Option<&mut dyn mod_api::ServerHost> {
+        None
+    }
+    fn as_client_host_mut(&mut self) -> Option<&mut dyn mod_api::ClientHost> {
+        None
+    }
+    fn attachment_store(&mut self) -> &mut dyn mod_api::AttachmentStore;
+}
+
+pub trait SideGame<'g>: std::ops::DerefMut<Target = CommonGame<'g>> + Sized {
+    /// The game and its turn together, mutably: what a mod's host, the slot rules and the crafting remainders ask of it.
+    type At<'a>: SideAt + sunrise_sim::crafting::CraftingRemainder + sunrise_sim::menu::SlotRules
+    where
+        Self: 'a;
+    /// The same, shared.
+    type AtRef<'a>: SideAtRef + sunrise_sim::crafting::CraftingRemainder + sunrise_sim::menu::SlotRules
+    where
+        Self: 'a;
+    fn at<'a>(&'a mut self, lp: &'a mut Turn<Self::TurnSide>) -> Self::At<'a>;
+    fn at_ref<'a>(&'a self, lp: &'a Turn<Self::TurnSide>) -> Self::AtRef<'a>;
     type TurnSide: TurnSide;
     type State: Side<Nominal<'g> = Self>
         + HasTurn<TurnSide = Self::TurnSide>
@@ -4335,12 +4336,6 @@ pub trait SideGame<'g>:
     fn side_state(&self) -> &Self::State;
     fn side_state_mut(&mut self) -> &mut Self::State;
 
-    fn host_side(&mut self) -> mod_api::HostSide<'_> {
-        Self::State::host_side(self)
-    }
-    fn as_host(&self) -> &dyn mod_api::Host {
-        Self::State::as_host(self)
-    }
     fn common_and_state_mut(&mut self) -> (&mut CommonGame<'g>, &mut Self::State);
 }
 

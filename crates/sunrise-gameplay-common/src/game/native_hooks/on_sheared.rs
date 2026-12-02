@@ -17,7 +17,7 @@ pub trait GameHooks<'g>: crate::game::SideGame<'g> {
         entity_kind: &str,
     ) -> Result<(), ShearDispatchRefused> {
         mod_api::dispatch_on_sheared(
-            crate::game::execution_role::host_side(self),
+            crate::game::SideAt::host_side(&mut self.at(lp)),
             entity,
             player,
             shears,

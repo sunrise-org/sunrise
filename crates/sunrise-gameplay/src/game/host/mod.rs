@@ -5,8 +5,14 @@ use sunrise_gameplay_common::game::api_values::{TryIntoApi, TryIntoEnginePreserv
 use sunrise_gameplay_common::game::item_snapshot::ItemSnapshotGameExt1 as _;
 
 sunrise_gameplay_common::impl_shared_phase_contexts!(crate::game::server_side::ServerAt<'_, '_>);
+sunrise_gameplay_common::impl_shared_phase_contexts!(crate::game::server_side::ServerAtRef<'_, '_>);
 
 impl Host for crate::game::server_side::ServerAt<'_, '_> {
+    fn backend(&self) -> Option<BackendRef<'_>> {
+        Some(BackendRef::of(self))
+    }
+}
+impl Host for crate::game::server_side::ServerAtRef<'_, '_> {
     fn backend(&self) -> Option<BackendRef<'_>> {
         Some(BackendRef::of(self))
     }
@@ -114,6 +120,7 @@ impl ServerHost for crate::game::server_side::ServerAt<'_, '_> {
 }
 
 impl Backend for crate::game::server_side::ServerAt<'_, '_> {}
+impl Backend for crate::game::server_side::ServerAtRef<'_, '_> {}
 impl BackendMut for crate::game::server_side::ServerAt<'_, '_> {}
 use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 

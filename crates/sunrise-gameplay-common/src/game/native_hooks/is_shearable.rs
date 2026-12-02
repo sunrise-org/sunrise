@@ -13,7 +13,7 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
         entity_kind: &str,
     ) -> Option<(usize, usize)> {
         mod_api::dispatch_is_shearable(
-            execution_role::host_side(self),
+            crate::game::SideAt::host_side(&mut self.at(lp)),
             entity,
             player,
             shears,

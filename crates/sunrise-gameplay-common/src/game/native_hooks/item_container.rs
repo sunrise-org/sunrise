@@ -12,7 +12,7 @@ pub trait ItemContainerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// API 370.
     fn native_item_container(&self, item: &str, slots: &mut Option<u32>) {
         *slots = mod_api::__private::parts_installation::item_container_slots(
-            <Self::State as crate::game::Side>::as_host(self),
+            crate::game::SideAtRef::as_host(&self.at_ref(lp)),
             item,
         );
     }

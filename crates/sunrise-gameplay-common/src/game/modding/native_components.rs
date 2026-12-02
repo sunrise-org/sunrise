@@ -222,10 +222,10 @@ pub trait NativeComponentsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.native_entity_read_target(target)?;
         let target = self
             .entity_kind(target)?
-            .id(<Self::State as crate::game::Side>::as_host(self))?;
+            .id(crate::game::SideAtRef::as_host(&self.at_ref(lp)))?;
         let actor = self
             .entity_kind(attacker.entity())?
-            .id(<Self::State as crate::game::Side>::as_host(self))?;
+            .id(crate::game::SideAtRef::as_host(&self.at_ref(lp)))?;
         let source = self.item_resource_damage_source(stack, attacker)?;
         let source = source.damage_type.to_string();
         let effective = self.item_combat_stack(stack);

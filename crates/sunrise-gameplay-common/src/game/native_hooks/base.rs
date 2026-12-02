@@ -976,7 +976,7 @@ pub trait BaseGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// one. On a client it is the copy of what the server synced: `set` and
     /// `remove` change only the copy.
     fn attachments(&mut self) -> &mut dyn AttachmentStore {
-        <Self::State as crate::game::Side>::attachment_store(self)
+        crate::game::SideAt::attachment_store(&mut self.at(lp))
     }
     /// Whether the player left mod `mod_id` on in Options > Mods. A mod
     /// turned off does nothing (check this first in each hook) until the

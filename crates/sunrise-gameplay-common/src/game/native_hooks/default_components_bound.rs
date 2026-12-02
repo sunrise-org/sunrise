@@ -13,7 +13,7 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
     /// `DefaultDataComponentsBoundEvent`), right before `native_tags_updated`.
     fn native_default_components_bound(&mut self, cause: mod_api::TagsUpdateCause) {
         native_default_components_bound(
-            <Self::State as crate::game::Side>::as_reload_context(self),
+            crate::game::SideAtRef::as_reload_context(&self.at_ref(lp)),
             cause,
         );
     }

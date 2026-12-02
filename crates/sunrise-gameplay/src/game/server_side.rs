@@ -973,6 +973,57 @@ pub struct ServerAt<'a, 'g> {
     pub lp: &'a mut ServerTurn,
 }
 
+/// The same, shared: what the reads of the mod API and the slot rules are asked through.
+pub struct ServerAtRef<'a, 'g> {
+    pub g: &'a crate::game::ServerGame<'g>,
+    pub lp: &'a ServerTurn,
+}
+
+impl sunrise_gameplay_common::game::SideAtRef for ServerAtRef<'_, '_> {
+    fn as_host(&self) -> &dyn mod_api::Host {
+        self
+    }
+    fn as_block_states_backend(&self) -> &dyn mod_api::prelude::BlockStatesBackend {
+        self
+    }
+    fn as_config_context(&self) -> &dyn mod_api::ConfigContext {
+        self
+    }
+    fn as_reload_context(&self) -> &dyn mod_api::ReloadContext {
+        self
+    }
+}
+
+impl sunrise_gameplay_common::game::SideAtRef for ServerAt<'_, '_> {
+    fn as_host(&self) -> &dyn mod_api::Host {
+        self
+    }
+    fn as_block_states_backend(&self) -> &dyn mod_api::prelude::BlockStatesBackend {
+        self
+    }
+    fn as_config_context(&self) -> &dyn mod_api::ConfigContext {
+        self
+    }
+    fn as_reload_context(&self) -> &dyn mod_api::ReloadContext {
+        self
+    }
+}
+
+impl sunrise_gameplay_common::game::SideAt for ServerAt<'_, '_> {
+    fn host_side(&mut self) -> mod_api::HostSide<'_> {
+        mod_api::HostSide::Server(self)
+    }
+    fn as_pack_discovery_context_mut(&mut self) -> &mut dyn mod_api::PackDiscoveryContext {
+        self
+    }
+    fn as_server_host_mut(&mut self) -> Option<&mut dyn mod_api::ServerHost> {
+        Some(self)
+    }
+    fn attachment_store(&mut self) -> &mut dyn mod_api::AttachmentStore {
+        self
+    }
+}
+
 pub struct ServerState {
     /// Wind bursts from a guest's turn, waiting for it to end (game/interface/wind.rs).
     pub(in crate::game::server_side) wind_bursts: Vec<crate::game::wind::Burst>,
@@ -1823,42 +1874,6 @@ impl sunrise_gameplay_common::game::Side for ServerState {
     }
 
     const IS_SERVER: bool = true;
-    fn host_side<'a, 'g>(game: &'g mut crate::game::ServerGame<'a>) -> mod_api::HostSide<'g> {
-        mod_api::HostSide::Server(game)
-    }
-    fn as_host<'a, 'g>(game: &'g crate::game::ServerGame<'a>) -> &'g dyn mod_api::Host {
-        game
-    }
-    fn as_block_states_backend<'a, 'g>(
-        game: &'g crate::game::ServerGame<'a>,
-    ) -> &'g dyn mod_api::prelude::BlockStatesBackend {
-        game
-    }
-    fn as_config_context<'a, 'g>(
-        game: &'g crate::game::ServerGame<'a>,
-    ) -> &'g dyn mod_api::ConfigContext {
-        game
-    }
-    fn as_reload_context<'a, 'g>(
-        game: &'g crate::game::ServerGame<'a>,
-    ) -> &'g dyn mod_api::ReloadContext {
-        game
-    }
-    fn as_pack_discovery_context_mut<'a, 'g>(
-        game: &'g mut crate::game::ServerGame<'a>,
-    ) -> &'g mut dyn mod_api::PackDiscoveryContext {
-        game
-    }
-    fn as_server_host_mut<'a, 'g>(
-        game: &'g mut crate::game::ServerGame<'a>,
-    ) -> Option<&'g mut dyn mod_api::ServerHost> {
-        Some(game)
-    }
-    fn attachment_store<'a, 'g>(
-        game: &'g mut crate::game::ServerGame<'a>,
-    ) -> &'g mut dyn mod_api::AttachmentStore {
-        game
-    }
     fn world_tables(&self) -> Option<&sunrise_gameplay_common::game::WorldTables> {
         self.world_tables.0.as_ref()
     }

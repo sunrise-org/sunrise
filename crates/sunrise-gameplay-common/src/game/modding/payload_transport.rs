@@ -236,7 +236,7 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> IPayloadContext
         if self.endpoint.side() != Side::Server {
             return Err(PayloadContextError::WrongSide);
         }
-        <S::State as crate::game::Side>::as_server_host_mut(self.game)
+        crate::game::SideAt::as_server_host_mut(&mut self.game.at(lp))
             .ok_or(PayloadContextError::WrongSide)
     }
     fn client_host(&mut self) -> Result<&mut dyn mod_api::ClientHost, PayloadContextError> {
@@ -246,7 +246,7 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> IPayloadContext
         if self.endpoint.side() != Side::Client {
             return Err(PayloadContextError::WrongSide);
         }
-        <S::State as crate::game::Side>::as_client_host_mut(self.game)
+        crate::game::SideAt::as_client_host_mut(&mut self.game.at(lp))
             .ok_or(PayloadContextError::WrongSide)
     }
     fn reply(

@@ -34,7 +34,7 @@ pub trait ItemStackedPartGameExt<'g>: crate::game::SideGame<'g> {
         canceled: &mut bool,
     ) {
         mod_api::dispatch_item_stacked_on_other_part(
-            execution_role::host_side(self),
+            crate::game::SideAt::host_side(&mut self.at(lp)),
             item,
             click,
             canceled,

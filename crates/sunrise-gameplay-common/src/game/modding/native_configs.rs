@@ -217,7 +217,7 @@ pub trait NativeConfigsGameExt1<'__sg>:
         }
         for (config, snapshot) in self.native_configs.changed() {
             config.notify_snapshot(
-                ConfigEvent::Reloading(super::execution_role::host_side(self)),
+                ConfigEvent::Reloading(crate::game::SideAt::host_side(&mut self.at(lp))),
                 &snapshot,
             );
         }

@@ -864,6 +864,20 @@ use sunrise_gameplay_common::game::SideGame;
 impl<'g> SideGame<'g> for ServerGame<'g> {
     type TurnSide = server_side::ServerSide;
     type State = server_side::ServerState;
+    type At<'a>
+        = server_side::ServerAt<'a, 'g>
+    where
+        Self: 'a;
+    type AtRef<'a>
+        = server_side::ServerAtRef<'a, 'g>
+    where
+        Self: 'a;
+    fn at<'a>(&'a mut self, lp: &'a mut server_side::ServerTurn) -> Self::At<'a> {
+        server_side::ServerAt { g: self, lp }
+    }
+    fn at_ref<'a>(&'a self, lp: &'a server_side::ServerTurn) -> Self::AtRef<'a> {
+        server_side::ServerAtRef { g: self, lp }
+    }
     fn side_state(&self) -> &Self::State {
         &self.server
     }
@@ -921,7 +935,15 @@ mod host;
 #[path = "game/client_side.rs"]
 pub mod client_side;
 
-impl sunrise_sim::crafting::CraftingRemainder for ServerGame<'_> {
+impl sunrise_sim::crafting::CraftingRemainder for crate::game::server_side::ServerAt<'_, '_> {
+    fn crafting_remainder(
+        &self,
+        stack: &sunrise_items::items::ItemStack,
+    ) -> Option<sunrise_items::items::ItemStack> {
+        sunrise_gameplay_common::game::native_block_states::NativeBlockStatesGameExt1::crafting_remainder(self, stack)
+    }
+}
+impl sunrise_sim::crafting::CraftingRemainder for crate::game::server_side::ServerAtRef<'_, '_> {
     fn crafting_remainder(
         &self,
         stack: &sunrise_items::items::ItemStack,
@@ -930,7 +952,45 @@ impl sunrise_sim::crafting::CraftingRemainder for ServerGame<'_> {
     }
 }
 
-impl sunrise_sim::menu::SlotRules for ServerGame<'_> {
+impl sunrise_sim::menu::SlotRules for crate::game::server_side::ServerAt<'_, '_> {
+    fn listens(&self, menu: &str) -> bool {
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::listens(self, menu)
+    }
+
+    fn rule(
+        &self,
+        menu: &str,
+        slot: usize,
+        stack: &sunrise_items::items::ItemStack,
+        context: sunrise_sim::menu::SlotContext<'_>,
+        may_place: &mut bool,
+        may_pickup: &mut bool,
+        max_stack: &mut u32,
+    ) {
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::rule(
+            self, menu, slot, stack, context, may_place, may_pickup, max_stack,
+        );
+    }
+
+    fn pick_all_listens(&self, menu: &str) -> bool {
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all_listens(self, menu)
+    }
+
+    fn pick_all(
+        &self,
+        menu: &str,
+        slot: usize,
+        carried: &sunrise_items::items::ItemStack,
+        stack: &sunrise_items::items::ItemStack,
+        context: sunrise_sim::menu::SlotContext<'_>,
+        allowed: &mut bool,
+    ) {
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all(
+            self, menu, slot, carried, stack, context, allowed,
+        );
+    }
+}
+impl sunrise_sim::menu::SlotRules for crate::game::server_side::ServerAtRef<'_, '_> {
     fn listens(&self, menu: &str) -> bool {
         sunrise_gameplay_common::game::slot_rules::GameSlotRules::listens(self, menu)
     }
@@ -969,7 +1029,7 @@ impl sunrise_sim::menu::SlotRules for ServerGame<'_> {
     }
 }
 
-impl mod_api::AttachmentHost for ServerGame<'_> {
+impl mod_api::AttachmentHost for crate::game::server_side::ServerAt<'_, '_> {
     fn validate_attachment_key(
         &self,
         write: &mod_api::AttachmentStoreKey<'_>,

@@ -14,7 +14,7 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
     /// (NeoForge's `DataMapsUpdatedEvent`), after they are readable.
     fn native_data_maps_updated(&mut self, registry: &str, cause: mod_api::DataMapsUpdateCause) {
         native_data_maps_updated(
-            <Self::State as crate::game::Side>::as_reload_context(self),
+            crate::game::SideAtRef::as_reload_context(&self.at_ref(lp)),
             registry,
             cause,
         );

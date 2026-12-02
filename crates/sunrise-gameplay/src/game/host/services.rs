@@ -48,6 +48,15 @@ impl Levels for crate::game::server_side::ServerAt<'_, '_> {
         Ok(self.g.native_visit_levels(visit))
     }
 }
+impl Levels for crate::game::server_side::ServerAtRef<'_, '_> {
+    fn visit_levels(
+        &self,
+        visit: &mut dyn FnMut(LevelRef) -> ControlFlow<()>,
+    ) -> Result<ControlFlow<()>, ServerReadError> {
+        // The caller's visitor runs inside its own callback scope.
+        Ok(self.g.native_visit_levels(visit))
+    }
+}
 impl Messages for crate::game::server_side::ServerAt<'_, '_> {
     fn broadcast(&self, line: Text) -> Result<(), mod_api::text::TextFormError> {
         let line = sunrise_sim::api_text::to_serialized_engine(&line)?;
@@ -55,7 +64,52 @@ impl Messages for crate::game::server_side::ServerAt<'_, '_> {
         Ok(())
     }
 }
+impl Messages for crate::game::server_side::ServerAtRef<'_, '_> {
+    fn broadcast(&self, line: Text) -> Result<(), mod_api::text::TextFormError> {
+        let line = sunrise_sim::api_text::to_serialized_engine(&line)?;
+        CallbackOwner::call_host(|| self.g.native_broadcast(line));
+        Ok(())
+    }
+}
 impl Players for crate::game::server_side::ServerAt<'_, '_> {
+    fn server_players(&self) -> Vec<PlayerRef> {
+        CallbackOwner::call_host(|| self.g.native_server_players())
+    }
+    fn player_by_name(&self, name: &str) -> Option<PlayerRef> {
+        CallbackOwner::call_host(|| self.g.native_player_by_name(name))
+    }
+
+    fn profile_by_uuid(&self, uuid: u128) -> Option<GameProfile<'_>> {
+        self.g.lookup_profile(|player| player.uuid == uuid, |cache| cache.find_by_id(uuid))
+    }
+
+    fn profile_by_name(&self, name: &str) -> Option<GameProfile<'_>> {
+        self.g.lookup_profile(
+            |player| player.name.eq_ignore_ascii_case(name),
+            |cache| cache.find_by_name(name),
+        )
+    }
+    fn profile_permission_level(&self, uuid: u128, name: &str) -> PermissionLevel {
+        if let Some(lists) = &self.g.server.server_lists.0 {
+            let lists = lists.lock().unwrap_or_else(|e| e.into_inner());
+            return lists
+                .ops
+                .permission_level(uuid)
+                .map_or(PermissionLevel::All, PermissionLevel::from_level);
+        }
+        let Some(host) = &self.g.server.lan else {
+            return PermissionLevel::All;
+        };
+        PermissionLevel::from_level(i32::from(host.hub.default_permission(uuid, name)))
+    }
+    fn acting_player(&self) -> Option<PlayerRef> {
+        CallbackOwner::call_host(|| self.g.native_acting_player())
+    }
+    fn singleplayer_profile(&self) -> Option<GameProfile<'_>> {
+        self.g.native_singleplayer_profile()
+    }
+}
+impl Players for crate::game::server_side::ServerAtRef<'_, '_> {
     fn server_players(&self) -> Vec<PlayerRef> {
         CallbackOwner::call_host(|| self.g.native_server_players())
     }
@@ -122,6 +176,16 @@ impl ServerGame<'_> {
     }
 }
 impl Profiles for crate::game::server_side::ServerAt<'_, '_> {
+    fn resolve_name(&self, name: &str) -> ProfileResolution {
+        self.g.native_resolve_profile(sunrise_level::profile_lookup::NameOrId::Name(
+            name.to_owned(),
+        ))
+    }
+    fn resolve_id(&self, uuid: u128) -> ProfileResolution {
+        self.g.native_resolve_profile(sunrise_level::profile_lookup::NameOrId::Id(uuid))
+    }
+}
+impl Profiles for crate::game::server_side::ServerAtRef<'_, '_> {
     fn resolve_name(&self, name: &str) -> ProfileResolution {
         self.g.native_resolve_profile(sunrise_level::profile_lookup::NameOrId::Name(
             name.to_owned(),
