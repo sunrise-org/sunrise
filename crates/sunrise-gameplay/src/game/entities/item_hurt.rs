@@ -69,7 +69,7 @@ impl crate::game::ServerGame<'_> {
             {
                 lp.common.lv.entities.dropped.remove(k);
                 crate::game::record_departure!(
-                    self.common.lv.dim,
+                    lp.common.lv.dim,
                     id,
                     "minecraft:item",
                     Some("killed")

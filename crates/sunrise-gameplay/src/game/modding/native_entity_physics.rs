@@ -202,7 +202,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn remove_projectile(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
         #[cfg(feature = "state-digest")]
         if crate::game::state_transcript::is_recording()
-            && let Some(p) = self
+            && let Some(p) = lp
                 .common
                 .lv
                 .entities
@@ -211,7 +211,7 @@ impl crate::game::ServerGame<'_> {
                 .find(|p| p.core.id == id)
         {
             crate::game::state_transcript::record_departure(
-                self.common.lv.dim,
+                lp.common.lv.dim,
                 p.core.id,
                 p.entity_type(),
                 None,
@@ -228,7 +228,7 @@ impl crate::game::ServerGame<'_> {
     /// the `noPhysics` write stored for a shulker bullet leaves with it.
     pub(in crate::game::server_side) fn remove_projectile_at(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) -> Projectile {
         let p = lp.common.lv.entities.projectiles.remove(i);
-        crate::game::record_departure!(self.common.lv.dim, p.core.id, p.entity_type(), None);
+        crate::game::record_departure!(lp.common.lv.dim, p.core.id, p.entity_type(), None);
         self.forget_entity(lp, p.core.id);
         p
     }
@@ -238,7 +238,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn remove_ominous_spawner(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
         #[cfg(feature = "state-digest")]
         if crate::game::state_transcript::is_recording()
-            && self
+            && lp
                 .common
                 .lv
                 .entities
@@ -247,7 +247,7 @@ impl crate::game::ServerGame<'_> {
                 .any(|s| s.id == id)
         {
             crate::game::state_transcript::record_departure(
-                self.common.lv.dim,
+                lp.common.lv.dim,
                 id,
                 "minecraft:ominous_item_spawner",
                 None,
@@ -265,7 +265,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn remove_breath_cloud(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
         #[cfg(feature = "state-digest")]
         if crate::game::state_transcript::is_recording()
-            && self
+            && lp
                 .common
                 .lv
                 .entities
@@ -274,7 +274,7 @@ impl crate::game::ServerGame<'_> {
                 .any(|c| c.id == id)
         {
             crate::game::state_transcript::record_departure(
-                self.common.lv.dim,
+                lp.common.lv.dim,
                 id,
                 "minecraft:area_effect_cloud",
                 None,
@@ -291,7 +291,7 @@ impl crate::game::ServerGame<'_> {
         mut keep: impl FnMut(&sunrise_gameplay_common::game::dragon_common::Breath) -> bool,
     ) {
         #[cfg(feature = "state-digest")]
-        let dim = self.common.lv.dim;
+        let dim = lp.common.lv.dim;
         let mut gone = Vec::new();
         lp.common.lv.entities.breath_clouds.retain(|c| {
             let kept = keep(c);

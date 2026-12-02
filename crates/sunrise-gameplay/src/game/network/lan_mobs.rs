@@ -65,7 +65,7 @@ impl ServerGame<'_> {
     pub(in crate::game) fn resume_guest_views(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> GuestViews {
         #[cfg(feature = "state-digest")]
         if crate::game::state_transcript::is_recording() {
-            return self.lan_guest_views();
+            return self.lan_guest_views(lp);
         }
         #[cfg(test)]
         if FORCE_GUEST_VIEW_LOAN.get() {

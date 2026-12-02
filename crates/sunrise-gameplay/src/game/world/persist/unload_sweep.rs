@@ -51,7 +51,7 @@ impl crate::game::ServerGame<'_> {
             )
             .collect();
         #[cfg(feature = "state-digest")]
-        let dim = self.common.lv.dim;
+        let dim = lp.common.lv.dim;
         lp.common.lv.entities.boats.retain(|b| {
             let keep = !gone(b.core.position) || ridden_roots.contains(&b.core.id);
             if !keep {
@@ -67,7 +67,7 @@ impl crate::game::ServerGame<'_> {
         });
         #[cfg(feature = "state-digest")]
         if crate::game::state_transcript::is_recording() {
-            for c in self.common.lv.entities.crystals.iter() {
+            for c in lp.common.lv.entities.crystals.iter() {
                 if gone(c.position) {
                     crate::game::state_transcript::record_departure(
                         dim,
@@ -102,7 +102,7 @@ impl crate::game::ServerGame<'_> {
             .is_some_and(|d| gone(d.position))
         {
             #[cfg(feature = "state-digest")]
-            if let Some(d) = self.common.lv.entities.dragon.as_ref() {
+            if let Some(d) = lp.common.lv.entities.dragon.as_ref() {
                 crate::game::record_departure!(
                     dim,
                     d.id,
@@ -270,7 +270,7 @@ impl crate::game::ServerGame<'_> {
         });
         #[cfg(feature = "state-digest")]
         if crate::game::state_transcript::is_recording() {
-            for o in self.common.lv.entities.orbs.iter() {
+            for o in lp.common.lv.entities.orbs.iter() {
                 if gone(o.core.position) {
                     crate::game::state_transcript::record_departure(
                         dim,
@@ -307,7 +307,7 @@ impl crate::game::ServerGame<'_> {
         });
         #[cfg(feature = "state-digest")]
         if crate::game::state_transcript::is_recording() {
-            for f in self.common.lv.entities.falling.iter() {
+            for f in lp.common.lv.entities.falling.iter() {
                 if gone(f.core.position) {
                     crate::game::state_transcript::record_departure(
                         dim,
@@ -327,7 +327,7 @@ impl crate::game::ServerGame<'_> {
         });
         #[cfg(feature = "state-digest")]
         if crate::game::state_transcript::is_recording() {
-            for r in self.common.lv.entities.rockets.iter() {
+            for r in lp.common.lv.entities.rockets.iter() {
                 if gone(r.core.position) {
                     crate::game::state_transcript::record_departure(
                         dim,
@@ -347,7 +347,7 @@ impl crate::game::ServerGame<'_> {
         });
         #[cfg(feature = "state-digest")]
         if crate::game::state_transcript::is_recording() {
-            for t in self.common.lv.entities.tridents.iter() {
+            for t in lp.common.lv.entities.tridents.iter() {
                 if gone(t.core.position) {
                     crate::game::state_transcript::record_departure(
                         dim,
@@ -367,7 +367,7 @@ impl crate::game::ServerGame<'_> {
         });
         #[cfg(feature = "state-digest")]
         if crate::game::state_transcript::is_recording() {
-            for t in self.common.lv.entities.tnts.iter() {
+            for t in lp.common.lv.entities.tnts.iter() {
                 if gone(t.core.position) {
                     crate::game::state_transcript::record_departure(
                         dim,

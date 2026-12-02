@@ -21,7 +21,7 @@ impl SceneTicks {
     }
 
     pub(super) fn before_tick(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         game: &mut ServerGame<'_>,
         state: &mut ServerState,
     ) -> Result<bool> {
@@ -90,28 +90,28 @@ impl SceneTicks {
                 }
                 ["scene-warm", dimension] => {
                     let dim = Dim::from_id(dimension);
-                    let back = game.common.lv.dim;
-                    game.enter_level(dim)?;
+                    let back = lp.common.lv.dim;
+                    game.enter_level(lp, dim)?;
                     let deadline = Instant::now() + Duration::from_secs(120);
-                    game.wait_for_ticket_chunks(deadline);
+                    game.wait_for_ticket_chunks(lp, deadline);
                     loop {
-                        game.server_update_world();
-                        let streaming = &mut game.server.lv.streaming;
+                        game.server_update_world(lp);
+                        let streaming = &mut lp.lv.streaming;
                         if Instant::now() >= deadline {
                             return Err(format!(
                                 "scene-warm: chunks did not settle in {dimension}"
                             )
                             .into());
                         }
-                        if !streaming.busy() && !streaming.has_pending_light(&game.common.lv.world)
+                        if !streaming.busy() && !streaming.has_pending_light(&lp.common.lv.world)
                         {
                             break;
                         }
                         streaming.wait(Duration::from_millis(5));
                     }
-                    game.enter_level(back)?;
+                    game.enter_level(lp, back)?;
                 }
-                _ => game.console_line(state, &line),
+                _ => game.console_line(lp, state, &line),
             }
         }
         self.remaining -= 1;

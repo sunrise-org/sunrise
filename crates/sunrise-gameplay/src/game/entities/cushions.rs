@@ -207,7 +207,7 @@ impl crate::game::ServerGame<'_> {
         self.with_destroying_vehicle(lp, super::commands::Target::Cushion(id), |game, lp| {
             let i = lp.common.lv.entities.cushions.iter().position(|c| c.id == id)?;
             let c = lp.common.lv.entities.cushions.remove(i);
-            crate::game::record_departure!(game.common.lv.dim, c.id, "minecraft:cushion", None);
+            crate::game::record_departure!(lp.common.lv.dim, c.id, "minecraft:cushion", None);
             lp.common.lv
                 .world
                 .modified
@@ -382,8 +382,8 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             crate::game::record_turn!(
-                self.common.lv.dim,
-                self.common.lv.entities.cushions[i].id,
+                lp.common.lv.dim,
+                lp.common.lv.entities.cushions[i].id,
                 "minecraft:cushion",
                 None
             );

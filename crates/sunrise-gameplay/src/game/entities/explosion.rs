@@ -1539,7 +1539,7 @@ impl crate::game::ServerGame<'_> {
                         Some(EntityHandle::Item(i)) => {
                             lp.common.lv.entities.dropped.remove(i);
                             crate::game::record_departure!(
-                                self.common.lv.dim,
+                                lp.common.lv.dim,
                                 entity,
                                 "minecraft:item",
                                 Some("killed")
@@ -1548,7 +1548,7 @@ impl crate::game::ServerGame<'_> {
                         Some(EntityHandle::Orb(i)) => {
                             lp.common.lv.entities.orbs.remove(i);
                             crate::game::record_departure!(
-                                self.common.lv.dim,
+                                lp.common.lv.dim,
                                 entity,
                                 "minecraft:experience_orb",
                                 Some("killed")

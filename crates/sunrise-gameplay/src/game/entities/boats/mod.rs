@@ -93,9 +93,9 @@ impl crate::game::ServerGame<'_> {
                     // off its damage and then burns it.
                     if ticking(p.x.floor() as i32, p.z.floor() as i32) {
                         crate::game::record_turn!(
-                            self.common.lv.dim,
+                            lp.common.lv.dim,
                             id,
-                            self.common.lv.entities.boats[i].entity_type_name(),
+                            lp.common.lv.entities.boats[i].entity_type_name(),
                             None
                         );
                         if driven.contains(&id) {
@@ -148,9 +148,9 @@ impl crate::game::ServerGame<'_> {
                     break 'boat;
                 };
                 crate::game::record_turn!(
-                    self.common.lv.dim,
+                    lp.common.lv.dim,
                     id,
-                    self.common.lv.entities.boats[i].entity_type_name(),
+                    lp.common.lv.entities.boats[i].entity_type_name(),
                     None
                 );
                 lp.common.lv

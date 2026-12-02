@@ -108,16 +108,16 @@ pub(in crate::game) fn override_departure_reason(reason: &'static str) -> Reason
 }
 
 pub(in crate::game) fn record_vehicle_tree_departures(
-    game: &ServerGame<'_>,
+    game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn,
     ids: &[u32],
     reason: Option<&'static str>,
 ) {
     if !is_recording() {
         return;
     }
-    let dim = game.common.lv.dim;
+    let dim = lp.common.lv.dim;
     for &id in ids {
-        if let Some(m) = game
+        if let Some(m) = lp
             .common
             .lv
             .entities
@@ -126,7 +126,7 @@ pub(in crate::game) fn record_vehicle_tree_departures(
             .find(|m| m.core.id == id)
         {
             record_departure(dim, id, mob_kind(m), reason);
-        } else if let Some(b) = game
+        } else if let Some(b) = lp
             .common
             .lv
             .entities
@@ -135,7 +135,7 @@ pub(in crate::game) fn record_vehicle_tree_departures(
             .find(|b| b.core.id == id)
         {
             record_departure(dim, id, b.native_type().as_ref(), reason);
-        } else if let Some(c) = game
+        } else if let Some(c) = lp
             .common
             .lv
             .entities
@@ -144,7 +144,7 @@ pub(in crate::game) fn record_vehicle_tree_departures(
             .find(|c| c.core.id == id)
         {
             record_departure(dim, id, c.kind.id(), reason);
-        } else if game
+        } else if lp
             .common
             .lv
             .entities
@@ -153,9 +153,9 @@ pub(in crate::game) fn record_vehicle_tree_departures(
             .any(|a| a.core.id == id)
         {
             record_departure(dim, id, "minecraft:armor_stand", reason);
-        } else if let Some(o) = game.server.lv.others.0.iter().find(|o| o.id == id) {
+        } else if let Some(o) = lp.lv.others.0.iter().find(|o| o.id == id) {
             record_departure(dim, id, o.kind.as_str(), reason);
-        } else if let Some(r) = game
+        } else if let Some(r) = lp
             .common
             .lv
             .entities
@@ -165,7 +165,7 @@ pub(in crate::game) fn record_vehicle_tree_departures(
             .find(|r| r.core.id == id)
         {
             record_departure(dim, id, r.native_type().as_ref(), reason);
-        } else if let Some(off) = game.common.lv.persist.off_level.get(&id) {
+        } else if let Some(off) = lp.common.lv.persist.off_level.get(&id) {
             let ty = match off {
                 OffLevel::Mob(m) => mob_kind(m),
                 OffLevel::Boat(b) => b.native_type().into_owned(),
@@ -266,11 +266,11 @@ impl TranscriptWriter {
         Ok(())
     }
 
-    pub(in crate::game) fn begin_tick(&mut self, game: &ServerGame<'_>) -> Option<TickGuard> {
+    pub(in crate::game) fn begin_tick(&mut self, lp: &crate::game::server_side::ServerTurn, game: &ServerGame<'_>) -> Option<TickGuard> {
         if !self.enabled {
             return None;
         }
-        let target_dim = owner_dim(game).unwrap_or(game.common.lv.dim);
+        let target_dim = owner_dim(game).unwrap_or(lp.common.lv.dim);
         self.tick_dim = Some(target_dim);
         self.step += 1;
         self.ordinal = 0;
@@ -285,7 +285,7 @@ impl TranscriptWriter {
     }
 
     pub(in crate::game) fn record_point(
-        &mut self,
+        &mut self, lp: &crate::game::server_side::ServerTurn,
         game: &ServerGame<'_>,
         op: usize,
         is_tick: bool,
@@ -293,30 +293,30 @@ impl TranscriptWriter {
         if !self.enabled {
             return Ok(());
         }
-        let expected_dim = owner_dim(game).unwrap_or(game.common.lv.dim);
+        let expected_dim = owner_dim(game).unwrap_or(lp.common.lv.dim);
         if is_tick && self.tick_dim != Some(expected_dim) {
             return Err("state_transcript: player level changed during recorded tick".into());
         }
-        if game.common.lv.dim != expected_dim {
+        if lp.common.lv.dim != expected_dim {
             return Err("state_transcript: active level does not match player level".into());
         }
-        let members = collect_members(game)?;
+        let members = collect_members(game, lp)?;
         let phase = if is_tick { "after_tick" } else { "after_op" };
         let ord = self.ordinal;
         self.ordinal += 1;
         self.write_row(&format!(
             "P\tstep={}\tphase={phase}\tord={ord}\top={op}\tgame_time={}\tdim={}",
             self.step,
-            game.common.lv.world.game_time,
-            game.common.lv.dim.id(),
+            lp.common.lv.world.game_time,
+            lp.common.lv.dim.id(),
         ))?;
         self.write_row(&format!(
             "L\tlevel_random={}\trand_value={}\tlast_entity_id={}\tmembers={}\tday_time={}",
-            fmt_random(&game.common.lv.world.random),
-            game.common.lv.block_ticks.random_tick_value,
+            fmt_random(&lp.common.lv.world.random),
+            lp.common.lv.block_ticks.random_tick_value,
             game.server.next_entity as i32,
             members.len(),
-            game.common.lv.world.day_time,
+            lp.common.lv.world.day_time,
         ))?;
         let mut line = String::with_capacity(320);
         for (i, member) in members.iter().enumerate() {
@@ -530,23 +530,22 @@ fn owner_dim(game: &ServerGame<'_>) -> Option<Dim> {
     Some(Dim::from_id(&guest.dimension))
 }
 
-fn local_player_here(game: &ServerGame<'_>) -> bool {
+fn local_player_here(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn) -> bool {
     game.common
         .resident_entities
         .local_player
         .location()
-        .is_some_and(|location| location.owner.dimension == game.common.lv.dim.key())
+        .is_some_and(|location| location.owner.dimension == lp.common.lv.dim.key())
 }
 
 // Pure seat walk over shared stores; avoids replaceable game methods and vehicle rider caches.
-fn passive_passengers(game: &ServerGame<'_>, vehicle: u32) -> Vec<u32> {
+fn passive_passengers(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, vehicle: u32) -> Vec<u32> {
     let mut seats: Vec<(i64, u32)> = Vec::new();
-    let dim_id = game.common.lv.dim.id();
-    let acting = game
-        .server
+    let dim_id = lp.common.lv.dim.id();
+    let acting = lp
         .pl
         .lan_acting
-        .filter(|_| game.common.pl.player.is_some());
+        .filter(|_| lp.common.pl.player.is_some());
     let mut acting_listed = false;
     if let Some(host) = game.server.lan.as_ref() {
         for g in host
@@ -557,7 +556,7 @@ fn passive_passengers(game: &ServerGame<'_>, vehicle: u32) -> Vec<u32> {
         {
             let rides = if acting == Some(g.conn) {
                 acting_listed = true;
-                game.common.pl.riding
+                lp.common.pl.riding
             } else {
                 g.vehicle
             };
@@ -566,10 +565,10 @@ fn passive_passengers(game: &ServerGame<'_>, vehicle: u32) -> Vec<u32> {
             }
         }
     }
-    if !acting_listed && game.common.pl.player.is_some() && game.common.pl.riding == Some(vehicle) {
-        let riding_player = match (game.server.pl.lan_acting_entity, game.server.pl.lan_acting) {
-            (Some(id), _) if game.server.pl.lan_acting_uuid.is_some() => Some((id, i64::MIN)),
-            (_, None) => game
+    if !acting_listed && lp.common.pl.player.is_some() && lp.common.pl.riding == Some(vehicle) {
+        let riding_player = match (lp.pl.lan_acting_entity, lp.pl.lan_acting) {
+            (Some(id), _) if lp.pl.lan_acting_uuid.is_some() => Some((id, i64::MIN)),
+            (_, None) => lp
                 .common
                 .pl
                 .player
@@ -581,8 +580,8 @@ fn passive_passengers(game: &ServerGame<'_>, vehicle: u32) -> Vec<u32> {
             seats.push((place, me));
         }
     }
-    for m in game.common.lv.entities.mobs.iter().chain(
-        game.common
+    for m in lp.common.lv.entities.mobs.iter().chain(
+        lp.common
             .lv
             .persist
             .off_level
@@ -593,12 +592,12 @@ fn passive_passengers(game: &ServerGame<'_>, vehicle: u32) -> Vec<u32> {
             seats.push((m.extra.vehicle_order, m.core.id));
         }
     }
-    for r in game.common.lv.entities.general.rows.iter() {
+    for r in lp.common.lv.entities.general.rows.iter() {
         if r.mount == Some(vehicle) {
             seats.push((r.vehicle_order, r.core.id));
         }
     }
-    for b in game.common.lv.entities.bolts.iter() {
+    for b in lp.common.lv.entities.bolts.iter() {
         if b.mount == Some(vehicle) {
             seats.push((b.vehicle_order, b.id));
         }
@@ -607,20 +606,19 @@ fn passive_passengers(game: &ServerGame<'_>, vehicle: u32) -> Vec<u32> {
     seats.into_iter().map(|(_, id)| id).collect()
 }
 
-fn passive_player_uuid(game: &ServerGame<'_>) -> Option<u128> {
-    game.server
-        .pl
+fn passive_player_uuid(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn) -> Option<u128> {
+    lp.pl
         .lan_acting_uuid
         .map(uuid_ints)
         .or(game.common.level.player_uuid)
         .map(ints_uuid)
 }
 
-fn passive_uuid(game: &ServerGame<'_>, id: u32, live: Option<[i32; 4]>) -> Option<u128> {
+fn passive_uuid(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, id: u32, live: Option<[i32; 4]>) -> Option<u128> {
     let words = live
-        .or_else(|| game.common.lv.persist.uuid_of(id))
+        .or_else(|| lp.common.lv.persist.uuid_of(id))
         .or_else(|| {
-            let Tag::IntArray(words) = game.common.lv.persist.raw.get(&id)?.get("UUID")? else {
+            let Tag::IntArray(words) = lp.common.lv.persist.raw.get(&id)?.get("UUID")? else {
                 return None;
             };
             words.as_slice().try_into().ok()
@@ -628,8 +626,8 @@ fn passive_uuid(game: &ServerGame<'_>, id: u32, live: Option<[i32; 4]>) -> Optio
     Some(ints_uuid(words))
 }
 
-fn passive_saved_invulnerable_time(game: &ServerGame<'_>, id: u32) -> i32 {
-    match game.common.lv.persist.raw.get(&id) {
+fn passive_saved_invulnerable_time(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, id: u32) -> i32 {
+    match lp.common.lv.persist.raw.get(&id) {
         Some(Tag::Compound(map)) => match map.get(&"invulnerable_time".into()) {
             Some(Tag::Int(ticks)) => *ticks,
             _ => 0,
@@ -707,30 +705,30 @@ pub(in crate::game) fn thrown_potion_type(item: &str) -> &'static str {
     }
 }
 
-fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Member>> {
-    let levels = game.server.lv.chunk_ticking.tickets.levels();
+fn collect_members(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn) -> sunrise_game_data::Result<Vec<Member>> {
+    let levels = lp.lv.chunk_ticking.tickets.levels();
     let in_ticking = |pos: Vec3| {
         let bx = pos.x.floor() as i32;
         let bz = pos.z.floor() as i32;
         levels.entity_ticking_at(bx, bz)
-            && game
+            && lp
                 .common
                 .lv
                 .world
                 .chunks
                 .contains_key(&(bx >> 4, bz >> 4))
     };
-    let removals = &game.common.lv.persist.removals;
+    let removals = &lp.common.lv.persist.removals;
     let mut members = Vec::new();
 
     // Players always tick and sort ahead of joined entities; local/guest alias shares one id.
     let mut local_player_id = None;
-    if let Some(p) = game
+    if let Some(p) = lp
         .common
         .pl
         .player
         .as_ref()
-        .filter(|_| local_player_here(game))
+        .filter(|_| local_player_here(game, lp))
     {
         let id = p.entity_id as u32;
         local_player_id = Some(id);
@@ -740,7 +738,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             ty: "minecraft:player".to_owned(),
             pos: p.position,
             motion: Some(p.velocity),
-            rot: Some([game.common.pl.yaw, game.common.pl.pitch]),
+            rot: Some([lp.common.pl.yaw, lp.common.pl.pitch]),
             ground: Some(p.ground.on_ground),
             tick_count: Some(p.health.tick_count),
             fall_distance: Some(p.fall_distance),
@@ -748,14 +746,14 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             air: Some(p.air),
             invulnerable_time: Some(p.health.invulnerable_time),
             no_gravity: None,
-            vehicle: game.common.pl.riding,
-            passengers: passive_passengers(game, id),
+            vehicle: lp.common.pl.riding,
+            passengers: passive_passengers(game, lp, id),
             random: Some(random_pair(&p.random)),
             health: Health::Living(p.health.health()),
-            uuid: passive_player_uuid(game),
+            uuid: passive_player_uuid(game, lp),
         });
     }
-    let dim_id = game.common.lv.dim.id();
+    let dim_id = lp.common.lv.dim.id();
     if let Some(host) = game.server.lan.as_ref() {
         for g in host
             .hub
@@ -785,7 +783,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
                 invulnerable_time: motion_ref.map(|m| m.health.invulnerable_time),
                 no_gravity: None,
                 vehicle: g.vehicle,
-                passengers: passive_passengers(game, id),
+                passengers: passive_passengers(game, lp, id),
                 random: motion_ref.map(|m| random_pair(&m.random)),
                 health: Health::Living(motion_ref.map_or(g.health, |m| m.health.health())),
                 uuid: Some(g.uuid),
@@ -793,7 +791,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         }
     }
 
-    for e in game.common.lv.entities.mobs.iter() {
+    for e in lp.common.lv.entities.mobs.iter() {
         if e.removed || removals.contains(&Target::Mob(e.core.id)) || !in_ticking(e.core.position) {
             continue;
         }
@@ -812,14 +810,14 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: Some(e.invulnerable_time),
             no_gravity: Some(e.no_gravity),
             vehicle: e.extra.mount,
-            passengers: passive_passengers(game, e.core.id),
+            passengers: passive_passengers(game, lp, e.core.id),
             random: Some(random_pair(&e.random)),
             health: Health::Living(e.health),
-            uuid: passive_uuid(game, e.core.id, None),
+            uuid: passive_uuid(game, lp, e.core.id, None),
         });
     }
 
-    for e in game.common.lv.entities.dropped.iter() {
+    for e in lp.common.lv.entities.dropped.iter() {
         if removals.contains(&Target::Item(e.core.id)) || !in_ticking(e.core.position) {
             continue;
         }
@@ -835,17 +833,17 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             fall_distance: Some(e.fall_distance),
             fire: Some(e.fire_ticks),
             air: None,
-            invulnerable_time: Some(passive_saved_invulnerable_time(game, e.core.id)),
+            invulnerable_time: Some(passive_saved_invulnerable_time(game, lp, e.core.id)),
             no_gravity: Some(e.no_gravity),
             vehicle: None,
-            passengers: passive_passengers(game, e.core.id),
+            passengers: passive_passengers(game, lp, e.core.id),
             random: Some(random_pair(&e.random)),
             health: Health::NotLiving,
-            uuid: passive_uuid(game, e.core.id, None),
+            uuid: passive_uuid(game, lp, e.core.id, None),
         });
     }
 
-    for e in game.common.lv.entities.boats.iter() {
+    for e in lp.common.lv.entities.boats.iter() {
         if removals.contains(&Target::Boat(e.core.id)) || !in_ticking(e.core.position) {
             continue;
         }
@@ -864,14 +862,14 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: None,
             no_gravity: Some(e.no_gravity),
             vehicle: None,
-            passengers: passive_passengers(game, e.core.id),
+            passengers: passive_passengers(game, lp, e.core.id),
             random: Some(random_pair(&e.random)),
             health: Health::NotLiving,
-            uuid: passive_uuid(game, e.core.id, None),
+            uuid: passive_uuid(game, lp, e.core.id, None),
         });
     }
 
-    for e in game.common.lv.entities.carts.iter() {
+    for e in lp.common.lv.entities.carts.iter() {
         if removals.contains(&Target::Cart(e.core.id)) || !in_ticking(e.core.position) {
             continue;
         }
@@ -890,14 +888,14 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: None,
             no_gravity: Some(e.no_gravity),
             vehicle: None,
-            passengers: passive_passengers(game, e.core.id),
+            passengers: passive_passengers(game, lp, e.core.id),
             random: Some(random_pair(&e.random)),
             health: Health::NotLiving,
-            uuid: passive_uuid(game, e.core.id, None),
+            uuid: passive_uuid(game, lp, e.core.id, None),
         });
     }
 
-    for e in game.common.lv.entities.armor_stands.iter() {
+    for e in lp.common.lv.entities.armor_stands.iter() {
         if removals.contains(&Target::Stand(e.core.id)) || !in_ticking(e.core.position) {
             continue;
         }
@@ -913,17 +911,17 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             fall_distance: Some(e.enchantment_fall_distance),
             fire: Some(e.fire_ticks),
             air: Some(e.air),
-            invulnerable_time: Some(passive_saved_invulnerable_time(game, e.core.id)),
+            invulnerable_time: Some(passive_saved_invulnerable_time(game, lp, e.core.id)),
             no_gravity: Some(e.no_gravity),
             vehicle: e.vehicle,
-            passengers: passive_passengers(game, e.core.id),
+            passengers: passive_passengers(game, lp, e.core.id),
             random: Some(random_pair(&e.random)),
             health: Health::Living(e.health),
-            uuid: passive_uuid(game, e.core.id, None),
+            uuid: passive_uuid(game, lp, e.core.id, None),
         });
     }
 
-    for e in game.common.lv.entities.tnts.iter() {
+    for e in lp.common.lv.entities.tnts.iter() {
         if removals.contains(&Target::Tnt(e.core.id)) || !in_ticking(e.core.position) {
             continue;
         }
@@ -942,14 +940,14 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: None,
             no_gravity: Some(e.no_gravity),
             vehicle: None,
-            passengers: passive_passengers(game, e.core.id),
+            passengers: passive_passengers(game, lp, e.core.id),
             random: None,
             health: Health::NotLiving,
-            uuid: passive_uuid(game, e.core.id, None),
+            uuid: passive_uuid(game, lp, e.core.id, None),
         });
     }
 
-    for e in game.common.lv.entities.falling.iter() {
+    for e in lp.common.lv.entities.falling.iter() {
         if removals.contains(&Target::Falling(e.core.id)) || !in_ticking(e.core.position) {
             continue;
         }
@@ -968,14 +966,14 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: None,
             no_gravity: Some(e.no_gravity),
             vehicle: None,
-            passengers: passive_passengers(game, e.core.id),
+            passengers: passive_passengers(game, lp, e.core.id),
             random: None,
             health: Health::NotLiving,
-            uuid: passive_uuid(game, e.core.id, e.saved.as_ref().map(|s| s.0)),
+            uuid: passive_uuid(game, lp, e.core.id, e.saved.as_ref().map(|s| s.0)),
         });
     }
 
-    for e in game.common.lv.entities.orbs.iter() {
+    for e in lp.common.lv.entities.orbs.iter() {
         if removals.contains(&Target::Orb(e.core.id)) || !in_ticking(e.core.position) {
             continue;
         }
@@ -991,17 +989,17 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             fall_distance: Some(e.fall_distance),
             fire: Some(e.fire_ticks),
             air: Some(e.air),
-            invulnerable_time: Some(passive_saved_invulnerable_time(game, e.core.id)),
+            invulnerable_time: Some(passive_saved_invulnerable_time(game, lp, e.core.id)),
             no_gravity: Some(e.no_gravity),
             vehicle: None,
-            passengers: passive_passengers(game, e.core.id),
+            passengers: passive_passengers(game, lp, e.core.id),
             random: None,
             health: Health::NotLiving,
-            uuid: passive_uuid(game, e.core.id, None),
+            uuid: passive_uuid(game, lp, e.core.id, None),
         });
     }
 
-    for e in game.common.lv.entities.projectiles.iter() {
+    for e in lp.common.lv.entities.projectiles.iter() {
         if removals.contains(&Target::Projectile(e.core.id)) || !in_ticking(e.core.position) {
             continue;
         }
@@ -1021,14 +1019,14 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: None,
             no_gravity: Some(e.no_gravity),
             vehicle: None,
-            passengers: passive_passengers(game, e.core.id),
+            passengers: passive_passengers(game, lp, e.core.id),
             random: Some(random_pair(&e.random.0)),
             health: Health::NotLiving,
-            uuid: passive_uuid(game, e.core.id, e.uuid),
+            uuid: passive_uuid(game, lp, e.core.id, e.uuid),
         });
     }
 
-    for e in game.common.lv.entities.rockets.iter() {
+    for e in lp.common.lv.entities.rockets.iter() {
         if removals.contains(&Target::Rocket(e.core.id)) || !in_ticking(e.core.position) {
             continue;
         }
@@ -1047,14 +1045,14 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: None,
             no_gravity: None,
             vehicle: None,
-            passengers: passive_passengers(game, e.core.id),
+            passengers: passive_passengers(game, lp, e.core.id),
             random: Some(random_pair(&e.random)),
             health: Health::NotLiving,
-            uuid: passive_uuid(game, e.core.id, None),
+            uuid: passive_uuid(game, lp, e.core.id, None),
         });
     }
 
-    for e in game.common.lv.entities.tridents.iter() {
+    for e in lp.common.lv.entities.tridents.iter() {
         if removals.contains(&Target::Trident(e.core.id)) || !in_ticking(e.core.position) {
             continue;
         }
@@ -1073,14 +1071,14 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: None,
             no_gravity: Some(e.no_gravity),
             vehicle: None,
-            passengers: passive_passengers(game, e.core.id),
+            passengers: passive_passengers(game, lp, e.core.id),
             random: Some(random_pair(&e.random)),
             health: Health::NotLiving,
-            uuid: passive_uuid(game, e.core.id, None),
+            uuid: passive_uuid(game, lp, e.core.id, None),
         });
     }
 
-    for e in game.common.lv.entities.general.rows.iter() {
+    for e in lp.common.lv.entities.general.rows.iter() {
         if removals.contains(&Target::General(e.core.id)) || !in_ticking(e.core.position) {
             continue;
         }
@@ -1101,14 +1099,14 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: None,
             no_gravity: Some(e.base.no_gravity),
             vehicle: e.mount,
-            passengers: passive_passengers(game, e.core.id),
+            passengers: passive_passengers(game, lp, e.core.id),
             random: None,
             health,
             uuid: Some(ints_uuid(e.uuid)),
         });
     }
 
-    for e in game.common.lv.entities.paintings.iter() {
+    for e in lp.common.lv.entities.paintings.iter() {
         if removals.contains(&Target::Painting(e.id)) {
             continue;
         }
@@ -1136,14 +1134,14 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: None,
             no_gravity: None,
             vehicle: None,
-            passengers: passive_passengers(game, e.id),
+            passengers: passive_passengers(game, lp, e.id),
             random: None,
             health: Health::NotLiving,
-            uuid: passive_uuid(game, e.id, None),
+            uuid: passive_uuid(game, lp, e.id, None),
         });
     }
 
-    for e in game.common.lv.entities.item_frames.iter() {
+    for e in lp.common.lv.entities.item_frames.iter() {
         if removals.contains(&Target::Frame(e.id)) {
             continue;
         }
@@ -1167,14 +1165,14 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: None,
             no_gravity: None,
             vehicle: None,
-            passengers: passive_passengers(game, e.id),
+            passengers: passive_passengers(game, lp, e.id),
             random: Some(random_pair(&e.random)),
             health: Health::NotLiving,
-            uuid: passive_uuid(game, e.id, None),
+            uuid: passive_uuid(game, lp, e.id, None),
         });
     }
 
-    for e in game.common.lv.entities.cushions.iter() {
+    for e in lp.common.lv.entities.cushions.iter() {
         if removals.contains(&Target::Cushion(e.id)) || !in_ticking(e.position) {
             continue;
         }
@@ -1193,14 +1191,14 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: None,
             no_gravity: None,
             vehicle: None,
-            passengers: passive_passengers(game, e.id),
+            passengers: passive_passengers(game, lp, e.id),
             random: None,
             health: Health::NotLiving,
-            uuid: passive_uuid(game, e.id, None),
+            uuid: passive_uuid(game, lp, e.id, None),
         });
     }
 
-    for e in game.common.lv.entities.knots.iter() {
+    for e in lp.common.lv.entities.knots.iter() {
         if removals.contains(&Target::Knot(e.id)) {
             continue;
         }
@@ -1223,14 +1221,14 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: None,
             no_gravity: Some(e.no_gravity),
             vehicle: None,
-            passengers: passive_passengers(game, e.id),
+            passengers: passive_passengers(game, lp, e.id),
             random: None,
             health: Health::NotLiving,
-            uuid: passive_uuid(game, e.id, None),
+            uuid: passive_uuid(game, lp, e.id, None),
         });
     }
 
-    for e in game.server.lv.others.0.iter() {
+    for e in lp.lv.others.0.iter() {
         if removals.contains(&Target::Other(e.id)) || !in_ticking(e.position) {
             continue;
         }
@@ -1251,14 +1249,14 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: None,
             no_gravity: None,
             vehicle: None,
-            passengers: passive_passengers(game, e.id),
+            passengers: passive_passengers(game, lp, e.id),
             random: None,
             health,
-            uuid: passive_uuid(game, e.id, None),
+            uuid: passive_uuid(game, lp, e.id, None),
         });
     }
 
-    for e in game.common.lv.entities.fangs.list.iter() {
+    for e in lp.common.lv.entities.fangs.list.iter() {
         if removals.contains(&Target::Fangs(e.id)) {
             continue;
         }
@@ -1281,14 +1279,14 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: None,
             no_gravity: None,
             vehicle: None,
-            passengers: passive_passengers(game, e.id),
+            passengers: passive_passengers(game, lp, e.id),
             random: Some(random_pair(&e.random)),
             health: Health::NotLiving,
-            uuid: passive_uuid(game, e.id, None),
+            uuid: passive_uuid(game, lp, e.id, None),
         });
     }
 
-    for e in game.common.lv.entities.bolts.iter() {
+    for e in lp.common.lv.entities.bolts.iter() {
         if removals.contains(&Target::Bolt(e.id)) {
             continue;
         }
@@ -1311,14 +1309,14 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: Some(e.invulnerable_time),
             no_gravity: Some(e.no_gravity),
             vehicle: e.mount,
-            passengers: passive_passengers(game, e.id),
+            passengers: passive_passengers(game, lp, e.id),
             random: Some(random_pair(&e.random)),
             health: Health::NotLiving,
-            uuid: passive_uuid(game, e.id, None),
+            uuid: passive_uuid(game, lp, e.id, None),
         });
     }
 
-    for e in game.common.lv.entities.ominous_spawners.iter() {
+    for e in lp.common.lv.entities.ominous_spawners.iter() {
         if removals.contains(&Target::Spawner(e.id)) {
             continue;
         }
@@ -1341,14 +1339,14 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: None,
             no_gravity: None,
             vehicle: None,
-            passengers: passive_passengers(game, e.id),
+            passengers: passive_passengers(game, lp, e.id),
             random: None,
             health: Health::NotLiving,
-            uuid: passive_uuid(game, e.id, Some(e.uuid)),
+            uuid: passive_uuid(game, lp, e.id, Some(e.uuid)),
         });
     }
 
-    for e in game.common.lv.entities.crystals.iter() {
+    for e in lp.common.lv.entities.crystals.iter() {
         if removals.contains(&Target::Crystal(e.id)) || !in_ticking(e.position) {
             continue;
         }
@@ -1367,15 +1365,15 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: None,
             no_gravity: None,
             vehicle: None,
-            passengers: passive_passengers(game, e.id),
+            passengers: passive_passengers(game, lp, e.id),
             random: None,
             health: Health::NotLiving,
-            uuid: passive_uuid(game, e.id, None),
+            uuid: passive_uuid(game, lp, e.id, None),
         });
     }
 
     // Dragon parts are children updated by the dragon body, not tick-list members.
-    for e in game.common.lv.entities.dragon.iter() {
+    for e in lp.common.lv.entities.dragon.iter() {
         if removals.contains(&Target::Dragon(e.id)) || !in_ticking(e.position) {
             continue;
         }
@@ -1391,17 +1389,17 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             fall_distance: None,
             fire: None,
             air: None,
-            invulnerable_time: Some(passive_saved_invulnerable_time(game, e.id)),
+            invulnerable_time: Some(passive_saved_invulnerable_time(game, lp, e.id)),
             no_gravity: None,
             vehicle: None,
-            passengers: passive_passengers(game, e.id),
+            passengers: passive_passengers(game, lp, e.id),
             random: Some(random_pair(&e.random)),
             health: Health::Living(e.health),
-            uuid: passive_uuid(game, e.id, None),
+            uuid: passive_uuid(game, lp, e.id, None),
         });
     }
 
-    for e in game.common.lv.entities.breath_clouds.iter() {
+    for e in lp.common.lv.entities.breath_clouds.iter() {
         if removals.contains(&Target::Cloud(e.id)) {
             continue;
         }
@@ -1424,20 +1422,20 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: None,
             no_gravity: None,
             vehicle: None,
-            passengers: passive_passengers(game, e.id),
+            passengers: passive_passengers(game, lp, e.id),
             random: None,
             health: Health::NotLiving,
-            uuid: passive_uuid(game, e.id, None),
+            uuid: passive_uuid(game, lp, e.id, None),
         });
     }
 
     // Direct hook walk matching fishing_hooks_here without calling a replaceable method.
-    let own_hook = game
+    let own_hook = lp
         .common
         .pl
         .hook
         .iter()
-        .filter(|_| local_player_here(game));
+        .filter(|_| local_player_here(game, lp));
     let guest_hooks = game.server.lan.iter().flat_map(|host| {
         host.hub
             .guests
@@ -1445,7 +1443,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             .filter(|g| {
                 g.placed
                     && g.dimension == dim_id
-                    && game.server.pl.lan_acting != Some(g.conn)
+                    && lp.pl.lan_acting != Some(g.conn)
                     && !game.server.lan_guest_swaps.contains(&g.conn)
             })
             .filter_map(|g| host.play.get(&g.conn)?.common.hook.as_ref())
@@ -1469,10 +1467,10 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: None,
             no_gravity: Some(e.base.no_gravity),
             vehicle: None,
-            passengers: passive_passengers(game, e.id),
+            passengers: passive_passengers(game, lp, e.id),
             random: Some(random_pair(&e.random)),
             health: Health::NotLiving,
-            uuid: passive_uuid(game, e.id, Some(e.uuid)),
+            uuid: passive_uuid(game, lp, e.id, Some(e.uuid)),
         });
     }
 
@@ -1496,10 +1494,10 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: None,
             no_gravity: None,
             vehicle: None,
-            passengers: passive_passengers(game, e.id),
+            passengers: passive_passengers(game, lp, e.id),
             random: Some(random_pair(&e.random)),
             health: Health::NotLiving,
-            uuid: passive_uuid(game, e.id, None),
+            uuid: passive_uuid(game, lp, e.id, None),
         });
     }
 
@@ -1523,10 +1521,10 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             invulnerable_time: None,
             no_gravity: None,
             vehicle: None,
-            passengers: passive_passengers(game, e.id),
+            passengers: passive_passengers(game, lp, e.id),
             random: None,
             health: Health::NotLiving,
-            uuid: passive_uuid(game, e.id, None),
+            uuid: passive_uuid(game, lp, e.id, None),
         });
     }
 

@@ -960,7 +960,7 @@ impl crate::game::ServerGame<'_> {
                 .and_then(|play| play.common.hook.as_ref())
             {
                 crate::game::record_departure!(
-                    self.common.lv.dim,
+                    lp.common.lv.dim,
                     hook.id,
                     "minecraft:fishing_bobber",
                     Some("changed_dimension")

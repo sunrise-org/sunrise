@@ -85,7 +85,7 @@ impl crate::game::ServerGame<'_> {
                 // now so subsequent falls see its placed block.
                 game.server.ordered.landed.insert(join);
                 crate::game::record_departure!(
-                    game.common.lv.dim,
+                    lp.common.lv.dim,
                     id,
                     "minecraft:falling_block",
                     Some("discarded")

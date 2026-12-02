@@ -1651,7 +1651,7 @@ impl crate::game::ServerGame<'_> {
                 .projectiles
                 .retire_extracted(arrow.core.id, arrow.core.join);
             crate::game::record_departure!(
-                self.common.lv.dim,
+                lp.common.lv.dim,
                 arrow.core.id,
                 arrow.entity_type(),
                 Some("discarded")
@@ -6800,7 +6800,7 @@ impl crate::game::ServerGame<'_> {
             {
                 let host_dead = self.player_view(lp).is_some_and(|p| !p.alive);
                 #[cfg(feature = "state-digest")]
-                let dim = self.common.lv.dim;
+                let dim = lp.common.lv.dim;
                 projectiles.update(i, |p| {
                     if vanish
                         && matches!(p.kind, ProjectileKind::EnderPearl)
@@ -7047,7 +7047,7 @@ impl crate::game::ServerGame<'_> {
             for (p, &keep) in projectiles.iter().zip(keep_flags.iter()) {
                 if !keep {
                     crate::game::state_transcript::record_departure(
-                        self.common.lv.dim,
+                        lp.common.lv.dim,
                         p.core.id,
                         p.entity_type(),
                         Some("discarded"),
@@ -8698,14 +8698,14 @@ impl crate::game::ServerGame<'_> {
                     .projectiles
                     .retire_extracted(pid, join);
                 crate::game::record_departure!(
-                    self.common.lv.dim,
+                    lp.common.lv.dim,
                     pid,
                     p.entity_type(),
                     Some("discarded")
                 );
                 continue;
             }
-            crate::game::record_turn!(self.common.lv.dim, pid, p.entity_type(), None);
+            crate::game::record_turn!(lp.common.lv.dim, pid, p.entity_type(), None);
             let section_from = p.core.position;
             let before = (self.native_hears_impacts() && !p.stuck).then(|| p.clone());
             let mob_shot = !matches!(p.owner, Some(Who::Player));
@@ -8854,7 +8854,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 self.shulker_bullet_hurt(at, silent);
                 crate::game::record_departure!(
-                    self.common.lv.dim,
+                    lp.common.lv.dim,
                     pid,
                     p.entity_type(),
                     Some("killed")
@@ -8905,7 +8905,7 @@ impl crate::game::ServerGame<'_> {
                 && let Some(ceiling) = self.wind_ceiling_contact(lp, &p)
             {
                 crate::game::record_departure!(
-                    self.common.lv.dim,
+                    lp.common.lv.dim,
                     pid,
                     p.entity_type(),
                     Some("discarded")
@@ -8922,7 +8922,7 @@ impl crate::game::ServerGame<'_> {
                 self.sweep_projectile_inside(lp, &mut p, None);
                 if p.destroyed {
                     crate::game::record_departure!(
-                        self.common.lv.dim,
+                        lp.common.lv.dim,
                         pid,
                         p.entity_type(),
                         Some("discarded")
@@ -8974,7 +8974,7 @@ impl crate::game::ServerGame<'_> {
             }
             if hit == Hit::None {
                 crate::game::record_departure!(
-                    self.common.lv.dim,
+                    lp.common.lv.dim,
                     pid,
                     p.entity_type(),
                     Some("discarded")
@@ -8994,7 +8994,7 @@ impl crate::game::ServerGame<'_> {
                 });
             } else {
                 crate::game::record_departure!(
-                    self.common.lv.dim,
+                    lp.common.lv.dim,
                     pid,
                     p.entity_type(),
                     Some("discarded")
@@ -9410,7 +9410,7 @@ impl crate::game::ServerGame<'_> {
                 .projectiles
                 .retire_extracted(arrow.core.id, arrow.core.join);
             crate::game::record_departure!(
-                self.common.lv.dim,
+                lp.common.lv.dim,
                 arrow.core.id,
                 arrow.entity_type(),
                 Some("discarded")

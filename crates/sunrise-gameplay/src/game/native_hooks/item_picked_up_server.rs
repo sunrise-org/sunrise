@@ -426,7 +426,7 @@ impl crate::game::ServerGame<'_> {
                     } else {
                         items.remove(*index);
                         crate::game::record_departure!(
-                            self.common.lv.dim,
+                            lp.common.lv.dim,
                             id,
                             "minecraft:item",
                             Some("discarded")

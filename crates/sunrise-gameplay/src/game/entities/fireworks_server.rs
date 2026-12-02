@@ -903,7 +903,7 @@ impl crate::game::ServerGame<'_> {
             }
             lp.common.lv.entities.rockets.retire_extracted(id, join);
             crate::game::record_departure!(
-                self.common.lv.dim,
+                lp.common.lv.dim,
                 id,
                 "minecraft:firework_rocket",
                 Some("discarded")
@@ -933,7 +933,7 @@ impl crate::game::ServerGame<'_> {
             // list tail twice per entity, which is O(n^2) for a crowd of rockets.
             let id = lp.common.lv.entities.rockets[i].core.id;
             let rocket = lp.common.lv.entities.rockets[i].clone();
-            crate::game::record_turn!(self.common.lv.dim, id, "minecraft:firework_rocket", None);
+            crate::game::record_turn!(lp.common.lv.dim, id, "minecraft:firework_rocket", None);
             let kept = self.tick_rocket(lp, i, rocket);
             // A hook may have added or removed rockets: resume right after this one
             // where it stands, or at `i` when it is gone.

@@ -259,7 +259,7 @@ impl crate::game::ServerGame<'_> {
         // The only failing step: if the destination cannot open, every row
         // returns to the source, at its place and with its join identity.
         #[cfg(feature = "state-digest")]
-        let source_dim = self.common.lv.dim;
+        let source_dim = lp.common.lv.dim;
         if let Err(error) = self.enter_level(lp, destination) {
             self.restore_general_tree_after_failed_transfer(lp, extracted);
             return Err(format!("{error}"));

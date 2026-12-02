@@ -1367,8 +1367,8 @@ impl crate::game::ServerGame<'_> {
             .flatten();
         for i in 0..lp.common.lv.entities.crystals.len() {
             crate::game::record_turn!(
-                self.common.lv.dim,
-                self.common.lv.entities.crystals[i].id,
+                lp.common.lv.dim,
+                lp.common.lv.entities.crystals[i].id,
                 "minecraft:end_crystal",
                 None
             );
@@ -1405,7 +1405,7 @@ impl crate::game::ServerGame<'_> {
         }
         let c = lp.common.lv.entities.crystals.remove(index);
         crate::game::record_departure!(
-            self.common.lv.dim,
+            lp.common.lv.dim,
             c.id,
             "minecraft:end_crystal",
             Some("killed")
@@ -3352,7 +3352,7 @@ impl crate::game::ServerGame<'_> {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
                 #[cfg(feature = "state-digest")]
-                let dim = game.common.lv.dim;
+                let dim = lp.common.lv.dim;
                 clouds.retain_mut(|c| {
                     // Lingering potions' clouds tick with the potions.
                     if c.potion.is_some() {
@@ -3906,7 +3906,7 @@ impl crate::game::ServerGame<'_> {
                     .any(|p| p.distance_squared(c.position) < 0.01);
             self.crystal_destroyed(lp, i, &c, None, respawn);
             #[cfg(feature = "state-digest")]
-            if self
+            if lp
                 .common
                 .lv
                 .entities
@@ -3915,7 +3915,7 @@ impl crate::game::ServerGame<'_> {
                 .any(|crystal| crystal.id == id)
             {
                 crate::game::record_departure!(
-                    self.common.lv.dim,
+                    lp.common.lv.dim,
                     id,
                     "minecraft:end_crystal",
                     Some("killed")
@@ -4306,7 +4306,7 @@ impl crate::game::ServerGame<'_> {
                 self.server.fight.killed = false;
                 if !active {
                     crate::game::record_departure!(
-                        self.common.lv.dim,
+                        lp.common.lv.dim,
                         id,
                         "minecraft:ender_dragon",
                         Some("discarded")
@@ -4352,7 +4352,7 @@ impl crate::game::ServerGame<'_> {
             {
                 let c = lp.common.lv.entities.crystals.remove(i);
                 crate::game::record_departure!(
-                    self.common.lv.dim,
+                    lp.common.lv.dim,
                     c.id,
                     "minecraft:end_crystal",
                     Some("killed")

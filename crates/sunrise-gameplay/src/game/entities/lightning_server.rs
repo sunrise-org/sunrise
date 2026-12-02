@@ -177,7 +177,7 @@ impl crate::game::ServerGame<'_> {
         lp.common.lv.entities.bolts.retain(|b| b.id != id);
         if lp.common.lv.entities.bolts.len() != before {
             crate::game::record_departure!(
-                self.common.lv.dim,
+                lp.common.lv.dim,
                 id,
                 "minecraft:lightning_bolt",
                 None
@@ -330,7 +330,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             let mount = lp.common.lv.entities.bolts[i].mount;
-            crate::game::record_turn!(self.common.lv.dim, id, "minecraft:lightning_bolt", mount);
+            crate::game::record_turn!(lp.common.lv.dim, id, "minecraft:lightning_bolt", mount);
             let mount_gone = mount.is_some_and(|vehicle| {
                 self.level_entity(lp, vehicle as i32).is_none()
                     && !lp.common.pl
@@ -947,7 +947,7 @@ impl crate::game::ServerGame<'_> {
                     {
                         lp.common.lv.entities.orbs.remove(i);
                         crate::game::record_departure!(
-                            self.common.lv.dim,
+                            lp.common.lv.dim,
                             id,
                             "minecraft:experience_orb",
                             Some("killed")

@@ -671,10 +671,10 @@ impl crate::game::ServerGame<'_> {
             };
             told = Some(id);
             crate::game::record_turn!(
-                self.common.lv.dim,
+                lp.common.lv.dim,
                 id,
                 TYPE_ID,
-                self.common.lv.entities.armor_stands[i].vehicle
+                lp.common.lv.entities.armor_stands[i].vehicle
             );
             lp.common.lv.entities.armor_stands[i].enchantment_tick =
                 lp.common.lv.entities.armor_stands[i]
@@ -1292,7 +1292,7 @@ impl crate::game::ServerGame<'_> {
                 .position(|stand| stand.core.id == id)
             {
                 lp.common.lv.entities.armor_stands.remove(i);
-                crate::game::record_departure!(game.common.lv.dim, id, TYPE_ID, None);
+                crate::game::record_departure!(lp.common.lv.dim, id, TYPE_ID, None);
             }
         })
         .is_some()

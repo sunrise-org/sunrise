@@ -1400,6 +1400,7 @@ impl crate::game::ServerGame<'_> {
         #[cfg(feature = "state-digest")]
         crate::game::state_transcript::record_vehicle_tree_departures(
             self,
+            lp,
             &tree,
             Some("changed_dimension"),
         );
@@ -1531,7 +1532,7 @@ impl crate::game::ServerGame<'_> {
             #[cfg(feature = "state-digest")]
             if crate::game::state_transcript::is_recording() {
                 let kind: Option<String> = match target {
-                    Target::Stand(_) => self
+                    Target::Stand(_) => lp
                         .common
                         .lv
                         .entities
@@ -1539,7 +1540,7 @@ impl crate::game::ServerGame<'_> {
                         .iter()
                         .any(|e| e.core.id == id)
                         .then(|| "minecraft:armor_stand".to_owned()),
-                    Target::Frame(_) => self
+                    Target::Frame(_) => lp
                         .common
                         .lv
                         .entities
@@ -1547,7 +1548,7 @@ impl crate::game::ServerGame<'_> {
                         .iter()
                         .find(|e| e.id == id)
                         .map(|e| e.kind().to_owned()),
-                    Target::Painting(_) => self
+                    Target::Painting(_) => lp
                         .common
                         .lv
                         .entities
@@ -1555,7 +1556,7 @@ impl crate::game::ServerGame<'_> {
                         .iter()
                         .any(|e| e.id == id)
                         .then(|| "minecraft:painting".to_owned()),
-                    Target::Falling(_) => self
+                    Target::Falling(_) => lp
                         .common
                         .lv
                         .entities
@@ -1563,7 +1564,7 @@ impl crate::game::ServerGame<'_> {
                         .iter()
                         .any(|e| e.core.id == id)
                         .then(|| "minecraft:falling_block".to_owned()),
-                    Target::Cushion(_) => self
+                    Target::Cushion(_) => lp
                         .common
                         .lv
                         .entities
@@ -1571,15 +1572,14 @@ impl crate::game::ServerGame<'_> {
                         .iter()
                         .any(|e| e.id == id)
                         .then(|| "minecraft:cushion".to_owned()),
-                    Target::Other(_) => self
-                        .server
+                    Target::Other(_) => lp
                         .lv
                         .others
                         .0
                         .iter()
                         .find(|e| e.id == id)
                         .map(|e| e.kind.clone()),
-                    Target::Fangs(_) => self
+                    Target::Fangs(_) => lp
                         .common
                         .lv
                         .entities
@@ -1588,7 +1588,7 @@ impl crate::game::ServerGame<'_> {
                         .iter()
                         .any(|e| e.id == id)
                         .then(|| "minecraft:evoker_fangs".to_owned()),
-                    Target::Crystal(_) => self
+                    Target::Crystal(_) => lp
                         .common
                         .lv
                         .entities
@@ -1596,7 +1596,7 @@ impl crate::game::ServerGame<'_> {
                         .iter()
                         .any(|e| e.id == id)
                         .then(|| "minecraft:end_crystal".to_owned()),
-                    Target::Dragon(_) => self
+                    Target::Dragon(_) => lp
                         .common
                         .lv
                         .entities
@@ -1604,7 +1604,7 @@ impl crate::game::ServerGame<'_> {
                         .as_ref()
                         .filter(|d| d.id == id)
                         .map(|_| "minecraft:ender_dragon".to_owned()),
-                    Target::Spawner(_) => self
+                    Target::Spawner(_) => lp
                         .common
                         .lv
                         .entities
@@ -1612,7 +1612,7 @@ impl crate::game::ServerGame<'_> {
                         .iter()
                         .any(|e| e.id == id)
                         .then(|| "minecraft:ominous_item_spawner".to_owned()),
-                    Target::Cloud(_) => self
+                    Target::Cloud(_) => lp
                         .common
                         .lv
                         .entities
@@ -1620,7 +1620,7 @@ impl crate::game::ServerGame<'_> {
                         .iter()
                         .any(|e| e.id == id)
                         .then(|| "minecraft:area_effect_cloud".to_owned()),
-                    Target::Bolt(_) => self
+                    Target::Bolt(_) => lp
                         .common
                         .lv
                         .entities
@@ -1632,7 +1632,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 if let Some(kind) = kind {
                     crate::game::state_transcript::record_departure(
-                        self.common.lv.dim,
+                        lp.common.lv.dim,
                         id,
                         kind,
                         Some("changed_dimension"),
@@ -1792,7 +1792,7 @@ impl crate::game::ServerGame<'_> {
             List::Tnt => {
                 lp.common.lv.entities.tnts.remove(i);
                 crate::game::record_departure!(
-                    self.common.lv.dim,
+                    lp.common.lv.dim,
                     id,
                     "minecraft:tnt",
                     Some("changed_dimension")
@@ -1802,7 +1802,7 @@ impl crate::game::ServerGame<'_> {
             List::Trident => {
                 lp.common.lv.entities.tridents.remove(i);
                 crate::game::record_departure!(
-                    self.common.lv.dim,
+                    lp.common.lv.dim,
                     id,
                     "minecraft:trident",
                     Some("changed_dimension")
@@ -1812,7 +1812,7 @@ impl crate::game::ServerGame<'_> {
             List::Rocket => {
                 lp.common.lv.entities.rockets.remove(i);
                 crate::game::record_departure!(
-                    self.common.lv.dim,
+                    lp.common.lv.dim,
                     id,
                     "minecraft:firework_rocket",
                     Some("changed_dimension")
@@ -1822,7 +1822,7 @@ impl crate::game::ServerGame<'_> {
             List::Orb => {
                 lp.common.lv.entities.orbs.remove(i);
                 crate::game::record_departure!(
-                    self.common.lv.dim,
+                    lp.common.lv.dim,
                     id,
                     "minecraft:experience_orb",
                     Some("changed_dimension")
@@ -1831,10 +1831,10 @@ impl crate::game::ServerGame<'_> {
             }
             List::Projectile => {
                 #[cfg(feature = "state-digest")]
-                let kind = self.common.lv.entities.projectiles[i].entity_type();
+                let kind = lp.common.lv.entities.projectiles[i].entity_type();
                 lp.common.lv.entities.projectiles.remove(i);
                 crate::game::record_departure!(
-                    self.common.lv.dim,
+                    lp.common.lv.dim,
                     id,
                     kind,
                     Some("changed_dimension")

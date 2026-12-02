@@ -53,7 +53,7 @@ impl crate::game::ServerGame<'_> {
         let ticking = self.entity_ticking_area(lp);
         let mut shattered = Vec::new();
         #[cfg(feature = "state-digest")]
-        let dim = self.common.lv.dim;
+        let dim = lp.common.lv.dim;
         lp.lv.others.0.retain_mut(|o| {
             let Some(eye) = o.eye.as_mut() else {
                 return true;

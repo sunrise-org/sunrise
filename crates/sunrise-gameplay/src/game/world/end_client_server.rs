@@ -91,7 +91,7 @@ impl ServerGame<'_> {
             let mut shattered = Vec::new();
             eyes.retain_mut(|eye| {
                 crate::game::record_turn!(
-                    game.common.lv.dim,
+                    lp.common.lv.dim,
                     eye.id,
                     "minecraft:eye_of_ender",
                     None
@@ -123,7 +123,7 @@ impl ServerGame<'_> {
                     shattered.push(at.map(|v| v.floor() as i32));
                 }
                 crate::game::record_departure!(
-                    game.common.lv.dim,
+                    lp.common.lv.dim,
                     eye.id,
                     "minecraft:eye_of_ender",
                     Some("discarded")

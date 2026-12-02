@@ -412,7 +412,7 @@ impl crate::game::ServerGame<'_> {
         if !with_frame {
             lp.common.lv.entities.item_frames[i].item = None;
         } else {
-            crate::game::record_departure!(self.common.lv.dim, f.id, f.kind(), Some("killed"));
+            crate::game::record_departure!(lp.common.lv.dim, f.id, f.kind(), Some("killed"));
             // BlockAttachedEntity.kill precedes ItemFrame.dropItem's break sound.
             self.entity_killed_event_by(lp, at, source);
             self.server_play_sound(&sound(&f, "break"), at, 1.0, 1.0);
@@ -607,7 +607,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let mut f = lp.common.lv.entities.item_frames.remove(index);
-        crate::game::record_departure!(self.common.lv.dim, f.id, f.kind(), Some("killed"));
+        crate::game::record_departure!(lp.common.lv.dim, f.id, f.kind(), Some("killed"));
         self.entity_killed_event_by(lp, center(&f), source);
         self.server_play_sound(&sound(&f, "break"), center(&f), 1.0, 1.0);
         self.drop_frame_items(lp, &mut f, true, false, false);
@@ -711,7 +711,7 @@ impl crate::game::ServerGame<'_> {
                 i = now;
             }
             told = Some((id, kind));
-            crate::game::record_turn!(self.common.lv.dim, id, kind, None);
+            crate::game::record_turn!(lp.common.lv.dim, id, kind, None);
             // `Entity.tickCount` is raised before the rest of the tick, and is not saved.
             lp.common.lv.entities.item_frames[i].ticks = lp.common.lv.entities.item_frames[i]
                 .ticks
@@ -739,7 +739,7 @@ impl crate::game::ServerGame<'_> {
                     i = now;
                     let mut f = lp.common.lv.entities.item_frames.remove(i);
                     crate::game::record_departure!(
-                        self.common.lv.dim,
+                        lp.common.lv.dim,
                         f.id,
                         f.kind(),
                         Some("discarded")

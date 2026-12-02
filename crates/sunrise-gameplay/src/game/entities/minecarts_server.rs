@@ -1714,9 +1714,9 @@ impl crate::game::ServerGame<'_> {
         let intent = [v.x, v.z];
         let id = lp.common.lv.entities.carts[i].core.id;
         crate::game::record_turn!(
-            self.common.lv.dim,
+            lp.common.lv.dim,
             id,
-            self.common.lv.entities.carts[i].kind.id(),
+            lp.common.lv.entities.carts[i].kind.id(),
             None
         );
         let result =
@@ -1793,7 +1793,7 @@ impl crate::game::ServerGame<'_> {
             let Some(i) = self.cart_in_world(lp, id, i, &round, kind) else {
                 continue;
             };
-            crate::game::record_turn!(self.common.lv.dim, id, kind, None);
+            crate::game::record_turn!(lp.common.lv.dim, id, kind, None);
             // The ticked copy takes the loot roll instead of copying it: only
             // opening the cart, a command or a save reads it, never a tick, and
             // a mineshaft's chest cart carries its whole roll as NBT. The

@@ -61,7 +61,7 @@ impl ServerGame<'_> {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
                 #[cfg(feature = "state-digest")]
-                let dim = game.common.lv.dim;
+                let dim = lp.common.lv.dim;
                 list.retain_mut(|f| {
                     if f.id > through || !ticking(f.pos[0].floor() as i32, f.pos[2].floor() as i32)
                     {

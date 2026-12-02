@@ -563,7 +563,7 @@ impl crate::game::ServerGame<'_> {
                     continue;
                 }
                 crate::game::record_turn!(
-                    game.common.lv.dim,
+                    lp.common.lv.dim,
                     t.id,
                     crate::game::state_transcript::thrown_potion_type(&t.stack.item),
                     None
@@ -728,7 +728,7 @@ impl crate::game::ServerGame<'_> {
                         game.native_potion_splash(lp, &item, [hit_at.x, hit_at.y, hit_at.z]);
                     }
                     crate::game::record_departure!(
-                        game.common.lv.dim,
+                        lp.common.lv.dim,
                         t.id,
                         crate::game::state_transcript::thrown_potion_type(&item),
                         Some("discarded")
@@ -739,7 +739,7 @@ impl crate::game::ServerGame<'_> {
                     kept.push(t);
                 } else {
                     crate::game::record_departure!(
-                        game.common.lv.dim,
+                        lp.common.lv.dim,
                         t.id,
                         crate::game::state_transcript::thrown_potion_type(&t.stack.item),
                         Some("discarded")
@@ -2012,7 +2012,7 @@ impl crate::game::ServerGame<'_> {
                 let ticking = game.entity_ticking_area(lp);
                 let mut expired: Vec<u32> = Vec::new();
                 #[cfg(feature = "state-digest")]
-                let dim = game.common.lv.dim;
+                let dim = lp.common.lv.dim;
                 clouds.retain_mut(|c| {
                     let keep = c.potion.is_none()
                         || !ticking(c.at[0].floor() as i32, c.at[2].floor() as i32)

@@ -1523,6 +1523,7 @@ impl crate::game::ServerGame<'_> {
         #[cfg(feature = "state-digest")]
         crate::game::state_transcript::record_vehicle_tree_departures(
             self,
+            lp,
             &gone,
             Some("unloaded_with_player"),
         );

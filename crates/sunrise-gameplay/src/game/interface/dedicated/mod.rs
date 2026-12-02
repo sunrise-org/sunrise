@@ -1351,7 +1351,7 @@ impl crate::game::ServerGame<'_> {
         while !self.stop_now(&state) {
             #[cfg(feature = "state-digest")]
             if let Some(scene) = &mut scene {
-                if !scene.before_tick(self, &mut state)? {
+                if !scene.before_tick(lp, self, &mut state)? {
                     break;
                 }
                 next = Instant::now();
@@ -1825,7 +1825,7 @@ impl crate::game::ServerGame<'_> {
         let lit = |s: &str| Text::literal(s.to_owned());
         #[cfg(feature = "state-digest")]
         if command == "digest-sync" {
-            match self.as_console_in_spawn_level(|g, lp| g.state_digest_sync(&rest)) {
+            match self.as_console_in_spawn_level(lp, |g, lp| g.state_digest_sync(lp, &rest)) {
                 Ok(()) => log("INFO", "digest-sync done"),
                 Err(e) => log("WARN", &format!("digest-sync: {e}")),
             }

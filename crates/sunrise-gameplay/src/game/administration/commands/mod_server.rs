@@ -1481,10 +1481,10 @@ impl crate::game::ServerGame<'_> {
             Target::Orb(id) => {
                 #[cfg(feature = "state-digest")]
                 if crate::game::state_transcript::is_recording()
-                    && self.common.lv.entities.orbs.iter().any(|o| o.core.id == id)
+                    && lp.common.lv.entities.orbs.iter().any(|o| o.core.id == id)
                 {
                     crate::game::state_transcript::record_departure(
-                        self.common.lv.dim,
+                        lp.common.lv.dim,
                         id,
                         "minecraft:experience_orb",
                         Some("killed"),
@@ -1511,7 +1511,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 #[cfg(feature = "state-digest")]
                 if crate::game::state_transcript::is_recording()
-                    && let Some(f) = self
+                    && let Some(f) = lp
                         .common
                         .lv
                         .entities
@@ -1520,7 +1520,7 @@ impl crate::game::ServerGame<'_> {
                         .find(|f| f.id == id)
                 {
                     crate::game::state_transcript::record_departure(
-                        self.common.lv.dim,
+                        lp.common.lv.dim,
                         id,
                         f.kind(),
                         Some("killed"),
@@ -1531,10 +1531,10 @@ impl crate::game::ServerGame<'_> {
             Target::Painting(id) => {
                 #[cfg(feature = "state-digest")]
                 if crate::game::state_transcript::is_recording()
-                    && self.common.lv.entities.paintings.iter().any(|p| p.id == id)
+                    && lp.common.lv.entities.paintings.iter().any(|p| p.id == id)
                 {
                     crate::game::state_transcript::record_departure(
-                        self.common.lv.dim,
+                        lp.common.lv.dim,
                         id,
                         "minecraft:painting",
                         Some("killed"),
@@ -1552,10 +1552,10 @@ impl crate::game::ServerGame<'_> {
                     .with_destroying_vehicle(lp, t, |game, lp| {
                         #[cfg(feature = "state-digest")]
                         if crate::game::state_transcript::is_recording()
-                            && let Some(o) = game.server.lv.others.0.iter().find(|o| o.id == id)
+                            && let Some(o) = lp.lv.others.0.iter().find(|o| o.id == id)
                         {
                             crate::game::state_transcript::record_departure(
-                                game.common.lv.dim,
+                                lp.common.lv.dim,
                                 id,
                                 &o.kind,
                                 Some("killed"),
@@ -1572,7 +1572,7 @@ impl crate::game::ServerGame<'_> {
             Target::Fangs(id) => {
                 #[cfg(feature = "state-digest")]
                 if crate::game::state_transcript::is_recording()
-                    && self
+                    && lp
                         .common
                         .lv
                         .entities
@@ -1582,7 +1582,7 @@ impl crate::game::ServerGame<'_> {
                         .any(|f| f.id == id)
                 {
                     crate::game::state_transcript::record_departure(
-                        self.common.lv.dim,
+                        lp.common.lv.dim,
                         id,
                         "minecraft:evoker_fangs",
                         Some("killed"),
@@ -1605,7 +1605,7 @@ impl crate::game::ServerGame<'_> {
             Target::Falling(id) => {
                 #[cfg(feature = "state-digest")]
                 if crate::game::state_transcript::is_recording()
-                    && self
+                    && lp
                         .common
                         .lv
                         .entities
@@ -1614,7 +1614,7 @@ impl crate::game::ServerGame<'_> {
                         .any(|f| f.core.id == id)
                 {
                     crate::game::state_transcript::record_departure(
-                        self.common.lv.dim,
+                        lp.common.lv.dim,
                         id,
                         "minecraft:falling_block",
                         Some("killed"),
@@ -1625,7 +1625,7 @@ impl crate::game::ServerGame<'_> {
             Target::Rocket(id) => {
                 #[cfg(feature = "state-digest")]
                 if crate::game::state_transcript::is_recording()
-                    && self
+                    && lp
                         .common
                         .lv
                         .entities
@@ -1634,7 +1634,7 @@ impl crate::game::ServerGame<'_> {
                         .any(|r| r.core.id == id)
                 {
                     crate::game::state_transcript::record_departure(
-                        self.common.lv.dim,
+                        lp.common.lv.dim,
                         id,
                         "minecraft:firework_rocket",
                         Some("killed"),
@@ -1645,7 +1645,7 @@ impl crate::game::ServerGame<'_> {
             Target::Trident(id) => {
                 #[cfg(feature = "state-digest")]
                 if crate::game::state_transcript::is_recording()
-                    && self
+                    && lp
                         .common
                         .lv
                         .entities
@@ -1654,7 +1654,7 @@ impl crate::game::ServerGame<'_> {
                         .any(|t| t.core.id == id)
                 {
                     crate::game::state_transcript::record_departure(
-                        self.common.lv.dim,
+                        lp.common.lv.dim,
                         id,
                         "minecraft:trident",
                         Some("killed"),

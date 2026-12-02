@@ -56,10 +56,10 @@ impl crate::game::ServerGame<'_> {
             .retain(|p, _| fences.contains(p));
         #[cfg(feature = "state-digest")]
         if crate::game::state_transcript::is_recording() {
-            for knot in self.common.lv.entities.knots.iter() {
+            for knot in lp.common.lv.entities.knots.iter() {
                 if !fences.contains(&knot.fence) {
                     crate::game::state_transcript::record_departure(
-                        self.common.lv.dim,
+                        lp.common.lv.dim,
                         knot.id,
                         "minecraft:leash_knot",
                         Some("discarded"),
@@ -96,10 +96,10 @@ impl crate::game::ServerGame<'_> {
         lp.lv.knot_state.knot_ids.remove(&fence);
         #[cfg(feature = "state-digest")]
         if crate::game::state_transcript::is_recording() {
-            for knot in self.common.lv.entities.knots.iter() {
+            for knot in lp.common.lv.entities.knots.iter() {
                 if knot.fence == fence {
                     crate::game::state_transcript::record_departure(
-                        self.common.lv.dim,
+                        lp.common.lv.dim,
                         knot.id,
                         "minecraft:leash_knot",
                         Some("discarded"),
@@ -223,7 +223,7 @@ impl crate::game::ServerGame<'_> {
         let fences = self.common.res.items().block_tags.get("minecraft:fences");
         let mut untied = Vec::new();
         #[cfg(feature = "state-digest")]
-        let dim = self.common.lv.dim;
+        let dim = lp.common.lv.dim;
         lp.lv.others.0.retain_mut(|knot| {
             let Some(check) = knot.knot_check.as_mut() else {
                 return true;
@@ -560,10 +560,10 @@ impl crate::game::ServerGame<'_> {
             lp.lv.knot_state.knot_ids.remove(&fence);
             #[cfg(feature = "state-digest")]
             if crate::game::state_transcript::is_recording()
-                && self.common.lv.entities.knots.iter().any(|k| k.id == id)
+                && lp.common.lv.entities.knots.iter().any(|k| k.id == id)
             {
                 crate::game::state_transcript::record_departure(
-                    self.common.lv.dim,
+                    lp.common.lv.dim,
                     id,
                     "minecraft:leash_knot",
                     Some("killed"),
@@ -585,7 +585,7 @@ impl crate::game::ServerGame<'_> {
         {
             let knot = lp.lv.others.0.remove(i);
             crate::game::record_departure!(
-                self.common.lv.dim,
+                lp.common.lv.dim,
                 knot.id,
                 "minecraft:leash_knot",
                 Some("killed")

@@ -372,7 +372,7 @@ impl ServerGame<'_> {
                     }
                     #[cfg(feature = "state-digest")]
                     if let Some(writer) = transcript.as_mut() {
-                        writer.record_point(self, script_line, false)?;
+                        writer.record_point(lp, self, script_line, false)?;
                     }
                 }
                 "mob_damage_state" => {
@@ -552,7 +552,7 @@ impl ServerGame<'_> {
                         #[cfg(feature = "state-digest")]
                         if check_entity_ticking {
                             entity_ticking = resident
-                                && g.server
+                                && lp
                                     .lv
                                     .chunk_ticking
                                     .tickets
@@ -755,13 +755,13 @@ impl ServerGame<'_> {
                         #[cfg(feature = "state-digest")]
                         let tick_guard = transcript
                             .as_mut()
-                            .and_then(|writer| writer.begin_tick(self));
+                            .and_then(|writer| writer.begin_tick(lp, self));
                         self.tick_server(lp, false)?;
                         #[cfg(feature = "state-digest")]
                         {
                             drop(tick_guard);
                             if let Some(writer) = transcript.as_mut() {
-                                writer.record_point(self, script_line, true)?;
+                                writer.record_point(lp, self, script_line, true)?;
                             }
                         }
                         if let Some(ms) = op["pace_ms"].as_u64() {
@@ -1476,7 +1476,7 @@ impl ServerGame<'_> {
                     })?;
                     #[cfg(feature = "state-digest")]
                     if let Some(writer) = transcript.as_mut() {
-                        writer.record_point(self, script_line, false)?;
+                        writer.record_point(lp, self, script_line, false)?;
                     }
                 }
                 "break" => {

@@ -701,7 +701,7 @@ impl crate::game::ServerGame<'_> {
                     continue;
                 }
                 crate::game::record_turn!(
-                    self.common.lv.dim,
+                    lp.common.lv.dim,
                     entity_id,
                     sunrise_gameplay_common::game::native_ticks::PLAYER,
                     self.server

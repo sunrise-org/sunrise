@@ -133,7 +133,7 @@ impl ServerGame<'_> {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
                 #[cfg(feature = "state-digest")]
-                let dim = game.common.lv.dim;
+                let dim = lp.common.lv.dim;
                 spawners.retain_mut(|s| {
                     if s.id > through
                         || !ticking(s.position[0].floor() as i32, s.position[2].floor() as i32)

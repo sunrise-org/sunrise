@@ -1759,7 +1759,7 @@ impl crate::game::ServerGame<'_> {
             host.hub
                 .lan
                 .shared
-                .set_capture_tick(self.common.lv.world.game_time);
+                .set_capture_tick(lp.common.lv.world.game_time);
         }
         // A panic something caught left a game that carried on: its record ends with the tick.
         self.server.interrupted_turns.clear();
@@ -1943,7 +1943,7 @@ impl crate::game::ServerGame<'_> {
                 self.native_level_tick_post(lp, level);
             }
             #[cfg(feature = "state-digest")]
-            self.state_digest_tick(dim, running);
+            self.state_digest_tick(lp, dim, running);
             sunrise_level::spans::time("server_debug", || self.publish_server_debug(lp, dim));
             // An entity that crossed into a level that already ticked this
             // server tick is in it when the tick ends (`addDuringTeleport`).
@@ -2712,7 +2712,7 @@ impl crate::game::ServerGame<'_> {
                 host.hub
                     .lan
                     .shared
-                    .set_capture_tick(self.common.lv.world.game_time);
+                    .set_capture_tick(lp.common.lv.world.game_time);
             }
         } else if self.common.clock.still() {
             // Under `SUNRISE_STILL` a frozen world's rain and thunder sit at their levels, as a

@@ -156,11 +156,11 @@ impl MembershipScratch {
 /// Use shared game reads after releasing the snapshot's table borrow; only scratch remains borrowed by the join-ordered result.
 #[inline(always)]
 pub fn walk_all<'scratch>(
-    game: &ServerGame<'_>,
+    game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn,
     dim: Dim,
     scratch: &'scratch mut MembershipScratch,
 ) -> Result<&'scratch [WalkEntry], WalkError> {
-    project_membership_sources(game, dim, ProjectionMode::Walk, scratch, &mut |_, _| {})?;
+    project_membership_sources(game, lp, dim, ProjectionMode::Walk, scratch, &mut |_, _| {})?;
     scratch.ordered.extend(
         scratch
             .projected
@@ -177,7 +177,7 @@ pub fn walk_all<'scratch>(
 /// Use shared game reads after releasing the table borrow, visit present bodies within each call, and return unsorted descriptors borrowed only from scratch.
 #[inline(always)]
 pub fn project_membership_sources<'scratch>(
-    game: &ServerGame<'_>,
+    game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn,
     dim: Dim,
     mode: ProjectionMode,
     scratch: &'scratch mut MembershipScratch,
@@ -186,13 +186,13 @@ pub fn project_membership_sources<'scratch>(
     scratch.projected.clear();
     scratch.ordered.clear();
     scratch.seen.clear();
-    let sources = if dim == game.common.lv.dim {
+    let sources = if dim == lp.common.lv.dim {
         MembershipSources {
-            entities: &game.common.lv.entities,
-            others: &game.server.lv.others.0,
-            persist: &game.common.lv.persist,
-            world: &game.common.lv.world,
-            tickets: &game.server.lv.chunk_ticking.tickets,
+            entities: &lp.common.lv.entities,
+            others: &lp.lv.others.0,
+            persist: &lp.common.lv.persist,
+            world: &lp.common.lv.world,
+            tickets: &lp.lv.chunk_ticking.tickets,
             transactions: &game.common.transactions,
             native_lifecycle: &game.common.native_lifecycle,
         }
@@ -263,7 +263,7 @@ pub fn project_membership_sources<'scratch>(
         };
         projected.push(level.entry(member, availability, None));
     }
-    project_actor_membership(game, dim, &sources, mode, view, projected, visit)?;
+    project_actor_membership(game, lp, dim, &sources, mode, view, projected, visit)?;
     Ok(projected)
 }
 

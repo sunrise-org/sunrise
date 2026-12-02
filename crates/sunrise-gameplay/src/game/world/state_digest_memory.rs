@@ -29,15 +29,15 @@ fn sorted<T: Ord>(entries: impl Iterator<Item = T>) -> Vec<T> {
 }
 
 pub(super) fn level(
-    game: &ServerGame<'_>,
+    game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn,
     shared: &mut EntityGroups,
     items: &Items,
     out: &mut String,
 ) {
-    retained(game, shared, items).append(out, "retained_entities");
-    saved(game, shared).append(out, "entity_memory");
+    retained(game, lp, shared, items).append(out, "retained_entities");
+    saved(game, lp, shared).append(out, "entity_memory");
     let mut portals = Group::default();
-    for (&id, &state) in ordered(game.server.lv.portal_states.entities.iter()) {
+    for (&id, &state) in ordered(lp.lv.portal_states.entities.iter()) {
         portal_values(state).hash(portals.row(id, JoinSeq::UNJOINED));
     }
     portals.append(out, "entity_portals");
@@ -50,8 +50,8 @@ fn entity(h: &mut DefaultHasher, e: &impl Entity, random: &LegacyRandom) {
     (rotation(e.rotation()), e.is_removed(), random_words(random)).hash(h);
 }
 
-fn retained(game: &ServerGame<'_>, shared: &mut EntityGroups, items: &Items) -> Group {
-    let p = &game.common.lv.persist;
+fn retained(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, shared: &mut EntityGroups, items: &Items) -> Group {
+    let p = &lp.common.lv.persist;
     let mut group = Group::default();
     p.off_level.len().hash(&mut group.hash);
     for (&id, body) in ordered(p.off_level.iter()) {
@@ -67,18 +67,18 @@ fn retained(game: &ServerGame<'_>, shared: &mut EntityGroups, items: &Items) -> 
                 )
                     .hash(h);
                 mob.hash_body(h, items);
-                typed_shared(game, shared, mob);
+                typed_shared(game, lp, shared, mob);
             }
             OffLevel::Boat(boat) => {
                 entity(h, boat, &boat.random);
                 boat.hash_body(h, items);
-                typed_shared(game, shared, boat);
+                typed_shared(game, lp, shared, boat);
             }
             OffLevel::Cart(cart) => {
                 entity(h, cart, &cart.random);
                 cart.damage.to_bits().hash(h);
                 cart.hash_body(h, items);
-                typed_shared(game, shared, cart);
+                typed_shared(game, lp, shared, cart);
             }
         }
     }
@@ -94,21 +94,21 @@ fn retained(game: &ServerGame<'_>, shared: &mut EntityGroups, items: &Items) -> 
             RemovedVehicle::Boat(boat) => {
                 entity(h, boat, &boat.random);
                 boat.hash_body(h, items);
-                typed_shared(game, shared, boat);
+                typed_shared(game, lp, shared, boat);
             }
             RemovedVehicle::Cart(cart) => {
                 entity(h, cart, &cart.random);
                 cart.damage.to_bits().hash(h);
                 cart.hash_body(h, items);
-                typed_shared(game, shared, cart);
+                typed_shared(game, lp, shared, cart);
             }
         }
     }
     group
 }
 
-fn saved(game: &ServerGame<'_>, shared: &EntityGroups) -> Group {
-    let p = &game.common.lv.persist;
+fn saved(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, shared: &EntityGroups) -> Group {
+    let p = &lp.common.lv.persist;
     let mut group = Group::default();
     let h = &mut group.hash;
     sorted(p.transient.iter()).hash(h);
@@ -156,7 +156,7 @@ fn saved(game: &ServerGame<'_>, shared: &EntityGroups) -> Group {
     let colliders = sorted(
         game.common
             .entity_attachments
-            .colliders_in(game.common.lv.dim),
+            .colliders_in(lp.common.lv.dim),
     );
     colliders.len().hash(h);
     for id in colliders {
@@ -172,17 +172,17 @@ fn saved(game: &ServerGame<'_>, shared: &EntityGroups) -> Group {
     group
 }
 
-pub(super) fn server(game: &ServerGame<'_>, items: &Items, out: &mut String) {
+pub(super) fn server(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, items: &Items, out: &mut String) {
     if !game.server.level_pass.last {
         out.push_str("server_entity_state=- server_portal_travel=- server_player_transit=- ");
         return;
     }
-    cross_level_entities(game).append(out, "server_entity_state");
-    travel(game, items).append(out, "server_portal_travel");
-    player_transit(game, items).append(out, "server_player_transit");
+    cross_level_entities(game, lp).append(out, "server_entity_state");
+    travel(game, lp, items).append(out, "server_portal_travel");
+    player_transit(game, lp, items).append(out, "server_player_transit");
 }
 
-fn cross_level_entities(game: &ServerGame<'_>) -> Group {
+fn cross_level_entities(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn) -> Group {
     let server = &game.server;
     let mut group = Group::default();
     let h = &mut group.hash;
@@ -206,7 +206,7 @@ fn cross_level_entities(game: &ServerGame<'_>) -> Group {
         tag(
             h,
             &Tag::Compound(
-                data.try_to_nbt(game.server_attachment_codec_context().as_ref())
+                data.try_to_nbt(game.server_attachment_codec_context(lp).as_ref())
                     .expect("staged attachments encode"),
             ),
         );
@@ -245,7 +245,7 @@ fn gateway_job(h: &mut DefaultHasher, job: GatewayJob) {
     }
 }
 
-fn travel(game: &ServerGame<'_>, items: &Items) -> Group {
+fn travel(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, items: &Items) -> Group {
     let portals = &game.server.portals;
     let end = &game.common.end;
     let mut group = Group::default();
@@ -265,7 +265,7 @@ fn travel(game: &ServerGame<'_>, items: &Items) -> Group {
                     tag(
                         h,
                         &Tag::Compound(
-                            data.try_to_nbt(game.server_attachment_codec_context().as_ref())
+                            data.try_to_nbt(game.server_attachment_codec_context(lp).as_ref())
                                 .expect("staged attachments encode"),
                         ),
                     );
@@ -353,7 +353,7 @@ fn travel(game: &ServerGame<'_>, items: &Items) -> Group {
     group
 }
 
-fn player_transit(game: &ServerGame<'_>, items: &Items) -> Group {
+fn player_transit(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, items: &Items) -> Group {
     let mut group = Group::default();
     let guests = game
         .server
@@ -373,7 +373,7 @@ fn player_transit(game: &ServerGame<'_>, items: &Items) -> Group {
         )
             .hash(h);
         optional_tag(h, guest.saved.as_ref());
-        hash_guest(game, h, guest, items, None);
+        hash_guest(game, lp, h, guest, items, None);
     }
     let open_turns = game.server.lan_guest_swaps.len();
     open_turns.hash(&mut group.hash);

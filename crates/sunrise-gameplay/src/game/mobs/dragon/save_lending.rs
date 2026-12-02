@@ -25,7 +25,7 @@ impl crate::game::ServerGame<'_> {
                     .dragon
                     .retire_extracted(d.id, d.join);
                 crate::game::record_departure!(
-                    self.common.lv.dim,
+                    lp.common.lv.dim,
                     d.id,
                     "minecraft:ender_dragon",
                     Some("killed")

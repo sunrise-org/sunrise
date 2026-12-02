@@ -188,7 +188,7 @@ impl ServerGame<'_> {
             return None;
         }
         if ticks {
-            crate::game::record_turn!(self.common.lv.dim, id, kind, mount);
+            crate::game::record_turn!(lp.common.lv.dim, id, kind, mount);
         }
         if ticks || mount.is_some() {
             self.begin_general_row_tick(lp, index, mount, pass.epoch);

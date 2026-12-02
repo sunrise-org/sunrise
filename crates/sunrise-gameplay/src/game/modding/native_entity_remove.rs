@@ -292,7 +292,7 @@ impl crate::game::ServerGame<'_> {
         mut retired: impl FnMut(&ItemEntity),
     ) {
         #[cfg(feature = "state-digest")]
-        let dim = self.common.lv.dim;
+        let dim = lp.common.lv.dim;
         let dropped = &mut lp.common.lv.entities.dropped;
         lp.common.lv.persist.removals.retain(|target| {
             let Target::Item(id) = *target else {
@@ -329,7 +329,7 @@ impl crate::game::ServerGame<'_> {
                 Target::Trident(id) => {
                     #[cfg(feature = "state-digest")]
                     if crate::game::state_transcript::is_recording()
-                        && self
+                        && lp
                             .common
                             .lv
                             .entities
@@ -338,7 +338,7 @@ impl crate::game::ServerGame<'_> {
                             .any(|t| t.core.id == id)
                     {
                         crate::game::state_transcript::record_departure(
-                            self.common.lv.dim,
+                            lp.common.lv.dim,
                             id,
                             "minecraft:trident",
                             Some("discarded"),
@@ -370,10 +370,10 @@ impl crate::game::ServerGame<'_> {
                 Target::Crystal(id) => {
                     #[cfg(feature = "state-digest")]
                     if crate::game::state_transcript::is_recording()
-                        && self.common.lv.entities.crystals.iter().any(|c| c.id == id)
+                        && lp.common.lv.entities.crystals.iter().any(|c| c.id == id)
                     {
                         crate::game::state_transcript::record_departure(
-                            self.common.lv.dim,
+                            lp.common.lv.dim,
                             id,
                             "minecraft:end_crystal",
                             Some("discarded"),
@@ -389,7 +389,7 @@ impl crate::game::ServerGame<'_> {
                         .is_some_and(|d| d.id == id)
                     {
                         crate::game::record_departure!(
-                            self.common.lv.dim,
+                            lp.common.lv.dim,
                             id,
                             "minecraft:ender_dragon",
                             Some("discarded")
@@ -427,7 +427,7 @@ impl crate::game::ServerGame<'_> {
                         #[cfg(feature = "state-digest")]
                         if let Some(kind) = kind {
                             crate::game::state_transcript::record_departure(
-                                self.common.lv.dim,
+                                lp.common.lv.dim,
                                 id,
                                 kind,
                                 Some("discarded"),

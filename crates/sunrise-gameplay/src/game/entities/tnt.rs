@@ -177,7 +177,7 @@ impl ServerGame<'_> {
         self.with_destroying_vehicle(lp, super::commands::Target::Tnt(id), |game, lp| {
             let i = lp.common.lv.entities.tnts.iter().position(|t| t.core.id == id)?;
             crate::game::record_departure!(
-                game.common.lv.dim,
+                lp.common.lv.dim,
                 id,
                 "minecraft:tnt",
                 Some("discarded")

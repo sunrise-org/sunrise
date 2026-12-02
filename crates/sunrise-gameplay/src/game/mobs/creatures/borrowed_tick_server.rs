@@ -758,7 +758,7 @@ impl crate::game::ServerGame<'_> {
                         m.despawn = mod_api::Despawn::default();
                         if !kept {
                             crate::game::record_departure!(
-                                self.common.lv.dim,
+                                lp.common.lv.dim,
                                 m.core.id,
                                 crate::game::native_hooks::mob_kind(m),
                                 Some("discarded")
@@ -1161,7 +1161,7 @@ impl crate::game::ServerGame<'_> {
                             ))
                     {
                         crate::game::state_transcript::record_turn(
-                            self.common.lv.dim,
+                            lp.common.lv.dim,
                             turn_id,
                             turn_kind,
                             turn_mount,
@@ -1319,7 +1319,7 @@ impl crate::game::ServerGame<'_> {
                     if !kept {
                         if !was_removed {
                             crate::game::record_departure!(
-                                self.common.lv.dim,
+                                lp.common.lv.dim,
                                 m.core.id,
                                 crate::game::native_hooks::mob_kind(m),
                                 if !m.alive() {

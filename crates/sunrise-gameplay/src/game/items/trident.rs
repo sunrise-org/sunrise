@@ -523,7 +523,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             told = Some(id);
-            crate::game::record_turn!(self.common.lv.dim, id, "minecraft:trident", None);
+            crate::game::record_turn!(lp.common.lv.dim, id, "minecraft:trident", None);
             let mut t = lp.common.lv.entities.tridents.remove(i);
             t.previous = t.core.position;
             t.previous_yaw = t.yaw;
@@ -555,7 +555,7 @@ impl crate::game::ServerGame<'_> {
                     self.spawn_at_location(lp, t.core.position, f64::from(0.1f32), t.stack.clone());
                 }
                 crate::game::record_departure!(
-                    self.common.lv.dim,
+                    lp.common.lv.dim,
                     t.core.id,
                     "minecraft:trident",
                     Some("discarded")
@@ -624,7 +624,7 @@ impl crate::game::ServerGame<'_> {
                     // `discard()`: gone for everything after, so no block
                     // effects (`isAlive`) and no pickup this tick.
                     crate::game::record_departure!(
-                        self.common.lv.dim,
+                        lp.common.lv.dim,
                         t.core.id,
                         "minecraft:trident",
                         Some("discarded")
@@ -1141,7 +1141,7 @@ impl crate::game::ServerGame<'_> {
                     && self.trident_taken(lp, &t, by)
                 {
                     crate::game::record_departure!(
-                        self.common.lv.dim,
+                        lp.common.lv.dim,
                         t.core.id,
                         "minecraft:trident",
                         Some("discarded")
