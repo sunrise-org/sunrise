@@ -105,9 +105,9 @@ fn world_saved_panic_during_shutdown() {
         .into(),
         || {
             with_game(|game| {
-                game.with_turn(|game, lp| {
-                    use sunrise_gameplay_common::game::SideGame as _;
-                    let root = tempfile::tempdir().unwrap();
+                use sunrise_gameplay_common::game::SideGame as _;
+                let root = tempfile::tempdir().unwrap();
+                let (stone, stone_api) = game.with_turn(|game, lp| {
                     game.join_world_rest().unwrap();
                     game.server.world_root = root.path().to_path_buf();
                     lp.lv.save.0 = Arc::new(save::SaveDir::new(
@@ -135,34 +135,38 @@ fn world_saved_panic_during_shutdown() {
                     let stone_api = (&game.at(lp) as &dyn ServerHost)
                         .block_state_id("minecraft:stone")
                         .unwrap();
+                    (stone, stone_api)
+                });
 
-                    game.run_server_lifecycle(lp, false, |_, _| Ok(ServerRunOutcome::Orderly))
-                        .unwrap();
+                game.run_server_lifecycle(false, |_| Ok(ServerRunOutcome::Orderly))
+                    .unwrap();
 
-                    assert_eq!(
-                        writes.load(Ordering::Relaxed),
-                        1,
-                        "the callback reached its deliberate panic"
-                    );
-                    assert_eq!(
-                        take_hook_panics(),
-                        [HookPanicReport {
-                            mod_id: "broken-save",
-                            hook: "world_saved"
-                        }]
-                    );
-                    assert_eq!(
-                        notices.lock().unwrap().as_slice(),
-                        [
-                            Notice::Saved(Some(stone_api)),
-                            Notice::Unloaded(LEVEL.into()),
-                            Notice::Stopped
-                        ]
-                    );
-                    assert_eq!(
-                        save::Level::read(root.path()).unwrap().name,
-                        "saved despite listener panic"
-                    );
+                assert_eq!(
+                    writes.load(Ordering::Relaxed),
+                    1,
+                    "the callback reached its deliberate panic"
+                );
+                assert_eq!(
+                    take_hook_panics(),
+                    [HookPanicReport {
+                        mod_id: "broken-save",
+                        hook: "world_saved"
+                    }]
+                );
+                assert_eq!(
+                    notices.lock().unwrap().as_slice(),
+                    [
+                        Notice::Saved(Some(stone_api)),
+                        Notice::Unloaded(LEVEL.into()),
+                        Notice::Stopped
+                    ]
+                );
+                assert_eq!(
+                    save::Level::read(root.path()).unwrap().name,
+                    "saved despite listener panic"
+                );
+                game.with_turn(|game, lp| {
+                    let registry = game.pack.assets.registry;
                     let saved = lp
                         .lv
                         .save
@@ -187,19 +191,15 @@ fn world_saved_panic_during_shutdown() {
 }
 
 // The shell hands a dedicated server its profile services; a bare server game has none.
-fn with_dedicated_game(
-    test: impl FnOnce(&mut crate::game::ServerGame<'_>, &mut crate::game::server_side::ServerTurn),
-) {
+fn with_dedicated_game(test: impl FnOnce(&mut crate::game::ServerGame<'_>)) {
     with_game(|game| {
-        game.with_turn(|game, lp| {
-            game.server.dedicated_services = Some(crate::game::dedicated::Services {
-                find_name: |_| None,
-                find_id: |_| None,
-                profile_keys: Vec::new,
-                verify_session: Arc::new(|_, _, _| Ok(None)),
-            });
-            test(game, lp);
+        game.server.dedicated_services = Some(crate::game::dedicated::Services {
+            find_name: |_| None,
+            find_id: |_| None,
+            profile_keys: Vec::new,
+            verify_session: Arc::new(|_, _, _| Ok(None)),
         });
+        test(game);
     });
 }
 
@@ -252,7 +252,7 @@ fn dedicated_port_bind_failure_emits_only_stopped_without_touching_world() {
     with_mods(
         vec![ModEntry::new("log", Box::new(Log(log.clone())))].into(),
         || {
-            with_dedicated_game(|game, lp| {
+            with_dedicated_game(|game| {
                 game.options.execution_role = ExecutionRole::DedicatedServer;
                 let setup = crate::game::dedicated::Setup {
                     props,
@@ -261,7 +261,7 @@ fn dedicated_port_bind_failure_emits_only_stopped_without_touching_world() {
                     port: Some(port),
                     allow_missing_mods: false,
                 };
-                let error = game.run_dedicated_with_setup(lp, setup).unwrap_err();
+                let error = game.run_dedicated_with_setup(setup).unwrap_err();
                 assert!(
                     error
                         .to_string()

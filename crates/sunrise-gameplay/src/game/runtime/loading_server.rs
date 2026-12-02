@@ -47,39 +47,37 @@ pub fn start_dedicated_game(
     if game.options.benchmark.is_none() {
         game.start_mods();
     }
-    game.with_turn(|game, lp| {
-        game.refresh_loop_context(lp)?;
-        game.start_server_agent_control()?;
-        if let Some(scenario) = game.options.benchmark.clone() {
-            let control = game
-                .control
-                .get_or_insert_with(sunrise_sim::control::Server::local);
-            sunrise_sim::benchmark::start(
-                control.sender(),
-                sunrise_sim::benchmark::Setup {
-                    scenario,
-                    started,
-                    app: sunrise_bench::App {
-                        name: "sunrise-client".into(),
-                        version: sunrise_level::crash::version(),
-                        commit: option_env!("SUNRISE_COMMIT").map(str::to_owned),
-                        mods: Vec::new(),
-                    },
-                    simulation_distance: game.server.settings.simulation_distance as u32,
-                    vsync: false,
-                    fps_cap: None,
-                    offscreen: game.options.offscreen,
-                    game_dir: std::env::current_dir()?,
-                    set: game.options.benchmark_set.clone(),
-                    profile: game.options.benchmark_profile,
+    game.with_turn(|game, lp| game.refresh_loop_context(lp))?;
+    game.start_server_agent_control()?;
+    if let Some(scenario) = game.options.benchmark.clone() {
+        let control = game
+            .control
+            .get_or_insert_with(sunrise_sim::control::Server::local);
+        sunrise_sim::benchmark::start(
+            control.sender(),
+            sunrise_sim::benchmark::Setup {
+                scenario,
+                started,
+                app: sunrise_bench::App {
+                    name: "sunrise-client".into(),
+                    version: sunrise_level::crash::version(),
+                    commit: option_env!("SUNRISE_COMMIT").map(str::to_owned),
+                    mods: Vec::new(),
                 },
-                keep_benchmark,
-            );
-        }
-        let result = game.run_dedicated(lp);
-        game.native_game_shutting_down(lp);
-        result
-    })
+                simulation_distance: game.server.settings.simulation_distance as u32,
+                vsync: false,
+                fps_cap: None,
+                offscreen: game.options.offscreen,
+                game_dir: std::env::current_dir()?,
+                set: game.options.benchmark_set.clone(),
+                profile: game.options.benchmark_profile,
+            },
+            keep_benchmark,
+        );
+    }
+    let result = game.run_dedicated();
+    game.with_turn(|game, lp| game.native_game_shutting_down(lp));
+    result
 }
 
 impl crate::game::ServerGame<'_> {

@@ -323,7 +323,7 @@ pub(crate) mod tests {
                     crate::game::profile_resolver,
                 )
                 .unwrap();
-                 server.with_turn(|server, lp2| {let result = server.run_server_lifecycle(lp2, false, |server, _lp| {
+                let result = server.run_server_lifecycle(false, |server| {
                     // Model publication at open_world_tables, before later steps can fail.
                     let maps = BlockMaps::from_values(
                         [(
@@ -375,7 +375,7 @@ pub(crate) mod tests {
                         .current()
                         .is_none(),
                     "monster_room_mobs must clear on server stop (failed_open = {failed_open})"
-                );});
+                );
             }
         })
         });
@@ -1090,7 +1090,6 @@ pub(crate) mod tests {
             return;
         }
         with_checkpoint_mod(|game, events| {
-            game.with_turn(|game, lp| {
             let scratch = tempfile::tempdir().unwrap();
             let root = scratch.path();
             let open = || {
@@ -1100,114 +1099,151 @@ pub(crate) mod tests {
                     Some(Default::default()),
                 )
             };
-            game.server.world_root = root.to_path_buf();
-            lp.lv.save.0 = Arc::new(open());
-            // Crash shutdown only saves an adopted world whose storage is owned.
-            game.server.session_lock.0 = Some(SessionLock::acquire(root).unwrap());
-            game.server.world_adopted = true;
-            game.native_level_opened(lp, Dim::Overworld);
-            game.native_lifecycle_world_ready(lp);
-
-            if !lp.common.lv.world.chunks.contains_key(&(0, 0)) {
-                lp.common.lv
-                    .world
-                    .chunks
-                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            }
-            let (victim, attacker) = hurt_pig(game, lp);
-            send_to_the_nether(game, lp, attacker);
-            let bystander = summon_mob(game, lp, "minecraft:pig", "{NoAI:1b,UUID:[I;21,22,23,24]}");
-            let victim_uuid = Tag::IntArray(lp.common.lv.persist.uuid_of(victim).unwrap().to_vec());
-            let bystander_uuid =
-                Tag::IntArray(lp.common.lv.persist.uuid_of(bystander).unwrap().to_vec());
-            let slot = lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .position(|m| m.core.id == victim)
-                .unwrap();
-            let ticks_since_hurt = 17;
-            assert!(lp.common.lv.entities.mobs[slot].ai.last_hurt_by_ref.is_none());
-            lp.common.lv.entities.mobs.update(slot, |m| {
-                m.age = (m.ai.last_hurt_by_time + ticks_since_hurt) as u32;
-            });
-            // The victim joined first, but re-enters the bystander's section last.
-            let at = lp.common.lv.entities.mobs[slot].core.position;
-            let outside = sunrise_core::geometry::Vec3::new(at.x, 50.0, at.z);
-            for (from, to) in [(at, outside), (outside, at)] {
-                lp.common.lv.entities.mobs.update(slot, |m| m.core.position = to);
-                game.entity_section_step(lp, victim, [from.x, from.y, from.z], [to.x, to.y, to.z]);
-            }
-            let victim_entity = EntitiesHost::entity(&sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, victim).unwrap();
-            let living = game.living(lp, victim_entity).unwrap();
-            let attacker_level = {
-                use sunrise_gameplay_common::game::SideGame as _;
-                let at = game.at_ref(lp);
-                living.last_attacker(&at).unwrap().level(&at)
-            };
-            assert_eq!(
-                attacker_level,
-                EntitiesHost::level(&sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, Dim::Nether.id())
-            );
-
-            let block = game
-                .pack
-                .assets
-                .registry
-                .default_state("crash_checkpoint:counter")
-                .unwrap();
-            lp.common.lv.world.set(1, 64, 1, block).unwrap();
-            lp.common.lv.world.block_entities.insert(
-                (1, 64, 1),
-                BlockEntity::Mod(Box::new(ModBlockEntity::new(
-                    "crash_checkpoint:counter".into(),
-                    ModBlockEntityFields {
-                        nbt: [("progress".into(), Tag::Int(41))].into(),
-                        ..Default::default()
-                    },
-                ))),
-            );
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                sunrise_core::geometry::Vec3::new(8.5, 64.0, 8.5),
-            )));
-            // The owner's file as last saved, with an experience total the panicking tick's
-            // state (37) differs from.
-            game.level.xp_total = 11;
-            game.common
-                .level
-                .write_player(root, game.common.res.items())
-                .unwrap();
-            let owner_file = std::fs::read_dir(root.join("players").join("data"))
-                .unwrap()
-                .next()
-                .unwrap()
-                .unwrap()
-                .path();
-            let owner_xp = || {
-                let player = sunrise_sim::save::read_dat(&owner_file)?;
+            let owner_xp = |file: &std::path::Path| {
+                let player = sunrise_sim::save::read_dat(file)?;
                 match player.get("XpTotal") {
                     Some(sunrise_core::nbt::Tag::Int(xp)) => Some(*xp),
                     _ => None,
                 }
             };
-            assert_eq!(owner_xp(), Some(11));
-            let flags = Arc::new(Flags::default());
-            flags.fail_tick.store(true, Ordering::Relaxed);
-            flags.published.store(1234, Ordering::Relaxed);
-            let (_sender, tasks) = channel();
-            game.server.serving = Some(Serving {
-                flags: flags.clone(),
-                tasks,
-                owner: 1,
-                pending: None,
-                previous_simulation_distance: 0,
-                load: LoadPhase::default(),
-            });
-            events.lock().unwrap().clear();
+            let (owner_file, flags, victim_uuid, bystander_uuid, ticks_since_hurt, _sender) = game
+                .with_turn(|game, lp| {
+                    game.server.world_root = root.to_path_buf();
+                    lp.lv.save.0 = Arc::new(open());
+                    // Crash shutdown only saves an adopted world whose storage is owned.
+                    game.server.session_lock.0 = Some(SessionLock::acquire(root).unwrap());
+                    game.server.world_adopted = true;
+                    game.native_level_opened(lp, Dim::Overworld);
+                    game.native_lifecycle_world_ready(lp);
+
+                    if !lp.common.lv.world.chunks.contains_key(&(0, 0)) {
+                        lp.common
+                            .lv
+                            .world
+                            .chunks
+                            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                    }
+                    let (victim, attacker) = hurt_pig(game, lp);
+                    send_to_the_nether(game, lp, attacker);
+                    let bystander =
+                        summon_mob(game, lp, "minecraft:pig", "{NoAI:1b,UUID:[I;21,22,23,24]}");
+                    let victim_uuid =
+                        Tag::IntArray(lp.common.lv.persist.uuid_of(victim).unwrap().to_vec());
+                    let bystander_uuid =
+                        Tag::IntArray(lp.common.lv.persist.uuid_of(bystander).unwrap().to_vec());
+                    let slot = lp
+                        .common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .position(|m| m.core.id == victim)
+                        .unwrap();
+                    let ticks_since_hurt = 17;
+                    assert!(
+                        lp.common.lv.entities.mobs[slot]
+                            .ai
+                            .last_hurt_by_ref
+                            .is_none()
+                    );
+                    lp.common.lv.entities.mobs.update(slot, |m| {
+                        m.age = (m.ai.last_hurt_by_time + ticks_since_hurt) as u32;
+                    });
+                    // The victim joined first, but re-enters the bystander's section last.
+                    let at = lp.common.lv.entities.mobs[slot].core.position;
+                    let outside = sunrise_core::geometry::Vec3::new(at.x, 50.0, at.z);
+                    for (from, to) in [(at, outside), (outside, at)] {
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .update(slot, |m| m.core.position = to);
+                        game.entity_section_step(
+                            lp,
+                            victim,
+                            [from.x, from.y, from.z],
+                            [to.x, to.y, to.z],
+                        );
+                    }
+                    let victim_entity = EntitiesHost::entity(
+                        &sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        victim,
+                    )
+                    .unwrap();
+                    let living = game.living(lp, victim_entity).unwrap();
+                    let attacker_level = {
+                        use sunrise_gameplay_common::game::SideGame as _;
+                        let at = game.at_ref(lp);
+                        living.last_attacker(&at).unwrap().level(&at)
+                    };
+                    assert_eq!(
+                        attacker_level,
+                        EntitiesHost::level(
+                            &sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            Dim::Nether.id()
+                        )
+                    );
+
+                    let block = game
+                        .pack
+                        .assets
+                        .registry
+                        .default_state("crash_checkpoint:counter")
+                        .unwrap();
+                    lp.common.lv.world.set(1, 64, 1, block).unwrap();
+                    lp.common.lv.world.block_entities.insert(
+                        (1, 64, 1),
+                        BlockEntity::Mod(Box::new(ModBlockEntity::new(
+                            "crash_checkpoint:counter".into(),
+                            ModBlockEntityFields {
+                                nbt: [("progress".into(), Tag::Int(41))].into(),
+                                ..Default::default()
+                            },
+                        ))),
+                    );
+                    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        sunrise_core::geometry::Vec3::new(8.5, 64.0, 8.5),
+                    )));
+                    // The owner's file as last saved, with an experience total the panicking tick's
+                    // state (37) differs from.
+                    game.level.xp_total = 11;
+                    game.common
+                        .level
+                        .write_player(root, game.common.res.items())
+                        .unwrap();
+                    let owner_file = std::fs::read_dir(root.join("players").join("data"))
+                        .unwrap()
+                        .next()
+                        .unwrap()
+                        .unwrap()
+                        .path();
+                    assert_eq!(owner_xp(&owner_file), Some(11));
+                    let flags = Arc::new(Flags::default());
+                    flags.fail_tick.store(true, Ordering::Relaxed);
+                    flags.published.store(1234, Ordering::Relaxed);
+                    let (_sender, tasks) = channel();
+                    game.server.serving = Some(Serving {
+                        flags: flags.clone(),
+                        tasks,
+                        owner: 1,
+                        pending: None,
+                        previous_simulation_distance: 0,
+                        load: LoadPhase::default(),
+                    });
+                    events.lock().unwrap().clear();
+                    (
+                        owner_file,
+                        flags,
+                        victim_uuid,
+                        bystander_uuid,
+                        ticks_since_hurt,
+                        _sender,
+                    )
+                });
             let error = game
-                .run_server_lifecycle(lp, false, |game, lp| {
-                    game.integrated_tick_loop(lp, &flags)?;
+                .run_server_lifecycle(false, |game| {
+                    game.integrated_tick_loop(&flags)?;
                     Ok(sunrise_gameplay::game::server_side::server_lifecycle::ServerRunOutcome::Orderly)
                 })
                 .unwrap_err();
@@ -1252,10 +1288,9 @@ pub(crate) mod tests {
                 ]
             );
             // No hub: players are not saved, so the owner's file keeps what it had.
-            assert_eq!(owner_xp(), Some(11));
+            assert_eq!(owner_xp(&owner_file), Some(11));
             assert_eq!(flags.published.load(Ordering::Relaxed), 0);
             assert!(game.server.session_lock.0.is_none());
-        });
         });
     }
 }

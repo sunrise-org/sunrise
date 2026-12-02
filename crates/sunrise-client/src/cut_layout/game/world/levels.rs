@@ -854,11 +854,11 @@ pub(crate) mod tests {
                 }
                 assert_eq!(*loads.lock().unwrap(), initial_loads);
                 assert!(unloads.lock().unwrap().is_empty());
-
-                game.run_server_lifecycle(lp, true, |_, _lp| Ok(ServerRunOutcome::Orderly))
-                    .unwrap();
-                assert_eq!(*unloads.lock().unwrap(), initial_loads);
             });
+
+            game.run_server_lifecycle(true, |_| Ok(ServerRunOutcome::Orderly))
+                .unwrap();
+            assert_eq!(*unloads.lock().unwrap(), initial_loads);
         });
     }
     /// Expected values from the official 26.3 dedicated server restarted on the

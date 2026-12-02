@@ -75,11 +75,18 @@ enum Interruption {
 
 /// Run the real shutdown for each scenario, including a turn interrupted after the first save exclusion.
 fn scenario(interruption: Interruption) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_path_buf();
+    let boat = 700;
+    let read = |uuid: u128| {
+        (
+            std::fs::read(player_file(&root, uuid)).unwrap(),
+            std::fs::read(advancements_file(&root, uuid)).unwrap(),
+        )
+    };
     with_guests(|game| {
-        game.with_turn(|game, lp| {
+        let (before_12, before_13) = game.with_turn(|game, lp| {
             game.options.execution_role = ExecutionRole::DedicatedServer;
-            let root = tempfile::tempdir().unwrap();
-            let root = root.path().to_path_buf();
             game.server.world_root = root.clone();
             lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                 root.clone(),
@@ -113,15 +120,8 @@ fn scenario(interruption: Interruption) {
                     std::fs::write(file, format!("last saved of {conn}")).unwrap();
                 }
             }
-            let read = |uuid: u128| {
-                (
-                    std::fs::read(player_file(&root, uuid)).unwrap(),
-                    std::fs::read(advancements_file(&root, uuid)).unwrap(),
-                )
-            };
             let (before_12, before_13) = (read(12), read(13));
             // Guest 12 rides a boat alone; a save would move it into the player file.
-            let boat = 700;
             lp.common.lv.entities.boats.push(
                 sunrise_gameplay_common::game::boats_common::Boat::new(
                     boat,
@@ -157,51 +157,10 @@ fn scenario(interruption: Interruption) {
                 _ => &[12],
             };
             assert_eq!(game.server.interrupted_turns, initially_interrupted);
+            (before_12, before_13)
+        });
 
-            let mode_panic = matches!(interruption, Interruption::ModePanic);
-            if matches!(interruption, Interruption::AfterFirstCheckpoint) {
-                game.exclude_interrupted_players(lp, false, |_| {});
-                assert!(game.server.crash_save.excludes(12));
-                assert!(!game.server.crash_save.excludes(13));
-                let panic = catch_unwind(AssertUnwindSafe(|| game.as_guest(lp, 13, taking_turn)))
-                    .expect_err("the later turn must also unwind");
-                let message = crate::game::dedicated::panic_message(panic.as_ref());
-                assert_eq!(message, "engine panic in a turn");
-                assert!(game.server.lan_guest_swaps.is_empty() && lp.pl.lan_acting.is_none());
-                assert_eq!(game.server.interrupted_turns, [12, 13]);
-                game.finish_server_save(lp, true, false).unwrap();
-            } else {
-                let logouts = std::sync::Arc::new(Mutex::new(Vec::new()));
-                let entry = if mode_panic {
-                    mod_api::ModEntry::new("panics", Box::new(PanicsInShutdown))
-                } else {
-                    mod_api::ModEntry::new("logouts", Box::new(Logouts(logouts.clone())))
-                };
-                mod_platform::testing::with_mods(vec![entry].into(), || {
-                    game.run_server_lifecycle(lp, true, |_, _lp| {
-                        Ok(super::ServerRunOutcome::Orderly)
-                    })
-                    .unwrap();
-                    let panics = mod_api::__private::take_hook_panics();
-                    if mode_panic {
-                        assert_eq!(
-                            panics,
-                            [mod_api::__private::HookPanicReport {
-                                mod_id: "panics",
-                                hook: "player_game_mode_changed",
-                            }]
-                        );
-                    } else {
-                        assert!(panics.is_empty());
-                    }
-                });
-                if !mode_panic {
-                    let mut left = logouts.lock().unwrap();
-                    left.sort_unstable();
-                    assert_eq!(*left, [12, 13]);
-                }
-            }
-
+        let after = |lp: &crate::game::server_side::ServerTurn| {
             assert_eq!(
                 read(12),
                 before_12,
@@ -232,7 +191,53 @@ fn scenario(interruption: Interruption) {
                     "a player whose turn was not interrupted is saved as ever"
                 );
             }
-        })
+        };
+
+        let mode_panic = matches!(interruption, Interruption::ModePanic);
+        if matches!(interruption, Interruption::AfterFirstCheckpoint) {
+            game.with_turn(|game, lp| {
+                game.exclude_interrupted_players(lp, false, |_| {});
+                assert!(game.server.crash_save.excludes(12));
+                assert!(!game.server.crash_save.excludes(13));
+                let panic = catch_unwind(AssertUnwindSafe(|| game.as_guest(lp, 13, taking_turn)))
+                    .expect_err("the later turn must also unwind");
+                let message = crate::game::dedicated::panic_message(panic.as_ref());
+                assert_eq!(message, "engine panic in a turn");
+                assert!(game.server.lan_guest_swaps.is_empty() && lp.pl.lan_acting.is_none());
+                assert_eq!(game.server.interrupted_turns, [12, 13]);
+                game.finish_server_save(lp, true, false).unwrap();
+                after(lp);
+            });
+        } else {
+            let logouts = std::sync::Arc::new(Mutex::new(Vec::new()));
+            let entry = if mode_panic {
+                mod_api::ModEntry::new("panics", Box::new(PanicsInShutdown))
+            } else {
+                mod_api::ModEntry::new("logouts", Box::new(Logouts(logouts.clone())))
+            };
+            mod_platform::testing::with_mods(vec![entry].into(), || {
+                game.run_server_lifecycle(true, |_| Ok(super::ServerRunOutcome::Orderly))
+                    .unwrap();
+                let panics = mod_api::__private::take_hook_panics();
+                if mode_panic {
+                    assert_eq!(
+                        panics,
+                        [mod_api::__private::HookPanicReport {
+                            mod_id: "panics",
+                            hook: "player_game_mode_changed",
+                        }]
+                    );
+                } else {
+                    assert!(panics.is_empty());
+                }
+            });
+            if !mode_panic {
+                let mut left = logouts.lock().unwrap();
+                left.sort_unstable();
+                assert_eq!(*left, [12, 13]);
+            }
+            game.with_turn(|_, lp| after(lp));
+        }
     });
 }
 

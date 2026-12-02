@@ -41,11 +41,12 @@ pub(crate) mod tests {
                 .into();
                 mod_platform::testing::with_mods(mods, || {
                     with_game_role(fixture_root(), ExecutionRole::DedicatedServer, |game| {
+                        let dir = tempfile::tempdir().unwrap();
+                        let cause = "injected dedicated crash";
                         game.with_turn(|game, lp| {
                         game.native_lifecycle
                             .begin_open(Some(Authority::DedicatedServer));
                         game.native_lifecycle.world_open_ready().unwrap();
-                        let dir = tempfile::tempdir().unwrap();
                         game.server.world_root = dir.path().to_path_buf();
                         lp.lv.save.0 = Arc::new(SaveDir::new(
                             game.server.world_root.clone(),
@@ -82,34 +83,37 @@ pub(crate) mod tests {
                         assert_eq!(game.save_dedicated_checkpoint(lp, "no new edits").unwrap(), 0);
 
                         fail_next_save(game, lp);
-                        let cause = "injected dedicated crash";
+                        });
                         let error = game
-                            .run_server_lifecycle(lp, true, |_, _lp| panic!("{cause}"))
+                            .run_server_lifecycle(true, |_| panic!("{cause}"))
                             .unwrap_err();
                         assert!(error.to_string().contains(cause));
                         assert_eq!(*events.lock().unwrap(), 1);
-                        assert_eq!(lp.lv.save.0.record_save_failures(), 3);
+                        game.with_turn(|game, lp| {
+                            assert_eq!(lp.lv.save.0.record_save_failures(), 3);
 
-                        let blocked = dir.path().join("level.dat_new");
-                        std::fs::create_dir(&blocked).unwrap();
-                        let expected = std::fs::write(blocked, b"test").unwrap_err();
-                        let error = game.save_dedicated_checkpoint(lp, "pause fixture").unwrap_err();
-                        assert_eq!(
-                            error.downcast_ref::<std::io::Error>().unwrap().kind(),
-                            expected.kind()
-                        );
-                        game.native_lifecycle
-                            .begin_open(Some(Authority::DedicatedServer));
-                        game.native_lifecycle.world_open_ready().unwrap();
-                        game.server.session_lock.0 =
-                            Some(sunrise_sim::save::SessionLock::acquire(dir.path()).unwrap());
-                        game.server.world_adopted = true;
+                            let blocked = dir.path().join("level.dat_new");
+                            std::fs::create_dir(&blocked).unwrap();
+                            let expected = std::fs::write(blocked, b"test").unwrap_err();
+                            let error = game
+                                .save_dedicated_checkpoint(lp, "pause fixture")
+                                .unwrap_err();
+                            assert_eq!(
+                                error.downcast_ref::<std::io::Error>().unwrap().kind(),
+                                expected.kind()
+                            );
+                            game.native_lifecycle
+                                .begin_open(Some(Authority::DedicatedServer));
+                            game.native_lifecycle.world_open_ready().unwrap();
+                            game.server.session_lock.0 =
+                                Some(sunrise_sim::save::SessionLock::acquire(dir.path()).unwrap());
+                            game.server.world_adopted = true;
+                        });
                         let error = game
-                            .run_server_lifecycle(lp, true, |_, _lp| panic!("{cause}"))
+                            .run_server_lifecycle(true, |_| panic!("{cause}"))
                             .unwrap_err();
                         assert!(error.to_string().contains(cause));
                         assert_eq!(*events.lock().unwrap(), 2);
-                    });
                     });
                 });
             },

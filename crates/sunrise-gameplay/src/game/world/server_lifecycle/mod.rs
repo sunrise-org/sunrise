@@ -21,14 +21,10 @@ impl ServerGame<'_> {
     /// stops and saves the server, including a failed init or tick.
     pub fn run_server_lifecycle(
         &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
         dedicated: bool,
-        run: impl FnOnce(
-            &mut Self,
-            &mut crate::game::server_side::ServerTurn,
-        ) -> Result<ServerRunOutcome>,
+        run: impl FnOnce(&mut Self) -> Result<ServerRunOutcome>,
     ) -> Result<()> {
-        let run = catch_unwind(AssertUnwindSafe(|| run(self, lp)));
+        let run = catch_unwind(AssertUnwindSafe(|| run(self)));
         let crashed = run.is_err();
         let (orderly, result) = match run {
             Ok(Ok(ServerRunOutcome::Orderly)) => (true, Ok(())),
@@ -41,14 +37,15 @@ impl ServerGame<'_> {
             Err(payload) => {
                 let message = super::dedicated::panic_message(payload.as_ref());
                 log::error!("The server thread panicked: {message}");
-                self.prepare_server_crash(lp);
+                self.with_turn(|g, lp| g.prepare_server_crash(lp));
                 (
                     false,
                     Err(format!("the server thread panicked: {message}").into()),
                 )
             }
         };
-        let shutdown = self.shutdown_started_server(lp, dedicated, crashed, orderly);
+        let shutdown =
+            self.with_turn(|g, lp| g.shutdown_started_server(lp, dedicated, crashed, orderly));
         result.and(shutdown)
     }
 

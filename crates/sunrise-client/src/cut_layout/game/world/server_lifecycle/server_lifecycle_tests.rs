@@ -93,16 +93,20 @@ fn integrated_stop_finishes_after_an_unencodable_record() {
     .into();
     with_mods(mods, || {
         with_guests(|game| {
+            let open = || {
+                SaveDir::new(
+                    root.path().to_path_buf(),
+                    LevelShape::OVERWORLD,
+                    Some(Default::default()),
+                )
+            };
+            let slot = (2, -3);
+            let neighbour = (3, -3);
+            let deleted = (4, -3);
+            let entity = |marker| Tag::compound([("marker", Tag::Int(marker))]);
             game.with_turn(|game, lp| {
                 game.join_world_rest().unwrap();
                 game.server.world_root = root.path().to_path_buf();
-                let open = || {
-                    SaveDir::new(
-                        root.path().to_path_buf(),
-                        LevelShape::OVERWORLD,
-                        Some(Default::default()),
-                    )
-                };
                 lp.lv.save.0 = Arc::new(open());
                 game.server.session_lock.0 = Some(SessionLock::acquire(root.path()).unwrap());
                 game.server.world_adopted = true;
@@ -123,10 +127,6 @@ fn integrated_stop_finishes_after_an_unencodable_record() {
                 events.lock().unwrap().clear();
                 game.level.name = "saved on exit after record failure".into();
 
-                let slot = (2, -3);
-                let neighbour = (3, -3);
-                let deleted = (4, -3);
-                let entity = |marker| Tag::compound([("marker", Tag::Int(marker))]);
                 lp.lv
                     .save
                     .0
@@ -143,36 +143,38 @@ fn integrated_stop_finishes_after_an_unencodable_record() {
                         (deleted, vec![]),
                     ])
                     .unwrap();
+            });
 
-                // An Err here reaches the client through Integrated::stop and makes quitting fatal.
-                game.run_server_lifecycle(lp, false, |_, _lp| Ok(ServerRunOutcome::Orderly))
-                    .unwrap();
-                assert!(game.server.session_lock.0.is_none());
-                let disk = open();
-                assert_eq!(disk.load_entities(slot.0, slot.1).unwrap(), [entity(1)]);
-                assert_eq!(
-                    disk.load_entities(neighbour.0, neighbour.1).unwrap(),
-                    [entity(2)]
-                );
-                assert!(disk.load_entities(deleted.0, deleted.1).unwrap().is_empty());
-                assert_eq!(
-                    sunrise_sim::save::Level::read(root.path()).unwrap().name,
-                    "saved on exit after record failure"
-                );
+            // An Err here reaches the client through Integrated::stop and makes quitting fatal.
+            game.run_server_lifecycle(false, |_| Ok(ServerRunOutcome::Orderly))
+                .unwrap();
+            assert!(game.server.session_lock.0.is_none());
+            let disk = open();
+            assert_eq!(disk.load_entities(slot.0, slot.1).unwrap(), [entity(1)]);
+            assert_eq!(
+                disk.load_entities(neighbour.0, neighbour.1).unwrap(),
+                [entity(2)]
+            );
+            assert!(disk.load_entities(deleted.0, deleted.1).unwrap().is_empty());
+            assert_eq!(
+                sunrise_sim::save::Level::read(root.path()).unwrap().name,
+                "saved on exit after record failure"
+            );
+            game.with_turn(|_, lp| {
                 lp.lv.save.0.flush().unwrap();
                 assert_eq!(lp.lv.save.0.record_save_failures(), 1);
-                assert_eq!(
-                    *events.lock().unwrap(),
-                    [
-                        "save start, wait",
-                        "player saved",
-                        "player saved",
-                        "level saved",
-                        "world saved",
-                        "stopped",
-                    ]
-                );
             });
+            assert_eq!(
+                *events.lock().unwrap(),
+                [
+                    "save start, wait",
+                    "player saved",
+                    "player saved",
+                    "level saved",
+                    "world saved",
+                    "stopped",
+                ]
+            );
         });
     });
 }
@@ -188,8 +190,8 @@ fn integrated_stop_propagates_metadata_errors_even_after_a_record_failure() {
 
     with_mods(Vec::new().into(), || {
         with_game(|game| {
-            game.with_turn(|game, lp| {
-                for mixed in [false, true] {
+            for mixed in [false, true] {
+                let (root, expected) = game.with_turn(|game, lp| {
                     let root = tempfile::tempdir().unwrap();
                     game.server.world_root = root.path().to_path_buf();
                     lp.lv.save.0 = Arc::new(SaveDir::new(
@@ -212,16 +214,18 @@ fn integrated_stop_propagates_metadata_errors_even_after_a_record_failure() {
                     let blocked = root.path().join("level.dat_new");
                     std::fs::create_dir(&blocked).unwrap();
                     let expected = std::fs::write(&blocked, b"test").unwrap_err();
-                    let error = game
-                        .run_server_lifecycle(lp, false, |_, _lp| Ok(ServerRunOutcome::Orderly))
-                        .unwrap_err();
-                    assert_eq!(
-                        error.downcast_ref::<std::io::Error>().unwrap().kind(),
-                        expected.kind()
-                    );
-                    assert!(game.server.session_lock.0.is_none());
-                }
-            })
+                    (root, expected)
+                });
+                let error = game
+                    .run_server_lifecycle(false, |_| Ok(ServerRunOutcome::Orderly))
+                    .unwrap_err();
+                assert_eq!(
+                    error.downcast_ref::<std::io::Error>().unwrap().kind(),
+                    expected.kind()
+                );
+                assert!(game.server.session_lock.0.is_none());
+                drop(root);
+            }
         });
     });
 }
@@ -365,7 +369,7 @@ fn every_started_server_stops_and_saves_even_when_startup_or_ticks_fail() {
                 )]
                 .into(),
                 || {
-                    let run_case = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+                    let run_case = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
                         game.options.execution_role = if dedicated {
                             ExecutionRole::DedicatedServer
                         } else {
@@ -380,6 +384,7 @@ fn every_started_server_stops_and_saves_even_when_startup_or_ticks_fail() {
                         std::fs::create_dir_all(&serverconfig).unwrap();
                         std::fs::write(serverconfig.join("log"), "").unwrap();
                         game.server.world_root = root.clone();
+                        game.with_turn(|game, lp| {
                         lp.lv.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
                             root.clone(),
                             sunrise_sim::save::LevelShape::OVERWORLD,
@@ -437,39 +442,47 @@ fn every_started_server_stops_and_saves_even_when_startup_or_ticks_fail() {
                                 save: lp.lv.save.0.clone(),
                             });
                         }
-                        let result = game.run_server_lifecycle(lp, dedicated, |game, lp| {
+                        });
+                        let result = game.run_server_lifecycle(dedicated, |game| {
                             if case == "bind-failed-init" {
                                 return Ok(ServerRunOutcome::FailedInit(std::io::Error::other(
                                     "fixture initialization error",
                                 )));
                             }
-                            game.native_configs_server_start(lp, &root, dedicated);
-                            game.native_server_about_to_start(lp, dedicated);
-                            game.native_lifecycle_open_started(lp);
-                            if case == "unopened" {
-                                return Err("failed init".into());
-                            }
-                            game.native_level_opened(lp, lp.common.lv.dim);
-                            if matches!(case, "startup-error" | "locked-unadopted") {
-                                return Err("failed init".into());
-                            }
-                            if case == "opening-failed-init" {
-                                return Ok(ServerRunOutcome::FailedInit(std::io::Error::other(
-                                    "fixture initialization error",
-                                )));
-                            }
-                            game.native_server_starting(lp, dedicated);
-                            game.native_lifecycle_world_ready(lp);
-                            if case == "runtime-extra-level" {
-                                game.join_world_rest().unwrap();
-                                let level = mod_api::RuntimeLevel::new(
-                                    "minecraft:overworld",
-                                    mod_api::RuntimeGenerator::Flat,
-                                    1,
-                                );
-                                game.runtime_level_open("test:pocket", level).unwrap();
-                                game.apply_runtime_levels(lp);
-                                assert!(game.runtime_level_is_open("test:pocket"));
+                            let early: Option<sunrise_game_data::Result<ServerRunOutcome>> = game
+                                .with_turn(|game, lp| {
+                                    game.native_configs_server_start(lp, &root, dedicated);
+                                    game.native_server_about_to_start(lp, dedicated);
+                                    game.native_lifecycle_open_started(lp);
+                                    if case == "unopened" {
+                                        return Some(Err("failed init".into()));
+                                    }
+                                    game.native_level_opened(lp, lp.common.lv.dim);
+                                    if matches!(case, "startup-error" | "locked-unadopted") {
+                                        return Some(Err("failed init".into()));
+                                    }
+                                    if case == "opening-failed-init" {
+                                        return Some(Ok(ServerRunOutcome::FailedInit(
+                                            std::io::Error::other("fixture initialization error"),
+                                        )));
+                                    }
+                                    game.native_server_starting(lp, dedicated);
+                                    game.native_lifecycle_world_ready(lp);
+                                    if case == "runtime-extra-level" {
+                                        game.join_world_rest().unwrap();
+                                        let level = mod_api::RuntimeLevel::new(
+                                            "minecraft:overworld",
+                                            mod_api::RuntimeGenerator::Flat,
+                                            1,
+                                        );
+                                        game.runtime_level_open("test:pocket", level).unwrap();
+                                        game.apply_runtime_levels(lp);
+                                        assert!(game.runtime_level_is_open("test:pocket"));
+                                    }
+                                    None
+                                });
+                            if let Some(early) = early {
+                                return early;
                             }
                             match case {
                                 "tick-error" => Err("failed tick".into()),
@@ -594,34 +607,37 @@ fn every_started_server_stops_and_saves_even_when_startup_or_ticks_fail() {
                             ],
                         };
                         assert_eq!(*log.lock().unwrap(), expected, "{dedicated} {case}");
-                        game.native_lifecycle_world_closed(lp);
-                        assert_eq!(
-                            *log.lock().unwrap(),
-                            expected,
-                            "second close is a no-op after {case}"
-                        );
-                        assert!(
-                            game.server.session_lock.0.is_none(),
-                            "storage released after {case}"
-                        );
-                        assert!(!game.server.world_adopted, "adoption cleared after {case}");
-                        assert!(
-                            game.server.serving.is_none(),
-                            "serving retired after {case}"
-                        );
-                        assert!(game.server.lan.is_none(), "LAN dropped after {case}");
-                        if config_panic {
-                            let registry = &game.pack.assets.registry;
-                            let chunk = lp.lv
-                                .save
-                                .0
-                                .load(0, 0, registry, world_biomes!(game))
-                                .unwrap();
+                        game.with_turn(|game, lp| {
+                            game.native_lifecycle_world_closed(lp);
                             assert_eq!(
-                                chunk.block(1, 64, 1),
-                                registry.default_state("minecraft:stone").unwrap()
+                                *log.lock().unwrap(),
+                                expected,
+                                "second close is a no-op after {case}"
                             );
-                        }
+                            assert!(
+                                game.server.session_lock.0.is_none(),
+                                "storage released after {case}"
+                            );
+                            assert!(!game.server.world_adopted, "adoption cleared after {case}");
+                            assert!(
+                                game.server.serving.is_none(),
+                                "serving retired after {case}"
+                            );
+                            assert!(game.server.lan.is_none(), "LAN dropped after {case}");
+                            if config_panic {
+                                let registry = &game.pack.assets.registry;
+                                let chunk = lp
+                                    .lv
+                                    .save
+                                    .0
+                                    .load(0, 0, registry, world_biomes!(game))
+                                    .unwrap();
+                                assert_eq!(
+                                    chunk.block(1, 64, 1),
+                                    registry.default_state("minecraft:stone").unwrap()
+                                );
+                            }
+                        });
                         if matches!(case, "unopened" | "bind-failed-init" | "locked-unadopted") {
                             assert_eq!(
                                 std::fs::read(root.join("level.dat")).unwrap(),
@@ -638,9 +654,9 @@ fn every_started_server_stops_and_saves_even_when_startup_or_ticks_fail() {
                         std::fs::remove_dir_all(root).unwrap();
                     };
                     if config_panic {
-                        with_guests(|game| game.with_turn(run_case));
+                        with_guests(run_case);
                     } else {
-                        with_game(|game| game.with_turn(run_case));
+                        with_game(run_case);
                     }
                 },
             );
@@ -760,17 +776,17 @@ fn world_save_start_panic_during_shutdown() {
         .into(),
         || {
             with_game(|game| {
-                game.with_turn(|game, lp| {
-                    let root = tempfile::tempdir().unwrap();
+                let root = tempfile::tempdir().unwrap();
+                let open = || {
+                    save::SaveDir::new(
+                        root.path().to_path_buf(),
+                        save::LevelShape::OVERWORLD,
+                        Some(Default::default()),
+                    )
+                };
+                let (stone, iron, stone_api, iron_api) = game.with_turn(|game, lp| {
                     game.join_world_rest().unwrap();
                     game.server.world_root = root.path().to_path_buf();
-                    let open = || {
-                        save::SaveDir::new(
-                            root.path().to_path_buf(),
-                            save::LevelShape::OVERWORLD,
-                            Some(Default::default()),
-                        )
-                    };
                     lp.lv.save.0 = Arc::new(open());
                     game.server.session_lock.0 =
                         Some(save::SessionLock::acquire(root.path()).unwrap());
@@ -807,40 +823,44 @@ fn world_save_start_panic_during_shutdown() {
                     } as &dyn ServerHost)
                         .block_state_id("minecraft:iron_block")
                         .unwrap();
+                    (stone, iron, stone_api, iron_api)
+                });
 
-                    game.run_server_lifecycle(lp, false, |_, _lp| Ok(ServerRunOutcome::Orderly))
-                        .unwrap();
+                game.run_server_lifecycle(false, |_| Ok(ServerRunOutcome::Orderly))
+                    .unwrap();
 
-                    assert_eq!(
-                        writes.load(Ordering::Relaxed),
-                        1,
-                        "the callback reached its deliberate panic"
-                    );
-                    assert_eq!(
-                        take_hook_panics(),
-                        [HookPanicReport {
-                            mod_id: "broken-save-start",
-                            hook: "world_save_start"
-                        }]
-                    );
-                    assert_eq!(
-                        notices.lock().unwrap().as_slice(),
-                        [
-                            Notice::Start(Some(stone_api)),
-                            Notice::Saved(Some(stone_api), Some(iron_api)),
-                            Notice::Unloaded(LEVEL.into()),
-                            Notice::Stopped
-                        ]
-                    );
-                    assert_eq!(
-                        save::Level::read(root.path()).unwrap().name,
-                        "saved despite start listener panic"
-                    );
-                    let reloaded = open().load(0, 0, registry, world_biomes!(game)).unwrap();
-                    assert_eq!(reloaded.block(1, 64, 1), stone);
-                    assert_eq!(reloaded.block(2, 64, 1), iron);
-                    assert!(game.server.session_lock.0.is_none());
+                assert_eq!(
+                    writes.load(Ordering::Relaxed),
+                    1,
+                    "the callback reached its deliberate panic"
+                );
+                assert_eq!(
+                    take_hook_panics(),
+                    [HookPanicReport {
+                        mod_id: "broken-save-start",
+                        hook: "world_save_start"
+                    }]
+                );
+                assert_eq!(
+                    notices.lock().unwrap().as_slice(),
+                    [
+                        Notice::Start(Some(stone_api)),
+                        Notice::Saved(Some(stone_api), Some(iron_api)),
+                        Notice::Unloaded(LEVEL.into()),
+                        Notice::Stopped
+                    ]
+                );
+                assert_eq!(
+                    save::Level::read(root.path()).unwrap().name,
+                    "saved despite start listener panic"
+                );
+                let registry = game.pack.assets.registry;
+                let reloaded = open().load(0, 0, registry, world_biomes!(game)).unwrap();
+                assert_eq!(reloaded.block(1, 64, 1), stone);
+                assert_eq!(reloaded.block(2, 64, 1), iron);
+                assert!(game.server.session_lock.0.is_none());
 
+                game.with_turn(|game, lp| {
                     game.test_native_world_save_start(lp, true);
                     assert_eq!(
                         calls.load(Ordering::Relaxed),
@@ -869,10 +889,12 @@ fn integrated_shutdown_reopens_the_authoritative_owner_or_keeps_an_interrupted_s
 
     for (interrupted, legacy) in [(false, false), (true, false), (true, true)] {
         with_guests(|game| {
-            game.with_turn(|game, lp| {
+            let root = tempfile::tempdir().unwrap();
+            let dir = root.path();
+            let level_dat = dir.join("level.dat");
+            let player_file = playerdata::path(dir, 12);
+            let (old_player, prior_bytes) = game.with_turn(|game, lp| {
                 game.join_world_rest().unwrap();
-                let root = tempfile::tempdir().unwrap();
-                let dir = root.path();
                 let items = game.res.items();
                 let mut old = Level {
                     player_uuid: Some(playerdata::uuid_ints(12)),
@@ -885,7 +907,6 @@ fn integrated_shutdown_reopens_the_authoritative_owner_or_keeps_an_interrupted_s
                     ..Level::default()
                 };
                 let old_player = old.player_tag(items);
-                let level_dat = dir.join("level.dat");
                 if legacy {
                     old.write_without_player(dir).unwrap();
                     let mut root = save::read_dat(&level_dat).unwrap();
@@ -898,7 +919,6 @@ fn integrated_shutdown_reopens_the_authoritative_owner_or_keeps_an_interrupted_s
                 } else {
                     old.write(dir, items).unwrap();
                 }
-                let player_file = playerdata::path(dir, 12);
                 let prior_bytes = std::fs::read(&player_file).ok();
 
                 let host = game.server.lan.as_mut().unwrap();
@@ -934,31 +954,32 @@ fn integrated_shutdown_reopens_the_authoritative_owner_or_keeps_an_interrupted_s
                 if interrupted {
                     game.server.interrupted_turns.push(12);
                 }
-                game.run_server_lifecycle(lp, false, |_, _lp| Ok(ServerRunOutcome::Orderly))
-                    .unwrap();
+                (old_player, prior_bytes)
+            });
+            game.run_server_lifecycle(false, |_| Ok(ServerRunOutcome::Orderly))
+                .unwrap();
 
-                let saved = Level::read(dir).unwrap();
-                assert_eq!(saved.name, "stopped");
-                if interrupted {
-                    assert_eq!(std::fs::read(&player_file).ok(), prior_bytes);
-                    assert_eq!(saved.dimension, "minecraft:overworld");
-                    assert_eq!((saved.xp_level, saved.xp_total), (4, 14));
-                    assert_eq!(saved.inventory, [(0, "minecraft:stone".to_owned(), 2, 0)]);
-                    if legacy {
-                        let root = save::read_dat(&level_dat).unwrap();
-                        assert_eq!(
-                            root.get("Data").and_then(|data| data.get("Player")),
-                            Some(&old_player)
-                        );
-                    }
-                } else {
-                    assert!(saved.singleplayer_file);
-                    assert_eq!(saved.dimension, "minecraft:the_nether");
-                    assert_eq!(saved.position, Some([8.0, 90.0, -4.0]));
-                    assert_eq!((saved.xp_level, saved.xp_total), (11, 90));
-                    assert_eq!(saved.inventory, [(0, "minecraft:diamond".to_owned(), 9, 0)]);
+            let saved = Level::read(dir).unwrap();
+            assert_eq!(saved.name, "stopped");
+            if interrupted {
+                assert_eq!(std::fs::read(&player_file).ok(), prior_bytes);
+                assert_eq!(saved.dimension, "minecraft:overworld");
+                assert_eq!((saved.xp_level, saved.xp_total), (4, 14));
+                assert_eq!(saved.inventory, [(0, "minecraft:stone".to_owned(), 2, 0)]);
+                if legacy {
+                    let root = save::read_dat(&level_dat).unwrap();
+                    assert_eq!(
+                        root.get("Data").and_then(|data| data.get("Player")),
+                        Some(&old_player)
+                    );
                 }
-            })
+            } else {
+                assert!(saved.singleplayer_file);
+                assert_eq!(saved.dimension, "minecraft:the_nether");
+                assert_eq!(saved.position, Some([8.0, 90.0, -4.0]));
+                assert_eq!((saved.xp_level, saved.xp_total), (11, 90));
+                assert_eq!(saved.inventory, [(0, "minecraft:diamond".to_owned(), 9, 0)]);
+            }
         });
     }
 }
@@ -1006,11 +1027,12 @@ fn shutdown_notifies_only_for_replaced_player_files() {
         .into(),
         || {
             with_guests(|game| {
-                game.with_turn(|game, lp| {
+                let root = tempfile::tempdir().unwrap();
+                let dir = root.path();
+                let failed_path = playerdata::path(dir, failed);
+                let prior = game.with_turn(|game, lp| {
                     game.join_world_rest().unwrap();
                     game.options.execution_role = ExecutionRole::IntegratedServer;
-                    let root = tempfile::tempdir().unwrap();
-                    let dir = root.path();
                     let mut level = Level {
                         player_uuid: Some(playerdata::uuid_ints(12)),
                         name: "before shutdown".into(),
@@ -1018,7 +1040,6 @@ fn shutdown_notifies_only_for_replaced_player_files() {
                         ..Level::default()
                     };
                     level.write(dir, game.res.items()).unwrap();
-                    let failed_path = playerdata::path(dir, failed);
                     if failed != 12 {
                         save::write_dat(&failed_path, Tag::compound([("XpLevel", Tag::Int(3))]))
                             .unwrap();
@@ -1047,14 +1068,15 @@ fn shutdown_notifies_only_for_replaced_player_files() {
                     game.server.world_adopted = true;
                     game.level = level;
                     game.level.name = "after shutdown".into();
-                    game.run_server_lifecycle(lp, false, |_, _lp| Ok(ServerRunOutcome::Orderly))
-                        .unwrap();
-
-                    assert_eq!(std::fs::read(&failed_path).unwrap(), prior);
-                    let player = save::read_dat(&playerdata::path(dir, written)).unwrap();
-                    assert_eq!(player.get("XpLevel"), Some(&Tag::Int(9)));
-                    assert_eq!(Level::read(dir).unwrap().name, "after shutdown");
+                    prior
                 });
+                game.run_server_lifecycle(false, |_| Ok(ServerRunOutcome::Orderly))
+                    .unwrap();
+
+                assert_eq!(std::fs::read(&failed_path).unwrap(), prior);
+                let player = save::read_dat(&playerdata::path(dir, written)).unwrap();
+                assert_eq!(player.get("XpLevel"), Some(&Tag::Int(9)));
+                assert_eq!(Level::read(dir).unwrap().name, "after shutdown");
             });
         },
     );

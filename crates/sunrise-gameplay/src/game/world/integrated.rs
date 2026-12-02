@@ -201,7 +201,6 @@ impl crate::game::ServerGame<'_> {
     /// second, the world held while the window is paused.
     pub(in crate::game::server_side) fn run_integrated(
         &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
         launch: Launch,
         flags: Arc<Flags>,
         tasks: Receiver<OwnerRequest>,
@@ -215,28 +214,30 @@ impl crate::game::ServerGame<'_> {
             launch.owner,
             launch.owner_profile.as_deref(),
         ));
-        let result = self.run_server_lifecycle(lp, false, |game, lp| {
-            game.run_integrated_inner(lp, launch, flags, tasks, ready, opening)
+        let result = self.run_server_lifecycle(false, |game| {
+            game.run_integrated_inner(launch, flags, tasks, ready, opening)
         });
-        self.finish_server_capture(lp);
+        self.with_turn(|g, lp| g.finish_server_capture(lp));
         result
     }
 
     pub(in crate::game::server_side) fn run_integrated_inner(
         &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
         launch: Launch,
         flags: Arc<Flags>,
         tasks: Receiver<OwnerRequest>,
         ready: &Sender<Ready>,
         opening: Opening,
     ) -> Result<super::server_lifecycle::ServerRunOutcome> {
-        let world_name = self.integrated_open(lp, &launch, &flags, tasks, opening)?;
+        let world_name =
+            self.with_turn(|g, lp| g.integrated_open(lp, &launch, &flags, tasks, opening))?;
         // IntegratedServer.initServer ends with `ServerStartingEvent`, right before
         // `MinecraftServer.runServer` fires `ServerStartedEvent`.
-        self.native_server_starting(lp, false);
-        // The server thread's `server_started` site, before the tick loop.
-        self.native_lifecycle_world_ready(lp);
+        self.with_turn(|g, lp| {
+            g.native_server_starting(lp, false);
+            // The server thread's `server_started` site, before the tick loop.
+            g.native_lifecycle_world_ready(lp);
+        });
         // `Minecraft.doWorldLoad` waits for the server before `startMemoryChannel` and
         // `connectToLocalServer`: the memory connection (and its login timeout) starts only
         // now, so a slow `server_starting` listener cannot run the owner's login out. A failed
@@ -263,7 +264,7 @@ impl crate::game::ServerGame<'_> {
         ) {
             // The script owns the clock: connection setup and terrain loading
             // cannot add wall-clock-dependent world ticks to oracle output.
-            self.run_command_harness(lp, script.as_ref(), output.as_ref())?;
+            self.with_turn(|g, lp| g.run_command_harness(lp, script.as_ref(), output.as_ref()))?;
             return Ok(super::server_lifecycle::ServerRunOutcome::Orderly);
         }
         let slow_ms = self
@@ -275,15 +276,11 @@ impl crate::game::ServerGame<'_> {
             .profile
             .server
             .get_or_insert_with(|| capture::ServerSide::new(slow_ms));
-        self.integrated_tick_loop(lp, &flags)?;
+        self.integrated_tick_loop(&flags)?;
         Ok(super::server_lifecycle::ServerRunOutcome::Orderly)
     }
 
-    pub fn integrated_tick_loop(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        flags: &Flags,
-    ) -> Result<()> {
+    pub fn integrated_tick_loop(&mut self, flags: &Flags) -> Result<()> {
         enum TickFailure {
             Error(Box<dyn std::error::Error>),
             Panic(Box<dyn std::any::Any + Send>),
@@ -293,38 +290,40 @@ impl crate::game::ServerGame<'_> {
         let mut smoothed_tick_ms = 0.0f32;
         let mut failure = None;
         while !flags.stop.load(Ordering::Relaxed) {
-            self.run_tasks(lp);
+            self.with_turn(|g, lp| g.run_tasks(lp));
             if self.server.hold_server {
                 // Keep servicing control requests so the fixture can release the barrier.
                 // Unlike /tick freeze, no player's queued packets are applied here.
-                self.wait_for_next_server_tick(lp, &mut next, true);
+                self.with_turn(|g, lp| g.wait_for_next_server_tick(lp, &mut next, true));
                 continue;
             }
             self.server.server_tick_deadline = Some(next + self.common.clock.tick_duration());
             let paused = flags.paused.load(Ordering::Relaxed);
             let ticked =
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<()> {
-                    #[cfg(any(test, feature = "test-support"))]
-                    if flags.fail_tick.swap(false, Ordering::Relaxed) {
-                        self.common.level.name = "saved after integrated tick panic".into();
-                        lp.common.pl.experience.total = 37;
-                        panic!("integrated tick fixture");
-                    }
-                    if paused && !was_paused {
-                        // IntegratedServer.tickServer: the tick the game pauses saves
-                        // everything (saveEverything, without flushing), as an
-                        // autosave does.
-                        log::info!("Saving and pausing game...");
-                        self.save_game_with(lp, false)?;
-                    }
-                    was_paused = paused;
-                    if paused {
-                        // Only the connections run.
-                        self.tick_server_measured(lp, true)?;
-                    } else {
-                        self.tick_integrated_unpaused(lp, flags, &mut smoothed_tick_ms)?;
-                    }
-                    Ok(())
+                    self.with_turn(|g, lp| {
+                        #[cfg(any(test, feature = "test-support"))]
+                        if flags.fail_tick.swap(false, Ordering::Relaxed) {
+                            g.common.level.name = "saved after integrated tick panic".into();
+                            lp.common.pl.experience.total = 37;
+                            panic!("integrated tick fixture");
+                        }
+                        if paused && !was_paused {
+                            // IntegratedServer.tickServer: the tick the game pauses saves
+                            // everything (saveEverything, without flushing), as an
+                            // autosave does.
+                            log::info!("Saving and pausing game...");
+                            g.save_game_with(lp, false)?;
+                        }
+                        was_paused = paused;
+                        if paused {
+                            // Only the connections run.
+                            g.tick_server_measured(lp, true)?;
+                        } else {
+                            g.tick_integrated_unpaused(lp, flags, &mut smoothed_tick_ms)?;
+                        }
+                        Ok(())
+                    })
                 }));
             match ticked {
                 Ok(Ok(())) => {}
@@ -337,14 +336,22 @@ impl crate::game::ServerGame<'_> {
                     break;
                 }
             }
-            self.apply_publish(lp);
-            self.publish_load_view(lp);
-            self.wait_for_next_server_tick(lp, &mut next, paused);
+            self.with_turn(|g, lp| {
+                g.apply_publish(lp);
+                g.publish_load_view(lp);
+                g.wait_for_next_server_tick(lp, &mut next, paused);
+            });
         }
         if let Some(failure) = failure {
-            let finished = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                self.finish_server_capture(lp);
-            }));
+            let finished = self.with_turn(|g, lp| {
+                let finished = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    g.finish_server_capture(lp);
+                }));
+                if finished.is_err() {
+                    g.server.levels.0.note_unwound();
+                }
+                finished
+            });
             if let Err(payload) = finished {
                 log::error!(
                     "Sunrise: the server capture could not be closed after the crash: {}",
@@ -1057,7 +1064,7 @@ fn serve_inner(
         }
     };
     server.server.ticket_activation = ticket_activation;
-    server.with_turn(|server, lp| server.run_integrated(lp, launch, flags, tasks, ready, opening))
+    server.run_integrated(launch, flags, tasks, ready, opening)
 }
 
 /// What `serve` starts beside the server's own Game.

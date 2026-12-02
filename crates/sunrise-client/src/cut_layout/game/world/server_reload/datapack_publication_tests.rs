@@ -356,7 +356,8 @@ fn datapack_game_open_reload_and_exhaustion_are_atomic() {
                 game.reload_datapacks(lp, false, &features).unwrap();
                 assert_eq!(power(game), DatapackValue::Int(9));
                 assert!(sunrise_sim::data_map_net::served().is_some());
-                game.run_server_lifecycle(lp, false, |_, _lp| {
+                });
+                game.run_server_lifecycle(false, |_| {
                     Ok(sunrise_gameplay::game::ServerRunOutcome::Orderly)
                 })
                 .unwrap();
@@ -365,9 +366,10 @@ fn datapack_game_open_reload_and_exhaustion_are_atomic() {
                 sunrise_gameplay_common::game::lan_common::sync::forget_server_sources();
                 game.options.execution_role =
                     sunrise_gameplay_common::game::execution_role::ExecutionRole::DedicatedServer;
-                game.load_world(lp, request(root)).unwrap();
-                assert_eq!(power(game), DatapackValue::Int(9));
-            });
+                game.with_turn(|game, lp| {
+                    game.load_world(lp, request(root)).unwrap();
+                    assert_eq!(power(game), DatapackValue::Int(9));
+                });
             });
         },
     );
