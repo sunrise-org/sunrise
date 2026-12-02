@@ -21,9 +21,10 @@ pub struct ReadLevel<'v, 'g, G: crate::game::SideGame<'g>> {
     dim: super::Dim,
     dimension: sunrise_core::dimension::Dimension,
     resource: std::marker::PhantomData<&'g ()>,
+    pub lp: &'v crate::game::Turn<G::TurnSide>,
 }
 impl<'v, 'g, G: crate::game::SideGame<'g>> ReadLevel<'v, 'g, G> {
-    pub fn new(game: &'v G, level: mod_api::LevelRef, world: &'v World) -> Self {
+    pub fn new(lp: &'v crate::game::Turn<G::TurnSide>, game: &'v G, level: mod_api::LevelRef, world: &'v World) -> Self {
         let dim = super::Dim::from_id(level.dimension_id());
         Self {
             game,
@@ -31,7 +32,7 @@ impl<'v, 'g, G: crate::game::SideGame<'g>> ReadLevel<'v, 'g, G> {
             world,
             dim,
             dimension: dim.level(),
-            resource: std::marker::PhantomData,
+            resource: std::marker::PhantomData, lp: &*lp
         }
     }
 
@@ -44,9 +45,9 @@ impl<'v, 'g, G: crate::game::SideGame<'g>> ReadLevel<'v, 'g, G> {
         self.dimension
     }
 
-    pub fn border(&self) -> &sunrise_level::worldborder::WorldBorder {
+    pub fn border<'a>(&self, lp: &'a crate::game::Turn<G::TurnSide>) -> &'a sunrise_level::worldborder::WorldBorder {
         if self.level.dimension() == self.game.native_level_key() {
-            &self.game.lv.border
+            &lp.common.lv.border
         } else {
             <G::State as crate::game::side_ops::world::SideOps>::side_parked_border(
                 self.game.side_state(),
@@ -490,12 +491,12 @@ impl<'g, G: crate::game::SideGame<'g>> LevelHost for ReadLevel<'_, 'g, G> {
 
     #[inline]
     fn is_raining(&self) -> Option<bool> {
-        self.game.level_read_is_raining(self.level)
+        self.game.level_read_is_raining(&*self.lp, self.level)
     }
 
     #[inline]
     fn sky_darken(&self) -> Option<i32> {
-        self.game.level_get_sky_darken(self.level)
+        self.game.level_get_sky_darken(self.lp, self.level)
     }
     #[inline]
     fn dimension(&self) -> Option<mod_api::DimensionKey> {

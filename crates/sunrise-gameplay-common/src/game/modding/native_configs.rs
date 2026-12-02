@@ -211,7 +211,7 @@ pub trait NativeConfigsGameExt1<'__sg>:
     }
 
     /// Hands changed files over again, at most once a second.
-    fn native_configs_poll(&mut self) {
+    fn native_configs_poll(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
         if !self.native_configs.due(Instant::now()) {
             return;
         }

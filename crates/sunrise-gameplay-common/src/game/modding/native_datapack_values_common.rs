@@ -569,7 +569,7 @@ pub fn datapack_cell_and_blocker(position: [i32; 3]) -> (Aabb, impl FnMut(Aabb) 
 }
 
 /// Active-world entity obstruction check shared by both sides.
-pub fn datapack_active_world_entities_unobstructed<'g, G: SideGame<'g>>(
+pub fn datapack_active_world_entities_unobstructed<'g, G: SideGame<'g>>(lp: &crate::game::Turn<G::TurnSide>, 
     game: &G,
     level: LevelRef,
     cell: Aabb,
@@ -586,11 +586,11 @@ pub fn datapack_active_world_entities_unobstructed<'g, G: SideGame<'g>>(
             &mut |entity| {
                 let Some(index) = common
                     .mob_index
-                    .find_ref(&common.lv.entities.mobs, entity.id())
+                    .find_ref(&lp.common.lv.entities.mobs, entity.id())
                 else {
                     return std::ops::ControlFlow::Continue(());
                 };
-                let mob = &common.lv.entities.mobs[index];
+                let mob = &lp.common.lv.entities.mobs[index];
                 if !mob.removed && !skip_mob(mob) && obstructs(mob.bounds()) {
                     mob_obstructs = true;
                     return std::ops::ControlFlow::Break(());
@@ -600,8 +600,7 @@ pub fn datapack_active_world_entities_unobstructed<'g, G: SideGame<'g>>(
         )
         .map_err(|_| PlacementQueryError::Unavailable)?;
     if mob_obstructs
-        || common
-            .lv
+        || lp.common.lv
             .entities
             .dragon
             .as_ref()
@@ -609,16 +608,15 @@ pub fn datapack_active_world_entities_unobstructed<'g, G: SideGame<'g>>(
     {
         return Ok(false);
     }
-    let entities = crate::game::entity::entity_lists_of!(common);
+    let entities = crate::game::entity::entity_lists_of!(lp.common);
     Ok(!entities
         .non_mob_building_blocker_boxes(
-            common
-                .lv
+            lp.common.lv
                 .entities
                 .carts
                 .iter()
                 .map(crate::game::minecarts::Minecart::bounds),
-            &common.lv.entities.crystals,
+            &lp.common.lv.entities.crystals,
         )
         .any(obstructs))
 }
@@ -766,7 +764,7 @@ impl<'g, G: DatapackValuesSide<'g>> PlacementContext for DatapackReadWorld<'_, '
 
 pub trait GameDatapackValues<'g>: DatapackValuesSide<'g> {
     fn datapack_read_world<'a>(
-        &'a self,
+        &'a self, lp: &'a crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         table: &'a DatapackVanillaValues,
     ) -> Result<DatapackReadWorld<'a, 'g, Self>, DatapackValueError>
@@ -776,7 +774,7 @@ pub trait GameDatapackValues<'g>: DatapackValuesSide<'g> {
     {
         let common = self.common();
         let world = self
-            .native_level_read_world(level)
+            .native_level_read_world(lp, level)
             .ok_or(DatapackValueError::Unavailable)?;
         let dimension = Dim::from_id(level.dimension_id()).level();
         let sea_level = Dim::sea_level_of_id(level.dimension_id());
@@ -816,7 +814,7 @@ pub trait GameDatapackValues<'g>: DatapackValuesSide<'g> {
     }
 
     fn datapack_block_state_provider_state(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         value: BlockStateProviderValue,
         level: LevelRef,
         random: &mut dyn ModRandomSource,
@@ -829,7 +827,7 @@ pub trait GameDatapackValues<'g>: DatapackValuesSide<'g> {
             .active_datapack_vanilla_values()
             .ok_or(DatapackValueError::Stale)?;
         let provider = table.block_state_provider(value)?;
-        let mut view = self.datapack_read_world(level, table)?;
+        let mut view = self.datapack_read_world(lp, level, table)?;
         let state = provider
             .get_state(&mut view, &mut ModRandom(random), pos)
             .map_err(|err| match err {
@@ -845,7 +843,7 @@ pub trait GameDatapackValues<'g>: DatapackValuesSide<'g> {
     }
 
     fn datapack_block_predicate_test(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         value: BlockPredicateValue,
         level: LevelRef,
         pos: [i32; 3],
@@ -857,7 +855,7 @@ pub trait GameDatapackValues<'g>: DatapackValuesSide<'g> {
             .active_datapack_vanilla_values()
             .ok_or(DatapackValueError::Stale)?;
         let predicate = table.block_predicate(value)?;
-        let mut view = self.datapack_read_world(level, table)?;
+        let mut view = self.datapack_read_world(lp, level, table)?;
         predicate
             .test(&mut view, pos)
             .map_err(|_| DatapackValueError::Unavailable)

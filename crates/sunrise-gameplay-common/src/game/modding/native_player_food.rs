@@ -21,7 +21,7 @@ pub trait NativePlayerFoodGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `Player.experienceLevel`, `experienceProgress` and `totalExperience`.
-    fn player_experience(&self, player: PlayerRef) -> Option<PlayerExperience> {
+    fn player_experience(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<PlayerExperience> {
         Some(match self.player_read_both(player)? {
             super::native_server::PlayerRead::Guest(g) => {
                 PlayerExperience::from(mod_api::__private::built::PlayerExperience {
@@ -32,17 +32,17 @@ pub trait NativePlayerFoodGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             }
             super::native_server::PlayerRead::Acting { .. } => {
                 PlayerExperience::from(mod_api::__private::built::PlayerExperience {
-                    level: self.pl.experience.level,
-                    progress: self.pl.experience.progress,
-                    total: self.pl.experience.total,
+                    level: lp.common.pl.experience.level,
+                    progress: lp.common.pl.experience.progress,
+                    total: lp.common.pl.experience.total,
                 })
             }
         })
     }
 
     /// `Player.getXpNeededForNextLevel`: the points the current level needs to fill.
-    fn player_xp_needed_for_next_level(&self, player: PlayerRef) -> Option<i32> {
-        Some(Experience::needed(self.player_experience(player)?.level))
+    fn player_xp_needed_for_next_level(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<i32> {
+        Some(Experience::needed(self.player_experience(lp, player)?.level))
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> NativePlayerFoodGameExt1<'__sg> for G {}

@@ -12,13 +12,13 @@ impl crate::game::CommonGame<'_> {
 }
 
 impl crate::game::CommonGame<'_> {
-    pub fn admit_level_save(&self) -> Result<()> {
+    pub fn admit_level_save(&self, lp: &crate::game::CommonTurn) -> Result<()> {
         // A carrier transfer that broke after `prepared` stopped the
         // session (`carrier_stop_session`): its recovery replays the
         // affected regions from the disk state the transfer itself
         // wrote, so no later save — the autosave a later tick would
         // run, or any exit path's — may write over them.
-        if self.lv.world.carrier_fences.is_broken() {
+        if lp.lv.world.carrier_fences.is_broken() {
             return Err(
                 "a carrier transfer did not finish; the world is left for recovery at reopen"
                     .into(),

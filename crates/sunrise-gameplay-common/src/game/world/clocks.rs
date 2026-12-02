@@ -20,22 +20,22 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// `ServerClockManager.getTotalTicks` of `clock`.
-    pub fn command_clock_time(&self, clock: &str) -> i64 {
+    pub fn command_clock_time(&self, lp: &crate::game::CommonTurn, clock: &str) -> i64 {
         if clock == self.active_clock() {
-            self.lv.world.day_time
+            lp.lv.world.day_time
         } else if clock == "minecraft:the_end" {
-            self.lv.world.end_clock
+            lp.lv.world.end_clock
         } else {
             self.ui.command_clocks.get(clock).map_or(0, |c| c.0)
         }
     }
 
-    pub fn set_command_clock_time(&mut self, clock: &str, total: i64) {
+    pub fn set_command_clock_time(&mut self, lp: &mut crate::game::CommonTurn, clock: &str, total: i64) {
         if clock == "minecraft:the_end" {
-            self.lv.world.end_clock = total;
+            lp.lv.world.end_clock = total;
         }
         if clock == self.active_clock() {
-            self.lv.world.day_time = total;
+            lp.lv.world.day_time = total;
         } else {
             self.ui
                 .command_clocks
@@ -70,19 +70,19 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// Makes `to` the clock `World.day_time` follows and returns its new total.
-    pub fn switch_clock(&mut self, to: &str) -> i64 {
+    pub fn switch_clock(&mut self, lp: &mut crate::game::CommonTurn, to: &str) -> i64 {
         let from = self.active_clock().to_owned();
         if from == to {
-            return self.lv.world.day_time;
+            return lp.lv.world.day_time;
         }
-        let total = self.lv.world.day_time;
+        let total = lp.lv.world.day_time;
         if from == "minecraft:the_end" {
-            self.lv.world.end_clock = total;
+            lp.lv.world.end_clock = total;
         }
         self.ui.command_clocks.entry(from).or_default().0 = total;
         self.ui.active_clock = to.to_owned();
         if to == "minecraft:the_end" {
-            self.lv.world.end_clock
+            lp.lv.world.end_clock
         } else {
             self.ui.command_clocks.entry(to.to_owned()).or_default().0
         }

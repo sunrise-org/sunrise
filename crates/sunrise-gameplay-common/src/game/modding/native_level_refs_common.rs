@@ -16,8 +16,8 @@ pub fn horizontal_in_bounds(pos: [i32; 3]) -> bool {
 pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `LevelReader.getBiome`: the noise cell selected by this level's BiomeManager zoom.
     /// Unlike a generating server query, an absent selected column returns None.
-    fn native_read_biome(&self, level: LevelRef, pos: [i32; 3]) -> Option<String> {
-        let world = self.native_level_read_world(level)?;
+    fn native_read_biome(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef, pos: [i32; 3]) -> Option<String> {
+        let world = self.native_level_read_world(lp, level)?;
         let streaming = if level.dimension() == self.native_level_key() {
             crate::game::Side::streaming_state(self.side_state())
         } else {
@@ -38,36 +38,36 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The client's current copy of `LevelReader.getBiome`, never an authoritative server read.
-    fn level_client_biome(&self, level: LevelRef, pos: [i32; 3]) -> Option<String> {
+    fn level_client_biome(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef, pos: [i32; 3]) -> Option<String> {
         if self.is_logical_server() {
             return None;
         }
-        self.native_read_biome(level, pos)
+        self.native_read_biome(lp, level, pos)
     }
 
     /// A biome's natural spawners by category from the world's biome table.
     fn level_biome_spawners(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         biome: &str,
     ) -> Option<Vec<mod_api::world::biome::BiomeSpawners>> {
-        self.native_level_read_world(level)?;
+        self.native_level_read_world(lp, level)?;
         world_biomes!(self).spawners(biome)
     }
 
     /// A biome's own sky, fog and water colours from the world's biome table.
     fn level_biome_effects(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         biome: &str,
     ) -> Option<mod_api::world::biome::BiomeEffects> {
-        self.native_level_read_world(level)?;
+        self.native_level_read_world(lp, level)?;
         world_biomes!(self).effects(biome)
     }
 
     /// Whether a biome is in a biome tag, by the world's live tag tables.
-    fn level_biome_in_tag(&self, level: LevelRef, biome: &str, tag: &str) -> Option<bool> {
-        self.native_level_read_world(level)?;
+    fn level_biome_in_tag(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef, biome: &str, tag: &str) -> Option<bool> {
+        self.native_level_read_world(lp, level)?;
         if !world_biomes!(self).contains(biome) {
             return None;
         }
@@ -77,29 +77,29 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// A biome's `Biome.ClimateSettings` from the world's biome table, data packs included.
     fn level_biome_properties(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         biome: &str,
     ) -> Option<mod_api::BiomeProperties> {
-        self.native_level_read_world(level)?;
+        self.native_level_read_world(lp, level)?;
         world_biomes!(self).properties(biome)
     }
 
     /// `ServerLevel.getLogicalHeight`: the dimension's logical height, not its build height.
-    fn level_logical_height(&self, level: LevelRef) -> Option<i32> {
-        Some(self.native_level_read_world(level)?.shape.logical_height)
+    fn level_logical_height(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<i32> {
+        Some(self.native_level_read_world(lp, level)?.shape.logical_height)
     }
 
     /// `LevelData.isHardcore`: the world's flag on a server, the login packet's on a client.
-    fn level_is_hardcore(&self, level: LevelRef) -> Option<bool> {
-        self.native_level_read_world(level)?;
+    fn level_is_hardcore(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<bool> {
+        self.native_level_read_world(lp, level)?;
         Some(self.level.hardcore)
     }
 
     /// `BlockGetter.getBlockFloorHeight` with an empty collision context.
     /// Uses the normal dynamic shapes, querying below only when this shape is empty.
-    fn level_block_floor_height(&self, level: LevelRef, [x, y, z]: [i32; 3]) -> Option<f64> {
-        let world = self.native_level_read_world(level)?;
+    fn level_block_floor_height(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef, [x, y, z]: [i32; 3]) -> Option<f64> {
+        let world = self.native_level_read_world(lp, level)?;
         if !world.loaded(x, z) || !world.shape.contains_y(y) {
             return None;
         }
@@ -118,12 +118,12 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// unloaded or out-of-height `pos`, a state outside the registry and a collision query
     /// error.
     fn level_state_is_suffocating(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         state: BlockStateId,
         pos: [i32; 3],
     ) -> Option<bool> {
-        let world = self.native_level_read_world(level)?;
+        let world = self.native_level_read_world(lp, level)?;
         if !world.is_loaded_at(pos[0], pos[1], pos[2]) {
             return None;
         }
@@ -138,16 +138,16 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The world a handle names now, or None for a stale or foreign one.
-    fn native_level_world<'a>(&'a self, level: LevelRef) -> Option<&'a World>
+    fn native_level_world<'a>(&'a self, lp: &'a crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<&'a World>
     where
         '__sg: 'a,
     {
-        self.native_level_world_result(level).ok()
+        self.native_level_world_result(lp, level).ok()
     }
 
     /// The single residency boundary for typed server-level reads.
     fn native_level_world_result<'__loan>(
-        &'__loan self,
+        &'__loan self, lp: &'__loan crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
     ) -> Result<&'__loan World, mod_api::LevelReadError>
     where
@@ -159,8 +159,8 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if !self.level_handle_current(level) {
             return Err(mod_api::LevelReadError::Stale);
         }
-        if level.dimension() == self.lv.dim.key() {
-            return Ok(&self.lv.world);
+        if level.dimension() == lp.common.lv.dim.key() {
+            return Ok(&lp.common.lv.world);
         }
         <Self::State as crate::game::side_ops::world::SideOps>::side_parked_world(
             self.side_state(),
@@ -173,14 +173,14 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// server's level (active or parked), or on a client the one it shows
     /// (`Minecraft.level`, its copy of the server's).
     fn native_level_read_world_result<'__loan>(
-        &'__loan self,
+        &'__loan self, lp: &'__loan crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
     ) -> Result<&'__loan World, mod_api::LevelReadError>
     where
         '__sg: '__loan,
     {
         if self.is_logical_server() {
-            return self.native_level_world_result(level);
+            return self.native_level_world_result(lp, level);
         }
         if !self.side_remote_logged_in() {
             return Err(mod_api::LevelReadError::Unavailable);
@@ -191,40 +191,40 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if level.dimension() != self.native_level_key() {
             return Err(mod_api::LevelReadError::Unavailable);
         }
-        Ok(&self.lv.world)
+        Ok(&lp.common.lv.world)
     }
 
     /// The world a handle names for a read that works on both sides: the
     /// server's level, or on a client the one it shows (`Minecraft.level`, its
     /// copy of the server's). None for a stale handle or another dimension.
-    fn native_level_read_world<'__loan>(&'__loan self, level: LevelRef) -> Option<&'__loan World>
+    fn native_level_read_world<'__loan>(&'__loan self, lp: &'__loan crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<&'__loan World>
     where
         '__sg: '__loan,
     {
-        self.native_level_read_world_result(level).ok()
+        self.native_level_read_world_result(lp, level).ok()
     }
 
     /// Find a loaded chunk in an open server level: `ServerChunkCache.getChunkNow`, which also
     /// makes a FULL column one of the level's recent FULL lookups (`Streaming::note_full_read`).
-    fn chunk(&self, level: LevelRef, pos: [i32; 2]) -> Option<ChunkRef> {
+    fn chunk(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef, pos: [i32; 2]) -> Option<ChunkRef> {
         let world = self.native_level_view_world(level)?;
         let key = (pos[0], pos[1]);
         if !world.chunks.contains_key(&key) {
             return None;
         }
-        if let Ok(streaming) = self.native_level_streaming(level) {
+        if let Ok(streaming) = self.native_level_streaming(lp, level) {
             streaming.note_full_read(world, key);
         }
         Some(mod_api::__private::game::chunk_ref(level, pos))
     }
 
     fn level_visit_loaded_chunks(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         visit: &mut dyn FnMut(ChunkRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, LevelReadError> {
         Ok(self
-            .native_level_world_result(level)?
+            .native_level_world_result(lp, level)?
             .chunks
             .ordered_keys()
             .map(|(x, z)| mod_api::__private::game::chunk_ref(level, [x, z]))
@@ -232,13 +232,13 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn level_visit_block_collision(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         pos: [i32; 3],
         visit: &mut dyn FnMut([f64; 6]) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, LevelReadError> {
         let world = if self.is_logical_server() {
-            self.native_level_world_result(level)?
+            self.native_level_world_result(lp, level)?
         } else {
             self.side_client_view_world_result(level)?
         };
@@ -256,7 +256,7 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The streaming of the level a handle names now, or None for a stale or
     /// foreign one.
     fn native_level_streaming<'__loan>(
-        &'__loan self,
+        &'__loan self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
     ) -> Result<&'__loan ChunkState, mod_api::LevelReadError>
     where
@@ -268,7 +268,7 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if !self.level_handle_current(level) {
             return Err(mod_api::LevelReadError::Stale);
         }
-        if level.dimension() == self.lv.dim.key() {
+        if level.dimension() == lp.common.lv.dim.key() {
             return Ok(crate::game::Side::streaming_state(self.side_state()));
         }
         <Self::State as crate::game::side_ops::world::SideOps>::side_parked_chunk_state(
@@ -280,14 +280,14 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Borrow the resident site without lending any writable host to discovery.
     fn level_with_capability_site(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         at: mod_api::BlockSide,
         visit: &mut dyn FnMut(&dyn mod_api::LevelHost, mod_api::BlockCapabilitySite),
     ) -> Result<(), mod_api::LevelReadError> {
-        if !self.level_in_place(at.level) {
+        if !self.level_in_place(lp, at.level) {
             return Err(mod_api::LevelReadError::Unavailable);
         }
-        let view = super::native_level_signals::ReadLevel::new(self, at.level, &self.lv.world);
+        let view = super::native_level_signals::ReadLevel::new(lp, self, at.level, &lp.common.lv.world);
         let Some(site) = view.capability_site(at) else {
             return Err(mod_api::LevelReadError::Unavailable);
         };
@@ -298,8 +298,8 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `FluidState.getFlow` at `pos`: the current that pushes an entity there, after the
     /// `fluid_flow` hook, as entities feel it. Zero where no fluid flows. None as for
     /// `block_state`.
-    fn level_fluid_flow(&self, level: LevelRef, pos: [i32; 3]) -> Option<Vec3> {
-        let world = self.native_level_read_world(level)?;
+    fn level_fluid_flow(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef, pos: [i32; 3]) -> Option<Vec3> {
+        let world = self.native_level_read_world(lp, level)?;
         let [x, y, z] = pos;
         world.is_loaded_at(x, y, z).then(|| {
             let flow = sunrise_sim::entities::fluid_flow(
@@ -338,10 +338,10 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `LevelRef::capability` looks up. False for a level parked while the server ticks
     /// another (its blocks can still be read), for a handle of an earlier open, and on a
     /// client.
-    fn level_in_place(&self, level: LevelRef) -> bool {
+    fn level_in_place(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> bool {
         self.is_logical_server()
             && self.level_handle_current(level)
-            && self.lv.dim.key() == level.dimension()
+            && lp.common.lv.dim.key() == level.dimension()
     }
 
     /// Whether `pos` is inside the world's height and its chunk is loaded
@@ -349,19 +349,19 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// read or write there finds the world. False on a client or for a stale
     /// handle: the position is not loaded here. On a client, a chunk it holds is loaded
     /// (`ClientLevel.hasChunkAt`). API 381.
-    fn level_is_loaded(&self, level: LevelRef, pos: [i32; 3]) -> bool {
-        self.native_level_read_world(level)
+    fn level_is_loaded(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef, pos: [i32; 3]) -> bool {
+        self.native_level_read_world(lp, level)
             .is_some_and(|w| w.is_loaded_at(pos[0], pos[1], pos[2]))
     }
 
     fn level_get_light_emission(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         pos: [i32; 3],
         state: BlockStateId,
     ) -> Result<u8, mod_api::LevelReadError> {
         use mod_api::LevelReadError;
-        if self.native_level_read_world(level).is_none() {
+        if self.native_level_read_world(lp, level).is_none() {
             return Err(if self.level_handle_current(level) {
                 LevelReadError::Unavailable
             } else {
@@ -385,9 +385,9 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// As with `block_state`, a client reads the named level, shown or open for viewing.
     /// Returns None if the level is unavailable or the position isn't loaded.
     /// `BlockAndLightGetter.canSeeSky`: whether the local sky light at `pos` is full.
-    fn level_can_see_sky(&self, level: LevelRef, pos: [i32; 3]) -> Option<bool> {
+    fn level_can_see_sky(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef, pos: [i32; 3]) -> Option<bool> {
         Some(crate::game::native_world_read_common::can_see_sky(
-            self.native_level_read_world(level)?,
+            self.native_level_read_world(lp, level)?,
             pos,
         ))
     }
@@ -396,40 +396,40 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// (`LevelHeightAccessor.getMinY`, `getHeight`). Reads any loaded server level
     /// or the client's current level. None for a stale handle, before client login,
     /// or for a dimension unavailable on this side. Does not load chunks. API 381.
-    fn level_height(&self, level: LevelRef) -> Option<(i32, i32)> {
-        self.native_level_read_world(level)
+    fn level_height(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<(i32, i32)> {
+        self.native_level_read_world(lp, level)
             .map(|w| (w.shape.min_y, w.shape.height))
     }
 
     /// `Level.isInWorldBounds`: `pos` within 30,000,000 blocks on x and z and inside the level's
     /// build height. None as for `level_height`. Does not load chunks.
-    fn level_in_world_bounds(&self, level: LevelRef, pos: [i32; 3]) -> Option<bool> {
-        let (min_y, height) = self.level_height(level)?;
+    fn level_in_world_bounds(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef, pos: [i32; 3]) -> Option<bool> {
+        let (min_y, height) = self.level_height(lp, level)?;
         Some(horizontal_in_bounds(pos) && pos[1] >= min_y && pos[1] < min_y.saturating_add(height))
     }
 
     /// `Level.isInSpawnableBounds`: 30,000,000 blocks on x and z, 20,000,000 on y. None as for
     /// `level_height`. Does not load chunks.
-    fn level_in_spawnable_bounds(&self, level: LevelRef, pos: [i32; 3]) -> Option<bool> {
-        self.native_level_read_world(level)?;
+    fn level_in_spawnable_bounds(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef, pos: [i32; 3]) -> Option<bool> {
+        self.native_level_read_world(lp, level)?;
         Some(horizontal_in_bounds(pos) && (-20_000_000..20_000_000).contains(&pos[1]))
     }
 
     /// The ticks the server has run (`Level.getGameTime`), shared by every
     /// level as in vanilla. API 381.
-    fn level_game_time(&self, level: LevelRef) -> Option<i64> {
-        self.native_level_read_world(level)?;
-        Some(self.lv.world.game_time)
+    fn level_game_time(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<i64> {
+        self.native_level_read_world(lp, level)?;
+        Some(lp.common.lv.world.game_time)
     }
 
     /// The time of day in ticks (`Level.getOverworldClockTime`), shared by
     /// every level; it keeps counting past 24000. On a client, the synchronized
     /// Overworld clock, advanced at its server-supplied rate, even when the
     /// displayed dimension has a different default clock. API 381.
-    fn level_day_time(&self, level: LevelRef) -> Option<i64> {
-        self.native_level_read_world(level)?;
+    fn level_day_time(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<i64> {
+        self.native_level_read_world(lp, level)?;
         if self.is_logical_server() {
-            Some(self.command_clock_time("minecraft:overworld"))
+            Some(self.command_clock_time(&lp.common, "minecraft:overworld"))
         } else {
             self.side_remote_overworld_clock()
         }

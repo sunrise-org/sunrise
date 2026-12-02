@@ -20,7 +20,7 @@ pub trait CanDropFromExplosionGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// on a logical server. A panicking part is contained with a warning: None keeps vanilla's
     /// answer.
     fn part_drops_from_explosion(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         pos: [i32; 3],
         state: BlockStateId,
         explosion: &ExplosionStart<'_>,
@@ -36,7 +36,7 @@ pub trait CanDropFromExplosionGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let mut drops = None;
         let pos = BlockPos::new(pos[0], pos[1], pos[2]);
         if let Err(error) = sunrise_level::crash::contain(|| {
-            self.with_level(|_, level, _| {
+            self.with_level(lp, |_, level, _| {
                 level.native_can_drop_from_explosion(pos, state, explosion, &mut drops);
             });
         }) {

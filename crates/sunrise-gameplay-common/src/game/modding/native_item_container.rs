@@ -197,16 +197,16 @@ impl crate::game::CommonGame<'_> {
 
 pub trait NativeItemContainerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The slots a mod gave item `item`, clamped; none for any other item.
-    fn item_container_size(&self, item: &str) -> Option<u32> {
+    fn item_container_size(&self, lp: &crate::game::Turn<Self::TurnSide>, item: &str) -> Option<u32> {
         let mut slots = None;
-        self.native_item_container(item, &mut slots);
+        self.native_item_container(lp, item, &mut slots);
         slots.filter(|s| *s >= 1).map(|s| s.min(MAX_SLOTS))
     }
     /// `Capabilities.Item.ITEM`, read: the slots of one item of `stack`,
     /// empty ones included, kept in its `minecraft:container`. None for an
     /// item without slots, and for an empty stack.
-    fn item_container_slots(&self, stack: &ItemStack) -> Option<Vec<Option<ItemStack>>> {
-        let size = self.item_container_size(&stack.item)?;
+    fn item_container_slots(&self, lp: &crate::game::Turn<Self::TurnSide>, stack: &ItemStack) -> Option<Vec<Option<ItemStack>>> {
+        let size = self.item_container_size(lp, &stack.item)?;
         (stack.count > 0).then(|| contents(stack, size))
     }
     /// `ResourceHandler.insert`: as much of `item` as fits into one item of
@@ -219,11 +219,11 @@ pub trait NativeItemContainerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// changed: shrink it by one and hand out the result, or leave the result
     /// unused to simulate. None where the item has no slots.
     fn item_container_insert(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         stack: &ItemStack,
         item: &ItemStack,
     ) -> Option<(u32, ItemStack)> {
-        let size = self.item_container_size(&stack.item);
+        let size = self.item_container_size(lp, &stack.item);
         let fits = self.fits_inside_container_items(item);
         insert_one(stack, size, item, self.item_container_limit(item), fits)
     }
@@ -232,12 +232,12 @@ pub trait NativeItemContainerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// components, filled when empty. Nothing goes into a slot past the
     /// item's slots or holding another item.
     fn item_container_insert_slot(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         stack: &ItemStack,
         slot: usize,
         item: &ItemStack,
     ) -> Option<(u32, ItemStack)> {
-        let size = self.item_container_size(&stack.item);
+        let size = self.item_container_size(lp, &stack.item);
         let fits = self.fits_inside_container_items(item);
         insert_into(
             stack,
@@ -252,9 +252,9 @@ pub trait NativeItemContainerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// slot `slot` of one item of `stack` holds when empty. None of a stack that
     /// doesn't fit inside container items (a shulker box, unless its parts say
     /// so), nor into a slot past the item's slots.
-    fn item_container_capacity(&self, stack: &ItemStack, slot: usize, item: &ItemStack) -> u32 {
+    fn item_container_capacity(&self, lp: &crate::game::Turn<Self::TurnSide>, stack: &ItemStack, slot: usize, item: &ItemStack) -> u32 {
         let fits = self
-            .item_container_size(&stack.item)
+            .item_container_size(lp, &stack.item)
             .is_some_and(|size| slot < size as usize)
             && self.fits_inside_container_items(item);
         if fits {
@@ -269,12 +269,12 @@ pub trait NativeItemContainerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// changed, as with `item_container_insert`. None where the item
     /// has no slots.
     fn item_container_extract(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         stack: &ItemStack,
         slot: usize,
         max: u32,
     ) -> Option<(Option<ItemStack>, ItemStack)> {
-        let size = self.item_container_size(&stack.item);
+        let size = self.item_container_size(lp, &stack.item);
         extract_one(stack, size, slot, max)
     }
 }

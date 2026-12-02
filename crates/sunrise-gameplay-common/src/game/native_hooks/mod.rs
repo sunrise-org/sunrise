@@ -114,7 +114,7 @@ pub mod animate_tick;
 pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Shared click metadata borrows the already-converted API snapshot for this call.
     fn block_click<'a>(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         hit: &super::Hit,
         hand: mod_api::Hand,
         stack: Option<&'a mod_api::ItemStack>,
@@ -126,7 +126,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             } else {
                 LogicalSide::Client
             },
-            dimension: self.lv.dim.level(),
+            dimension: lp.common.lv.dim.level(),
             pos: hit.pos,
             hit: hit.native(),
             hand,
@@ -151,7 +151,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `Some(successful)` when a mod canceled it, the answer `growCrop`
     /// gives in vanilla's place. The caller keeps what the mods did to
     /// `stack`.
-    fn bonemeal(&mut self, pos: BlockPos, by_player: bool, stack: &mut ItemStack) -> BonemealAsk {
+    fn bonemeal(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: BlockPos, by_player: bool, stack: &mut ItemStack) -> BonemealAsk {
         if !mod_api::__private::listened(mod_api::HookId::Bonemeal) {
             return BonemealAsk {
                 crop: None,
@@ -159,9 +159,9 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             };
         }
         let client = self.side_has_remote();
-        let check = self.with_level(|b, level, _| b.is_valid_bonemeal_target(level, pos, client));
+        let check = self.with_level(lp, |b, level, _| b.is_valid_bonemeal_target(level, pos, client));
         let valid = check.is_valid();
-        let state = self.lv.world.block(pos.x, pos.y, pos.z);
+        let state = lp.common.lv.world.block(pos.x, pos.y, pos.z);
         let (player, player_entity_id) = if by_player {
             let (uuid, entity) = self.native_clicker();
             (Some(uuid), Some(entity))
@@ -171,7 +171,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let (mut successful, mut canceled) = (false, false);
         let mut snapshot = Some(stack.clone());
         self.native_bonemeal(crate::game::native_hooks::fire::BonemealCall {
-            dimension: self.lv.dim.level(),
+            dimension: lp.common.lv.dim.level(),
             player,
             player_entity_id,
             pos,
@@ -205,7 +205,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `PlayerInteractEvent.RightClickBlock` for a click on `hit` with
     /// `hand` holding `stack`: what the mods let it use.
     fn right_click_block(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         hit: &super::Hit,
         hand: Hand,
         stack: Option<&ItemStack>,
@@ -223,7 +223,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 use_item,
             };
         };
-        let click = self.block_click(hit, hand, snapshot.as_ref());
+        let click = self.block_click(lp, hit, hand, snapshot.as_ref());
         let (mut result, mut canceled) = (mod_api::InteractionResult::Pass, false);
         self.native_right_click_block(
             &click,

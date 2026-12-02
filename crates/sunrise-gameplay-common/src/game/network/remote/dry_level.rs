@@ -79,7 +79,7 @@ pub trait DryLevelGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `new BlockPlaceContext(player, hand, stack, hit)` reads from the player
     /// and the hit. `sneaking` is the side's own `isSecondaryUseActive`.
     fn block_place_context(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         hit: &crate::game::Hit,
         item: &str,
         sneaking: bool,
@@ -98,12 +98,12 @@ pub trait DryLevelGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             hit: sunrise_core::geometry::Vec3::new(hit.point[0], hit.point[1], hit.point[2]),
             inside: hit.inside,
             source: sunrise_world::level::PlacementSource::Player {
-                yaw: self.pl.yaw,
-                pitch: self.pl.pitch,
+                yaw: lp.common.pl.yaw,
+                pitch: lp.common.pl.pitch,
                 sneaking,
             },
             item: item.to_owned(),
-            can_use_game_master_blocks: self.can_use_game_master_blocks(),
+            can_use_game_master_blocks: self.can_use_game_master_blocks(&lp.common),
         }
     }
 
@@ -129,7 +129,7 @@ pub trait DryLevelGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `updatePlacementContext` (the `placement_context` hook) is not asked,
     /// as vanilla builds a plain context here.
     fn redstone_ore_passes_to_placement(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         hit: &crate::game::Hit,
         held: Option<&sunrise_items::items::ItemStack>,
         sneaking: bool,
@@ -142,7 +142,7 @@ pub trait DryLevelGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }) else {
             return false;
         };
-        let ctx = self.block_place_context(hit, &stack.item, sneaking);
+        let ctx = self.block_place_context(lp, hit, &stack.item, sneaking);
         // A player's context always resolves (only a directional one can be refused).
         self.preview_can_place(&ctx) == Ok(true)
     }
@@ -150,12 +150,12 @@ pub trait DryLevelGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Trace the optional initial write and state-level callback off the live world.
     /// Both steps use the same scratch level so the callback sees the write's shape updates.
     fn preview_set_placed_by(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         pos: BlockPos,
         state: BlockStateId,
         write_flags: Option<i32>,
     ) -> sunrise_world::level::PreviewBlocks {
-        self.with_level(|behaviours, level, _| {
+        self.with_level(lp, |behaviours, level, _| {
             let random = level.random().clone();
             let mut dry = DryLevel::new(level);
             dry.random = random;

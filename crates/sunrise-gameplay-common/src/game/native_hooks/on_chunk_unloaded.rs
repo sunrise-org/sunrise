@@ -23,7 +23,7 @@ pub trait OnChunkUnloadedGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     /// Tells the parts of the mod block entities in chunk `chunk` of `level` that it
     /// unloads, each once, while they are still in the world's block entities.
     fn notify_chunk_block_entities_unloaded(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         level: mod_api::LevelRef,
         chunk: (i32, i32),
     ) {
@@ -32,7 +32,7 @@ pub trait OnChunkUnloadedGameExt2<'__sg>: crate::game::SideGame<'__sg> {
         }
         // Keep the outgoing set and original generations across callbacks. The loans give the
         // mutable side Host no alias to these rows, and hand them back for normal column cleanup.
-        let block_entities = &mut self.lv.world.block_entities;
+        let block_entities = &mut lp.common.lv.world.block_entities;
         let positions: Vec<_> = block_entities.mods_in(chunk).copied().collect();
         let unloading: Vec<_> = positions
             .into_iter()
@@ -49,7 +49,7 @@ pub trait OnChunkUnloadedGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 let data = ResidentReadBlockEntity::stored(entity);
                 self.native_on_chunk_unloaded(pos, handle, BlockEntityDataView::new(&data));
             }
-            self.lv.world.block_entities.put(lease, row);
+            lp.common.lv.world.block_entities.put(lease, row);
         }
     }
 }

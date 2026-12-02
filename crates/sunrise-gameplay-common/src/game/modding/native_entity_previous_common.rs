@@ -49,39 +49,38 @@ pub fn list_join_by_id<T: Entity + Joined, const DIRECT: bool>(
 
 pub trait NativeEntityPreviousCommonGameExt<'__sg>: crate::game::SideGame<'__sg> {
     /// Previous position and rotation for resident body kinds shared across both sides.
-    fn target_old_resident(&self, target: Target, join: Option<JoinSeq>) -> Option<Old> {
+    fn target_old_resident(&self, lp: &crate::game::Turn<Self::TurnSide>, target: Target, join: Option<JoinSeq>) -> Option<Old> {
         match target {
-            Target::Mob(_) => list_old(&self.lv.entities.mobs, join?),
-            Target::Item(_) => list_old(&self.lv.entities.dropped, join?),
-            Target::Orb(_) => list_old(&self.lv.entities.orbs, join?),
-            Target::Projectile(_) => list_old(&self.lv.entities.projectiles, join?),
-            Target::Stand(_) => list_old(&self.lv.entities.armor_stands, join?),
-            Target::Boat(_) => list_old(&self.lv.entities.boats, join?),
-            Target::Cart(_) => list_old(&self.lv.entities.carts, join?),
-            Target::Tnt(_) => list_old(&self.lv.entities.tnts, join?),
-            Target::Falling(_) => list_old(&self.lv.entities.falling, join?),
-            Target::Rocket(_) => list_old(&self.lv.entities.rockets, join?),
-            Target::Trident(_) => list_old(&self.lv.entities.tridents, join?),
+            Target::Mob(_) => list_old(&lp.common.lv.entities.mobs, join?),
+            Target::Item(_) => list_old(&lp.common.lv.entities.dropped, join?),
+            Target::Orb(_) => list_old(&lp.common.lv.entities.orbs, join?),
+            Target::Projectile(_) => list_old(&lp.common.lv.entities.projectiles, join?),
+            Target::Stand(_) => list_old(&lp.common.lv.entities.armor_stands, join?),
+            Target::Boat(_) => list_old(&lp.common.lv.entities.boats, join?),
+            Target::Cart(_) => list_old(&lp.common.lv.entities.carts, join?),
+            Target::Tnt(_) => list_old(&lp.common.lv.entities.tnts, join?),
+            Target::Falling(_) => list_old(&lp.common.lv.entities.falling, join?),
+            Target::Rocket(_) => list_old(&lp.common.lv.entities.rockets, join?),
+            Target::Trident(_) => list_old(&lp.common.lv.entities.tridents, join?),
             Target::Dragon(_) => {
-                let dragon = self.lv.entities.dragon.as_ref()?;
+                let dragon = lp.common.lv.entities.dragon.as_ref()?;
                 Some(Old {
                     position: dragon.previous.components(),
                     rotation: [dragon.previous_yaw, dragon.pitch],
                 })
             }
             Target::DragonPart(id) => {
-                let (dragon, part) = self.resident_dragon_part(id)?;
+                let (dragon, part) = self.resident_dragon_part(lp, id)?;
                 Some(Old {
                     position: dragon.parts[part].1.components(),
-                    rotation: self.target_rotation(target),
+                    rotation: self.target_rotation(lp, target),
                 })
             }
             Target::Crystal(_) => {
-                let crystal = self
-                    .lv
+                let crystal = lp.common.lv
                     .entities
                     .crystals
-                    .get(self.lv.entities.crystals.locate(join?)?)?;
+                    .get(lp.common.lv.entities.crystals.locate(join?)?)?;
                 Some(Old {
                     position: crystal.previous.components(),
                     rotation: crystal.rotation,
@@ -92,28 +91,28 @@ pub trait NativeEntityPreviousCommonGameExt<'__sg>: crate::game::SideGame<'__sg>
     }
 
     /// `Entity.isAlive` for a resolved `target` and optional resident `join`.
-    fn target_alive_common(&self, target: Target, join: Option<JoinSeq>) -> Option<bool> {
+    fn target_alive_common(&self, lp: &crate::game::Turn<Self::TurnSide>, target: Target, join: Option<JoinSeq>) -> Option<bool> {
         match target {
             // `LivingEntity.isAlive`: a player's health, synced (`DATA_HEALTH_ID`) on a client.
             Target::Player | Target::Guest(_) => {
-                let body = self.native_living_body(target)?;
+                let body = self.native_living_body(lp, target)?;
                 Some(crate::game::native_living_body::body_health(body)? > 0.0)
             }
-            Target::Dragon(_) => Some(self.lv.entities.dragon.as_ref()?.health > 0.0),
-            Target::Mob(_) => list_alive(&self.lv.entities.mobs, join?),
-            Target::Item(_) => list_alive(&self.lv.entities.dropped, join?),
-            Target::Orb(_) => list_alive(&self.lv.entities.orbs, join?),
-            Target::Projectile(_) => list_alive(&self.lv.entities.projectiles, join?),
-            Target::Stand(_) => list_alive(&self.lv.entities.armor_stands, join?),
-            Target::Boat(_) => list_alive(&self.lv.entities.boats, join?),
-            Target::Cart(_) => list_alive(&self.lv.entities.carts, join?),
-            Target::Tnt(_) => list_alive(&self.lv.entities.tnts, join?),
-            Target::Falling(_) => list_alive(&self.lv.entities.falling, join?),
-            Target::Rocket(_) => list_alive(&self.lv.entities.rockets, join?),
-            Target::Trident(_) => list_alive(&self.lv.entities.tridents, join?),
+            Target::Dragon(_) => Some(lp.common.lv.entities.dragon.as_ref()?.health > 0.0),
+            Target::Mob(_) => list_alive(&lp.common.lv.entities.mobs, join?),
+            Target::Item(_) => list_alive(&lp.common.lv.entities.dropped, join?),
+            Target::Orb(_) => list_alive(&lp.common.lv.entities.orbs, join?),
+            Target::Projectile(_) => list_alive(&lp.common.lv.entities.projectiles, join?),
+            Target::Stand(_) => list_alive(&lp.common.lv.entities.armor_stands, join?),
+            Target::Boat(_) => list_alive(&lp.common.lv.entities.boats, join?),
+            Target::Cart(_) => list_alive(&lp.common.lv.entities.carts, join?),
+            Target::Tnt(_) => list_alive(&lp.common.lv.entities.tnts, join?),
+            Target::Falling(_) => list_alive(&lp.common.lv.entities.falling, join?),
+            Target::Rocket(_) => list_alive(&lp.common.lv.entities.rockets, join?),
+            Target::Trident(_) => list_alive(&lp.common.lv.entities.tridents, join?),
             // A client keeps a row it shows until the server removes it.
             Target::General(_) => join
-                .and_then(|join| list_alive(&self.lv.entities.general.rows, join))
+                .and_then(|join| list_alive(&lp.common.lv.entities.general.rows, join))
                 .or(Some(true)),
             // Not living, and a handle names them only while they are in their level.
             Target::Frame(_)

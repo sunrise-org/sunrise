@@ -174,7 +174,7 @@ impl crate::game::CommonGame<'_> {
     /// `PistonMovingBlockEntity.saveAdditional` for a chunk save, with the
     /// block entity the piston carries under [`CARRIED_KEY`].
     pub fn saved_moving_piston(
-        &self,
+        &self, lp: &crate::game::CommonTurn,
         pos: BlockPos,
         piston: &MovingPiston,
         encode_context: sunrise_mod_runtime::attachments::CodecContext<'_>,
@@ -184,7 +184,7 @@ impl crate::game::CommonGame<'_> {
             entity,
             attachments,
             position_data,
-        }) = self.lv.world.block_entities.carried(&(pos.x, pos.y, pos.z))
+        }) = lp.lv.world.block_entities.carried(&(pos.x, pos.y, pos.z))
             && let Tag::Compound(map) = &mut tag
         {
             let block = &self.res.facts().get(piston.moved_state).name;
@@ -225,12 +225,12 @@ impl crate::game::CommonGame<'_> {
     /// `saved` carries. One that can't be read is logged and left out: the
     /// block lands without it.
     pub fn restore_moving_piston(
-        &mut self,
+        &mut self, lp: &mut crate::game::CommonTurn,
         pos: BlockPos,
         piston: MovingPiston,
         saved: Option<&ChunkExtras>,
     ) {
-        self.lv.block_ticks.load_moving_piston(pos, piston);
+        lp.lv.block_ticks.load_moving_piston(pos, piston);
         let Some(tag) = saved
             .into_iter()
             .flat_map(|s| &s.block_entities)
@@ -255,7 +255,7 @@ impl crate::game::CommonGame<'_> {
                         None
                     }
                 };
-                self.lv.world.block_entities.hold_carried(
+                lp.lv.world.block_entities.hold_carried(
                     (pos.x, pos.y, pos.z),
                     Carried {
                         entity,

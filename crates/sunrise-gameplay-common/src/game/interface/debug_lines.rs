@@ -30,38 +30,37 @@ pub struct ServerDebug {
 
 impl crate::game::CommonGame<'_> {
     /// `Level.getEntityCount` over the entities Sunrise keeps.
-    pub fn debug_entity_count(&self) -> usize {
-        self.lv.entities.mobs.iter().filter(|m| !m.removed).count()
-            + self.lv.entities.dropped.len()
-            + self.lv.entities.orbs.len()
-            + self.lv.entities.paintings.len()
-            + self.lv.entities.item_frames.len()
-            + self.lv.entities.armor_stands.len()
-            + self.lv.entities.boats.len()
-            + self.lv.entities.carts.len()
-            + self.lv.entities.crystals.len()
-            + self.lv.entities.projectiles.len()
+    pub fn debug_entity_count(&self, lp: &crate::game::CommonTurn) -> usize {
+        lp.lv.entities.mobs.iter().filter(|m| !m.removed).count()
+            + lp.lv.entities.dropped.len()
+            + lp.lv.entities.orbs.len()
+            + lp.lv.entities.paintings.len()
+            + lp.lv.entities.item_frames.len()
+            + lp.lv.entities.armor_stands.len()
+            + lp.lv.entities.boats.len()
+            + lp.lv.entities.carts.len()
+            + lp.lv.entities.crystals.len()
+            + lp.lv.entities.projectiles.len()
     }
 
     /// The sections holding a mob, an item or an orb
     /// (`EntitySectionStorage.count`).
-    pub fn debug_entity_sections(&self) -> usize {
-        let sections: HashSet<[i32; 3]> = self
-            .lv
+    pub fn debug_entity_sections(&self, lp: &crate::game::CommonTurn) -> usize {
+        let sections: HashSet<[i32; 3]> = lp.lv
             .entities
             .mobs
             .iter()
             .filter(|m| !m.removed)
             .map(|m| [m.core.position.x, m.core.position.y, m.core.position.z])
             .chain(
-                self.lv
+                lp.lv
                     .entities
                     .dropped
                     .iter()
                     .map(|i| [i.core.position.x, i.core.position.y, i.core.position.z]),
             )
             .chain(
-                self.lv
+                lp.lv
                     .entities
                     .orbs
                     .iter()

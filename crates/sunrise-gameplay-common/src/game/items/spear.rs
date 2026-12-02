@@ -29,15 +29,15 @@ pub enum Target {
 impl crate::game::CommonGame<'_> {
     /// The boxes of the mobs a spear can hit: alive, and not the vehicle
     /// ridden (`PiercingWeapon.canHitEntity`), with their index.
-    pub fn hittable_mob_boxes(&self) -> Vec<(usize, Aabb)> {
-        (self.lv.entities.mobs.iter().enumerate())
-            .filter(|(_, m)| m.alive() && !m.removed && self.pl.riding != Some(m.core.id))
+    pub fn hittable_mob_boxes(&self, lp: &crate::game::CommonTurn) -> Vec<(usize, Aabb)> {
+        (lp.lv.entities.mobs.iter().enumerate())
+            .filter(|(_, m)| m.alive() && !m.removed && lp.pl.riding != Some(m.core.id))
             .map(|(i, m)| (i, m.bounds()))
             .collect()
     }
     /// Record `LivingEntity.onKineticHit` if the feedback cooldown has elapsed.
-    pub fn kinetic_hit_feedback(&mut self, entity: i32) -> bool {
-        let now = self.lv.world.game_time;
+    pub fn kinetic_hit_feedback(&mut self, lp: &mut crate::game::CommonTurn, entity: i32) -> bool {
+        let now = lp.lv.world.game_time;
         if self
             .kinetic_feedback
             .get(&entity)
@@ -54,8 +54,8 @@ pub trait SpearGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `Player.cannotAttackWithItem` for the held item: a spear needs its
     /// `minimum_attack_charge` of 1, counting `tolerance` ticks more than the
     /// `ticker` ticks charged.
-    fn cannot_attack_with_item(&self, ticker: i32, tolerance: i32) -> bool {
-        self.held().is_some_and(|s| Kinetic::of(&s.item).is_some())
+    fn cannot_attack_with_item(&self, lp: &crate::game::Turn<Self::TurnSide>, ticker: i32, tolerance: i32) -> bool {
+        self.held(&lp.common).is_some_and(|s| Kinetic::of(&s.item).is_some())
             && (ticker + tolerance) as f32 / delay(self.main_hand_attack_speed()) < 1.0
     }
 }

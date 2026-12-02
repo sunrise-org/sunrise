@@ -9,7 +9,7 @@ use sunrise_world::registry::BlockStateId;
 
 pub trait BookshelvesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The enchanting power around the table at `pos`, truncated as NeoForge's `(int) power`.
-    fn count_bookshelves(&self, pos: [i32; 3]) -> i32 {
+    fn count_bookshelves(&self, lp: &crate::game::Turn<Self::TurnSide>, pos: [i32; 3]) -> i32 {
         let table = BlockPos::new(pos[0], pos[1], pos[2]);
         let level = self.native_current_level();
         let hooked =
@@ -21,7 +21,7 @@ pub trait BookshelvesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     pos[1].wrapping_add(o[1]),
                     pos[2].wrapping_add(o[2]),
                 );
-                let transmits = self.enchant_transmits(self.lv.world.block(
+                let transmits = self.enchant_transmits(lp.common.lv.world.block(
                     pos[0].wrapping_add(o[0] / 2),
                     at.y,
                     pos[2].wrapping_add(o[2] / 2),
@@ -29,12 +29,12 @@ pub trait BookshelvesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 let Some(hook_level) = hooked else {
                     return transmits
                         .then(|| {
-                            let state = self.lv.world.block(at.x, at.y, at.z);
+                            let state = lp.common.lv.world.block(at.x, at.y, at.z);
                             self.enchant_power_for_table(level, state, at, table)
                         })
                         .flatten();
                 };
-                let state = self.lv.world.block(at.x, at.y, at.z);
+                let state = lp.common.lv.world.block(at.x, at.y, at.z);
                 let power = self.enchant_power_for_table(hooked, state, at, table);
                 let mut valid = transmits && power.is_some_and(|power| power != 0.0);
                 let offset = BlockPos::new(o[0], o[1], o[2]);

@@ -21,10 +21,10 @@ pub enum MoveWho {
 
 impl crate::game::CommonGame<'_> {
     /// The kind name (`minecraft:zombie`) a move is for, built on demand.
-    fn move_who_kind(&self, who: MoveWho) -> Cow<'_, str> {
+    fn move_who_kind<'a>(&self, lp: &'a crate::game::CommonTurn, who: MoveWho) -> Cow<'_, str> {
         match who {
             MoveWho::Player | MoveWho::Guest(_) => Cow::Borrowed("minecraft:player"),
-            MoveWho::Entity(handle) => with_entity!(self, handle, entity => entity.native_type()),
+            MoveWho::Entity(handle) => with_entity!(lp, handle, entity => entity.native_type()),
         }
     }
 }
@@ -35,15 +35,15 @@ pub trait MoveGateGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// the movement the gate decided (`delta`), and skips it when the gate
     /// says so. A pusher arms before its own restrictions — the piston limit
     /// included — so a cancelled move spends none of them.
-    fn entity_move(&mut self, who: MoveWho, cause: MoverType, delta: Vec3) -> MoveGate {
-        let entity = self.move_who_id(who);
+    fn entity_move(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, who: MoveWho, cause: MoverType, delta: Vec3) -> MoveGate {
+        let entity = self.move_who_id(lp, who);
         let client_controlled = match who {
             MoveWho::Player | MoveWho::Guest(_) => true,
             MoveWho::Entity(EntityHandle::Mob(i)) => {
-                sunrise_sim::mobs::equine::controlled(&self.lv.entities.mobs[i])
+                sunrise_sim::mobs::equine::controlled(&lp.common.lv.entities.mobs[i])
             }
             MoveWho::Entity(EntityHandle::Boat(i)) => {
-                self.side_boat_client_controlled(self.lv.entities.boats[i].core.id)
+                self.side_boat_client_controlled(lp.common.lv.entities.boats[i].core.id)
             }
             MoveWho::Entity(_) => false,
         };
@@ -52,7 +52,7 @@ pub trait MoveGateGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         sunrise_sim::move_gate::armed_with_controlled(
             &self.loop_context,
             entity,
-            || self.move_who_kind(who),
+            || self.move_who_kind(&lp.common, who),
             cause,
             delta,
             client_controlled,
@@ -60,11 +60,11 @@ pub trait MoveGateGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The entity id a move is for; the player window's own id for it.
-    fn move_who_id(&self, who: MoveWho) -> u32 {
+    fn move_who_id(&self, lp: &crate::game::Turn<Self::TurnSide>, who: MoveWho) -> u32 {
         match who {
-            MoveWho::Player => self.pl.player.as_ref().map_or(0, |p| p.entity_id as u32),
+            MoveWho::Player => lp.common.pl.player.as_ref().map_or(0, |p| p.entity_id as u32),
             MoveWho::Guest(conn) => self.side_move_guest_entity_id(conn).unwrap_or(0),
-            MoveWho::Entity(handle) => with_entity!(self, handle, entity => entity.id()),
+            MoveWho::Entity(handle) => with_entity!(lp.common, handle, entity => entity.id()),
         }
     }
 }

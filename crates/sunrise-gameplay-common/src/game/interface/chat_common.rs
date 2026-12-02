@@ -312,19 +312,18 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// `Heightmap.getFirstAvailable`: one above the highest block the heightmap counts.
-    pub fn column_height(&self, kind: HeightmapType, x: i32, z: i32) -> i32 {
+    pub fn column_height(&self, lp: &crate::game::CommonTurn, kind: HeightmapType, x: i32, z: i32) -> i32 {
         let properties = &self.pack.assets.properties;
-        let surface = self
-            .lv
+        let surface = lp.lv
             .world
             .world_surface(x, z, |s| properties.heightmap_state(s).is_air());
         if kind == HeightmapType::WorldSurface {
             return surface;
         }
-        (self.lv.world.bottom_y()..surface)
+        (lp.lv.world.bottom_y()..surface)
             .rev()
-            .find(|&y| kind.is_opaque(properties.heightmap_state(self.lv.world.block(x, y, z))))
-            .map_or(self.lv.world.bottom_y(), |y| y + 1)
+            .find(|&y| kind.is_opaque(properties.heightmap_state(lp.lv.world.block(x, y, z))))
+            .map_or(lp.lv.world.bottom_y(), |y| y + 1)
     }
 
     /// The engine-side rule values (block behaviour and health).
@@ -349,25 +348,25 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// Apply rules mirrored in other state (natural regeneration, difficulty).
-    pub fn sync_rules(&mut self) {
-        self.lv.world.health_rules.natural_regeneration = self
+    pub fn sync_rules(&mut self, lp: &mut crate::game::CommonTurn) {
+        lp.lv.world.health_rules.natural_regeneration = self
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::NATURAL_HEALTH_REGENERATION);
         // Player.isInvulnerableTo: the damage-type rules.
-        self.lv.world.health_rules.drowning_damage = self
+        lp.lv.world.health_rules.drowning_damage = self
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::DROWNING_DAMAGE);
-        self.lv.world.health_rules.fall_damage = self
+        lp.lv.world.health_rules.fall_damage = self
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::FALL_DAMAGE);
-        self.lv.world.health_rules.fire_damage = self
+        lp.lv.world.health_rules.fire_damage = self
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::FIRE_DAMAGE);
-        self.lv.world.health_rules.freeze_damage = self
+        lp.lv.world.health_rules.freeze_damage = self
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::FREEZE_DAMAGE);
@@ -377,7 +376,7 @@ impl crate::game::CommonGame<'_> {
                 .bool_at(sunrise_game_data::gamerules::vanilla::TNT_EXPLODES),
         );
         use sunrise_world::food::Difficulty;
-        self.lv.world.health_rules.difficulty = match self.ui.difficulty {
+        lp.lv.world.health_rules.difficulty = match self.ui.difficulty {
             0 => Difficulty::Peaceful,
             1 => Difficulty::Easy,
             3 => Difficulty::Hard,
@@ -560,7 +559,7 @@ impl<'__sg, G: crate::game::SideGame<'__sg>> ChatCommonGameExt1<'__sg> for G {}
 
 impl crate::game::CommonGame<'_> {
     /// Every world clock's total ticks by id, for the loot conditions that read one.
-    pub fn loot_clock_ticks(&self) -> std::collections::BTreeMap<String, i64> {
+    pub fn loot_clock_ticks(&self, lp: &crate::game::CommonTurn) -> std::collections::BTreeMap<String, i64> {
         let mut clocks: std::collections::BTreeMap<String, i64> = self
             .ui
             .command_clocks
@@ -568,7 +567,7 @@ impl crate::game::CommonGame<'_> {
             .map(|(name, state)| (name.clone(), state.0))
             .collect();
         for name in [self.active_clock(), OVERWORLD_CLOCK, "minecraft:the_end"] {
-            clocks.insert(name.to_owned(), self.command_clock_time(name));
+            clocks.insert(name.to_owned(), self.command_clock_time(lp, name));
         }
         clocks
     }

@@ -952,10 +952,10 @@ impl crate::game::CommonGame<'_> {
     /// time and time of day as the server last sent them
     /// (`ClientboundSetTimePacket`), advanced each tick between packets; none
     /// on the title screen.
-    pub fn clock(&self) -> Option<mod_api::Clock> {
-        self.pl.player.is_some().then_some(mod_api::Clock {
-            game_time: self.lv.world.game_time,
-            day_time: self.lv.world.day_time,
+    pub fn clock(&self, lp: &crate::game::CommonTurn) -> Option<mod_api::Clock> {
+        lp.pl.player.is_some().then_some(mod_api::Clock {
+            game_time: lp.lv.world.game_time,
+            day_time: lp.lv.world.day_time,
         })
     }
     /// The instance (game) folder, which its players share: `saves/`,
@@ -975,7 +975,7 @@ pub trait BaseGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The server-owned holders' attachments; `TYPE.get(host, holder)` reads
     /// one. On a client it is the copy of what the server synced: `set` and
     /// `remove` change only the copy.
-    fn attachments(&mut self) -> &mut dyn AttachmentStore {
+    fn attachments<'a>(&mut self, lp: &'a mut crate::game::Turn<Self::TurnSide>) -> &'a mut dyn AttachmentStore {
         crate::game::SideAt::attachment_store(&mut self.at(lp))
     }
     /// Whether the player left mod `mod_id` on in Options > Mods. A mod
@@ -1002,8 +1002,8 @@ pub trait BaseGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// single-player window included, sees vanilla's and the content mods' recipes,
     /// not the world's data packs', unless a mod had the server send it the type
     /// (`native_datapack_sync`).
-    fn recipes_of_type(&self, kind: &str) -> crate::game::api_values::RecipeListing {
-        if self.outside_world() {
+    fn recipes_of_type(&self, lp: &crate::game::Turn<Self::TurnSide>, kind: &str) -> crate::game::api_values::RecipeListing {
+        if self.outside_world(&lp.common) {
             return Default::default();
         }
         crate::game::api_values::RecipeListing(
@@ -1020,10 +1020,10 @@ pub trait BaseGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// for missing tags, invalid inputs or when no named item is known, and
     /// outside a world. Existing-empty tags retain an empty ingredient.
     fn recipe_ingredient(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         json: &str,
     ) -> Result<Option<Ingredient>, mod_api::RecipeJsonError> {
-        if self.outside_world() {
+        if self.outside_world(&lp.common) {
             return Ok(None);
         }
         let json: serde_json::Value =
@@ -1056,8 +1056,8 @@ pub trait BaseGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `minecraft:`), `count` (1 by default, up to 99) and `components`. None
     /// without an `id`, for an item the game doesn't know or a count outside
     /// that, and outside a world.
-    fn recipe_result(&self, json: &str) -> Result<Option<ItemStack>, mod_api::RecipeJsonError> {
-        if self.outside_world() {
+    fn recipe_result(&self, lp: &crate::game::Turn<Self::TurnSide>, json: &str) -> Result<Option<ItemStack>, mod_api::RecipeJsonError> {
+        if self.outside_world(&lp.common) {
             return Ok(None);
         }
         let mut json: serde_json::Value =

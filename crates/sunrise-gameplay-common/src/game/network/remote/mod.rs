@@ -191,38 +191,38 @@ impl crate::game::CommonGame<'_> {
     // leave_server: remote/session.rs
 
     /// Their kind and place, for `status` (shared projectiles; client callers append `hooks_status`).
-    pub fn projectiles_status(&self) -> Vec<serde_json::Value> {
+    pub fn projectiles_status(&self, lp: &crate::game::CommonTurn) -> Vec<serde_json::Value> {
         use serde_json::json;
         let at = |p: sunrise_core::geometry::Vec3| [p.x, p.y, p.z];
         let mut out = Vec::new();
-        for f in &self.lv.entities.fangs.list {
+        for f in &lp.lv.entities.fangs.list {
             out.push(
                 json!({"id": f.id, "kind": "minecraft:evoker_fangs", "position": f.pos,
                 "yaw": f.yaw, "started": f.started, "life": f.life}),
             );
         }
-        for t in &self.lv.entities.tnts {
+        for t in &lp.lv.entities.tnts {
             out.push(json!({"id": t.core.id, "kind": "minecraft:tnt", "position": at(t.core.position), "fuse": t.fuse}));
         }
-        for f in &self.lv.entities.falling {
+        for f in &lp.lv.entities.falling {
             out.push(json!({"id": f.core.id, "kind": "minecraft:falling_block", "position": at(f.core.position), "velocity": at(f.core.velocity), "state": f.state.0}));
         }
-        for b in &self.lv.entities.boats {
+        for b in &lp.lv.entities.boats {
             out.push(json!({"id": b.core.id, "kind": "minecraft:boat", "position": at(b.core.position), "velocity": at(b.core.velocity)}));
         }
-        for c in &self.lv.entities.carts {
+        for c in &lp.lv.entities.carts {
             out.push(json!({"id": c.core.id, "kind": "minecraft:minecart", "position": at(c.core.position), "velocity": at(c.core.velocity)}));
         }
-        for c in &self.lv.entities.crystals {
+        for c in &lp.lv.entities.crystals {
             out.push(json!({"id": c.id, "kind": "minecraft:end_crystal", "position": at(c.position), "show_bottom": c.show_bottom}));
         }
-        for t in &self.lv.entities.tridents {
+        for t in &lp.lv.entities.tridents {
             out.push(json!({"id": t.core.id, "kind": "minecraft:trident", "position": at(t.core.position), "velocity": at(t.core.velocity), "on_fire": t.fire_ticks > 0}));
         }
-        for r in &self.lv.entities.rockets {
+        for r in &lp.lv.entities.rockets {
             out.push(json!({"id": r.core.id, "kind": "minecraft:firework_rocket", "position": at(r.core.position), "velocity": at(r.core.velocity)}));
         }
-        for p in &self.lv.entities.projectiles {
+        for p in &lp.lv.entities.projectiles {
             out.push(json!({"id": p.core.id, "kind": format!("{:?}", p.kind).split([' ', '{']).next().unwrap_or(""), "position": at(p.core.position), "velocity": at(p.core.velocity),
                 "player_owned": p.owner == Some(sunrise_sim::mobs::Who::Player),
                 "on_fire": p.arrow.as_ref().is_some_and(|a| a.on_fire())}));

@@ -695,9 +695,9 @@ pub trait NativeServerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `Inventory.getSelectedSlot`: the hotbar slot the player holds, 0..9.
-    fn player_selected_slot(&self, player: PlayerRef) -> Option<usize> {
+    fn player_selected_slot(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<usize> {
         Some(match self.player_read_both(player)? {
-            PlayerRead::Acting { .. } => self.pl.selected,
+            PlayerRead::Acting { .. } => lp.common.pl.selected,
             PlayerRead::Guest(guest) => guest.selected,
         })
     }
@@ -1034,16 +1034,16 @@ impl<'__sg, G: crate::game::SideGame<'__sg>> NativeServerGameExt4<'__sg> for G {
 pub trait NativeServerGameExt5<'__sg>: crate::game::SideGame<'__sg> {
     /// Lend `Inventory.getItem` over the resident slots.
     fn player_inventory_slots(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         player: PlayerRef,
         read: &mut dyn for<'a> FnMut(InventoryView<'a>),
     ) -> Option<()> {
         let (inventory, armor, offhand, equipment) = match self.player_read_both(player)? {
             PlayerRead::Acting { .. } => (
-                &self.pl.inventory,
-                &self.pl.armor,
-                &self.pl.offhand,
-                &self.pl.equipment,
+                &lp.common.pl.inventory,
+                &lp.common.pl.armor,
+                &lp.common.pl.offhand,
+                &lp.common.pl.equipment,
             ),
             PlayerRead::Guest(g) => (&g.inventory, &g.armor, &g.offhand, &g.equipment),
         };

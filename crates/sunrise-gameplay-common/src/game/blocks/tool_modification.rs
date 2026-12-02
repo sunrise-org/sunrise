@@ -11,16 +11,14 @@ pub trait ToolModificationGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// answer: what the block becomes, `None` when nothing does or the action was cancelled.
     /// Without a listener, `state` stands.
     fn hit_tool_modification(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         hit: &Hit,
         stack: &ItemStack,
         ability: mod_api::ToolAbility,
         state: Option<BlockStateId>,
         by_player: bool,
     ) -> Option<BlockStateId> {
-        let block = self
-            .common()
-            .lv
+        let block = lp.common.lv
             .world
             .block(hit.pos[0], hit.pos[1], hit.pos[2]);
         if !mod_api::__private::listened(mod_api::HookId::BlockToolModification)
@@ -32,7 +30,7 @@ pub trait ToolModificationGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return state;
         }
         let tool = mod_api::ToolUse::from(mod_api::__private::built::ToolUse {
-            player: (by_player && self.common().pl.player.is_some())
+            player: (by_player && lp.common.pl.player.is_some())
                 .then(|| self.own_entity_id() as u32),
             hand: self.common().hand,
             pos: hit.pos,
@@ -53,14 +51,12 @@ pub trait ToolModificationGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// (`canLight`), then the block's parts and `block_tool_modification`. `None` places fire
     /// at the face instead. `by_player` as [`Self::hit_tool_modification`] takes it.
     fn fire_starter_lit(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         hit: &Hit,
         stack: &ItemStack,
         by_player: bool,
     ) -> sunrise_game_data::Result<Option<BlockStateId>> {
-        let clicked = self
-            .common()
-            .lv
+        let clicked = lp.common.lv
             .world
             .block(hit.pos[0], hit.pos[1], hit.pos[2]);
         let name = self.common().res.facts().get(clicked).name.clone();
@@ -78,7 +74,7 @@ pub trait ToolModificationGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 None
             };
         let light = mod_api::ToolAbility::FirestarterLight;
-        Ok(self.hit_tool_modification(hit, stack, light, vanilla, by_player))
+        Ok(self.hit_tool_modification(lp, hit, stack, light, vanilla, by_player))
     }
 
     /// What the tool action `tool` makes of the block `block`: `state` starts with vanilla's

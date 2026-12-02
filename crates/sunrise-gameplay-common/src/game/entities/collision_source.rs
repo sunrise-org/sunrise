@@ -45,24 +45,24 @@ pub fn cart_reach(c: &Minecart) -> Aabb {
 
 pub trait CollisionSourceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The boxes of the solid entities for `mover`, in the order its inputs are read.
-    fn entity_collisions(&self, mover: Mover<'_>) -> Vec<Aabb> {
+    fn entity_collisions(&self, lp: &crate::game::Turn<Self::TurnSide>, mover: Mover<'_>) -> Vec<Aabb> {
         let mut boxes = Vec::new();
-        self.each_solid(mover, |c, _| boxes.push(c.bounds));
+        self.each_solid(lp, mover, |c, _| boxes.push(c.bounds));
         boxes
     }
 
     /// Asks the rule about every entity `mover` may meet, and hands the solid ones to `each`
     /// with the index of its mob.
-    fn each_solid(&self, mover: Mover<'_>, mut each: impl FnMut(&Candidate, Option<usize>)) {
+    fn each_solid(&self, lp: &crate::game::Turn<Self::TurnSide>, mover: Mover<'_>, mut each: impl FnMut(&Candidate, Option<usize>)) {
         let (rule, area) = match mover {
             Mover::Player => {
-                let Some(p) = &self.pl.player else {
+                let Some(p) = &lp.common.pl.player else {
                     return;
                 };
                 (
                     Rule::Player {
                         feet_y: p.position.y,
-                        riding: self.pl.riding,
+                        riding: lp.common.pl.riding,
                         side: if self.side_has_remote() {
                             Side::Client
                         } else {
@@ -93,7 +93,7 @@ pub trait CollisionSourceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let solids = Solids::new(rule, area);
         match mover {
             Mover::Player | Mover::PlayerAt { .. } | Mover::Passive => {
-                for (j, m) in self.lv.entities.mobs.iter().enumerate() {
+                for (j, m) in lp.common.lv.entities.mobs.iter().enumerate() {
                     if solids.takes(m.solid_kind()) {
                         let c = m.solid_candidate();
                         if solids.accepts(&c, || None) {
@@ -101,8 +101,7 @@ pub trait CollisionSourceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                         }
                     }
                 }
-                for b in self
-                    .lv
+                for b in lp.common.lv
                     .entities
                     .boats
                     .iter()

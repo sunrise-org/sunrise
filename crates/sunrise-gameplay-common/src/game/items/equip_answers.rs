@@ -43,7 +43,7 @@ pub trait EquipAnswersGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `stack`'s item may change it. When a part would be asked and `entity` is no live entity of
     /// this side (a missing or stale handle), the slot is refused.
     fn can_equip(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         stack: &EquipStack,
         slot: &str,
         entity: u32,
@@ -61,7 +61,7 @@ pub trait EquipAnswersGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             let Ok(_asking) = active.try_borrow_mut() else {
                 return data;
             };
-            let Some(entity) = self.entity(entity) else {
+            let Some(entity) = self.entity(lp, entity) else {
                 return false;
             };
             let native = crate::game::native_hooks::NativeHookHost {
@@ -81,10 +81,10 @@ pub trait EquipAnswersGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `can_equip` lent to a menu click that runs while the game is at hand (the player's own
     /// inventory menu, predicted or authoritative).
-    fn menu_can_equip(&self) -> MenuEquip<'_, '__sg, Self> {
+    fn menu_can_equip<'a>(&self, lp: &'a crate::game::Turn<Self::TurnSide>) -> MenuEquip<'_, '__sg, Self> {
         MenuEquip {
             game: self,
-            resource_lifetime: std::marker::PhantomData,
+            resource_lifetime: std::marker::PhantomData, lp: &*lp
         }
     }
 }
@@ -94,6 +94,7 @@ impl<'__sg, G: crate::game::SideGame<'__sg>> EquipAnswersGameExt1<'__sg> for G {
 pub struct MenuEquip<'g, 'a, S: crate::game::SideGame<'a>> {
     game: &'g S,
     pub resource_lifetime: std::marker::PhantomData<fn(&'a ()) -> &'a ()>,
+    pub lp: &'g crate::game::Turn<S::TurnSide>,
 }
 
 /// Call-scoped `CanEquip` that lazily converts one unchanged `ItemStack` at most once across a
@@ -103,6 +104,7 @@ struct ScopedMenuEquip<'g, 'a, 's, S: crate::game::SideGame<'a>> {
     stack: &'s ItemStack,
     prepared: std::cell::OnceCell<EquipStack>,
     pub resource_lifetime: std::marker::PhantomData<fn(&'a ()) -> &'a ()>,
+    pub lp: &'g crate::game::Turn<S::TurnSide>,
 }
 
 impl<'__carrier, S: crate::game::SideGame<'__carrier>> CanEquip
@@ -123,10 +125,10 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> CanEquip
             let prepared = self
                 .prepared
                 .get_or_init(|| self.game.equip_stack(self.stack));
-            self.game.can_equip(prepared, slot, entity, kind, data)
+            self.game.can_equip(self.lp, prepared, slot, entity, kind, data)
         } else {
             let prepared = self.game.equip_stack(stack);
-            self.game.can_equip(&prepared, slot, entity, kind, data)
+            self.game.can_equip(self.lp, &prepared, slot, entity, kind, data)
         }
     }
     fn with_stack(&self, _stack: &ItemStack, body: &mut dyn FnMut(&dyn CanEquip)) {
@@ -147,14 +149,14 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> CanEquip for MenuEquip<'_
         data: bool,
     ) -> bool {
         let prepared = self.game.equip_stack(stack);
-        self.game.can_equip(&prepared, slot, entity, kind, data)
+        self.game.can_equip(self.lp, &prepared, slot, entity, kind, data)
     }
     fn with_stack(&self, stack: &ItemStack, body: &mut dyn FnMut(&dyn CanEquip)) {
         let scoped = ScopedMenuEquip {
             game: self.game,
             stack,
             prepared: std::cell::OnceCell::new(),
-            resource_lifetime: std::marker::PhantomData,
+            resource_lifetime: std::marker::PhantomData, lp: &*self.lp
         };
         body(&scoped);
     }

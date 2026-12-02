@@ -153,12 +153,12 @@ pub trait NativeBlockStatesGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[allow(dead_code)]
-    fn craft_grid_remainders(&self, recipe: &str) -> Vec<Option<ItemStack>> {
+    fn craft_grid_remainders(&self, lp: &crate::game::Turn<Self::TurnSide>, recipe: &str) -> Vec<Option<ItemStack>> {
         self.recipes().remainders(
             &self.loop_context,
             recipe,
-            &self.pl.craft_grid[..self.pl.craft_size * self.pl.craft_size],
-            self.pl.craft_size,
+            &lp.common.pl.craft_grid[..lp.common.pl.craft_size * lp.common.pl.craft_size],
+            lp.common.pl.craft_size,
             &|s| NativeBlockStatesGameExt1::crafting_remainder(self, s),
         )
     }

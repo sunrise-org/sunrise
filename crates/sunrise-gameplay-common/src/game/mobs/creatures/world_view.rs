@@ -25,15 +25,15 @@ pub struct MobWorldSideParams<'s> {
 
 pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
     fn mob_world_base_with<'s>(
-        &'s self,
+        &'s self, lp: &'s crate::game::Turn<Self::TurnSide>,
         others: &'s [Seen],
         params: MobWorldSideParams<'s>,
     ) -> MobWorld<'s>
     where
         '__sg: 's,
     {
-        let (rain, thunder) = self.weather_levels(1.0);
-        let weather = self.can_have_weather();
+        let (rain, thunder) = self.weather_levels(lp, 1.0);
+        let weather = self.can_have_weather(lp);
         let nearest_player = params
             .player
             .as_ref()
@@ -47,7 +47,7 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
             trading_players: params.trading_players,
             professions: self.stations().professions.as_ref(),
             loop_context: &self.loop_context,
-            world: &self.lv.world,
+            world: &lp.common.lv.world,
             registry: self.pack.assets.registry,
             facts: self.res.facts(),
             fluid_tables: &self.motion.fluids,
@@ -63,23 +63,23 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
             player_selection: None,
             others,
             live_mobs: None,
-            dragon: self.dragon_target(),
-            armor_stands: &self.lv.entities.armor_stands,
+            dragon: self.dragon_target(lp),
+            armor_stands: &lp.common.lv.entities.armor_stands,
             leash_boats: params.leash_boats,
             others_grid: None,
             others_index: None,
             passenger_objects: &[],
             others_villagers: None,
             others_solid: None,
-            daylight: self.lv.dim != Dim::Nether && self.sky_darken() < 4,
+            daylight: lp.common.lv.dim != Dim::Nether && self.sky_darken(lp) < 4,
             // day.json: false from tick 12542, true from 23460 (a step track).
-            monsters_burn: self.dimension_type().has_timeline("minecraft:day")
-                && !(12542..23460).contains(&self.lv.world.day_time.rem_euclid(24000)),
-            game_time: self.lv.world.game_time,
-            day_time: self.lv.world.day_time,
+            monsters_burn: self.dimension_type(lp).has_timeline("minecraft:day")
+                && !(12542..23460).contains(&lp.common.lv.world.day_time.rem_euclid(24000)),
+            game_time: lp.common.lv.world.game_time,
+            day_time: lp.common.lv.world.day_time,
             raining: weather && rain > 0.2,
             thundering: weather && thunder > 0.9,
-            level: self.level_key(),
+            level: self.level_key(&lp.common),
             block_tags: &self.items().block_tags,
             block_tag_flags: self.items().block_tag_flags.bits(),
             landing: &self.motion.landing,
@@ -104,9 +104,9 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
                 .ui
                 .rules
                 .int_at(sunrise_game_data::gamerules::vanilla::MAX_ENTITY_CRAMMING),
-            dimension_type: self.dimension_type(),
+            dimension_type: self.dimension_type(lp),
             world_seed: self.level.seed,
-            sea_level: self.lv.dim.sea_level(),
+            sea_level: lp.common.lv.dim.sea_level(),
             teams: params.teams,
             items: Some(self.items()),
             lid_openers: params.lid_openers,
@@ -117,14 +117,14 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
             asks_living_destroy_block: params.asks_living_destroy_block,
             asks_baby_spawn: params.asks_baby_spawn,
             who_lookup: params.who_lookup,
-            border: Some(self.lv.border.geometry()),
+            border: Some(lp.common.lv.border.geometry()),
             difficulty: params.difficulty,
         }
     }
 
     /// `Level.getEntity`: revenge goals must resolve the dragon too.
-    fn dragon_target(&self) -> Option<(u32, sunrise_sim::mobs::TargetInfo)> {
-        let d = self.lv.entities.dragon.as_ref().filter(|d| d.alive())?;
+    fn dragon_target(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<(u32, sunrise_sim::mobs::TargetInfo)> {
+        let d = lp.common.lv.entities.dragon.as_ref().filter(|d| d.alive())?;
         let p = d.position;
         let bounds = Aabb::new(
             Vec3::new(p.x - 8.0, p.y, p.z - 8.0),

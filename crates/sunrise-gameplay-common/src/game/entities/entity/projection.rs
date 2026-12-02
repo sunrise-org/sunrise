@@ -380,168 +380,146 @@ impl EntityProjection for OffLevel {
 
 /// Local-body lookup on `CommonGame`; side-specific authority and replica fallbacks stay with callers.
 #[inline(always)]
-pub fn with_common_entity_projection<R>(
+pub fn with_common_entity_projection<R>(lp: &crate::game::CommonTurn, 
     common: &CommonGame<'_>,
     target: Target,
     visit: impl FnOnce(&dyn EntityProjection) -> R,
 ) -> Option<R> {
     match target {
-        Target::Player => common.pl.player.as_ref().map(|p| visit(&**p)),
-        Target::Mob(id) => common
-            .lv
+        Target::Player => lp.pl.player.as_ref().map(|p| visit(&**p)),
+        Target::Mob(id) => lp.lv
             .entities
             .mobs
             .iter()
             .find(|e| e.core.id == id)
             .map(|e| visit(e)),
-        Target::Item(id) => common
-            .lv
+        Target::Item(id) => lp.lv
             .entities
             .dropped
             .iter()
             .find(|e| e.core.id == id)
             .map(|e| visit(e)),
-        Target::Orb(id) => common
-            .lv
+        Target::Orb(id) => lp.lv
             .entities
             .orbs
             .iter()
             .find(|e| e.core.id == id)
             .map(|e| visit(e)),
-        Target::Projectile(id) => common
-            .lv
+        Target::Projectile(id) => lp.lv
             .entities
             .projectiles
             .iter()
             .find(|e| e.core.id == id)
             .map(|e| visit(e)),
-        Target::Stand(id) => common
-            .lv
+        Target::Stand(id) => lp.lv
             .entities
             .armor_stands
             .iter()
             .find(|e| e.core.id == id)
             .map(|e| visit(e)),
-        Target::Frame(id) => common
-            .lv
+        Target::Frame(id) => lp.lv
             .entities
             .item_frames
             .iter()
             .find(|e| e.id == id)
             .map(|e| visit(e)),
-        Target::Painting(id) => common
-            .lv
+        Target::Painting(id) => lp.lv
             .entities
             .paintings
             .iter()
             .find(|e| e.id == id)
             .map(|e| visit(e)),
-        Target::Boat(id) => common
-            .lv
+        Target::Boat(id) => lp.lv
             .entities
             .boats
             .iter()
             .find(|e| e.core.id == id)
             .map(|e| visit(e)),
-        Target::Cart(id) => common
-            .lv
+        Target::Cart(id) => lp.lv
             .entities
             .carts
             .iter()
             .find(|e| e.core.id == id)
             .map(|e| visit(e)),
-        Target::Crystal(id) => common
-            .lv
+        Target::Crystal(id) => lp.lv
             .entities
             .crystals
             .iter()
             .find(|e| e.id == id)
             .map(|e| visit(e)),
-        Target::Dragon(id) => common
-            .lv
+        Target::Dragon(id) => lp.lv
             .entities
             .dragon
             .as_ref()
             .filter(|d| d.id == id)
             .map(|d| visit(d)),
-        Target::Cushion(id) => common
-            .lv
+        Target::Cushion(id) => lp.lv
             .entities
             .cushions
             .iter()
             .find(|e| e.id == id)
             .map(|e| visit(e)),
-        Target::Tnt(id) => common
-            .lv
+        Target::Tnt(id) => lp.lv
             .entities
             .tnts
             .iter()
             .find(|e| e.core.id == id)
             .map(|e| visit(e)),
-        Target::Falling(id) => common
-            .lv
+        Target::Falling(id) => lp.lv
             .entities
             .falling
             .iter()
             .find(|e| e.core.id == id)
             .map(|e| visit(e)),
-        Target::Rocket(id) => common
-            .lv
+        Target::Rocket(id) => lp.lv
             .entities
             .rockets
             .iter()
             .find(|e| e.core.id == id)
             .map(|e| visit(e)),
-        Target::Cloud(id) => common
-            .lv
+        Target::Cloud(id) => lp.lv
             .entities
             .breath_clouds
             .iter()
             .find(|e| e.id == id)
             .map(|e| visit(e)),
-        Target::Bolt(id) => common
-            .lv
+        Target::Bolt(id) => lp.lv
             .entities
             .bolts
             .iter()
             .find(|e| e.id == id)
             .map(|e| visit(e)),
-        Target::Hook(id) => common
-            .pl
+        Target::Hook(id) => lp.pl
             .hook
             .as_ref()
             .filter(|h| h.id() == id)
             .map(|h| visit(h)),
-        Target::Trident(id) => common
-            .lv
+        Target::Trident(id) => lp.lv
             .entities
             .tridents
             .iter()
             .find(|e| e.core.id == id)
             .map(|e| visit(e)),
-        Target::Fangs(id) => common
-            .lv
+        Target::Fangs(id) => lp.lv
             .entities
             .fangs
             .list
             .iter()
             .find(|e| e.id == id)
             .map(|e| visit(e)),
-        Target::Spawner(id) => common
-            .lv
+        Target::Spawner(id) => lp.lv
             .entities
             .ominous_spawners
             .iter()
             .find(|e| e.id == id)
             .map(|e| visit(e)),
-        Target::Knot(id) => common
-            .lv
+        Target::Knot(id) => lp.lv
             .entities
             .knots
             .iter()
             .find(|e| e.id == id)
             .map(|e| visit(e)),
-        Target::General(id) => common.lv.entities.general.row(id).map(|e| visit(e)),
+        Target::General(id) => lp.lv.entities.general.row(id).map(|e| visit(e)),
         Target::Guest(_) | Target::Other(_) | Target::DragonPart(_) => None,
     }
 }

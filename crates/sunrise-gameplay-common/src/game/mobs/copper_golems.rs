@@ -10,8 +10,8 @@ pub const RECHECK_TICKS: i64 = 5;
 
 impl crate::game::CommonGame<'_> {
     /// `readyForShearing`: the antenna holds a flower shears take.
-    pub fn golem_shearable(&self, index: usize) -> bool {
-        self.lv.entities.mobs[index].saddle_item().is_some_and(|a| {
+    pub fn golem_shearable(&self, lp: &crate::game::CommonTurn, index: usize) -> bool {
+        lp.lv.entities.mobs[index].saddle_item().is_some_and(|a| {
             self.res
                 .items()
                 .item_tags

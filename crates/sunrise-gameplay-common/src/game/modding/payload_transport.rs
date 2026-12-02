@@ -25,7 +25,7 @@ impl Deferred {
 }
 pub trait PayloadTransportGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn player_send_payload(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         player: PlayerRef,
         id: &PayloadId,
         bytes: PayloadBytes,
@@ -33,12 +33,12 @@ pub trait PayloadTransportGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let sender = self
             .side_online_player_sender(player)
             .ok_or(PayloadSendError::StaleEpoch)?;
-        self.queue_current_payload(Endpoint::server(sender), id, bytes)
+        self.queue_current_payload(lp, Endpoint::server(sender), id, bytes)
     }
     /// `player_send_payload` to each of `players`; a refused send is skipped. The caller crossed
     /// the body once; each connection's queue owns its own copy.
     fn players_send_payload(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         players: &[PlayerRef],
         id: &PayloadId,
         bytes: PayloadBytes,
@@ -46,23 +46,23 @@ pub trait PayloadTransportGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         players
             .iter()
             .filter(|player| {
-                self.player_send_payload(**player, id, bytes.clone())
+                self.player_send_payload(lp, **player, id, bytes.clone())
                     .is_ok()
             })
             .count() as u32
     }
     fn player_send_bundled_payloads(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         player: PlayerRef,
         bundle: &PayloadBundle,
     ) -> Result<PayloadAccepted, PayloadSendError> {
         let validated = ValidatedBundle::validate(bundle)?;
-        self.queue_checked_bundle_to_player(player, &validated)
+        self.queue_checked_bundle_to_player(lp, player, &validated)
     }
     /// Validate `bundle` once at the engine boundary, then queue it atomically on each of
     /// `players`, skipping any player who fails per-connection checks.
     fn send_bundled_payloads(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         players: &[PlayerRef],
         bundle: &PayloadBundle,
     ) -> Result<u32, PayloadSendError> {
@@ -73,13 +73,13 @@ pub trait PayloadTransportGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         Ok(players
             .iter()
             .filter(|player| {
-                self.queue_checked_bundle_to_player(**player, &validated)
+                self.queue_checked_bundle_to_player(lp, **player, &validated)
                     .is_ok()
             })
             .count() as u32)
     }
     fn queue_checked_bundle_to_player(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         player: PlayerRef,
         bundle: &ValidatedBundle<'_>,
     ) -> Result<PayloadAccepted, PayloadSendError> {
@@ -92,14 +92,14 @@ pub trait PayloadTransportGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             .epoch()
             .ok_or(PayloadSendError::NotNegotiated)?;
         let prepared = endpoint.prepare_bundle(&epoch, bundle)?;
-        self.after_commit(super::transactions::After::Payload(Deferred {
+        self.after_commit(lp, super::transactions::After::Payload(Deferred {
             epoch,
             prepared,
         }));
         Ok(PayloadAccepted::Queued)
     }
     fn queue_current_payload(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         endpoint: Endpoint,
         id: &PayloadId,
         bytes: PayloadBytes,
@@ -108,29 +108,29 @@ pub trait PayloadTransportGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             .transport()
             .epoch()
             .ok_or(PayloadSendError::NotNegotiated)?;
-        self.queue_payload(endpoint, epoch, id, bytes)
+        self.queue_payload(lp, endpoint, epoch, id, bytes)
     }
     fn queue_payload(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         endpoint: Endpoint,
         epoch: Arc<Epoch>,
         id: &PayloadId,
         bytes: PayloadBytes,
     ) -> Result<PayloadAccepted, PayloadSendError> {
         let prepared = endpoint.prepare(&epoch, id, bytes)?;
-        self.after_commit(super::transactions::After::Payload(Deferred {
+        self.after_commit(lp, super::transactions::After::Payload(Deferred {
             epoch,
             prepared,
         }));
         Ok(PayloadAccepted::Queued)
     }
     /// Use the receiving endpoint, not a sender resolved from a later guest incarnation.
-    fn run_payload(&mut self, endpoint: Endpoint, mut incoming: Incoming) {
+    fn run_payload(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, endpoint: Endpoint, mut incoming: Incoming) {
         if !incoming.epoch.active() {
             return;
         }
         let body = incoming.take_body();
-        let (failure, reason) = self.storage_scope(|game, lp, _| {
+        let (failure, reason) = self.storage_scope(lp, |game, lp, _| {
             let mut context = MainContext {
                 game,
                 epoch: &incoming.epoch,
@@ -138,7 +138,7 @@ pub trait PayloadTransportGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 receiver: &incoming.receiver,
                 disconnect: None,
                 failure: None,
-                resource_lifetime: std::marker::PhantomData,
+                resource_lifetime: std::marker::PhantomData, lp: &mut *lp
             };
             let result = match body {
                 Body::Payload(bytes) if incoming.receiver.thread == HandlerThread::Main => {
@@ -198,6 +198,7 @@ struct MainContext<'a, 'resources, S: crate::game::SideGame<'resources>> {
     disconnect: Option<Text>,
     failure: Option<CallbackFailure>,
     pub resource_lifetime: std::marker::PhantomData<fn(&'resources ()) -> &'resources ()>,
+    pub lp: &'a mut crate::game::Turn<S::TurnSide>,
 }
 impl<'__carrier, S: crate::game::SideGame<'__carrier>> IPayloadContext
     for MainContext<'_, '__carrier, S>
@@ -229,24 +230,24 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> IPayloadContext
     fn connection_type(&self) -> mod_api::ConnectionType {
         self.epoch.peer.connection_type()
     }
-    fn server_host(&mut self) -> Result<&mut dyn mod_api::ServerHost, PayloadContextError> {
+    fn server_host<'a>(&mut self) -> Result<&'a mut dyn mod_api::ServerHost, PayloadContextError> {
         if !self.epoch.active() || self.disconnect.is_some() {
             return Err(PayloadContextError::Disconnected);
         }
         if self.endpoint.side() != Side::Server {
             return Err(PayloadContextError::WrongSide);
         }
-        crate::game::SideAt::as_server_host_mut(&mut self.game.at(lp))
+        crate::game::SideAt::as_server_host_mut(&mut self.game.at(self.lp))
             .ok_or(PayloadContextError::WrongSide)
     }
-    fn client_host(&mut self) -> Result<&mut dyn mod_api::ClientHost, PayloadContextError> {
+    fn client_host<'a>(&mut self) -> Result<&'a mut dyn mod_api::ClientHost, PayloadContextError> {
         if !self.epoch.active() || self.disconnect.is_some() {
             return Err(PayloadContextError::Disconnected);
         }
         if self.endpoint.side() != Side::Client {
             return Err(PayloadContextError::WrongSide);
         }
-        crate::game::SideAt::as_client_host_mut(&mut self.game.at(lp))
+        crate::game::SideAt::as_client_host_mut(&mut self.game.at(self.lp))
             .ok_or(PayloadContextError::WrongSide)
     }
     fn reply(
@@ -258,7 +259,7 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> IPayloadContext
             return Err(PayloadSendError::Disconnected);
         }
         self.game
-            .queue_payload(self.endpoint.clone(), self.epoch.clone(), id, bytes)
+            .queue_payload(&mut *self.lp, self.endpoint.clone(), self.epoch.clone(), id, bytes)
     }
     fn check_payload_token(&self, token: &mod_api::PayloadToken) -> Result<(), PayloadSendError> {
         mod_api::__private::game::check_payload_token(token)
@@ -279,7 +280,7 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> IPayloadContext
         if self.endpoint.transport().local.droppable(&id.0).is_none() {
             return Err(PayloadSendError::NotDroppable(id.clone()));
         }
-        Ok(self.game.players_send_payload(players, id, bytes))
+        Ok(self.game.players_send_payload(&mut *self.lp, players, id, bytes))
     }
     fn finish_configuration_task(
         &mut self,
@@ -365,7 +366,7 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> IPayloadContext
         let epoch = self.epoch;
         let endpoint = self.endpoint.clone();
         let receiver = self.receiver;
-        let settled = self.game.scoped_storage(|game, tx| {
+        let settled = self.game.scoped_storage(self.lp, |game, tx| {
             let mut inner = MainContext {
                 game,
                 epoch,
@@ -373,7 +374,7 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> IPayloadContext
                 receiver,
                 disconnect: None,
                 failure: None,
-                resource_lifetime: std::marker::PhantomData,
+                resource_lifetime: std::marker::PhantomData, lp: &mut *self.lp
             };
             callback(&mut inner, tx).then_some((inner.disconnect, inner.failure))
         })?;

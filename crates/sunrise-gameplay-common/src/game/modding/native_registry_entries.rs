@@ -49,9 +49,9 @@ impl LocalRegistry<'_> {
 
 impl crate::game::CommonGame<'_> {
     pub(super) fn registry_generator_data(
-        &self,
+        &self, lp: &crate::game::CommonTurn,
     ) -> Option<Arc<sunrise_world::worldgen::generator::GeneratorData>> {
-        self.lv
+        lp.lv
             .end
             .locator()
             .map(|terrain| Arc::clone(terrain.generator_data()))
@@ -136,7 +136,7 @@ pub trait NativeRegistryReads<'g>: crate::game::SideGame<'g> {
             .cloned()
     }
 
-    fn registry_has_entry(&self, registry: &str, id: &str) -> bool {
+    fn registry_has_entry(&self, lp: &crate::game::Turn<Self::TurnSide>, registry: &str, id: &str) -> bool {
         if let Some(dir) = Self::custom_registry(registry) {
             return dir.contains_id(id);
         }
@@ -176,7 +176,7 @@ pub trait NativeRegistryReads<'g>: crate::game::SideGame<'g> {
             return found;
         }
         if let Some(found) = self
-            .registry_generator_data()
+            .registry_generator_data(&lp.common)
             .and_then(|data| data.registry_contains(registry, id))
         {
             return found;
@@ -186,10 +186,10 @@ pub trait NativeRegistryReads<'g>: crate::game::SideGame<'g> {
     }
 
     /// `RegistryAccess.lookup` followed by `HolderGetter.get`: unknown registry/entry is absent.
-    fn registry_entry(&self, registry: &str, id: &str) -> Option<RegistryEntry> {
+    fn registry_entry(&self, lp: &crate::game::Turn<Self::TurnSide>, registry: &str, id: &str) -> Option<RegistryEntry> {
         let registry = normalized(registry);
         let id = normalized(id);
-        self.registry_has_entry(&registry, &id).then_some(())?;
+        self.registry_has_entry(lp, &registry, &id).then_some(())?;
         Some(RegistryEntry::new(
             Identifier::parse(&registry).ok()?,
             Identifier::parse(&id).ok()?,
@@ -198,7 +198,7 @@ pub trait NativeRegistryReads<'g>: crate::game::SideGame<'g> {
 
     /// `HolderLookup.listElements`, from the same owners used by `registry_entry`.
     fn visit_registry_entries(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         registry: &str,
         visit: &mut dyn FnMut(&str) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, RegistryReadError> {
@@ -231,7 +231,7 @@ pub trait NativeRegistryReads<'g>: crate::game::SideGame<'g> {
             return Ok(table.visit_ids(visit));
         }
         if registry == "minecraft:dimension" {
-            let mut flow = visit(self.lv.dim.id());
+            let mut flow = visit(lp.common.lv.dim.id());
             if flow.is_continue() {
                 ModdingSideOps::side_visit_parked_dimensions(self.side_state(), |dim| {
                     if flow.is_continue() {
@@ -253,7 +253,7 @@ pub trait NativeRegistryReads<'g>: crate::game::SideGame<'g> {
         {
             return Ok(entries.iter().map(String::as_str).try_for_each(visit));
         }
-        if let Some(data) = self.registry_generator_data()
+        if let Some(data) = self.registry_generator_data(&lp.common)
             && let Some(outcome) = data.visit_registry_ids(&registry, visit)
         {
             return Ok(outcome);
@@ -264,7 +264,7 @@ pub trait NativeRegistryReads<'g>: crate::game::SideGame<'g> {
 
     /// `Holder.is(TagKey)`: plain values are resolved again against the current table.
     /// An absent tag is false; an absent registry or entry is None.
-    fn registry_entry_in_tag(&self, entry: &RegistryEntry, tag: &str) -> Option<bool> {
+    fn registry_entry_in_tag(&self, lp: &crate::game::Turn<Self::TurnSide>, entry: &RegistryEntry, tag: &str) -> Option<bool> {
         let registry = entry.registry.to_string();
         let id = entry.id.to_string();
         if registry == "minecraft:damage_type" && self.is_logical_server() {
@@ -272,7 +272,7 @@ pub trait NativeRegistryReads<'g>: crate::game::SideGame<'g> {
             let damage = &self.health_resources.damage;
             return damage.id(&id).map(|id| damage.in_tag(id, &normalized(tag)));
         }
-        if !self.registry_has_entry(&registry, &id) {
+        if !self.registry_has_entry(lp, &registry, &id) {
             return None;
         }
         let tag = normalized(tag);
@@ -344,7 +344,7 @@ pub trait NativeRegistryReads<'g>: crate::game::SideGame<'g> {
             return Some(found);
         }
         if let Some(found) = self
-            .registry_generator_data()
+            .registry_generator_data(&lp.common)
             .and_then(|data| data.registry_tag_contains(&registry, &id, &tag))
         {
             return Some(found);
@@ -376,8 +376,8 @@ pub trait NativeRegistryReads<'g>: crate::game::SideGame<'g> {
             .is_some_and(|tag| tag.ids.contains(&index))
     }
 
-    fn registry_entry_key_slot(&self, entry: &RegistryEntry) -> Option<u32> {
-        if !self.registry_has_entry(&entry.registry.to_string(), &entry.id.to_string()) {
+    fn registry_entry_key_slot(&self, lp: &crate::game::Turn<Self::TurnSide>, entry: &RegistryEntry) -> Option<u32> {
+        if !self.registry_has_entry(lp, &entry.registry.to_string(), &entry.id.to_string()) {
             return None;
         }
         mod_api::__private::registry_entry_key_slot(entry)

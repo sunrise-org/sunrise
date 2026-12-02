@@ -45,10 +45,9 @@ impl EntityInitialization {
 }
 
 impl crate::game::CommonGame<'_> {
-    pub fn forget_entity_initialization(&mut self, holder: Holder) {
+    pub fn forget_entity_initialization(&mut self, lp: &mut crate::game::CommonTurn, holder: Holder) {
         if let Holder::Entity(id) = holder
-            && let Some(mob) = self
-                .lv
+            && let Some(mob) = lp.lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -93,13 +92,13 @@ pub trait EntityInitializationCommonGameExt1<'__sg>: crate::game::SideGame<'__sg
     }
 
     /// `initialize_entity` for a holder whose attachments are about to be read.
-    fn initialize_entity_on_access(&mut self, holder: Holder) {
+    fn initialize_entity_on_access(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, holder: Holder) {
         if !mod_api::__private::listened(mod_api::HookId::EntityConstructing) {
             return;
         }
         match holder {
             Holder::Entity(id) => {
-                let Some(kind) = self.entity(id).and_then(|entity| {
+                let Some(kind) = self.entity(lp, id).and_then(|entity| {
                     self.entity_kind(entity)?
                         .id(crate::game::SideAtRef::as_host(&self.at_ref(lp)))
                 }) else {

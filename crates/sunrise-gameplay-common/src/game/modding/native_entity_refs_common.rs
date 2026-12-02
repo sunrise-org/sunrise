@@ -74,44 +74,44 @@ impl crate::game::CommonGame<'_> {
 
 pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// What a handle names for a read that works on both sides.
-    fn native_entity_read_target(&self, entity: EntityRef) -> Option<Target> {
-        self.native_entity_visit_target(entity).ok()
+    fn native_entity_read_target(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<Target> {
+        self.native_entity_visit_target(lp, entity).ok()
     }
 
     /// The entity `id` as a handle for the `entity_*` methods.
-    fn entity(&self, id: u32) -> Option<EntityRef> {
+    fn entity(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> Option<EntityRef> {
         let entity = EntityRef::new(self.native_lifecycle.epoch()?, id);
         let found = if self.is_logical_server() {
-            self.native_entity_target(entity)
-                .is_some_and(|target| self.entity_target_accessible(target))
+            self.native_entity_target(lp, entity)
+                .is_some_and(|target| self.entity_target_accessible(lp, target))
         } else {
-            self.native_entity_read_target(entity).is_some()
+            self.native_entity_read_target(lp, entity).is_some()
                 || self.side_native_client_tracked(entity).is_some()
         };
         found.then_some(entity)
     }
 
     /// Whether the entity is made of parts that are entities of their own (`Entity.isMultipartEntity`).
-    fn entity_is_multipart(&self, entity: EntityRef) -> Option<bool> {
+    fn entity_is_multipart(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<bool> {
         Some(matches!(
-            self.native_entity_read_target(entity)?,
+            self.native_entity_read_target(lp, entity)?,
             Target::Dragon(_)
         ))
     }
 
     /// `Entity.getPickResult` of the entity, on the side that holds it.
-    fn entity_pick_result(&self, entity: EntityRef) -> Option<ItemStack> {
-        self.native_entity_read_target(entity)?;
-        self.pick_result_of(crate::game::entity_ids::wire_entity_id(entity.id()))
+    fn entity_pick_result(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<ItemStack> {
+        self.native_entity_read_target(lp, entity)?;
+        self.pick_result_of(lp, crate::game::entity_ids::wire_entity_id(entity.id()))
     }
 
     /// `IEntityExtension.getParts` in `EnderDragon.getSubEntities` order.
     fn entity_visit_parts(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         entity: EntityRef,
         visit: &mut dyn FnMut(EntityRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, EntityReadError> {
-        let Target::Dragon(id) = self.native_entity_visit_target(entity)? else {
+        let Target::Dragon(id) = self.native_entity_visit_target(lp, entity)? else {
             return Ok(ControlFlow::Continue(()));
         };
         // Project the eight part handles together before calling the visitor on any of them.
@@ -119,7 +119,7 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         for (offset, part) in (1..).zip(&mut parts) {
             *part = id
                 .checked_add(offset)
-                .and_then(|id| self.entity(id))
+                .and_then(|id| self.entity(lp, id))
                 .ok_or(EntityReadError::Unavailable)?;
         }
         Ok(parts.into_iter().try_for_each(visit))
@@ -270,7 +270,7 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// (`BlockGetter.clip` / `BlockGetter.clipWithInteractionOverride`) in the resident world
     /// `native_level_view_world` reads. See [`Self::level_clip_ray`].
     fn level_clip(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         from: [f64; 3],
         to: [f64; 3],
@@ -279,7 +279,7 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         context: CollisionContext,
     ) -> Result<ClipOutcome, ClipError> {
         Ok(
-            match self.level_clip_ray(level, from, to, blocks, fluids, context)? {
+            match self.level_clip_ray(lp, level, from, to, blocks, fluids, context)? {
                 ClipRay::Reached(hit) if hit.miss => ClipOutcome::Miss,
                 ClipRay::Reached(hit) => ClipOutcome::Hit(hit),
                 ClipRay::Unloaded(at) => ClipOutcome::Unloaded { at },
@@ -289,7 +289,7 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Run a ray with no traversal cell cap or length limit against shapes and fluids.
     fn level_clip_ray(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         from: [f64; 3],
         to: [f64; 3],
@@ -313,7 +313,7 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 None,
             ),
             CollisionContext::Entity(entity) => self
-                .with_clip_entity(entity, |shape_context, subject| {
+                .with_clip_entity(lp, entity, |shape_context, subject| {
                     self.clip_in_world(world, (from, to), (blocks, fluids), shape_context, subject)
                 })
                 .ok_or(ClipError::StaleLevel)?,
@@ -323,7 +323,7 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Hand `f` the collision context and powder-snow facts of the entity a handle names.
     fn with_clip_entity<R>(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         entity: EntityRef,
         f: impl FnOnce(
             sunrise_world::collision_context::CollisionContext<'_>,
@@ -331,7 +331,7 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         ) -> R,
     ) -> Option<R> {
         use super::entity::with_entity;
-        let target = self.native_entity_read_target(entity)?;
+        let target = self.native_entity_read_target(lp, entity)?;
         if let Some(body) = self.side_native_player_body(target) {
             let context = sunrise_sim::motion::player_context(
                 entity.id(),
@@ -341,9 +341,9 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             );
             return Some(f(context, Some(body.powder_snow_subject())));
         }
-        if let Some(handle) = self.native_walk_entity(entity.id()) {
+        if let Some(handle) = self.native_walk_entity(&lp.common, entity.id()) {
             let tags = &self.items().entity_type_tags;
-            return Some(with_entity!(self, handle, e => {
+            return Some(with_entity!(lp.common, handle, e => {
                 let (context, subject) =
                     super::entity::Entity::support_collision(e, tags);
                 f(context, subject)
@@ -533,12 +533,12 @@ impl<'__sg, G: crate::game::SideGame<'__sg>> NativeEntityRefsCommonGameExt1<'__s
 
 pub trait NativeEntityRefsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     /// The id of the entity `t` rides, if it rides one.
-    fn native_vehicle_id(&self, t: Target) -> Option<u32> {
+    fn native_vehicle_id(&self, lp: &crate::game::Turn<Self::TurnSide>, t: Target) -> Option<u32> {
         match t {
-            Target::Player => self.pl.riding,
+            Target::Player => lp.common.pl.riding,
             Target::Guest(conn) => self.command_guest(conn)?.vehicle,
-            Target::Mob(id) => self.mob_object(id).filter(|m| !m.removed)?.extra.mount,
-            Target::General(id) => self.general_row(id)?.mount,
+            Target::Mob(id) => self.mob_object(&lp.common, id).filter(|m| !m.removed)?.extra.mount,
+            Target::General(id) => self.general_row(&lp.common, id)?.mount,
             _ => None,
         }
     }
@@ -547,7 +547,7 @@ impl<'__sg, G: crate::game::SideGame<'__sg>> NativeEntityRefsCommonGameExt2<'__s
 
 pub trait NativeEntityRefsCommonGameExt3<'__sg>: crate::game::SideGame<'__sg> {
     fn native_kind_for_physical_read<'a>(
-        &'a self,
+        &'a self, lp: &'a crate::game::Turn<Self::TurnSide>,
         entity: EntityRef,
         target: Option<Target>,
     ) -> Option<&'a str>
@@ -555,7 +555,7 @@ pub trait NativeEntityRefsCommonGameExt3<'__sg>: crate::game::SideGame<'__sg> {
         '__sg: 'a,
     {
         match target {
-            Some(target) => self.native_entity_kind_name(target),
+            Some(target) => self.native_entity_kind_name(lp, target),
             None => self
                 .side_native_client_tracked(entity)
                 .map(|(kind, _)| kind)
@@ -570,14 +570,14 @@ pub trait NativeEntityRefsCommonGameExt3<'__sg>: crate::game::SideGame<'__sg> {
 impl<'__sg, G: crate::game::SideGame<'__sg>> NativeEntityRefsCommonGameExt3<'__sg> for G {}
 
 pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
-    fn native_entity_kind_key(&self, target: Target) -> Option<EntityTypeKey> {
+    fn native_entity_kind_key(&self, lp: &crate::game::Turn<Self::TurnSide>, target: Target) -> Option<EntityTypeKey> {
         // A living entity's type key was resolved with the accepted resources; other kinds
         // resolve their name.
         let keys = self.res.living_type_keys();
         match target {
             Target::Player | Target::Guest(_) => keys.player,
             Target::Mob(id) => {
-                self.lv
+                lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -588,12 +588,12 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
             Target::Stand(_) => keys.armor_stand,
             Target::Dragon(_) | Target::DragonPart(_) => keys.ender_dragon,
             target => {
-                mod_api::__private::resolved_entity_type_key(self.native_entity_kind_name(target)?)
+                mod_api::__private::resolved_entity_type_key(self.native_entity_kind_name(lp, target)?)
             }
         }
     }
 
-    fn native_entity_kind_name<'__loan>(&'__loan self, target: Target) -> Option<&'__loan str>
+    fn native_entity_kind_name<'__loan>(&'__loan self, lp: &'__loan crate::game::Turn<Self::TurnSide>, target: Target) -> Option<&'__loan str>
     where
         '__sg: '__loan,
     {
@@ -601,23 +601,21 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
             Target::Player | Target::Guest(_) => super::native_living_body::PLAYER,
             Target::Mob(id) => {
                 super::native_living_body::body_kind_name(sunrise_sim::health::LivingBody::Mob(
-                    self.lv.entities.mobs.iter().find(|mob| mob.core.id == id)?,
+                    lp.common.lv.entities.mobs.iter().find(|mob| mob.core.id == id)?,
                 ))
             }
             Target::Item(_) => "minecraft:item",
             Target::Orb(_) => "minecraft:experience_orb",
-            Target::Projectile(id) => self
-                .lv
+            Target::Projectile(id) => lp.common.lv
                 .entities
                 .projectiles
                 .iter()
                 .find(|p| p.core.id == id)?
                 .entity_type(),
             Target::Stand(_) => super::native_living_body::ARMOR_STAND,
-            Target::General(id) => self.general_kind(id)?,
+            Target::General(id) => self.general_kind(lp, id)?,
             Target::Frame(id) => {
-                if self
-                    .lv
+                if lp.common.lv
                     .entities
                     .item_frames
                     .iter()
@@ -629,15 +627,13 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
                 }
             }
             Target::Painting(_) => "minecraft:painting",
-            Target::Boat(id) => self
-                .lv
+            Target::Boat(id) => lp.common.lv
                 .entities
                 .boats
                 .iter()
                 .find(|b| b.core.id == id)?
                 .entity_type_name(),
-            Target::Cart(id) => self
-                .lv
+            Target::Cart(id) => lp.common.lv
                 .entities
                 .carts
                 .iter()
@@ -666,16 +662,16 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `Entity.getPistonPushReaction`; only the armor stand's override depends on instance state.
     fn entity_piston_push_reaction(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         entity: EntityRef,
     ) -> Result<Option<PushReaction>, LevelReadError> {
         use super::api_values::api_push_reaction;
         use super::entity::{Entity, with_entity};
         use super::general::general_type_catalog;
 
-        let target = self.native_entity_read_target(entity);
-        if let Some(handle) = target.and_then(|_| self.native_walk_entity(entity.id())) {
-            let reaction = with_entity!(self, handle, row => row.get_piston_push_reaction());
+        let target = self.native_entity_read_target(lp, entity);
+        if let Some(handle) = target.and_then(|_| self.native_walk_entity(&lp.common, entity.id())) {
+            let reaction = with_entity!(lp.common, handle, row => row.get_piston_push_reaction());
             return Ok(Some(api_push_reaction(reaction)));
         }
         if let Some(slot) = self.side_native_client_general_type_slot(entity) {
@@ -690,7 +686,7 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
             return Ok(Some(api_push_reaction(mob.get_piston_push_reaction())));
         }
         Ok(self
-            .native_kind_for_physical_read(entity, target)
+            .native_kind_for_physical_read(lp, entity, target)
             .map(|kind| match kind {
                 // These kinds have no Entity body for the engine's piston to push.
                 "minecraft:marker"
@@ -704,9 +700,9 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
             }))
     }
 
-    fn entity_is_hanging(&self, entity: EntityRef) -> Result<Option<bool>, LevelReadError> {
+    fn entity_is_hanging(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Result<Option<bool>, LevelReadError> {
         Ok(self
-            .native_kind_for_physical_read(entity, self.native_entity_read_target(entity))
+            .native_kind_for_physical_read(lp, entity, self.native_entity_read_target(lp, entity))
             .map(|kind| {
                 matches!(
                     kind,
@@ -746,14 +742,14 @@ pub fn clip_entity_ray(
 
 pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
     /// What a handle names now, or None for a stale or foreign one.
-    fn native_entity_target(&self, entity: EntityRef) -> Option<Target> {
-        self.native_entity_target_with_location(entity)
+    fn native_entity_target(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<Target> {
+        self.native_entity_target_with_location(lp, entity)
             .map(|(target, _)| target)
     }
 
     /// The server entity read boundary, distinguishing absent handles from parked bodies.
-    fn native_server_entity_target(&self, entity: EntityRef) -> Result<Target, EntityReadError> {
-        self.resolve_server_entity_in(entity, self.lv.dim.key())
+    fn native_server_entity_target(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Result<Target, EntityReadError> {
+        self.resolve_server_entity_in(entity, lp.common.lv.dim.key())
             .map(|(target, _)| target)
     }
 
@@ -806,37 +802,37 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Resolve the handle and return its resident location, if admitted to the level.
     fn native_entity_target_with_location(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         entity: EntityRef,
     ) -> Option<(Target, Option<Location>)> {
-        self.resolve_server_entity_in(entity, self.lv.dim.key())
+        self.resolve_server_entity_in(entity, lp.common.lv.dim.key())
             .ok()
     }
 
     /// Resolve an entity handle for a visitor query on either side.
-    fn native_entity_visit_target(&self, entity: EntityRef) -> Result<Target, EntityReadError> {
+    fn native_entity_visit_target(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Result<Target, EntityReadError> {
         if self.is_logical_server() {
-            self.native_server_entity_target(entity)
+            self.native_server_entity_target(lp, entity)
         } else {
             self.side_native_client_entity_body_target(entity)
         }
     }
 
     /// Whether a world position sits in an accessible entity section.
-    fn entity_position_accessible(&self, pos: [f64; 3]) -> bool {
-        entity_section_accessible(&self.lv.world.chunks, pos)
+    fn entity_position_accessible(&self, lp: &crate::game::Turn<Self::TurnSide>, pos: [f64; 3]) -> bool {
+        entity_section_accessible(&lp.common.lv.world.chunks, pos)
     }
 
     /// Whether `target` is discoverable through `LevelEntityGetter`.
-    fn entity_target_accessible(&self, target: Target) -> bool {
+    fn entity_target_accessible(&self, lp: &crate::game::Turn<Self::TurnSide>, target: Target) -> bool {
         match target {
             Target::Player | Target::Guest(_) => true,
-            Target::DragonPart(_) => self.lv.entities.dragon.as_ref().is_some_and(|d| {
-                self.entity_position_accessible([d.position.x, d.position.y, d.position.z])
+            Target::DragonPart(_) => lp.common.lv.entities.dragon.as_ref().is_some_and(|d| {
+                self.entity_position_accessible(lp, [d.position.x, d.position.y, d.position.z])
             }),
             _ => self
                 .side_server_target_position(target)
-                .is_some_and(|pos| self.entity_position_accessible(pos)),
+                .is_some_and(|pos| self.entity_position_accessible(lp, pos)),
         }
     }
 
@@ -906,12 +902,12 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `ItemStack.getDestroySpeed` of `tool` on the block at `pos`.
     fn level_block_break_speed(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         pos: [i32; 3],
         tool: Option<&ItemStack>,
     ) -> Option<f32> {
-        let world = self.native_level_read_world(level)?;
+        let world = self.native_level_read_world(lp, level)?;
         if !world.loaded(pos[0], pos[2]) || !world.shape.contains_y(pos[1]) {
             return None;
         }
@@ -924,14 +920,14 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
     /// including shapes published by local block entities. None for unavailable
     /// levels, unloaded or out-of-height blocks, or a shape query error.
     fn level_block_face_sturdy(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         pos: [i32; 3],
         face: BlockFace,
         support: mod_api::SupportType,
     ) -> Option<bool> {
         crate::game::native_world_read_common::block_face_sturdy(
-            self.native_level_read_world(level)?,
+            self.native_level_read_world(lp, level)?,
             self.res.behaviours(),
             self.res.collision(),
             pos,
@@ -942,8 +938,8 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
 
     /// The entity's yaw and pitch in degrees (`Entity.getYRot`, `getXRot`); 0
     /// for the kinds that don't turn. API 373.
-    fn entity_rotation(&self, entity: EntityRef) -> Option<[f32; 2]> {
-        Some(self.target_rotation(self.native_entity_read_target(entity)?))
+    fn entity_rotation(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<[f32; 2]> {
+        Some(self.target_rotation(lp, self.native_entity_read_target(lp, entity)?))
     }
 
     /// A mob of this game that is resident in a loaded level other than the
@@ -982,20 +978,20 @@ pub trait NativeEntityRefsCommonGameExt6<'__sg>: crate::game::SideGame<'__sg> {
     /// The entity as a vanilla Mob: a mob or the ender dragon. Players, armor
     /// stands, stale handles and clients are rejected. Mobs taken out for
     /// ticking are unavailable (a #29 follow-up).
-    fn mob(&self, entity: EntityRef) -> Option<MobRef> {
-        match self.native_entity_target(entity)? {
+    fn mob(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<MobRef> {
+        match self.native_entity_target(lp, entity)? {
             Target::Mob(_) | Target::Dragon(_) => Some(MobRef::new(entity)),
             _ => None,
         }
     }
 
     /// The existing portal decision for an available mob in the current level.
-    fn mob_can_use_portal(&self, mob: MobRef) -> Option<bool> {
-        let Target::Mob(id) = self.native_entity_target(mob.entity())? else {
+    fn mob_can_use_portal(&self, lp: &crate::game::Turn<Self::TurnSide>, mob: MobRef) -> Option<bool> {
+        let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
-        let mob = self.lv.entities.mobs.iter().find(|m| m.core.id == id)?;
-        Some(self.mob_portal_eligible(mob))
+        let mob = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id)?;
+        Some(self.mob_portal_eligible(lp, mob))
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> NativeEntityRefsCommonGameExt6<'__sg> for G {}
@@ -1006,7 +1002,7 @@ pub trait NativeEntityRefsCommonGameExt7<'__sg>: crate::game::SideGame<'__sg> {
     /// @API:client_entity_refs@), from the custom name the server synced
     /// (`Entity.DATA_CUSTOM_NAME`) and a player's profile name. API
     /// 386.
-    fn entity_name(&self, entity: EntityRef) -> Option<String> {
+    fn entity_name(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<String> {
         if let Some(slot) = self.side_native_client_general_type_slot(entity) {
             let name = match self.side_client_entity_custom_name(entity).flatten() {
                 Some(name) => sunrise_game_data::scoreboard::remove_click_events(&name).plain(),
@@ -1021,14 +1017,13 @@ pub trait NativeEntityRefsCommonGameExt7<'__sg>: crate::game::SideGame<'__sg> {
             };
             return Some(name);
         }
-        let t = self.native_entity_read_target(entity)?;
+        let t = self.native_entity_read_target(lp, entity)?;
         if let Some(result) = self.side_level_player_name(entity) {
             if let Some(name) = result.ok()? {
                 return Some(name.to_owned());
             }
             if let Target::Stand(id) = t
-                && let Some(name) = self
-                    .lv
+                && let Some(name) = lp.common.lv
                     .entities
                     .armor_stands
                     .iter()
@@ -1038,29 +1033,28 @@ pub trait NativeEntityRefsCommonGameExt7<'__sg>: crate::game::SideGame<'__sg> {
                 return Some(name.plain());
             }
         }
-        Some(self.target_name(t).plain())
+        Some(self.target_name(lp, t).plain())
     }
 
     /// `Entity.getCustomName`: the name `setCustomName` gave the entity, as stored (no click
     /// events removed), or None.
-    fn entity_custom_name(&self, entity: EntityRef) -> Option<sunrise_game_data::text::Text> {
+    fn entity_custom_name(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<sunrise_game_data::text::Text> {
         let decode = sunrise_sim::entity_nbt::decode_custom_name_text;
         if let Some(name) = self.side_client_entity_custom_name(entity) {
             return name;
         }
-        match self.native_entity_read_target(entity)? {
+        match self.native_entity_read_target(lp, entity)? {
             Target::Player | Target::Guest(_) => None,
             Target::Mob(id) => {
-                let mob = self.lv.entities.mobs.iter().find(|m| m.core.id == id)?;
+                let mob = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id)?;
                 mob.custom_name_text.clone().or_else(|| {
                     mob.custom_name
                         .as_deref()
                         .map(sunrise_game_data::text::Text::literal)
                 })
             }
-            Target::General(id) => self.lv.entities.general.row(id)?.custom_name.clone(),
-            Target::Stand(id) => self
-                .lv
+            Target::General(id) => lp.common.lv.entities.general.row(id)?.custom_name.clone(),
+            Target::Stand(id) => lp.common.lv
                 .entities
                 .armor_stands
                 .iter()
@@ -1068,7 +1062,7 @@ pub trait NativeEntityRefsCommonGameExt7<'__sg>: crate::game::SideGame<'__sg> {
                 .custom_name
                 .clone(),
             Target::Frame(id) => decode(
-                self.lv
+                lp.common.lv
                     .entities
                     .item_frames
                     .iter()
@@ -1077,7 +1071,7 @@ pub trait NativeEntityRefsCommonGameExt7<'__sg>: crate::game::SideGame<'__sg> {
                     .as_ref()?,
             ),
             Target::Bolt(id) => decode(
-                self.lv
+                lp.common.lv
                     .entities
                     .bolts
                     .iter()
@@ -1086,7 +1080,7 @@ pub trait NativeEntityRefsCommonGameExt7<'__sg>: crate::game::SideGame<'__sg> {
                     .as_ref()?,
             ),
             Target::Cushion(id) => decode(
-                self.lv
+                lp.common.lv
                     .entities
                     .cushions
                     .iter()
@@ -1094,18 +1088,17 @@ pub trait NativeEntityRefsCommonGameExt7<'__sg>: crate::game::SideGame<'__sg> {
                     .custom_name
                     .as_ref()?,
             ),
-            Target::Falling(id) => self
-                .lv
+            Target::Falling(id) => lp.common.lv
                 .entities
                 .falling
                 .iter()
                 .find(|f| f.core.id == id)
                 .and_then(|f| f.saved.as_ref())
                 .and_then(|saved| saved.1.get("CustomName"))
-                .or_else(|| self.persist_raw(id)?.get("CustomName"))
+                .or_else(|| self.persist_raw(&lp.common, id)?.get("CustomName"))
                 .and_then(decode),
             t => decode(
-                self.persist_raw(crate::game::commands_common::target_id(t)?)?
+                self.persist_raw(&lp.common, crate::game::commands_common::target_id(t)?)?
                     .get("CustomName")?,
             ),
         }

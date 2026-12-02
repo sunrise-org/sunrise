@@ -97,10 +97,10 @@ impl Journal {
 /// effects through the existing After variants and root publisher.
 pub trait ActionHost {
     fn identity(&self) -> Identity;
-    fn residence(&self, holder: EntityRef) -> Residence;
+    fn residence(&self, lp: &crate::game::CommonTurn, holder: EntityRef) -> Residence;
     fn has_transaction(&self) -> bool;
     fn menu_busy(&self, menu: MenuId) -> bool;
-    fn open_action(&mut self, menu: MenuId) -> TransactionFrame;
+    fn open_action(&mut self, lp: &mut crate::game::CommonTurn, menu: MenuId) -> TransactionFrame;
     fn action_is_current(&self, savepoint: TransactionFrame, menu: MenuId) -> bool;
     fn close_action(&mut self, savepoint: TransactionFrame, commit: bool);
     fn journal(&mut self) -> &mut Journal;
@@ -144,14 +144,12 @@ impl<'g, S: crate::game::SideGame<'g>> ActionHost for GameHost<'_, 'g, S> {
         identity
     }
 
-    fn residence(&self, holder: EntityRef) -> Residence {
+    fn residence(&self, lp: &crate::game::Turn<S::TurnSide>, holder: EntityRef) -> Residence {
         if self.game.native_lifecycle.epoch() != Some(holder.epoch()) {
             return Residence::Missing;
         }
         // The body in place is the acting player's, whoever it is: it is here by being in place.
-        if self
-            .game
-            .pl
+        if lp.common.pl
             .player
             .as_ref()
             .is_some_and(|body| u32::try_from(body.entity_id) == Ok(holder.id()))
@@ -172,8 +170,8 @@ impl<'g, S: crate::game::SideGame<'g>> ActionHost for GameHost<'_, 'g, S> {
             .any(|level| level.action.as_ref().is_some_and(|a| a.menu == menu))
     }
 
-    fn open_action(&mut self, menu: MenuId) -> TransactionFrame {
-        let frame = self.game.open_storage_transaction();
+    fn open_action(&mut self, lp: &mut crate::game::Turn<S::TurnSide>, menu: MenuId) -> TransactionFrame {
+        let frame = self.game.open_storage_transaction(lp);
         self.game.transactions.last_mut().unwrap().action = Some(ActiveAction::new(menu));
         frame
     }

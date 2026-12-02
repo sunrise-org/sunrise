@@ -40,12 +40,12 @@ pub trait SprintGameExt<'g>: crate::game::SideGame<'g> {
     /// `LocalPlayer.isSprintingPossible` asks about shallow water only once
     /// its earlier checks pass. A sprint setter can precede a second query.
     fn player_sprint_tick(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         keys: sprint::Keys,
         window: i32,
         vehicle_sprint: Option<(bool, bool)>,
     ) -> sunrise_game_data::Result<()> {
-        let Some(player) = self.pl.player.as_mut() else {
+        let Some(player) = lp.common.pl.player.as_mut() else {
             return Ok(());
         };
         if !mod_api::__private::listened(mod_api::HookId::CanStartSwimming) {
@@ -71,8 +71,7 @@ pub trait SprintGameExt<'g>: crate::game::SideGame<'g> {
             |game, vanilla| {
                 // Only water has a swimmable fluid type in the current fluid table.
                 vanilla
-                    || (game
-                        .pl
+                    || (lp.common.pl
                         .player
                         .as_ref()
                         .is_some_and(|p| p.fluid_height(sunrise_sim::motion::WATER) > 0.0)
@@ -80,14 +79,14 @@ pub trait SprintGameExt<'g>: crate::game::SideGame<'g> {
                             == Some(false))
             },
             |game, value| {
-                game.pl
+                lp.common.pl
                     .player
                     .as_mut()
                     .expect("sprint owns the player")
                     .set_sprinting(value)
             },
         );
-        self.pl
+        lp.common.pl
             .player
             .as_mut()
             .expect("sprint owns the player")

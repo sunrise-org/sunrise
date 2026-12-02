@@ -481,28 +481,28 @@ pub fn container_keep(signal: i32, loot_pending: bool, in_water: bool) -> f64 {
 impl crate::game::CommonGame<'_> {
     /// `positionRider` for the mobs in minecarts: each sits on the cart's
     /// passenger attachment, less its own vehicle attachment.
-    pub fn seat_cart_mobs(&mut self, riding: &crate::game::passengers_common::Riders) {
-        for i in 0..self.lv.entities.carts.len() {
-            let id = self.lv.entities.carts[i].core.id;
+    pub fn seat_cart_mobs(&mut self, lp: &mut crate::game::CommonTurn, riding: &crate::game::passengers_common::Riders) {
+        for i in 0..lp.lv.entities.carts.len() {
+            let id = lp.lv.entities.carts[i].core.id;
             let Some(js) = riding.get(&id) else {
                 continue;
             };
             let (pos, prev) = (
-                self.lv.entities.carts[i].core.position,
-                self.lv.entities.carts[i].previous,
+                lp.lv.entities.carts[i].core.position,
+                lp.lv.entities.carts[i].previous,
             );
-            let cart_box = self.lv.entities.carts[i].bounds();
+            let cart_box = lp.lv.entities.carts[i].bounds();
             let seats: Vec<(usize, f64, f64)> = js
                 .iter()
                 .map(|&j| {
-                    let m = &self.lv.entities.mobs[j];
+                    let m = &lp.lv.entities.mobs[j];
                     // Minecart's box is 0.98 wide.
                     let attachment = riders::vehicle_attachment(m, 0.98);
                     (j, attachment, cart_seat_offset(m.species(), attachment))
                 })
                 .collect();
             for (j, attachment, offset) in seats {
-                let m = &mut self.lv.entities.mobs[j];
+                let m = &mut lp.lv.entities.mobs[j];
                 m.seated(id, attachment, cart_box);
                 m.extra.passenger = true;
                 sunrise_sim::mobs::living::teleports::set_pos(m, cart_seat(pos, offset));
@@ -515,13 +515,12 @@ impl crate::game::CommonGame<'_> {
         }
     }
     /// Refuse a removed target before carrying its owning slot into a tick clone.
-    pub fn store_cart_back(&mut self, index: usize, cart: Minecart) -> bool {
-        !self
-            .lv
+    pub fn store_cart_back(&mut self, lp: &mut crate::game::CommonTurn, index: usize, cart: Minecart) -> bool {
+        !lp.lv
             .persist
             .removals
             .contains(&crate::game::commands_common::Target::Cart(cart.core.id))
-            && self.lv.entities.carts.store_back(index, cart)
+            && lp.lv.entities.carts.store_back(index, cart)
     }
 
     /// A chest or hopper minecart or a chest boat is about to be removed
@@ -529,57 +528,55 @@ impl crate::game::CommonGame<'_> {
     /// menu edited goes back to the vehicle, so it is what drops or travels
     /// with it, and the menu's stand-in leaves the level. A menu that is
     /// still open over it then has nothing left to take.
-    pub fn release_vehicle_container(&mut self, id: u32) {
+    pub fn release_vehicle_container(&mut self, lp: &mut crate::game::CommonTurn, id: u32) {
         let key = (i32::MAX - 15, CART_KEY_Y, id as i32);
-        self.store_cart_items(key);
-        self.lv.world.block_entities.remove(&key);
-        if self.pl.container == Some(key) {
-            self.pl.container = None;
+        self.store_cart_items(lp, key);
+        lp.lv.world.block_entities.remove(&key);
+        if lp.pl.container == Some(key) {
+            lp.pl.container = None;
         }
     }
     /// The menu of a chest or hopper minecart or a chest boat works on the
     /// vehicle's own items (`ContainerEntity`): the placeholder under `key`
     /// that the menu edits is copied back to the vehicle.
-    pub fn store_cart_items(&mut self, key: (i32, i32, i32)) {
+    pub fn store_cart_items(&mut self, lp: &mut crate::game::CommonTurn, key: (i32, i32, i32)) {
         if key.1 != CART_KEY_Y {
             return;
         }
-        let Some(BlockEntity::Chest(items)) = self.lv.world.block_entities.get(&key) else {
+        let Some(BlockEntity::Chest(items)) = lp.lv.world.block_entities.get(&key) else {
             return;
         };
         let items = items.clone();
-        if let Some(i) = self
-            .lv
+        if let Some(i) = lp.lv
             .entities
             .carts
             .iter()
             .position(|c| c.core.id as i32 == key.2)
         {
-            self.lv.entities.carts.update(i, |c| c.items = items);
-        } else if let Some(i) = self
-            .lv
+            lp.lv.entities.carts.update(i, |c| c.items = items);
+        } else if let Some(i) = lp.lv
             .entities
             .boats
             .iter()
             .position(|b| b.core.id as i32 == key.2)
         {
-            self.lv.entities.boats.update(i, |b| {
+            lp.lv.entities.boats.update(i, |b| {
                 b.items = items;
             });
         }
     }
     /// The open cart's kind when a cart container is shown.
-    pub fn open_cart_kind(&self) -> Option<CartKind> {
-        let key = self.pl.container.filter(|k| k.1 == CART_KEY_Y)?;
+    pub fn open_cart_kind(&self, lp: &crate::game::CommonTurn) -> Option<CartKind> {
+        let key = lp.pl.container.filter(|k| k.1 == CART_KEY_Y)?;
         // A chest boat's chest shows like a chest minecart's.
-        self.lv
+        lp.lv
             .entities
             .carts
             .iter()
             .find(|c| c.core.id as i32 == key.2)
             .map(|c| c.kind)
             .or_else(|| {
-                self.lv
+                lp.lv
                     .entities
                     .boats
                     .iter()
@@ -899,14 +896,14 @@ use crate::game::cart_rails::CartRailsGameExt1 as _;
 
 pub trait MinecartRailGameExt<'g>: crate::game::SideGame<'g> {
     /// `getCurrentBlockPosOrRailBelow`.
-    fn rail_block(&self, p: Vec3, improved: bool) -> [i32; 3] {
+    fn rail_block(&self, lp: &crate::game::Turn<Self::TurnSide>, p: Vec3, improved: bool) -> [i32; 3] {
         let (x, y, z) = (p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
         let below = if improved {
             (p.y - 0.1 - f64::from(1.0e-5_f32)).floor() as i32
         } else {
             y - 1
         };
-        if self.tagged_rail(self.lv.world.block(x, below, z)) {
+        if self.tagged_rail(lp.common.lv.world.block(x, below, z)) {
             [x, below, z]
         } else {
             [x, y, z]
@@ -915,9 +912,9 @@ pub trait MinecartRailGameExt<'g>: crate::game::SideGame<'g> {
 
     /// `OldMinecartBehavior.getPos`: the point on the rail under (x, y, z), on the track the
     /// rail lays for `cart`.
-    fn rail_pos(&self, cart: Option<u32>, x: f64, y: f64, z: f64) -> Option<[f64; 3]> {
-        let [xt, yt, zt] = self.rail_block(Vec3::new(x, y, z), self.minecart_improvements());
-        let rail = self.rail(cart, xt, yt, zt)?;
+    fn rail_pos(&self, lp: &crate::game::Turn<Self::TurnSide>, cart: Option<u32>, x: f64, y: f64, z: f64) -> Option<[f64; 3]> {
+        let [xt, yt, zt] = self.rail_block(lp, Vec3::new(x, y, z), self.minecart_improvements());
+        let rail = self.rail(lp, cart, xt, yt, zt)?;
         let (e0, e1) = rail.shape.exits();
         let (fx, fy, fz) = (f64::from(xt), f64::from(yt), f64::from(zt));
         let x0 = fx + 0.5 + f64::from(e0[0]) * 0.5;
@@ -955,8 +952,8 @@ impl<'g, G: crate::game::SideGame<'g>> MinecartRailGameExt<'g> for G {}
 
 pub trait CartDismountGameExt<'g>: crate::game::SideGame<'g> {
     /// Where the cart at `i` lets a player off.
-    fn cart_player_dismount_target(&self, i: usize) -> Vec3 {
-        let c = &self.lv.entities.carts[i];
+    fn cart_player_dismount_target(&self, lp: &crate::game::Turn<Self::TurnSide>, i: usize) -> Vec3 {
+        let c = &lp.common.lv.entities.carts[i];
         let (bx, by, bz) = (
             c.core.position.x.floor() as i32,
             c.core.position.y.floor() as i32,
@@ -967,9 +964,9 @@ pub trait CartDismountGameExt<'g>: crate::game::SideGame<'g> {
         'search: for dy in [0, 1, -1] {
             for (dx, dz) in dismount_offsets(face) {
                 let (x, y, z) = (bx + dx, by + dy, bz + dz);
-                let below = self.res.facts().get(self.lv.world.block(x, y - 1, z));
-                let here = self.res.facts().get(self.lv.world.block(x, y, z));
-                let head = self.res.facts().get(self.lv.world.block(x, y + 1, z));
+                let below = self.res.facts().get(lp.common.lv.world.block(x, y - 1, z));
+                let here = self.res.facts().get(lp.common.lv.world.block(x, y, z));
+                let head = self.res.facts().get(lp.common.lv.world.block(x, y + 1, z));
                 if (below.full_collision || below.legacy_solid)
                     && !here.full_collision
                     && !head.full_collision

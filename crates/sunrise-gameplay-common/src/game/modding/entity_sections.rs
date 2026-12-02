@@ -560,7 +560,7 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// this gives listeners the same position they would see at the write and
     /// preserves a listener's own position change.
     fn entity_sections_ticked_live(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         moves: &mut Vec<PositionWrite>,
         mut hint: Option<usize>,
     ) -> bool {
@@ -575,18 +575,18 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             }
             let Some(index) = hint
                 .filter(|&index| {
-                    self.lv
+                    lp.common.lv
                         .entities
                         .mobs
                         .get(index)
                         .is_some_and(|mob| mob.core.join == write.join)
                 })
-                .or_else(|| self.lv.entities.mobs.locate(write.join))
+                .or_else(|| lp.common.lv.entities.mobs.locate(write.join))
             else {
                 self.entity_section_forget(write.id);
                 continue;
             };
-            if self.lv.entities.mobs[index].removed {
+            if lp.common.lv.entities.mobs[index].removed {
                 self.entity_section_forget(write.id);
                 continue;
             }
@@ -601,20 +601,19 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             if !crossed || sections.busy {
                 continue;
             }
-            let final_position = self.lv.entities.mobs[index].core.position;
+            let final_position = lp.common.lv.entities.mobs[index].core.position;
             let staged = final_position != write.to;
             if staged {
-                self.lv
+                lp.common.lv
                     .entities
                     .mobs
                     .update(index, |mob| mob.core.position = write.to);
             }
-            let staged_stamp = self.lv.entities.mobs.stamp();
+            let staged_stamp = lp.common.lv.entities.mobs.stamp();
             self.tell_entity_sections();
-            written |= self.lv.entities.mobs.stamp() != staged_stamp;
+            written |= lp.common.lv.entities.mobs.stamp() != staged_stamp;
             if staged {
-                let restore = if self
-                    .lv
+                let restore = if lp.common.lv
                     .entities
                     .mobs
                     .get(index)
@@ -622,14 +621,14 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 {
                     Some(index)
                 } else {
-                    self.lv.entities.mobs.locate(write.join)
+                    lp.common.lv.entities.mobs.locate(write.join)
                 };
                 if let Some(index) = restore {
                     hint = Some(index);
-                    if !self.lv.entities.mobs[index].removed
-                        && self.lv.entities.mobs[index].core.position == write.to
+                    if !lp.common.lv.entities.mobs[index].removed
+                        && lp.common.lv.entities.mobs[index].core.position == write.to
                     {
-                        self.lv
+                        lp.common.lv
                             .entities
                             .mobs
                             .update(index, |mob| mob.core.position = final_position);

@@ -3,15 +3,14 @@ use super::*;
 pub trait ItemFallthroughGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Item.use after the same hand's target passed, or for a server UseItem packet.
     fn right_click_item(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         hand: Hand,
         stack: &ItemStack,
     ) -> Option<mod_api::InteractionResult> {
         if !mod_api::__private::listened(mod_api::HookId::RightClickItem) {
             return None;
         }
-        let pos = self
-            .pl
+        let pos = lp.common.pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z])?
@@ -24,7 +23,7 @@ pub trait ItemFallthroughGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             } else {
                 LogicalSide::Server
             },
-            dimension: self.lv.dim.level(),
+            dimension: lp.common.lv.dim.level(),
             pos,
             hand,
             stack: &snapshot,
@@ -35,7 +34,7 @@ pub trait ItemFallthroughGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let (mut result, mut canceled) = (mod_api::InteractionResult::Pass, false);
         self.native_right_click_item(&click, &mut result, &mut canceled);
         if canceled && instant && result.consumes_action() {
-            self.with_hand(hand, |game, lp| game.side_apply_after_use_components(stack));
+            self.with_hand(lp, hand, |game, lp| game.side_apply_after_use_components(stack));
         }
         canceled.then_some(result)
     }

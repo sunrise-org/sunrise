@@ -91,7 +91,7 @@ impl PlayerSectionScope {
 }
 
 pub trait PlayerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
-    fn player_section_scope(&self) -> Option<PlayerSectionScope> {
+    fn player_section_scope(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<PlayerSectionScope> {
         let scope = self.entity_section_scope()?;
         let id = u32::try_from(self.own_entity_id())
             .ok()
@@ -100,7 +100,7 @@ pub trait PlayerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         Some(PlayerSectionScope {
             scope,
             id,
-            body_id: self.pl.player.as_ref()?.entity_id,
+            body_id: lp.common.pl.player.as_ref()?.entity_id,
             local_player: self.local_player(),
             residency: self.entity_residency(entity),
             server: self.is_logical_server(),

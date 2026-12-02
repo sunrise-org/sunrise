@@ -3,8 +3,8 @@ use sunrise_core::position::BlockPos;
 use sunrise_level::world::World;
 
 impl crate::game::CommonGame<'_> {
-    pub fn notify_block_clients(&mut self, pos: (i32, i32, i32)) {
-        notify_block_clients(&mut self.lv.world, pos);
+    pub fn notify_block_clients(&mut self, lp: &mut crate::game::CommonTurn, pos: (i32, i32, i32)) {
+        notify_block_clients(&mut lp.lv.world, pos);
     }
 }
 

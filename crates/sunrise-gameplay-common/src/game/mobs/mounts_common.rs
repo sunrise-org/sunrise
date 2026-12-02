@@ -47,9 +47,9 @@ pub(in crate::game) fn seat_of(m: &sunrise_sim::mobs::Mob, attachment: [f64; 3])
 }
 
 impl crate::game::CommonGame<'_> {
-    pub fn mount_index(&self) -> Option<usize> {
-        let id = self.pl.riding?;
-        self.lv.entities.mobs.iter().position(|m| m.core.id == id)
+    pub fn mount_index(&self, lp: &crate::game::CommonTurn) -> Option<usize> {
+        let id = lp.pl.riding?;
+        lp.lv.entities.mobs.iter().position(|m| m.core.id == id)
     }
 
     /// `PlayerRideableJumping`: horses, camels and nautili (the dash).
@@ -57,12 +57,12 @@ impl crate::game::CommonGame<'_> {
         equine::is_equine(species) || sunrise_sim::mobs::nautilus::is_nautilus(species)
     }
 
-    pub fn charge_mount_jump(&mut self, i: usize, keys: Keys) -> f32 {
-        let saddled = self.lv.entities.mobs[i].extra.saddled()
-            && Self::jumps(self.lv.entities.mobs[i].species());
+    pub fn charge_mount_jump(&mut self, lp: &mut crate::game::CommonTurn, i: usize, keys: Keys) -> f32 {
+        let saddled = lp.lv.entities.mobs[i].extra.saddled()
+            && Self::jumps(lp.lv.entities.mobs[i].species());
         let mut jump = 0.0;
         if saddled {
-            let st = &mut self.pl.mount;
+            let st = &mut lp.pl.mount;
             if st.jump_ticks < 0 {
                 st.jump_ticks += 1;
                 if st.jump_ticks == 0 {
@@ -92,12 +92,12 @@ impl crate::game::CommonGame<'_> {
 
 pub trait MountsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `positionRider`: the player sits on the mount after it moves.
-    fn position_rider(&mut self) {
-        let Some(i) = self.mount_index() else {
+    fn position_rider(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        let Some(i) = self.mount_index(&lp.common) else {
             return;
         };
         let (mob_id, is_happy_ghast) = {
-            let m = &self.lv.entities.mobs[i];
+            let m = &lp.common.lv.entities.mobs[i];
             (m.core.id, m.species() == Species::HappyGhast)
         };
         let seat_index = if is_happy_ghast {
@@ -105,7 +105,7 @@ pub trait MountsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         } else {
             0
         };
-        let m = &self.lv.entities.mobs[i];
+        let m = &lp.common.lv.entities.mobs[i];
         let mut at = if sunrise_sim::mobs::camel::is_camel(m.species()) {
             seat_of(m, sunrise_sim::mobs::camel::passenger_attachment(m))
         } else {
@@ -120,9 +120,9 @@ pub trait MountsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let rear = turned(equine::rear_offset(m), m.yaw);
         at = Vec3::new(at.x + rear.x, at.y + rear.y, at.z + rear.z);
         let common = self.common_mut();
-        let first = common.posed_rider != common.pl.riding;
-        common.posed_rider = common.pl.riding;
-        if let Some(p) = common.pl.player.as_mut() {
+        let first = common.posed_rider != lp.common.pl.riding;
+        common.posed_rider = lp.common.pl.riding;
+        if let Some(p) = lp.common.pl.player.as_mut() {
             common.previous_position = if first { at } else { p.position };
             p.position = at;
             p.velocity = Vec3::ZERO;

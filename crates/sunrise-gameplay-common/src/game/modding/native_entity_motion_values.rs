@@ -35,9 +35,9 @@ pub fn corners(b: Aabb) -> [[f64; 3]; 2] {
 
 impl crate::game::CommonGame<'_> {
     /// The simulated entity (one of the shared entity walk's lists) with `id`.
-    pub fn native_walk_entity(&self, id: u32) -> Option<EntityHandle> {
-        self.entity_handles()
-            .find(|h| with_entity!(self, *h, e => e.id() == id))
+    pub fn native_walk_entity(&self, lp: &crate::game::CommonTurn, id: u32) -> Option<EntityHandle> {
+        self.entity_handles(lp)
+            .find(|h| with_entity!(lp, *h, e => e.id() == id))
     }
 }
 
@@ -55,10 +55,10 @@ pub trait NativeEntityMotionValuesGameExt1<'__sg>: crate::game::SideGame<'__sg> 
     }
 
     /// Whether the entity stands on a block (`Entity.onGround`). API 379.
-    fn entity_on_ground(&self, entity: EntityRef) -> Option<bool> {
-        let t = self.native_entity_read_target(entity)?;
+    fn entity_on_ground(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<bool> {
+        let t = self.native_entity_read_target(lp, entity)?;
         if t == Target::Player
-            && let Some(p) = self.pl.player.as_ref()
+            && let Some(p) = lp.common.pl.player.as_ref()
         {
             return Some(p.ground.on_ground);
         }
@@ -71,16 +71,16 @@ pub trait NativeEntityMotionValuesGameExt1<'__sg>: crate::game::SideGame<'__sg> 
             return Some(on_ground);
         }
         Some(
-            self.native_walk_entity(entity.id())
-                .is_some_and(|h| with_entity!(self, h, e => e.on_ground())),
+            self.native_walk_entity(&lp.common, entity.id())
+                .is_some_and(|h| with_entity!(lp.common, h, e => e.on_ground())),
         )
     }
 
     /// The unit vector that points up out of the entity's head
     /// (`Entity.getUpVector`): its view vector turned a quarter of a turn
     /// toward the zenith.
-    fn entity_up_vector(&self, entity: EntityRef) -> Option<[f64; 3]> {
-        let [yaw, pitch] = self.entity_rotation(entity)?;
+    fn entity_up_vector(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<[f64; 3]> {
+        let [yaw, pitch] = self.entity_rotation(lp, entity)?;
         Some(turned_view_vector(yaw, pitch, -90.0))
     }
 }

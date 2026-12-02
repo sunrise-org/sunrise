@@ -661,16 +661,16 @@ pub struct BonemealAsk {
 impl crate::game::CommonGame<'_> {
     /// A mod block's container at `key` opens its menu: its slots grown to
     /// the menu's. False for any other block.
-    pub fn open_mod_menu(&mut self, key: Pos) -> bool {
-        let state = self.lv.world.block(key.0, key.1, key.2).0;
-        let Some(c) = self.lv.world.block_entities.mod_container(state) else {
+    pub fn open_mod_menu(&mut self, lp: &mut crate::game::CommonTurn, key: Pos) -> bool {
+        let state = lp.lv.world.block(key.0, key.1, key.2).0;
+        let Some(c) = lp.lv.world.block_entities.mod_container(state) else {
             return false;
         };
         let slots = c.slots;
         if c.menu.is_none() {
             return false;
         }
-        let Some(BlockEntity::Mod(m)) = self.lv.world.block_entities.get_mut(&key) else {
+        let Some(BlockEntity::Mod(m)) = lp.lv.world.block_entities.get_mut(&key) else {
             return false;
         };
         if m.items.len() < slots {
@@ -679,9 +679,9 @@ impl crate::game::CommonGame<'_> {
         true
     }
     /// The menu type of the mod container at `key`, if it has one.
-    pub fn mod_menu_at(&self, key: Pos) -> Option<&'static str> {
-        let state = self.lv.world.block(key.0, key.1, key.2).0;
-        let c = self.lv.world.block_entities.mod_container(state)?;
+    pub fn mod_menu_at(&self, lp: &crate::game::CommonTurn, key: Pos) -> Option<&'static str> {
+        let state = lp.lv.world.block(key.0, key.1, key.2).0;
+        let c = lp.lv.world.block_entities.mod_container(state)?;
         mod_menu(c.menu.as_deref()?).map(|(menu, _)| menu)
     }
 }
@@ -690,7 +690,7 @@ impl crate::game::CommonGame<'_> {
 pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The chosen phase's broadcast event, before its scoped behaviour.
     fn use_item_on_block(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         hit: &super::Hit,
         hand: Hand,
         stack: Option<&ItemStack>,
@@ -700,7 +700,7 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return None;
         }
         let snapshot = stack.try_into_api().ok()?;
-        let click = self.block_click(hit, hand, snapshot.as_ref());
+        let click = self.block_click(lp, hit, hand, snapshot.as_ref());
         let (mut result, mut canceled) = (mod_api::InteractionResult::TryWithEmptyHand, false);
         self.native_use_item_on_block(&click, phase, &mut result, &mut canceled);
         if !canceled {
@@ -710,7 +710,7 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             && result.consumes_action()
             && let Some(stack) = stack
         {
-            self.with_hand(hand, |game, lp| {
+            self.with_hand(lp, hand, |game, lp| {
                 game.side_award_stat("used", &stack.item, 1);
                 game.side_apply_after_use_components(stack);
             });
@@ -722,13 +722,13 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// event's `ItemBeforeBlock` phase, then the held item's Part. Canceling skips that Part.
     /// Only `Pass` continues to the block.
     fn item_use_first(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         hit: &super::Hit,
         hand: Hand,
         stack: &ItemStack,
     ) -> Result<Option<mod_api::InteractionResult>, StaleBlockClick> {
         if let Some(answer) =
-            self.use_item_on_block(hit, hand, Some(stack), UsePhase::ItemBeforeBlock)
+            self.use_item_on_block(lp, hit, hand, Some(stack), UsePhase::ItemBeforeBlock)
         {
             return Ok(Some(answer));
         }
@@ -738,9 +738,9 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let Ok(snapshot) = stack.try_into_api() else {
             return Ok(None);
         };
-        let state = self.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
-        let click = self.block_click(hit, hand, Some(&snapshot));
-        self.with_block_click_part(&click, state, Some(stack), |game, lp, answer| {
+        let state = lp.common.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        let click = self.block_click(lp, hit, hand, Some(&snapshot));
+        self.with_block_click_part(lp, &click, state, Some(stack), |game, lp, answer| {
             crate::game::native_hooks::on_item_use_first::GameHooks::native_on_item_use_first(
                 game, &snapshot, &click, answer,
             );
@@ -749,7 +749,7 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Run the captured block's selected behaviour, only if that key subscribes.
     fn predict_block_part(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         hit: &super::Hit,
         state: BlockStateId,
         hand: Hand,
@@ -767,8 +767,8 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let Ok(snapshot) = held.try_into_api() else {
             return Ok(None);
         };
-        let click = self.block_click(hit, hand, snapshot.as_ref());
-        self.with_block_click_part(&click, state, held, |game, lp, answer| match branch {
+        let click = self.block_click(lp, hit, hand, snapshot.as_ref());
+        self.with_block_click_part(lp, &click, state, held, |game, lp, answer| match branch {
             UseBranch::ItemOn => game.native_use_item_on(state, &click, answer),
             UseBranch::WithoutItem => game.native_use_without_item(state, &click, answer),
         })
@@ -794,16 +794,16 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return Ok(None);
         }
         let [x, y, z] = click.pos;
-        let selected = self.pl.selected;
+        let selected = lp.common.pl.selected;
         let epoch = self.native_lifecycle.epoch();
         let current = |game: &Self| {
             game.side_has_remote()
                 && game.native_lifecycle.epoch() == epoch
-                && game.lv.dim.level() == click.dimension
-                && game.lv.world.block(x, y, z) == state
+                && lp.common.lv.dim.level() == click.dimension
+                && lp.common.lv.world.block(x, y, z) == state
                 && match click.hand {
-                    Hand::Main => game.pl.selected == selected && game.stack_in(selected) == held,
-                    Hand::Off => game.pl.offhand.as_ref() == held,
+                    Hand::Main => lp.common.pl.selected == selected && game.stack_in(&lp.common, selected) == held,
+                    Hand::Off => lp.common.pl.offhand.as_ref() == held,
                 }
         };
         if predicting && !current(self) {
@@ -842,8 +842,8 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.with_level(|_, level, _| level.new_block_entity(name))
     }
     /// Compile static state-factory ownership once per level, including on clients.
-    fn ensure_stateful_entity_table(&mut self) {
-        if self.lv.world.block_entities.has_stateful_entity_table() {
+    fn ensure_stateful_entity_table(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        if lp.common.lv.world.block_entities.has_stateful_entity_table() {
             return;
         }
         let registry = self.pack.assets.registry;
@@ -863,11 +863,11 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 })
             })
             .collect();
-        self.lv.world.block_entities.set_stateful_entities(states);
+        lp.common.lv.world.block_entities.set_stateful_entities(states);
     }
     /// Create a block entity from an actual state using the level's creation hook.
-    fn new_block_entity_for_state(&mut self, state: BlockStateId) -> Option<BlockEntity> {
-        self.with_level(|_, level, _| level.new_block_entity_for_state(state))
+    fn new_block_entity_for_state(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, state: BlockStateId) -> Option<BlockEntity> {
+        self.with_level(lp, |_, level, _| level.new_block_entity_for_state(state))
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> SharedGameExt1<'__sg> for G {}

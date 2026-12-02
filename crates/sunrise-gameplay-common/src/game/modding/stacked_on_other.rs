@@ -205,14 +205,14 @@ pub trait StackedOnOtherGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             shared: shared.clone(),
         };
         // The action's savepoint needs a transaction to nest in: the open one, or this one.
-        let (outcome, ran) = self.storage_scope(|game, lp, _| {
+        let (outcome, ran) = self.storage_scope(lp, |game, lp, _| {
             let mut host = GameHost::new(game, identity);
             let fired = shared.clone();
-            let outcome = decision::run(
+            let outcome = decision::run(&mut lp.common, 
                 &mut host,
                 &target,
                 |_, _| PickupPlan,
-                move |host| fire(host.game, &fired, probe_carried),
+                move |host| fire(&mut lp.common, host.game, &fired, probe_carried),
             );
             // A replacement the slot's rules refused is undone with everything the listeners wrote.
             let ran = matches!(outcome, Ok(Outcome::Applied)) && !shared.refused.get();
@@ -328,7 +328,7 @@ impl Working {
 /// `AbstractContainerMenu.tryItemClickBehaviourOverride` order, lending the click's cursor and
 /// slot to each and validating what each phase did. The accepted edits are kept for the click;
 /// any bad answer refuses it.
-fn fire<'__sg, __Side: crate::game::SideGame<'__sg>>(
+fn fire<'__sg, __Side: crate::game::SideGame<'__sg>>(lp: &mut crate::game::CommonTurn, 
     game: &mut __Side,
     shared: &Shared<'_, __Side>,
     probe_carried: impl FnOnce(&mut __Side, Option<ItemStack>, Option<ItemStack>) -> bool,

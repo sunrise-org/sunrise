@@ -56,16 +56,16 @@ pub fn jukebox_signals(
 }
 
 impl crate::game::CommonGame<'_> {
-    pub fn jukebox(&self, pos: [i32; 3]) -> Option<&Jukebox> {
-        match self.lv.world.block_entities.get(&(pos[0], pos[1], pos[2])) {
+    pub fn jukebox<'a>(&self, lp: &'a crate::game::CommonTurn, pos: [i32; 3]) -> Option<&'a Jukebox> {
+        match lp.lv.world.block_entities.get(&(pos[0], pos[1], pos[2])) {
             Some(BlockEntity::Jukebox(j)) => Some(j),
             _ => None,
         }
     }
 
     /// `JukeboxBlock.HAS_RECORD`, the state both clicks are decided by.
-    pub(in crate::game) fn jukebox_has_record(&self, pos: [i32; 3]) -> bool {
-        let state = self.lv.world.block(pos[0], pos[1], pos[2]);
+    pub(in crate::game) fn jukebox_has_record(&self, lp: &crate::game::CommonTurn, pos: [i32; 3]) -> bool {
+        let state = lp.lv.world.block(pos[0], pos[1], pos[2]);
         self.pack
             .assets
             .registry
@@ -75,22 +75,21 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// `JukeboxBlock.useItemOn`: whether the jukebox at `pos` takes the click.
-    pub fn jukebox_takes(&self, pos: [i32; 3], held: Option<&ItemStack>) -> bool {
-        let state = self.lv.world.block(pos[0], pos[1], pos[2]);
+    pub fn jukebox_takes(&self, lp: &crate::game::CommonTurn, pos: [i32; 3], held: Option<&ItemStack>) -> bool {
+        let state = lp.lv.world.block(pos[0], pos[1], pos[2]);
         if &*self.res.facts().get(state).name != "minecraft:jukebox" {
             return false;
         }
-        self.jukebox_has_record(pos)
+        self.jukebox_has_record(lp, pos)
             || held.is_some_and(|stack| jukebox_playable(stack, self.res.items()).is_some())
     }
 
     /// `LevelEventHandler.notifyNearbyEntities`: parrots within three blocks dance or stop.
-    pub fn notify_record_playing(&mut self, pos: [i32; 3], playing: bool) {
+    pub fn notify_record_playing(&mut self, lp: &mut crate::game::CommonTurn, pos: [i32; 3], playing: bool) {
         let min = Vec3::new(f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2]));
         let area = Aabb::new(min, min.add_vector(Vec3::new(1.0, 1.0, 1.0)))
             .inflate(Vec3::new(3.0, 3.0, 3.0));
-        for m in self
-            .lv
+        for m in lp.lv
             .entities
             .mobs
             .iter_mut()

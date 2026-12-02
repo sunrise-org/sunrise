@@ -9,12 +9,12 @@ pub trait GameHooks<'g>: crate::game::SideGame<'g> {
     }
 
     /// Vanilla's `isNearPlayer` answer `near` for `spawner`, as a mod's `spawner_active` leaves.
-    fn spawner_active(&self, spawner: impl FnOnce() -> mod_api::Spawner, near: bool) -> bool {
+    fn spawner_active(&self, lp: &crate::game::Turn<Self::TurnSide>, spawner: impl FnOnce() -> mod_api::Spawner, near: bool) -> bool {
         if !mod_api::__private::listened(mod_api::HookId::SpawnerActive) {
             return near;
         }
         let mut active = near;
-        self.native_spawner_active(self.lv.dim.id(), spawner(), &mut active);
+        self.native_spawner_active(lp.common.lv.dim.id(), spawner(), &mut active);
         active
     }
 }

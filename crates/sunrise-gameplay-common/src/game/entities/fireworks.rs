@@ -420,29 +420,29 @@ pub trait FireworksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// player: half a block out towards the hand holding the rocket while
     /// gliding, zero otherwise. A rocket only in the offhand is in the arm
     /// opposite the main one.
-    fn rocket_hand_angle(&self) -> [f64; 3] {
-        if !self.pl.player.as_ref().is_some_and(|p| p.fall_flying) {
+    fn rocket_hand_angle(&self, lp: &crate::game::Turn<Self::TurnSide>) -> [f64; 3] {
+        if !lp.common.pl.player.as_ref().is_some_and(|p| p.fall_flying) {
             return [0.0; 3];
         }
         let is_rocket =
             |s: Option<&ItemStack>| s.is_some_and(|s| &*s.item == "minecraft:firework_rocket");
-        let main = self.stack_in(self.pl.selected);
-        let offhand_only = is_rocket(self.pl.offhand.as_ref()) && !is_rocket(main);
+        let main = self.stack_in(&lp.common, lp.common.pl.selected);
+        let offhand_only = is_rocket(lp.common.pl.offhand.as_ref()) && !is_rocket(main);
         let right = offhand_only == crate::game::Side::main_hand_left(self.side_state());
         let arm = if right { 80 } else { -80 };
-        let v = view_vector(self.pl.yaw + arm as f32, 0.0);
+        let v = view_vector(lp.common.pl.yaw + arm as f32, 0.0);
         [v[0] * 0.5, v[1] * 0.5, v[2] * 0.5]
     }
     /// `FireworkRocketEntity.tick` for a rocket attached to the local player:
     /// a glide is boosted towards the look, and the rocket sits at the rocket
     /// hand with the player's motion.
-    fn follow_own_player(&mut self, r: &mut Rocket) {
-        let hand = self.rocket_hand_angle();
+    fn follow_own_player(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, r: &mut Rocket) {
+        let hand = self.rocket_hand_angle(lp);
         // getLookAngle reads Mth's float sine table, as the server does; the
         // f64 sin/cos of super::view_vector drift the boost off the server's
         // path and trip the movement check while gliding under a rocket.
-        let look = sunrise_world::view_direction::view_vector(self.pl.pitch, self.pl.yaw);
-        let Some(p) = self.pl.player.as_mut() else {
+        let look = sunrise_world::view_direction::view_vector(lp.common.pl.pitch, lp.common.pl.yaw);
+        let Some(p) = lp.common.pl.player.as_mut() else {
             return;
         };
         if p.fall_flying {

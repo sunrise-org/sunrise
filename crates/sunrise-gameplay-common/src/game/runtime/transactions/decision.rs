@@ -281,7 +281,7 @@ fn validate_state(state: &MenuState) -> Result<(), InvalidReason> {
 }
 
 impl<T, R, P> Proposed<T, R, P> {
-    fn validate<H: ActionHost>(&self, host: &H) -> Result<(), Outcome>
+    fn validate<H: ActionHost>(&self, lp: &crate::game::CommonTurn, host: &H) -> Result<(), Outcome>
     where
         T: ActionTarget<H, Reads = R, Frozen = P>,
     {
@@ -300,12 +300,12 @@ impl<T, R, P> Proposed<T, R, P> {
             return Err(Outcome::Stale(StaleReason::Side));
         }
         if live.actor != self.identity.actor
-            || host.residence(self.identity.actor) != Residence::Found
+            || host.residence(lp, self.identity.actor) != Residence::Found
         {
             return Err(Outcome::Stale(StaleReason::Actor));
         }
         if live.target != self.identity.target
-            || host.residence(self.identity.target) != Residence::Found
+            || host.residence(lp, self.identity.target) != Residence::Found
         {
             return Err(Outcome::Stale(StaleReason::Target));
         }
@@ -352,7 +352,7 @@ fn write_to(state: &mut MenuState, write: &Mutation) -> Result<(), InvalidReason
 
 /// Takes the decision by value, so cancellation and malformed output consume
 /// it too. Validation immediately precedes the first write to the live overlay.
-fn apply<H: ActionHost, T: ActionTarget<H>>(
+fn apply<H: ActionHost, T: ActionTarget<H>>(lp: &mut crate::game::CommonTurn, 
     host: &mut H,
     token: Decision<T, T::Reads, T::Frozen>,
     reply: Reply,
@@ -364,7 +364,7 @@ fn apply<H: ActionHost, T: ActionTarget<H>>(
         Reply::Invalid(reason) => return Outcome::InvalidInput(reason),
         Reply::Allow => {}
     }
-    if let Err(outcome) = proposed.validate(host) {
+    if let Err(outcome) = proposed.validate(lp, host) {
         return outcome;
     }
     // No callbacks or reentrant admission between validation and writes.
@@ -450,7 +450,7 @@ impl<H: ActionHost> Drop for ActionGuard<'_, H> {
 /// Entry for subscribed actions only. Admission precedes savepoint creation,
 /// snapshot/plan allocation, and dispatch. The enclosing Host transaction owns
 /// every committed child and is the sole publisher of effects.
-pub fn run<H: ActionHost, T: ActionTarget<H>>(
+pub fn run<H: ActionHost, T: ActionTarget<H>>(lp: &mut crate::game::CommonTurn, 
     host: &mut H,
     menu: &T,
     decide: impl FnOnce(&H, &T::View) -> T::Plan,
@@ -464,13 +464,13 @@ pub fn run<H: ActionHost, T: ActionTarget<H>>(
     }
     let identity = host.identity();
     for holder in [identity.actor, identity.target] {
-        match host.residence(holder) {
+        match host.residence(lp, holder) {
             Residence::Found => {}
             Residence::Taken => return Err(Admission::Busy),
             Residence::Missing => return Err(Admission::MissingHolder),
         }
     }
-    let savepoint = host.open_action(menu.id());
+    let savepoint = host.open_action(lp, menu.id());
     let guard = ActionGuard {
         host,
         savepoint,
@@ -501,7 +501,7 @@ pub fn run<H: ActionHost, T: ActionTarget<H>>(
             return Outcome::Canceled;
         }
         // First validation happens before dispatch.
-        if let Err(outcome) = token.0.validate(guard.host) {
+        if let Err(outcome) = token.0.validate(lp, guard.host) {
             return outcome;
         }
         guard.host.dispatched();
@@ -510,7 +510,7 @@ pub fn run<H: ActionHost, T: ActionTarget<H>>(
         if mod_api::runtime::isolated_failures() != failures {
             return Outcome::ListenerFailed;
         }
-        apply(guard.host, token, reply)
+        apply(lp, guard.host, token, reply)
     }))
     .unwrap_or(Outcome::ListenerFailed);
     guard
@@ -523,7 +523,7 @@ pub fn run<H: ActionHost, T: ActionTarget<H>>(
 /// Subscriber lookup is resolved by the caller at load, not by scanning mods.
 /// The fast branch does not enter the coordinator, snapshot a menu, or construct
 /// a Vec/read set/token. Baseline retains its enclosing transaction guarantees.
-pub(in crate::game) fn route<H: ActionHost, T: ActionTarget<H>>(
+pub(in crate::game) fn route<H: ActionHost, T: ActionTarget<H>>(lp: &mut crate::game::CommonTurn, 
     subscribed: bool,
     host: &mut H,
     menu: &T,
@@ -534,7 +534,7 @@ pub(in crate::game) fn route<H: ActionHost, T: ActionTarget<H>>(
     if !subscribed {
         return Ok(baseline(host));
     }
-    run(host, menu, decide, fire)
+    run(lp, host, menu, decide, fire)
 }
 
 #[cfg(any(test, feature = "test-support"))]

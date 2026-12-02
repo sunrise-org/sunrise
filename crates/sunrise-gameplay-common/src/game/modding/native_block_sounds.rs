@@ -33,14 +33,14 @@ pub trait NativeBlockSoundsGameExt1<'__sg>:
     /// `entity` is the entity stepping, landing, placing or digging, or None for a break or a
     /// placement by no entity.
     fn selected_block_sound(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         [x, y, z]: [i32; 3],
         state: BlockStateId,
         entity: Option<(u32, &str)>,
         cause: BlockSoundCause,
     ) -> BlockSound {
         let level = FrictionLevel {
-            world: &self.lv.world,
+            world: &lp.common.lv.world,
             registry: self.pack.assets.registry,
             context: &self.loop_context,
             side: self,

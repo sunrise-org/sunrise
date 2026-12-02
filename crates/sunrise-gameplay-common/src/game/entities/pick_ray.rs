@@ -53,7 +53,7 @@ impl PickAccumulator {
     }
 
     pub fn consider_box<'g, G: SideGame<'g>>(
-        &mut self,
+        &mut self, lp: &mut crate::game::CommonTurn,
         game: &G,
         id: u32,
         from: Vec3,
@@ -90,8 +90,8 @@ impl PickAccumulator {
 
 impl crate::game::CommonGame<'_> {
     /// `Entity.canBePickedFromInside`, false only for a sulfur cube holding a body item.
-    pub(in crate::game) fn pickable_from_inside(&self, id: u32) -> bool {
-        !self.lv.entities.mobs.iter().any(|m| {
+    pub(in crate::game) fn pickable_from_inside(&self, lp: &crate::game::CommonTurn, id: u32) -> bool {
+        !lp.lv.entities.mobs.iter().any(|m| {
             m.core.id == id
                 && m.species() == sunrise_sim::mobs::Species::SulfurCube
                 && sunrise_sim::mobs::sulfur_cube::has_body(m)
@@ -101,13 +101,13 @@ impl crate::game::CommonGame<'_> {
 
 pub trait PickRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Vanilla `ProjectileUtil.getEntityHitResult` per-box test (`AABB.contains` and `AABB.clip`).
-    fn test_pick_box(&self, id: u32, from: Vec3, to: Vec3, bb: Aabb) -> Option<PickCandidate> {
+    fn test_pick_box(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32, from: Vec3, to: Vec3, bb: Aabb) -> Option<PickCandidate> {
         if self.side_is_pick_camera(id) {
             return None;
         }
         let clip_point = bb.clip(from, to);
         if bb.contains(from) {
-            if !self.pickable_from_inside(id) {
+            if !self.pickable_from_inside(&lp.common, id) {
                 return None;
             }
             let at = clip_point.unwrap_or(from);

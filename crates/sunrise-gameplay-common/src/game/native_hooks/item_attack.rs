@@ -23,13 +23,13 @@ pub trait ItemAttackGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     /// `ItemStack.onEntitySwing` for the player in place swinging `hand`:
     /// true when the item's Part canceled the swing. Nothing runs for a hand
     /// holding nothing or an item without the Part.
-    fn native_entity_swing_event(&mut self, hand: Hand) -> bool {
+    fn native_entity_swing_event(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, hand: Hand) -> bool {
         if !mod_api::__private::has_part_hook(mod_api::HookId::OnEntitySwing) {
             return false;
         }
         let stack = match hand {
-            Hand::Main => self.held(),
-            Hand::Off => self.pl.offhand.as_ref(),
+            Hand::Main => self.held(&lp.common),
+            Hand::Off => lp.common.pl.offhand.as_ref(),
         };
         let Some(stack) = stack else {
             return false;
@@ -38,7 +38,7 @@ pub trait ItemAttackGameExt2<'__sg>: crate::game::SideGame<'__sg> {
             return false;
         }
         let stack = stack.clone();
-        let entity = self.pl.player.as_ref().map(|p| p.entity_id);
+        let entity = lp.common.pl.player.as_ref().map(|p| p.entity_id);
         let mut canceled = false;
         with_stack_view(Some(&stack), |view| {
             if let Some(view) = view {

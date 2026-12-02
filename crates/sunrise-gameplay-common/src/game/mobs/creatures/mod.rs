@@ -357,17 +357,17 @@ pub enum OrbOrder {
 
 impl crate::game::CommonGame<'_> {
     /// Initializes sulfur cubes' missing attribute maps from defaults and saved attributes before applying body modifiers.
-    pub fn init_sulfur_attribute_maps(&mut self) {
-        for m in &mut self.lv.entities.mobs {
+    pub fn init_sulfur_attribute_maps(&mut self, lp: &mut crate::game::CommonTurn) {
+        for m in &mut lp.lv.entities.mobs {
             if m.species() == sunrise_sim::mobs::Species::SulfurCube {
                 sunrise_sim::mobs::finalize::attribute_map(m, self.motion.attributes());
             }
         }
     }
     /// Biome facts at a position for finalizeSpawn and variant rules.
-    pub fn biome_facts(&self, x: i32, y: i32, z: i32) -> BiomeFacts {
+    pub fn biome_facts(&self, lp: &crate::game::CommonTurn, x: i32, y: i32, z: i32) -> BiomeFacts {
         biome_facts::biome_facts_in(
-            &self.lv.world,
+            &lp.lv.world,
             world_biomes!(self),
             self.res.mob_data(),
             x,
@@ -376,9 +376,9 @@ impl crate::game::CommonGame<'_> {
         )
     }
     /// Default position for a summon command (3 blocks in front of the player).
-    pub fn default_summon_position(&self) -> Result<[f64; 3]> {
-        let p = self.pl.player.as_ref().ok_or("no player yet")?;
-        let d = view_vector(self.pl.yaw, 0.0);
+    pub fn default_summon_position(&self, lp: &crate::game::CommonTurn) -> Result<[f64; 3]> {
+        let p = lp.pl.player.as_ref().ok_or("no player yet")?;
+        let d = view_vector(lp.pl.yaw, 0.0);
         Ok([
             p.position.x + d[0] * 3.0,
             p.position.y,
@@ -386,13 +386,12 @@ impl crate::game::CommonGame<'_> {
         ])
     }
     /// The `mobs` command: nearby mobs with position, health and running goals.
-    pub fn control_mobs(&self, radius: f64) -> serde_json::Value {
-        let center = self.pl.player.as_ref().map_or(Vec3::ZERO, |p| p.position);
-        self.control_mobs_at(radius, center)
+    pub fn control_mobs(&self, lp: &crate::game::CommonTurn, radius: f64) -> serde_json::Value {
+        let center = lp.pl.player.as_ref().map_or(Vec3::ZERO, |p| p.position);
+        self.control_mobs_at(lp, radius, center)
     }
-    pub fn control_mobs_at(&self, radius: f64, center: Vec3) -> serde_json::Value {
-        let list: Vec<serde_json::Value> = self
-            .lv.entities.mobs
+    pub fn control_mobs_at(&self, lp: &crate::game::CommonTurn, radius: f64, center: Vec3) -> serde_json::Value {
+        let list: Vec<serde_json::Value> = lp.lv.entities.mobs
             .iter()
             .filter(|m| m.distance_sqr(center) <= radius * radius)
             .map(|m| {
@@ -459,11 +458,11 @@ impl crate::game::CommonGame<'_> {
                 state
             })
             .collect();
-        serde_json::json!({ "count": self.lv.entities.mobs.len(), "near": list, "projectiles": self.lv.entities.projectiles.len() })
+        serde_json::json!({ "count": lp.lv.entities.mobs.len(), "near": list, "projectiles": lp.lv.entities.projectiles.len() })
     }
     /// Highest motion-blocking (no leaves) block + 1 (Heightmap MOTION_BLOCKING_NO_LEAVES).
-    pub fn motion_top(&self, x: i32, z: i32) -> i32 {
-        self.motion_top_in(&self.lv.world, self.lv.dim, x, z)
+    pub fn motion_top(&self, lp: &crate::game::CommonTurn, x: i32, z: i32) -> i32 {
+        self.motion_top_in(&lp.lv.world, lp.lv.dim, x, z)
     }
     /// [`Self::motion_top`] in the loaded level `world` of `dim`.
     pub fn motion_top_in(
@@ -483,23 +482,23 @@ impl crate::game::CommonGame<'_> {
         world.bottom_y()
     }
     /// `ServerLevel.getCurrentDifficultyAt` in the level in place.
-    pub fn local_difficulty(&self, at: [f64; 3]) -> spawning::LocalDifficulty {
-        local_difficulty_in(&self.lv.world, at)
+    pub fn local_difficulty(&self, lp: &crate::game::CommonTurn, at: [f64; 3]) -> spawning::LocalDifficulty {
+        local_difficulty_in(&lp.lv.world, at)
     }
 
     /// `Entity.igniteForSeconds`: `seconds * 20` ticks of fire, scaled by the
     /// target's burning-time attribute.
-    pub fn ignite_entity(&mut self, target: Who, seconds: i32) -> Result<()> {
+    pub fn ignite_entity(&mut self, lp: &mut crate::game::CommonTurn, target: Who, seconds: i32) -> Result<()> {
         match target {
             Who::Player => {
-                if !self.pl.creative
-                    && let Some(p) = self.pl.player.as_mut()
+                if !lp.pl.creative
+                    && let Some(p) = lp.pl.player.as_mut()
                 {
                     p.ignite_for_ticks(seconds * 20)?;
                 }
             }
             Who::Mob(id) => {
-                if let Some(m) = self.lv.entities.mobs.iter_mut().find(|m| m.core.id == id) {
+                if let Some(m) = lp.lv.entities.mobs.iter_mut().find(|m| m.core.id == id) {
                     m.ignite_for_ticks(seconds * 20);
                 }
             }
@@ -507,8 +506,8 @@ impl crate::game::CommonGame<'_> {
         Ok(())
     }
 
-    pub fn apply_setup(&mut self, id: u32, setup: &SpawnSetup) {
-        let Some(m) = self.lv.entities.mobs.iter_mut().find(|m| m.core.id == id) else {
+    pub fn apply_setup(&mut self, lp: &mut crate::game::CommonTurn, id: u32, setup: &SpawnSetup) {
+        let Some(m) = lp.lv.entities.mobs.iter_mut().find(|m| m.core.id == id) else {
             return;
         };
         if setup.baby {
@@ -543,13 +542,13 @@ impl crate::game::CommonGame<'_> {
 
     /// The level as arrows see it, parameterized by side-owned hooks and owner table.
     pub fn arrow_scene_with<'s>(
-        &'s self,
+        &'s self, lp: &'s crate::game::CommonTurn,
         rain: &'s dyn Fn(BlockPos) -> bool,
         mob_hooks: Option<&'s dyn sunrise_sim::mobs::MobHooks>,
         owners: &'s dyn sunrise_sim::entities::arrows::OwnerLookup,
     ) -> sunrise_sim::entities::arrows::ArrowScene<'s, 's> {
         sunrise_sim::entities::arrows::ArrowScene {
-            world: &self.lv.world,
+            world: &lp.lv.world,
             registry: self.pack.assets.registry,
             facts: self.res.facts(),
             collision: self.collision,
@@ -570,7 +569,7 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// Re-insert a projectile that remains alive after entity hit dispatch, preserving tick order.
-    pub fn reinsert_continuing_projectile(&mut self, projectile: Projectile) {
+    pub fn reinsert_continuing_projectile(&mut self, lp: &mut crate::game::CommonTurn, projectile: Projectile) {
         let followers = self
             .creatures
             .bounced_followers
@@ -578,7 +577,7 @@ impl crate::game::CommonGame<'_> {
             .position(|(id, _)| *id == projectile.core.id)
             .map(|k| self.creatures.bounced_followers.swap_remove(k).1)
             .unwrap_or_default();
-        let projectiles = &mut self.lv.entities.projectiles;
+        let projectiles = &mut lp.lv.entities.projectiles;
         if let Some(existing) = projectiles.locate(projectile.core.join) {
             projectiles.store_back(existing, projectile);
             return;
@@ -588,8 +587,8 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// Whether `contact` is the attacker's latest affected spear contact applied this tick.
-    pub fn latest_stab_contact(&mut self, attacker: u32, contact: usize) -> bool {
-        let now = self.lv.world.game_time;
+    pub fn latest_stab_contact(&mut self, lp: &mut crate::game::CommonTurn, attacker: u32, contact: usize) -> bool {
+        let now = lp.lv.world.game_time;
         let (at, latest) = &mut self.creatures.stab_memory;
         if *at != now {
             *at = now;
@@ -623,8 +622,8 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `Level.isRainingAt` for arrows.
-    fn arrow_rain(&self) -> impl Fn(BlockPos) -> bool + '_ {
-        move |p: BlockPos| self.raining_at(p)
+    fn arrow_rain<'a>(&'a self, lp: &'a crate::game::Turn<Self::TurnSide>) -> impl Fn(BlockPos) -> bool + '_ {
+        move |p: BlockPos| self.raining_at(lp, p)
     }
 
     /// `AgeableMob.mobInteract`: whether a click with `item` on `m` gets to
@@ -657,20 +656,20 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
     /// The mob a normal interaction can reach: a packet's exact validated ID,
     /// or the crosshair's mob before its blocking shape.
-    fn mob_interaction_target(&self, target: Option<InteractTarget>) -> Option<usize> {
+    fn mob_interaction_target(&self, lp: &crate::game::Turn<Self::TurnSide>, target: Option<InteractTarget>) -> Option<usize> {
         let (index, distance, _) = (match target {
             // The id the packet named, under the filters the crosshair pick
             // applies (`mob_hit`): a mob in its death animation is not clicked
             // by either path, so naming one in a packet must not reach the
             // feed, shear, leash or name paths either.
             Some(t) => {
-                crate::game::item_actions::named_entity(&self.lv.entities.mobs, t.id, |m| m.core.id)
+                crate::game::item_actions::named_entity(&lp.common.lv.entities.mobs, t.id, |m| m.core.id)
                     .filter(|&i| {
-                        let m = &self.lv.entities.mobs[i];
+                        let m = &lp.common.lv.entities.mobs[i];
                         named_mob_pickable(
                             m.alive(),
                             m.core.id,
-                            self.pl.riding,
+                            lp.common.pl.riding,
                             self.side_live_remote_camera_id(),
                         ) && !self.side_is_pick_camera(m.core.id)
                     })
@@ -682,7 +681,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if target.is_none()
             && !self.side_uses_stored_pick()
             && let Some(hit) = self.pick_unfiltered()
-            && let Some(eye) = self.eye_position()
+            && let Some(eye) = self.eye_position(&lp.common)
         {
             let d = ((hit.point[0] - eye[0]).powi(2)
                 + (hit.point[1] - eye[1]).powi(2)

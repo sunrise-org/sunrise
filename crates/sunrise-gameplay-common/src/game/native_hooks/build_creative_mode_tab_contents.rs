@@ -77,8 +77,8 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
         );
     }
 
-    fn creative_permissions(&self) -> CreativeTabPermissions {
-        if self.can_use_game_master_blocks()
+    fn creative_permissions(&self, lp: &crate::game::Turn<Self::TurnSide>) -> CreativeTabPermissions {
+        if self.can_use_game_master_blocks(&lp.common)
             && crate::game::Side::operator_items_tab(self.side_state())
         {
             CreativeTabPermissions::Operator
@@ -191,11 +191,11 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The search tab's canonical display list (not the client-only UI additions).
-    fn creative_search_items(&mut self) -> Vec<ItemStack> {
+    fn creative_search_items(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Vec<ItemStack> {
         if self.native_lifecycle.epoch().is_none() {
             return Vec::new();
         }
-        let Ok(lists) = self.build_creative(self.creative_permissions()) else {
+        let Ok(lists) = self.build_creative(self.creative_permissions(lp)) else {
             return Vec::new();
         };
         self.side_creative_catalog().search_display(&lists).to_vec()

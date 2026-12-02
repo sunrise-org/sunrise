@@ -28,7 +28,7 @@ pub trait ItemStackedPartGameExt<'g>: crate::game::SideGame<'g> {
     /// client prediction, and creative inventory-tab/hotbar pickups).
     #[inline(never)]
     fn item_stacked_on_other_part(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         item: &str,
         click: &mut mod_api::item::menu::StackedOnOther<'_>,
         canceled: &mut bool,

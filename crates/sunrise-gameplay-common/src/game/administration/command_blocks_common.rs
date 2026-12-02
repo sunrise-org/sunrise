@@ -8,33 +8,32 @@ pub type Pos = (i32, i32, i32);
 
 impl crate::game::CommonGame<'_> {
     /// `Player.canUseGameMasterBlocks`: creative with game master commands.
-    pub fn can_use_game_master_blocks(&self) -> bool {
-        self.pl.creative && self.ui.registries.permission >= 2
+    pub fn can_use_game_master_blocks(&self, lp: &crate::game::CommonTurn) -> bool {
+        lp.pl.creative && self.ui.registries.permission >= 2
     }
 
-    pub fn command_block(&self, pos: Pos) -> Option<&CommandBlock> {
-        match self.lv.world.block_entities.get(&pos)? {
+    pub fn command_block<'a>(&self, lp: &'a crate::game::CommonTurn, pos: Pos) -> Option<&'a CommandBlock> {
+        match lp.lv.world.block_entities.get(&pos)? {
             BlockEntity::CommandBlock(c) => Some(c),
             _ => None,
         }
     }
 
-    pub fn block_state_at(&self, pos: Pos) -> Option<&'static BlockState> {
+    pub fn block_state_at(&self, lp: &crate::game::CommonTurn, pos: Pos) -> Option<&'static BlockState> {
         let registry = self.pack.assets.registry;
-        state_of(registry, self.lv.world.block(pos.0, pos.1, pos.2))
+        state_of(registry, lp.lv.world.block(pos.0, pos.1, pos.2))
     }
 
     pub fn edit_command_cart<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::CommonTurn,
         id: u32,
         edit: impl FnOnce(&mut Minecart) -> R,
     ) -> Option<R> {
-        let i = self
-            .lv
+        let i = lp.lv
             .entities
             .carts
             .iter()
             .position(|c| c.core.id == id && c.kind == CartKind::CommandBlock)?;
-        Some(self.lv.entities.carts.update(i, edit))
+        Some(lp.lv.entities.carts.update(i, edit))
     }
 }

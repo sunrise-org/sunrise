@@ -19,8 +19,8 @@ pub fn dragon_part_index(dragon_id: u32, candidate_id: u32) -> Option<usize> {
 
 impl crate::game::CommonGame<'_> {
     /// The boxes of the living dragon's parts a projectile can hit, in `getSubEntities` order.
-    pub fn dragon_part_boxes(&self) -> Option<[Aabb; 8]> {
-        self.lv
+    pub fn dragon_part_boxes(&self, lp: &crate::game::CommonTurn) -> Option<[Aabb; 8]> {
+        lp.lv
             .entities
             .dragon
             .as_ref()
@@ -29,17 +29,17 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// Whether `id` is a live End crystal entity id.
-    pub fn is_crystal_id(&self, id: u32) -> bool {
-        self.lv.entities.crystals.iter().any(|c| c.id == id)
+    pub fn is_crystal_id(&self, lp: &crate::game::CommonTurn, id: u32) -> bool {
+        lp.lv.entities.crystals.iter().any(|c| c.id == id)
     }
 
     /// Targets for projectiles: crystals (by real entity id) and dragon parts.
-    pub fn special_targets(&self) -> Vec<(u32, Aabb)> {
+    pub fn special_targets(&self, lp: &crate::game::CommonTurn) -> Vec<(u32, Aabb)> {
         let mut out = Vec::new();
-        for c in self.lv.entities.crystals.iter() {
+        for c in lp.lv.entities.crystals.iter() {
             out.push((c.id, c.bounds()));
         }
-        if let Some(boxes) = self.dragon_part_boxes() {
+        if let Some(boxes) = self.dragon_part_boxes(lp) {
             for (i, part) in boxes.into_iter().enumerate() {
                 out.push((SPECIAL + i as u32, part));
             }
@@ -48,11 +48,11 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// `getHeightmapPos(MOTION_BLOCKING_NO_LEAVES)`.
-    pub fn motion_blocking_no_leaves(&self, x: i32, z: i32) -> i32 {
+    pub fn motion_blocking_no_leaves(&self, lp: &crate::game::CommonTurn, x: i32, z: i32) -> i32 {
         (0..256)
             .rev()
             .find(|&y| {
-                let f = self.res.facts().get(self.lv.world.block(x, y, z));
+                let f = self.res.facts().get(lp.lv.world.block(x, y, z));
                 (f.full_collision
                     || f.legacy_solid
                     || f.fluid != sunrise_items::blocks::Fluid::None)
@@ -61,18 +61,18 @@ impl crate::game::CommonGame<'_> {
             .map_or(0, |y| y + 1)
     }
 
-    pub fn podium_top(&self) -> Vec3 {
-        Vec3::new(0.5, f64::from(self.motion_blocking_no_leaves(0, 0)), 0.5)
+    pub fn podium_top(&self, lp: &crate::game::CommonTurn) -> Vec3 {
+        Vec3::new(0.5, f64::from(self.motion_blocking_no_leaves(lp, 0, 0)), 0.5)
     }
 
     /// `getHeadLookVector`.
-    pub fn dragon_look(&self) -> [f64; 3] {
-        let Some(d) = self.lv.entities.dragon.as_ref() else {
+    pub fn dragon_look(&self, lp: &crate::game::CommonTurn) -> [f64; 3] {
+        let Some(d) = lp.lv.entities.dragon.as_ref() else {
             return [0.0; 3];
         };
         let pitch = match d.phase {
             Phase::Landing { .. } | Phase::Takeoff { .. } => {
-                let p = self.podium_top();
+                let p = self.podium_top(lp);
                 let dist = ((p.x - d.position.x).powi(2)
                     + (p.y - d.position.y).powi(2)
                     + (p.z - d.position.z).powi(2))
@@ -88,8 +88,8 @@ impl crate::game::CommonGame<'_> {
 
     /// `getHeadLookVector(1).normalize()`, which the phases' `doClientTick`s
     /// take (a look the dragon has never turned from stays the zero vector).
-    pub fn dragon_look_normalised(&self) -> [f64; 3] {
-        let look = self.dragon_look();
+    pub fn dragon_look_normalised(&self, lp: &crate::game::CommonTurn) -> [f64; 3] {
+        let look = self.dragon_look(lp);
         let norm = (look[0] * look[0] + look[1] * look[1] + look[2] * look[2]).sqrt();
         if norm < 1.0e-5 {
             [0.0; 3]
@@ -99,8 +99,8 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// The part positions from the yaw and the flight history.
-    pub fn place_dragon_parts(&mut self) {
-        let Some(d) = self.lv.entities.dragon.as_mut() else {
+    pub fn place_dragon_parts(&mut self, lp: &mut crate::game::CommonTurn) {
+        let Some(d) = lp.lv.entities.dragon.as_mut() else {
             return;
         };
         // Mth.sin / Mth.cos on floats, as EnderDragon.aiStep places them.
@@ -153,14 +153,14 @@ impl crate::game::CommonGame<'_> {
 
     /// `EnderDragon.checkCrystals`' search: the nearest crystal whose box
     /// meets the dragon's box grown by 32.
-    pub fn nearest_crystal_to(&self, p: Vec3) -> Option<usize> {
+    pub fn nearest_crystal_to(&self, lp: &crate::game::CommonTurn, p: Vec3) -> Option<usize> {
         // The dragon's 16 by 8 box.
         let reach = Aabb::new(
             Vec3::new(p.x - 8.0, p.y, p.z - 8.0),
             Vec3::new(p.x + 8.0, p.y + 8.0, p.z + 8.0),
         )
         .inflate(Vec3::new(32.0, 32.0, 32.0));
-        self.lv
+        lp.lv
             .entities
             .crystals
             .iter()
@@ -187,10 +187,9 @@ impl crate::game::CommonGame<'_> {
 
 pub trait DragonCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Resolves a crosshair target id (including synthetic dragon-part ids) to its wire entity id.
-    fn wire_entity_id(&self, id: u32) -> Option<i32> {
+    fn wire_entity_id(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> Option<i32> {
         if (SPECIAL..SPECIAL + 8).contains(&id) {
-            let dragon = self
-                .lv
+            let dragon = lp.common.lv
                 .entities
                 .dragon
                 .as_ref()
@@ -203,20 +202,19 @@ pub trait DragonCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The dragon the level holds and the index (`getSubEntities` order) of
     /// its part with that entity id, while the dragon is there, dying or
     /// not: a part is an entity for as long as its parent is.
-    fn resident_dragon_part<'__loan>(&'__loan self, id: u32) -> Option<(&'__loan Dragon, usize)>
+    fn resident_dragon_part<'__loan>(&'__loan self, lp: &'__loan crate::game::Turn<Self::TurnSide>, id: u32) -> Option<(&'__loan Dragon, usize)>
     where
         '__sg: '__loan,
     {
         let part = self.side_resident_dragon_part_index(id)?;
-        Some((self.lv.entities.dragon.as_ref()?, part))
+        Some((lp.common.lv.entities.dragon.as_ref()?, part))
     }
 
     /// The box of the dragon part or end crystal guests know as entity `id`
     /// (`EnderDragonPart`s follow the dragon's id for its tracking lifetime).
-    fn tracked_special_box(&self, id: i32) -> Option<Aabb> {
+    fn tracked_special_box(&self, lp: &crate::game::Turn<Self::TurnSide>, id: i32) -> Option<Aabb> {
         let uid = id as u32;
-        if let Some(d) = self
-            .lv
+        if let Some(d) = lp.common.lv
             .entities
             .dragon
             .as_ref()
@@ -226,7 +224,7 @@ pub trait DragonCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return Some(d.part_box(part));
         }
         let id = u32::try_from(id).ok().filter(|&id| id != 0)?;
-        self.lv
+        lp.common.lv
             .entities
             .crystals
             .iter()
@@ -236,11 +234,11 @@ pub trait DragonCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `EndCrystalItem.useOn`'s checks: obsidian or bedrock at `pos`, air
     /// above it and no entity in the two blocks above (else FAIL).
-    fn end_crystal_fits(&self, pos: [i32; 3]) -> bool {
+    fn end_crystal_fits(&self, lp: &crate::game::Turn<Self::TurnSide>, pos: [i32; 3]) -> bool {
         let name = &self
             .res
             .facts()
-            .get(self.lv.world.block(pos[0], pos[1], pos[2]))
+            .get(lp.common.lv.world.block(pos[0], pos[1], pos[2]))
             .name;
         if !matches!(&**name, "minecraft:obsidian" | "minecraft:bedrock") {
             return false;
@@ -249,7 +247,7 @@ pub trait DragonCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if !self
             .res
             .facts()
-            .is_air(self.lv.world.block(above[0], above[1], above[2]))
+            .is_air(lp.common.lv.world.block(above[0], above[1], above[2]))
         {
             return false;
         }
