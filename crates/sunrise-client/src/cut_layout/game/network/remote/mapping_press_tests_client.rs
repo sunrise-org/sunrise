@@ -198,23 +198,21 @@ pub(crate) fn with_callback_game(
     )]
     .into();
     mod_platform::testing::with_mods(mods, || {
-        with_interaction_client_game(|game| {
-            game.with_here(|game, lp| {
-                game.set_local_mode(lp, sunrise_command::args::GameMode::Survival);
-                game.client.title.0 = None;
-                game.client.screen = Screen::Playing;
-                game.client.remote.as_mut().unwrap().loaded_sent = true;
-                let attack = click.then(|| {
-                    let attack = game.vanilla_key_mapping("key.attack").unwrap();
-                    attack_mapping.set(attack).unwrap();
-                    attack
-                });
-                // The tick's first packet, the held slot (`MultiPlayerGameMode.tick`), then its keys.
-                game.remote_send_carried(lp);
-                game.remote_handle_input(lp);
-                packets.lock().unwrap().clear();
-                test(game, &packets, &triggered, attack);
+        with_interaction_client_game(|game, lp| {
+            game.set_local_mode(lp, sunrise_command::args::GameMode::Survival);
+            game.client.title.0 = None;
+            game.client.screen = Screen::Playing;
+            game.client.remote.as_mut().unwrap().loaded_sent = true;
+            let attack = click.then(|| {
+                let attack = game.vanilla_key_mapping("key.attack").unwrap();
+                attack_mapping.set(attack).unwrap();
+                attack
             });
+            // The tick's first packet, the held slot (`MultiPlayerGameMode.tick`), then its keys.
+            game.remote_send_carried(lp);
+            game.remote_handle_input(lp);
+            packets.lock().unwrap().clear();
+            test(game, &packets, &triggered, attack);
         })
     });
 }

@@ -13,36 +13,33 @@ fn identical_instant_stacks_report_the_selected_interaction_hand() {
     .into();
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
-        with_interaction_server_game(|game| {
-            game.with_turn(|game, lp| {
-                lp.common.pl.inventory[lp.common.pl.selected] =
-                    Some(ItemStack::new("minecraft:stick", 1));
-                lp.common.pl.offhand = Some(ItemStack::new("minecraft:stick", 1));
-                for hand in [Hand::Main, Hand::Off] {
-                    *observer.0.lock().unwrap() = Controls {
-                        expected_hand: Some(hand),
-                        ..Controls::default()
-                    };
-                    lp.common.pl.swing = Default::default();
-                    assert!(lp.common.pl.using.is_none());
-                    game.server.guest_use =
-                        Some(sunrise_gameplay_common::game::GuestUse::Item(hand));
-                    assert_eq!(game.use_item_as_player(lp).unwrap(), Some(hand));
-                    assert_eq!(lp.common.pl.swing.attack_hand(), hand);
-                    assert!(lp.common.pl.using.is_none());
-                    assert_eq!(
-                        observer.0.lock().unwrap().steps,
-                        [Step::Air(LogicalSide::Server, hand), Step::ItemPart]
-                    );
-                }
-                // The integrated server's local action also enters the same scoped hand context.
+        with_interaction_server_game(|game, lp| {
+            lp.common.pl.inventory[lp.common.pl.selected] =
+                Some(ItemStack::new("minecraft:stick", 1));
+            lp.common.pl.offhand = Some(ItemStack::new("minecraft:stick", 1));
+            for hand in [Hand::Main, Hand::Off] {
                 *observer.0.lock().unwrap() = Controls {
-                    expected_hand: Some(Hand::Main),
+                    expected_hand: Some(hand),
                     ..Controls::default()
                 };
-                game.server.guest_use = None;
-                assert_eq!(game.use_item_as_player(lp).unwrap(), Some(Hand::Main));
-            });
+                lp.common.pl.swing = Default::default();
+                assert!(lp.common.pl.using.is_none());
+                game.server.guest_use = Some(sunrise_gameplay_common::game::GuestUse::Item(hand));
+                assert_eq!(game.use_item_as_player(lp).unwrap(), Some(hand));
+                assert_eq!(lp.common.pl.swing.attack_hand(), hand);
+                assert!(lp.common.pl.using.is_none());
+                assert_eq!(
+                    observer.0.lock().unwrap().steps,
+                    [Step::Air(LogicalSide::Server, hand), Step::ItemPart]
+                );
+            }
+            // The integrated server's local action also enters the same scoped hand context.
+            *observer.0.lock().unwrap() = Controls {
+                expected_hand: Some(Hand::Main),
+                ..Controls::default()
+            };
+            game.server.guest_use = None;
+            assert_eq!(game.use_item_as_player(lp).unwrap(), Some(Hand::Main));
         });
     });
 }
@@ -53,20 +50,17 @@ fn the_item_event_names_the_guest_who_clicked_not_the_host() {
     let (observer, mods) = item_observer();
     mod_platform::testing::with_mods(mods, || {
         // The fixture's guest has connection 12: UUID 12 and entity id 12.
-        with_interaction_server_game(|game| {
-            game.with_turn(|game, lp| {
-                lp.common.pl.offhand = Some(ItemStack::new("minecraft:stick", 1));
-                for hand in [Hand::Main, Hand::Off] {
-                    game.server.guest_use =
-                        Some(sunrise_gameplay_common::game::GuestUse::Item(hand));
-                    game.use_item_as_player(lp).unwrap();
-                    assert_eq!(
-                        item_users(&observer),
-                        [(LogicalSide::Server, hand, 12, 12)],
-                        "{hand:?}"
-                    );
-                }
-            })
+        with_interaction_server_game(|game, lp| {
+            lp.common.pl.offhand = Some(ItemStack::new("minecraft:stick", 1));
+            for hand in [Hand::Main, Hand::Off] {
+                game.server.guest_use = Some(sunrise_gameplay_common::game::GuestUse::Item(hand));
+                game.use_item_as_player(lp).unwrap();
+                assert_eq!(
+                    item_users(&observer),
+                    [(LogicalSide::Server, hand, 12, 12)],
+                    "{hand:?}"
+                );
+            }
         });
     });
 }

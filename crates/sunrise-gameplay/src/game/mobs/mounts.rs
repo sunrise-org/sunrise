@@ -685,7 +685,7 @@ impl ServerGame<'_> {
             poses: rider_poses(p),
             main_arm_left: self.server.settings.main_hand_left,
         };
-        dismount_location(lp, mount, &rider, &GameDismountWorld(self))
+        dismount_location(mount, &rider, &GameDismountWorld(self, lp))
     }
 
     /// The same player search when the mount is lent out during a mob tick.
@@ -1052,47 +1052,48 @@ pub(in crate::game::server_side) fn rider_poses(p: &PlayerMotion) -> Vec<(Pose, 
 /// The level queries a dismount makes.
 pub trait DismountWorld {
     /// `getFluidState(pos).is(FluidTags.LAVA)`.
-    fn lava(&self, lp: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> bool;
+    fn lava(&self, p: [i32; 3]) -> bool;
     /// `BlockGetter.getBlockFloorHeight(pos)`.
-    fn floor_height(&self, lp: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> f64;
+    fn floor_height(&self, p: [i32; 3]) -> f64;
     /// `DismountHelper.canDismountTo(level, passenger, box)`.
-    fn can_dismount_to(&self, lp: &crate::game::server_side::ServerTurn, bounds: Aabb) -> bool;
+    fn can_dismount_to(&self, bounds: Aabb) -> bool;
 }
 pub(in crate::game) struct GameDismountWorld<'a, 'g>(
     pub(in crate::game) &'a crate::game::ServerGame<'g>,
+    pub(in crate::game) &'a crate::game::server_side::ServerTurn,
 );
 impl DismountWorld for GameDismountWorld<'_, '_> {
-    fn lava(&self, lp: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> bool {
+    fn lava(&self, p: [i32; 3]) -> bool {
         let g = self.0;
-        g.res.facts().get(lp.common.lv.world.block(p[0], p[1], p[2])).fluid == Fluid::Lava
+        g.res.facts().get(self.1.common.lv.world.block(p[0], p[1], p[2])).fluid == Fluid::Lava
     }
-    fn floor_height(&self, lp: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> f64 {
-        let shape = self.0.block_collision_shape(lp, p);
+    fn floor_height(&self, p: [i32; 3]) -> f64 {
+        let shape = self.0.block_collision_shape(self.1, p);
         let below = std::cell::OnceCell::<VoxelShape>::new();
         sunrise_core::geometry::block_floor_height(&shape, || {
-            below.get_or_init(|| self.0.block_collision_shape(lp, [p[0], p[1] - 1, p[2]]))
+            below.get_or_init(|| self.0.block_collision_shape(self.1, [p[0], p[1] - 1, p[2]]))
         })
     }
-    fn can_dismount_to(&self, lp: &crate::game::server_side::ServerTurn, bounds: Aabb) -> bool {
-        self.0.can_dismount_to(lp, bounds)
+    fn can_dismount_to(&self, bounds: Aabb) -> bool {
+        self.0.can_dismount_to(self.1, bounds)
     }
 }
 /// `getDismountLocationForPassenger`, and the pose the rider takes there: each
 /// vehicle class's own rule, and `Entity`'s on top of the mount for the rest.
-pub fn dismount_location(lp: &crate::game::server_side::ServerTurn,
+pub fn dismount_location(
     mount: &Mount,
     rider: &Rider,
     world: &impl DismountWorld,
 ) -> (Vec3, Option<Pose>) {
     if mount.species == Species::Strider {
-        return strider_dismount_location(lp, mount, rider, world);
+        return strider_dismount_location(mount, rider, world);
     }
     // `Camel` is an `AbstractHorse`, so the horse rule comes first.
     if equine::is_equine(mount.species) {
-        return horse_dismount_location(lp, mount, rider, world);
+        return horse_dismount_location(mount, rider, world);
     }
     if sunrise_sim::mobs::drops::is_animal(mount.species) {
-        return animal_dismount_location(lp, mount, rider, world);
+        return animal_dismount_location(mount, rider, world);
     }
     // Entity.getDismountLocationForPassenger: on top of the vehicle's box.
     (
@@ -1106,7 +1107,7 @@ pub fn dismount_location(lp: &crate::game::server_side::ServerTurn,
 }
 /// `AbstractHorse.getDismountLocationForPassenger`: out of the horse's box to
 /// the main hand's side first, then the other, then its own position.
-pub(in crate::game::server_side) fn horse_dismount_location(lp: &crate::game::server_side::ServerTurn,
+pub(in crate::game::server_side) fn horse_dismount_location(
     mount: &Mount,
     rider: &Rider,
     world: &impl DismountWorld,
@@ -1119,7 +1120,7 @@ pub(in crate::game::server_side) fn horse_dismount_location(lp: &crate::game::se
             f64::from(rider.width),
             mount.yaw + turn,
         );
-        if let Some(found) = horse_side(lp, mount, rider, world, direction) {
+        if let Some(found) = horse_side(mount, rider, world, direction) {
             return found;
         }
     }
@@ -1127,7 +1128,7 @@ pub(in crate::game::server_side) fn horse_dismount_location(lp: &crate::game::se
 }
 /// `AbstractHorse.getDismountLocationInDirection`: from the horse's feet up to
 /// 0.75 above its box, in each of the rider's dismount poses.
-pub(in crate::game::server_side) fn horse_side(lp: &crate::game::server_side::ServerTurn,
+pub(in crate::game::server_side) fn horse_side(
     mount: &Mount,
     rider: &Rider,
     world: &impl DismountWorld,
@@ -1142,14 +1143,14 @@ pub(in crate::game::server_side) fn horse_side(lp: &crate::game::server_side::Se
     for (pose, dimensions) in &rider.poses {
         let mut y = bottom;
         loop {
-            let floor = world.floor_height(lp, [x.floor() as i32, y, z.floor() as i32]);
+            let floor = world.floor_height([x.floor() as i32, y, z.floor() as i32]);
             if f64::from(y) + floor > limit {
                 break;
             }
             // DismountHelper.isBlockFloorValid.
             if !floor.is_infinite() && floor < 1.0 {
                 let at = Vec3::new(x, f64::from(y) + floor, z);
-                if world.can_dismount_to(lp, dimensions.bounds(at)) {
+                if world.can_dismount_to(dimensions.bounds(at)) {
                     return Some((at, Some(*pose)));
                 }
             }
@@ -1163,7 +1164,7 @@ pub(in crate::game::server_side) fn horse_side(lp: &crate::game::server_side::Se
 }
 /// `Animal.getDismountLocationForPassenger`: the eight blocks around the
 /// mount, its own facing's right side first, at the mount's own height.
-pub(in crate::game::server_side) fn animal_dismount_location(lp: &crate::game::server_side::ServerTurn,
+pub(in crate::game::server_side) fn animal_dismount_location(
     mount: &Mount,
     rider: &Rider,
     world: &impl DismountWorld,
@@ -1192,7 +1193,7 @@ pub(in crate::game::server_side) fn animal_dismount_location(lp: &crate::game::s
     for (pose, dimensions) in &rider.poses {
         for (dx, dz) in offsets {
             let p = [bx + dx, by, bz + dz];
-            let floor = world.floor_height(lp, p);
+            let floor = world.floor_height(p);
             if floor.is_infinite() || floor >= 1.0 {
                 continue;
             }
@@ -1202,7 +1203,7 @@ pub(in crate::game::server_side) fn animal_dismount_location(lp: &crate::game::s
                 f64::from(p[1]) + floor,
                 f64::from(p[2]) + 0.5,
             );
-            if world.can_dismount_to(lp, dimensions.bounds(at)) {
+            if world.can_dismount_to(dimensions.bounds(at)) {
                 return (at, Some(*pose));
             }
         }
@@ -1223,7 +1224,7 @@ pub(in crate::game::server_side) fn animal_dismount_location(lp: &crate::game::s
 /// with no lava, a valid floor (`DismountHelper.isBlockFloorValid`) and room
 /// for one of the rider's dismount poses (`canDismountTo`) wins, with that
 /// pose; without one, on top of the strider with the pose unchanged.
-pub(in crate::game::server_side) fn strider_dismount_location(lp: &crate::game::server_side::ServerTurn,
+pub(in crate::game::server_side) fn strider_dismount_location(
     strider: &Mount,
     rider: &Rider,
     world: &impl DismountWorld,
@@ -1250,11 +1251,11 @@ pub(in crate::game::server_side) fn strider_dismount_location(lp: &crate::game::
         }
     }
     for p in blocks {
-        if world.lava(lp, p) {
+        if world.lava(p) {
             continue;
         }
         // DismountHelper.isBlockFloorValid.
-        let floor = world.floor_height(lp, p);
+        let floor = world.floor_height(p);
         if floor.is_infinite() || floor >= 1.0 {
             continue;
         }
@@ -1265,7 +1266,7 @@ pub(in crate::game::server_side) fn strider_dismount_location(lp: &crate::game::
             f64::from(p[2]) + 0.5,
         );
         for (pose, dimensions) in &rider.poses {
-            if world.can_dismount_to(lp, dimensions.bounds(at)) {
+            if world.can_dismount_to(dimensions.bounds(at)) {
                 return (at, Some(*pose));
             }
         }
@@ -1338,10 +1339,10 @@ pub mod tests {
     }
     #[cfg(test)]
     impl DismountWorld for Sea {
-        fn lava(&self, _: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> bool {
+        fn lava(&self, p: [i32; 3]) -> bool {
             p[1] <= 30 && !self.solid(p)
         }
-        fn floor_height(&self, _: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> f64 {
+        fn floor_height(&self, p: [i32; 3]) -> f64 {
             if self.solid(p) {
                 1.0
             } else if self.solid([p[0], p[1] - 1, p[2]]) {
@@ -1350,7 +1351,7 @@ pub mod tests {
                 f64::NEG_INFINITY
             }
         }
-        fn can_dismount_to(&self, _: &crate::game::server_side::ServerTurn, bounds: Aabb) -> bool {
+        fn can_dismount_to(&self, bounds: Aabb) -> bool {
             let (lo, hi) = (bounds.min_position(), bounds.max_position());
             let cells = |a: f64, b: f64| a.floor() as i32..=(b - 1.0e-7).floor() as i32;
             !cells(lo.x, hi.x).any(|x| {
@@ -1601,52 +1602,36 @@ pub mod tests {
     }
 
     #[cfg(test)]
-    fn with_turn_of_fixture(test: impl FnOnce(&crate::game::server_side::ServerTurn)) {
-        let mut resources = None;
-        let mut fixture = crate::game::game_tests::tests::server_game(&mut resources);
-        fixture.game_mut().with_turn(|_, lp| test(lp));
-    }
-
-    #[cfg(test)]
     #[test]
-    #[ignore = "daily"]
     fn a_strider_in_open_lava_puts_its_rider_on_its_back() {
         // #3513: getting off in a lava sea used to put the player beside the
         // strider, in the lava; with no floor in reach vanilla puts the rider
         // on top of the strider instead.
-        with_turn_of_fixture(|lp| {
-            let sea = Sea::with(&[]);
-            let (at, pose) = dismount_location(lp, &strider_at(0.5, 0.5), &rider(0.0), &sea);
-            assert!(!sea.lava(lp, block_of(at)), "dismounted into lava at {at:?}");
-            assert_eq!(at, Vec3::new(0.5, SURFACE + 1.7, 0.5));
-            assert_eq!(pose, None);
-        });
+        let sea = Sea::with(&[]);
+        let (at, pose) = dismount_location(&strider_at(0.5, 0.5), &rider(0.0), &sea);
+        assert!(!sea.lava(block_of(at)), "dismounted into lava at {at:?}");
+        assert_eq!(at, Vec3::new(0.5, SURFACE + 1.7, 0.5));
+        assert_eq!(pose, None);
     }
 
     #[cfg(test)]
     #[test]
-    #[ignore = "daily"]
     fn a_strider_by_the_shore_puts_its_rider_on_the_shore() {
         // Netherrack 45 degrees to the right of a rider facing south (+z);
         // the straight-ahead and 22.5 degree columns are lava.
-        with_turn_of_fixture(|lp| {
-            let sea = Sea::with(&[[-1, 30, 1]]);
-            let (at, pose) = dismount_location(lp, &strider_at(0.5, 0.5), &rider(0.0), &sea);
-            assert_eq!(at, Vec3::new(-0.5, 31.0, 1.5));
-            assert_eq!(pose, Some(Pose::Standing));
-        });
+        let sea = Sea::with(&[[-1, 30, 1]]);
+        let (at, pose) = dismount_location(&strider_at(0.5, 0.5), &rider(0.0), &sea);
+        assert_eq!(at, Vec3::new(-0.5, 31.0, 1.5));
+        assert_eq!(pose, Some(Pose::Standing));
     }
 
     #[cfg(test)]
     #[test]
-    #[ignore = "daily"]
     fn a_low_ceiling_on_the_shore_makes_the_rider_crawl_off() {
-        with_turn_of_fixture(|lp| {
-            let sea = Sea::with(&[[0, 30, 1], [0, 32, 1]]);
-            let (at, pose) = dismount_location(lp, &strider_at(0.5, 0.5), &rider(0.0), &sea);
-            assert_eq!(at, Vec3::new(0.5, 31.0, 1.5));
-            assert_eq!(pose, Some(Pose::Swimming));
-        });
+        let sea = Sea::with(&[[0, 30, 1], [0, 32, 1]]);
+        let (at, pose) = dismount_location(&strider_at(0.5, 0.5), &rider(0.0), &sea);
+        assert_eq!(at, Vec3::new(0.5, 31.0, 1.5));
+        assert_eq!(pose, Some(Pose::Swimming));
     }
 
     /// Feeds `item` to mob 0 and collects the sounds and the `minecraft:eat`

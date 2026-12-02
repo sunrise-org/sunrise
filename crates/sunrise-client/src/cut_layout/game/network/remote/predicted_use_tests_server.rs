@@ -9,8 +9,7 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
         let base = std::path::PathBuf::from(std::env::var_os("SUNRISE_TEST_RESOURCES").unwrap());
         let root =
             sunrise_gameplay_common::game::mods::content_root(&base, &Default::default()).unwrap();
-        with_interaction_client_game_at(root.prepared().to_owned(), |game| {
-            game.with_here(|game, lp| {
+        with_interaction_client_game_at(root.prepared().to_owned(), |game, lp| {
             let stone = game
                 .pack
                 .assets
@@ -48,7 +47,13 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                             Vec3::new(0.5, 64.0, player_z),
                         )));
                         if path >= 3 {
-                            game.spawn_entity(lp, 42, "minecraft:zombie", [0.5, 64.0, 2.5], [0.0; 3]);
+                            game.spawn_entity(
+                                lp,
+                                42,
+                                "minecraft:zombie",
+                                [0.5, 64.0, 2.5],
+                                [0.0; 3],
+                            );
                         }
                         game.refresh_client_pick(lp, 1.0);
                         lp.common.pl.swing = Default::default();
@@ -94,7 +99,8 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                         );
                         assert_eq!(lp.common.lv.world.block(0, 64, 0), target_state);
                         assert!(
-                            lp.common.lv
+                            lp.common
+                                .lv
                                 .entities
                                 .mobs
                                 .iter()
@@ -113,7 +119,6 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                     }
                 }
             }
-        })
         });
     });
 }
