@@ -225,7 +225,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         };
         let click = self.block_click(lp, hit, hand, snapshot.as_ref());
         let (mut result, mut canceled) = (mod_api::InteractionResult::Pass, false);
-        self.native_right_click_block(lp, 
+        self.native_right_click_block(&mut *lp, 
             &click,
             &mut use_block,
             &mut use_item,

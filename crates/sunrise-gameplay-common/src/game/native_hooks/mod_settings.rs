@@ -360,7 +360,7 @@ pub trait ModSettingsGameExt<'__sg>: crate::game::SideGame<'__sg> {
         let changed = self.settings_store().commit(root, owner, spec, value)?;
         if changed {
             self.side_sync_native_setting_ui_row(owner, spec, value);
-            self.native_setting_changed(lp, owner, spec.key.as_str(), value);
+            self.native_setting_changed(&*lp, owner, spec.key.as_str(), value);
         }
         Ok(changed)
     }
@@ -421,7 +421,7 @@ pub trait ModSettingsGameExt<'__sg>: crate::game::SideGame<'__sg> {
                 && let Some(spec) = mod_api::__private::setting(owner, key)
             {
                 let value = self.live_setting(owner, spec);
-                self.native_setting_changed(lp, owner, key, value);
+                self.native_setting_changed(&*lp, owner, key, value);
             }
         }
     }

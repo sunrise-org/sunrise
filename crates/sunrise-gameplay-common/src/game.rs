@@ -3118,7 +3118,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 .item_tags
                 .get("minecraft:swords")
                 .is_some_and(|tag| tag.contains(&*s.item));
-            self.stack_can_perform(s, item_abilities::ability::SWORD_SWEEP, sword)
+            self.stack_can_perform(lp, s, item_abilities::ability::SWORD_SWEEP, sword)
         });
         let vanilla = p.is_sweep_attack(scale, crit, sword);
         let (mut sweeping, mut canceled) = (vanilla, false);
@@ -3230,7 +3230,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let blocking = lp.common.pl
             .offhand
             .as_ref()
-            .is_some_and(|s| self.blocks_attacks(s).is_some())
+            .is_some_and(|s| self.blocks_attacks(lp, s).is_some())
             && !sneaking;
         self.block_transform_in_with_random(lp, 
             stack,

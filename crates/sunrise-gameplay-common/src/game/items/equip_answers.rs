@@ -64,8 +64,9 @@ pub trait EquipAnswersGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             let Some(entity) = self.entity(lp, entity) else {
                 return false;
             };
+            let at = self.at_ref(lp);
             let native = crate::game::native_hooks::NativeHookHost {
-                host: crate::game::SideAtRef::as_host(&self.at_ref(lp)),
+                host: crate::game::SideAtRef::as_host(&at),
             };
             let mut can_equip = data;
             native.native_can_equip(&lp.common, 

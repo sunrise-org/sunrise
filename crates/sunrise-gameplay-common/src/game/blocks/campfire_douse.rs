@@ -18,7 +18,7 @@ pub trait CampfireDouseGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 .item_tags
                 .get("minecraft:douses_campfires")
                 .is_some_and(|members| members.contains(&*s.item));
-            self.stack_can_perform(s, super::item_abilities::ability::SHOVEL_DOUSE, douses)
+            self.stack_can_perform(lp, s, super::item_abilities::ability::SHOVEL_DOUSE, douses)
         })?;
         self.common()
             .pack

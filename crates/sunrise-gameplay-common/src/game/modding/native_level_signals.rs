@@ -22,6 +22,7 @@ pub struct ReadLevel<'v, 'g, G: crate::game::SideGame<'g>> {
     dimension: sunrise_core::dimension::Dimension,
     resource: std::marker::PhantomData<&'g ()>,
     pub lp: &'v crate::game::Turn<G::TurnSide>,
+    at: G::AtRef<'v>,
 }
 impl<'v, 'g, G: crate::game::SideGame<'g>> ReadLevel<'v, 'g, G> {
     pub fn new(lp: &'v crate::game::Turn<G::TurnSide>, game: &'v G, level: mod_api::LevelRef, world: &'v World) -> Self {
@@ -32,7 +33,9 @@ impl<'v, 'g, G: crate::game::SideGame<'g>> ReadLevel<'v, 'g, G> {
             world,
             dim,
             dimension: dim.level(),
-            resource: std::marker::PhantomData, lp: &*lp
+            resource: std::marker::PhantomData,
+            lp,
+            at: game.at_ref(lp),
         }
     }
 
@@ -288,9 +291,7 @@ impl<'g, G: crate::game::SideGame<'g>> ReadLevel<'_, 'g, G> {
 impl<'g, G: crate::game::SideGame<'g>> LevelHost for ReadLevel<'_, 'g, G> {
     #[inline]
     fn block_states(&self) -> mod_api::BlockStates<'_> {
-        mod_api::BlockStates::of(<G::State as crate::game::Side>::as_block_states_backend(
-            self.game,
-        ))
+        mod_api::BlockStates::of(crate::game::SideAtRef::as_block_states_backend(&self.at))
     }
     #[inline]
     fn block_face_sturdy(

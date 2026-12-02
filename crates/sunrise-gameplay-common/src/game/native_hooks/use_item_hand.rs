@@ -25,7 +25,7 @@ pub trait UseItemHandGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let snapshot = stack.try_into_api().ok()?;
         let (player, player_entity_id) = self.native_clicker();
         let mut result = None;
-        self.native_use_on(lp, mod_api::__private::UseOnCall {
+        self.native_use_on(&mut *lp, mod_api::__private::UseOnCall {
             stack: &snapshot,
             pos: hit.pos,
             face: hit.face,
@@ -51,7 +51,7 @@ pub trait UseItemHandGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             && let Ok(snapshot) = stack.try_into_api()
         {
             let (player, player_entity_id) = self.native_clicker();
-            self.native_use_item(lp, mod_api::__private::UseItemCall {
+            self.native_use_item(&mut *lp, mod_api::__private::UseItemCall {
                 stack: &snapshot,
                 hand: self.hand,
                 player,

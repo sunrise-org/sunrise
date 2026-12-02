@@ -742,7 +742,7 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let click = self.block_click(lp, hit, hand, Some(&snapshot));
         self.with_block_click_part(lp, &click, state, Some(stack), |game, lp, answer| {
             crate::game::native_hooks::on_item_use_first::GameHooks::native_on_item_use_first(
-                game,lp,  &snapshot, &click, answer,
+                game,&mut *lp,  &snapshot, &click, answer,
             );
         })
     }

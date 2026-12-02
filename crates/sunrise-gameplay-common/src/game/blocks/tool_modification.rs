@@ -62,7 +62,7 @@ pub trait ToolModificationGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let name = self.common().res.facts().get(clicked).name.clone();
         let lights = super::item_abilities::ability::FIRESTARTER_LIGHT;
         let vanilla =
-            if self.stack_can_perform(stack, lights, true) && self.can_light(clicked, &name) {
+            if self.stack_can_perform(lp, stack, lights, true) && self.can_light(clicked, &name) {
                 let registry = self.common().pack.assets.registry;
                 let mut state = registry
                     .state(clicked)

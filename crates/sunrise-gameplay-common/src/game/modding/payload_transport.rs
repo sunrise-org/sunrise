@@ -131,7 +131,7 @@ pub trait PayloadTransportGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
         let body = incoming.take_body();
         let (failure, reason) = self.storage_scope(lp, |game, lp, _| {
-            let mut context = MainContext {
+            let mut context: MainContext<'_, '_, Self> = MainContext {
                 at: game.at(lp),
                 epoch: &incoming.epoch,
                 endpoint: endpoint.clone(),
@@ -190,7 +190,7 @@ pub trait PayloadTransportGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> PayloadTransportGameExt1<'__sg> for G {}
 
-struct MainContext<'a, 'resources, S: crate::game::SideGame<'resources>> {
+struct MainContext<'a, 'resources, S: crate::game::SideGame<'resources> + 'a> {
     at: S::At<'a>,
     epoch: &'a Arc<Epoch>,
     endpoint: Endpoint,
@@ -199,8 +199,8 @@ struct MainContext<'a, 'resources, S: crate::game::SideGame<'resources>> {
     failure: Option<CallbackFailure>,
     pub resource_lifetime: std::marker::PhantomData<fn(&'resources ()) -> &'resources ()>,
 }
-impl<'__carrier, S: crate::game::SideGame<'__carrier>> IPayloadContext
-    for MainContext<'_, '__carrier, S>
+impl<'__carrier, 'a, S: crate::game::SideGame<'__carrier> + 'a> IPayloadContext
+    for MainContext<'a, '__carrier, S>
 {
     fn player(&self) -> Result<PlayerRef, PayloadContextError> {
         if !self.epoch.active() || self.disconnect.is_some() {
@@ -257,7 +257,7 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> IPayloadContext
         if self.disconnect.is_some() {
             return Err(PayloadSendError::Disconnected);
         }
-        let (game, lp) = self.at.parts();
+        let (game, lp) = crate::game::SideAt::parts(&mut self.at);
         game.queue_payload(lp, self.endpoint.clone(), self.epoch.clone(), id, bytes)
     }
     fn check_payload_token(&self, token: &mod_api::PayloadToken) -> Result<(), PayloadSendError> {
@@ -279,7 +279,7 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> IPayloadContext
         if self.endpoint.transport().local.droppable(&id.0).is_none() {
             return Err(PayloadSendError::NotDroppable(id.clone()));
         }
-        let (game, lp) = self.at.parts();
+        let (game, lp) = crate::game::SideAt::parts(&mut self.at);
         Ok(game.players_send_payload(lp, players, id, bytes))
     }
     fn finish_configuration_task(
@@ -344,8 +344,8 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> IPayloadContext
         {
             return Err(TransactionUnavailable);
         }
-        let frame = self
-            .game
+        let frame = crate::game::SideAt::parts(&mut self.at)
+            .0
             .current_storage_frame()
             .ok_or(TransactionUnavailable)?;
         frame.lend(|tx| callback(self, tx));
@@ -366,9 +366,9 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> IPayloadContext
         let epoch = self.epoch;
         let endpoint = self.endpoint.clone();
         let receiver = self.receiver;
-        let (game, lp) = self.at.parts();
+        let (game, lp) = crate::game::SideAt::parts(&mut self.at);
         let settled = game.scoped_storage(lp, |game, lp, tx| {
-            let mut inner = MainContext {
+            let mut inner: MainContext<'_, '_, S> = MainContext {
                 at: game.at(lp),
                 epoch,
                 endpoint,

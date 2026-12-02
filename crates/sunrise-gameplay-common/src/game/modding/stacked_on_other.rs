@@ -387,6 +387,7 @@ fn fire<'__sg, __Side: crate::game::SideGame<'__sg>>(
 
     // An `ItemPart` phase: `Flow::Cancel` stops the click, `Flow::Continue` goes on with its edits.
     let part = |game: &mut __Side,
+                lp: &mut crate::game::Turn<__Side::TurnSide>,
                 lent: &mut StackedEdits,
                 working: &mut Working,
                 item: &str,
@@ -419,7 +420,7 @@ fn fire<'__sg, __Side: crate::game::SideGame<'__sg>>(
     {
         any_part_ran = true;
         match part(
-            game,
+            game, lp,
             &mut lent,
             &mut working,
             &carried.item,
@@ -457,7 +458,7 @@ fn fire<'__sg, __Side: crate::game::SideGame<'__sg>>(
     {
         any_part_ran = true;
         match part(
-            game,
+            game, lp,
             &mut lent,
             &mut working,
             &clicked.item,
