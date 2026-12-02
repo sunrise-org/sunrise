@@ -1,4 +1,5 @@
 use super::*;
+use crate::game::server_side::levels::{LevelId, Switch};
 use sunrise_gameplay_common::game::lan_actions::packets::creative_count_bound;
 use sunrise_gameplay_common::game::lan_actions::packets::creative_count_exceeds;
 use sunrise_gameplay_common::game::lan_menu_data::ClickReply;
@@ -153,20 +154,19 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         // Only enter another level to read a found entity's pose, not to probe every level.
-        let back = if dim == lp.common.lv.dim {
-            None
-        } else if let Some(back) = self.enter_command_level(lp, dim) {
-            Some(back)
-        } else {
+        let Some(level_id) = LevelId::loaded(lp, self, dim) else {
             return;
         };
-        let at = self.target_position(lp, target);
-        let [yaw, pitch] = self.target_rotation(lp, target);
-        if let Some(back) = back
-            && self.enter_level(lp, back).is_err()
-        {
-            return;
-        }
+        let (at, [yaw, pitch]) = match self.in_level(lp, level_id, |g, lp| {
+            (g.target_position(lp, target), g.target_rotation(lp, target))
+        }) {
+            Switch::Here(pose) | Switch::Back(pose) => pose,
+            Switch::NotEntered(Some(e)) => {
+                log::error!("could not open {}: {e}", dim.id());
+                return;
+            }
+            Switch::NotEntered(None) | Switch::Gone(_) => return,
+        };
         let Some(at) = at else {
             return;
         };

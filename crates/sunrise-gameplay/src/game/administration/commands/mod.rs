@@ -32,6 +32,7 @@ pub(in crate::game) mod text_commands;
 pub mod world_cmds;
 
 use super::Dim;
+use crate::game::server_side::levels::LevelId;
 use sunrise_command::{
     Arg, Context, Reader,
     args::{BlockInput, Coordinates, ItemInput, Selector},
@@ -310,7 +311,9 @@ impl crate::game::ServerGame<'_> {
         t: Target,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
-        self.with_level_in_place(lp, self.resident_target_dimension(lp, t)?, f)
+        let dim = self.resident_target_dimension(lp, t)?;
+        let id = LevelId::loaded(lp, self, dim)?;
+        self.in_level(lp, id, f).ran()
     }
     /// EntityArgument.getEntities / getPlayers / getEntity / getPlayer.
     pub(in crate::game) fn entities(
@@ -1567,14 +1570,13 @@ impl crate::game::ServerGame<'_> {
         ctx: &Context,
     ) -> R<i32> {
         let here = lp.common.lv.dim;
-        let result = self.clone_levels(lp, ctx);
-        if lp.common.lv.dim != here {
-            self.enter_command_level(lp, here);
-        }
-        if lp.common.lv.dim != here {
-            log::error!("/clone could not return to {}", here.id());
-            return Err(err("commands.clone.failed", &[]));
-        }
+        let result = match self.returning(lp, |g, lp| g.clone_levels(lp, ctx)) {
+            Ok(result) => result,
+            Err(_) => {
+                log::error!("/clone could not return to {}", here.id());
+                return Err(err("commands.clone.failed", &[]));
+            }
+        };
         let count = result?;
         self.feedback(lp, Text::tr("commands.clone.success", &[&count]));
         Ok(count)
@@ -1636,8 +1638,11 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         dim: Dim,
     ) -> R<()> {
-        if lp.common.lv.dim != dim {
-            self.enter_command_level(lp, dim);
+        if lp.common.lv.dim != dim
+            && !self.common.options.execution_role.is_client()
+            && let Err(e) = self.enter_level(lp, dim)
+        {
+            log::error!("could not open {}: {e}", dim.id());
         }
         if lp.common.lv.dim != dim {
             return Err(err("commands.clone.failed", &[]));

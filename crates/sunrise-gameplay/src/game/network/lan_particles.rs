@@ -2,6 +2,7 @@
 //! `ClientboundLevelParticlesPacket` (`ServerLevel.sendParticles`, which
 //! `/particle` uses) and `ClientboundExplodePacket` (`ServerLevel.explode`).
 use super::{explosion_settings::BlastEffects, lan::LanHost};
+use crate::game::server_side::levels::LevelId;
 use mod_api::SoundSource;
 use sunrise_core::{
     geometry::{Aabb, Vec3},
@@ -427,9 +428,12 @@ impl crate::game::ServerGame<'_> {
             );
         asked.emitter = emitter;
         let dim = super::Dim::from_id(sound.dimension);
-        let heard = self.with_effect_level(lp, dim, |game, lp| {
-            game.ask_level_sound(lp, sound.dimension, asked)
-        })??;
+        let level_id = LevelId::loaded(lp, self, dim)?;
+        let heard = self
+            .in_level(lp, level_id, |game, lp| {
+                game.ask_level_sound(lp, sound.dimension, asked)
+            })
+            .ran()??;
         let (edited_name, source, volume, pitch) = (
             match heard.name {
                 std::borrow::Cow::Borrowed(_) => None,

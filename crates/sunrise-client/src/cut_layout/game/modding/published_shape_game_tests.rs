@@ -140,8 +140,11 @@ fn each_level_answers_with_its_own_published_shape() {
             let overworld = game.level(lp, lp.common.lv.dim.id()).unwrap();
             publish(game, lp, pos, shapes(&[HALF], &[SMALL]));
             assert!(
-                game.enter_command_level(lp, crate::game::Dim::Nether)
-                    .is_some()
+                (lp.common.lv.dim != crate::game::Dim::Nether
+                    && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| game.enter_level(lp, crate::game::Dim::Nether).is_ok())
+                .is_some()
             );
             lp.common
                 .lv
@@ -167,8 +170,11 @@ fn each_level_answers_with_its_own_published_shape() {
                 );
             }
             assert!(
-                game.enter_command_level(lp, crate::game::Dim::Overworld)
-                    .is_some()
+                (lp.common.lv.dim != crate::game::Dim::Overworld
+                    && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| game.enter_level(lp, crate::game::Dim::Overworld).is_ok())
+                .is_some()
             );
             // Back in the overworld, the nether is the parked level.
             assert_eq!(

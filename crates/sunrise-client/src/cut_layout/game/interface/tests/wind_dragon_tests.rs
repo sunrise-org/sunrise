@@ -13,7 +13,10 @@ fn end_game<'a>(
         game.build_registries();
         game.set_allow_commands(true);
         assert_eq!(
-            game.enter_command_level(lp, crate::game::Dim::End),
+            (lp.common.lv.dim != crate::game::Dim::End
+                && !game.common.options.execution_role.is_client())
+            .then_some(lp.common.lv.dim)
+            .filter(|_| game.enter_level(lp, crate::game::Dim::End).is_ok()),
             Some(crate::game::Dim::Overworld)
         );
         assert!(game.dimension_type(lp).has_ender_dragon_fight, "the End");

@@ -264,8 +264,11 @@ pub(crate) mod tests {
                 "execute in minecraft:the_nether run summon cow 8.5 70 8.5 {UUID:[I;7,0,0,3],NoAI:1b}"
             )));
             let original = lp.common.lv.dim;
-            game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Nether)
-                .unwrap();
+            (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                && !game.common.options.execution_role.is_client())
+            .then_some(lp.common.lv.dim)
+            .filter(|_| game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether).is_ok())
+            .expect("entered Nether");
             lp.common.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_client::chunk::Chunk::empty(0, 0)),
@@ -285,13 +288,22 @@ pub(crate) mod tests {
                 Some(&sunrise_core::nbt::Tag::Byte(1))
             );
             assert!(!nbt.contains_key(&"id".into()));
-            game.enter_command_level(lp, original).unwrap();
+            (lp.common.lv.dim != original && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| game.enter_level(lp, original).is_ok())
+                .expect("entered original");
             assert_eq!(game.entity_nbt(lp, entity), None);
-            game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Nether)
-                .unwrap();
+            (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                && !game.common.options.execution_role.is_client())
+            .then_some(lp.common.lv.dim)
+            .filter(|_| game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether).is_ok())
+            .expect("entered Nether");
             assert_eq!(game.entity_uuid(lp, entity), Some(uuid));
             assert_eq!(game.entity_nbt(lp, entity), Some(nbt));
-            game.enter_command_level(lp, original).unwrap();
+            (lp.common.lv.dim != original && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| game.enter_level(lp, original).is_ok())
+                .expect("entered original");
             assert_eq!(lp.common.lv.dim, original);
         });
         });
@@ -1695,8 +1707,13 @@ pub(crate) mod tests {
                 );
                 assert!(game.chunk(lp, level, [99, 99]).is_none());
                 assert!(
-                    game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Nether)
-                        .is_some()
+                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                        && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game
+                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .is_ok())
+                    .is_some()
                 );
                 assert_eq!(
                     chunk.status(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -1707,8 +1724,13 @@ pub(crate) mod tests {
                 );
                 assert_eq!(game.chunk(lp, level, [-2, 3]), Some(chunk));
                 assert!(
-                    game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
-                        .is_some()
+                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Overworld
+                        && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game
+                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                        .is_ok())
+                    .is_some()
                 );
                 lp.common.lv.world.chunks.remove(&(-2, 3));
                 assert!(
@@ -2789,8 +2811,13 @@ pub(crate) mod tests {
                     )
                     .unwrap();
                 assert!(
-                    game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Nether)
-                        .is_some()
+                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                        && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game
+                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .is_ok())
+                    .is_some()
                 );
                 let nether = game.level(lp, "minecraft:the_nether").unwrap();
                 assert!(game.fake_player(lp, level, 3456, "other").is_none());
@@ -2905,8 +2932,13 @@ pub(crate) mod tests {
                     3
                 );
                 assert!(
-                    game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
-                        .is_some()
+                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Overworld
+                        && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game
+                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                        .is_ok())
+                    .is_some()
                 );
                 assert_eq!(
                     attachment
@@ -2937,8 +2969,14 @@ pub(crate) mod tests {
                         .unwrap(),
                     17
                 );
-                game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Nether)
-                    .unwrap();
+                (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                    && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| {
+                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .is_ok()
+                })
+                .expect("entered Nether");
                 assert_eq!(
                     attachment
                         .get(
@@ -2954,8 +2992,14 @@ pub(crate) mod tests {
                     8
                 );
                 assert!(game.player_remove_fake(nether_actor));
-                game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
-                    .unwrap();
+                (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Overworld
+                    && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| {
+                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                        .is_ok()
+                })
+                .expect("entered Overworld");
                 game.options.dedicated = None;
                 let players = game.native_server_players();
                 assert_eq!(players.len(), 1);
@@ -3232,12 +3276,24 @@ pub(crate) mod tests {
                     assert!(receiver.try_recv().is_err());
                 }
                 let fake = game.fake_player(lp, level, 5678, "joiner").unwrap();
-                game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Nether)
-                    .unwrap();
+                (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                    && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| {
+                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .is_ok()
+                })
+                .expect("entered Nether");
                 let nether = game.level(lp, "minecraft:the_nether").unwrap();
                 let other_fake = game.fake_player(lp, nether, 5678, "joiner").unwrap();
-                game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
-                    .unwrap();
+                (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Overworld
+                    && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| {
+                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                        .is_ok()
+                })
+                .expect("entered Overworld");
                 let saved_root = game.server.world_root.clone();
                 let scratch = std::env::current_dir()
                     .unwrap()
@@ -3520,8 +3576,13 @@ pub(crate) mod tests {
                     },
                 );
                 assert!(
-                    game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Nether)
-                        .is_some()
+                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                        && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game
+                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .is_ok())
+                    .is_some()
                 );
                 assert_eq!(
                     level.state_is_suffocating(
@@ -3532,8 +3593,13 @@ pub(crate) mod tests {
                     Some(false)
                 );
                 assert!(
-                    game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
-                        .is_some()
+                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Overworld
+                        && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game
+                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                        .is_ok())
+                    .is_some()
                 );
                 lp.common.lv.world.shulkers.remove(&[0, 64, 0]);
                 // Unloaded and out-of-height positions are unknown, not a guess.
@@ -3854,8 +3920,13 @@ pub(crate) mod tests {
                     None
                 );
                 assert!(
-                    game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Nether)
-                        .is_some()
+                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                        && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game
+                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .is_ok())
+                    .is_some()
                 );
                 assert_eq!(
                     level.block_face_sturdy(
@@ -3867,8 +3938,13 @@ pub(crate) mod tests {
                     Some(true)
                 );
                 assert!(
-                    game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
-                        .is_some()
+                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Overworld
+                        && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game
+                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                        .is_ok())
+                    .is_some()
                 );
                 let shulker = game
                     .pack
@@ -3913,10 +3989,12 @@ pub(crate) mod tests {
                     for parked in [false, true] {
                         if parked {
                             assert!(
-                                game.enter_command_level(
-                                    lp,
-                                    sunrise_gameplay_common::game::Dim::Nether
-                                )
+                                (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                                    && !game.common.options.execution_role.is_client())
+                                .then_some(lp.common.lv.dim)
+                                .filter(|_| game
+                                    .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                                    .is_ok())
                                 .is_some()
                             );
                         }
@@ -3948,8 +4026,13 @@ pub(crate) mod tests {
                         }
                     }
                     assert!(
-                        game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
-                            .is_some()
+                        (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Overworld
+                            && !game.common.options.execution_role.is_client())
+                        .then_some(lp.common.lv.dim)
+                        .filter(|_| game
+                            .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                            .is_ok())
+                        .is_some()
                     );
                     assert!(game.container_openers_changed(lp, (0, 64, 0), false));
                     assert_eq!(
@@ -4013,8 +4096,13 @@ pub(crate) mod tests {
                     }
                 }
                 assert!(
-                    game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Nether)
-                        .is_some()
+                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                        && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game
+                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .is_ok())
+                    .is_some()
                 );
                 assert_eq!(
                     level.block_face_sturdy(
@@ -4026,8 +4114,13 @@ pub(crate) mod tests {
                     Some(false),
                 );
                 assert!(
-                    game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
-                        .is_some()
+                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Overworld
+                        && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game
+                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                        .is_ok())
+                    .is_some()
                 );
                 lp.common.lv.world.shulkers.remove(&[0, 64, 0]);
                 assert_eq!(
@@ -4159,7 +4252,10 @@ pub(crate) mod tests {
                 );
 
                 let nether = sunrise_gameplay_common::game::Dim::Nether;
-                game.enter_command_level(lp, nether).unwrap();
+                (lp.common.lv.dim != nether && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game.enter_level(lp, nether).is_ok())
+                    .expect("entered nether");
                 lp.common
                     .lv
                     .world
@@ -5184,8 +5280,13 @@ pub(crate) mod tests {
                 assert_eq!(bowl.block, [0, 64, 2]);
                 assert_eq!(bowl.face, Face::Up);
                 assert!(
-                    game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Nether)
-                        .is_some()
+                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                        && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game
+                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .is_ok())
+                    .is_some()
                 );
                 assert_eq!(
                     hit_of(level.clip(
@@ -5338,7 +5439,13 @@ pub(crate) mod tests {
             game.native_level_opened(lp, Dim::Overworld);
 
             let level = game.level(lp, "minecraft:overworld").unwrap();
-            assert!(game.enter_command_level(lp, Dim::Nether).is_some());
+            assert!(
+                (lp.common.lv.dim != Dim::Nether
+                    && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+                .is_some()
+            );
             lp.common
                 .lv
                 .world
@@ -5376,7 +5483,13 @@ pub(crate) mod tests {
                 Ok(ControlFlow::Break(()))
             );
             assert_eq!(visited, [level]);
-            assert!(game.enter_command_level(lp, Dim::Overworld).is_some());
+            assert!(
+                (lp.common.lv.dim != Dim::Overworld
+                    && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok())
+                .is_some()
+            );
             let cube = vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
             assert_eq!(
                 game.collect_level_block_shape(
@@ -6131,8 +6244,13 @@ pub(crate) mod tests {
                 Some(sunrise_level::containers::BlockEntity::Chest(_))
             ));
             assert!(
-                game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Nether)
-                    .is_some()
+                (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                    && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| game
+                    .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                    .is_ok())
+                .is_some()
             );
             assert_eq!(
                 game.level_set_block(lp, level, [0, 64, 0], stone, flags),

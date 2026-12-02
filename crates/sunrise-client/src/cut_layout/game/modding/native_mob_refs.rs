@@ -562,13 +562,25 @@ pub(crate) mod tests {
                 let host: &dyn mod_api::Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 assert_eq!(stale.can_use_portal(host), None);
-                game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Nether)
-                    .unwrap();
+                (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                    && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| {
+                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .is_ok()
+                })
+                .expect("entered Nether");
                 let host: &dyn mod_api::Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 assert_eq!(cow.can_use_portal(host), None);
-                game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
-                    .unwrap();
+                (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Overworld
+                    && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| {
+                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                        .is_ok()
+                })
+                .expect("entered Overworld");
                 check(game, lp, cow, true);
             });
         });

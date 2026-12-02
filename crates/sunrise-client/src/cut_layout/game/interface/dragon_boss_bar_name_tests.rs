@@ -50,7 +50,12 @@ fn end_game<'a>(
     game.with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
-        assert_eq!(game.enter_command_level(lp, Dim::End), Some(Dim::Overworld));
+        assert_eq!(
+            (lp.common.lv.dim != Dim::End && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| game.enter_level(lp, Dim::End).is_ok()),
+            Some(Dim::Overworld)
+        );
         assert!(game.dimension_type(lp).has_ender_dragon_fight, "the End");
     });
     game

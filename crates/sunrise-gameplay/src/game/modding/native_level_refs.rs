@@ -3,6 +3,7 @@
 //! reach any loaded level; both-side reads also reach the client's current level.
 //! A handle of an earlier open or an unloaded block reads `None` (or `false`).
 use crate::game::ServerGame;
+use crate::game::server_side::levels::{LevelGone, LevelId, Switch};
 use core::ops::ControlFlow;
 use mod_api::world::mod_chunk_tickets::ModTicket;
 use mod_api::{
@@ -137,23 +138,28 @@ impl<'g> ServerGame<'g> {
         if level.dimension() == lp.common.lv.dim.key() {
             return f(self, lp);
         }
-        let dim = self
+        let Some(dim) = self
             .server
             .levels
             .0
             .parked_dims()
             .into_iter()
             .find(|dim| dim.key() == level.dimension())
-            .ok_or(stale)?;
+        else {
+            return Err(stale);
+        };
         if let Some(in_transaction) = in_transaction
             && !self.common.transactions.is_empty()
         {
             return Err(in_transaction);
         }
-        let back = self.enter_command_level(lp, dim).ok_or(unavailable)?;
-        let result = f(self, lp);
-        self.enter_command_level(lp, back);
-        result
+        let Some(level_id) = LevelId::loaded(lp, self, dim) else {
+            return Err(unavailable);
+        };
+        match self.in_level(lp, level_id, f) {
+            Switch::Here(r) | Switch::Back(r) | Switch::Gone(LevelGone { value: r, .. }) => r,
+            Switch::NotEntered(_) => Err(unavailable),
+        }
     }
 
     pub(in crate::game) fn level_has_water_ticket(

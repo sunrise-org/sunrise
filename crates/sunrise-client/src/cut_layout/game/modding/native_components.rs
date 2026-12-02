@@ -1114,7 +1114,13 @@ pub(crate) mod combat_query_tests {
                             assert_eq!(victim_after.next_long(), victim_before.next_long());
                         }
                         let nether = sunrise_gameplay_common::game::Dim::Nether;
-                        assert!(game.enter_command_level(lp, nether).is_some());
+                        assert!(
+                            (lp.common.lv.dim != nether
+                                && !game.common.options.execution_role.is_client())
+                            .then_some(lp.common.lv.dim)
+                            .filter(|_| game.enter_level(lp, nether).is_ok())
+                            .is_some()
+                        );
                         let here = knockback_zombie(game, lp, 5003);
                         let read =
                             |game: &mut sunrise_gameplay::game::ServerGame<'_>,

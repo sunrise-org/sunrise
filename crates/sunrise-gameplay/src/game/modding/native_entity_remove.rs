@@ -1104,7 +1104,10 @@ mod tests {
                     .push(Mob::new(cow_id, cow_kind, Vec3::ZERO, 0.0));
                 let cow = game.entity(lp, cow_id).unwrap();
                 let nether = super::super::Dim::Nether;
-                game.enter_command_level(lp, nether).unwrap();
+                (lp.common.lv.dim != nether && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game.enter_level(lp, nether).is_ok())
+                    .expect("entered nether");
 
                 game.storage_scope(lp, |game, lp, _| {
                     assert_eq!(

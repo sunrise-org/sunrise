@@ -67,7 +67,13 @@ fn the_end_fight_hooks_cancel_answer_and_hear_the_fight() {
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                assert_eq!(game.enter_command_level(lp, Dim::End), Some(Dim::Overworld));
+                assert_eq!(
+                    (lp.common.lv.dim != Dim::End
+                        && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game.enter_level(lp, Dim::End).is_ok()),
+                    Some(Dim::Overworld)
+                );
                 let level = game.level(lp, "minecraft:the_end").unwrap();
                 assert_eq!(
                     level.dragon_fight(&game.at_ref(lp)),
@@ -196,7 +202,10 @@ fn the_end_fight_hooks_cancel_answer_and_hear_the_fight() {
                 assert!(level.dragon_fight_reset_spike_crystals(&mut game.at(lp)));
 
                 // A crystal destroyed outside the End is no fight's.
-                game.enter_command_level(lp, Dim::Overworld);
+                let _ = (lp.common.lv.dim != Dim::Overworld
+                    && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok());
                 assert!(
                     !level.dragon_fight_reset_spike_crystals(&mut game.at(lp)),
                     "the End is parked"

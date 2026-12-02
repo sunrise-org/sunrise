@@ -144,8 +144,14 @@ pub(crate) mod tests {
 
             // Park the overworld by switching to the Nether: the overworld handle still visits,
             // narrows, reads and mutates its parked orbs.
-            game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Nether)
-                .unwrap();
+            (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                && !game.common.options.execution_role.is_client())
+            .then_some(lp.common.lv.dim)
+            .filter(|_| {
+                game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                    .is_ok()
+            })
+            .expect("entered Nether");
             let mut parked_orbs = Vec::new();
             assert_eq!(
                 overworld.visit_experience_orbs(

@@ -60,22 +60,20 @@ impl crate::game::ServerGame<'_> {
         };
         let mut out: Vec<(Target, f64)> = Vec::new();
         for dim in dims {
-            let back = self.enter_command_level(lp, dim);
-            let mut candidates = Vec::new();
-            if dim == source_dim {
-                candidates.append(&mut source_candidates);
-            }
-            if s.kind != 's' {
-                if s.kind == 'e' && matches!(s.sort, Sort::Arbitrary) && !s.world_limited() {
-                    candidates.extend(self.global_selector_candidates(lp, alive_only));
-                } else {
-                    candidates.extend(self.level_candidates(lp, alive_only));
+            out.extend(self.in_dim_or_here(lp, dim, |g, lp| {
+                let mut candidates = Vec::new();
+                if dim == source_dim {
+                    candidates.append(&mut source_candidates);
                 }
-            }
-            out.extend(self.native_selector_kept(lp, s, candidates, origin));
-            if let Some(back) = back {
-                self.enter_command_level(lp, back);
-            }
+                if s.kind != 's' {
+                    if s.kind == 'e' && matches!(s.sort, Sort::Arbitrary) && !s.world_limited() {
+                        candidates.extend(g.global_selector_candidates(lp, alive_only));
+                    } else {
+                        candidates.extend(g.level_candidates(lp, alive_only));
+                    }
+                }
+                g.native_selector_kept(lp, s, candidates, origin)
+            }));
         }
         match s.sort {
             Sort::Nearest => out.sort_by(|a, b| a.1.total_cmp(&b.1)),

@@ -26,6 +26,7 @@ use super::commands::Target;
 use crate::game::server_side::lan_entities::{
     advance_entity_id_counter, candidate_entity_id, commit_next_entity_id,
 };
+use crate::game::server_side::levels::LevelId;
 use mod_api::DragonRespawnStage;
 use sunrise_core::nbt::Tag;
 use sunrise_core::position::BlockPos;
@@ -1252,9 +1253,11 @@ impl crate::game::ServerGame<'_> {
                 self.native_dragon_fight_tick(lp, handle, &mut canceled);
             } else {
                 // The hook's writes need the fight's level in place.
-                self.with_level_in_place(lp, level, |game, lp| {
-                    game.native_dragon_fight_tick(lp, handle, &mut canceled)
-                });
+                if let Some(id) = LevelId::loaded(lp, self, level) {
+                    let _ = self.in_level(lp, id, |game, lp| {
+                        game.native_dragon_fight_tick(lp, handle, &mut canceled)
+                    });
+                }
             }
         }
         if canceled {

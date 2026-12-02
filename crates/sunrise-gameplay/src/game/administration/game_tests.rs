@@ -18,6 +18,7 @@ use super::{
     test_environments::Activation,
     test_instances::TestDef,
 };
+use crate::game::server_side::levels::{EntryLeg, LevelGone, Return, Switch};
 use std::time::Instant;
 use sunrise_core::bounding_box::BoundingBox;
 use sunrise_game_data::text::{self, Text};
@@ -899,12 +900,30 @@ impl crate::game::ServerGame<'_> {
         if dim == lp.common.lv.dim {
             return Some(f(self, lp));
         }
-        let back = self.enter_command_level(lp, dim)?;
-        let result = f(self, lp);
-        if let Err(e) = self.enter_level(lp, back) {
-            log::error!("could not return to {}: {e}", back.id());
+        let origin = self.origin(lp);
+        let entered = self.enter_returning_to(
+            lp,
+            origin,
+            Return::Always,
+            |g, lp| {
+                if g.common.options.execution_role.is_client() {
+                    Err(None)
+                } else {
+                    g.enter_level(lp, dim)
+                        .map(|()| EntryLeg::Scoped(()))
+                        .map_err(Some)
+                }
+            },
+            |g, lp, ()| f(g, lp),
+        );
+        match entered {
+            Err(Some(e)) => {
+                log::error!("could not open {}: {e}", dim.id());
+                None
+            }
+            Err(None) => None,
+            Ok(Ok(result) | Err(LevelGone { value: result, .. })) => Some(result),
         }
-        Some(result)
     }
 
     /// `level.getChunk(pos)` for the chunks of `area`: forced (the test needs
@@ -1806,14 +1825,16 @@ impl crate::game::ServerGame<'_> {
             .map_or(context.source.pos, |(pos, _, _)| pos)
             .map(|v| v.floor() as i32);
         for &dim in dimensions {
-            let back = self.enter_command_level(lp, dim);
-            if lp.common.lv.dim != dim {
-                continue;
-            }
-            let y = self.test_position_in_level(lp, (pos[0], pos[2])).1;
-            if let Some(back) = back {
-                self.enter_command_level(lp, back);
-            }
+            let y = match self.in_dim_opening(lp, dim, |g, lp| {
+                g.test_position_in_level(lp, (pos[0], pos[2])).1
+            }) {
+                Switch::NotEntered(Some(e)) => {
+                    log::error!("could not open {}: {e}", dim.id());
+                    continue;
+                }
+                Switch::NotEntered(None) => continue,
+                Switch::Here(y) | Switch::Back(y) | Switch::Gone(LevelGone { value: y, .. }) => y,
+            };
             self.test_source_output(
                 lp,
                 context,

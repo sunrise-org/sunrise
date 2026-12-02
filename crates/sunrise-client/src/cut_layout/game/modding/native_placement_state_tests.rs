@@ -909,7 +909,13 @@ fn another_blocks_state_is_returned_only_from_the_level_in_play() {
                 let state = registry.state(state.try_into_engine(&()).unwrap()).unwrap();
                 assert_eq!(state.properties["in_wall"], "true");
 
-                assert!(game.enter_command_level(lp, Dim::Nether).is_some());
+                assert!(
+                    (lp.common.lv.dim != Dim::Nether
+                        && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+                    .is_some()
+                );
                 assert_eq!(
                     level.block(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },

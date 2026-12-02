@@ -1200,7 +1200,11 @@ mod tests {
                 assert!(lp.common.lv.world.block_entities.put(lease, entity));
                 lp.common.lv.world.block_log = Some(Vec::new());
 
-                game.enter_command_level(lp, Dim::Nether).unwrap();
+                (lp.common.lv.dim != Dim::Nether
+                    && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+                .expect("entered Nether");
                 lp.common.lv.world.block_log = Some(Vec::new());
                 assert_eq!(holder.sync(&mut game.at(lp)), Ok(()));
                 assert_eq!(lp.common.lv.dim, Dim::Nether);
@@ -1662,12 +1666,20 @@ mod tests {
                 assert!(lp.common.lv.world.block_entities.put(lease, taken));
 
                 // Parked level is not writable in place -> Stale.
-                game.enter_command_level(lp, Dim::Nether).unwrap();
+                (lp.common.lv.dim != Dim::Nether
+                    && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+                .expect("entered Nether");
                 assert_eq!(
                     refuse_ref.remove(&mut game.at(lp)),
                     Err(BlockEntityError::Stale)
                 );
-                game.enter_command_level(lp, Dim::Overworld).unwrap();
+                (lp.common.lv.dim != Dim::Overworld
+                    && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok())
+                .expect("entered Overworld");
 
                 // Unloaded chunk -> Stale.
                 lp.common.lv.world.chunks.remove(&(0, 0));
@@ -1796,11 +1808,19 @@ mod tests {
                             let overworld_ref = game.block_entity(lp, overworld, pos).unwrap();
                             let nether_ref = game.block_entity(lp, nether, pos).unwrap();
                             let settled = game.storage_transaction_settled(lp, |game, lp, _| {
-                                game.with_effect_level(lp, Dim::Nether, |game, lp| {
-                                    game.storage_transaction_settled(lp, |game, lp, _| {
-                                        nether_ref.remove(&mut game.at(lp))
+                                crate::game::server_side::levels::LevelId::loaded(
+                                    lp,
+                                    game,
+                                    Dim::Nether,
+                                )
+                                .and_then(|id| {
+                                    game.in_level(lp, id, |game, lp| {
+                                        game.storage_transaction_settled(lp, |game, lp, _| {
+                                            nether_ref.remove(&mut game.at(lp))
+                                        })
+                                        .unwrap();
                                     })
-                                    .unwrap();
+                                    .ran()
                                 })
                                 .unwrap();
                                 outer_outcome
@@ -1813,8 +1833,16 @@ mod tests {
                             assert_eq!(game.block_entity(lp, overworld, pos), Some(overworld_ref));
                             (
                                 !game.gateway_available(lp, pos),
-                                game.with_effect_level(lp, Dim::Nether, |game, lp| {
-                                    !game.gateway_available(lp, pos)
+                                crate::game::server_side::levels::LevelId::loaded(
+                                    lp,
+                                    game,
+                                    Dim::Nether,
+                                )
+                                .and_then(|id| {
+                                    game.in_level(lp, id, |game, lp| {
+                                        !game.gateway_available(lp, pos)
+                                    })
+                                    .ran()
                                 })
                                 .unwrap(),
                             )

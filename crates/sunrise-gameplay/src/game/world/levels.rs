@@ -61,9 +61,11 @@ use sunrise_sim::{
 };
 use sunrise_world::level::Ticks;
 
+use crate::game::server_side::ServerTurn;
+
 #[cfg(feature = "test-support")]
 pub trait LevelScopeTestExt {
-    fn with_level_in_place<R>(
+    fn in_dim_opening<R>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         dim: Dim,
@@ -73,13 +75,13 @@ pub trait LevelScopeTestExt {
 
 #[cfg(feature = "test-support")]
 impl LevelScopeTestExt for crate::game::ServerGame<'_> {
-    fn with_level_in_place<R>(
+    fn in_dim_opening<R>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         dim: Dim,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
-        crate::game::ServerGame::with_level_in_place(self, lp, dim, f)
+        crate::game::ServerGame::in_dim_opening(self, lp, dim, f).ran()
     }
 }
 
@@ -1590,6 +1592,163 @@ fn box_parked(
     })
 }
 
+/// Where a scope began: the level in place then, by identity.
+#[derive(Clone, Copy)]
+pub(in crate::game) struct Origin {
+    dim: Dim,
+    of: OriginOf,
+}
+
+/// What the origin was when the scope began.
+#[derive(Clone, Copy)]
+enum OriginOf {
+    /// An open level, found again only by this identity.
+    Open(LevelId),
+    /// The closed shell (`Levels.closed_shell`): only that same shell is a way back.
+    Shell,
+    /// An installed level retired without becoming the shell: unavailable, never re-entered by label.
+    Retired,
+}
+
+impl Origin {
+    /// The dimension the scope began in.
+    pub(in crate::game) fn dim(self) -> Dim {
+        self.dim
+    }
+
+    fn gone_reason(self, here: Dim) -> String {
+        let back = self.dim.id();
+        let here = here.id();
+        match self.of {
+            OriginOf::Open(_) => {
+                format!("{back} closed while a switch was away from it; the turn stays in {here}")
+            }
+            OriginOf::Shell => format!(
+                "the closed level {back} was cleared or reopened while a switch was away from it; the turn stays in {here}"
+            ),
+            OriginOf::Retired => format!(
+                "{back} was retired before the switch began and cannot be returned to; the turn stays in {here}"
+            ),
+        }
+    }
+}
+
+/// Which return call a scope makes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::game) enum Return {
+    /// Only when the turn is elsewhere (`if lp.dim != back { enter_level(back) }`).
+    IfMoved,
+    /// Also when the turn is back already, as an unconditional `enter_level(back)`: it retargets the hub and syncs its clocks.
+    Always,
+}
+
+/// `f` ran, but the level the scope began in closed or was replaced meanwhile; the turn stays where `f` left it.
+pub(in crate::game) struct LevelGone<R> {
+    pub(in crate::game) back: Dim,
+    pub(in crate::game) value: R,
+}
+
+/// What an entry leg of `enter_returning_to` decided: run the body in a returning scope, or plainly with no return.
+pub(in crate::game) enum EntryLeg<T> {
+    Scoped(T),
+    Plain(T),
+}
+
+/// How a scoped switch ended.
+#[must_use]
+pub(in crate::game) enum Switch<R> {
+    /// The target was the level in place: `f` ran with no switch and no return, and the turn stays where `f` left it.
+    Here(R),
+    /// `f` ran in the target and the caller's level is back in place.
+    Back(R),
+    /// `f` ran; the caller's level is gone (see `LevelGone`).
+    Gone(LevelGone<R>),
+    /// `f` did not run: the level could not be entered (`enter_level`'s error), or there was none to enter.
+    NotEntered(Option<Box<dyn std::error::Error>>),
+}
+
+impl<R> Switch<R> {
+    /// What `f` returned, if it ran, whether or not the caller's level survived.
+    pub(in crate::game) fn ran(self) -> Option<R> {
+        match self {
+            Switch::Here(value) | Switch::Back(value) | Switch::Gone(LevelGone { value, .. }) => {
+                Some(value)
+            }
+            Switch::NotEntered(_) => None,
+        }
+    }
+}
+
+/// Puts the scope's origin back if the scope unwinds; disarmed on every normal exit.
+struct SwitchBack<'s, 'g> {
+    game: &'s mut crate::game::ServerGame<'g>,
+    lp: &'s mut ServerTurn,
+    origin: Origin,
+    armed: bool,
+}
+
+impl<'s, 'g> SwitchBack<'s, 'g> {
+    fn arm(
+        game: &'s mut crate::game::ServerGame<'g>,
+        lp: &'s mut ServerTurn,
+        origin: Origin,
+    ) -> Self {
+        Self {
+            game,
+            lp,
+            origin,
+            armed: true,
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+
+    fn run<R>(
+        &mut self,
+        ret: Return,
+        f: impl FnOnce(&mut crate::game::ServerGame<'g>, &mut ServerTurn) -> R,
+    ) -> std::result::Result<R, LevelGone<R>> {
+        let value = f(&mut *self.game, &mut *self.lp);
+        self.armed = false;
+        if self.game.return_to(self.lp, self.origin, ret) {
+            return Ok(value);
+        }
+        log::error!("{}", self.origin.gone_reason(self.lp.common.lv.dim));
+        Err(LevelGone {
+            back: self.origin.dim,
+            value,
+        })
+    }
+}
+
+impl Drop for SwitchBack<'_, '_> {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        self.armed = false;
+        let (game, lp, origin) = (&mut *self.game, &mut *self.lp, self.origin);
+        // A panic of the restore itself must not replace the payload already unwinding.
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            game.return_to(lp, origin, Return::IfMoved)
+        })) {
+            Ok(true) => {}
+            Ok(false) => log::error!(
+                "while a switch unwound: {}",
+                origin.gone_reason(lp.common.lv.dim)
+            ),
+            Err(second) => log::error!(
+                "returning to {} panicked during an unwind: {}; the turn is in {}, possibly half-swapped",
+                origin.dim.id(),
+                crate::game::server_side::dedicated::panic_message(second.as_ref()),
+                lp.common.lv.dim.id()
+            ),
+        }
+    }
+}
+
 impl crate::game::ServerGame<'_> {
     /// A new level for `dim`, opened from the save (`MinecraftServer.createLevels`).
     pub fn open_level(
@@ -2115,43 +2274,191 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// Put `dim`'s level in place for a command whose source is there
-    /// (`execute in`, `execute at` a player in another level), opening it if
-    /// nobody is in it; returns the level to put back afterwards. Only a
-    /// server holds other levels.
-    pub fn enter_command_level(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        dim: Dim,
-    ) -> Option<Dim> {
-        if self.common.options.execution_role.is_client() || dim == lp.common.lv.dim {
-            return None;
-        }
-        let back = lp.common.lv.dim;
-        match self.enter_level(lp, dim) {
-            Ok(()) => Some(back),
-            Err(e) => {
-                log::error!("could not open {}: {e}", dim.id());
-                None
+    /// The level in place, by identity.
+    pub(in crate::game) fn origin(&self, lp: &ServerTurn) -> Origin {
+        let dim = lp.common.lv.dim;
+        let of = match LevelId::loaded(lp, self, dim) {
+            Some(id) => OriginOf::Open(id),
+            None if self.server.levels.0.closed_shell == Some(dim) => OriginOf::Shell,
+            None => OriginOf::Retired,
+        };
+        Origin { dim, of }
+    }
+
+    /// Put `origin` back in place; false when it closed, was replaced or retired (it is never reopened).
+    fn return_to(&mut self, lp: &mut ServerTurn, origin: Origin, ret: Return) -> bool {
+        let parked = match origin.of {
+            OriginOf::Open(id) => match id.residence(lp, self) {
+                Some(LevelResidence::Installed) => None,
+                Some(LevelResidence::Parked(dim)) => Some(dim),
+                None => return false,
+            },
+            // Began on the closed shell: only that same shell is a way back, never a reopened level.
+            OriginOf::Shell => {
+                let levels = &self.server.levels.0;
+                if levels.closed_shell != Some(origin.dim) {
+                    return false;
+                }
+                if lp.common.lv.dim == origin.dim {
+                    None
+                } else if levels.is_parked(origin.dim) {
+                    Some(origin.dim)
+                } else {
+                    return false;
+                }
+            }
+            // No identity to find again: back only if the turn is still on it and nothing reopened under its label.
+            OriginOf::Retired => {
+                if lp.common.lv.dim == origin.dim
+                    && self.server.levels.0.closed_shell != Some(origin.dim)
+                    && LevelId::loaded(lp, self, origin.dim).is_none()
+                {
+                    None
+                } else {
+                    return false;
+                }
+            }
+        };
+        match parked {
+            // Verified, not assumed: a closure that switched the role to client turns `enter_level` into a no-op.
+            Some(dim) => self.enter_level(lp, dim).is_ok() && lp.common.lv.dim == dim,
+            None => {
+                if ret == Return::Always {
+                    let _ = self.enter_level(lp, origin.dim);
+                }
+                true
             }
         }
     }
 
-    /// Run an action with `dim` in place, then restore the caller's level.
-    /// Transactions and entity admission consult the level in place during the action.
-    pub(super) fn with_level_in_place<R>(
+    /// Run `f` with `dim` in place, opening it if it is closed (commands, reads in another level), then return.
+    pub(in crate::game) fn in_dim_opening<R>(
         &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
+        lp: &mut ServerTurn,
         dim: Dim,
-        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
-    ) -> Option<R> {
+        f: impl FnOnce(&mut Self, &mut ServerTurn) -> R,
+    ) -> Switch<R> {
         if dim == lp.common.lv.dim {
-            return Some(f(self, lp));
+            return Switch::Here(f(self, lp));
         }
-        let back = self.enter_command_level(lp, dim)?;
-        let result = f(self, lp);
-        self.enter_command_level(lp, back);
-        Some(result)
+        if self.common.options.execution_role.is_client() {
+            return Switch::NotEntered(None);
+        }
+        let origin = self.origin(lp);
+        let mut guard = SwitchBack::arm(self, lp, origin);
+        if let Err(error) = guard.game.enter_level(guard.lp, dim) {
+            guard.disarm();
+            return Switch::NotEntered(Some(error));
+        }
+        match guard.run(Return::IfMoved, f) {
+            Ok(value) => Switch::Back(value),
+            Err(gone) => Switch::Gone(gone),
+        }
+    }
+
+    /// `in_dim_opening`, except that `f` runs in the caller's level when `dim` cannot be entered.
+    pub(in crate::game) fn in_dim_or_here<R>(
+        &mut self,
+        lp: &mut ServerTurn,
+        dim: Dim,
+        f: impl FnOnce(&mut Self, &mut ServerTurn) -> R,
+    ) -> R {
+        if dim == lp.common.lv.dim || self.common.options.execution_role.is_client() {
+            return f(self, lp);
+        }
+        let origin = self.origin(lp);
+        let mut guard = SwitchBack::arm(self, lp, origin);
+        if let Err(error) = guard.game.enter_level(guard.lp, dim) {
+            guard.disarm();
+            log::error!("could not open {}: {error}", dim.id());
+            return f(&mut *guard.game, &mut *guard.lp);
+        }
+        match guard.run(Return::IfMoved, f) {
+            Ok(value) | Err(LevelGone { value, .. }) => value,
+        }
+    }
+
+    /// Run `f` in the open level `id` names, never opening one (effect replay, entity holders), then return.
+    pub(in crate::game) fn in_level<R>(
+        &mut self,
+        lp: &mut ServerTurn,
+        id: LevelId,
+        f: impl FnOnce(&mut Self, &mut ServerTurn) -> R,
+    ) -> Switch<R> {
+        // Identity first, on every role: a stale id, a new incarnation or registry scope, or the closed shell never runs `f`.
+        if id.dim == lp.common.lv.dim {
+            return match id.residence(lp, self) {
+                Some(LevelResidence::Installed) => Switch::Here(f(self, lp)),
+                _ => Switch::NotEntered(None),
+            };
+        }
+        // A client holds no other levels: refuse before any parked lookup.
+        if self.common.options.execution_role.is_client() {
+            return Switch::NotEntered(None);
+        }
+        let dim = match id.residence(lp, self) {
+            Some(LevelResidence::Parked(dim)) => dim,
+            Some(LevelResidence::Installed) | None => return Switch::NotEntered(None),
+        };
+        let origin = self.origin(lp);
+        let mut guard = SwitchBack::arm(self, lp, origin);
+        if let Err(error) = guard.game.enter_level(guard.lp, dim) {
+            guard.disarm();
+            return Switch::NotEntered(Some(error));
+        }
+        match guard.run(Return::IfMoved, f) {
+            Ok(value) => Switch::Back(value),
+            Err(gone) => Switch::Gone(gone),
+        }
+    }
+
+    /// Run `f`, which may move the turn between levels, and return to the caller's level afterwards, on unwind too.
+    pub(in crate::game) fn returning<R>(
+        &mut self,
+        lp: &mut ServerTurn,
+        f: impl FnOnce(&mut Self, &mut ServerTurn) -> R,
+    ) -> std::result::Result<R, LevelGone<R>> {
+        let origin = self.origin(lp);
+        self.returning_to(lp, origin, Return::IfMoved, f)
+    }
+
+    /// `returning`, for a scope that began at `origin` and returns as `ret` says.
+    pub(in crate::game) fn returning_to<R>(
+        &mut self,
+        lp: &mut ServerTurn,
+        origin: Origin,
+        ret: Return,
+        f: impl FnOnce(&mut Self, &mut ServerTurn) -> R,
+    ) -> std::result::Result<R, LevelGone<R>> {
+        SwitchBack::arm(self, lp, origin).run(ret, f)
+    }
+
+    /// `returning_to`, armed before the entry leg `enter`; its `Err` leaves with no return call.
+    pub(in crate::game) fn enter_returning_to<T, E, R>(
+        &mut self,
+        lp: &mut ServerTurn,
+        origin: Origin,
+        ret: Return,
+        enter: impl FnOnce(&mut Self, &mut ServerTurn) -> std::result::Result<EntryLeg<T>, E>,
+        f: impl FnOnce(&mut Self, &mut ServerTurn, T) -> R,
+    ) -> std::result::Result<std::result::Result<R, LevelGone<R>>, E> {
+        let mut guard = SwitchBack::arm(self, lp, origin);
+        match enter(&mut *guard.game, &mut *guard.lp) {
+            Err(error) => {
+                // Every entry leg fails before its swap (`enter_level` errs only in `open_runtime_level`).
+                debug_assert_eq!(
+                    guard.lp.common.lv.dim, origin.dim,
+                    "a failed entry leg moved the turn"
+                );
+                guard.disarm();
+                Err(error)
+            }
+            Ok(EntryLeg::Plain(t)) => {
+                guard.disarm();
+                Ok(Ok(f(&mut *guard.game, &mut *guard.lp, t)))
+            }
+            Ok(EntryLeg::Scoped(t)) => Ok(guard.run(ret, |g, lp| f(g, lp, t))),
+        }
     }
 
     /// Tick shared functions before levels, then player connections, between the server tick hooks.
@@ -3349,6 +3656,75 @@ mod tests {
                             assert!(!game.server.levels.0.is_parked(custom));
                             assert_eq!(lp.lv.save.0.record_save_failures(), 1);
                             assert!(disk.raw_chunk(0, 0).is_some());
+                        });
+                    });
+                });
+            },
+        );
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn a_switch_whose_level_closed_returns_level_gone_and_does_not_reopen_it() {
+        use crate::game::native_entity_refs::tests::with_game;
+        use mod_api::{RuntimeGenerator, RuntimeLevel};
+        use sunrise_sim::save::LevelShape;
+        sunrise_gameplay_common::game::in_own_process(
+            "game::server_side::levels::tests::a_switch_whose_level_closed_returns_level_gone_and_does_not_reopen_it",
+            || {
+                mod_platform::testing::with_mods(Vec::new().into(), || {
+                    with_game(|game| {
+                        game.with_turn(|game, lp| {
+                            let root = tempfile::tempdir().unwrap();
+                            game.server.world_root = root.path().to_path_buf();
+                            lp.lv.save.0 = Arc::new(SaveDir::new(
+                                game.server.world_root.clone(),
+                                LevelShape::OVERWORLD,
+                                Some(Default::default()),
+                            ));
+                            let id = "test_gone:level";
+                            let flat =
+                                RuntimeLevel::new("minecraft:overworld", RuntimeGenerator::Flat, 1);
+                            game.runtime_level_open(id, flat).unwrap();
+                            game.apply_runtime_levels(lp);
+                            assert!(game.runtime_level_is_open(id));
+                            let custom = Dim::extra(id).unwrap();
+                            game.enter_level(lp, custom).unwrap();
+                            let before = game.server.levels.0.incarnation(custom);
+                            assert!(
+                                before.is_some(),
+                                "the custom level is open before the scope"
+                            );
+                            let r = game.in_dim_opening(lp, Dim::Overworld, |g, lp| {
+                                g.close_parked_level(lp, custom).unwrap()
+                            });
+                            assert!(
+                                matches!(r, Switch::Gone(LevelGone { back, .. }) if back == custom)
+                            );
+                            assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                            assert!(!game.server.levels.0.is_parked(custom));
+                            assert_eq!(
+                                game.server.levels.0.incarnation(custom),
+                                None,
+                                "closed, and not reopened ({before:?} before)"
+                            );
+
+                            let unwound =
+                                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                    let _ = game
+                                        .in_dim_opening(lp, Dim::Nether, |_, _| panic!("unwind"));
+                                }));
+                            let payload = unwound.expect_err("the body panicked");
+                            assert_eq!(
+                                payload.downcast_ref::<&str>().copied(),
+                                Some("unwind"),
+                                "the injected payload, not a restore panic"
+                            );
+                            assert_eq!(
+                                lp.common.lv.dim,
+                                Dim::Overworld,
+                                "the guard returned during the unwind"
+                            );
                         });
                     });
                 });

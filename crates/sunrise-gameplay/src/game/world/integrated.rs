@@ -718,12 +718,10 @@ impl crate::game::ServerGame<'_> {
             let g = h.hub.guests.iter().find(|g| Some(g.uuid) == owner)?;
             Some(super::Dim::from_id(&g.dimension))
         });
-        let back = dim.and_then(|d| self.enter_command_level(lp, d));
-        let out = f(self, lp);
-        if let Some(back) = back {
-            self.enter_command_level(lp, back);
+        match dim {
+            Some(d) => self.in_dim_or_here(lp, d, f),
+            None => f(self, lp),
         }
-        out
     }
 
     /// The window's requests, between two ticks.

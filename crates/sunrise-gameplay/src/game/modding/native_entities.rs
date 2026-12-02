@@ -944,7 +944,10 @@ mod tests {
                     .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
                 let overworld = game.level(lp, "minecraft:overworld").unwrap();
                 let nether = Dim::Nether;
-                game.enter_command_level(lp, nether).unwrap();
+                (lp.common.lv.dim != nether && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game.enter_level(lp, nether).is_ok())
+                    .expect("entered nether");
                 lp.common
                     .lv
                     .world
@@ -1004,7 +1007,11 @@ mod tests {
                     Err(LevelWriteError::Stale)
                 );
 
-                game.enter_command_level(lp, Dim::Overworld).unwrap();
+                (lp.common.lv.dim != Dim::Overworld
+                    && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok())
+                .expect("entered Overworld");
                 assert_eq!(game.entity(lp, pig.id()), Some(pig));
             })
         });

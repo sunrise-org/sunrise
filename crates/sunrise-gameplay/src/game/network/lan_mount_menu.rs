@@ -7,6 +7,7 @@
 //! written back, and the slots go to the client after each change, as
 //! `broadcastChanges` does.
 use super::lan::LanHost;
+use crate::game::server_side::levels::LevelId;
 use sunrise_gameplay_common::game::lan_menu_data::{GuestMenuEffects, MountClickWindow};
 use sunrise_gameplay_common::game::transactions::{After, SaveChunkScope};
 use sunrise_gameplay_common::mount_rules::{mount_columns, shows_body};
@@ -320,17 +321,19 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         window: MountClickWindow,
     ) {
-        let _ = self.with_effect_level(lp, window.dim, |game, lp| {
-            if game
-                .server
-                .lan
-                .as_ref()
-                .and_then(|host| live_guest(window, host))
-                .is_some()
-            {
-                game.lan_send_mount(lp, window.conn, true);
-            }
-        });
+        if let Some(level_id) = LevelId::loaded(lp, self, window.dim) {
+            let _ = self.in_level(lp, level_id, |game, lp| {
+                if game
+                    .server
+                    .lan
+                    .as_ref()
+                    .and_then(|host| live_guest(window, host))
+                    .is_some()
+                {
+                    game.lan_send_mount(lp, window.conn, true);
+                }
+            });
+        }
     }
 
     /// `AbstractContainerMenu.removed` of the guest's mount menu (`window`;

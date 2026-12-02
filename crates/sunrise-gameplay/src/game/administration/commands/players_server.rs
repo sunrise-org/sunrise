@@ -1,4 +1,5 @@
 use super::Target;
+use crate::game::server_side::levels::{LevelGone, Switch};
 use sunrise_command::args::Selector;
 use sunrise_game_data::text::Text;
 
@@ -16,29 +17,17 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<T> {
         let conn = match t {
             Target::Player => return Some(f(self, lp)),
-            // Their body is already in place, but a nested call can reach here in another
-            // level than theirs: run in theirs, with no second body swap.
+            // Their body is in place, but a nested call can be in another level: run in theirs.
             Target::Guest(conn) if lp.pl.lan_acting == Some(conn) => {
-                let back = lp.common.lv.dim;
                 let theirs = super::super::Dim::from_id(
                     &self.server.lan.as_ref()?.hub.guest(conn)?.dimension,
                 );
-                if theirs == back {
-                    return Some(f(self, lp));
-                }
-                if let Err(e) = self.enter_level(lp, theirs) {
-                    log::error!("could not open {}: {e}", theirs.id());
-                    return None;
-                }
-                let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, lp)));
-                if lp.common.lv.dim != back
-                    && let Err(e) = self.enter_level(lp, back)
-                {
-                    log::error!("could not reopen {}: {e}", back.id());
-                }
-                return match out {
-                    Ok(out) => Some(out),
-                    Err(payload) => std::panic::resume_unwind(payload),
+                return match self.in_dim_opening(lp, theirs, f) {
+                    Switch::NotEntered(Some(e)) => {
+                        log::error!("could not open {}: {e}", theirs.id());
+                        None
+                    }
+                    other => other.ran(),
                 };
             }
             Target::Guest(conn) => conn,
@@ -47,36 +36,36 @@ impl crate::game::ServerGame<'_> {
         let back = lp.common.lv.dim;
         let theirs =
             super::super::Dim::from_id(&self.server.lan.as_ref()?.hub.guest(conn)?.dimension);
-        // Opening a level or leaving the guest can itself fire hooks. Put the outer level
-        // back even when one of those hooks, rather than `f`, unwinds.
-        let mut messages = Vec::new();
-        let turn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if theirs != back
-                && let Err(e) = self.enter_level(lp, theirs)
-            {
-                log::error!("could not open {}: {e}", theirs.id());
-                return None;
-            }
-            self.with_guest_swap(lp, conn, back, |game, lp| {
-                let (result, told) = game.capture_guest_messages(lp, f);
-                messages = told;
-                if result.is_err() {
-                    game.record_interrupted_turn(conn);
+        // One return scope around entry, swap and messages, so the caller's level always comes back.
+        let turn = self.returning(lp, |game, lp| -> Option<T> {
+            let mut messages = Vec::new();
+            let swapped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if theirs != back
+                    && let Err(e) = game.enter_level(lp, theirs)
+                {
+                    log::error!("could not open {}: {e}", theirs.id());
+                    return None;
                 }
-                result
-            })
-        }));
-        self.send_guest_messages(conn, messages);
-        if lp.common.lv.dim != back
-            && let Err(e) = self.enter_level(lp, back)
-        {
-            log::error!("could not reopen {}: {e}", back.id());
-        }
-        match turn {
-            Ok(Some(Ok(out))) => Some(out),
-            Ok(None) => None,
-            Ok(Some(Err(payload))) | Err(payload) => std::panic::resume_unwind(payload),
-        }
+                game.with_guest_swap(lp, conn, back, |game, lp| {
+                    let (result, told) = game.capture_guest_messages(lp, f);
+                    messages = told;
+                    if result.is_err() {
+                        game.record_interrupted_turn(conn);
+                    }
+                    result
+                })
+            }));
+            // Messages reach the guest in their level, before the caller's level comes back.
+            game.send_guest_messages(conn, messages);
+            match swapped {
+                Ok(Some(Ok(out))) => Some(out),
+                Ok(None) => None,
+                // Resumed inside the scope so the guard restores under its own catch.
+                Ok(Some(Err(payload))) | Err(payload) => std::panic::resume_unwind(payload),
+            }
+        });
+        let (Ok(out) | Err(LevelGone { value: out, .. })) = turn;
+        out
     }
     /// The guests a selector looks at, in join order (`PlayerList.getPlayers`),
     /// the one in place as `Target::Player`: all of them, or those in the

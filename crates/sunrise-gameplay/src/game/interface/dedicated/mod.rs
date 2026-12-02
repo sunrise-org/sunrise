@@ -1842,19 +1842,20 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
     ) -> T {
-        let back = console_level(lp.common.lv.dim, self.world_spawn_level())
-            .and_then(|dim| self.enter_command_level(lp, dim));
-        let source = super::commands::execute::Source {
-            silent: false,
-            ..self.server_source(lp)
+        let body = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
+            let source = super::commands::execute::Source {
+                silent: false,
+                ..g.server_source(lp)
+            };
+            let outer = g.server.command_source.replace(source);
+            let out = g.as_console(lp, f);
+            g.server.command_source = outer;
+            out
         };
-        let outer = self.server.command_source.replace(source);
-        let out = self.as_console(lp, f);
-        self.server.command_source = outer;
-        if let Some(back) = back {
-            self.enter_command_level(lp, back);
+        match console_level(lp.common.lv.dim, self.world_spawn_level()) {
+            Some(dim) => self.in_dim_or_here(lp, dim, body),
+            None => body(self, lp),
         }
-        out
     }
 
     /// DedicatedServer.handleConsoleInputs: one console line, run as the

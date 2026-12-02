@@ -479,7 +479,10 @@ fn dispenser_writes_follow_the_parked_level_handle() {
                 game.level_set_block(lp, level, chest_at, chest, BlockUpdateFlags::NONE),
                 Ok(true)
             );
-            game.enter_command_level(lp, Dim::Nether).unwrap();
+            (lp.common.lv.dim != Dim::Nether && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+                .expect("entered Nether");
             assert_eq!(
                 level.dispense_default(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -542,7 +545,10 @@ fn dispenser_writes_follow_the_parked_level_handle() {
             assert_eq!(lp.common.lv.dim, Dim::Nether);
             assert!(lp.common.lv.entities.dropped.is_empty());
 
-            game.enter_command_level(lp, Dim::Overworld).unwrap();
+            (lp.common.lv.dim != Dim::Overworld && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok())
+                .expect("entered Overworld");
             assert_eq!(lp.common.lv.entities.dropped.len(), 1);
             assert_eq!(
                 &*lp.common.lv.entities.dropped[0].stack.item,

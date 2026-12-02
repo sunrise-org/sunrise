@@ -565,28 +565,30 @@ impl crate::game::ServerGame<'_> {
                 let theirs = conn
                     .and_then(|conn| g.command_guest(conn))
                     .map(|guest| Dim::from_id(&guest.dimension));
-                let back = theirs.and_then(|dim| g.enter_command_level(lp, dim));
-                let mut remaining = count;
-                while remaining > 0 {
-                    let size = remaining.min(max_stack);
-                    remaining -= size;
-                    let rest = g.give_acting_stack(
-                        lp,
-                        ItemStack {
-                            count: size as u32,
-                            ..prototype.clone()
-                        },
-                        uuid,
-                    );
-                    debug_assert!(rest.is_none(), "the player's own level is in place");
-                }
-                // containerMenu.broadcastChanges: InventoryChangeTrigger
-                // (and its announcement) comes before the command's message.
-                if lp.common.pl.player.is_some() {
-                    g.check_inventory_trigger(lp);
-                }
-                if let Some(back) = back {
-                    g.enter_command_level(lp, back);
+                let body = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
+                    let mut remaining = count;
+                    while remaining > 0 {
+                        let size = remaining.min(max_stack);
+                        remaining -= size;
+                        let rest = g.give_acting_stack(
+                            lp,
+                            ItemStack {
+                                count: size as u32,
+                                ..prototype.clone()
+                            },
+                            uuid,
+                        );
+                        debug_assert!(rest.is_none(), "the player's own level is in place");
+                    }
+                    // containerMenu.broadcastChanges: InventoryChangeTrigger
+                    // (and its announcement) comes before the command's message.
+                    if lp.common.pl.player.is_some() {
+                        g.check_inventory_trigger(lp);
+                    }
+                };
+                match theirs {
+                    Some(dim) => g.in_dim_or_here(lp, dim, body),
+                    None => body(g, lp),
                 }
             });
         }
@@ -1389,12 +1391,10 @@ impl crate::game::ServerGame<'_> {
             .command_source
             .as_ref()
             .map(|s| s.origin_dimension);
-        let back = origin.and_then(|dim| self.enter_command_level(lp, dim));
-        let out = f(self, lp);
-        if let Some(back) = back {
-            self.enter_command_level(lp, back);
+        match origin {
+            Some(dim) => self.in_dim_or_here(lp, dim, f),
+            None => f(self, lp),
         }
-        out
     }
     pub(in crate::game) fn can_kill_target_in_level(
         &self,

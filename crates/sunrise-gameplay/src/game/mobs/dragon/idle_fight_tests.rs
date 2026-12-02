@@ -235,8 +235,18 @@ fn tick(
 /// Opens the End (and with it the fight), then puts the Overworld back in
 /// place.
 fn open_end(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
-    assert_eq!(game.enter_command_level(lp, Dim::End), Some(Dim::Overworld));
-    assert_eq!(game.enter_command_level(lp, Dim::Overworld), Some(Dim::End));
+    assert_eq!(
+        (lp.common.lv.dim != Dim::End && !game.common.options.execution_role.is_client())
+            .then_some(lp.common.lv.dim)
+            .filter(|_| game.enter_level(lp, Dim::End).is_ok()),
+        Some(Dim::Overworld)
+    );
+    assert_eq!(
+        (lp.common.lv.dim != Dim::Overworld && !game.common.options.execution_role.is_client())
+            .then_some(lp.common.lv.dim)
+            .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok()),
+        Some(Dim::End)
+    );
 }
 
 /// Two players in the End: one leaves while the other keeps it active. The

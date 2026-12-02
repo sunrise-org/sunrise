@@ -597,7 +597,11 @@ mod tests {
                     ),
                     Ok(true)
                 );
-                let back = game.enter_command_level(lp, Dim::Nether).unwrap();
+                let back = (lp.common.lv.dim != Dim::Nether
+                    && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+                .expect("entered Nether");
                 lp.common
                     .lv
                     .world
@@ -617,7 +621,10 @@ mod tests {
                 lp.common.lv.world.modified.clear();
                 lp.common.lv.world.dirty_light.clear();
                 lp.common.lv.world.bulk_log.clear();
-                game.enter_command_level(lp, back).unwrap();
+                (lp.common.lv.dim != back && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game.enter_level(lp, back).is_ok())
+                    .expect("entered back");
                 lp.common.lv.world.modified.clear();
                 lp.common.lv.world.dirty_light.clear();
                 lp.common.lv.world.bulk_log.clear();
@@ -639,7 +646,11 @@ mod tests {
                 game.storage_scope(lp, |game, lp, _| {
                     // Only the overworld transaction is open. The parked nether commits immediately.
                     assert_eq!(nether.edit_blocks(&mut game.at(lp), &edit), Ok(1));
-                    let back = game.enter_command_level(lp, Dim::Nether).unwrap();
+                    let back = (lp.common.lv.dim != Dim::Nether
+                        && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+                    .expect("entered Nether");
                     assert_eq!(lp.common.lv.world.block(1, 64, 0), cobblestone);
                     assert!(lp.common.lv.world.modified.contains(&(0, 0)));
                     assert!(lp.common.lv.world.bulk_log.contains(&(0, 0)));
@@ -659,7 +670,10 @@ mod tests {
                         assert_eq!(nether.edit_blocks(&mut game.at(lp), &reset), Ok(1));
                         ((), true)
                     });
-                    game.enter_command_level(lp, back).unwrap();
+                    (lp.common.lv.dim != back && !game.common.options.execution_role.is_client())
+                        .then_some(lp.common.lv.dim)
+                        .filter(|_| game.enter_level(lp, back).is_ok())
+                        .expect("entered back");
                     ((), false)
                 });
                 assert_eq!(lp.common.lv.world.block(1, 64, 0), stone);

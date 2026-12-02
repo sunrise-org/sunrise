@@ -1,6 +1,7 @@
 //! The level in place during a transaction. Reads see tentative storage;
 //! updates, scheduled ticks and effects are published only at the root commit.
 use crate::game::ServerGame;
+use crate::game::server_side::levels::LevelId;
 use mod_api::{
     AttachmentBatch, AttachmentStore, BlockEntityRef, BlockKey, BlockPos, BlockSide, BlockState,
     BlockUpdateFlags, Compound, Direction, FeatureFlags, FluidState, ItemStackView, LevelHost,
@@ -609,52 +610,6 @@ impl ServerGame<'_> {
         (replacement, flags)
     }
 
-    /// Run `f` with `level` in place, temporarily swapping in a parked level and restoring the
-    /// active level on exit (including unwind). Never opens an unloaded level from disk; returns
-    /// `None` if `level` is neither active nor parked.
-    pub(in crate::game) fn with_effect_level<R>(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        level: super::Dim,
-        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
-    ) -> Option<R> {
-        if lp.common.lv.dim == level {
-            return Some(f(self, lp));
-        }
-        if self.common.options.execution_role.is_client() || !self.server.levels.0.is_parked(level)
-        {
-            return None;
-        }
-        let back = lp.common.lv.dim;
-        if let Err(e) = self.enter_level(lp, level) {
-            log::error!("could not switch to {} for effect replay: {e}", level.id());
-            return None;
-        }
-        struct Restore<'g, 'a> {
-            game: &'g mut crate::game::ServerGame<'a>,
-            lp: &'g mut crate::game::server_side::ServerTurn,
-            back: super::Dim,
-        }
-        impl Drop for Restore<'_, '_> {
-            fn drop(&mut self) {
-                if self.lp.common.lv.dim != self.back
-                    && let Err(e) = self.game.enter_level(&mut *self.lp, self.back)
-                {
-                    log::error!(
-                        "could not restore {} after effect replay: {e}",
-                        self.back.id()
-                    );
-                }
-            }
-        }
-        let guard = Restore {
-            game: self,
-            lp,
-            back,
-        };
-        Some(f(guard.game, guard.lp))
-    }
-
     /// Queue a validated level, entity, or player effect immediately, or defer pure delivery to
     /// root commit when a transaction is open in the active level so rolled-back transactions and
     /// aborted savepoints never publish sounds, particles, or level/global/entity events.
@@ -707,26 +662,30 @@ impl ServerGame<'_> {
     ) {
         match write {
             PendingWrite::BlockTick(level, pos, block, delay, priority) => {
-                let _ = self.with_effect_level(lp, level, |_game, lp| {
-                    lp.common.lv.block_ticks.schedule_block(
-                        lp.common.lv.world.game_time,
-                        pos,
-                        block,
-                        delay,
-                        priority,
-                    );
-                });
+                if let Some(level_id) = LevelId::loaded(lp, self, level) {
+                    let _ = self.in_level(lp, level_id, |_game, lp| {
+                        lp.common.lv.block_ticks.schedule_block(
+                            lp.common.lv.world.game_time,
+                            pos,
+                            block,
+                            delay,
+                            priority,
+                        );
+                    });
+                }
             }
             PendingWrite::FluidTick(level, pos, fluid, delay, priority) => {
-                let _ = self.with_effect_level(lp, level, |_game, lp| {
-                    lp.common.lv.block_ticks.schedule_fluid_with_priority(
-                        lp.common.lv.world.game_time,
-                        pos,
-                        fluid,
-                        delay,
-                        priority,
-                    );
-                });
+                if let Some(level_id) = LevelId::loaded(lp, self, level) {
+                    let _ = self.in_level(lp, level_id, |_game, lp| {
+                        lp.common.lv.block_ticks.schedule_fluid_with_priority(
+                            lp.common.lv.world.game_time,
+                            pos,
+                            fluid,
+                            delay,
+                            priority,
+                        );
+                    });
+                }
             }
             PendingWrite::Sound { mut sound, seed } => {
                 // The network's sound seed advances only for a published sound, and not for one
@@ -757,13 +716,15 @@ impl ServerGame<'_> {
                 pos,
                 data,
             } => {
-                let _ = self.with_effect_level(lp, level, |game, lp| {
-                    if deliver_now {
-                        game.deliver_level_event(lp, id, pos, data);
-                    } else {
-                        game.server_level_event_at(lp, id, pos, data);
-                    }
-                });
+                if let Some(level_id) = LevelId::loaded(lp, self, level) {
+                    let _ = self.in_level(lp, level_id, |game, lp| {
+                        if deliver_now {
+                            game.deliver_level_event(lp, id, pos, data);
+                        } else {
+                            game.server_level_event_at(lp, id, pos, data);
+                        }
+                    });
+                }
             }
             PendingWrite::GlobalEvent {
                 level,
@@ -771,13 +732,15 @@ impl ServerGame<'_> {
                 pos,
                 data,
             } => {
-                let _ = self.with_effect_level(lp, level, |game, lp| {
-                    if deliver_now {
-                        game.deliver_global_level_event(lp, id, pos, data);
-                    } else {
-                        game.global_level_event(lp, id, pos, data);
-                    }
-                });
+                if let Some(level_id) = LevelId::loaded(lp, self, level) {
+                    let _ = self.in_level(lp, level_id, |game, lp| {
+                        if deliver_now {
+                            game.deliver_global_level_event(lp, id, pos, data);
+                        } else {
+                            game.global_level_event(lp, id, pos, data);
+                        }
+                    });
+                }
             }
             PendingWrite::EntityEvent {
                 level,
@@ -785,13 +748,15 @@ impl ServerGame<'_> {
                 event,
                 at,
             } => {
-                let _ = self.with_effect_level(lp, level, |game, lp| {
-                    if deliver_now {
-                        game.deliver_entity_event(lp, entity_id, event, at);
-                    } else {
-                        game.lan_entity_event(lp, entity_id, event, at);
-                    }
-                });
+                if let Some(level_id) = LevelId::loaded(lp, self, level) {
+                    let _ = self.in_level(lp, level_id, |game, lp| {
+                        if deliver_now {
+                            game.deliver_entity_event(lp, entity_id, event, at);
+                        } else {
+                            game.lan_entity_event(lp, entity_id, event, at);
+                        }
+                    });
+                }
             }
             PendingWrite::PlayerSound {
                 level,
@@ -802,13 +767,17 @@ impl ServerGame<'_> {
                 volume,
                 pitch,
             } => {
-                let _ = self.with_effect_level(lp, level, |game, lp| {
-                    let Some(target) = game.native_player_sound_target(lp, player) else {
-                        return;
-                    };
-                    let seed = lp.common.lv.world.random.next_long();
-                    game.deliver_player_sound(lp, target, &sound, at, volume, pitch, source, seed);
-                });
+                if let Some(level_id) = LevelId::loaded(lp, self, level) {
+                    let _ = self.in_level(lp, level_id, |game, lp| {
+                        let Some(target) = game.native_player_sound_target(lp, player) else {
+                            return;
+                        };
+                        let seed = lp.common.lv.world.random.next_long();
+                        game.deliver_player_sound(
+                            lp, target, &sound, at, volume, pitch, source, seed,
+                        );
+                    });
+                }
             }
             PendingWrite::PlayerStopSound {
                 level,
@@ -816,12 +785,14 @@ impl ServerGame<'_> {
                 sound,
                 source,
             } => {
-                let _ = self.with_effect_level(lp, level, |game, lp| {
-                    let Some(target) = game.native_player_sound_target(lp, player) else {
-                        return;
-                    };
-                    game.deliver_player_stop_sound(lp, target, sound.as_deref(), source);
-                });
+                if let Some(level_id) = LevelId::loaded(lp, self, level) {
+                    let _ = self.in_level(lp, level_id, |game, lp| {
+                        let Some(target) = game.native_player_sound_target(lp, player) else {
+                            return;
+                        };
+                        game.deliver_player_stop_sound(lp, target, sound.as_deref(), source);
+                    });
+                }
             }
         }
     }

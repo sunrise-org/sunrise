@@ -3,6 +3,7 @@
 //! `FallingBlockEntity` construction and admission shared with `LevelEvent::FallingBlock`.
 #[cfg(test)]
 use super::FallingBlock;
+use crate::game::server_side::levels::{LevelGone, LevelId, Switch};
 use sunrise_core::geometry::Vec3;
 #[cfg(test)]
 use sunrise_core::position::BlockPos;
@@ -34,7 +35,10 @@ impl crate::game::ServerGame<'_> {
             mod_api::DimensionKey::END => Dim::End,
             key => Dim::Extra(key),
         };
-        self.with_level_in_place(lp, dim, |game, lp| {
+        let Some(level_id) = LevelId::loaded(lp, self, dim) else {
+            return Err(mod_api::LevelWriteError::Stale);
+        };
+        let spawned = self.in_level(lp, level_id, |game, lp| {
             let mut damage = sunrise_sim::falling_block::Damage::falling(
                 &game.common.res.facts().get(state).name,
             );
@@ -52,8 +56,11 @@ impl crate::game::ServerGame<'_> {
                 damage,
             )
             .map(|id| mod_api::EntityRef::new(level.epoch(), id))
-        })
-        .ok_or(mod_api::LevelWriteError::Stale)
+        });
+        match spawned {
+            Switch::Here(r) | Switch::Back(r) | Switch::Gone(LevelGone { value: r, .. }) => Ok(r),
+            Switch::NotEntered(_) => Err(mod_api::LevelWriteError::Stale),
+        }
     }
 }
 

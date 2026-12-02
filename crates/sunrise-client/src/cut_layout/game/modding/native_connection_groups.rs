@@ -512,7 +512,13 @@ mod tests {
                     ),
                     Ok(true)
                 );
-                assert!(game.enter_command_level(lp, Dim::Nether).is_some());
+                assert!(
+                    (lp.common.lv.dim != Dim::Nether
+                        && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+                    .is_some()
+                );
                 assert_eq!(
                     level.connection_group(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -1560,7 +1566,10 @@ mod tests {
                         Ok(true)
                     );
                     assert_eq!(
-                        game.enter_command_level(lp, Dim::Nether),
+                        (lp.common.lv.dim != Dim::Nether
+                            && !game.common.options.execution_role.is_client())
+                        .then_some(lp.common.lv.dim)
+                        .filter(|_| game.enter_level(lp, Dim::Nether).is_ok()),
                         Some(Dim::Overworld)
                     );
                     lp.common
@@ -1596,7 +1605,10 @@ mod tests {
                         Ok(true)
                     );
                     assert_eq!(
-                        game.enter_command_level(lp, Dim::Overworld),
+                        (lp.common.lv.dim != Dim::Overworld
+                            && !game.common.options.execution_role.is_client())
+                        .then_some(lp.common.lv.dim)
+                        .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok()),
                         Some(Dim::Nether)
                     );
                     (nether, false)
@@ -1628,7 +1640,10 @@ mod tests {
                         Ok(true)
                     );
                     assert_eq!(
-                        game.enter_command_level(lp, Dim::Nether),
+                        (lp.common.lv.dim != Dim::Nether
+                            && !game.common.options.execution_role.is_client())
+                        .then_some(lp.common.lv.dim)
+                        .filter(|_| game.enter_level(lp, Dim::Nether).is_ok()),
                         Some(Dim::Overworld)
                     );
                     game.storage_scope(lp, |game, lp, _| {
@@ -1652,7 +1667,10 @@ mod tests {
                         Ok(None)
                     );
                     assert_eq!(
-                        game.enter_command_level(lp, Dim::Overworld),
+                        (lp.common.lv.dim != Dim::Overworld
+                            && !game.common.options.execution_role.is_client())
+                        .then_some(lp.common.lv.dim)
+                        .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok()),
                         Some(Dim::Nether)
                     );
                     ((), false)

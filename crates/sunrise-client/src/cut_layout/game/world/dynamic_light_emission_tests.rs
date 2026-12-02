@@ -381,13 +381,19 @@ fn light_query_reads_live_answers_in_the_named_level_without_publication() {
                     |game, lp| game.test_ask_edited_light_emission(lp, lp.common.lv.dim),
                     |game, lp| {
                         assert_eq!(
-                            game.enter_command_level(lp, Dim::Nether),
+                            (lp.common.lv.dim != Dim::Nether
+                                && !game.common.options.execution_role.is_client())
+                            .then_some(lp.common.lv.dim)
+                            .filter(|_| game.enter_level(lp, Dim::Nether).is_ok()),
                             Some(Dim::Overworld)
                         );
                     },
                     |game, lp| {
                         assert_eq!(
-                            game.enter_command_level(lp, Dim::Overworld),
+                            (lp.common.lv.dim != Dim::Overworld
+                                && !game.common.options.execution_role.is_client())
+                            .then_some(lp.common.lv.dim)
+                            .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok()),
                             Some(Dim::Nether)
                         );
                     },

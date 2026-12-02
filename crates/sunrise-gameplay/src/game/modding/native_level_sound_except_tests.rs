@@ -1281,10 +1281,14 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                     let block_in = |game: &mut crate::game::ServerGame<'_>,
                                     lp: &mut crate::game::server_side::ServerTurn,
                                     dim: super::Dim| {
-                        game.with_effect_level(lp, dim, |_, lp| {
-                            lp.common.lv.world.block(pos[0], pos[1], pos[2])
-                        })
-                        .unwrap()
+                        crate::game::server_side::levels::LevelId::loaded(lp, game, dim)
+                            .and_then(|id| {
+                                game.in_level(lp, id, |_, lp| {
+                                    lp.common.lv.world.block(pos[0], pos[1], pos[2])
+                                })
+                                .ran()
+                            })
+                            .unwrap()
                     };
                     assert_eq!(block_in(game, lp, super::Dim::Overworld), diamond);
                     assert_eq!(block_in(game, lp, super::Dim::Nether), netherrack);
@@ -1332,12 +1336,20 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                         // 2. Direct listener write in Nether when the Overworld transaction ALSO edits the
                         // same coordinates, then ABORTS: Overworld restores diamond_block cleanly while
                         // Nether keeps its unjournaled emerald_block write.
-                        game.with_effect_level(lp, super::Dim::Nether, |_, lp| {
-                            lp.common
-                                .lv
-                                .world
-                                .set(pos[0], pos[1], pos[2], netherrack)
-                                .unwrap();
+                        crate::game::server_side::levels::LevelId::loaded(
+                            lp,
+                            game,
+                            super::Dim::Nether,
+                        )
+                        .and_then(|id| {
+                            game.in_level(lp, id, |_, lp| {
+                                lp.common
+                                    .lv
+                                    .world
+                                    .set(pos[0], pos[1], pos[2], netherrack)
+                                    .unwrap();
+                            })
+                            .ran()
                         })
                         .unwrap();
                         let aborted_both = game.storage_transaction(lp, |game, lp, _| {
@@ -1372,12 +1384,20 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
 
                         // 3. Nested Nether transaction that ABORTS during an Overworld transaction:
                         // rolls back Nether without disturbing Overworld's tentative write.
-                        game.with_effect_level(lp, super::Dim::Nether, |_, lp| {
-                            lp.common
-                                .lv
-                                .world
-                                .set(pos[0], pos[1], pos[2], netherrack)
-                                .unwrap();
+                        crate::game::server_side::levels::LevelId::loaded(
+                            lp,
+                            game,
+                            super::Dim::Nether,
+                        )
+                        .and_then(|id| {
+                            game.in_level(lp, id, |_, lp| {
+                                lp.common
+                                    .lv
+                                    .world
+                                    .set(pos[0], pos[1], pos[2], netherrack)
+                                    .unwrap();
+                            })
+                            .ran()
                         })
                         .unwrap();
                         tx_mode.store(2, Ordering::SeqCst);
@@ -1456,12 +1476,20 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
 
                         // 5. Nested Nether commit + same-coordinate Overworld write both commit without
                         // deduplicating or clobbering each other across dimensions.
-                        game.with_effect_level(lp, super::Dim::Nether, |_, lp| {
-                            lp.common
-                                .lv
-                                .world
-                                .set(pos[0], pos[1], pos[2], netherrack)
-                                .unwrap();
+                        crate::game::server_side::levels::LevelId::loaded(
+                            lp,
+                            game,
+                            super::Dim::Nether,
+                        )
+                        .and_then(|id| {
+                            game.in_level(lp, id, |_, lp| {
+                                lp.common
+                                    .lv
+                                    .world
+                                    .set(pos[0], pos[1], pos[2], netherrack)
+                                    .unwrap();
+                            })
+                            .ran()
                         })
                         .unwrap();
                         let both_commit = game.storage_transaction(lp, |game, lp, _| {
@@ -1496,10 +1524,14 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                             |game: &mut crate::game::ServerGame<'_>,
                              lp: &mut crate::game::server_side::ServerTurn,
                              dim: super::Dim| {
-                                game.with_effect_level(lp, dim, |_, lp| {
-                                    lp.common.lv.world.block_entities.defers_retirement()
-                                })
-                                .unwrap()
+                                crate::game::server_side::levels::LevelId::loaded(lp, game, dim)
+                                    .and_then(|id| {
+                                        game.in_level(lp, id, |_, lp| {
+                                            lp.common.lv.world.block_entities.defers_retirement()
+                                        })
+                                        .ran()
+                                    })
+                                    .unwrap()
                             };
 
                         // 6. Abandoned raw Nether transaction during an Overworld transaction that
@@ -1512,12 +1544,20 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                             .world
                             .set(pos[0], pos[1], pos[2], diamond)
                             .unwrap();
-                        game.with_effect_level(lp, super::Dim::Nether, |_, lp| {
-                            lp.common
-                                .lv
-                                .world
-                                .set(pos[0], pos[1], pos[2], netherrack)
-                                .unwrap();
+                        crate::game::server_side::levels::LevelId::loaded(
+                            lp,
+                            game,
+                            super::Dim::Nether,
+                        )
+                        .and_then(|id| {
+                            game.in_level(lp, id, |_, lp| {
+                                lp.common
+                                    .lv
+                                    .world
+                                    .set(pos[0], pos[1], pos[2], netherrack)
+                                    .unwrap();
+                            })
+                            .ran()
                         })
                         .unwrap();
                         let stack = sunrise_items::items::ItemStack::new("minecraft:stone", 1);
@@ -1537,18 +1577,26 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                                 ),
                                 Ok(true)
                             );
-                            game.with_effect_level(lp, super::Dim::Nether, |g, lp| {
-                                let _ = g.open_storage_transaction(lp);
-                                assert_eq!(
-                                    g.level_set_block(
-                                        lp,
-                                        nether,
-                                        pos,
-                                        emerald,
-                                        BlockUpdateFlags::NEIGHBORS
-                                    ),
-                                    Ok(true)
-                                );
+                            crate::game::server_side::levels::LevelId::loaded(
+                                lp,
+                                game,
+                                super::Dim::Nether,
+                            )
+                            .and_then(|id| {
+                                game.in_level(lp, id, |g, lp| {
+                                    let _ = g.open_storage_transaction(lp);
+                                    assert_eq!(
+                                        g.level_set_block(
+                                            lp,
+                                            nether,
+                                            pos,
+                                            emerald,
+                                            BlockUpdateFlags::NEIGHBORS
+                                        ),
+                                        Ok(true)
+                                    );
+                                })
+                                .ran()
                             })
                             .unwrap();
                             assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
@@ -1597,18 +1645,26 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                                 ),
                                 Ok(true)
                             );
-                            game.with_effect_level(lp, super::Dim::Nether, |g, lp| {
-                                let _ = g.open_storage_transaction(lp);
-                                assert_eq!(
-                                    g.level_set_block(
-                                        lp,
-                                        nether,
-                                        pos,
-                                        emerald,
-                                        BlockUpdateFlags::NEIGHBORS
-                                    ),
-                                    Ok(true)
-                                );
+                            crate::game::server_side::levels::LevelId::loaded(
+                                lp,
+                                game,
+                                super::Dim::Nether,
+                            )
+                            .and_then(|id| {
+                                game.in_level(lp, id, |g, lp| {
+                                    let _ = g.open_storage_transaction(lp);
+                                    assert_eq!(
+                                        g.level_set_block(
+                                            lp,
+                                            nether,
+                                            pos,
+                                            emerald,
+                                            BlockUpdateFlags::NEIGHBORS
+                                        ),
+                                        Ok(true)
+                                    );
+                                })
+                                .ran()
                             })
                             .unwrap();
                             assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
@@ -1644,29 +1700,37 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                                 ),
                                 Ok(true)
                             );
-                            game.with_effect_level(lp, super::Dim::Nether, |g, lp| {
-                                let _ = g.open_storage_transaction(lp);
-                                assert_eq!(
-                                    g.level_set_block(
-                                        lp,
-                                        nether,
-                                        pos,
-                                        emerald,
-                                        BlockUpdateFlags::NEIGHBORS
-                                    ),
-                                    Ok(true)
-                                );
-                                let _ = g.open_storage_transaction(lp);
-                                assert_eq!(
-                                    g.level_set_block(
-                                        lp,
-                                        nether,
-                                        pos,
-                                        iron,
-                                        BlockUpdateFlags::NEIGHBORS
-                                    ),
-                                    Ok(true)
-                                );
+                            crate::game::server_side::levels::LevelId::loaded(
+                                lp,
+                                game,
+                                super::Dim::Nether,
+                            )
+                            .and_then(|id| {
+                                game.in_level(lp, id, |g, lp| {
+                                    let _ = g.open_storage_transaction(lp);
+                                    assert_eq!(
+                                        g.level_set_block(
+                                            lp,
+                                            nether,
+                                            pos,
+                                            emerald,
+                                            BlockUpdateFlags::NEIGHBORS
+                                        ),
+                                        Ok(true)
+                                    );
+                                    let _ = g.open_storage_transaction(lp);
+                                    assert_eq!(
+                                        g.level_set_block(
+                                            lp,
+                                            nether,
+                                            pos,
+                                            iron,
+                                            BlockUpdateFlags::NEIGHBORS
+                                        ),
+                                        Ok(true)
+                                    );
+                                })
+                                .ran()
                             })
                             .unwrap();
                             assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
@@ -1697,29 +1761,37 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                                 ),
                                 Ok(true)
                             );
-                            game.with_effect_level(lp, super::Dim::Nether, |g, lp| {
-                                let _ = g.open_storage_transaction(lp);
-                                assert_eq!(
-                                    g.level_set_block(
-                                        lp,
-                                        nether,
-                                        pos,
-                                        emerald,
-                                        BlockUpdateFlags::NEIGHBORS
-                                    ),
-                                    Ok(true)
-                                );
-                                let _ = g.open_storage_transaction(lp);
-                                assert_eq!(
-                                    g.level_set_block(
-                                        lp,
-                                        nether,
-                                        pos,
-                                        iron,
-                                        BlockUpdateFlags::NEIGHBORS
-                                    ),
-                                    Ok(true)
-                                );
+                            crate::game::server_side::levels::LevelId::loaded(
+                                lp,
+                                game,
+                                super::Dim::Nether,
+                            )
+                            .and_then(|id| {
+                                game.in_level(lp, id, |g, lp| {
+                                    let _ = g.open_storage_transaction(lp);
+                                    assert_eq!(
+                                        g.level_set_block(
+                                            lp,
+                                            nether,
+                                            pos,
+                                            emerald,
+                                            BlockUpdateFlags::NEIGHBORS
+                                        ),
+                                        Ok(true)
+                                    );
+                                    let _ = g.open_storage_transaction(lp);
+                                    assert_eq!(
+                                        g.level_set_block(
+                                            lp,
+                                            nether,
+                                            pos,
+                                            iron,
+                                            BlockUpdateFlags::NEIGHBORS
+                                        ),
+                                        Ok(true)
+                                    );
+                                })
+                                .ran()
                             })
                             .unwrap();
                             assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
@@ -1744,18 +1816,26 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                             .world
                             .set(pos[0], pos[1], pos[2], diamond)
                             .unwrap();
-                        game.with_effect_level(lp, super::Dim::Nether, |g, lp| {
-                            let _ = g.open_storage_transaction(lp);
-                            assert_eq!(
-                                g.level_set_block(
-                                    lp,
-                                    nether,
-                                    pos,
-                                    emerald,
-                                    BlockUpdateFlags::NEIGHBORS
-                                ),
-                                Ok(true)
-                            );
+                        crate::game::server_side::levels::LevelId::loaded(
+                            lp,
+                            game,
+                            super::Dim::Nether,
+                        )
+                        .and_then(|id| {
+                            game.in_level(lp, id, |g, lp| {
+                                let _ = g.open_storage_transaction(lp);
+                                assert_eq!(
+                                    g.level_set_block(
+                                        lp,
+                                        nether,
+                                        pos,
+                                        emerald,
+                                        BlockUpdateFlags::NEIGHBORS
+                                    ),
+                                    Ok(true)
+                                );
+                            })
+                            .ran()
                         })
                         .unwrap();
                         assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
@@ -1772,8 +1852,13 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
 
                         // 11. Explicit cross-level commit of a Nether frame while Overworld is active:
                         // commits in the Nether, publishes Nether retirement, and restores Overworld.
-                        let nether_frame = game
-                            .with_effect_level(lp, super::Dim::Nether, |g, lp| {
+                        let nether_frame = crate::game::server_side::levels::LevelId::loaded(
+                            lp,
+                            game,
+                            super::Dim::Nether,
+                        )
+                        .and_then(|id| {
+                            game.in_level(lp, id, |g, lp| {
                                 let frame = g.open_storage_transaction(lp);
                                 assert_eq!(
                                     g.level_set_block(
@@ -1787,7 +1872,9 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                                 );
                                 frame
                             })
-                            .unwrap();
+                            .ran()
+                        })
+                        .unwrap();
                         assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
                         assert_eq!(game.transactions.len(), 1);
                         game.close_storage_frame(lp, nether_frame, true);
@@ -2293,7 +2380,13 @@ fn same_uuid_fake_players_across_levels_rollback_attachment_health_and_inventory
                         }
 
                         // Enter Nether and create a second fake with the EXACT same UUID.
-                        assert!(game.enter_command_level(lp, super::Dim::Nether).is_some());
+                        assert!(
+                            (lp.common.lv.dim != super::Dim::Nether
+                                && !game.common.options.execution_role.is_client())
+                            .then_some(lp.common.lv.dim)
+                            .filter(|_| game.enter_level(lp, super::Dim::Nether).is_ok())
+                            .is_some()
+                        );
                         let nether = game.level(lp, "minecraft:the_nether").unwrap();
                         let nether_fake =
                             game.fake_player(lp, nether, FAKE_UUID, "parked").unwrap();

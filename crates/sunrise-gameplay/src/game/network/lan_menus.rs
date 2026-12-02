@@ -6,6 +6,7 @@
 use std::collections::VecDeque;
 
 use super::{lan::LanHost, lan_crafting::GuestCrafting, native_menus::PendingMenuOpen};
+use crate::game::server_side::levels::Switch;
 
 use sunrise_gameplay_common::game::{
     lan_menu_data::{ClickReply, GuestMerchant, GuestStation, MenuClickReply},
@@ -68,15 +69,12 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<R> {
         let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
         let dim = super::Dim::from_id(&guest.dimension);
-        if dim == lp.common.lv.dim {
-            return Some(run(self, lp));
-        }
-        let back = self.enter_command_level(lp, dim)?;
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(self, lp)));
-        self.enter_command_level(lp, back);
-        match result {
-            Ok(value) => Some(value),
-            Err(payload) => std::panic::resume_unwind(payload),
+        match self.in_dim_opening(lp, dim, run) {
+            Switch::NotEntered(Some(e)) => {
+                log::error!("could not open {}: {e}", dim.id());
+                None
+            }
+            other => other.ran(),
         }
     }
 

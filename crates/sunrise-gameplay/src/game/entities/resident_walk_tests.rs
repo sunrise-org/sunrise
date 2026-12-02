@@ -2810,7 +2810,10 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
         .unwrap();
 
         let mut scratch = MembershipScratch::default();
-        game.enter_command_level(lp, Dim::Nether).unwrap();
+        (lp.common.lv.dim != Dim::Nether && !game.common.options.execution_role.is_client())
+            .then_some(lp.common.lv.dim)
+            .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+            .expect("entered Nether");
         assert!(
             walk_all(game, lp, Dim::Overworld, &mut scratch)
                 .unwrap()
@@ -2826,7 +2829,10 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
                 .iter()
                 .any(|row| row.member.id == NonZeroU32::new(hook_a))
         );
-        game.enter_command_level(lp, Dim::Overworld).unwrap();
+        (lp.common.lv.dim != Dim::Overworld && !game.common.options.execution_role.is_client())
+            .then_some(lp.common.lv.dim)
+            .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok())
+            .expect("entered Overworld");
         let host = game.server.lan.as_mut().unwrap();
         let index = host.hub.guests.connection_index(17).unwrap();
         host.hub
@@ -3395,7 +3401,10 @@ fn exceptional_owners_and_passenger_tree_match_oracle() {
         }
 
         // 3. Gateway arrival in End: owned pearl (`Transferred`) vs `Arriving::Live` reference (one resident row).
-        game.enter_command_level(lp, Dim::End).unwrap();
+        (lp.common.lv.dim != Dim::End && !game.common.options.execution_role.is_client())
+            .then_some(lp.common.lv.dim)
+            .filter(|_| game.enter_level(lp, Dim::End).is_ok())
+            .expect("entered End");
         let end_mob_id = game.take_entity_id();
         lp.common
             .lv
@@ -3515,7 +3524,10 @@ fn parked_level_oracle_matches_without_swapping_and_isolates_dimensions() {
         game.retain_removed_vehicle(lp, ret_boat_id, RemovedVehicle::Boat(removed_boat));
 
         // Park Overworld by entering Nether; populate Nether with distinct entities.
-        game.enter_command_level(lp, Dim::Nether).unwrap();
+        (lp.common.lv.dim != Dim::Nether && !game.common.options.execution_role.is_client())
+            .then_some(lp.common.lv.dim)
+            .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+            .expect("entered Nether");
         assert_eq!(lp.common.lv.dim, Dim::Nether);
         let n_stand_id = game.take_entity_id();
         lp.common
@@ -3559,7 +3571,10 @@ fn parked_level_oracle_matches_without_swapping_and_isolates_dimensions() {
         );
 
         // Open End as a loaded empty dimension and confirm it returns Ok(&[]), not AbsentDimension.
-        game.enter_command_level(lp, Dim::End).unwrap();
+        (lp.common.lv.dim != Dim::End && !game.common.options.execution_role.is_client())
+            .then_some(lp.common.lv.dim)
+            .filter(|_| game.enter_level(lp, Dim::End).is_ok())
+            .expect("entered End");
         assert!(
             walk_all(game, lp, Dim::End, &mut scratch)
                 .unwrap()

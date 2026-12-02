@@ -34,25 +34,23 @@ impl crate::game::ServerGame<'_> {
         let mut found: Vec<(Pos, String, Rotation)> = Vec::new();
         if !selected.is_empty() {
             for dim in self.loaded_level_order(lp) {
-                let back = self.enter_command_level(lp, dim);
-                for pos in self.find_test_instance_blocks(lp, center, 250) {
-                    let key = self
-                        .test_instance_at(lp, pos)
-                        .and_then(|b| b.data.test.clone());
-                    let key = key.map(|k| {
-                        if k.contains(':') {
-                            k
-                        } else {
-                            format!("minecraft:{k}")
+                self.in_dim_or_here(lp, dim, |g, lp| {
+                    for pos in g.find_test_instance_blocks(lp, center, 250) {
+                        let key = g
+                            .test_instance_at(lp, pos)
+                            .and_then(|b| b.data.test.clone());
+                        let key = key.map(|k| {
+                            if k.contains(':') {
+                                k
+                            } else {
+                                format!("minecraft:{k}")
+                            }
+                        });
+                        if key.is_some_and(|k| selected.contains(&k)) {
+                            found.push((pos, dim.id().to_owned(), g.test_rotation(lp, pos)));
                         }
-                    });
-                    if key.is_some_and(|k| selected.contains(&k)) {
-                        found.push((pos, dim.id().to_owned(), self.test_rotation(lp, pos)));
                     }
-                }
-                if let Some(back) = back {
-                    self.enter_command_level(lp, back);
-                }
+                });
             }
         }
         let mut dimensions: Vec<String> = Vec::new();

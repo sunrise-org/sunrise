@@ -1,5 +1,6 @@
 //! Server-side transaction commit, rollback, and journal handlers.
 use super::{BlockEntity, lan_menu_data::MountClickWindow};
+use crate::game::server_side::levels::{LevelGone, LevelId, Switch};
 use mod_api::TransactionLifecycle;
 use std::collections::{HashMap, HashSet};
 use sunrise_core::position::BlockPos;
@@ -64,21 +65,30 @@ impl crate::game::ServerGame<'_> {
             .last()?
             .dimension
             .unwrap_or(lp.common.lv.dim);
-        if let Some(settlement) = self.with_effect_level(lp, owner, |game, lp| {
-            game.close_storage_transaction_in_place(lp, commit)
-        }) {
-            settlement
-        } else {
-            log::error!(
-                "Sunrise: could not switch to {} to close transaction; dropping level-local writes",
-                owner.id()
-            );
-            self.drop_unreachable_transaction_frame(lp);
-            Some(if commit {
-                StorageSettlement::Refused
-            } else {
-                StorageSettlement::Aborted
-            })
+        let settled = match LevelId::loaded(lp, self, owner) {
+            Some(level_id) => self.in_level(lp, level_id, |game, lp| {
+                game.close_storage_transaction_in_place(lp, commit)
+            }),
+            None => Switch::NotEntered(None),
+        };
+        match settled {
+            Switch::Here(settlement)
+            | Switch::Back(settlement)
+            | Switch::Gone(LevelGone {
+                value: settlement, ..
+            }) => settlement,
+            Switch::NotEntered(_) => {
+                log::error!(
+                    "Sunrise: could not switch to {} to close transaction; dropping level-local writes",
+                    owner.id()
+                );
+                self.drop_unreachable_transaction_frame(lp);
+                Some(if commit {
+                    StorageSettlement::Refused
+                } else {
+                    StorageSettlement::Aborted
+                })
+            }
         }
     }
     /// Closes the innermost transaction with its owning level already in place.
@@ -1017,12 +1027,10 @@ impl crate::game::ServerGame<'_> {
         notices: Vec<QuickMoveNotice>,
     ) {
         for QuickMoveNotice { dim, holder } in notices {
-            let back = self.enter_command_level(lp, dim);
-            if lp.common.lv.dim == dim {
-                self.publish_holder_changed(lp, holder, false);
-            }
-            if let Some(back) = back {
-                self.enter_command_level(lp, back);
+            if let Switch::NotEntered(Some(e)) =
+                self.in_dim_opening(lp, dim, |g, lp| g.publish_holder_changed(lp, holder, false))
+            {
+                log::error!("could not open {}: {e}", dim.id());
             }
         }
     }
@@ -1482,8 +1490,77 @@ impl crate::game::ServerGame<'_> {
         // attribute writes survive an abort, and no item query runs here.
         let equipment = std::mem::take(&mut level.equipment);
         for ((dim, id), kept) in equipment {
-            let _ = self.with_effect_level(lp, dim, |_game, lp| match kept {
-                KeptEquipment::Mob { slots, gear } => {
+            if let Some(level_id) = LevelId::loaded(lp, self, dim) {
+                let _ = self.in_level(lp, level_id, |_game, lp| match kept {
+                    KeptEquipment::Mob { slots, gear } => {
+                        if let Some(mob) = lp
+                            .common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter_mut()
+                            .find(|m| m.core.id == id && !m.removed)
+                        {
+                            mob.extra.equipment = *slots;
+                            mob.extra.gear = gear;
+                        }
+                    }
+                    KeptEquipment::Stand(slots) => {
+                        if let Some(stand) = lp
+                            .common
+                            .lv
+                            .entities
+                            .armor_stands
+                            .iter_mut()
+                            .find(|a| a.core.id == id)
+                        {
+                            stand.equipment = *slots;
+                        }
+                    }
+                });
+            }
+        }
+
+        for ((dim, id), kept) in level.mob_effects {
+            if let Some(level_id) = LevelId::loaded(lp, self, dim) {
+                let _ = self.in_level(lp, level_id, |_game, lp| {
+                    if let Some(mob) = lp
+                        .common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter_mut()
+                        .find(|mob| mob.core.id == id)
+                    {
+                        mob.extra.effects = kept.active;
+                        mob.extra.effect_chains = kept.chains;
+                        mob.extra.ambient_effects = kept.ambient;
+                        mob.extra.hidden_effects = kept.hidden;
+                        mob.effects_dirty = kept.dirty;
+                    }
+                });
+            }
+        }
+        for ((dim, id), kept) in level.effect_modifiers.into_iter().rev() {
+            if let Some(level_id) = LevelId::loaded(lp, self, dim) {
+                let _ = self.in_level(lp, level_id, |_game, lp| {
+                    if let Some(mob) = lp
+                        .common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter_mut()
+                        .find(|mob| mob.core.id == id)
+                    {
+                        kept.restore(mob);
+                    }
+                });
+            }
+        }
+        for ((dim, id), changes) in std::mem::take(&mut level.modifier_changes) {
+            if let Some(level_id) = LevelId::loaded(lp, self, dim) {
+                let _ = self.in_level(lp, level_id, |game, lp| {
+                    let common = &mut game.common;
                     if let Some(mob) = lp
                         .common
                         .lv
@@ -1492,75 +1569,14 @@ impl crate::game::ServerGame<'_> {
                         .iter_mut()
                         .find(|m| m.core.id == id && !m.removed)
                     {
-                        mob.extra.equipment = *slots;
-                        mob.extra.gear = gear;
+                        super::living_attributes::undo_mob_modifiers(
+                            common.motion.attributes(),
+                            mob,
+                            changes,
+                        );
                     }
-                }
-                KeptEquipment::Stand(slots) => {
-                    if let Some(stand) = lp
-                        .common
-                        .lv
-                        .entities
-                        .armor_stands
-                        .iter_mut()
-                        .find(|a| a.core.id == id)
-                    {
-                        stand.equipment = *slots;
-                    }
-                }
-            });
-        }
-
-        for ((dim, id), kept) in level.mob_effects {
-            let _ = self.with_effect_level(lp, dim, |_game, lp| {
-                if let Some(mob) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|mob| mob.core.id == id)
-                {
-                    mob.extra.effects = kept.active;
-                    mob.extra.effect_chains = kept.chains;
-                    mob.extra.ambient_effects = kept.ambient;
-                    mob.extra.hidden_effects = kept.hidden;
-                    mob.effects_dirty = kept.dirty;
-                }
-            });
-        }
-        for ((dim, id), kept) in level.effect_modifiers.into_iter().rev() {
-            let _ = self.with_effect_level(lp, dim, |_game, lp| {
-                if let Some(mob) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|mob| mob.core.id == id)
-                {
-                    kept.restore(mob);
-                }
-            });
-        }
-        for ((dim, id), changes) in std::mem::take(&mut level.modifier_changes) {
-            let _ = self.with_effect_level(lp, dim, |game, lp| {
-                let common = &mut game.common;
-                if let Some(mob) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id && !m.removed)
-                {
-                    super::living_attributes::undo_mob_modifiers(
-                        common.motion.attributes(),
-                        mob,
-                        changes,
-                    );
-                }
-            });
+                });
+            }
         }
 
         for ((x, y, z), tag) in level.saved_pots {
@@ -1678,17 +1694,19 @@ impl crate::game::ServerGame<'_> {
             }
         }
         for ((dim, (qx, qy, qz)), biome) in level.biomes {
-            let _ = self.with_effect_level(lp, dim, |_game, lp| {
-                let bottom_quart = lp.common.lv.world.bottom_y() >> 2;
-                if let Some(chunk) = lp.common.lv.world.chunks.get_mut(&(qx >> 2, qz >> 2)) {
-                    std::sync::Arc::make_mut(chunk).set_biome_cell(
-                        qx & 3,
-                        qy - bottom_quart,
-                        qz & 3,
-                        biome,
-                    );
-                }
-            });
+            if let Some(level_id) = LevelId::loaded(lp, self, dim) {
+                let _ = self.in_level(lp, level_id, |_game, lp| {
+                    let bottom_quart = lp.common.lv.world.bottom_y() >> 2;
+                    if let Some(chunk) = lp.common.lv.world.chunks.get_mut(&(qx >> 2, qz >> 2)) {
+                        std::sync::Arc::make_mut(chunk).set_biome_cell(
+                            qx & 3,
+                            qy - bottom_quart,
+                            qz & 3,
+                            biome,
+                        );
+                    }
+                });
+            }
         }
         for (pos, block) in level.blocks {
             lp.common
@@ -1729,27 +1747,31 @@ impl crate::game::ServerGame<'_> {
                 .extend(randoms);
         }
         for ((dim, id), kept) in level.entities {
-            let _ = self.with_effect_level(lp, dim, |game, lp| {
-                game.edit_entity_slots(lp, id, |slots, _| {
-                    for (slot, kept) in slots.iter_mut().zip(kept) {
-                        *slot = kept;
-                    }
+            if let Some(level_id) = LevelId::loaded(lp, self, dim) {
+                let _ = self.in_level(lp, level_id, |game, lp| {
+                    game.edit_entity_slots(lp, id, |slots, _| {
+                        for (slot, kept) in slots.iter_mut().zip(kept) {
+                            *slot = kept;
+                        }
+                    });
                 });
-            });
+            }
         }
         for ((dim, id), len) in level.mob_lengths {
-            let _ = self.with_effect_level(lp, dim, |_game, lp| {
-                if let Some(m) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id)
-                {
-                    m.extra.items.truncate(len);
-                }
-            });
+            if let Some(level_id) = LevelId::loaded(lp, self, dim) {
+                let _ = self.in_level(lp, level_id, |_game, lp| {
+                    if let Some(m) = lp
+                        .common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter_mut()
+                        .find(|m| m.core.id == id)
+                    {
+                        m.extra.items.truncate(len);
+                    }
+                });
+            }
         }
         for (join, kept) in level.item_entities {
             if let Some(index) = lp.common.lv.entities.dropped.locate(join) {
@@ -1772,12 +1794,14 @@ impl crate::game::ServerGame<'_> {
             }
         }
         for ((dim, join), kept) in level.orbs {
-            let _ = self.with_effect_level(lp, dim, |_game, lp| {
-                if let Some(i) = lp.common.lv.entities.orbs.locate(join) {
-                    let orb = &mut lp.common.lv.entities.orbs[i];
-                    (orb.value, orb.count, orb.age) = kept;
-                }
-            });
+            if let Some(level_id) = LevelId::loaded(lp, self, dim) {
+                let _ = self.in_level(lp, level_id, |_game, lp| {
+                    if let Some(i) = lp.common.lv.entities.orbs.locate(join) {
+                        let orb = &mut lp.common.lv.entities.orbs[i];
+                        (orb.value, orb.count, orb.age) = kept;
+                    }
+                });
+            }
         }
         for (window, drag) in level.mount_drags {
             self.restore_mount_drag(window, drag);
@@ -1843,24 +1867,28 @@ impl crate::game::ServerGame<'_> {
         for (key, kept) in level.attachments {
             match key {
                 AttachmentKey::Level(dim, holder) => {
-                    let _ = self.with_effect_level(lp, dim, |game, lp| {
-                        if let Ok(map) =
-                            game.attachment_slot(lp, holder, mod_api::AttachmentAccess::Existing)
-                        {
-                            map.replace_contents(kept.contents);
-                            if !kept.indexed {
-                                map.unbind_index();
+                    if let Some(level_id) = LevelId::loaded(lp, self, dim) {
+                        let _ = self.in_level(lp, level_id, |game, lp| {
+                            if let Ok(map) = game.attachment_slot(
+                                lp,
+                                holder,
+                                mod_api::AttachmentAccess::Existing,
+                            ) {
+                                map.replace_contents(kept.contents);
+                                if !kept.indexed {
+                                    map.unbind_index();
+                                }
                             }
-                        }
-                        if !kept.indexed
-                            && let Holder::Entity(id) = holder
-                            && let Some(id) = std::num::NonZeroU32::new(id)
-                        {
-                            game.with_resident_slot(lp, &dim.key(), id, |slot| {
-                                *slot = Default::default();
-                            });
-                        }
-                    });
+                            if !kept.indexed
+                                && let Holder::Entity(id) = holder
+                                && let Some(id) = std::num::NonZeroU32::new(id)
+                            {
+                                game.with_resident_slot(lp, &dim.key(), id, |slot| {
+                                    *slot = Default::default();
+                                });
+                            }
+                        });
+                    }
                 }
                 AttachmentKey::Player(body) => {
                     self.restore_player_attachments(lp, body, kept);
@@ -1874,27 +1902,29 @@ impl crate::game::ServerGame<'_> {
             lp.common.lv.world.modified.restore(chunk, mark);
         }
         for ((dim, id), kept) in level.mob_health {
-            let _ = self.with_effect_level(lp, dim, |game, lp| {
-                if let Some(mob) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id)
-                {
-                    mob.health = kept.health;
-                    mob.absorption = kept.absorption;
-                    mob.needs_sync = kept.needs_sync;
-                    mob.death_time = kept.death_time;
-                    mob.death_canceled = kept.death_canceled;
-                    if kept.processed {
-                        game.server.died.insert(id);
-                    } else {
-                        game.server.died.remove(&id);
+            if let Some(level_id) = LevelId::loaded(lp, self, dim) {
+                let _ = self.in_level(lp, level_id, |game, lp| {
+                    if let Some(mob) = lp
+                        .common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter_mut()
+                        .find(|m| m.core.id == id)
+                    {
+                        mob.health = kept.health;
+                        mob.absorption = kept.absorption;
+                        mob.needs_sync = kept.needs_sync;
+                        mob.death_time = kept.death_time;
+                        mob.death_canceled = kept.death_canceled;
+                        if kept.processed {
+                            game.server.died.insert(id);
+                        } else {
+                            game.server.died.remove(&id);
+                        }
                     }
-                }
-            });
+                });
+            }
         }
         for (body, kept) in level.player_health {
             // Restoration must reach that exact player body even when tentatively set to zero
@@ -2172,16 +2202,18 @@ impl crate::game::ServerGame<'_> {
                 sound,
                 equips,
             } => {
-                let _ = self.with_effect_level(lp, dim, |game, lp| {
-                    if let Some((sound, center)) = sound {
-                        assert!(
-                            game.is_logical_server(),
-                            "After::MountEquipment is server-only"
-                        );
-                        game.server_play_sound(&sound, center, 1.0, 1.0);
-                    }
-                    game.mob_equip_event(lp, id, at, equips);
-                });
+                if let Some(level_id) = LevelId::loaded(lp, self, dim) {
+                    let _ = self.in_level(lp, level_id, |game, lp| {
+                        if let Some((sound, center)) = sound {
+                            assert!(
+                                game.is_logical_server(),
+                                "After::MountEquipment is server-only"
+                            );
+                            game.server_play_sound(&sound, center, 1.0, 1.0);
+                        }
+                        game.mob_equip_event(lp, id, at, equips);
+                    });
+                }
             }
             After::MenuClick(reply) => self.publish_menu_click(lp, *reply),
             After::MenuPlacesNotice(conn, uuid, window) => {
@@ -2257,12 +2289,10 @@ impl crate::game::ServerGame<'_> {
                 prototype,
             } => {
                 self.native_as_player(lp, uuid, |g, lp| {
-                    let back = g.enter_command_level(lp, dim);
-                    if lp.common.lv.dim == dim {
-                        g.give_pickup(lp, prototype);
-                    }
-                    if let Some(back) = back {
-                        g.enter_command_level(lp, back);
+                    if let Switch::NotEntered(Some(e)) =
+                        g.in_dim_opening(lp, dim, move |g, lp| g.give_pickup(lp, prototype))
+                    {
+                        log::error!("could not open {}: {e}", dim.id());
                     }
                 });
             }
@@ -2293,20 +2323,16 @@ impl crate::game::ServerGame<'_> {
             } => {
                 let mut rest = Some(rest);
                 self.native_as_player(lp, uuid, |g, lp| {
-                    let back = g.enter_command_level(lp, dim);
-                    if let Some(rest) = rest.take() {
-                        g.give_remainder(lp, rest, owner);
-                    }
-                    if let Some(back) = back {
-                        g.enter_command_level(lp, back);
-                    }
+                    g.in_dim_or_here(lp, dim, |g, lp| {
+                        if let Some(rest) = rest.take() {
+                            g.give_remainder(lp, rest, owner);
+                        }
+                    });
                 });
                 if let Some(rest) = rest {
-                    let back = self.enter_command_level(lp, dim);
-                    self.give_remainder_unheld(lp, rest, owner, eye);
-                    if let Some(back) = back {
-                        self.enter_command_level(lp, back);
-                    }
+                    self.in_dim_or_here(lp, dim, |g, lp| {
+                        g.give_remainder_unheld(lp, rest, owner, eye);
+                    });
                 }
             }
             After::PlayerEquip(uuid, slot, stack) => {

@@ -56,7 +56,10 @@ fn with_where(test: impl FnOnce(&mut ServerGame<'_>, &mut ServerTurn, &Heard)) {
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                    let back = game.enter_command_level(lp, Dim::Nether);
+                    let back = (lp.common.lv.dim != Dim::Nether
+                        && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game.enter_level(lp, Dim::Nether).is_ok());
                     assert_eq!(lp.common.lv.dim, Dim::Nether, "the fixture has a Nether");
                     lp.common
                         .lv
@@ -64,7 +67,10 @@ fn with_where(test: impl FnOnce(&mut ServerGame<'_>, &mut ServerTurn, &Heard)) {
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                     if let Some(back) = back {
-                        game.enter_command_level(lp, back);
+                        let _ = (lp.common.lv.dim != back
+                            && !game.common.options.execution_role.is_client())
+                        .then_some(lp.common.lv.dim)
+                        .filter(|_| game.enter_level(lp, back).is_ok());
                     }
                     test(game, lp, &heard);
                 });
@@ -84,7 +90,9 @@ fn last(heard: &Heard) -> (CommandSource, CommandInvocation) {
 
 /// The handle of the only mob in `dim`, looked up with that level in place.
 fn only_mob(game: &mut ServerGame<'_>, lp: &mut ServerTurn, dim: Dim) -> EntityRef {
-    let back = game.enter_command_level(lp, dim);
+    let back = (lp.common.lv.dim != dim && !game.common.options.execution_role.is_client())
+        .then_some(lp.common.lv.dim)
+        .filter(|_| game.enter_level(lp, dim).is_ok());
     let id = lp
         .common
         .lv
@@ -97,7 +105,9 @@ fn only_mob(game: &mut ServerGame<'_>, lp: &mut ServerTurn, dim: Dim) -> EntityR
         .id;
     let entity = game.entity(lp, id).expect("a summoned mob has a handle");
     if let Some(back) = back {
-        game.enter_command_level(lp, back);
+        let _ = (lp.common.lv.dim != back && !game.common.options.execution_role.is_client())
+            .then_some(lp.common.lv.dim)
+            .filter(|_| game.enter_level(lp, back).is_ok());
     }
     entity
 }

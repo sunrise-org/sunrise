@@ -83,8 +83,13 @@ mod tests {
                         )
                         .unwrap();
                     assert!(
-                        game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Nether)
-                            .is_some()
+                        (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                            && !game.common.options.execution_role.is_client())
+                        .then_some(lp.common.lv.dim)
+                        .filter(|_| game
+                            .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                            .is_ok())
+                        .is_some()
                     );
                     game.read_raids(lp);
                     let current = game.level(lp, lp.common.lv.dim.id()).unwrap();
@@ -392,8 +397,13 @@ mod tests {
                 });
 
                 assert!(
-                    game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Nether)
-                        .is_some()
+                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                        && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game
+                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .is_ok())
+                    .is_some()
                 );
                 game.read_raids(lp);
                 let current = game.level(lp, lp.common.lv.dim.id()).unwrap();
@@ -626,8 +636,13 @@ mod tests {
                 );
 
                 assert!(
-                    game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
-                        .is_some()
+                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Overworld
+                        && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game
+                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                        .is_ok())
+                    .is_some()
                 );
                 assert_eq!(
                     raid.omen_level(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -651,8 +666,13 @@ mod tests {
                     Ok(vec![member])
                 );
                 assert!(
-                    game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::Nether)
-                        .is_some()
+                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                        && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim)
+                    .filter(|_| game
+                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .is_ok())
+                    .is_some()
                 );
                 game.server.levels.0.clear();
                 assert_eq!(

@@ -579,7 +579,10 @@ fn native_console_runs_in_world_spawn_level_and_restores_dimension() {
                 .block_ticks
                 .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0));
 
-            game.enter_command_level(lp, Dim::Nether).unwrap();
+            (lp.common.lv.dim != Dim::Nether && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+                .expect("entered Nether");
             let nether_layout = lp.common.lv.world.layout();
             lp.common.lv.world.chunks.insert(
                 (0, 0),
@@ -624,7 +627,10 @@ fn native_console_runs_in_world_spawn_level_and_restores_dimension() {
                 Err(TryRecvError::Disconnected)
             ));
 
-            game.enter_command_level(lp, Dim::Overworld).unwrap();
+            (lp.common.lv.dim != Dim::Overworld && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim)
+                .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok())
+                .expect("entered Overworld");
             assert_eq!(
                 lp.common.lv.world.block(1, 64, 1),
                 stone,

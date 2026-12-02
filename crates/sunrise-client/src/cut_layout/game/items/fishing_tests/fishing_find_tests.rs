@@ -119,7 +119,7 @@ fn a_bobber_is_a_candidate_of_its_casters_level_only() {
                             let bounded = parse("@e[type=minecraft:fishing_bobber,distance=..8]");
                             // Query at the same coordinates while the turn still owns the hook.
                             let wrong_level = game
-                                .with_level_in_place(lp, Dim::Nether, |game, lp| {
+                                .in_dim_opening(lp, Dim::Nether, |game, lp| {
                                     game.select(lp, &bounded)
                                 })
                                 .expect("the Nether opens");

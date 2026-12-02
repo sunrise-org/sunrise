@@ -185,7 +185,9 @@ fn added_issuer_actor_missing_guest_and_restoration_controls() {
     }
     let _ = chats(&receivers[0]);
     let _ = chats(&receivers[1]);
-    game.enter_command_level(lp, Dim::Nether);
+    let _ = (lp.common.lv.dim != Dim::Nether && !game.common.options.execution_role.is_client())
+        .then_some(lp.common.lv.dim)
+        .filter(|_| game.enter_level(lp, Dim::Nether).is_ok());
     let outer = Source {
         dimension: Dim::Nether,
         pos: [31.0, 200.0, 31.0],

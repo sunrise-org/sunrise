@@ -782,11 +782,7 @@ impl crate::game::ServerGame<'_> {
     ) -> T {
         let dim = source.dimension;
         let previous = self.server.command_source.replace(source);
-        let back = self.enter_command_level(lp, dim);
-        let out = f(self, lp);
-        if let Some(back) = back {
-            self.enter_command_level(lp, back);
-        }
+        let out = self.in_dim_or_here(lp, dim, f);
         self.server.command_source = previous;
         out
     }
