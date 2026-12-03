@@ -498,7 +498,7 @@ fn the_off_walk_movers_fire_too() {
                     }
                     .server_travel()
                     .unwrap();
-                    lp.common.lv.world = world;
+                    std::mem::swap(&mut lp.common.lv.world, &mut world);
                     lp.common.pl.player.replace(player);
                 }
                 let heard = std::mem::take(&mut *log.lock().unwrap());

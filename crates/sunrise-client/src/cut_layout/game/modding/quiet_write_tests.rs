@@ -113,7 +113,7 @@ pub(super) fn with_crate(test: impl FnOnce(&mut ServerGame<'_>, BlockEntityRef))
         )
         .unwrap();
         let handle = game.with_turn(|game, lp| {
-            lp.common.lv.world = World::new(game.res.facts().air, 1);
+            game.replace_world_for_test(lp, World::new(game.res.facts().air, 1));
             lp.common
                 .lv
                 .world

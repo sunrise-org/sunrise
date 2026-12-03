@@ -1898,6 +1898,8 @@ pub struct CommonLevel {
     pub level_events: Vec<LevelEvent>,
     pub persist: entity_memory::EntityMemory,
     pub border: sunrise_level::worldborder::WorldBorder,
+    /// Composter streams by chunk, owned by this storage lifetime.
+    pub composter_randoms: transactions::ComposterRandoms,
     instance_id: u64,
 }
 
@@ -1923,6 +1925,7 @@ impl CommonLevel {
             level_events,
             persist,
             border,
+            composter_randoms: Default::default(),
             instance_id,
         }
     }
@@ -1937,14 +1940,20 @@ impl CommonLevel {
         self.dim
     }
 
-    /// Replaces the level's storage with a fresh identity before returning the old world to drop.
-    pub fn replace_world(
+    /// Starts a new storage lifetime for `dim` with a fresh identity and returns the old world to drop.
+    pub fn begin_storage_lifetime(
         &mut self,
         dim: Dim,
         world: sunrise_level::world::World,
+        tx: &transactions::OpenTransactions,
     ) -> sunrise_level::world::World {
+        assert!(
+            tx.releases(self.instance_id),
+            "cannot replace world storage while referenced by an open transaction"
+        );
         self.dim = dim;
         self.instance_id = Self::next_instance_id();
+        self.composter_randoms.clear();
         std::mem::replace(&mut self.world, world)
     }
 

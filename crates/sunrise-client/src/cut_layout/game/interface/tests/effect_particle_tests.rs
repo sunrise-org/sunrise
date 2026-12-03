@@ -108,7 +108,11 @@ fn with_game(test: impl FnOnce(&mut sunrise_client_gameplay::game::ClientGame<'_
     )
     .unwrap();
     g.with_here(|g, lp| {
-        lp.common.lv.world = World::new(g.res.facts().air, 1);
+        drop(lp.common.lv.begin_storage_lifetime(
+            lp.common.lv.dim(),
+            World::new(g.res.facts().air, 1),
+            &g.common.transactions,
+        ));
     });
     test(&mut g);
 }

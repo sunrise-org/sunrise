@@ -220,7 +220,7 @@ sunrise-gameplay game::server_side::transaction_entities_tests::a_spawn_a_join_l
 sunrise-gameplay game::server_side::transaction_entities_tests::a_spawn_joins_at_the_root_commit lib daily child-process
 sunrise-gameplay game::server_side::transaction_entities_tests::a_spawn_then_abort_leaves_no_entity_map_or_hook lib daily child-process
 sunrise-gameplay game::server_side::transaction_entities_tests::a_spawned_then_removed_entity_never_joins_or_leaves lib daily child-process
-sunrise-gameplay game::server_side::transaction_entities_tests::a_transaction_covers_its_own_level_and_another_levels_spawn_is_told_at_once lib daily child-process
+sunrise-gameplay game::server_side::transaction_entities_tests::a_transaction_covers_another_levels_spawns_and_undoes_them_on_abort lib daily child-process
 sunrise-gameplay game::server_side::transaction_entities_tests::a_traveller_arriving_inside_an_aborted_action_stays lib daily child-process
 sunrise-gameplay game::server_side::transaction_entities_tests::an_aborted_spawn_is_in_no_tracking_pass lib daily child-process
 sunrise-gameplay game::server_side::transaction_entities_tests::an_aborted_spawn_puts_back_the_raw_record_it_wrote_over lib daily child-process

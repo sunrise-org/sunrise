@@ -41,7 +41,7 @@ fn prepare(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
     game.options.dedicated = Some(Vec::new());
-    lp.common.lv.world = World::new(game.res.facts().air, 1);
+    game.replace_world_for_test(lp, World::new(game.res.facts().air, 1));
     lp.common
         .lv
         .world

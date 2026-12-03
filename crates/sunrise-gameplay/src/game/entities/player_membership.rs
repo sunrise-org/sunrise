@@ -849,14 +849,16 @@ fn actor_qualifiers(
 
 #[inline(always)]
 fn transaction_removal_pending(transactions: &OpenTransactions, dim: Dim, id: u32) -> bool {
-    let open = transactions.levels.iter().any(|level| {
-        level.dimension == Some(dim)
-            && level.lifetimes.removals.iter().any(
-                |removal| matches!(removal, Removal::Other(e) | Removal::Kill(e) if e.id() == id),
-            )
+    let open = transactions.frames.iter().any(|frame| {
+        frame.levels.iter().any(|journal| {
+            journal.key.dim == dim
+                && journal.lifetimes.removals.iter().any(
+                    |removal| matches!(removal, Removal::Other(e) | Removal::Kill(e) if e.id() == id),
+                )
+        })
     });
     open || transactions.committing.iter().any(|commit| {
-        commit.dimension == dim && commit.removed.contains(&id) && commit.removing != Some(id)
+        commit.level.dim == dim && commit.removed.contains(&id) && commit.removing != Some(id)
     })
 }
 

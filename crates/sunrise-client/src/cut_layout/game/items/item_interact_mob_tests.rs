@@ -164,7 +164,7 @@ fn actual_item_interact_mob_fallback_priority_and_filters_isolated() {
             game.native_lifecycle
                 .begin_open(Some(mod_api::Authority::IntegratedServer));
             sunrise_gameplay::game::native_entity_refs::tests::resolve_parts(game, lp).unwrap();
-            lp.common.lv.world = World::new(game.res.facts().air, 1);
+            game.replace_world_for_test(lp, World::new(game.res.facts().air, 1));
             lp.common
                 .lv
                 .world

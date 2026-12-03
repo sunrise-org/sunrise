@@ -203,7 +203,7 @@ pub(crate) fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGam
     .unwrap();
     g.with_turn(|g, lp| {
         g.options.dedicated = Some(Vec::new());
-        lp.common.lv.world = World::new(g.res.facts().air, 1);
+        g.replace_world_for_test(lp, World::new(g.res.facts().air, 1));
         lp.common.pl.player = Some(Box::new(PlayerMotion::new(
             g.motion,
             Vec3::new(30.0, 64.0, 0.5),

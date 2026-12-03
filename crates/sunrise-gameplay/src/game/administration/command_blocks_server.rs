@@ -9,7 +9,7 @@ use sunrise_gameplay_common::command_blocks::{
 };
 use sunrise_gameplay_common::game::{
     journal_level_effects::PendingWrite,
-    transactions::{After, SaveChunkScope, TransactionsGameExt as _},
+    transactions::{After, LevelKey, TransactionsGameExt as _},
 };
 use sunrise_items::items::ItemStack;
 use sunrise_level::command_block::{self, CommandBlock, Mode};
@@ -43,7 +43,7 @@ impl crate::game::ServerGame<'_> {
         pos: Pos,
     ) {
         let at = BlockPos::new(pos.0, pos.1, pos.2);
-        if self.captures_placement(lp) {
+        if self.captures_placement(LevelKey::of(&lp.common.lv)) {
             let state = lp.common.lv.world.block(pos.0, pos.1, pos.2);
             let block = self.res.behaviours().block(state);
             self.after_commit(
@@ -144,7 +144,7 @@ impl crate::game::ServerGame<'_> {
         };
         let saved = |c: &CommandBlock| (c.track_output, c.auto, c.powered, c.condition_met);
         let before = self.common.command_block(&lp.common, pos).map(saved);
-        let staged = self.captures_placement(lp);
+        let staged = self.captures_placement(LevelKey::of(&lp.common.lv));
         if staged {
             self.journal_block_entity(lp, pos);
         }
@@ -169,7 +169,7 @@ impl crate::game::ServerGame<'_> {
         if self.common.command_block(&lp.common, pos).map(saved) != before {
             let chunk = (pos.0 >> 4, pos.2 >> 4);
             if staged {
-                self.journal_chunk_save(lp, chunk, SaveChunkScope::Level);
+                self.journal_chunk_save(lp, chunk);
             } else {
                 lp.common.lv.world.modified.insert(chunk);
             }

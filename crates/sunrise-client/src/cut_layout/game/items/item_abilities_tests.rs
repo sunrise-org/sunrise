@@ -79,7 +79,10 @@ fn field(
         .set_lock(sunrise_sim::save::SessionLock::acquire(folder.path()).unwrap());
     game.native_lifecycle
         .begin_open(Some(mod_api::Authority::IntegratedServer));
-    lp.common.lv.world = sunrise_level::world::World::new(game.res.facts().air, 1);
+    game.replace_world_for_test(
+        lp,
+        sunrise_level::world::World::new(game.res.facts().air, 1),
+    );
     lp.common
         .lv
         .world

@@ -2,73 +2,87 @@ use crate::game::ClientGame;
 use mod_api::TransactionLifecycle;
 use sunrise_gameplay_common::game::Screen;
 use sunrise_gameplay_common::game::transactions::{
-    After, ClosingPhase, JournaledPlayer, Kept, KeptPlayer, Level, Pos, StorageSettlement, entities,
+    After, ClosingPhase, Frame, JournaledPlayer, Kept, KeptPlayer, LevelKey, Pos,
+    StorageSettlement, entities,
 };
 use sunrise_level::block_entities::BlockEntityIdentity;
 
 impl ClientGame<'_> {
+    pub(in crate::game) fn abort_abandoned_transactions(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        depth: usize,
+    ) {
+        while self.common.transactions.frames.len() > depth {
+            let _ = self.close_storage_transaction(lp, false);
+        }
+    }
+
     pub(in crate::game) fn client_tx_close_storage_transaction(
         &mut self,
         lp: &mut crate::game::ClientTurn,
         commit: bool,
     ) -> Option<StorageSettlement> {
-        let mut level = self.common.transactions.pop()?;
+        let mut top = self.common.transactions.frames.pop()?;
         let refused = commit
-            && level.packets.is_some()
+            && top.packets.is_some()
             && sunrise_sim::lan::conn::transaction_packets::Scope::refused();
         let commit = commit && !refused;
-        let owned = level.owned_scratch.take().and_then(|id| {
-            level.scratch_kept.remove(&id);
+        let owned = top.owned_scratch.take().and_then(|id| {
+            top.scratch_kept.remove(&id);
             self.common.transactions.scratch.remove(&id)
         });
         self.common
             .transactions
             .attachment_query_scopes
-            .leave(level.parent_attachment_query_scope);
-        let closing = if self.common.transactions.is_empty() {
+            .leave(top.parent_attachment_query_scope);
+        let closing = if self.common.transactions.frames.is_empty() {
             TransactionLifecycle::RootClosing
         } else {
             TransactionLifecycle::Closing
         };
         let outer = self.common.transactions.closing.replace(closing);
-        let retire = !self.has_level_transaction(lp)
-            && !entities::is_committing(&self.common.transactions.committing, lp.common.lv.dim());
+        let key = LevelKey::of(&lp.common.lv);
+        let retire = !self.has_open_transaction()
+            && entities::committing_in(&mut self.common.transactions.committing, key).is_none();
         let guard = ClosingPhase::new(self, outer);
         #[cfg(any(test, feature = "test-support"))]
         guard
             .game
             .trace_storage_attempt(if commit { "commit" } else { "abort" }.into());
-        if let Some(scope) = level.packets.take()
+        if let Some(scope) = top.packets.take()
             && commit
             && let Some(packets) = scope.finish()
         {
-            level.captured_packets.push(packets);
+            top.captured_packets.push(packets);
         }
         guard
             .game
             .transactions
-            .close_retained_originals(level.frame, commit);
+            .close_retained_originals(top.frame, commit);
         let transactions = &mut guard.game.common.transactions;
-        match (commit, transactions.levels.last_mut()) {
+        match (commit, transactions.frames.last_mut()) {
             (true, Some(outer)) => {
-                let mut level = *level;
-                outer.merge_level_writes(&mut level);
-                for (id, kept) in level.scratch_kept {
+                let mut top = *top;
+                for mut journal in top.levels.drain() {
+                    outer.levels.entry(journal.key).merge_child(&mut journal);
+                }
+                for (id, kept) in top.scratch_kept {
                     if transactions.scratch.contains_key(&id) {
                         outer.scratch_kept.entry(id).or_insert(kept);
                     }
                 }
-                for (owner, kept) in level.players {
+                for (owner, kept) in top.players {
                     outer.players.entry(owner).or_insert(kept);
                 }
-                for (holder, kept) in level.attachments {
-                    outer.attachments.entry(holder).or_insert(kept);
+                for (holder, kept) in top.player_attachments {
+                    outer.player_attachments.entry(holder).or_insert(kept);
                 }
-                outer.captured_packets.extend(level.captured_packets);
-                outer.after.extend(level.after);
+                outer.captured_packets.extend(top.captured_packets);
+                outer.after.extend(top.after);
             }
-            (true, None) => guard.game.client_tx_root_commit(lp, *level),
-            (false, _) => guard.game.client_tx_roll_back(lp, *level),
+            (true, None) => guard.game.client_tx_root_commit(lp, *top),
+            (false, _) => guard.game.client_tx_roll_back(lp, *top),
         }
         if retire {
             lp.common.lv.world.block_entities.publish_retirement();
@@ -85,55 +99,58 @@ impl ClientGame<'_> {
     pub(in crate::game::client_side) fn client_tx_root_commit(
         &mut self,
         lp: &mut crate::game::ClientTurn,
-        level: Level,
+        frame: Frame,
     ) {
-        for packets in level.captured_packets {
+        for packets in frame.captured_packets {
             packets.publish();
         }
-        for after in level.after {
-            self.client_tx_run_after(lp, after);
+        for tagged in frame.after {
+            self.client_tx_run_after(lp, tagged.after);
         }
     }
 
     pub(in crate::game::client_side) fn client_tx_roll_back(
         &mut self,
         lp: &mut crate::game::ClientTurn,
-        mut level: Level,
+        mut frame: Frame,
     ) {
         self.common
-            .scratch_roll_back(std::mem::take(&mut level.scratch_kept));
-        level.after.clear();
-        level.captured_packets.clear();
-        let removed = std::mem::take(&mut level.removed_block_entities);
-        for (pos, kept) in level.block_entities {
-            let was_removed = removed.contains_key(&pos);
-            kept.restore_client(&mut lp.common.lv.world, was_removed, pos);
-        }
-        for ((pos, slot), kept) in level.slots {
-            if lp.common.lv.world.block_entities.generation(&pos) != kept.generation {
-                continue;
+            .scratch_roll_back(std::mem::take(&mut frame.scratch_kept));
+        frame.after.clear();
+        frame.captured_packets.clear();
+        for mut journal in frame.levels.drain() {
+            debug_assert!(journal.key == LevelKey::of(&lp.common.lv));
+            let removed = std::mem::take(&mut journal.removed_block_entities);
+            for (pos, kept) in journal.block_entities.drain(..) {
+                let was_removed = removed.contains_key(&pos);
+                kept.restore_client(&mut lp.common.lv.world, was_removed, pos);
             }
-            if let Some(target) = lp
-                .common
-                .lv
-                .world
-                .block_entities
-                .get_mut(&pos)
-                .and_then(|entity| entity.slots_mut().get_mut(slot))
-            {
-                *target = kept.stack;
+            for ((pos, slot), kept) in journal.slots.drain() {
+                if lp.common.lv.world.block_entities.generation(&pos) != kept.generation {
+                    continue;
+                }
+                if let Some(target) = lp
+                    .common
+                    .lv
+                    .world
+                    .block_entities
+                    .get_mut(&pos)
+                    .and_then(|entity| entity.slots_mut().get_mut(slot))
+                {
+                    *target = kept.stack;
+                }
+            }
+            for (pos, block) in journal.blocks.drain(..) {
+                lp.common
+                    .lv
+                    .world
+                    .set_stored(pos.0, pos.1, pos.2, block.state);
+            }
+            for ((x, y, z), cell) in journal.connection_groups.drain() {
+                lp.common.lv.world.set_connection_cell_stored(x, y, z, cell);
             }
         }
-        for (pos, block) in level.blocks {
-            lp.common
-                .lv
-                .world
-                .set_stored(pos.0, pos.1, pos.2, block.state);
-        }
-        for ((x, y, z), cell) in level.connection_groups {
-            lp.common.lv.world.set_connection_cell_stored(x, y, z, cell);
-        }
-        for (owner, kept) in level.players {
+        for (owner, kept) in frame.players {
             if matches!(owner, JournaledPlayer::Local(_)) {
                 lp.common.pl.inventory = kept.inventory;
                 lp.common.pl.armor = kept.armor;
@@ -200,10 +217,10 @@ impl ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         uuid: u128,
     ) {
-        let Some(level) = self.common.transactions.player_write() else {
+        let Some(frame) = self.common.transactions.player_write() else {
             return;
         };
-        level.keep_player(
+        frame.keep_player(
             JournaledPlayer::Local(uuid),
             &[],
             self.common.level.player_extra.as_ref(),
@@ -223,11 +240,13 @@ impl ClientGame<'_> {
         pos: Pos,
     ) {
         self.common.transactions.writes = self.common.transactions.writes.wrapping_add(1);
-        let Some(level) = entities::open_in(&mut self.common.transactions, lp.common.lv.dim())
-        else {
+        let key = LevelKey::of(&lp.common.lv);
+        let Some(frame) = self.common.transactions.last_mut() else {
             return;
         };
-        level
+        frame
+            .levels
+            .entry(key)
             .block_entities
             .entry(pos)
             .or_insert_with(|| Kept::capture_client(&lp.common.lv.world, pos));

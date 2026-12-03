@@ -57,6 +57,8 @@ pub struct RuntimeTable {
     /// to be opened before a `delete` has finished the removal.
     erasing: BTreeSet<String>,
     queue: Vec<Request>,
+    /// Ids whose deferred close the log has already named.
+    busy_told: BTreeSet<String>,
     /// The last generation given; never reset, so no two opens of an id share one.
     last_generation: u32,
     #[cfg(any(test, feature = "test-support"))]
@@ -71,6 +73,7 @@ impl RuntimeTable {
         self.entries.clear();
         self.erasing.clear();
         self.queue.clear();
+        self.busy_told.clear();
     }
 
     /// Queue an admitted level and return its generation.
@@ -199,6 +202,16 @@ impl RuntimeTable {
         std::mem::take(&mut self.queue)
     }
 
+    /// Puts deferred requests at the head of the queue, in the order they were made.
+    fn requeue_front(&mut self, deferred: Vec<Request>) {
+        self.queue.splice(0..0, deferred);
+    }
+
+    /// Whether this is the first deferral of `id`'s close.
+    fn first_busy(&mut self, id: &str) -> bool {
+        self.busy_told.insert(id.to_owned())
+    }
+
     /// Put a level that was to close back in use: a player came in, or the close failed.
     fn keep_open(&mut self, id: &str) {
         if let Some(entry) = self.entries.get_mut(id)
@@ -211,6 +224,7 @@ impl RuntimeTable {
     /// Forget `id`: it is closed, or never opened.
     pub fn remove(&mut self, id: &str) {
         self.entries.remove(id);
+        self.busy_told.remove(id);
     }
 
     pub fn mark_open(&mut self, id: &str) {
@@ -939,6 +953,7 @@ impl crate::game::ServerGame<'_> {
     /// server tick, on the server thread, with no level in the middle of a tick. A request
     /// that no longer holds is dropped, with a line in the log.
     pub fn apply_runtime_levels(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let mut deferred = Vec::new();
         for request in self.server.levels.0.runtime.take_queue() {
             match request {
                 Request::Open(id) => {
@@ -951,6 +966,10 @@ impl crate::game::ServerGame<'_> {
                 }
                 Request::Unload(owner, id) => match self.apply_runtime_unload(lp, &id) {
                     Ok(()) => {}
+                    Err(CloseFailure::Busy) => {
+                        self.note_close_deferred(owner, &id);
+                        deferred.push(Request::Unload(owner, id));
+                    }
                     Err(CloseFailure::Closed(why)) => log::warn!(
                         "mod {owner}: runtime level {id} is closed, its save did not close cleanly: {why}"
                     ),
@@ -962,8 +981,22 @@ impl crate::game::ServerGame<'_> {
                         );
                     }
                 },
-                Request::Delete(owner, id) => self.apply_runtime_delete(lp, owner, &id),
+                Request::Delete(owner, id) => {
+                    if !self.apply_runtime_delete(lp, owner, &id) {
+                        deferred.push(Request::Delete(owner, id));
+                    }
+                }
             }
+        }
+        self.server.levels.0.runtime.requeue_front(deferred);
+    }
+
+    /// Names a deferred close in the log, once per level.
+    fn note_close_deferred(&mut self, owner: &str, id: &str) {
+        if self.server.levels.0.runtime.first_busy(id) {
+            log::warn!(
+                "mod {owner}: runtime level {id} is in use by a transaction, its close waits"
+            );
         }
     }
 
@@ -1024,6 +1057,11 @@ impl crate::game::ServerGame<'_> {
         id: &str,
     ) -> Result<(), CloseFailure> {
         let dim = Dim::extra(id).ok_or("the level is not open")?;
+        if let Some(instance) = self.server.levels.0.level_instance(&lp.common.lv, dim)
+            && !self.common.transactions.releases(instance)
+        {
+            return Err(CloseFailure::Busy);
+        }
         if self.level_has_players(lp, dim) {
             return Err("a player came in".into());
         }
@@ -1042,12 +1080,12 @@ impl crate::game::ServerGame<'_> {
             match closed {
                 Ok(()) => {}
                 Err(why @ CloseFailure::Closed(_)) => retired = Err(why),
-                Err(CloseFailure::Open(why)) => {
+                Err(why @ (CloseFailure::Open(_) | CloseFailure::Busy)) => {
                     // The level stays as it was, and in place if it was.
                     if lp.common.lv.dim() != back {
                         self.enter_level(lp, back)?;
                     }
-                    return Err(CloseFailure::Open(why));
+                    return Err(why);
                 }
             }
         }
@@ -1061,14 +1099,19 @@ impl crate::game::ServerGame<'_> {
     /// Delete the level `id`: close it if it is open, then remove its files. A level that cannot
     /// close, or has a level below it, stays as it was. One that closed but whose files cannot
     /// all be removed stays closed, with its id kept from `open` until a `delete` finishes.
+    /// False when a transaction still names the level: the request waits for the next application.
     fn apply_runtime_delete(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         owner: &'static str,
         id: &str,
-    ) {
+    ) -> bool {
         match self.close_to_delete(lp, id) {
             Ok(()) => {}
+            Err(CloseFailure::Busy) => {
+                self.note_close_deferred(owner, id);
+                return false;
+            }
             Err(CloseFailure::Closed(why)) => log::warn!(
                 "mod {owner}: runtime level {id} is closed, its save did not close cleanly: {why}"
             ),
@@ -1076,7 +1119,7 @@ impl crate::game::ServerGame<'_> {
                 // Still open, for another try.
                 self.server.levels.0.runtime.keep_open(id);
                 log::warn!("mod {owner}: runtime level {id} was not deleted: {why}");
-                return;
+                return true;
             }
         }
         match self.erase_runtime_files(id) {
@@ -1089,6 +1132,7 @@ impl crate::game::ServerGame<'_> {
                 );
             }
         }
+        true
     }
 
     fn close_to_delete(

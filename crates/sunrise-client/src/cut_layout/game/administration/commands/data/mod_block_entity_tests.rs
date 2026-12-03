@@ -178,7 +178,7 @@ fn actual_data_commands_preserve_same_mod_entity_runtime_state() {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.with_turn(|game, lp| {lp.common.lv.world = World::new(game.res.facts().air, 1);
+        game.with_turn(|game, lp| {game.replace_world_for_test(lp, World::new(game.res.facts().air, 1));
         let containers = game.native_containers();
         lp.common.lv.world.block_entities.set_mod_containers(containers);
         lp.common.lv

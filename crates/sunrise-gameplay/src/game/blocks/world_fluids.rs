@@ -154,7 +154,7 @@ impl crate::game::ServerGame<'_> {
         level: LevelRef,
         pos: [i32; 3],
     ) -> bool {
-        self.current_transaction_is_here(lp)
+        self.has_open_transaction()
             && self.level_in_place(lp, level)
             && self.native_level_write_allowed(lp, level, pos)
     }
@@ -229,7 +229,7 @@ impl crate::game::ServerGame<'_> {
         if !self.transaction_context_is_current(tx) {
             return Err(mod_api::TransactionError::InvalidContext);
         }
-        if !self.current_transaction_is_here(lp) || !self.level_in_place(lp, level) {
+        if !self.has_open_transaction() || !self.level_in_place(lp, level) {
             return Ok(false);
         }
         if mod_api::__private::fluid_id(fluid).is_none() {

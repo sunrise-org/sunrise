@@ -52,7 +52,7 @@ fn a_changed_inventory_is_heard_once_with_its_41_slots_isolated() {
             mod_platform::testing::with_mods(
                 vec![mod_api::ModEntry::new("inventory_watch", Box::new(probe))].into(),
                 || {
-                    lp.common.lv.world = World::new(game.res.facts().air, 1);
+                    game.replace_world_for_test(lp, World::new(game.res.facts().air, 1));
                     lp.common
                         .lv
                         .world

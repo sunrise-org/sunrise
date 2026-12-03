@@ -8,7 +8,7 @@ use mod_api::{BlockSide, TransactionContext};
 use std::sync::LazyLock;
 use sunrise_core::nbt::{Compound, JavaString, Tag};
 use sunrise_gameplay_common::game::machine_containers::mod_energy_buffer;
-use sunrise_gameplay_common::game::transactions::{KeptEnergy, entities};
+use sunrise_gameplay_common::game::transactions::{KeptEnergy, LevelKey};
 use sunrise_level::containers::{BlockEntity, ModEnergyBuffer};
 
 /// Cached `"energy"` NBT key so reads and writes never allocate a `Vec<u16>`.
@@ -118,11 +118,13 @@ impl ServerGame<'_> {
             let old_cloned = old_tag.cloned();
             let generation = lp.common.lv.world.block_entities.generation(&pos);
             self.common.transactions.writes = self.common.transactions.writes.wrapping_add(1);
-            if let Some(level) =
-                entities::open_in(&mut self.common.transactions, lp.common.lv.dim())
+            if let Some(journal) = self
+                .common
+                .transactions
+                .level_mut(LevelKey::of(&lp.common.lv))
             {
-                if !level.block_entities.contains_key(&pos) {
-                    level.energy_only.entry(pos).or_insert(KeptEnergy {
+                if !journal.block_entities.contains_key(&pos) {
+                    journal.energy_only.entry(pos).or_insert(KeptEnergy {
                         energy: old_cloned,
                         generation,
                     });

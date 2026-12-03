@@ -174,7 +174,7 @@ impl crate::game::ClientGame<'_> {
         let dimension = lp.common.lv.dim().level();
         let rules = self.common.level_rules();
         let api_level = self.native_client_level();
-        let liquid_transaction_open = self.has_level_transaction(lp);
+        let liquid_transaction_open = self.has_open_transaction();
         let environment = Self::level_environment(
             self.client
                 .remote

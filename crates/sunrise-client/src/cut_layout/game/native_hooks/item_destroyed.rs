@@ -84,7 +84,10 @@ mod item_destroyed_tests {
             .begin_open(Some(mod_api::Authority::IntegratedServer));
         game.build_registries();
         game.set_allow_commands(true);
-        lp.common.lv.world = sunrise_level::world::World::new(game.res.facts().air, 1);
+        game.replace_world_for_test(
+            lp,
+            sunrise_level::world::World::new(game.res.facts().air, 1),
+        );
         sunrise_gameplay::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
             game,
             lp,

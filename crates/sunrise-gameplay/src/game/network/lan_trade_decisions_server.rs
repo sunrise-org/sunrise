@@ -192,8 +192,9 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn menu_click_in_progress(&self, conn: u32) -> bool {
         self.common
             .transactions
+            .frames
             .iter()
-            .any(|level| level.menu_click_active.is_some() || level.trades.active == Some(conn))
+            .any(|frame| frame.menu_click_active.is_some() || frame.trades.active == Some(conn))
     }
     pub(in crate::game) fn resend_merchant_take(&mut self, conn: u32, window: i32) {
         self.send_merchant_take(conn, window, true);

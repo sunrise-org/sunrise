@@ -53,8 +53,9 @@ impl crate::game::ServerGame<'_> {
         {
             return Err(format!("{name}: wrong listener setup for {KIND}").into());
         }
-        lp.common.lv.world =
-            sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, 7);
+        let dim = lp.common.lv.dim();
+        let world = sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, 7);
+        drop(self.adopt_world(lp, dim, world)?);
         lp.common
             .lv
             .world

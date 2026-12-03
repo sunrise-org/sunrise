@@ -353,8 +353,9 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         s: &Scenario,
     ) -> Result<()> {
-        lp.common.lv.world =
-            sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, 0);
+        let dim = lp.common.lv.dim();
+        let world = sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, 0);
+        drop(self.adopt_world(lp, dim, world)?);
         let plains = u32::from(world_biomes!(self).id("minecraft:plains"));
         let layers = [
             self.fixture_state("minecraft:bedrock")?,

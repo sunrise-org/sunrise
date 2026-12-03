@@ -311,7 +311,7 @@ impl ServerGame<'_> {
     ) -> Result<()> {
         let air = lp.common.lv.world.air;
         let capture = self
-            .captures_placement(lp)
+            .captures_placement(LevelKey::of(&lp.common.lv))
             .then(|| self.level(lp, lp.common.lv.dim().id()).unwrap());
         for &p in cells {
             let state = lp.common.lv.world.block(p[0], p[1], p[2]);
@@ -364,7 +364,7 @@ impl ServerGame<'_> {
 
 use sunrise_gameplay_common::game::GameGameExt1 as _;
 use sunrise_gameplay_common::game::tables::GameItems as _;
-use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
+use sunrise_gameplay_common::game::transactions::{LevelKey, TransactionsGameExt as _};
 
 #[cfg(test)]
 pub(in crate::game) mod tests {

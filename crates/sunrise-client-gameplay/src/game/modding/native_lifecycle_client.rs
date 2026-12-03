@@ -33,7 +33,7 @@ impl ClientGame<'_> {
             renderer.clear_mod_meshes();
             renderer.clear_mod_uniforms();
         }
-        self.finish_world_closed_common(lp, |_, _| {}, |_| {});
+        self.finish_world_closed_common(lp, |_, _| {});
     }
 }
 

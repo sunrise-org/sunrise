@@ -47,12 +47,36 @@ impl crate::game::ServerGame<'_> {
         world: sunrise_level::world::World,
     ) -> Result<sunrise_level::world::World> {
         self.check_world_adoption(lp, dim)?;
-        let old = lp.common.lv.replace_world(dim, world);
+        debug_assert!(self.common.transactions.is_empty());
+        let old = lp
+            .common
+            .lv
+            .begin_storage_lifetime(dim, world, &self.common.transactions);
         self.server
             .levels
             .0
             .adopt_held(dim, lp.common.lv.instance_id());
         Ok(old)
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    /// Settles abandoned transactions, then gives the level in place `world` as a new storage lifetime and returns the old world.
+    pub fn replace_world_for_test(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        world: sunrise_level::world::World,
+    ) -> sunrise_level::world::World {
+        self.abort_abandoned_transactions(lp, 0);
+        let dim = lp.common.lv.dim();
+        let old = lp
+            .common
+            .lv
+            .begin_storage_lifetime(dim, world, &self.common.transactions);
+        self.server
+            .levels
+            .0
+            .adopt_held(dim, lp.common.lv.instance_id());
+        old
     }
 
     #[cfg(any(test, feature = "test-support"))]

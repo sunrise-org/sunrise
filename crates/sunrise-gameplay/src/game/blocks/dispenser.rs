@@ -146,7 +146,7 @@ impl crate::game::ServerGame<'_> {
         pos: Pos,
         data: i32,
     ) {
-        if self.has_level_transaction(lp) {
+        if self.has_open_transaction() {
             self.after_commit(
                 lp,
                 sunrise_gameplay_common::game::transactions::After::DispenseEvent(id, pos, data),
@@ -226,7 +226,7 @@ impl crate::game::ServerGame<'_> {
         play_events: bool,
     ) {
         let spawn = self.prepared_dispensed(lp, pos, facing, stack);
-        if self.has_level_transaction(lp) {
+        if self.has_open_transaction() {
             self.after_commit(
                 lp,
                 sunrise_gameplay_common::game::transactions::After::DispenserDrop {

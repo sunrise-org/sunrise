@@ -150,7 +150,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn merchant_take_active(&self) -> bool {
-        self.common.transactions.iter().any(|l| l.packets.is_some())
+        self.common
+            .transactions
+            .frames
+            .iter()
+            .any(|frame| frame.packets.is_some())
     }
 
     pub(in crate::game) fn merchant_drops(

@@ -1409,9 +1409,13 @@ impl crate::game::ClientGame<'_> {
         self.client.kept_block_entities.get_mut().clear();
         self.client.mod_view_distances.take();
         self.client.streaming.paused = true;
-        let old = lp.common.lv.replace_world(
-            lp.common.lv.dim(),
+        self.abort_abandoned_transactions(lp, 0);
+        self.client_clear_entities(lp);
+        let dim = lp.common.lv.dim();
+        let old = lp.common.lv.begin_storage_lifetime(
+            dim,
             sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, 0),
+            &self.common.transactions,
         );
         drop(old);
         lp.common.pl.player = None;
@@ -1422,7 +1426,6 @@ impl crate::game::ClientGame<'_> {
         self.reset_toggle_keys();
         lp.common.pl.sleeping = None;
         lp.common.pl.sleep_timer = 0;
-        self.client_clear_entities(lp);
         self.set_screen(lp, Screen::Playing);
         self.client.pending_uploads.0.clear();
         if let Some(r) = self.client.renderer.0.as_mut() {

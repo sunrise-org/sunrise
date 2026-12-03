@@ -56,7 +56,10 @@ pub(crate) fn run_portal_contact_and_waiting_handoff_match_vanilla_counters() {
             .begin_open(Some(mod_api::Authority::IntegratedServer));
         game.native_lifecycle.world_open_ready().unwrap();
         game.options.dedicated = Some(Vec::new());
-        lp.common.lv.world = sunrise_level::world::World::new(game.res.facts().air, 1);
+        game.replace_world_for_test(
+            lp,
+            sunrise_level::world::World::new(game.res.facts().air, 1),
+        );
         for z in -2..=2 {
             for x in -2..=2 {
                 lp.common

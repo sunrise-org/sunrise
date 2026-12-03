@@ -363,7 +363,7 @@ pub(crate) mod tests {
                         ),
                         Ok(3)
                     );
-                    let journal = &game.transactions.last().unwrap().menus;
+                    let journal = &game.transactions.frames.last().unwrap().menus;
                     assert_eq!(journal.len(), 1);
                     assert_eq!(journal[&12].craft_grid[0], Some(stone.clone()));
                     assert_eq!(

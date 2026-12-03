@@ -70,7 +70,7 @@ impl crate::game::ServerGame<'_> {
         }
         let listens = mod_api::__private::listened(HookId::EntityPlace);
         if !listens
-            && self.common.transactions.is_empty()
+            && self.common.transactions.frames.is_empty()
             && !block_listens(HookId::SetPlacedBy, state)
         {
             if !self
@@ -281,7 +281,7 @@ impl crate::game::ServerGame<'_> {
                 return Ok(false);
             }
         }
-        if !self.common.transactions.is_empty()
+        if !self.common.transactions.frames.is_empty()
             && self.wither_spawn_pattern(lp, pos, state).is_some()
         {
             // The pattern's flag-2 writes, destroy events and neighbour pass are not journalled.
@@ -305,7 +305,7 @@ impl crate::game::ServerGame<'_> {
         if behaviours.block(placed) != behaviours.block(expected) {
             return;
         }
-        if self.captures_placement(lp) {
+        if self.captures_placement(LevelKey::of(&lp.common.lv)) {
             if let Some(level) = self.level(lp, lp.common.lv.dim().id()) {
                 let _ = self.stage_placement_callback(lp, level, pos, placed, stack);
             }
@@ -372,4 +372,4 @@ use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsComm
 
 use sunrise_gameplay_common::game::remote::dry_level::DryLevelGameExt1 as _;
 
-use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
+use sunrise_gameplay_common::game::transactions::{LevelKey, TransactionsGameExt as _};

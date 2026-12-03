@@ -560,7 +560,7 @@ pub(crate) mod tests {
         )
         .unwrap();
         game.with_turn(|game, lp| {
-            lp.common.lv.world = World::new(game.res.facts().air, 1);
+            game.replace_world_for_test(lp, World::new(game.res.facts().air, 1));
             for x in -1..=1 {
                 for z in -1..=1 {
                     lp.common
@@ -652,7 +652,11 @@ pub(crate) mod tests {
         let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
         client.with_here(|client, lp| {
             client.connect_local(lp, pipe, "AliasTest").unwrap();
-            lp.common.lv.world = World::new(client.res.facts().air, 1);
+            drop(lp.common.lv.begin_storage_lifetime(
+                lp.common.lv.dim(),
+                World::new(client.res.facts().air, 1),
+                &client.common.transactions,
+            ));
             for x in -1..=1 {
                 for z in -1..=1 {
                     lp.common

@@ -7,7 +7,6 @@ use mod_api::{
 use std::collections::HashMap;
 use sunrise_core::nbt::{Compound, JavaString, Tag};
 use sunrise_gameplay_common::game::{
-    Dim,
     api_values::{TryIntoApi, TryIntoEngine},
     transactions::OpenTransactions,
 };
@@ -70,7 +69,7 @@ impl<'g, 'w> ResidentBlockEntityAccess<'g, 'w> {
 }
 
 pub(in crate::game) struct ServerBlockEntityData<'a> {
-    pub(in crate::game) dim: Dim,
+    pub(in crate::game) level: sunrise_gameplay_common::game::transactions::LevelKey,
     pub(in crate::game) pos: Pos,
     pub(in crate::game) loan: BlockEntityLoan<'a>,
     pub(in crate::game) slot_count: usize,
@@ -91,7 +90,7 @@ impl ServerBlockEntityData<'_> {
     pub(in crate::game) fn edit(&mut self, saved: bool) -> &mut EngineBlockEntity {
         self.dirty |= saved;
         self.journal.journal_block_entity_loan(
-            self.dim,
+            self.level,
             self.pos,
             &self.loan,
             self.chunks,
@@ -109,7 +108,7 @@ impl Drop for ServerBlockEntityData<'_> {
         {
             let (x, _, z) = self.pos;
             self.journal
-                .mark_scoped_menu_write(self.dim, (x >> 4, z >> 4), modified);
+                .mark_scoped_menu_write(self.level, (x >> 4, z >> 4), modified);
         }
     }
 }
@@ -273,7 +272,8 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
             .mod_container(live_state.0)
             .map_or(0, |c| c.slots);
         let pos = (x, y, z);
-        let dim = self.at.lp.common.lv.dim();
+        let level =
+            sunrise_gameplay_common::game::transactions::LevelKey::of(&self.at.lp.common.lv);
         let common = &mut self.at.g.common;
         let Some(loan) = self
             .at
@@ -295,7 +295,7 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
             *checked = Some(live_state);
         }
         let mut data = ServerBlockEntityData {
-            dim,
+            level,
             pos,
             loan,
             slot_count,

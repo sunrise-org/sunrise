@@ -42,7 +42,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let source = source.map(SoundSource::index);
-        if !self.has_level_transaction(lp) {
+        if !self.has_open_transaction() {
             self.stop_sound_for(lp, &[target], sound, source);
         } else {
             self.after_commit(
@@ -79,7 +79,7 @@ impl crate::game::ServerGame<'_> {
         if !sound_id(sound) {
             return false;
         }
-        if !self.has_level_transaction(lp) {
+        if !self.has_open_transaction() {
             let seed = lp.common.lv.world.random.next_long();
             self.play_sound_to(lp, target, sound, at, volume, pitch, source.index(), seed);
         } else {

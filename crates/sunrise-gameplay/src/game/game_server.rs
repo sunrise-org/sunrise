@@ -1,7 +1,6 @@
 use std::sync::Arc;
 use sunrise_core::{geometry::Aabb, position::BlockPos};
 use sunrise_core::{geometry::Vec3, random::RandomSource};
-use sunrise_gameplay_common::game::transactions::BlockEntityCreation;
 use sunrise_gameplay_common::game_master_blocks::is_game_master_block;
 use sunrise_world::level::{
     Behaviours, BucketContent, LevelAccess as _, LevelEvent, PlayerEffect, Ticks,
@@ -2419,17 +2418,14 @@ impl crate::game::ServerGame<'_> {
             self.server_play_sound(sound, at, 1.0, 1.0);
         }
     }
-    pub(in crate::game) fn server_set_block_live_with_entity(
+    pub(in crate::game) fn server_set_block_live(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         flags: i32,
         create_entity: bool,
-        creation: BlockEntityCreation,
     ) -> bool {
-        use BlockEntityCreation::{Deferred, Live, Staged};
-        let live_factory = matches!(creation, Live);
         let [x, y, z] = pos;
         let at = BlockPos::new(x, y, z);
         let previous = lp.common.lv.world.block(x, y, z);
@@ -2445,7 +2441,7 @@ impl crate::game::ServerGame<'_> {
                     .block_entities
                     .stateful_entity(previous.0)
                 || lp.common.lv.world.block_entities.get(&(x, y, z)).is_some());
-        if !server_removal && live_factory {
+        if !server_removal {
             return self.with_level(lp, |b, level, ticks| {
                 let changed = b.set_block(level, ticks, at, state, flags);
                 if create_entity {
@@ -2480,15 +2476,9 @@ impl crate::game::ServerGame<'_> {
                 removal.map(|removal| level.finish_remove_entity(at, previous, removal));
             let changed =
                 b.finish_block_write(level, ticks, write, removal_updates, |level, at, state| {
-                    match creation {
-                        Live => level.ensure_block_entity(at, state),
-                        Deferred => {}
-                        Staged { entity, .. } => {
-                            entity.install(level.world, (at.x, at.y, at.z), true)
-                        }
-                    }
+                    level.ensure_block_entity(at, state)
                 });
-            if create_entity && live_factory {
+            if create_entity {
                 level.finish_native_block(pos, previous, state, changed);
             }
             changed
@@ -2689,7 +2679,7 @@ impl crate::game::ServerGame<'_> {
         let dimension = lp.common.lv.dim().level();
         let rules = self.common.level_rules();
         let native_authoritative = self.native_authoritative();
-        let liquid_transaction_open = self.has_level_transaction(lp);
+        let liquid_transaction_open = self.has_open_transaction();
         let environment = Self::level_environment(
             None,
             &self.common.res,

@@ -331,6 +331,20 @@ fn chunk_of(p: Vec3) -> (i32, i32) {
     ((p.x.floor() as i32) >> 4, (p.z.floor() as i32) >> 4)
 }
 
+/// Forgets what `level` kept of entity `id`, which left it.
+pub(in crate::game) fn forget_entity_in_level(
+    level: &mut sunrise_gameplay_common::game::CommonLevel,
+    id: u32,
+) {
+    let persist = &mut level.persist;
+    persist.transient.remove(&id);
+    persist.uuids.remove(&id);
+    persist.score_destroyed.remove(&id);
+    persist.raw.remove(&id);
+    persist.no_physics.remove(&id);
+    persist.piston_movement.remove(&id);
+}
+
 impl crate::game::ServerGame<'_> {
     /// Saved ticks and the save time for a chunk about to be written.
     pub fn attach_save_data(&self, lp: &crate::game::server_side::ServerTurn, chunk: &mut Chunk) {
@@ -1924,17 +1938,22 @@ impl crate::game::ServerGame<'_> {
     }
     /// Forget the records of an entity that left the world.
     pub fn forget_entity(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
-        lp.common.lv.persist.transient.remove(&id);
-        lp.common.lv.persist.uuids.remove(&id);
+        forget_entity_in_level(&mut lp.common.lv, id);
         self.server.last_hurt_by_player.remove(&id);
-        lp.common.lv.persist.score_destroyed.remove(&id);
         self.common
             .forget_entity_initialization(&mut lp.common, mod_api::Holder::Entity(id));
         self.common.entity_attachments.remove(&id);
         self.common.entity_attachments.remove_collider(id);
-        lp.common.lv.persist.raw.remove(&id);
-        lp.common.lv.persist.no_physics.remove(&id);
-        lp.common.lv.persist.piston_movement.remove(&id);
+    }
+    /// What a discarded entity leaves in the game's own tables, once its level's are forgotten.
+    pub(in crate::game) fn forget_entity_globals(&mut self, id: u32) {
+        self.server.last_hurt_by_player.remove(&id);
+        self.common
+            .entity_initialization
+            .initialized
+            .remove(&mod_api::Holder::Entity(id));
+        self.common.entity_attachments.remove(&id);
+        self.common.entity_attachments.remove_collider(id);
     }
     /// Detach a travelling entity without discarding its in-memory attachments.
     pub fn detach_entity(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {

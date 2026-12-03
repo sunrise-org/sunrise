@@ -1717,6 +1717,165 @@ macro_rules! define_server_entity_handles {
 pub(crate) use define_server_entity_handles;
 entity_lists!(crate::game::entity_server::define_server_entity_handles,);
 
+/// The backing slots and pending loot roll of container entity `id`, edited where they sit: no loot roll, no resize, no journal.
+pub(in crate::game) fn raw_entity_slots_mut<R>(
+    level: &mut sunrise_gameplay_common::game::CommonLevel,
+    id: u32,
+    edit: impl FnOnce(
+        &mut Vec<Option<sunrise_items::items::ItemStack>>,
+        &mut Option<sunrise_sim::save::PendingContainerLoot>,
+    ) -> R,
+) -> Option<R> {
+    use sunrise_level::containers::BlockEntity;
+    let key = (
+        i32::MAX - 15,
+        sunrise_gameplay_common::game::minecarts::CART_KEY_Y,
+        id as i32,
+    );
+    if let Some(i) = level
+        .entities
+        .carts
+        .iter()
+        .position(|c| c.core.id == id && c.kind.slots() > 0)
+    {
+        if !matches!(
+            level.world.block_entities.get(&key),
+            Some(BlockEntity::Chest(_))
+        ) {
+            return Some(
+                level
+                    .entities
+                    .carts
+                    .update(i, |c| edit(&mut c.items, &mut c.loot)),
+            );
+        }
+        let mut loot = level.entities.carts.update(i, |c| c.loot.take());
+        let Some(BlockEntity::Chest(open)) = level.world.block_entities.get_mut(&key) else {
+            unreachable!("the open chest was just found")
+        };
+        let out = edit(open, &mut loot);
+        level.entities.carts.update(i, |c| c.loot = loot);
+        return Some(out);
+    }
+    if let Some(i) = level
+        .entities
+        .boats
+        .iter()
+        .position(|b| b.core.id == id && b.chest)
+    {
+        let mut loot = level
+            .persist
+            .raw
+            .get(&id)
+            .and_then(sunrise_sim::save::PendingContainerLoot::from_tag);
+        let before = loot.clone();
+        let out = match level.world.block_entities.get_mut(&key) {
+            Some(BlockEntity::Chest(open)) => edit(open, &mut loot),
+            _ => level
+                .entities
+                .boats
+                .update(i, |b| edit(&mut b.items, &mut loot)),
+        };
+        if loot != before
+            && let Some(Tag::Compound(map)) = level.persist.raw.get_mut(&id)
+        {
+            map.remove(&"LootTable".into());
+            map.remove(&"LootTableSeed".into());
+            if let Some(loot) = loot {
+                map.insert("LootTable".into(), loot.table);
+                if let Some(seed) = loot.seed {
+                    map.insert("LootTableSeed".into(), seed);
+                }
+            }
+        }
+        return Some(out);
+    }
+    let mob = level
+        .entities
+        .mobs
+        .iter_mut()
+        .find(|m| m.core.id == id && m.extra.chested)?;
+    Some(edit(&mut mob.extra.items, &mut None))
+}
+
+/// Takes every entity that joined at `mark` or later out of `level`'s lists but the `arrivals`, with no hook and no callback, and forgets what the level kept of each: the ids it took out.
+pub(in crate::game) fn discard_joined_since_physical(
+    level: &mut sunrise_gameplay_common::game::CommonLevel,
+    server: &mut crate::game::server_side::levels::ServerLevel,
+    mark: JoinSeq,
+    arrivals: &HashSet<u32>,
+) -> Vec<u32> {
+    let added = |id: u32, join: JoinSeq| join >= mark && !arrivals.contains(&id);
+    let mut gone = Vec::new();
+    macro_rules! apart {
+        ($($list:expr),* $(,)?) => {$(
+            $list.retain(|e| {
+                let out = added(e.id(), e.join_seq());
+                if out {
+                    gone.push(e.id());
+                }
+                !out
+            });
+        )*};
+    }
+    apart!(
+        level.entities.mobs,
+        level.entities.dropped,
+        level.entities.boats,
+        level.entities.carts,
+        level.entities.armor_stands,
+        level.entities.tnts,
+        level.entities.falling,
+        level.entities.orbs,
+        level.entities.projectiles,
+        level.entities.rockets,
+        level.entities.tridents,
+        level.entities.general.rows,
+    );
+    macro_rules! apart_fields {
+        ($($list:expr),* $(,)?) => {$(
+            $list.retain(|e| {
+                let out = added(e.id, e.join_seq());
+                if out {
+                    gone.push(e.id);
+                }
+                !out
+            });
+        )*};
+    }
+    apart_fields!(
+        level.entities.crystals,
+        level.entities.cushions,
+        level.entities.paintings,
+        level.entities.item_frames,
+        server.others.0,
+        level.entities.breath_clouds,
+        level.entities.bolts,
+        level.entities.fangs.list,
+        level.entities.ominous_spawners,
+        level.entities.knots,
+    );
+    if let Some(id) = level
+        .entities
+        .dragon
+        .as_ref()
+        .filter(|dragon| added(dragon.id, dragon.join_seq()))
+        .map(|dragon| dragon.id)
+    {
+        if id != 0 {
+            for part in 0..8 {
+                gone.push(sunrise_gameplay_common::game::dragon_common::dragon_part_id(id, part));
+            }
+        }
+        level.entities.dragon.discard();
+        gone.push(id);
+    }
+    for &id in gone.iter().filter(|&&id| id != 0) {
+        super::persist::forget_entity_in_level(level, id);
+    }
+    gone
+}
+
 impl crate::game::ServerGame<'_> {
     #[inline(always)]
     pub(in crate::game) fn with_lifted_mobs<R>(

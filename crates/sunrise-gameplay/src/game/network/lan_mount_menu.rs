@@ -9,7 +9,7 @@
 use super::lan::LanHost;
 use crate::game::server_side::levels::LevelId;
 use sunrise_gameplay_common::game::lan_menu_data::{GuestMenuEffects, MountClickWindow};
-use sunrise_gameplay_common::game::transactions::{After, SaveChunkScope};
+use sunrise_gameplay_common::game::transactions::After;
 use sunrise_gameplay_common::mount_rules::{mount_columns, shows_body};
 use sunrise_items::items::ItemStack;
 use sunrise_protocol::packets::play;
@@ -472,7 +472,7 @@ impl crate::game::ServerGame<'_> {
         }
         let chunk = (at[0].floor() as i32 >> 4, at[2].floor() as i32 >> 4);
         if self.has_open_transaction() {
-            self.journal_chunk_save(lp, chunk, SaveChunkScope::Transaction);
+            self.journal_chunk_save(lp, chunk);
         } else {
             lp.common.lv.world.modified.insert(chunk);
         }
@@ -481,7 +481,7 @@ impl crate::game::ServerGame<'_> {
             self.after_commit(
                 lp,
                 After::MountEquipment {
-                    dim: lp.common.lv.dim(),
+                    level: sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv),
                     id,
                     at: [pos.x, pos.y, pos.z],
                     sound: sound.map(|sound| (sound, at)),

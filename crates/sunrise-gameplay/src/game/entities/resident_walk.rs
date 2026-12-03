@@ -454,13 +454,15 @@ impl LevelProjection<'_, '_> {
     #[inline(always)]
     fn transaction_removal(&self, id: u32) -> bool {
         let transactions = self.sources.transactions;
-        transactions.levels.iter().any(|level| {
-            level.dimension == Some(self.dim)
-                && level.lifetimes.removals.iter().any(|removal| {
-                    matches!(removal, Removal::Other(entity) | Removal::Kill(entity) if entity.id() == id)
-                })
+        transactions.frames.iter().any(|frame| {
+            frame.levels.iter().any(|journal| {
+                journal.key.dim == self.dim
+                    && journal.lifetimes.removals.iter().any(|removal| {
+                        matches!(removal, Removal::Other(entity) | Removal::Kill(entity) if entity.id() == id)
+                    })
+            })
         }) || transactions.committing.iter().any(|commit| {
-            commit.dimension == self.dim
+            commit.level.dim == self.dim
                 && commit.removed.contains(&id)
                 && commit.removing != Some(id)
         })
@@ -500,10 +502,12 @@ impl LevelProjection<'_, '_> {
             _ => false,
         };
         let transactions = self.sources.transactions;
-        transactions.levels.iter().any(|level| {
-            level.dimension == Some(self.dim) && level.lifetimes.announcements.iter().any(awaiting)
+        transactions.frames.iter().any(|frame| {
+            frame.levels.iter().any(|journal| {
+                journal.key.dim == self.dim && journal.lifetimes.announcements.iter().any(awaiting)
+            })
         }) || transactions.committing.iter().any(|commit| {
-            commit.dimension == self.dim
+            commit.level.dim == self.dim
                 && commit
                     .queue
                     .iter()

@@ -27,7 +27,6 @@ impl crate::game::ServerGame<'_> {
         {
             self.server.levels.0.open_incarnation(lp.common.lv.dim());
         }
-        self.clear_composter_randoms();
         self.reset_entity_residency(lp);
         self.common.entity_initialization = Default::default();
         self.common.attachment_indexes.clear();
@@ -61,15 +60,11 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
         self.server.levels.0.clear();
-        self.finish_world_closed_common(
-            lp,
-            |game, lp| {
-                game.clear_all_async_chunk_requests(lp);
-                game.close_all_saved_chunk_readers();
-                game.close_all_detached_generators();
-            },
-            |game| game.clear_composter_randoms(),
-        );
+        self.finish_world_closed_common(lp, |game, lp| {
+            game.clear_all_async_chunk_requests(lp);
+            game.close_all_saved_chunk_readers();
+            game.close_all_detached_generators();
+        });
     }
 
     pub(in crate::game::server_side) fn drain_due_tasks(

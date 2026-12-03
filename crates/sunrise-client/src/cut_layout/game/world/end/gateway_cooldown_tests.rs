@@ -127,7 +127,10 @@ fn game_gateway_phases() -> [[i32; 2]; 4] {
     game.with_turn(|game, lp| {
         game.build_registries();
         game.options.dedicated = Some(Vec::new());
-        lp.common.lv.world = sunrise_level::world::World::new(game.res.facts().air, 1);
+        game.replace_world_for_test(
+            lp,
+            sunrise_level::world::World::new(game.res.facts().air, 1),
+        );
         for z in -2..=2 {
             for x in -2..=2 {
                 lp.common

@@ -1089,7 +1089,10 @@ mod custom_bundle_integration_tests {
                     panic_stack.store(false, Ordering::Relaxed);
 
                     // 4. Dropped custom pouch destroyed by damage spills its stored arrows.
-                    lp.common.lv.world = sunrise_level::world::World::new(game.res.facts().air, 1);
+                    game.replace_world_for_test(
+                        lp,
+                        sunrise_level::world::World::new(game.res.facts().air, 1),
+                    );
                     lp.common
                         .lv
                         .world

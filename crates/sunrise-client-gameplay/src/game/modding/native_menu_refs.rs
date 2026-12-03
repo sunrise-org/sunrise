@@ -79,7 +79,7 @@ impl ClientGame<'_> {
         {
             return false;
         }
-        if !self.has_level_transaction(lp) {
+        if !self.has_open_transaction() {
             self.close_container_client(lp);
             self.set_screen(lp, super::Screen::Playing);
             self.capture(lp, true);

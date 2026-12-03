@@ -192,6 +192,17 @@ impl ServerGame<'_> {
         if dedicated && self.server.lan.is_some() {
             crate::game::server_side::dedicated::log("INFO", "Saving players");
         }
+        // An unwound action can leave frames open; settle them before any player or world save.
+        if let Err(payload) = catch_unwind(AssertUnwindSafe(|| {
+            self.abort_abandoned_transactions(lp, 0);
+            assert!(
+                self.common.transactions.committing.is_empty(),
+                "a root commit is still running at server stop"
+            );
+        })) {
+            self.server.levels.0.note_unwound();
+            result = Err(shutdown_panic(payload.as_ref()).into());
+        }
         self.exclude_interrupted_players(lp, crashed, |m| log::warn!("{m}"));
         if let Err(payload) = catch_unwind(AssertUnwindSafe(|| self.native_players_leaving(lp))) {
             self.server.levels.0.note_unwound();

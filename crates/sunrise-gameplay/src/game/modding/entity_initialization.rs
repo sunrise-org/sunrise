@@ -169,7 +169,8 @@ impl ServerGame<'_> {
         let level = lp.common.lv.dim();
         self.common.entity_attachments.move_collider(id, level);
         if let Some(source) = state.journaled {
-            self.common.journal_travel(source, id);
+            let key = sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv);
+            self.common.journal_travel(source, id, key);
         }
         let now = lp.common.lv.world.game_time;
         self.server.levels.0.note_travel(state.source, id, now);

@@ -16,6 +16,15 @@ impl crate::game::ServerGame<'_> {
     ) {
         self.fire_chunk_unload(lp, dimension, chunk);
         if let Some(level) = self.level(lp, dimension) {
+            let dim = sunrise_gameplay_common::game::Dim::from_id(dimension);
+            if let Some(common) = self
+                .server
+                .levels
+                .0
+                .level_common_mut(&mut lp.common.lv, dim)
+            {
+                common.composter_randoms.remove(&(chunk[0], chunk[1]));
+            }
             self.forget_composter_chunk(level.dimension(), chunk);
             self.unload_water_tickets_chunk(lp, level, chunk);
         }

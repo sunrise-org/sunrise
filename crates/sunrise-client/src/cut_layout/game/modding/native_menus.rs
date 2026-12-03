@@ -2204,7 +2204,7 @@ pub(crate) mod tests {
                         assert!(sent(&rx).is_empty());
 
                         game.storage_scope(lp, |game, lp, _| {
-                            game.transactions.last_mut().unwrap().packets =
+                            game.transactions.frames.last_mut().unwrap().packets =
                                 Some(sunrise_sim::lan::conn::transaction_packets::Scope::begin());
                             assert_eq!(menu.set_data_slot(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, 0, 100_000), Ok(true));
                             resend(game, lp);

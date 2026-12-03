@@ -1,6 +1,7 @@
 //! Action state belongs to the existing storage transaction, not a parallel
 //! transaction stack. The resource-free harness uses these same journal methods.
 use super::*;
+use crate::game::transactions::AfterAt;
 use sunrise_sim::join_seq::visibility::PassLease;
 
 /// A marker lives exactly as long as its transaction level. The existing save
@@ -201,12 +202,12 @@ impl<'g, S: crate::game::SideGame<'g>> ActionHost for GameHost<'_, 'g, S> {
     }
 
     fn defer(&mut self, effect: Effect) {
+        // The effect names no level here; a routed action supplies its own.
         self.game
             .transactions
             .last_mut()
             .expect("effect needs transaction")
-            .after
-            .push(effect);
+            .push_after(AfterAt::Global, effect);
     }
 }
 

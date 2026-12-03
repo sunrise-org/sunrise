@@ -2494,8 +2494,10 @@ mod tests {
                 game.close_loaded_levels_for_stop(lp);
                 let save = SaveDir::new(root, shape, Some(Default::default()));
                 let chunk = save.load(0, 0, registry, game.res.biomes()).unwrap();
-                lp.common.lv.world =
-                    World::new(registry.default_state("minecraft:air").unwrap(), 0);
+                game.replace_world_for_test(
+                    lp,
+                    World::new(registry.default_state("minecraft:air").unwrap(), 0),
+                );
                 lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
                 lp.lv.save.0 = Arc::new(save);
                 let active = lp.common.lv.dim();

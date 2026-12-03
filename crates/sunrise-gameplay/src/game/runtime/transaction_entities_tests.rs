@@ -884,33 +884,35 @@ fn exhausted_ids_refuse_every_mod_spawn() {
             game.motion,
             sunrise_core::geometry::Vec3::new(1.5, 70.0, 1.5),
         );
-        lp.common.pl.player = Some(Box::new(player));
-        crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
-        let mob = summon(game, lp, "minecraft:zombie", "{}").unwrap();
-        let dim = lp.common.lv.dim().id();
-        let fixture = Fixture {
-            level: game.level(lp, dim).unwrap(),
-            mob: game.entity(lp, mob).unwrap(),
-        };
-        // Each spawns below the headroom; ids only ever go up.
-        let last = u32::MAX - ENTITY_ID_HEADROOM;
-        game.server.next_entity = last - 1024;
-        for (name, spawn) in rows {
-            assert!(spawn(game, lp, fixture), "{name} spawns below the headroom");
-        }
-        assert!(!game.native_lifecycle.ids_exhausted_told);
-        game.server.next_entity = last;
-        for (name, spawn) in rows {
-            let entities = game.live_entity_ids(lp).len();
-            assert!(!spawn(game, lp, fixture), "{name} refuses");
-            assert_eq!(game.server.next_entity, last, "{name} takes no id");
-            assert_eq!(
-                game.live_entity_ids(lp).len(),
-                entities,
-                "{name} adds nothing"
-            );
-        }
-        assert!(game.native_lifecycle.ids_exhausted_told);
+        let console_body = Box::new(player);
+        game.with_console_body(lp, console_body, |game, lp| {
+            crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
+            let mob = summon(game, lp, "minecraft:zombie", "{}").unwrap();
+            let dim = lp.common.lv.dim().id();
+            let fixture = Fixture {
+                level: game.level(lp, dim).unwrap(),
+                mob: game.entity(lp, mob).unwrap(),
+            };
+            // Each spawns below the headroom; ids only ever go up.
+            let last = u32::MAX - ENTITY_ID_HEADROOM;
+            game.server.next_entity = last - 1024;
+            for (name, spawn) in rows {
+                assert!(spawn(game, lp, fixture), "{name} spawns below the headroom");
+            }
+            assert!(!game.native_lifecycle.ids_exhausted_told);
+            game.server.next_entity = last;
+            for (name, spawn) in rows {
+                let entities = game.live_entity_ids(lp).len();
+                assert!(!spawn(game, lp, fixture), "{name} refuses");
+                assert_eq!(game.server.next_entity, last, "{name} takes no id");
+                assert_eq!(
+                    game.live_entity_ids(lp).len(),
+                    entities,
+                    "{name} adds nothing"
+                );
+            }
+            assert!(game.native_lifecycle.ids_exhausted_told);
+        })
     });
 }
 
@@ -1091,8 +1093,8 @@ fn a_spawn_a_join_listener_makes_during_the_commit_joins_once_after_it() {
 
 #[test]
 #[ignore = "daily"]
-fn a_transaction_covers_its_own_level_and_another_levels_spawn_is_told_at_once() {
-    const NAME: &str = "game::server_side::transaction_entities_tests::a_transaction_covers_its_own_level_and_another_levels_spawn_is_told_at_once";
+fn a_transaction_covers_another_levels_spawns_and_undoes_them_on_abort() {
+    const NAME: &str = "game::server_side::transaction_entities_tests::a_transaction_covers_another_levels_spawns_and_undoes_them_on_abort";
     with_observer(NAME, |game, lp| {
         game.enter_level(lp, Dim::Nether).unwrap();
         lp.common
@@ -1101,30 +1103,35 @@ fn a_transaction_covers_its_own_level_and_another_levels_spawn_is_told_at_once()
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         game.enter_level(lp, Dim::Overworld).unwrap();
-        let kept = game.storage_scope(lp, |game, lp, _| {
+        let rolled_back = game.storage_scope(lp, |game, lp, _| {
             // As `/execute in the_nether run summon …` does from inside the action.
             game.enter_level(lp, Dim::Nether).unwrap();
             let pig = summon(game, lp, "minecraft:pig", "{}").unwrap();
-            assert_eq!(heard().joined, [pig], "the nether's spawn is told at once");
+            assert!(
+                heard().joined.is_empty(),
+                "another level's spawn waits for the root commit"
+            );
             assert!(game.entity(lp, pig).is_some());
             let entity = game.entity(lp, pig).unwrap();
             assert!(game.entity_discard(lp, entity));
-            assert_eq!(
-                game.entity(lp, pig),
-                None,
-                "and its removal happens at once"
+            assert_eq!(game.entity(lp, pig), None);
+            assert!(
+                heard().left.is_empty(),
+                "a spawn discarded inside the transaction never leaves"
             );
-            assert_eq!(heard().left, [pig]);
-            let kept = summon(game, lp, "minecraft:cow", "{}").unwrap();
+            let cow = summon(game, lp, "minecraft:cow", "{}").unwrap();
             game.enter_level(lp, Dim::Overworld).unwrap();
-            (kept, false)
+            (cow, false)
         });
 
         game.enter_level(lp, Dim::Nether).unwrap();
-        assert!(
-            game.entity(lp, kept).is_some(),
-            "an abort takes back the action's level only"
+        assert_eq!(
+            game.entity(lp, rolled_back),
+            None,
+            "an abort undoes spawns in every level the transaction wrote"
         );
+        let told = heard();
+        assert!(told.joined.is_empty() && told.left.is_empty());
         game.enter_level(lp, Dim::Overworld).unwrap();
     });
 }

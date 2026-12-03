@@ -155,8 +155,8 @@ impl ServerGame<'_> {
     ) -> sunrise_game_data::Result<()> {
         // A chosen placement captures the pattern clears in its savepoint. Other
         // transactional routes still do not stage the wither callback.
-        let staged = self.captures_placement(lp);
-        if !self.common.transactions.is_empty() && !staged {
+        let staged = self.captures_placement(LevelKey::of(&lp.common.lv));
+        if !self.common.transactions.frames.is_empty() && !staged {
             return Ok(());
         }
         let state = lp.common.lv.world.block(placed[0], placed[1], placed[2]);
@@ -551,7 +551,7 @@ pub(in crate::game::server_side) fn skull_source(
 use sunrise_gameplay_common::game::GameGameExt1 as _;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
-use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
+use sunrise_gameplay_common::game::transactions::{LevelKey, TransactionsGameExt as _};
 
 #[cfg(test)]
 mod tests {

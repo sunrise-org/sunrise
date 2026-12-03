@@ -67,7 +67,7 @@ fn the_active_stack_survives_a_partial_contact_and_consumption_removes_the_entit
         game.options.dedicated = Some(Vec::new());
         game.native_lifecycle
             .begin_open(Some(mod_api::Authority::IntegratedServer));
-        lp.common.lv.world = World::new(game.res.facts().air, 1);
+        game.replace_world_for_test(lp, World::new(game.res.facts().air, 1));
         lp.common
             .lv
             .world
@@ -358,7 +358,11 @@ fn item_restitution_uses_the_legacy_contact_on_both_simulating_sides() {
                         ),
                     ];
                     for (floor, above, ceiling, x, y, vy, landed_y, expected_y, calls) in cases {
-                        lp.common.lv.world = World::new(game.res.facts().air, 1);
+                        drop(lp.common.lv.begin_storage_lifetime(
+                            lp.common.lv.dim(),
+                            World::new(game.res.facts().air, 1),
+                            &game.transactions,
+                        ));
                         lp.common
                             .lv
                             .world
@@ -493,7 +497,11 @@ fn tnt_cart_fall_dispatches_restitution_only_if_the_cart_survives() {
                         Some(MoveCause::ShulkerBox),
                     ] {
                         for (id, fall, survives) in [(71, 0.0, true), (72, 3.5, false)] {
-                            lp.common.lv.world = World::new(game.res.facts().air, 1);
+                            drop(lp.common.lv.begin_storage_lifetime(
+                            lp.common.lv.dim(),
+                            World::new(game.res.facts().air, 1),
+                            &game.transactions,
+                        ));
                             lp.common.lv
                                 .world
                                 .chunks
@@ -590,7 +598,11 @@ fn item_support_survives_idle_then_clears_on_an_airborne_move() {
                         .default_state("minecraft:stone")
                         .unwrap();
                     let support = BlockPos::new(4, 63, 4);
-                    lp.common.lv.world = World::new(air, 1);
+                    drop(lp.common.lv.begin_storage_lifetime(
+                        lp.common.lv.dim(),
+                        World::new(air, 1),
+                        &game.transactions,
+                    ));
                     lp.common
                         .lv
                         .world
@@ -759,7 +771,11 @@ fn step_on_edits_grounded_bodies_before_inside_effects_and_settle() {
                     let web = registry.default_state("minecraft:cobweb").unwrap();
                     let air = game.res.facts().air;
                     let floor = [4, 63, 4];
-                    lp.common.lv.world = World::new(air, 1);
+                    drop(lp.common.lv.begin_storage_lifetime(
+                        lp.common.lv.dim(),
+                        World::new(air, 1),
+                        &game.transactions,
+                    ));
                     lp.common
                         .lv
                         .world

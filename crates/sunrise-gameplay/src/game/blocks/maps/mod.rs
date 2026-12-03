@@ -94,9 +94,10 @@ impl ServerGame<'_> {
         map_read(
             self.common
                 .transactions
+                .frames
                 .iter()
                 .rev()
-                .find_map(|level| level.new_maps.get(&id))
+                .find_map(|frame| frame.new_maps.get(&id))
                 .or_else(|| self.common.maps.data.get(&id)),
             || {
                 if self.common.maps.missing.contains(&id) {
@@ -114,9 +115,10 @@ impl ServerGame<'_> {
         if let Some(data) = self
             .common
             .transactions
+            .frames
             .iter_mut()
             .rev()
-            .find_map(|level| level.new_maps.get_mut(&id))
+            .find_map(|frame| frame.new_maps.get_mut(&id))
         {
             return Some(data);
         }
@@ -143,9 +145,10 @@ impl ServerGame<'_> {
         if let Some(id) = self
             .common
             .transactions
+            .frames
             .iter()
             .rev()
-            .find_map(|level| level.new_maps.last_key_value().map(|(&id, _)| id))
+            .find_map(|frame| frame.new_maps.last_key_value().map(|(&id, _)| id))
         {
             return id + 1;
         }
@@ -166,8 +169,8 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn store_new_map(&mut self, id: i32, data: MapData) {
-        if let Some(level) = self.common.transactions.last_mut() {
-            level.new_maps.insert(id, data);
+        if let Some(frame) = self.common.transactions.last_mut() {
+            frame.new_maps.insert(id, data);
         } else {
             self.publish_map(id, data);
         }

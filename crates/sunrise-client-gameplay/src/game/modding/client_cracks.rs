@@ -51,10 +51,14 @@ impl crate::game::ClientGame<'_> {
         world: sunrise_level::world::World,
         dim: sunrise_gameplay_common::game::Dim,
     ) {
+        self.abort_abandoned_transactions(lp, 0);
         self.client.destroying.clear();
         self.client.mining_crack = None;
         lp.common.pl.mining = None;
-        let old = lp.common.lv.replace_world(dim, world);
+        let old = lp
+            .common
+            .lv
+            .begin_storage_lifetime(dim, world, &self.common.transactions);
         drop(old);
     }
 

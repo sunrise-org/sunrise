@@ -30,11 +30,11 @@ impl ServerDecisionTarget {
     /// Check the active action before looking in a slot that an outer action
     /// might have lifted. A missing menu is never the reentrancy mechanism.
     pub fn admit(game: &ServerGame<'_>, conn: u32) -> Result<Self, Admission> {
-        if game.transactions.iter().any(|level| {
-            level
+        if game.transactions.frames.iter().any(|frame| {
+            frame
                 .action
                 .as_ref()
-                .and_then(|action| level.actions.owners.get(&action.menu))
+                .and_then(|action| frame.actions.owners.get(&action.menu))
                 .is_some_and(|kept| kept.target.conn == conn)
         }) {
             return Err(Admission::Busy);

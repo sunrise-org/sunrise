@@ -14,6 +14,7 @@ use sunrise_sim::lan::playerdata::ints_uuid;
 pub(in crate::game) struct ResidentGeneralRow<'a> {
     pub(in crate::game) row: &'a mut GeneralRow,
     pub(in crate::game) journal: &'a mut OpenTransactions,
+    pub(in crate::game) level: sunrise_gameplay_common::game::transactions::LevelKey,
     pub(in crate::game) kind: &'a str,
 }
 
@@ -71,6 +72,8 @@ impl EntityServerAccess for GeneralTickAccess<'_, '_, '_> {
         {
             return;
         }
+        let level =
+            sunrise_gameplay_common::game::transactions::LevelKey::of(&self.at.lp.common.lv);
         let common = &mut self.at.g.common;
         let Some(row) = self
             .at
@@ -86,6 +89,7 @@ impl EntityServerAccess for GeneralTickAccess<'_, '_, '_> {
         let mut data = ResidentGeneralRow {
             row,
             journal: &mut common.transactions,
+            level,
             kind: self.kind,
         };
         call(EntitySubjectView::new(self.subject, &mut data));
@@ -157,7 +161,10 @@ impl ResidentGeneralEntity for ResidentGeneralRow<'_> {
         if !velocity.iter().all(|v| v.is_finite()) {
             return false;
         }
-        if let Some(kept) = self.journal.journal_general_entity(self.row.core.join) {
+        if let Some(kept) = self
+            .journal
+            .journal_general_entity(self.level, self.row.core.join)
+        {
             kept.velocity.get_or_insert(self.row.core.velocity);
         }
         self.row.core.velocity = Vec3::new(velocity[0], velocity[1], velocity[2]);
@@ -167,14 +174,20 @@ impl ResidentGeneralEntity for ResidentGeneralRow<'_> {
         if !yaw.is_finite() || !pitch.is_finite() {
             return false;
         }
-        if let Some(kept) = self.journal.journal_general_entity(self.row.core.join) {
+        if let Some(kept) = self
+            .journal
+            .journal_general_entity(self.level, self.row.core.join)
+        {
             kept.rotation.get_or_insert(self.row.rotation);
         }
         self.row.rotation = [yaw, entity_pitch(pitch)];
         true
     }
     fn reset_fall_distance(&mut self) {
-        if let Some(kept) = self.journal.journal_general_entity(self.row.core.join) {
+        if let Some(kept) = self
+            .journal
+            .journal_general_entity(self.level, self.row.core.join)
+        {
             kept.fall_distance.get_or_insert(self.row.fall_distance);
         }
         self.row.fall_distance = 0.0;

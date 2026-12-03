@@ -20,9 +20,10 @@ impl crate::game::ServerGame<'_> {
         // A borrowed player's body is in place but their world may be parked. The shared
         // give effects put that world in place only while replaying the sound or drop.
         let dim = self.target_level(lp, Target::Player);
-        if dim != lp.common.lv.dim() && self.server.levels.0.parked_world(dim).is_none() {
+        let Some(instance) = self.server.levels.0.level_instance(&lp.common.lv, dim) else {
             return left.then_some(stack);
-        }
+        };
+        let level = sunrise_gameplay_common::game::transactions::LevelKey { dim, instance };
         if left {
             let eye = self.give_eye(lp);
             self.after_commit(
@@ -31,7 +32,7 @@ impl crate::game::ServerGame<'_> {
                     uuid,
                     rest: stack,
                     owner,
-                    dim,
+                    level,
                     eye,
                 },
             );
@@ -40,7 +41,7 @@ impl crate::game::ServerGame<'_> {
                 lp,
                 sunrise_gameplay_common::game::transactions::After::GivePickup {
                     uuid,
-                    dim,
+                    level,
                     prototype: ItemStack { count: 1, ..stack },
                 },
             );

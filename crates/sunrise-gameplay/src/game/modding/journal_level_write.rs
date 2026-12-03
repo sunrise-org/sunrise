@@ -14,7 +14,7 @@ use sunrise_gameplay_common::game::creatures::NativeSound;
 use sunrise_gameplay_common::game::journal_level_effects::PendingWrite;
 use sunrise_gameplay_common::game::native_hooks::SharedGameExt1 as _;
 use sunrise_gameplay_common::game::native_level_signals::ReadLevel;
-use sunrise_gameplay_common::game::transactions::After;
+use sunrise_gameplay_common::game::transactions::{After, LevelKey};
 use sunrise_sim::lan::server_effects::ServerQueuedParticle;
 use sunrise_world::{
     fluid::FluidKind,
@@ -33,7 +33,7 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
         game: &'g mut crate::game::ServerGame<'a>,
         level: LevelRef,
     ) -> Option<Self> {
-        (game.level_in_place(lp, level) && game.has_level_transaction(lp)).then_some(Self {
+        (game.level_in_place(lp, level) && game.has_open_transaction()).then_some(Self {
             at: crate::game::server_side::ServerAt {
                 g: game,
                 lp: &mut *lp,
@@ -101,7 +101,10 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
         if replaces_entity && self.at.lp.common.lv.world.block_entities.contains_key(&key) {
             self.at.g.journal_block_replacement(&mut *self.at.lp, key);
         }
-        if self.at.g.captures_placement(&*self.at.lp)
+        if self
+            .at
+            .g
+            .captures_placement(LevelKey::of(&self.at.lp.common.lv))
             && !self.at.lp.common.lv.world.block_entities.contains_key(&key)
         {
             self.at.g.ensure_stateful_entity_table(&mut *self.at.lp);
@@ -622,7 +625,7 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         write: PendingWrite,
     ) {
-        if self.has_level_transaction(lp) {
+        if self.has_open_transaction() {
             let write = match write {
                 PendingWrite::Sound { sound, seed } => match self.resolve_native_sound(lp, sound) {
                     Some(resolved) => PendingWrite::Sound {

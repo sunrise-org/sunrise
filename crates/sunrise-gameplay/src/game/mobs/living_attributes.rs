@@ -250,10 +250,10 @@ impl ServerGame<'_> {
             && let Some(after) = snapshot(&catalog, m)
             && let Some(changes) = before.diff(&after)
         {
-            let dim = lp.common.lv.dim();
+            let level = sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv);
             self.common
                 .transactions
-                .journal_modifier_changes(dim, id, changes);
+                .journal_modifier_changes(level, id, changes);
         }
     }
 }
@@ -472,19 +472,21 @@ impl ServerGame<'_> {
             if let (Some(before), Some(after)) = (before.as_ref(), after_write.as_ref())
                 && let Some(changes) = before.diff(after)
             {
-                let dim = lp.common.lv.dim();
+                let level =
+                    sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv);
                 self.common
                     .transactions
-                    .journal_modifier_changes(dim, id, changes);
+                    .journal_modifier_changes(level, id, changes);
             }
             if done && let Some(modifier) = explicit {
                 // The explicit write persists through abort. Earlier entries
                 // for that row must not undo it; the subsequent refresh,
                 // however, is journaled against the newly written value.
-                let dim = lp.common.lv.dim();
+                let level =
+                    sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv);
                 self.common
                     .transactions
-                    .keep_explicit_modifier_write(dim, id, name, &modifier);
+                    .keep_explicit_modifier_write(level, id, name, &modifier);
             }
             self.collect_mob_equipment_attributes(lp, id, after_write);
         }

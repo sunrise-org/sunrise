@@ -47,7 +47,7 @@ pub(crate) fn run_discarded_mob_leaves_selectors_and_saves_while_frozen() {
     .unwrap();
     game.with_turn(|game, lp| {game.native_lifecycle
         .begin_open(Some(mod_api::Authority::IntegratedServer));
-    lp.common.lv.world = World::new(game.res.facts().air, 1);
+    game.replace_world_for_test(lp, World::new(game.res.facts().air, 1));
     lp.common.lv
         .world
         .chunks

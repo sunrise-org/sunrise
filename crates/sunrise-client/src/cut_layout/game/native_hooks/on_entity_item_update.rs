@@ -105,7 +105,10 @@ pub(crate) mod on_entity_item_update_tests {
         game.options.dedicated = Some(Vec::new());
         game.native_lifecycle
             .begin_open(Some(mod_api::Authority::IntegratedServer));
-        lp.common.lv.world = sunrise_level::world::World::new(game.res.facts().air, 1);
+        game.replace_world_for_test(
+            lp,
+            sunrise_level::world::World::new(game.res.facts().air, 1),
+        );
         lp.common
             .lv
             .world

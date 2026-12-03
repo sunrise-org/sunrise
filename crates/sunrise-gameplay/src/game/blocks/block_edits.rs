@@ -9,9 +9,7 @@ use std::sync::Arc;
 use sunrise_gameplay_common::game::block_edits_common::Tracked;
 #[allow(unused_imports)]
 pub(in crate::game) use sunrise_gameplay_common::game::block_edits_common::column_height;
-use sunrise_gameplay_common::game::transactions::{
-    ReplayEntity, StrictBlockStep, StrictBlockSteps,
-};
+use sunrise_gameplay_common::game::transactions::{LevelKey, StrictBlockStep, StrictBlockSteps};
 use sunrise_level::{
     block_edit::{BulkPublication, Run},
     containers::BlockEntity,
@@ -60,36 +58,35 @@ impl ServerGame<'_> {
                 || BlockEntity::for_block(&f.name).is_some()
         };
         let mut steps = StrictBlockSteps::new();
-        let (out, publication) =
-            if let Some(frame) = self.common.transactions.level_frame(lp.common.lv.dim()) {
-                let (out, publication) = lp.common.lv.world.stage_edit_runs(
-                    &runs,
-                    matches,
-                    track,
-                    |pos, old, new, clears_group, old_cell| {
-                        frame.keep_bulk_block(pos, old);
-                        if let Some(cell) = old_cell {
-                            frame.keep_connection_cell(pos, cell);
-                        }
-                        let to = BlockStateId(new);
-                        steps
-                            .entry(pos)
-                            .and_modify(|step| {
-                                step.to = to;
-                                step.clear_connection_group |= clears_group;
-                            })
-                            .or_insert(StrictBlockStep {
-                                to,
-                                row: None,
-                                created_generation: None,
-                                clear_connection_group: clears_group,
-                            });
-                    },
-                );
-                (out, Some(publication))
-            } else {
-                (lp.common.lv.world.edit_runs(&runs, matches, track), None)
-            };
+        let key = LevelKey::of(&lp.common.lv);
+        let (out, publication) = if let Some(journal) = self.common.transactions.level_mut(key) {
+            let (out, publication) = lp.common.lv.world.stage_edit_runs(
+                &runs,
+                matches,
+                track,
+                |pos, old, new, clears_group, old_cell| {
+                    journal.keep_bulk_block(pos, old);
+                    if let Some(cell) = old_cell {
+                        journal.keep_connection_cell(pos, cell);
+                    }
+                    let to = BlockStateId(new);
+                    steps
+                        .entry(pos)
+                        .and_modify(|step| {
+                            step.to = to;
+                            step.clear_connection_group |= clears_group;
+                        })
+                        .or_insert(StrictBlockStep {
+                            to,
+                            created_generation: None,
+                            clear_connection_group: clears_group,
+                        });
+                },
+            );
+            (out, Some(publication))
+        } else {
+            (lp.common.lv.world.edit_runs(&runs, matches, track), None)
+        };
         lp.common.lv.world.watched = watched;
         // The block entities the new blocks bring, as `native_set_block` makes them (a mod block's own,
         // included), in the order `replace_block_entities` takes them: the positions needing a fresh entity.
@@ -287,15 +284,8 @@ fn replace_block_entities(
                     .is_some_and(|e| e.fits(&now)))
         {
             let pos = (x, y, z);
-            let mut step = staged.as_deref_mut().and_then(|steps| steps.get_mut(&pos));
-            match step.as_deref_mut() {
-                Some(step) if step.row.is_none() => {
-                    step.row = Some(ReplayEntity::take(world, pos));
-                }
-                _ => {
-                    world.block_entities.remove(&pos);
-                }
-            }
+            let step = staged.as_deref_mut().and_then(|steps| steps.get_mut(&pos));
+            world.block_entities.remove(&pos);
             if step.is_some() {
                 world.block_names.remove(&pos);
                 world.forget_block_entity_source_unmodified(pos);

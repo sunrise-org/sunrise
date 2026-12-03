@@ -181,7 +181,7 @@ impl crate::game::ServerGame<'_> {
         {
             return Err(AdvancementError::UnknownCriterion);
         }
-        if self.common.transactions.last().is_some() {
+        if self.has_open_transaction() {
             let progress = self
                 .native_player_advancements(lp, player)
                 .ok_or(AdvancementError::PlayerUnavailable)?;
@@ -284,7 +284,7 @@ impl crate::game::ServerGame<'_> {
         }) else {
             return false;
         };
-        if self.common.transactions.last().is_some() {
+        if self.has_open_transaction() {
             if !self.native_player_writable(lp, player) {
                 return false;
             }

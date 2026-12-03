@@ -8,7 +8,6 @@ pub trait NativeLifecycleCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
         close_server_chunk_state: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>),
-        clear_composter_randoms: impl FnOnce(&mut Self),
     ) {
         lp.common.lv.world.water_tickets.clear();
         self.native_lifecycle.retire();
@@ -18,7 +17,6 @@ pub trait NativeLifecycleCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         close_server_chunk_state(self, lp);
         self.resident_entities.table.get_mut().reset();
         crate::game::cauldron_interactions::clear();
-        clear_composter_randoms(self);
         self.clear_world_parts();
     }
 

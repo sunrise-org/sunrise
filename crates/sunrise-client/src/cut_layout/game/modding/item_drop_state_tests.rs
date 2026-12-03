@@ -253,7 +253,10 @@ fn item_world(
     game.load_server_loot();
     game.native_lifecycle
         .begin_open(Some(mod_api::Authority::IntegratedServer));
-    lp.common.lv.world = sunrise_level::world::World::new(game.res.facts().air, 1);
+    game.replace_world_for_test(
+        lp,
+        sunrise_level::world::World::new(game.res.facts().air, 1),
+    );
     let column = Arc::new(sunrise_level::chunk::Chunk::empty(0, 0));
     lp.common.lv.world.chunks.insert((0, 0), column);
 }

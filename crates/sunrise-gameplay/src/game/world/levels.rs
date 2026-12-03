@@ -29,6 +29,7 @@ use sunrise_gameplay_common::game::commands_common::{OtherEntity, Target};
 use sunrise_gameplay_common::game::end_state::EndLevelState;
 use sunrise_gameplay_common::game::entity::EntityLists;
 use sunrise_gameplay_common::game::residency_tick::ResidencyTickGameExt as _;
+use sunrise_gameplay_common::game::transactions::LevelKey;
 use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
 use sunrise_gameplay_common::game::{CommonLevel, GameGameExt3};
 use sunrise_gameplay_common::hoppers::HopperState;
@@ -209,6 +210,12 @@ pub struct ServerLevel {
     /// Natural spawning's candidate cache: each level keeps its own players' squares.
     pub(in crate::game::server_side) spawn_scratch: super::natural_spawning::SpawnScratch,
     pub(in crate::game) owner_scope: Option<LevelRegistryScope>,
+}
+
+/// One level's storage reached where it stands, in place or parked, for a restore that runs no callback.
+pub(in crate::game) struct PhysicalLevel<'a> {
+    pub level: &'a mut CommonLevel,
+    pub server: &'a mut ServerLevel,
 }
 
 /// A level that is not in place: the two boxes `swap_level` exchanges, and the rest of its level.
@@ -1152,6 +1159,50 @@ impl Levels {
         slot.level
     }
 
+    /// The storage lifetime of `dim`'s level, `installed` being the level in place; `None` for a closed shell or no level.
+    pub(in crate::game) fn level_instance(&self, installed: &CommonLevel, dim: Dim) -> Option<u64> {
+        if self.closed_shell == Some(dim) {
+            return None;
+        }
+        if installed.dim() == dim {
+            return Some(installed.instance_id());
+        }
+        self.parked(dim).map(|level| level.lv.instance_id())
+    }
+
+    /// `dim`'s level in place or parked, `None` for a closed shell or no level.
+    pub(in crate::game) fn level_common_mut<'a>(
+        &'a mut self,
+        installed: &'a mut CommonLevel,
+        dim: Dim,
+    ) -> Option<&'a mut CommonLevel> {
+        if self.closed_shell == Some(dim) {
+            return None;
+        }
+        if installed.dim() == dim {
+            return Some(installed);
+        }
+        self.parked_mut(dim).map(|level| &mut *level.lv)
+    }
+
+    /// The storage lifetime `key` names, in place or parked, without entering it; `None` for a closed shell, a gone level or another lifetime.
+    pub(in crate::game) fn physical_level<'a>(
+        &'a mut self,
+        lp: &'a mut ServerTurn,
+        key: LevelKey,
+    ) -> Option<PhysicalLevel<'a>> {
+        if self.closed_shell == Some(key.dim) {
+            return None;
+        }
+        let (level, server) = if lp.common.lv.dim() == key.dim {
+            (&mut *lp.common.lv, &mut *lp.lv)
+        } else {
+            let parked = self.parked_mut(key.dim)?;
+            (&mut *parked.lv, &mut *parked.server)
+        };
+        (level.instance_id() == key.instance).then_some(PhysicalLevel { level, server })
+    }
+
     /// Whether the level in hand can start a new lifetime as `dim`.
     pub(in crate::game) fn check_adoption(&self, active: Dim, dim: Dim) -> Result<()> {
         if let Some(home) = self.held {
@@ -1795,17 +1846,19 @@ pub(in crate::game) enum EntryLeg<T> {
     Plain(T),
 }
 
-/// Why closing a parked level failed: `Open` leaves the level as it was, `Closed` only its save.
+/// Why closing a parked level failed: `Open` leaves the level as it was, `Closed` only its save, `Busy` ran nothing.
 #[derive(Debug)]
 pub enum CloseFailure {
     Open(Box<dyn std::error::Error>),
     Closed(Box<dyn std::error::Error>),
+    Busy,
 }
 
 impl std::fmt::Display for CloseFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Open(error) | Self::Closed(error) => error.fmt(f),
+            Self::Busy => f.write_str("an open transaction still references the level"),
         }
     }
 }
@@ -3311,6 +3364,16 @@ impl crate::game::ServerGame<'_> {
             dim != lp.common.lv.dim() && self.server.levels.0.is_parked(dim),
             "close_parked_level closes a parked level"
         );
+        let instance = self
+            .server
+            .levels
+            .0
+            .level_instance(&lp.common.lv, dim)
+            .ok_or("the level is not open")?;
+        if !self.common.transactions.releases(instance) {
+            return Err(CloseFailure::Busy);
+        }
+        let depth = self.common.transactions.len();
         let origin = self.origin(lp);
         let closed = self.enter_returning_to(
             lp,
@@ -3320,7 +3383,7 @@ impl crate::game::ServerGame<'_> {
             |g, lp, ()| -> Result<()> {
                 // Vanilla saves the level's chunks before their unload hooks.
                 g.native_chunks_loaded(lp);
-                g.abort_abandoned_transactions(lp, 0);
+                g.abort_abandoned_transactions(lp, depth);
                 for key in lp
                     .lv
                     .streaming
@@ -3336,7 +3399,7 @@ impl crate::game::ServerGame<'_> {
                 let chunks: Vec<_> = lp.common.lv.world.chunks.values().cloned().collect();
                 g.native_chunks_unloaded(lp, &chunks);
                 // Save and unload listeners can leave frames open; undo them before dropping the level.
-                g.abort_abandoned_transactions(lp, 0);
+                g.abort_abandoned_transactions(lp, depth);
                 // Its entities' attachments are saved with them; they leave memory too.
                 for id in lp.common.lv.persist.uuids.keys() {
                     g.common.entity_attachments.remove(id);
@@ -3348,6 +3411,7 @@ impl crate::game::ServerGame<'_> {
         match closed {
             Ok(Ok(())) => {
                 self.native_level_closed(lp, dim);
+                debug_assert!(self.common.transactions.releases(instance));
                 let save = self.server.levels.0.parked_save_dir(dim).cloned();
                 let removed = self.server.levels.0.close_slot(dim);
                 // The streamer's drop drains in-flight saves first; a panicking destructor must not skip the retire.
@@ -3458,7 +3522,15 @@ impl crate::game::ServerGame<'_> {
         let dims = self.loaded_level_order(lp);
         for dim in dims {
             // Already closed this stop, wherever the shell now sits.
-            if self.server.levels.0.closed_shell == Some(dim) {
+            let Some(instance) = self.server.levels.0.level_instance(&lp.common.lv, dim) else {
+                continue;
+            };
+            if !self.common.transactions.releases(instance) {
+                log::error!(
+                    "Exception closing the level {}: {}",
+                    dim.id(),
+                    CloseFailure::Busy
+                );
                 continue;
             }
             if dim == lp.common.lv.dim() {
@@ -3466,6 +3538,7 @@ impl crate::game::ServerGame<'_> {
                     Ok(()) => {
                         lp.lv.streaming.abort_generation();
                         self.native_level_closed(lp, dim);
+                        debug_assert!(self.common.transactions.releases(instance));
                         self.server.levels.0.mark_closed_shell(dim);
                     }
                     Err(error) => {
@@ -3477,6 +3550,7 @@ impl crate::game::ServerGame<'_> {
                     Ok(()) => {
                         parked.server.streaming.abort_generation();
                         self.native_level_closed(lp, dim);
+                        debug_assert!(self.common.transactions.releases(instance));
                         self.server.levels.0.close_slot(dim);
                     }
                     Err(error) => {

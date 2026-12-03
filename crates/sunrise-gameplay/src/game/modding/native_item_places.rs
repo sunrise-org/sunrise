@@ -13,7 +13,7 @@ use sunrise_gameplay_common::game::api_values::component_edit::{
     GearEdits, prepare_component_edit,
 };
 use sunrise_gameplay_common::game::native_server::PlayerRead;
-use sunrise_gameplay_common::game::transactions::{After, DeferredEffect};
+use sunrise_gameplay_common::game::transactions::{After, DeferredEffect, LevelKey};
 use {
     sunrise_items::items::ItemStack, sunrise_items::items::Items,
     sunrise_sim::first_person_sim::Hand, sunrise_sim::menu::Menu, sunrise_sim::mobs::finalize,
@@ -107,7 +107,7 @@ impl ServerGame<'_> {
         id: u32,
         edit: impl FnOnce(&mut [Option<ItemStack>], [f64; 3]) -> R,
     ) -> Option<R> {
-        let level_dim = lp.common.lv.dim();
+        let level = LevelKey::of(&lp.common.lv);
         let key = (i32::MAX - 15, super::minecarts::CART_KEY_Y, id as i32);
         let at = |p: &sunrise_core::geometry::Vec3| [p.x, p.y, p.z];
         let container = |c: &super::minecarts::Minecart| c.core.id == id && c.kind.slots() > 0;
@@ -132,8 +132,8 @@ impl ServerGame<'_> {
                 .find(|m| m.core.id == id && m.extra.chested)?;
             let size = sunrise_gameplay_common::mount_rules::mount_columns(m) * 3;
             if m.extra.items.len() < size {
-                if let Some(level) = self.common.transactions.level_frame(level_dim) {
-                    level.keep_mob_length(level_dim, id, m.extra.items.len());
+                if let Some(journal) = self.common.transactions.level_mut(level) {
+                    journal.keep_mob_length(id, m.extra.items.len());
                 }
                 m.extra.items.resize(size, None);
             }
@@ -501,7 +501,7 @@ impl ServerGame<'_> {
         }
         match *place {
             ItemPlace::Equipment { entity, slot } => {
-                let level_dim = lp.common.lv.dim();
+                let level = LevelKey::of(&lp.common.lv);
                 let items = server_world_items!(self);
                 let prepare = |read: Option<EquipmentRead<'_>>| {
                     let read = read
@@ -541,8 +541,8 @@ impl ServerGame<'_> {
                 let Some((patch, edits)) = prepared else {
                     return Ok(());
                 };
-                if let Some(level) = self.common.transactions.level_frame(level_dim) {
-                    level.keep_equipment(level_dim, entity, equipment, mob_gear.as_deref());
+                if let Some(journal) = self.common.transactions.level_mut(level) {
+                    journal.keep_equipment(entity, equipment, mob_gear.as_deref());
                 }
                 let held = equipment[index].as_mut().expect("prepared equipment slot");
                 apply(held, patch);

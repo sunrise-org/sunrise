@@ -9,12 +9,16 @@
 //! survive abort: the journal restores storage, not observer calls or scheduled comparator
 //! ticks that already happened.
 //!
+//! A frame belongs to no level: each one keeps a `LevelJournal` for every level it wrote, keyed by
+//! that level's storage lifetime (`LevelKey`), and one set of global journals. Every write journals
+//! into the innermost frame, whichever level is installed.
+//!
 //! Covered here: block entities (item and data slots, saved compound, queued client update fields,
 //! custom name, lock, loot roll, attachments), a hopper's cooldown and cauldron and composter
 //! block states. The attachment map of every other holder (an entity, a player, a chunk,
 //! the level) is kept on the first access to it through `attachment_map`.
-//! A block's tentative state is stored only (`World::set_stored`): the
-//! one real write, with its remesh, relight and logs, is at the root commit. A jukebox is
+//! A block's tentative write lands in live storage (`World::set_stored`) and is final: the root
+//! commit only publishes it (removal and placement callbacks, light, updates and packets). A jukebox is
 //! told at the root commit from its record before and after, so a disc swapped in one
 //! transaction changes the song. A player's inventory (slots, armour, off hand, cursor) is kept
 //! whole on its first write, from wherever the player's state lives then: the acting fields
@@ -32,14 +36,15 @@
 //! health and absorption, and the attribute modifier rows the effects own.
 //! An entity added inside one goes at an abort, one removed is only marked until the root
 //! commit, and mods hear of joins and leaves at the root commit (`transactions/entities.rs`).
-use super::{BlockEntity, BlockStateId, Dim, lan_menu_data::MountClickWindow, maps::MapData};
+use super::{BlockEntity, BlockStateId, Dim, lan_menu_data::MountClickWindow};
 use crate::game::{GameGameExt1 as _, resident_state::ResidentStateGameExt1 as _};
 use mod_api::{
-    __private::TransactionFrame, LevelRef, PlayerRef, RecipeBookTypeKey, TransactionContext,
-    TransactionLifecycle, TransactionScopeError,
+    __private::TransactionFrame, TransactionContext, TransactionLifecycle, TransactionScopeError,
 };
 use std::collections::{BTreeMap, HashMap};
-use sunrise_core::{geometry::Vec3, position::BlockPos, random::LegacyRandom};
+use sunrise_core::{
+    fast_hash::FxHashMap, geometry::Vec3, position::BlockPos, random::LegacyRandom,
+};
 use sunrise_gameplay_common::hoppers::HopperState;
 use sunrise_items::equipment::Equipment;
 use sunrise_items::items::ItemStack;
@@ -49,12 +54,11 @@ use sunrise_level::{
     effects::EffectInstance,
     world::{BlockEntityExtras, ModifiedChunks, World},
 };
-use sunrise_mod_runtime::attachments::{AttachmentQueryScopes, Attachments, Holder};
+use sunrise_mod_runtime::attachments::{AttachmentQueryScopes, Attachments};
 use sunrise_sim::{
     living_attributes::ModifierChanges,
     menu::QuickCraftDrag,
-    mobs::{StoredEffect, finalize::EffectModifierUndo, gear::Gear},
-    recipe_book::BookFlags,
+    mobs::{StoredEffect, gear::Gear},
 };
 use sunrise_world::level::flags;
 
@@ -62,8 +66,14 @@ use sunrise_world::level::flags;
 pub mod decision;
 #[path = "transactions/entities.rs"]
 pub mod entities;
+#[path = "transactions/frame.rs"]
+pub mod frame;
+#[path = "transactions/level_key.rs"]
+pub mod level_key;
 #[allow(unused_imports)]
 pub use entities::{Announcement, ArrivalRollback};
+pub use frame::{After, AfterAt, DeferredEffect, Frame, LevelJournal, LevelJournals, Tagged};
+pub use level_key::LevelKey;
 #[path = "transactions/scratch.rs"]
 pub mod scratch;
 
@@ -98,27 +108,21 @@ impl<'g, S: crate::game::SideGame<'g>> Drop for QuickMoveNotices<'_, 'g, S> {
 
 pub type Pos = (i32, i32, i32);
 
-/// A level-local save follows that level's block writes. A transaction save follows the
-/// dimension-keyed owner journal (e.g. an entity's equipment), even through a different level.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SaveChunkScope {
-    Level,
-    Transaction,
-}
-
 /// The last pending value at this depth for a connection, menu generation and data index.
 pub type MenuDataJournal = BTreeMap<(u32, u64, usize), i32>;
-pub(in crate::game) type ComposterRandoms =
-    HashMap<(mod_api::DimensionKey, (i32, i32)), HashMap<Pos, sunrise_core::random::LegacyRandom>>;
+/// Each composter port's transactional random stream, by chunk and position.
+pub type ComposterRandoms = FxHashMap<(i32, i32), FxHashMap<Pos, LegacyRandom>>;
 
 /// The open transactions, innermost last, and which close is running, if any: what
 /// `transaction_lifecycle` reads.
 #[derive(Default)]
 pub struct OpenTransactions {
-    pub levels: Vec<Box<Level>>,
-    /// Recycled empty `Level` frames so hot transactions avoid re-initializing ~40 `HashMap`s
-    /// and avoid copying the multi-kilobyte `Level` struct on push/pop.
-    pub free_levels: Vec<Box<Level>>,
+    pub frames: Vec<Box<Frame>>,
+    /// Recycled lightweight frames, so hot transactions skip re-initializing their maps.
+    #[allow(clippy::vec_box)]
+    free_frames: Vec<Box<Frame>>,
+    /// Advanced by every abort that restored anything; fallback capability caches armed inside a frame compare it.
+    pub abort_epoch: u64,
     pub attachment_query_scopes: AttachmentQueryScopes,
     // A live, non-ZST address distinguishes journal instances.
     pub(in crate::game) tag: Option<Box<u8>>,
@@ -138,9 +142,6 @@ pub struct OpenTransactions {
     /// The root commits telling their joins and leaves, outermost first: a listener's command in
     /// another level can commit a transaction there while this level's commit is told.
     pub committing: Vec<entities::Committing>,
-    pub(in crate::game) composter_epoch: Option<mod_api::WorldEpoch>,
-    /// Each composter port owns its transactional random stream, independently of Level.random.
-    pub composter_randoms: ComposterRandoms,
     /// Active retained original-player attachment maps during `player_clone` dispatch,
     /// kept in sync with open transaction frames so mutations roll back on abort.
     pub(in crate::game) retained_original_attachments:
@@ -159,7 +160,24 @@ impl OpenTransactions {
             .next_frame
             .checked_add(1)
             .expect("transaction frame sequence exhausted");
-        TransactionFrame::new(journal, self.next_frame, self.levels.len())
+        TransactionFrame::new(journal, self.next_frame, self.frames.len())
+    }
+
+    /// Pushes a frame with identity `token`, from the pool when one is free.
+    pub(in crate::game) fn open_frame(
+        &mut self,
+        token: TransactionFrame,
+        parent_attachment_query_scope: u64,
+        lifetimes_mark: sunrise_sim::join_seq::JoinSeq,
+        potions_mark: usize,
+    ) {
+        let mut frame = self.free_frames.pop().unwrap_or_default();
+        frame.frame = Some(token);
+        frame.parent_attachment_query_scope = parent_attachment_query_scope;
+        frame.packets = sunrise_sim::lan::conn::transaction_packets::Scope::nested();
+        frame.lifetimes_mark = lifetimes_mark;
+        frame.potions_mark = potions_mark;
+        self.frames.push(frame);
     }
 
     pub fn push_retained_original(
@@ -183,8 +201,67 @@ impl OpenTransactions {
         }
     }
 
-    pub fn level_frame(&mut self, dim: super::Dim) -> Option<&mut Level> {
-        entities::open_in(self, dim)
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.frames.len()
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.frames.is_empty()
+    }
+
+    #[inline]
+    pub fn last(&self) -> Option<&Frame> {
+        self.frames.last().map(Box::as_ref)
+    }
+
+    #[inline]
+    pub fn last_mut(&mut self) -> Option<&mut Frame> {
+        self.frames.last_mut().map(Box::as_mut)
+    }
+
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = &Frame> + DoubleEndedIterator {
+        self.frames.iter().map(Box::as_ref)
+    }
+
+    pub fn iter_mut(&mut self) -> impl ExactSizeIterator<Item = &mut Frame> + DoubleEndedIterator {
+        self.frames.iter_mut().map(Box::as_mut)
+    }
+
+    /// The innermost frame's journal of `key`, made on its first touch; none with no frame open.
+    #[inline]
+    pub fn level_mut(&mut self, key: LevelKey) -> Option<&mut LevelJournal> {
+        Some(self.frames.last_mut()?.levels.entry(key))
+    }
+
+    /// Whether no frame, running commit or close references the storage lifetime `instance`.
+    pub fn releases(&self, instance: u64) -> bool {
+        !matches!(self.closing, Some(TransactionLifecycle::RootClosing))
+            && self
+                .committing
+                .iter()
+                .all(|commit| commit.level.instance != instance)
+            && self.frames.iter().all(|frame| {
+                frame
+                    .levels
+                    .iter()
+                    .all(|journal| journal.key.instance != instance)
+            })
+    }
+
+    /// Whether a root commit is running or still has joins and leaves to tell.
+    pub fn is_committing(&self) -> bool {
+        matches!(self.closing, Some(TransactionLifecycle::RootClosing))
+            || self
+                .committing
+                .iter()
+                .any(|commit| commit.state != entities::TellState::Sealed)
+    }
+
+    /// The innermost commit of `key` that still takes work.
+    pub fn committing_in(&mut self, key: LevelKey) -> Option<&mut entities::Committing> {
+        entities::committing_in(&mut self.committing, key)
     }
 
     pub(in crate::game) fn insert_scratch(
@@ -196,31 +273,40 @@ impl OpenTransactions {
         slot
     }
 
-    pub fn player_write(&mut self) -> Option<&mut Level> {
+    pub fn player_write(&mut self) -> Option<&mut Frame> {
         self.player_writes = self.player_writes.wrapping_add(1);
         self.writes = self.writes.wrapping_add(1);
         self.last_mut()
     }
 
-    pub fn journal_modifier_changes(&mut self, dim: Dim, id: u32, changes: ModifierChanges) {
-        if let Some(level) = self.last_mut() {
-            level
+    pub fn journal_modifier_changes(&mut self, key: LevelKey, id: u32, changes: ModifierChanges) {
+        if let Some(journal) = self.level_mut(key) {
+            journal
                 .modifier_changes
-                .entry((dim, id))
+                .entry(id)
                 .or_default()
                 .merge(changes);
         }
     }
 
-    pub fn keep_explicit_modifier_write(&mut self, dim: Dim, mob: u32, attribute: &str, id: &str) {
-        for level in self.iter_mut() {
-            if let Some(changes) = level.modifier_changes.get_mut(&(dim, mob)) {
+    pub fn keep_explicit_modifier_write(
+        &mut self,
+        key: LevelKey,
+        mob: u32,
+        attribute: &str,
+        id: &str,
+    ) {
+        for journal in self
+            .iter_mut()
+            .filter_map(|frame| frame.levels.get_mut(key))
+        {
+            if let Some(changes) = journal.modifier_changes.get_mut(&mob) {
                 changes.keep_explicit_write(attribute, id);
             }
-            for (_, kept) in level
+            for (_, kept) in journal
                 .effect_modifiers
                 .iter_mut()
-                .filter(|(owner, _)| *owner == (dim, mob))
+                .filter(|(owner, _)| *owner == mob)
             {
                 kept.keep_explicit_write(attribute, id);
             }
@@ -230,7 +316,7 @@ impl OpenTransactions {
     /// Keep a resident row just before its first write, without relinquishing the loan.
     pub fn journal_block_entity_loan(
         &mut self,
-        dim: super::Dim,
+        key: LevelKey,
         pos: Pos,
         loan: &sunrise_level::block_entities::BlockEntityLoan<'_>,
         chunks: &sunrise_level::chunk_map::ChunkMap,
@@ -238,8 +324,8 @@ impl OpenTransactions {
         hopper: Option<HopperState>,
     ) {
         self.writes = self.writes.wrapping_add(1);
-        if let Some(level) = entities::open_in(self, dim) {
-            level.block_entities.entry(pos).or_insert_with(|| Kept {
+        if let Some(journal) = self.level_mut(key) {
+            journal.block_entities.entry(pos).or_insert_with(|| Kept {
                 entity: Some(BlockEntity::Mod(Box::new(loan.entity.clone()))),
                 client_update_fields: loan.entity.snapshot_client_update_fields(),
                 taken: None,
@@ -255,14 +341,12 @@ impl OpenTransactions {
 
     pub fn mark_scoped_menu_write(
         &mut self,
-        dim: Dim,
+        key: LevelKey,
         chunk: (i32, i32),
         modified: &mut ModifiedChunks,
     ) {
-        if let Some(level) = entities::open_in(self, dim) {
-            level
-                .save_chunks
-                .insert((dim, chunk, SaveChunkScope::Level));
+        if let Some(journal) = self.level_mut(key) {
+            journal.save_chunks.insert(chunk);
         } else {
             modified.insert(chunk);
         }
@@ -271,9 +355,15 @@ impl OpenTransactions {
     /// Keep the first write to each field of a live general-entity subject.
     pub fn journal_general_entity(
         &mut self,
+        key: LevelKey,
         join: sunrise_sim::join_seq::JoinSeq,
     ) -> Option<&mut KeptGeneralEntity> {
-        Some(self.last_mut()?.general_entities.entry(join).or_default())
+        Some(
+            self.level_mut(key)?
+                .general_entities
+                .entry(join)
+                .or_default(),
+        )
     }
 
     /// The journaled-write epoch.
@@ -285,51 +375,21 @@ impl OpenTransactions {
         self.player_writes
     }
 
+    /// Return a settled lightweight frame to the pool, keeping its map capacities.
     #[inline]
-    pub fn last(&self) -> Option<&Level> {
-        self.levels.last().map(Box::as_ref)
-    }
-
-    #[inline]
-    pub fn last_mut(&mut self) -> Option<&mut Level> {
-        self.levels.last_mut().map(Box::as_mut)
-    }
-
-    /// Return a cleared lightweight `Level` to the freelist so the next `open_storage_transaction`
-    /// reuses its pre-initialized empty maps without `RandomState` initialization.
-    #[inline]
-    pub fn recycle_level(&mut self, mut level: Box<Level>) {
-        if self.free_levels.len() >= 8 {
+    pub fn recycle_frame(&mut self, mut frame: Box<Frame>) {
+        if self.free_frames.len() >= 8 {
             return;
         }
-        level.frame = None;
-        level.parent_attachment_query_scope = 0;
-        level.dimension = None;
-        level.capture_placement = false;
-        level.level_random = None;
-        level.loot_sequences = None;
-        level.menu_click_active = None;
-        level.board = None;
-        level.save_gate = None;
-        level.level_save_gate = None;
-        level.packets = None;
-        level.action = None;
-        level.owned_scratch = None;
-        level.energy_only.clear();
-        self.free_levels.push(level);
-    }
-}
-
-impl std::ops::Deref for OpenTransactions {
-    type Target = Vec<Box<Level>>;
-    fn deref(&self) -> &Vec<Box<Level>> {
-        &self.levels
-    }
-}
-
-impl std::ops::DerefMut for OpenTransactions {
-    fn deref_mut(&mut self) -> &mut Vec<Box<Level>> {
-        &mut self.levels
+        frame.frame = None;
+        frame.parent_attachment_query_scope = 0;
+        frame.packets = None;
+        frame.action = None;
+        frame.actions = Default::default();
+        frame.after.clear();
+        frame.armed_caches.clear();
+        frame.levels.recycle_all();
+        self.free_frames.push(frame);
     }
 }
 
@@ -374,80 +434,24 @@ pub fn take_replay_row(world: &mut World, pos: Pos) -> Option<RemovedRow> {
         .map(|(row, generation)| (Box::new(row), generation))
 }
 
-struct PlacementData {
-    name: Option<sunrise_core::nbt::Tag>,
-    extras: sunrise_level::world::BlockEntityExtras,
-}
-
-#[derive(Default)]
-pub struct ReplayEntity {
-    pub row: Option<RemovedRow>,
-    data: Option<Box<PlacementData>>,
-}
-
-impl ReplayEntity {
-    pub fn take(world: &mut World, pos: Pos) -> Self {
-        let name = world.block_names.get(&pos).cloned();
-        let extras = world.block_entity_extras(pos);
-        let data = (name.is_some() || extras.source.is_some() || extras.pending_loot.is_some())
-            .then(|| Box::new(PlacementData { name, extras }));
-        Self {
-            row: take_replay_row(world, pos),
-            data,
-        }
-    }
-
-    pub fn install(self, world: &mut World, pos: Pos, placement: bool) {
-        if world.block_entities.get(&pos).is_some() {
-            return;
-        }
-        if placement {
-            if let Some(data) = self.data {
-                world.set_block_entity_extras(pos, data.extras);
-                if let Some(name) = data.name {
-                    world.block_names.insert(pos, name);
-                } else {
-                    world.block_names.remove(&pos);
-                }
-            } else {
-                world.forget_block_entity_source(pos);
-                world.block_names.remove(&pos);
-            }
-        }
-        if let Some((entity, generation)) = self.row {
-            let entities = &mut world.block_entities;
-            entities.insert(pos, *entity);
-            entities.restore_generation(pos, generation);
-            entities.reattach_retired(pos, generation);
-        }
-    }
-}
-
+/// Whether a block write staged the block entity its new state needs, before the commit publishes it.
 pub enum BlockEntityCreation {
-    Live,
-    /// A later write owns the factory result for this same resident lifetime.
-    Deferred,
-    /// A factory was evaluated while staging; no generation records an explicit absence.
-    Staged {
-        generation: Option<u64>,
-        entity: ReplayEntity,
-    },
+    /// This step stages no row.
+    Unstaged,
+    /// A factory ran at write time; no generation records an explicit absence.
+    Staged { generation: Option<u64> },
 }
 
 pub struct BlockStep {
     pub pos: Pos,
     pub to: BlockStateId,
     pub replay: BlockReplay,
-    // Some means staging took the resident row out (even if it was already absent).
-    pub removed: Option<ReplayEntity>,
     pub placement: bool,
     pub creation: BlockEntityCreation,
 }
 
 pub struct StrictBlockStep {
     pub to: BlockStateId,
-    // Before the first replacement on this cell; swapped for the new row at commit.
-    pub row: Option<ReplayEntity>,
     pub created_generation: Option<u64>,
     /// A strict replacement ends the old block's connection-group lifetime.
     pub clear_connection_group: bool,
@@ -494,136 +498,25 @@ pub struct KeptGeneralEntity {
     pub fall_distance: Option<f64>,
 }
 
-/// One journal, either an open frame or a level-local batch split from one at close.
-#[derive(Default)]
-pub struct Level {
-    pub frame: Option<TransactionFrame>,
-    pub parent_attachment_query_scope: u64,
-    pub dimension: Option<super::Dim>,
-    /// Each block entity as it was before this transaction first wrote it.
-    pub block_entities: HashMap<Pos, Kept>,
-    /// Rows moved out of storage when their block was tentatively replaced. Commit replays
-    /// removal with the row as it was then; abort uses the first write in `block_entities`.
-    /// A removal without a resident row still marks the position for abort.
-    pub removed_block_entities: HashMap<Pos, Option<RemovedRow>>,
-    /// A decorated pot lives in its chunk's saved block-entity tags, not the slot table.
-    pub saved_pots: HashMap<Pos, Option<sunrise_core::nbt::Tag>>,
-    /// Each item slot (block entity, slot) a slot-only write changed, as it was before this
-    /// transaction first wrote it, for a block entity not kept whole in `block_entities`: a
-    /// move through a container keeps the slot it touches, not the entity's whole saved data.
-    pub slots: HashMap<(Pos, usize), KeptSlot>,
-    /// Each mod block entity's `energy` NBT tag before this transaction first moved energy
-    /// through `SimpleEnergyHandler`, for an entity not kept whole in `block_entities`.
-    pub energy_only: HashMap<Pos, KeptEnergy>,
-    /// Each block's original state and the combined update flags of its writes.
-    pub blocks: HashMap<Pos, KeptBlock>,
-    pub capture_placement: bool,
-    /// Each position's original connection cell before this transaction first changed it, used for
-    /// silent rollback on abort and pre-replay restoration on root commit.
-    pub connection_groups: HashMap<Pos, ConnectionCell>,
-    /// Level.random in this frame's own dimension before its first draw.
-    pub level_random: Option<LegacyRandom>,
-    /// Other levels drawn from at this depth. Only those draws allocate a map entry.
-    pub parked_level_randoms: HashMap<LevelRef, LegacyRandom>,
-    /// Named loot streams before tentative block loot.
-    pub loot_sequences: Option<sunrise_items::random_sequences::RandomSequences>,
-    /// Composter-local random streams before this depth first evaluated their layers.
-    pub composter_randoms: ComposterRandoms,
-    /// Each quart cell before this transaction first wrote it, keyed by level.
-    pub biomes: HashMap<(Dim, Pos), u16>,
-    /// Each player's inventory and saved data before this transaction first wrote them.
-    pub players: HashMap<JournaledPlayer, KeptPlayer>,
-    /// Ender storage has one journal shared by player and menu writes.
-    pub ender_items: HashMap<JournaledPlayer, Vec<Option<ItemStack>>>,
-    /// Saved player extra NBT (`level.player_extra` / `guest.saved`), shared by player and
-    /// persistent-data writes, including dead players.
-    pub player_extra: HashMap<JournaledPlayer, Option<sunrise_core::nbt::Tag>>,
-    /// A custom book's original flags, in first-write order.
-    pub player_books:
-        indexmap::IndexMap<(JournaledPlayer, RecipeBookTypeKey), (PlayerRef, Option<BookFlags>)>,
-    /// Synced player health and its unpublished update events before set_health, by player body.
-    pub player_health: HashMap<PlayerBodyKey, KeptPlayerHealth>,
-    /// Mob health and synchronization dirtiness before set_health, keyed by level.
-    pub mob_health: HashMap<(Dim, u32), KeptMobHealth>,
-    /// Active and hidden effects before the first write to the mob at this depth, keyed by level.
-    pub mob_effects: HashMap<(Dim, u32), KeptMobEffects>,
-    /// Effect-owned modifier changes in write order, so rows can return to their positions.
-    pub effect_modifiers: Vec<((Dim, u32), EffectModifierUndo)>,
-    /// Each entity's inventory (`entity_slots`) before this transaction first wrote it, by level.
-    pub entities: HashMap<(Dim, u32), Vec<Option<ItemStack>>>,
-    /// Each mob's or armor stand's equipment before this transaction first
-    /// wrote it (#932), told apart for the way back and keyed by level.
-    pub equipment: HashMap<(Dim, u32), KeptEquipment>,
-    /// Live modifier diffs, also kept for rebuilds that write no slot, keyed by level.
-    pub modifier_changes: HashMap<(Dim, u32), ModifierChanges>,
-    /// Each chested mob's item list's length before `entity_slots` first grew it to its slots
-    /// in this transaction, keyed by level.
-    pub mob_lengths: HashMap<(Dim, u32), usize>,
-    /// Each item entity's changed fields before this transaction first wrote them.
-    pub item_entities: HashMap<sunrise_sim::join_seq::JoinSeq, KeptItemEntity>,
-    /// Each general entity subject's changed fields before the first write.
-    pub general_entities: HashMap<sunrise_sim::join_seq::JoinSeq, KeptGeneralEntity>,
-    /// The merge fields of resident experience orbs before the first award touched them, by level.
-    pub orbs: HashMap<(Dim, sunrise_sim::join_seq::JoinSeq), (i32, u32, i32)>,
-    /// Each detached station before the first click wrote it, by connection and owner.
-    pub stations: HashMap<(u32, decision::MenuId), super::lan_menu_data::GuestStation>,
-    /// Each guest's inventory crafting grid before the first write, by connection.
-    pub menus: HashMap<u32, KeptMenus>,
-    /// Drag, machine and preview state before a scoped default click.
-    pub menu_clicks: HashMap<u64, KeptClick>,
-    /// The first drag state written in a guest's mount window.
-    pub mount_drags: HashMap<MountClickWindow, QuickCraftDrag>,
-    /// Mount window identities to reconcile once the outermost transaction has settled.
-    pub mount_replies: indexmap::IndexSet<MountClickWindow>,
-    pub menu_click_active: Option<u32>,
-    /// Each native window's slots before the first write, by menu generation.
-    pub native_menu_slots: HashMap<u64, Vec<Option<ItemStack>>>,
-    pub menu_data: MenuDataJournal,
-    /// The scoreboard before this transaction first wrote it (`journal_scoreboard`), whole.
-    pub board: Option<sunrise_game_data::scoreboard::Scoreboard>,
-    /// Each entity's, player's, chunk's and the level's attachment map before this transaction
-    /// first reached it (a block entity's is kept with it). Per-level holders are keyed by level;
-    /// player-owned attachment maps are keyed by player body across dimensions.
-    pub attachments: HashMap<AttachmentKey, KeptAttachments>,
-    /// Held once this transaction reaches an attachment map, until it closes: the save
-    /// admission gate (`passes_settled`) refuses a save while a map may hold tentative
-    /// values, which only the root commit makes saveable.
-    pub save_gate: Option<sunrise_sim::join_seq::visibility::PassLease>,
-    /// Strict edits and saved pots keep their level's save gate until settlement.
-    pub level_save_gate: Option<sunrise_sim::join_seq::visibility::PassLease>,
-    /// Each chunk's unsaved mark and save queue entry before this transaction first reached an
-    /// attachment map in it: an abort puts them back, so a chunk only a tentative write marked
-    /// is clean again.
-    pub chunk_marks: HashMap<(i32, i32), sunrise_level::world::ChunkMark>,
-    /// Chunks whose committed storage writes must be saved, in first-write order and in the
-    /// levels written.
-    pub save_chunks: indexmap::IndexSet<(Dim, (i32, i32), SaveChunkScope)>,
-    /// New map data and its reserved IDs. Neither enters the saved map table until root commit.
-    pub new_maps: BTreeMap<i32, MapData>,
-    /// What the root commit does, in order.
-    pub after: Vec<After>,
-    /// Internal decide/fire/apply state for menu actions.
-    pub actions: decision::Journal,
-    /// Merchant takes keep their session, mob, statistics and criterion progress together.
-    pub trades: super::lan_menu_data::Journal,
-    pub packets: Option<sunrise_sim::lan::conn::transaction_packets::Scope>,
-    pub captured_packets: Vec<sunrise_sim::lan::conn::transaction_packets::Packets>,
-    pub action: Option<decision::ActiveAction>,
-    /// A scratch slot owned by this frame, and before-images of ancestor loans it wrote.
-    pub owned_scratch: Option<u64>,
-    pub scratch_kept: HashMap<u64, scratch::Scratch>,
-    /// The entities it added and removed, and the announcements it holds.
-    pub lifetimes: entities::EntityJournal,
-    /// Each attachment map that went with an entity to another level after this transaction
-    /// first reached it, by the id it arrived under, as it was then.
-    pub travelled: HashMap<u32, KeptAttachments>,
-    /// The index rows of the entities that left this level, kept until the root closes.
-    pub departed: Vec<entities::Departure>,
-    /// The entities taken for a transfer whose arrival is not adopted yet, by source id, each
-    /// with the slot its arrival reads an abort's way back from.
-    pub in_flight: HashMap<u32, entities::ArrivalRollback>,
-    /// Mod-owned [`mod_api::SnapshotJournal`] participants enlisted at this depth.
-    pub snapshot_journals: mod_api::__private::SnapshotJournalFrame,
+impl KeptGeneralEntity {
+    /// Each field keeps its first image.
+    pub(in crate::game) fn merge(&mut self, child: Self) {
+        self.velocity = self.velocity.or(child.velocity);
+        self.rotation = self.rotation.or(child.rotation);
+        self.fall_distance = self.fall_distance.or(child.fall_distance);
+    }
+}
+
+/// A cart's or chest boat's item list before a transaction first wrote it, with the loot roll still pending then.
+pub struct KeptEntitySlots {
+    pub slots: Vec<Option<ItemStack>>,
+    pub loot: Option<sunrise_sim::save::PendingContainerLoot>,
+}
+
+impl From<Vec<Option<ItemStack>>> for KeptEntitySlots {
+    fn from(slots: Vec<Option<ItemStack>>) -> Self {
+        Self { slots, loot: None }
+    }
 }
 
 /// A slot's stack before a transaction first wrote it, and the generation of the block entity
@@ -648,15 +541,6 @@ pub struct KeptEnergy {
 pub enum PlayerBodyKey {
     Host,
     Guest(u32),
-}
-
-/// Key for `Level::attachments`: per-level holders (`Entity`, `Chunk`, `Level`) are isolated by
-/// dimension, whereas player-owned attachment maps are keyed by the specific player body
-/// regardless of which level is swapped in. Retained originals have their own journal.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AttachmentKey {
-    Level(Dim, Holder),
-    Player(PlayerBodyKey),
 }
 
 pub struct KeptAttachments {
@@ -867,441 +751,6 @@ pub struct RemovedBlockEntityEffects {
     pub had_shapes: bool,
 }
 
-pub enum After {
-    BlockEntityRemoved(RemovedBlockEntityEffects),
-    /// Reserved raw bytes publish only when their connection incarnation is still live.
-    Payload(super::payload_transport::Deferred),
-    /// A validated packet carries its protocol incarnation and submitting mod for publication errors.
-    Packet(
-        sunrise_sim::raw_payloads::queued_writer::PreparedPacket,
-        Option<&'static str>,
-    ),
-    /// Close only the client menu this request addressed, even if its window id was reused.
-    ClientMenuClose {
-        menu: mod_api::MenuRef,
-        prepared: Option<sunrise_sim::raw_payloads::queued_writer::PreparedPacket>,
-    },
-    Composter(super::composter_data::Effects),
-    DispenseEvent(i32, Pos, i32),
-    /// A mod's world pickup or placement of fluid, its block already set: what is left of it
-    /// (`Game::commit_fluid_write`).
-    FluidWrite(Box<super::world_fluid_data::WrittenFluid>),
-    /// A bucket's sound and fluid game event (`level_play_fluid_effects`).
-    FluidEffects(Box<super::world_fluid_data::FluidEffects>),
-    /// A dispenser drop in the source level, with optional overflow click and smoke.
-    DispenserDrop {
-        pos: Pos,
-        facing: sunrise_core::geometry::Direction,
-        spawn: Box<super::spill_common::Spawn>,
-        play_events: bool,
-    },
-    /// Sound and smoke for a mod's accepted dispense reply, after its behaviour's effects.
-    DispenserFeedback {
-        pos: Pos,
-        facing: sunrise_core::geometry::Direction,
-        event: i32,
-    },
-    /// `BlockEntity.setChanged`.
-    Changed(Pos),
-    /// `BlockEntity.setChanged` dirty/comparator updates without reentering `contents_changed`.
-    ChangedWithoutHook(Pos),
-    /// A notice for a specific resident row, not a replacement at the same position.
-    ChangedHolder {
-        holder: BlockEntityIdentity,
-        silent: bool,
-    },
-    GuestMenu(u32, Box<super::lan_menu_data::GuestMenuEffects>),
-    /// Publish both the connection-local state and its packets together, never on abort.
-    PersonalSidebar(
-        u32,
-        Option<Box<sunrise_sim::lan::scoreboard::SidebarContents>>,
-    ),
-    /// Equipment transitions from a mount menu, with distinct sound and game event positions.
-    MountEquipment {
-        dim: Dim,
-        id: u32,
-        at: [f64; 3],
-        sound: Option<(String, [f64; 3])>,
-        equips: bool,
-    },
-    MenuClick(Box<super::lan_menu_data::MenuClickReply>),
-    /// The server owns and decodes the staged open payload.
-    MenuOpen(u32, i32, Box<dyn std::any::Any + Send>),
-    MenuPlacesNotice(u32, u128, i32),
-    FurnaceMenu(Box<super::lan_menu_data::FurnaceMenuEffects>),
-    StoreCartItems(Pos),
-    BackedMenuClick(u32, u128, mod_api::MenuRef, i32),
-    /// A provider's answer changed here (`level_invalidate_capabilities`): the capability
-    /// generation moves on.
-    Capabilities(Pos),
-
-    /// `ServerLevel.destroyBlockProgress`: breaker id, position, stage. Sent once, at the root commit.
-    BreakProgress(i32, [i32; 3], i32),
-    /// Replay a block write, coalesced unless the cell has placement capture or a strict edit.
-    Block(BlockStep),
-    /// Publish the storage and watched writes of a strict bulk edit, not ordinary updates.
-    BulkBlocks(
-        sunrise_level::block_edit::BulkPublication,
-        Vec<super::block_edits_common::Tracked>,
-        Vec<[i32; 3]>,
-        StrictBlockSteps,
-    ),
-    /// An explicit `LevelRef::set_connection_group` or `set_appearance` write, replayed in order with block writes at
-    /// the root commit so cross-position cascades (e.g. popping a supported block) clear it.
-    ConnectionCell(Pos, CellEdit),
-    /// A validated level write host effect; never published on abort.
-    LevelWrite(Box<super::journal_level_effects::PendingWrite>),
-    PlacementEffect(Box<sunrise_world::level::ticks::PlacementEffect>),
-    WitherPattern(sunrise_sim::block_pattern::PatternMatch, Vec<[i32; 3]>),
-    UpdatePlacedBlockEntity(Pos, u64),
-    BlockGameEvent(
-        &'static str,
-        [i32; 3],
-        Option<sunrise_sim::mobs::Who>,
-        BlockStateId,
-    ),
-    DestroyBlockGameEvent {
-        pos: [i32; 3],
-        state: BlockStateId,
-        breaker: Option<mod_api::EntityRef>,
-    },
-    BlockDropSpawns(Vec<super::spill_common::Spawn>, Vec<([f64; 3], u32, i32)>),
-    /// Save, remesh and resend a changed biome column.
-    Biome((i32, i32)),
-    /// Deferred interaction effects, replayed in the same root-commit order.
-    Effect(DeferredEffect),
-    /// Effects of a tentative merchant take, published only at the root.
-    Trade(Box<super::lan_menu_data::Effect>),
-    /// `Block.popResource`.
-    Drop([i32; 3], ItemStack),
-    /// `Player.drop(stack, false)` by the player with this UUID: what no longer fits.
-    PlayerDrop(u128, ItemStack),
-    /// A respawn replaces the holder behind the player's UUID. Do not install a new
-    /// attachment generation or copy tentative data until the old generation is committed.
-    PlayerRespawn(u32),
-    /// `/give`'s fake item and pickup sound in the receiving player's level.
-    GivePickup {
-        uuid: u128,
-        dim: super::Dim,
-        prototype: ItemStack,
-    },
-    InventoryTrigger(u128),
-    GrindstoneEvent([i32; 3]),
-    StationContent(u32, decision::MenuId, i32),
-    /// What did not fit of a `/give` to the player `uuid`, thrown in the level `dim` that was in
-    /// place when it was accepted; at `eye`, the player's eyes then, if they are dead or gone
-    /// by the commit.
-    GiveRest {
-        uuid: u128,
-        rest: ItemStack,
-        owner: Option<[i32; 4]>,
-        dim: super::Dim,
-        eye: [f64; 3],
-    },
-    PlayerEquip(u128, String, Option<ItemStack>),
-    RecipeBookSettings(
-        JournaledPlayer,
-        PlayerRef,
-        RecipeBookTypeKey,
-        Option<BookFlags>,
-    ),
-    /// An item split off an item entity, dropped where it is (`Block.popResource`'s delay).
-    Spawn([f64; 3], ItemStack),
-    /// The item entity with this id was emptied: removed, unless it holds items again.
-    Emptied(u32),
-    /// A component-only mob equipment write must reach the normal tracker even if the mob is idle.
-    EquipmentSync(u32),
-    /// `LivingEntity.onEquipItem`'s sound and equip/unequip game event, at the entity `who`
-    /// is: what an equipment write through a transaction tells the world only at the root
-    /// commit, so an abort stays quiet (#932).
-    Equip {
-        at: [f64; 3],
-        sound: Option<String>,
-        equips: bool,
-        who: u32,
-    },
-}
-
-impl After {
-    pub fn level_owned(&self) -> bool {
-        matches!(
-            self,
-            Self::Block(_)
-                | Self::BulkBlocks(..)
-                | Self::ConnectionCell(..)
-                | Self::BlockEntityRemoved(_)
-                | Self::DispenseEvent(..)
-                | Self::Changed(_)
-                | Self::ChangedWithoutHook(_)
-                | Self::ChangedHolder { .. }
-                | Self::Capabilities(_)
-                | Self::LevelWrite(_)
-                | Self::PlacementEffect(_)
-                | Self::WitherPattern(..)
-                | Self::UpdatePlacedBlockEntity(..)
-                | Self::FluidWrite(_)
-                | Self::FluidEffects(_)
-                | Self::DispenserDrop { .. }
-                | Self::DispenserFeedback { .. }
-                | Self::BlockGameEvent(..)
-                | Self::DestroyBlockGameEvent { .. }
-                | Self::BlockDropSpawns(..)
-                | Self::Biome(_)
-                | Self::Drop(..)
-                | Self::Spawn(..)
-                | Self::Emptied(_)
-        )
-    }
-}
-
-/// Effects shared by transactional interaction contexts.
-pub enum DeferredEffect {
-    CustomStat {
-        player: u128,
-        key: &'static str,
-        amount: i32,
-    },
-    /// `Player.awardStat` of an item statistic (`used`, `crafted`...) for `item`.
-    ItemStat {
-        player: u128,
-        stat: &'static str,
-        item: std::sync::Arc<str>,
-        amount: i32,
-    },
-    Sound {
-        sound: &'static str,
-        at: [f64; 3],
-        volume: f32,
-        pitch: f32,
-    },
-    /// `PlayerRef::set_statistics` inside a transaction: the counters and their criterion
-    /// scores are replaced together at the root commit.
-    RestoreStatistics(
-        mod_api::PlayerRef,
-        Box<sunrise_gameplay_common::stats::StatValues>,
-    ),
-    ChangeAdvancement {
-        player: mod_api::PlayerRef,
-        id: String,
-        criterion: Option<String>,
-        grant: bool,
-    },
-}
-
-impl Level {
-    /// Keep the first snapshot for this stream. `None` names the frame's own level.
-    pub fn keep_level_random(
-        &mut self,
-        owner: Option<LevelRef>,
-        before: impl FnOnce() -> LegacyRandom,
-    ) {
-        match owner {
-            Some(level) if self.dimension.map(super::Dim::key) != Some(level.dimension()) => {
-                self.parked_level_randoms
-                    .entry(level)
-                    .or_insert_with(before);
-            }
-            _ => {
-                self.level_random.get_or_insert_with(before);
-            }
-        }
-    }
-
-    pub fn keep_bulk_block(&mut self, pos: Pos, state: u32) {
-        self.level_save_gate
-            .get_or_insert_with(sunrise_sim::join_seq::visibility::PassLease::enter);
-        self.blocks
-            .entry(pos)
-            .and_modify(|kept| kept.strict = true)
-            .or_insert(KeptBlock {
-                state: BlockStateId(state),
-                replay: None,
-                strict: true,
-            });
-    }
-
-    pub fn keep_connection_cell(&mut self, pos: Pos, cell: ConnectionCell) {
-        self.connection_groups.entry(pos).or_insert(cell);
-    }
-
-    /// True when every heavy journal field on this frame is empty/none (snapshot journals included), so only `energy_only`
-    /// (and possibly `lifetimes`) may need work at close and the frame can be recycled directly.
-    #[inline]
-    pub fn is_lightweight(&self) -> bool {
-        self.block_entities.is_empty()
-            && self.removed_block_entities.is_empty()
-            && self.saved_pots.is_empty()
-            && self.slots.is_empty()
-            && self.blocks.is_empty()
-            && self.snapshot_journals.is_empty()
-            && !self.capture_placement
-            && self.connection_groups.is_empty()
-            && self.level_random.is_none()
-            && self.parked_level_randoms.is_empty()
-            && self.loot_sequences.is_none()
-            && self.composter_randoms.is_empty()
-            && self.biomes.is_empty()
-            && self.players.is_empty()
-            && self.ender_items.is_empty()
-            && self.player_extra.is_empty()
-            && self.player_books.is_empty()
-            && self.player_health.is_empty()
-            && self.mob_health.is_empty()
-            && self.mob_effects.is_empty()
-            && self.effect_modifiers.is_empty()
-            && self.entities.is_empty()
-            && self.equipment.is_empty()
-            && self.modifier_changes.is_empty()
-            && self.mob_lengths.is_empty()
-            && self.item_entities.is_empty()
-            && self.general_entities.is_empty()
-            && self.orbs.is_empty()
-            && self.stations.is_empty()
-            && self.menus.is_empty()
-            && self.menu_clicks.is_empty()
-            && self.mount_drags.is_empty()
-            && self.mount_replies.is_empty()
-            && self.menu_click_active.is_none()
-            && self.native_menu_slots.is_empty()
-            && self.menu_data.is_empty()
-            && self.board.is_none()
-            && self.attachments.is_empty()
-            && self.save_gate.is_none()
-            && self.level_save_gate.is_none()
-            && self.chunk_marks.is_empty()
-            && self.save_chunks.is_empty()
-            && self.new_maps.is_empty()
-            && self.after.is_empty()
-            && self.actions.is_empty()
-            && self.trades.is_empty()
-            && self.packets.is_none()
-            && self.captured_packets.is_empty()
-            && self.action.is_none()
-            && self.owned_scratch.is_none()
-            && self.scratch_kept.is_empty()
-            && self.travelled.is_empty()
-            && self.departed.is_empty()
-            && self.in_flight.is_empty()
-    }
-
-    /// Merge child energy-only snapshots into this enclosing frame (before whole block entities).
-    #[inline]
-    pub fn merge_energy_only(&mut self, child: &mut HashMap<Pos, KeptEnergy>) {
-        if child.is_empty() {
-            return;
-        }
-        for (pos, kept) in child.drain() {
-            if !self.block_entities.contains_key(&pos) {
-                self.energy_only.entry(pos).or_insert(kept);
-            }
-        }
-    }
-
-    pub fn merge_level_writes(&mut self, child: &mut Self) {
-        self.level_save_gate = self.level_save_gate.take().or(child.level_save_gate.take());
-        self.merge_energy_only(&mut child.energy_only);
-        for (pos, biome) in std::mem::take(&mut child.biomes) {
-            self.biomes.entry(pos).or_insert(biome);
-        }
-        for (pos, cell) in std::mem::take(&mut child.connection_groups) {
-            self.keep_connection_cell(pos, cell);
-        }
-        // Slots before whole entities: a slot the outer transaction already kept the
-        // whole entity of is older there, but one kept whole only by this child is not,
-        // so the child's slot entries go up beside its capture.
-        for ((pos, slot), kept) in std::mem::take(&mut child.slots) {
-            if !self.block_entities.contains_key(&pos) {
-                self.slots.entry((pos, slot)).or_insert(kept);
-            }
-        }
-        for (pos, kept) in std::mem::take(&mut child.block_entities) {
-            self.block_entities.entry(pos).or_insert(kept);
-        }
-        for (pos, tag) in std::mem::take(&mut child.saved_pots) {
-            self.saved_pots.entry(pos).or_insert(tag);
-        }
-        for (pos, removed) in std::mem::take(&mut child.removed_block_entities) {
-            let first = self.removed_block_entities.entry(pos).or_default();
-            if first.is_none() {
-                *first = removed;
-            }
-        }
-        for (pos, block) in std::mem::take(&mut child.blocks) {
-            self.blocks
-                .entry(pos)
-                .and_modify(|kept| {
-                    kept.strict |= block.strict;
-                    if let Some(replay) = block.replay {
-                        if let Some(earlier) = &mut kept.replay {
-                            earlier.flags = merge_block_update_flags(earlier.flags, replay.flags);
-                            earlier.level_host = replay.level_host;
-                            earlier.replay_removal |= replay.replay_removal;
-                            earlier.clear_connection_group |= replay.clear_connection_group;
-                        } else {
-                            kept.replay = Some(replay);
-                        }
-                    }
-                })
-                .or_insert(block);
-        }
-        for (id, kept) in std::mem::take(&mut child.item_entities) {
-            self.item_entities.entry(id).or_default().merge(kept);
-        }
-        for (join, kept) in std::mem::take(&mut child.general_entities) {
-            let first = self.general_entities.entry(join).or_default();
-            first.velocity = first.velocity.or(kept.velocity);
-            first.rotation = first.rotation.or(kept.rotation);
-            first.fall_distance = first.fall_distance.or(kept.fall_distance);
-        }
-        for (chunk, mark) in std::mem::take(&mut child.chunk_marks) {
-            self.chunk_marks.entry(chunk).or_insert(mark);
-        }
-    }
-
-    pub fn keep_player(
-        &mut self,
-        owner: JournaledPlayer,
-        ender_items: &[Option<ItemStack>],
-        player_extra: Option<&sunrise_core::nbt::Tag>,
-        capture: impl FnOnce() -> KeptPlayer,
-    ) {
-        self.ender_items
-            .entry(owner)
-            .or_insert_with(|| ender_items.to_vec());
-        self.player_extra
-            .entry(owner)
-            .or_insert_with(|| player_extra.cloned());
-        self.players.entry(owner).or_insert_with(capture);
-    }
-
-    /// Keeps chested mob `id`'s item list's length, `len`, before `entity_slots` grows it, if
-    /// this transaction hasn't yet.
-    pub fn keep_mob_length(&mut self, dim: Dim, id: u32, len: usize) {
-        self.mob_lengths.entry((dim, id)).or_insert(len);
-    }
-
-    /// Keep a resolved equipment row at its first write in this transaction.
-    /// `mob_gear` is absent for a stand; a mob's overlay may itself be absent.
-    pub fn keep_equipment(
-        &mut self,
-        dim: Dim,
-        id: u32,
-        equipment: &Equipment,
-        mob_gear: Option<&Option<Box<Gear>>>,
-    ) {
-        self.equipment.entry((dim, id)).or_insert_with(|| {
-            let slots = Box::new(equipment.clone());
-            match mob_gear {
-                Some(gear) => KeptEquipment::Mob {
-                    slots,
-                    gear: gear.clone(),
-                },
-                None => KeptEquipment::Stand(slots),
-            }
-        });
-    }
-}
-
 pub enum StorageSettlement {
     Committed(Option<scratch::Scratch>),
     Aborted,
@@ -1365,7 +814,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             .unwrap()
             .after
             .iter()
-            .filter(|after| matches!(after, After::Payload(_)))
+            .filter(|tagged| matches!(tagged.after, After::Payload(_)))
             .count()
     }
     /// Pending item-stat effects in the innermost transaction (before publication).
@@ -1376,7 +825,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             .unwrap()
             .after
             .iter()
-            .filter(|after| matches!(after, After::Effect(DeferredEffect::ItemStat { .. })))
+            .filter(|tagged| matches!(tagged.after, After::Effect(DeferredEffect::ItemStat { .. })))
             .count()
     }
 
@@ -1394,14 +843,9 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             let potions = self.potions.thrown.len();
             let common = self.common_mut();
             let parent_attachment_query_scope = common.transactions.attachment_query_scopes.enter();
-            let mut level = common.transactions.free_levels.pop().unwrap_or_default();
-            level.frame = Some(frame);
-            level.parent_attachment_query_scope = parent_attachment_query_scope;
-            level.dimension = Some(lp.common.lv.dim());
-            level.packets = sunrise_sim::lan::conn::transaction_packets::Scope::nested();
-            level.lifetimes.mark = mark;
-            level.lifetimes.potions = potions;
-            common.transactions.push(level);
+            common
+                .transactions
+                .open_frame(frame, parent_attachment_query_scope, mark, potions);
             for slot in &common.transactions.retained_original_attachments {
                 slot.lock()
                     .unwrap_or_else(|e| e.into_inner())
@@ -1424,7 +868,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             let at = self
                 .transactions
                 .iter()
-                .rposition(|level| level.frame == Some(frame))?;
+                .rposition(|open| open.frame == Some(frame))?;
             if self.transactions.len() > at + 1 {
                 log::warn!("Sunrise: aborted a transaction left open inside the one being closed");
             }
@@ -1568,16 +1012,6 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             None => TransactionLifecycle::Open,
         }
     }
-    fn current_transaction_is_here(&self, lp: &crate::game::Turn<Self::TurnSide>) -> bool {
-        self.transactions
-            .last()
-            .is_some_and(|frame| frame.dimension == Some(lp.common.lv.dim()))
-    }
-    fn has_level_transaction(&self, lp: &crate::game::Turn<Self::TurnSide>) -> bool {
-        self.transactions
-            .iter()
-            .any(|level| level.dimension == Some(lp.common.lv.dim()))
-    }
     /// Closes the innermost transaction, delegating to the active role's handler.
     fn close_storage_transaction(
         &mut self,
@@ -1605,26 +1039,22 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         lp: &mut crate::game::Turn<Self::TurnSide>,
         pos: [i32; 3],
     ) -> sunrise_core::random::LegacyRandom {
-        let epoch = self.native_lifecycle.epoch();
-        if self.transactions.composter_epoch != epoch {
-            self.clear_composter_randoms();
-            self.transactions.composter_epoch = epoch;
-        }
-        let chunk = (lp.common.lv.dim().key(), (pos[0] >> 4, pos[2] >> 4));
-        let key = (pos[0], pos[1], pos[2]);
-        let random = self
-            .transactions
+        let chunk = (pos[0] >> 4, pos[2] >> 4);
+        let at = (pos[0], pos[1], pos[2]);
+        let random = lp
+            .common
+            .lv
             .composter_randoms
-            .entry(chunk)
-            .or_default()
-            .remove(&key)
+            .get_mut(&chunk)
+            .and_then(|streams| streams.remove(&at))
             .unwrap_or_else(|| (*lp.common.lv.world.random).clone());
-        if let Some(level) = self.transactions.last_mut() {
-            level
+        let key = LevelKey::of(&lp.common.lv);
+        if let Some(journal) = self.common_mut().transactions.level_mut(key) {
+            journal
                 .composter_randoms
                 .entry(chunk)
                 .or_default()
-                .entry(key)
+                .entry(at)
                 .or_insert_with(|| random.clone());
         }
         random
@@ -1636,40 +1066,35 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         pos: [i32; 3],
         random: sunrise_core::random::LegacyRandom,
     ) {
-        let common = self.common_mut();
-        common
-            .transactions
+        lp.common
+            .lv
             .composter_randoms
-            .entry((lp.common.lv.dim().key(), (pos[0] >> 4, pos[2] >> 4)))
+            .entry((pos[0] >> 4, pos[2] >> 4))
             .or_default()
             .insert((pos[0], pos[1], pos[2]), random);
     }
 
-    /// Retire only an unloading chunk's cached owners and their pending savepoints.
+    /// Retire an unloading chunk's pending composter savepoints; the live streams go with the level's storage.
     fn forget_composter_chunk(&mut self, dimension: mod_api::DimensionKey, chunk: [i32; 2]) {
-        let key = (dimension, (chunk[0], chunk[1]));
-        self.transactions.composter_randoms.remove(&key);
-        for level in &mut self.transactions.levels {
-            level.composter_randoms.remove(&key);
-        }
-    }
-
-    fn clear_composter_randoms(&mut self) {
-        self.transactions.composter_epoch = None;
-        self.transactions.composter_randoms.clear();
-        for level in &mut self.transactions.levels {
-            level.composter_randoms.clear();
+        let chunk = (chunk[0], chunk[1]);
+        for frame in self.transactions.iter_mut() {
+            for journal in frame.levels.iter_mut() {
+                if journal.key.dim.key() == dimension {
+                    journal.composter_randoms.remove(&chunk);
+                }
+            }
         }
     }
     /// Keeps a pot's saved item and loot metadata until its level commits.
     fn journal_saved_pot(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: Pos) {
+        let key = LevelKey::of(&lp.common.lv);
         let common = self.common_mut();
         common.transactions.writes = common.transactions.writes.wrapping_add(1);
-        if let Some(level) = entities::open_in(&mut common.transactions, lp.common.lv.dim()) {
-            level.saved_pots.entry(pos).or_insert_with(|| {
+        if let Some(journal) = common.transactions.level_mut(key) {
+            journal.saved_pots.entry(pos).or_insert_with(|| {
                 super::spill_common::saved_entity(&lp.common.lv.world, [pos.0, pos.1, pos.2])
             });
-            level
+            journal
                 .level_save_gate
                 .get_or_insert_with(sunrise_sim::join_seq::visibility::PassLease::enter);
         }
@@ -1699,8 +1124,8 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// original row in `block_entities`, marks `removed_block_entities` with a `None` sentinel
     /// without overwriting any earlier `Some(row)` queued for `preRemoveSideEffects` replay,
     /// and queues the deferred `setRemoved` effects to run at root commit.
-    /// Returns `true` if a transaction is open in the current dimension (effects deferred),
-    /// or `false` if outside a transaction (caller runs effects immediately).
+    /// Returns `true` if a transaction is open (effects deferred), or `false` if outside a
+    /// transaction (caller runs effects immediately).
     fn journal_explicit_remove_block_entity(
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
@@ -1708,12 +1133,18 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         effects: RemovedBlockEntityEffects,
     ) -> bool {
         self.journal_block_entity(lp, pos);
+        let key = LevelKey::of(&lp.common.lv);
         let common = self.common_mut();
-        let Some(level) = entities::open_in(&mut common.transactions, lp.common.lv.dim()) else {
+        let Some(frame) = common.transactions.last_mut() else {
             return false;
         };
-        level.removed_block_entities.entry(pos).or_insert(None);
-        level.after.push(After::BlockEntityRemoved(effects));
+        frame
+            .levels
+            .entry(key)
+            .removed_block_entities
+            .entry(pos)
+            .or_insert(None);
+        frame.push_after(AfterAt::Level(key), After::BlockEntityRemoved(effects));
         true
     }
     /// Hides the block entity from tentative reads. The first-write journal can undo all edits;
@@ -1724,35 +1155,30 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         pos: Pos,
     ) {
         self.journal_block_entity(lp, pos);
+        let key = LevelKey::of(&lp.common.lv);
         let common = self.common_mut();
-        let Some(level) = entities::open_in(&mut common.transactions, lp.common.lv.dim()) else {
+        let Some(journal) = common.transactions.level_mut(key) else {
             lp.common.lv.world.block_entities.remove(&pos);
             return;
         };
-        if let Some(After::Block(step)) = level.after.last_mut()
-            && step.pos == pos
-        {
-            step.removed = Some(ReplayEntity::take(&mut lp.common.lv.world, pos));
-        } else {
-            let removed = take_replay_row(&mut lp.common.lv.world, pos);
-            let first = level.removed_block_entities.entry(pos).or_default();
-            if first.is_none() {
-                *first = removed;
-            }
+        let removed = take_replay_row(&mut lp.common.lv.world, pos);
+        let first = journal.removed_block_entities.entry(pos).or_default();
+        if first.is_none() {
+            *first = removed;
         }
     }
     /// How many block entities the open transactions keep whole, and how many single slots:
     /// what a test reads to tell a slot journal from a whole capture without timing it.
     #[cfg(any(test, feature = "test-support"))]
     fn journal_kept(&self) -> (usize, usize) {
-        self.transactions
-            .iter()
-            .fold((0, 0), |(whole, slots), level| {
+        self.transactions.iter().fold((0, 0), |acc, frame| {
+            frame.levels.iter().fold(acc, |(whole, slots), journal| {
                 (
-                    whole + level.block_entities.len(),
-                    slots + level.slots.len(),
+                    whole + journal.block_entities.len(),
+                    slots + journal.slots.len(),
                 )
             })
+        })
     }
     /// Keeps item slot `slot` of the block entity at `pos` as it is, if a transaction is open
     /// and keeps neither it nor the whole entity yet. Only for a write that changes that slot
@@ -1766,6 +1192,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         pos: Pos,
         slot: usize,
     ) {
+        let key = LevelKey::of(&lp.common.lv);
         let common = self.common_mut();
         common.transactions.writes = common.transactions.writes.wrapping_add(1);
         let entity = lp.common.lv.world.block_entities.get(&pos);
@@ -1775,16 +1202,19 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         {
             return self.journal_block_entity(lp, pos);
         }
-        let Some(level) = entities::open_in(&mut common.transactions, lp.common.lv.dim()) else {
+        let Some(journal) = common.transactions.level_mut(key) else {
             return;
         };
-        if level.block_entities.contains_key(&pos) {
+        if journal.block_entities.contains_key(&pos) {
             return;
         }
-        level.slots.entry((pos, slot)).or_insert_with(|| KeptSlot {
-            stack: entity.and_then(|entity| entity.slots()[slot].clone()),
-            generation: lp.common.lv.world.block_entities.generation(&pos),
-        });
+        journal
+            .slots
+            .entry((pos, slot))
+            .or_insert_with(|| KeptSlot {
+                stack: entity.and_then(|entity| entity.slots()[slot].clone()),
+                generation: lp.common.lv.world.block_entities.generation(&pos),
+            });
     }
     /// Keeps the inventory of `uuid` on its first write in the open frame.
     fn journal_player(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, uuid: u128) {
@@ -1800,8 +1230,8 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     }
 
     fn journal_mount_drag(&mut self, window: MountClickWindow, before: QuickCraftDrag) {
-        if let Some(level) = self.transactions.last_mut() {
-            level.mount_drags.entry(window).or_insert(before);
+        if let Some(frame) = self.transactions.last_mut() {
+            frame.mount_drags.entry(window).or_insert(before);
         }
     }
 
@@ -1814,22 +1244,22 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// transaction that writes none pays nothing. An abort puts it back.
     fn journal_scoreboard(&mut self) {
         let common = self.common_mut();
-        let Some(level) = common.transactions.last_mut() else {
+        let Some(frame) = common.transactions.last_mut() else {
             return;
         };
-        if level.board.is_none() {
-            level.board = Some(common.score.board.clone());
+        if frame.board.is_none() {
+            frame.board = Some(common.score.board.clone());
         }
     }
     /// Keeps the slots at their first write. Equipment collection records any
     /// actual modifier edits separately; a quiet edit does not run it.
     fn journal_equipment(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, id: u32) {
+        let key = LevelKey::of(&lp.common.lv);
         let common = self.common_mut();
-        let dim = lp.common.lv.dim();
-        let Some(level) = common.transactions.last_mut() else {
+        let Some(journal) = common.transactions.level_mut(key) else {
             return;
         };
-        if level.equipment.contains_key(&(dim, id)) {
+        if journal.equipment.contains_key(&id) {
             return;
         }
         if let Some(mob) = lp
@@ -1840,7 +1270,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             .iter()
             .find(|m| m.core.id == id && !m.removed)
         {
-            level.keep_equipment(dim, id, &mob.extra.equipment, Some(&mob.extra.gear));
+            journal.keep_equipment(id, &mob.extra.equipment, Some(&mob.extra.gear));
         } else if let Some(stand) = lp
             .common
             .lv
@@ -1849,7 +1279,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             .iter()
             .find(|a| a.core.id == id)
         {
-            level.keep_equipment(dim, id, &stand.equipment, None);
+            journal.keep_equipment(id, &stand.equipment, None);
         }
     }
     /// `drop_plain` by the player whose state is in `Game` now, `uuid`: at once, or at the root
@@ -1861,7 +1291,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         stack: ItemStack,
     ) {
         match self.transactions.last_mut() {
-            Some(level) => level.after.push(After::PlayerDrop(uuid, stack)),
+            Some(frame) => frame.push_global(After::PlayerDrop(uuid, stack)),
             None => {
                 self.drop_plain(lp, stack);
             }
@@ -1877,9 +1307,9 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         pos: [i32; 3],
         edit: CellEdit,
     ) -> bool {
+        let level = LevelKey::of(&lp.common.lv);
         let common = self.common_mut();
-        let dim = lp.common.lv.dim();
-        let Some(level) = entities::open_in(&mut common.transactions, dim) else {
+        let Some(frame) = common.transactions.last_mut() else {
             return lp
                 .common
                 .lv
@@ -1894,13 +1324,13 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             .world
             .edit_connection_cell_stored(pos[0], pos[1], pos[2], edit);
         if changed {
-            level.keep_connection_cell(key, old);
-            level.after.push(After::ConnectionCell(key, edit));
+            frame.levels.entry(level).keep_connection_cell(key, old);
+            frame.push_after(AfterAt::Level(level), After::ConnectionCell(key, edit));
         }
         changed
     }
-    /// Sets the block at `pos` to `state`. In a transaction, stored only, keeping the old
-    /// state, and set with its updates at the root commit; otherwise at once
+    /// Sets the block at `pos` to `state`. In a transaction, written to storage in place, keeping
+    /// the old state, and published with its updates at the root commit; otherwise at once
     /// (`Level.setBlock`).
     fn journal_set_block(
         &mut self,
@@ -1916,7 +1346,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             false,
         )
     }
-    /// The root commit replays one write per position with the combined update flags.
+    /// The root commit publishes one write per position with the combined update flags.
     fn journal_set_block_flags(
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
@@ -1925,11 +1355,16 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         flags: i32,
         level_host: bool,
     ) -> bool {
-        let placement = self.captures_placement(lp);
-        let common = self.common_mut();
-        let Some(level) = entities::open_in(&mut common.transactions, lp.common.lv.dim()) else {
+        if self.transactions.is_empty() {
             return self.level_set_with_flags(lp, pos, state, flags).is_ok();
-        };
+        }
+        let level = LevelKey::of(&lp.common.lv);
+        let placement = self.captures_placement(level);
+        let common = self.common_mut();
+        let frame = common
+            .transactions
+            .last_mut()
+            .expect("a transaction is open");
         let key = (pos[0], pos[1], pos[2]);
         let old = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let clears_group = !common.res.behaviours().keeps_block_entity(old, state);
@@ -1950,7 +1385,8 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
                 ConnectionCell::default(),
             );
         }
-        let block = level.blocks.entry(key).or_insert(KeptBlock {
+        let journal = frame.levels.entry(level);
+        let block = journal.blocks.entry(key).or_insert(KeptBlock {
             state: old,
             replay: None,
             strict: false,
@@ -1967,23 +1403,26 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         replay.level_host = level_host;
         replay.clear_connection_group |= clears_group;
         if let Some(cell) = old_cell {
-            level.keep_connection_cell(key, cell);
+            journal.keep_connection_cell(key, cell);
         }
-        level.after.push(After::Block(BlockStep {
-            pos: key,
-            to: state,
-            replay: step,
-            removed: None,
-            placement,
-            creation: BlockEntityCreation::Live,
-        }));
+        frame.push_after(
+            AfterAt::Level(level),
+            After::Block(BlockStep {
+                pos: key,
+                to: state,
+                replay: step,
+                placement,
+                creation: BlockEntityCreation::Unstaged,
+            }),
+        );
         true
     }
     /// Hide a replaced block entity from staged reads, without dropping its
     /// contents until the real write. Fluid pickup/pour instead rolls its own
     /// drops against the old entity before journalling the removal.
     fn journal_block_replacement(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: Pos) {
-        let placement = self.captures_placement(lp)
+        let level = LevelKey::of(&lp.common.lv);
+        let placement = self.captures_placement(level)
             || lp
                 .common
                 .lv
@@ -1998,21 +1437,29 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             self.side_tx_invalidate_placement_hopper(lp, pos);
         }
         let common = self.common_mut();
-        let Some(level) = entities::open_in(&mut common.transactions, lp.common.lv.dim()) else {
+        let Some(frame) = common.transactions.last_mut() else {
             return;
         };
-        if let Some(After::Block(step)) = level.after.last_mut() {
+        if let Some(Tagged {
+            at: AfterAt::Level(at),
+            after: After::Block(step),
+        }) = frame.after.last_mut()
+            && *at == level
+            && step.pos == pos
+        {
             step.replay.replay_removal = true;
         }
-        if let Some(replay) = level
-            .blocks
-            .get_mut(&pos)
+        if let Some(replay) = frame
+            .levels
+            .get_mut(level)
+            .and_then(|journal| journal.blocks.get_mut(&pos))
             .and_then(|block| block.replay.as_mut())
         {
             replay.replay_removal = true;
         }
     }
 
+    /// Stages the block entity of the block just written at `pos`; the write must be the last one queued.
     fn journal_stage_block_entity(
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
@@ -2028,30 +1475,40 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
                 .forget_block_entity_source_unmodified(pos);
             lp.common.lv.world.block_entities.insert(pos, entity);
         }
-        let common = self.common_mut();
+        let level = LevelKey::of(&lp.common.lv);
         let generation = lp.common.lv.world.block_entities.generation(&pos);
-        let level = entities::open_in(&mut common.transactions, lp.common.lv.dim()).unwrap();
-        let Some(After::Block(step)) = level.after.last_mut() else {
-            unreachable!("factory staging follows the journaled block write");
+        let common = self.common_mut();
+        let staged = common
+            .transactions
+            .last_mut()
+            .and_then(|frame| frame.after.last_mut());
+        let Some(Tagged {
+            at: AfterAt::Level(at),
+            after: After::Block(step),
+        }) = staged
+        else {
+            debug_assert!(false, "factory staging follows the journaled block write");
+            log::error!("Sunrise: block entity staged without its block write at {pos:?}");
+            return;
         };
-        debug_assert_eq!(step.pos, pos);
-        step.creation = BlockEntityCreation::Staged {
-            generation,
-            entity: ReplayEntity::default(),
-        };
+        debug_assert!(*at == level && step.pos == pos);
+        step.creation = BlockEntityCreation::Staged { generation };
     }
 
     fn begin_placement_capture(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
-        let common = self.common_mut();
-        entities::open_in(&mut common.transactions, lp.common.lv.dim())
-            .unwrap()
-            .capture_placement = true;
+        let key = LevelKey::of(&lp.common.lv);
+        if let Some(journal) = self.common_mut().transactions.level_mut(key) {
+            journal.capture_placement = true;
+        }
     }
 
-    fn captures_placement(&self, lp: &crate::game::Turn<Self::TurnSide>) -> bool {
-        self.transactions
-            .iter()
-            .any(|frame| frame.dimension == Some(lp.common.lv.dim()) && frame.capture_placement)
+    fn captures_placement(&self, level: LevelKey) -> bool {
+        self.transactions.iter().any(|frame| {
+            frame
+                .levels
+                .get(level)
+                .is_some_and(|journal| journal.capture_placement)
+        })
     }
 
     /// Snapshot each cell in first-write order, with its state as the listener will see it.
@@ -2059,9 +1516,12 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
     ) -> Vec<(BlockPos, BlockStateId)> {
+        let level = LevelKey::of(&lp.common.lv);
         let common = self.common_mut();
-        let level = entities::open_in(&mut common.transactions, lp.common.lv.dim()).unwrap();
-        level.capture_placement = false;
+        let Some(frame) = common.transactions.last_mut() else {
+            return Vec::new();
+        };
+        frame.levels.entry(level).capture_placement = false;
         let mut seen = sunrise_level::fast_hash::FxHashSet::default();
         let mut writes = Vec::new();
         let mut keep = |(x, y, z)| {
@@ -2069,8 +1529,11 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
                 writes.push((BlockPos::new(x, y, z), lp.common.lv.world.block(x, y, z)));
             }
         };
-        for after in &level.after {
-            match after {
+        for tagged in &frame.after {
+            if tagged.at != AfterAt::Level(level) {
+                continue;
+            }
+            match &tagged.after {
                 After::Block(step) => keep(step.pos),
                 After::BulkBlocks(_, _, _, steps) => steps.keys().copied().for_each(&mut keep),
                 _ => {}
@@ -2085,31 +1548,36 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         pos: Pos,
         generation: u64,
     ) -> bool {
-        self.has_journaled_block_entity_creation(lp, pos, generation, true)
+        self.has_journaled_block_entity_creation(LevelKey::of(&lp.common.lv), pos, generation, true)
     }
 
     fn has_journaled_block_entity_creation(
         &self,
-        lp: &crate::game::Turn<Self::TurnSide>,
+        level: LevelKey,
         pos: Pos,
         generation: u64,
         placement_only: bool,
     ) -> bool {
         self.transactions.iter().any(|frame| {
-            frame.dimension == Some(lp.common.lv.dim())
-                && frame.blocks.contains_key(&pos)
-                && frame.after.iter().rev().any(|after| match after {
-                    After::Block(step) => {
-                        step.pos == pos
-                            && (!placement_only || step.placement)
-                            && matches!(step.creation, BlockEntityCreation::Staged {
-                            generation: Some(created), ..
-                        } if created == generation)
-                    }
-                    After::BulkBlocks(_, _, _, steps) if !placement_only => steps
-                        .get(&pos)
-                        .is_some_and(|step| step.created_generation == Some(generation)),
-                    _ => false,
+            frame
+                .levels
+                .get(level)
+                .is_some_and(|journal| journal.blocks.contains_key(&pos))
+                && frame.after.iter().rev().any(|tagged| {
+                    tagged.at == AfterAt::Level(level)
+                        && match &tagged.after {
+                            After::Block(step) => {
+                                step.pos == pos
+                                    && (!placement_only || step.placement)
+                                    && matches!(step.creation, BlockEntityCreation::Staged {
+                                        generation: Some(created),
+                                    } if created == generation)
+                            }
+                            After::BulkBlocks(_, _, _, steps) if !placement_only => steps
+                                .get(&pos)
+                                .is_some_and(|step| step.created_generation == Some(generation)),
+                            _ => false,
+                        }
                 })
         })
     }
@@ -2121,7 +1589,12 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         pos: Pos,
     ) -> bool {
         if let Some(generation) = lp.common.lv.world.block_entities.generation(&pos)
-            && self.has_journaled_block_entity_creation(lp, pos, generation, false)
+            && self.has_journaled_block_entity_creation(
+                LevelKey::of(&lp.common.lv),
+                pos,
+                generation,
+                false,
+            )
         {
             self.after_commit(lp, After::UpdatePlacedBlockEntity(pos, generation));
             return true;
@@ -2147,22 +1620,9 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         lp: &mut crate::game::Turn<Self::TurnSide>,
         before: impl FnOnce(&LegacyRandom) -> LegacyRandom,
     ) {
-        let owner = match self.transactions.last() {
-            None => return,
-            Some(frame) if frame.dimension == Some(lp.common.lv.dim()) => None,
-            Some(_) => {
-                let Some(epoch) = self.native_lifecycle.epoch() else {
-                    return;
-                };
-                let Some(level_ref) = self.side_active_level_ref(lp, epoch) else {
-                    return;
-                };
-                Some(level_ref)
-            }
-        };
-        let common = self.common_mut();
-        if let Some(frame) = common.transactions.last_mut() {
-            frame.keep_level_random(owner, || before(&lp.common.lv.world.random));
+        let key = LevelKey::of(&lp.common.lv);
+        if let Some(journal) = self.common_mut().transactions.level_mut(key) {
+            journal.keep_level_random(|| before(&lp.common.lv.world.random));
         }
     }
     fn journal_orb_merge(
@@ -2171,9 +1631,9 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         join: sunrise_sim::join_seq::JoinSeq,
         fields: (i32, u32, i32),
     ) {
-        let dim = lp.common.lv.dim();
-        if let Some(level) = self.transactions.last_mut() {
-            level.orbs.entry((dim, join)).or_insert(fields);
+        let key = LevelKey::of(&lp.common.lv);
+        if let Some(journal) = self.transactions.level_mut(key) {
+            journal.orbs.entry(join).or_insert(fields);
         }
     }
     fn journal_station_click(
@@ -2182,8 +1642,8 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         owner: decision::MenuId,
         station: &super::lan_menu_data::GuestStation,
     ) {
-        if let Some(level) = self.transactions.last_mut() {
-            level
+        if let Some(frame) = self.transactions.last_mut() {
+            frame
                 .stations
                 .entry((conn, owner))
                 .or_insert_with(|| station.clone());
@@ -2196,11 +1656,11 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         pos: [i32; 3],
         old: u16,
     ) {
-        let dim = lp.common.lv.dim();
-        if let Some(level) = entities::open_in(&mut self.transactions, dim) {
-            level
+        let key = LevelKey::of(&lp.common.lv);
+        if let Some(journal) = self.transactions.level_mut(key) {
+            journal
                 .biomes
-                .entry((dim, (pos[0] >> 2, pos[1] >> 2, pos[2] >> 2)))
+                .entry((pos[0] >> 2, pos[1] >> 2, pos[2] >> 2))
                 .or_insert(old);
         }
     }
@@ -2209,15 +1669,10 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
         chunk: (i32, i32),
-        scope: SaveChunkScope,
     ) {
-        let dim = lp.common.lv.dim();
-        let level = match scope {
-            SaveChunkScope::Level => entities::open_in(&mut self.transactions, dim),
-            SaveChunkScope::Transaction => self.transactions.last_mut(),
-        };
-        if let Some(level) = level {
-            level.save_chunks.insert((dim, chunk, scope));
+        let key = LevelKey::of(&lp.common.lv);
+        if let Some(journal) = self.transactions.level_mut(key) {
+            journal.save_chunks.insert(chunk);
         }
     }
     /// Queue a reusable interaction effect for the outermost successful commit.
@@ -2256,20 +1711,16 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         );
     }
 
-    /// Runs `after` at once, or at the root commit inside a transaction.
+    /// Runs `after` at once, or at the root commit inside a transaction, in the level in place unless it names its own.
     fn after_commit(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, after: After) {
         let after = match after {
             After::Changed(pos) => self.side_tx_container_change_effect(lp, pos, None),
             after => after,
         };
+        let key = LevelKey::of(&lp.common.lv);
         let common = self.common_mut();
-        let frame = if after.level_owned() {
-            entities::open_in(&mut common.transactions, lp.common.lv.dim())
-        } else {
-            common.transactions.last_mut()
-        };
-        match frame {
-            Some(level) => level.after.push(after),
+        match common.transactions.last_mut() {
+            Some(frame) => frame.queue(key, after),
             None => self.side_tx_run_after(lp, after),
         }
     }
@@ -2277,14 +1728,14 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         self.transactions
             .iter()
             .rev()
-            .find_map(|level| level.menu_data.get(&key).copied())
+            .find_map(|frame| frame.menu_data.get(&key).copied())
     }
 
     fn journal_menu_data(&mut self, key: (u32, u64, usize), value: i32) -> bool {
-        let Some(level) = self.transactions.last_mut() else {
+        let Some(frame) = self.transactions.last_mut() else {
             return false;
         };
-        level.menu_data.insert(key, value);
+        frame.menu_data.insert(key, value);
         true
     }
 }

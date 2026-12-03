@@ -8,7 +8,7 @@ fn with_server_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_
     let g = fixture.game_mut();
     g.with_turn(|g, lp| {
         g.options.dedicated = Some(Vec::new());
-        lp.common.lv.world = World::new(g.res.facts().air, 1);
+        g.replace_world_for_test(lp, World::new(g.res.facts().air, 1));
         // The guests' copy of a level event is recorded only while capturing.
         g.server.audio_capture_active = true;
     });

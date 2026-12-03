@@ -2,6 +2,7 @@
 use super::*;
 use crate::game::native_hooks::fire;
 use serde_json::{Value, json};
+use sunrise_gameplay_common::game::transactions::LevelKey;
 
 impl crate::game::ServerGame<'_> {
     #[inline(always)]
@@ -39,24 +40,6 @@ impl crate::game::ServerGame<'_> {
             self.flush_lan_particles();
             self.flush_native_sounds(lp);
         }
-    }
-
-    pub(in crate::game) fn server_set_block_live(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        pos: [i32; 3],
-        state: BlockStateId,
-        flags: i32,
-        create_entity: bool,
-    ) -> bool {
-        self.server_set_block_live_with_entity(
-            lp,
-            pos,
-            state,
-            flags,
-            create_entity,
-            sunrise_gameplay_common::game::transactions::BlockEntityCreation::Live,
-        )
     }
 
     pub(in crate::game) fn server_update_chunk_tickets(
@@ -173,15 +156,22 @@ impl crate::game::ServerGame<'_> {
         id: u32,
     ) {
         self.common.transactions.writes = self.common.transactions.writes.wrapping_add(1);
-        if self.common.transactions.is_empty() {
+        if self.common.transactions.frames.is_empty() {
             return;
         }
-        let dim = lp.common.lv.dim();
-        let Some(slots) = self.edit_entity_slots(lp, id, |slots, _| slots.to_vec()) else {
+        let key = LevelKey::of(&lp.common.lv);
+        let Some(kept) = crate::game::entity_server::raw_entity_slots_mut(
+            &mut lp.common.lv,
+            id,
+            |slots, loot| sunrise_gameplay_common::game::transactions::KeptEntitySlots {
+                slots: slots.clone(),
+                loot: loot.clone(),
+            },
+        ) else {
             return;
         };
-        if let Some(level) = self.common.transactions.last_mut() {
-            level.entities.entry((dim, id)).or_insert(slots);
+        if let Some(journal) = self.common.transactions.level_mut(key) {
+            journal.entities.entry(id).or_insert(kept);
         }
     }
 
