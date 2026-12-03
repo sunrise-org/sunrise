@@ -1,0 +1,289 @@
+//! A generational slab: values named by [`PlayerKey`], where a stale key finds nothing.
+use super::PlayerKey;
+use std::num::NonZeroU32;
+
+/// No slot is free and every index is taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SlabFull;
+
+enum Slot<T> {
+    Vacant {
+        generation: NonZeroU32,
+        next_free: Option<u32>,
+    },
+    /// Its generation ran out: the slot is never reused, so no key ever repeats.
+    Retired,
+    Live {
+        generation: NonZeroU32,
+        value: T,
+    },
+}
+
+/// Values by key. Lookups are a bounds check and a generation compare; steady-state inserts and
+/// removes reuse freed slots and do not allocate.
+pub struct PlayerStore<T> {
+    slots: Vec<Slot<T>>,
+    free: Option<u32>,
+    live: u32,
+}
+
+impl<T> Default for PlayerStore<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T> PlayerStore<T> {
+    pub const fn new() -> Self {
+        Self {
+            slots: Vec::new(),
+            free: None,
+            live: 0,
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.live as usize
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.live == 0
+    }
+
+    pub fn insert(&mut self, value: T) -> Result<PlayerKey, SlabFull> {
+        if let Some(index) = self.free {
+            let Slot::Vacant {
+                generation,
+                next_free,
+            } = self.slots[index as usize]
+            else {
+                unreachable!("the free list holds vacant slots");
+            };
+            self.free = next_free;
+            self.slots[index as usize] = Slot::Live { generation, value };
+            self.live += 1;
+            return Ok(PlayerKey::from_parts(index, generation));
+        }
+        let index = u32::try_from(self.slots.len())
+            .ok()
+            .filter(|&index| index != u32::MAX)
+            .ok_or(SlabFull)?;
+        let generation = NonZeroU32::MIN;
+        self.slots.push(Slot::Live { generation, value });
+        self.live += 1;
+        Ok(PlayerKey::from_parts(index, generation))
+    }
+
+    /// The value of `key`, or `None` when it was removed, whatever now sits in its slot.
+    pub fn remove(&mut self, key: PlayerKey) -> Option<T> {
+        self.get(key)?;
+        let index = key.index();
+        let slot = &mut self.slots[index as usize];
+        let Slot::Live { generation, .. } = *slot else {
+            unreachable!("checked live above");
+        };
+        let next = match generation.checked_add(1) {
+            Some(generation) => Slot::Vacant {
+                generation,
+                next_free: self.free,
+            },
+            None => Slot::Retired,
+        };
+        let Slot::Live { value, .. } = std::mem::replace(slot, next) else {
+            unreachable!("checked live above");
+        };
+        if !matches!(slot, Slot::Retired) {
+            self.free = Some(index);
+        }
+        self.live -= 1;
+        Some(value)
+    }
+
+    pub fn get(&self, key: PlayerKey) -> Option<&T> {
+        match self.slots.get(key.index() as usize)? {
+            Slot::Live { generation, value } if *generation == key.generation() => Some(value),
+            _ => None,
+        }
+    }
+
+    pub fn get_mut(&mut self, key: PlayerKey) -> Option<&mut T> {
+        match self.slots.get_mut(key.index() as usize)? {
+            Slot::Live { generation, value } if *generation == key.generation() => Some(value),
+            _ => None,
+        }
+    }
+
+    /// Distinct live keys' values at once; `None` if any key is stale or two are the same.
+    pub fn get_disjoint_mut<const N: usize>(
+        &mut self,
+        keys: [PlayerKey; N],
+    ) -> Option<[&mut T; N]> {
+        for (at, key) in keys.iter().enumerate() {
+            self.get(*key)?;
+            if keys[..at].contains(key) {
+                return None;
+            }
+        }
+        let slots = self
+            .slots
+            .get_disjoint_mut(keys.map(|key| key.index() as usize))
+            .ok()?;
+        Some(slots.map(|slot| match slot {
+            Slot::Live { value, .. } => value,
+            _ => unreachable!("checked live above"),
+        }))
+    }
+
+    pub fn contains(&self, key: PlayerKey) -> bool {
+        self.get(key).is_some()
+    }
+
+    /// Live values in slot order.
+    pub fn iter(&self) -> impl Iterator<Item = (PlayerKey, &T)> {
+        self.slots
+            .iter()
+            .enumerate()
+            .filter_map(|(index, slot)| match slot {
+                Slot::Live { generation, value } => {
+                    Some((PlayerKey::from_parts(index as u32, *generation), value))
+                }
+                _ => None,
+            })
+    }
+
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (PlayerKey, &mut T)> {
+        self.slots
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(index, slot)| match slot {
+                Slot::Live { generation, value } => {
+                    Some((PlayerKey::from_parts(index as u32, *generation), value))
+                }
+                _ => None,
+            })
+    }
+
+    /// Frees every live slot as `remove` does, so every key issued so far finds nothing.
+    pub fn clear(&mut self) {
+        let keys: Vec<PlayerKey> = self.iter().map(|(key, _)| key).collect();
+        for key in keys {
+            self.remove(key);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_value_is_found_by_its_key_until_removed() {
+        let mut store = PlayerStore::new();
+        assert!(store.is_empty());
+        let a = store.insert("a").unwrap();
+        let b = store.insert("b").unwrap();
+        assert_eq!(
+            (store.len(), store.get(a), store.get(b)),
+            (2, Some(&"a"), Some(&"b"))
+        );
+        *store.get_mut(b).unwrap() = "bb";
+        assert_eq!(store.remove(b), Some("bb"));
+        assert_eq!(
+            (store.len(), store.get(b), store.contains(a)),
+            (1, None, true)
+        );
+    }
+
+    #[test]
+    fn a_removed_key_stays_refused_after_its_slot_is_reused() {
+        let mut store = PlayerStore::new();
+        let old = store.insert(1).unwrap();
+        assert_eq!(store.remove(old), Some(1));
+        let new = store.insert(2).unwrap();
+        assert_eq!(new.index(), old.index());
+        assert_ne!(new, old);
+        assert_eq!(store.get(old), None);
+        assert_eq!(store.get_mut(old), None);
+        assert_eq!(store.remove(old), None);
+        assert_eq!(store.get(new), Some(&2));
+    }
+
+    #[test]
+    fn a_reused_slot_gets_the_next_generation() {
+        let mut store = PlayerStore::new();
+        let first = store.insert(()).unwrap();
+        assert_eq!(first.generation().get(), 1);
+        store.remove(first);
+        let second = store.insert(()).unwrap();
+        store.remove(second);
+        let third = store.insert(()).unwrap();
+        assert_eq!(
+            [second.generation().get(), third.generation().get()],
+            [2, 3]
+        );
+    }
+
+    #[test]
+    fn freed_slots_are_reused_most_recent_first_before_the_store_grows() {
+        let mut store = PlayerStore::new();
+        let keys: Vec<PlayerKey> = (0..3).map(|n| store.insert(n).unwrap()).collect();
+        store.remove(keys[0]);
+        store.remove(keys[2]);
+        assert_eq!(store.insert(10).unwrap().index(), 2);
+        assert_eq!(store.insert(11).unwrap().index(), 0);
+        assert_eq!(store.insert(12).unwrap().index(), 3);
+    }
+
+    #[test]
+    fn iteration_visits_live_values_in_slot_order_with_working_keys() {
+        let mut store = PlayerStore::new();
+        let keys: Vec<PlayerKey> = (0..4).map(|n| store.insert(n * 10).unwrap()).collect();
+        store.remove(keys[1]);
+        let seen: Vec<(PlayerKey, i32)> = store.iter().map(|(key, value)| (key, *value)).collect();
+        assert_eq!(seen, vec![(keys[0], 0), (keys[2], 20), (keys[3], 30)]);
+        for (_, value) in store.iter_mut() {
+            *value += 1;
+        }
+        assert_eq!(store.get(keys[2]), Some(&21));
+    }
+
+    #[test]
+    fn a_slot_at_the_last_generation_retires_and_is_never_reused() {
+        let mut store = PlayerStore::new();
+        let key = store.insert(1).unwrap();
+        store.slots[0] = Slot::Live {
+            generation: NonZeroU32::MAX,
+            value: 1,
+        };
+        let last = PlayerKey::from_parts(key.index(), NonZeroU32::MAX);
+        assert_eq!(store.remove(last), Some(1));
+        assert!(matches!(store.slots[0], Slot::Retired));
+        let next = store.insert(2).unwrap();
+        assert_eq!(next.index(), 1);
+        assert_eq!(store.get(last), None);
+    }
+
+    #[test]
+    fn disjoint_borrows_refuse_duplicates_and_stale_keys() {
+        let mut store = PlayerStore::new();
+        let a = store.insert(1).unwrap();
+        let b = store.insert(2).unwrap();
+        let [x, y] = store.get_disjoint_mut([a, b]).unwrap();
+        std::mem::swap(x, y);
+        assert_eq!((store.get(a), store.get(b)), (Some(&2), Some(&1)));
+        assert!(store.get_disjoint_mut([a, a]).is_none());
+        store.remove(b);
+        assert!(store.get_disjoint_mut([a, b]).is_none());
+    }
+
+    #[test]
+    fn clearing_refuses_every_key_issued_before() {
+        let mut store = PlayerStore::new();
+        let keys: Vec<PlayerKey> = (0..3).map(|n| store.insert(n).unwrap()).collect();
+        store.clear();
+        assert!(store.is_empty());
+        assert!(keys.iter().all(|key| store.get(*key).is_none()));
+        let again = store.insert(9).unwrap();
+        assert!(keys.iter().all(|key| *key != again));
+    }
+}

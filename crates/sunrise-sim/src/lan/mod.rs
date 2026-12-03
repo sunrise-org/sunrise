@@ -45,7 +45,9 @@ pub mod menu_extra_rev;
 mod packet_capture;
 #[cfg(test)]
 mod payload_bounds_tests;
+pub mod player_key;
 pub mod player_shown;
+pub mod player_store;
 pub mod playerdata;
 pub mod recipes;
 mod registry_names;
@@ -60,6 +62,8 @@ mod weather;
 
 pub use body::Body;
 pub use conn::{Holding, PlayerSender, flush_all};
+pub use player_key::PlayerKey;
+pub use player_store::{PlayerStore, SlabFull};
 use std::{
     collections::HashMap,
     io,
