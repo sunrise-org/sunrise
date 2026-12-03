@@ -419,6 +419,16 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> &str {
         .unwrap_or("Box<dyn Any>")
 }
 
+/// The mods a startup load reads: the launch's, less the code the player switched off.
+pub(in crate::game::client_side) fn loader_mods(
+    options: &Options,
+    settings: &Settings,
+) -> mods::ModsState {
+    let mut mods = options.mods.clone();
+    mods.capture_code_switches(&settings.mods.disabled);
+    mods
+}
+
 /// Each generation has its own channel and progress. Pack changes wait for the
 /// old tail before starting another generation, including cache/global writes.
 pub(in crate::game::client_side) fn spawn_loader(
@@ -434,8 +444,7 @@ pub(in crate::game::client_side) fn spawn_loader(
     let (sender, receiver) = std::sync::mpsc::channel();
     let settings = settings.clone();
     let vanilla_root = vanilla_root.to_path_buf();
-    let mut mod_sources = options.mods.clone();
-    mod_sources.capture_code_switches(&settings.mods.disabled);
+    let mod_sources = loader_mods(options, &settings);
     let world = launch_world(options).map(str::to_owned);
     let progress = progress.clone();
     let max_atlas_size = max_atlas_size.clone();
