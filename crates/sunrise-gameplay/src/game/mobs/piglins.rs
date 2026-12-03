@@ -394,7 +394,7 @@ impl ServerGame<'_> {
             // Nuggets come whole, anything else one at a time.
             let (taken_item, id) = (e.clone(), lp.common.lv.entities.mobs[i].core.id);
             let item = e.stack.item.clone();
-            self.server_mob_take_item(&taken_item, id);
+            self.server_mob_take_item(lp, &taken_item, id);
             // LivingEntity.onItemPickup, before PiglinAi.pickUpItem splits the stack.
             self.mob_item_pickup_trigger(lp, i, &taken_item);
             let stack = if &*item == "minecraft:gold_nugget" {

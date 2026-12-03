@@ -435,7 +435,7 @@ pub(crate) mod mob_pickup_sync_tests {
             );
             let item = lp.common.lv.entities.dropped[0].clone();
             let rx = guest_at(game, lp, [8.5, 80.0, 8.5]);
-            game.server_mob_take_item(&item, mob);
+            game.server_mob_take_item(lp, &item, mob);
             let sent = takes(&rx);
             assert!(
                 sent.iter().any(|p| p.item == item.core.id as i32

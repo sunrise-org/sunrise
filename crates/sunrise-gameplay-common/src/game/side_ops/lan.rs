@@ -6,8 +6,8 @@ pub trait LanSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     /// Whether a server player rides `vehicle` (`Entity.isPassenger`: a
     /// passenger does not use a portal on its own, the vehicle carries it
     /// across, `Entity.teleportCrossDimension`).
-    fn guest_rides(&self, vehicle: u32) -> bool {
-        <Self::State as SideOps>::side_guest_rides(self.side_state(), vehicle)
+    fn guest_rides(&self, lp: &crate::game::Turn<Self::TurnSide>, vehicle: u32) -> bool {
+        <Self::State as SideOps>::side_guest_rides(self.side_state(), lp, vehicle)
     }
 
     #[inline(always)]
@@ -25,7 +25,7 @@ impl<'__sg, T: crate::game::SideGame<'__sg>> LanSideGameExt<'__sg> for T {}
 pub trait SideOps: Sized + crate::game::HasTurn {
     type Game<'g>;
 
-    fn side_guest_rides(&self, vehicle: u32) -> bool;
+    fn side_guest_rides(&self, lp: &crate::game::Turn<Self::TurnSide>, vehicle: u32) -> bool;
     fn side_command_players(&self) -> impl Iterator<Item = &Guest>;
 
     fn side_object_target(

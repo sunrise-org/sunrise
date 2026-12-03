@@ -233,6 +233,7 @@ pub struct Players {
     free: Option<u32>,
     console: ConsoleSlot,
     actor: Option<PlayerKey>,
+    outer_view: bool,
     depth: u32,
     serial: u32,
     live_in_stack: u32,
@@ -254,6 +255,7 @@ impl Players {
             free: None,
             console: ConsoleSlot::InTurn,
             actor: None,
+            outer_view: false,
             depth: 0,
             serial: 0,
             live_in_stack: 0,
@@ -370,6 +372,26 @@ impl Players {
 
     pub fn actor(&self) -> Option<PlayerKey> {
         self.actor
+    }
+
+    /// Whether the turn's boxes hold the outer actor's record, with the actor's body lent into them.
+    pub fn set_outer_view(&mut self, on: bool) {
+        self.outer_view = on;
+    }
+
+    /// The key whose record the turn's boxes hold: the actor's, or the outer player's while its view is on.
+    fn turn_holder(&self) -> Option<PlayerKey> {
+        let actor = self.actor?;
+        if !self.outer_view {
+            return Some(actor);
+        }
+        match self.live(actor)?.0 {
+            State::Acting {
+                outer: Outer::Player(outer),
+                ..
+            } => Some(*outer),
+            _ => None,
+        }
     }
 
     /// Whether a player's action is open, however deep.
@@ -658,6 +680,7 @@ impl Players {
             Outer::Console => None,
             Outer::Player(previous) => Some(previous),
         };
+        self.outer_view = false;
         self.depth -= 1;
         self.live_in_stack -= 1;
     }
@@ -953,13 +976,13 @@ pub struct ServerPlayers<'a> {
 }
 
 impl<'a> ServerPlayers<'a> {
-    /// `common` and `server` are the turn's boxes; they hold the record of `players.actor()`.
+    /// `common` and `server` are the turn's boxes; they hold the record of `players.turn_holder()`.
     pub fn new(
         players: &'a mut Players,
         common: &'a mut CommonPlayer,
         server: &'a mut ServerPlayer,
     ) -> Self {
-        let actor = players.actor().map(|key| (key, common, server));
+        let actor = players.turn_holder().map(|key| (key, common, server));
         Self { players, actor }
     }
 
@@ -1037,9 +1060,9 @@ pub struct ServerPlayersRef<'a> {
 }
 
 impl<'a> ServerPlayersRef<'a> {
-    /// `common` and `server` are the turn's boxes; they hold the record of `players.actor()`.
+    /// `common` and `server` are the turn's boxes; they hold the record of `players.turn_holder()`.
     pub fn new(players: &'a Players, common: &'a CommonPlayer, server: &'a ServerPlayer) -> Self {
-        let actor = players.actor().map(|key| (key, common, server));
+        let actor = players.turn_holder().map(|key| (key, common, server));
         Self { players, actor }
     }
 }

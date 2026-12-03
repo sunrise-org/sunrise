@@ -1296,7 +1296,7 @@ impl crate::game::ServerGame<'_> {
         }
         for (i, mob) in collectors {
             let item = lp.common.lv.entities.dropped[i].clone();
-            self.server_mob_take_item(&item, mob);
+            self.server_mob_take_item(lp, &item, mob);
         }
         taken.sort_unstable();
         for i in taken.into_iter().rev() {

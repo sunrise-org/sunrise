@@ -502,7 +502,11 @@ impl ServerGame<'_> {
         let Some(conn) = lp.pl.lan_acting else {
             return;
         };
-        if let Some(i) = lp
+        let Some(p) = lp.common.pl.player.as_ref() else {
+            return;
+        };
+        let before = p.position;
+        let seat = if let Some(i) = lp
             .common
             .lv
             .entities
@@ -510,10 +514,7 @@ impl ServerGame<'_> {
             .iter()
             .position(|b| b.core.id == vehicle)
         {
-            let seat = self.position_boat_player(lp, i);
-            if let Some(p) = lp.common.pl.player.as_mut() {
-                p.position = seat;
-            }
+            self.position_boat_player(lp, i)
         } else if let Some(c) = lp
             .common
             .lv
@@ -522,10 +523,7 @@ impl ServerGame<'_> {
             .iter()
             .find(|c| c.core.id == vehicle)
         {
-            let seat = sunrise_gameplay_common::game::minecarts::player_cart_seat(c.core.position);
-            if let Some(p) = lp.common.pl.player.as_mut() {
-                p.position = seat;
-            }
+            sunrise_gameplay_common::game::minecarts::player_cart_seat(c.core.position)
         } else if let Some(c) = lp
             .common
             .lv
@@ -534,10 +532,7 @@ impl ServerGame<'_> {
             .iter()
             .find(|c| c.id == vehicle)
         {
-            let seat = c.seat();
-            if let Some(p) = lp.common.pl.player.as_mut() {
-                p.position = seat;
-            }
+            c.seat()
         } else if lp
             .common
             .lv
@@ -547,13 +542,19 @@ impl ServerGame<'_> {
             .any(|m| m.core.id == vehicle)
         {
             self.position_rider(lp);
-        }
+            let Some(p) = lp.common.pl.player.as_mut() else {
+                return;
+            };
+            std::mem::replace(&mut p.position, before)
+        } else {
+            before
+        };
         let Some(p) = lp.common.pl.player.as_mut() else {
             return;
         };
         // `teleportSetPosition` with `Vec3.ZERO` and no relative motion.
         p.velocity = sunrise_core::geometry::Vec3::ZERO;
-        let seat = [p.position.x, p.position.y, p.position.z];
+        let seat = [seat.x, seat.y, seat.z];
         let effects: Vec<_> = lp
             .common
             .lv

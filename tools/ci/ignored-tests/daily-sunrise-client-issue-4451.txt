@@ -808,6 +808,10 @@ sunrise-gameplay game::server_side::lan::tests::server_chat_replies_reach_the_se
 sunrise-gameplay game::server_side::lan_actions_server::turns::tests::a_setup_fault_in_a_nested_turn_leaves_the_outer_turn_whole lib daily resources
 sunrise-gameplay game::server_side::lan_actions_server::turns::tests::a_setup_fault_on_a_fresh_body_leaves_the_row_without_one lib daily resources
 sunrise-gameplay game::server_side::lan_actions_server::turns::tests::an_action_fault_outranks_a_post_exit_fault_and_leaves_no_sounds_queued lib daily resources
+sunrise-gameplay game::server_side::lan_actions_server::turns::tests::a_nested_dismount_tells_the_riders_left_in_their_own_order lib daily resources
+sunrise-gameplay game::server_side::lan_actions_server::turns::tests::an_acting_guest_riding_a_boat_is_counted_as_its_rider lib daily resources
+sunrise-gameplay game::server_side::lan_actions_server::turns::tests::an_inner_guests_publications_reach_the_resumed_outer_guest lib daily resources
+sunrise-gameplay game::server_side::lan_actions_server::turns::tests::boarding_across_a_chunk_edge_keeps_the_published_seat lib daily resources
 sunrise-client cut_layout::game::server_side::lan::world_spawn_sync_tests::guest_respawn_without_a_known_world_spawn_never_advertises_the_hosts_personal_point lib daily resources
 sunrise-client cut_layout::game::server_side::lan::world_spawn_sync_tests::join_and_respawn_contexts_use_world_spawn_not_a_personal_spawn lib daily resources
 sunrise-client cut_layout::game::server_side::lan::world_spawn_sync_tests::setworldspawn_reaches_guests_with_the_dimension_it_ran_in lib daily resources

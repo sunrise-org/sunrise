@@ -92,9 +92,17 @@ pub fn add_fixture_guests(game: &mut crate::game::ServerGame<'_>) {
 
 /// One fixture guest, `id` as its connection, entity id and UUID.
 pub fn add_fixture_guest(game: &mut crate::game::ServerGame<'_>, id: u32) {
+    add_fixture_guest_listening(game, id);
+}
+
+/// [`add_fixture_guest`], returning what is sent to the guest.
+pub fn add_fixture_guest_listening(
+    game: &mut crate::game::ServerGame<'_>,
+    id: u32,
+) -> std::sync::mpsc::Receiver<sunrise_sim::lan::Out> {
     // These guests bypass login's entity ID allocation; reserve their IDs before spawning.
     game.server.next_entity = game.server.next_entity.max(id);
-    let (tx, _rx) = std::sync::mpsc::channel();
+    let (tx, rx) = std::sync::mpsc::channel();
     let key = game
         .server
         .players
@@ -141,6 +149,7 @@ pub fn add_fixture_guest(game: &mut crate::game::ServerGame<'_>, id: u32) {
         .hub
         .guests
         .push(guest, &mut game.server.players);
+    rx
 }
 
 /// Runs `edit` on the body parts of the resting guest `conn`.

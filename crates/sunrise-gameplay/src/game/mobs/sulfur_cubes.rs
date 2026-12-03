@@ -289,7 +289,7 @@ impl ServerGame<'_> {
             let mut swallowed = e.stack.clone();
             swallowed.count = 1;
             let (taken_item, id) = (e.clone(), lp.common.lv.entities.mobs[i].core.id);
-            self.server_mob_take_item(&taken_item, id);
+            self.server_mob_take_item(lp, &taken_item, id);
             let e = &mut lp.common.lv.entities.dropped[j];
             e.stack.count -= 1;
             if e.stack.count == 0 {

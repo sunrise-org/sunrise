@@ -2,10 +2,15 @@
 impl SideOps for crate::game::server_side::ServerState {
     type Game<'g> = crate::game::ServerGame<'g>;
 
-    fn side_guest_rides(&self, vehicle: u32) -> bool {
+    fn side_guest_rides(&self, lp: &crate::game::server_side::ServerTurn, vehicle: u32) -> bool {
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         self.lan.as_ref().is_some_and(|h| {
             h.hub.guests.iter().any(|g| {
-                self.players
+                players
                     .body_view(g.player)
                     .is_some_and(|b| b.vehicle == Some(vehicle))
             })

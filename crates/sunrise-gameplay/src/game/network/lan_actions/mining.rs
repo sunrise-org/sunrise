@@ -65,7 +65,11 @@ impl crate::game::ServerGame<'_> {
     /// A player who dies digs and uses nothing any more: the block it was
     /// breaking, or had left to break (`hasDelayedDestroy`), stays, and its
     /// crack goes. Respawning gives it a new ServerPlayerGameMode (#1315).
-    pub(in crate::game) fn guest_forget_digging(&mut self, conn: u32) {
+    pub(in crate::game) fn guest_forget_digging(
+        &mut self,
+        lp: &crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
         let Some(play) = self
             .server
             .lan
@@ -87,15 +91,21 @@ impl crate::game::ServerGame<'_> {
         play.common.using = None;
         play.server.last_progress = -1;
         if let Some((pos, _)) = cracked {
-            self.guest_crack_gone(conn, pos);
+            self.guest_crack_gone(lp, conn, pos);
         }
     }
-    pub(in crate::game) fn guest_crack_gone(&mut self, conn: u32, pos: [i32; 3]) {
-        self.guest_crack_progress(conn, pos, -1);
+    pub(in crate::game) fn guest_crack_gone(
+        &mut self,
+        lp: &crate::game::server_side::ServerTurn,
+        conn: u32,
+        pos: [i32; 3],
+    ) {
+        self.guest_crack_progress(lp, conn, pos, -1);
     }
     /// Only other players strictly within 32 blocks receive crack updates.
     pub(in crate::game) fn guest_crack_progress(
         &mut self,
+        lp: &crate::game::server_side::ServerTurn,
         conn: u32,
         pos: [i32; 3],
         progress: i32,
@@ -121,7 +131,11 @@ impl crate::game::ServerGame<'_> {
                 progress: progress as u8,
             }),
             Some(conn),
-            &self.server.players,
+            &crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            ),
         );
     }
 }

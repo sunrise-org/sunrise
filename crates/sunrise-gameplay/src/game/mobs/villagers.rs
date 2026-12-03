@@ -538,7 +538,7 @@ impl ServerGame<'_> {
                     villager::ext_mut(&mut lp.common.lv.entities.mobs[i]).add_item(stack, max);
                 if rest.as_ref().is_none_or(|r| r.count < before.stack.count) {
                     let id = lp.common.lv.entities.mobs[i].core.id;
-                    self.server_mob_take_item(&before, id);
+                    self.server_mob_take_item(lp, &before, id);
                 }
                 match rest {
                     None => {

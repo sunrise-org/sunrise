@@ -879,7 +879,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     host.hub
                         .send_authoritative_block(conn, &lp.common.lv.world, a.pos);
-                    self.guest_crack_progress(conn, a.pos, -1);
+                    self.guest_crack_progress(lp, conn, a.pos, -1);
                     let Some(host) = self.server.lan.as_ref() else {
                         return;
                     };

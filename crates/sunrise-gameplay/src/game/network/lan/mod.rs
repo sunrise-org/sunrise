@@ -3012,6 +3012,7 @@ impl crate::game::ServerGame<'_> {
                 let at = prepared.map_or(body.body.view().position(), |spawn| spawn.position);
                 let position = sunrise_core::geometry::Vec3::new(at[0], at[1], at[2]);
                 let entity_id = g.entity_id;
+                body.body.take();
                 body.body.install(|_| {
                     let mut made = sunrise_sim::motion::PlayerMotion::new(motion, position);
                     made.entity_id = entity_id;

@@ -5,7 +5,12 @@ use sunrise_sim::entities::ItemEntity;
 
 impl crate::game::ServerGame<'_> {
     /// Notify tracking clients of a server-side mob item pickup without client particle bookkeeping.
-    pub fn server_mob_take_item(&mut self, item: &ItemEntity, collector: u32) {
+    pub fn server_mob_take_item(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        item: &ItemEntity,
+        collector: u32,
+    ) {
         if let Some(host) = &self.server.lan {
             host.hub.take_item(
                 item.core.id as i32,
@@ -16,7 +21,11 @@ impl crate::game::ServerGame<'_> {
                     item.core.position.y,
                     item.core.position.z,
                 ],
-                &self.server.players,
+                &crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                ),
             );
         }
     }
@@ -73,7 +82,7 @@ impl MobLevel for crate::game::server_side::ServerAt<'_, '_> {
             .mob_item_pickup_trigger(&mut *self.lp, mob_index, item);
     }
     fn take(&mut self, collector: u32, item: ItemEntity) {
-        self.g.server_mob_take_item(&item, collector);
+        self.g.server_mob_take_item(&*self.lp, &item, collector);
     }
     fn discard_item(&mut self, index: usize) -> ItemEntity {
         self.g.remove_dropped(&mut *self.lp, index)

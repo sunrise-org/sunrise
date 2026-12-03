@@ -3,7 +3,7 @@
 impl SideOps for crate::game::client_side::ClientState {
     type Game<'g> = crate::game::ClientGame<'g>;
 
-    fn side_guest_rides(&self, vehicle: u32) -> bool {
+    fn side_guest_rides(&self, lp: &crate::game::ClientTurn, vehicle: u32) -> bool {
         false
     }
     fn side_command_players(&self) -> impl Iterator<Item = &Guest> {

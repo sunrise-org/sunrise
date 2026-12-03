@@ -56,7 +56,7 @@ impl ServerGame<'_> {
                     // advancement of whoever threw it.
                     self.mob_item_pickup_trigger(lp, i, &before);
                     let e = self.remove_dropped(lp, j);
-                    self.server_mob_take_item(&e, id);
+                    self.server_mob_take_item(lp, &e, id);
                     panda::hold(
                         &mut lp.common.lv.entities.mobs[i],
                         &e.stack.item,

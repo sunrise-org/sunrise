@@ -65,13 +65,22 @@ impl crate::game::ServerGame<'_> {
         self.tick_boat_leash(lp, b);
     }
 
-    pub(in crate::game) fn server_boat_can_simulate_movement(&self, id: u32) -> bool {
+    pub(in crate::game) fn server_boat_can_simulate_movement(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> bool {
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         self.server.lan.as_ref().is_none_or(|host| {
             !host
                 .hub
                 .guests
                 .iter()
-                .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &self.server.players))
+                .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &players))
                 .any(|guest| guest.body.vehicle == Some(id))
         })
     }
@@ -338,7 +347,7 @@ impl crate::game::ServerGame<'_> {
         let id = lp.common.lv.entities.boats[i].core.id;
         if lp.common.pl.riding == Some(id) && lp.common.pl.player.is_some() {
             self.dismount(lp, i);
-        } else if self.guest_rides(id) {
+        } else if self.guest_rides(lp, id) {
             lp.common
                 .lv
                 .entities
@@ -388,7 +397,7 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         let id = lp.common.lv.entities.boats[i].core.id;
         // An ejection nobody took (its player left the boat first) is void.
-        if !self.guest_rides(id) {
+        if !self.guest_rides(lp, id) {
             lp.common
                 .lv
                 .entities

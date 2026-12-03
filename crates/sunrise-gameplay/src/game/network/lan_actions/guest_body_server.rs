@@ -293,7 +293,7 @@ impl crate::game::ServerGame<'_> {
             match event {
                 MotionEvent::Health(sunrise_sim::health::HealthEvent::DamageBroadcast {
                     source,
-                }) => self.guest_damage_broadcast(conn, source),
+                }) => self.guest_damage_broadcast(lp, conn, source),
                 MotionEvent::HurtSound(sound) => self.guest_hurt_sound(lp, conn, sound),
                 MotionEvent::Fall(sunrise_sim::landing::FallEvent::Particles {
                     state,

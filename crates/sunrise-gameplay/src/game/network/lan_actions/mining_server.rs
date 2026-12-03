@@ -67,7 +67,7 @@ impl crate::game::ServerGame<'_> {
         self.as_player_at(lp, gi, conn, |g, lp| {
             let _ = g.break_block(lp, pos);
         })?;
-        self.guest_crack_gone(conn, pos);
+        self.guest_crack_gone(lp, conn, pos);
         Ok(())
     }
     /// ServerPlayerGameMode.incrementDestroyProgress, including the first hit.
@@ -89,7 +89,7 @@ impl crate::game::ServerGame<'_> {
                 .is_air(lp.common.lv.world.block(pos[0], pos[1], pos[2]))
         {
             play.server.last_progress = -1;
-            self.guest_crack_gone(conn, pos);
+            self.guest_crack_gone(lp, conn, pos);
             return;
         }
         let Some(mining) = play.common.mining.as_ref() else {
@@ -106,7 +106,7 @@ impl crate::game::ServerGame<'_> {
                 let (uuid, name) = (guest.uuid, guest.name.clone());
                 self.native_block_break_progress_update(lp, uuid, &name, pos, progress);
             }
-            self.guest_crack_progress(conn, pos, progress);
+            self.guest_crack_progress(lp, conn, pos, progress);
         }
     }
     /// ServerPlayerGameMode.handleBlockBreakAction, STOP_DESTROY_BLOCK: the client finished
@@ -154,7 +154,7 @@ impl crate::game::ServerGame<'_> {
         match decision {
             StopDig::Other => {}
             // Already broken (the guest's own tick dug it out): only the crack goes.
-            StopDig::Gone => self.guest_crack_gone(conn, pos),
+            StopDig::Gone => self.guest_crack_gone(lp, conn, pos),
             StopDig::Break => self.guest_destroy(lp, conn, pos),
             StopDig::Delay(start) => {
                 if let Some(play) = self.server.players.by_conn_mut(host, conn)

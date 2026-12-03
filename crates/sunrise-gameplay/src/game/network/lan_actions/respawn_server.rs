@@ -371,7 +371,7 @@ impl crate::game::ServerGame<'_> {
                 self.common.level.last_death = last_death;
                 lp.common.pl.death_cause.take()
             } else {
-                self.guest_forget_digging(conn);
+                self.guest_forget_digging(lp, conn);
                 self.server.lan.as_mut().and_then(|host| {
                     host.hub.guests.update(gi, |g| g.last_death = last_death);
                     self.server

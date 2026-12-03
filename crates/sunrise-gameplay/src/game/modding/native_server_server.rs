@@ -895,8 +895,7 @@ impl crate::game::ServerGame<'_> {
             .players
             .get_mut(player)
             .expect("a validated fake keeps its record");
-        // The fake's ender chest stays in reach of the action; it goes back with the record.
-        std::mem::swap(&mut play.server.ender_items, &mut slot.server.ender_items);
+        swap_kept(&mut play, slot);
         host.hub.guests.update(gi, |guest| {
             let (parts, body) = slot.both();
             state.swap(guest, parts, body);
@@ -957,7 +956,7 @@ impl crate::game::ServerGame<'_> {
             .players
             .get_mut(player)
             .expect("a validated fake keeps its record");
-        std::mem::swap(&mut play.server.ender_items, &mut record.server.ender_items);
+        swap_kept(&mut play, record);
         *record = play;
         let outcome = acted.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         // A stack the API can't represent (a saved item this build doesn't have, #1364) is never
@@ -2530,6 +2529,16 @@ use sunrise_gameplay_common::game::native_hooks::ModGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;
 
+/// What stays the fake's own while a scoped action runs on its temporary record: the ender chest, its presence, ride, death, carry and known movement.
+fn swap_kept(a: &mut PlayerRecord, b: &mut PlayerRecord) {
+    std::mem::swap(&mut a.server.ender_items, &mut b.server.ender_items);
+    std::mem::swap(&mut a.server.presence, &mut b.server.presence);
+    std::mem::swap(&mut a.server.death, &mut b.server.death);
+    std::mem::swap(&mut a.server.carry, &mut b.server.carry);
+    std::mem::swap(&mut a.server.known_movement, &mut b.server.known_movement);
+    std::mem::swap(&mut a.common.riding, &mut b.common.riding);
+}
+
 #[cfg(test)]
 pub(in crate::game) mod fake_action_tests {
     use super::{ActionOutcome, PlayerAction};
@@ -2541,6 +2550,38 @@ pub(in crate::game) mod fake_action_tests {
     use sunrise_gameplay_common::game::native_server::fake_action_tests::AttackWatcher;
     use sunrise_gameplay_common::game::native_server::fake_action_tests::ChargeWatcher;
     use sunrise_items::items::ItemStack;
+
+    /// What a fake has on its record (presence, ride, death, carry, known movement) is the scoped action's own too, and comes back after it.
+    #[test]
+    fn a_scoped_fake_acts_with_its_own_presence_and_gets_it_back() {
+        use crate::game::server_side::PlayerRecord;
+        let boxes = [[0.0, 64.0, 0.0, 1.0, 66.0, 1.0]];
+        let mut fake = PlayerRecord::for_guest();
+        fake.server
+            .presence
+            .collision_exclusions
+            .set(&boxes)
+            .unwrap();
+        fake.server.presence.vehicle_order = 7;
+        fake.server.death.dead = true;
+        fake.server.known_movement = sunrise_core::geometry::Vec3::new(1.0, 2.0, 3.0);
+        fake.common.riding = Some(9);
+        let mut play = std::mem::take(&mut fake);
+        super::swap_kept(&mut play, &mut fake);
+        assert_eq!(fake.server.presence.collision_exclusions.boxes().len(), 1);
+        assert_eq!(fake.server.presence.vehicle_order, 7);
+        assert!(fake.server.death.dead);
+        assert_eq!(
+            fake.server.known_movement,
+            sunrise_core::geometry::Vec3::new(1.0, 2.0, 3.0)
+        );
+        assert_eq!(fake.common.riding, Some(9));
+        assert!(!play.server.death.dead);
+        super::swap_kept(&mut play, &mut fake);
+        assert_eq!(play.server.presence.collision_exclusions.boxes().len(), 1);
+        assert_eq!(play.common.riding, Some(9));
+        assert!(!fake.server.death.dead);
+    }
 
     /// `attack_entity` runs at `Player.attack`'s start, before the blow and the
     /// swing's attack-strength reset (vanilla's `getAttackStrengthScale(0.5)`

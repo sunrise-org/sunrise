@@ -95,7 +95,7 @@ impl SideOps for crate::game::server_side::ServerState {
         game: &Self::Game<'_>,
         id: u32,
     ) -> bool {
-        game.server_boat_can_simulate_movement(id)
+        game.server_boat_can_simulate_movement(lp, id)
     }
     fn side_boat_has_room(
         lp: &crate::game::server_side::ServerTurn,

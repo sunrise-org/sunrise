@@ -129,10 +129,12 @@ fn view_as_outer(players: &mut Players, lp: &mut ServerTurn) {
     std::mem::swap(&mut outer.common, &mut lp.common.pl);
     std::mem::swap(&mut outer.server, &mut lp.pl);
     std::mem::swap(&mut outer.common.player, &mut lp.common.pl.player);
+    players.set_outer_view(true);
 }
 
 /// The reverse of `view_as_outer`.
 fn view_as_guest(players: &mut Players, lp: &mut ServerTurn) {
+    players.set_outer_view(false);
     let outer = outer_of(players);
     std::mem::swap(&mut outer.common.player, &mut lp.common.pl.player);
     std::mem::swap(&mut outer.server, &mut lp.pl);
@@ -166,10 +168,11 @@ struct TurnBaseline {
     pitch: f32,
     sprinting: bool,
     vehicle: Option<u32>,
+    teleports: i32,
 }
 
 impl TurnBaseline {
-    fn of(lp: &ServerTurn) -> Self {
+    fn of(lp: &ServerTurn, teleports: i32) -> Self {
         let body = turn_body_view(&lp.common.pl, &lp.pl).body;
         Self {
             position: body.position(),
@@ -178,12 +181,22 @@ impl TurnBaseline {
             pitch: lp.common.pl.pitch,
             sprinting: body.sprinting(),
             vehicle: lp.common.pl.riding,
+            teleports,
         }
     }
 
-    /// The body's position and ground flag go back to the baseline's.
-    fn restore(&self, body: &mut PlayerMotion) {
-        let [x, y, z] = self.position;
+    /// Where the resting body belongs: the position the hub corrected the guest to during the turn, else the turn's start.
+    fn rest(&self, row: &Guest) -> [f64; 3] {
+        if row.teleport_counter == self.teleports {
+            self.position
+        } else {
+            row.last_reported.0
+        }
+    }
+
+    /// The body goes back to `at` and the baseline's ground flag.
+    fn restore(&self, body: &mut PlayerMotion, at: [f64; 3]) {
+        let [x, y, z] = at;
         body.position = Vec3::new(x, y, z);
         body.ground.on_ground = self.on_ground;
     }
@@ -591,7 +604,7 @@ impl crate::game::ServerGame<'_> {
             turn_body_parts(&mut lp.common.pl, &mut lp.pl)
                 .body
                 .settle(HealthApply::IfChanged);
-            baseline = Some(TurnBaseline::of(lp));
+            baseline = Some(TurnBaseline::of(lp, host.hub.guests[i].teleport_counter));
             match outer_conn {
                 Some(acting) => {
                     if let Some(guest) = host.hub.guest(acting) {
@@ -741,7 +754,7 @@ impl crate::game::ServerGame<'_> {
             if let Some(base) = &baseline
                 && let Some(m) = lp.common.pl.player.as_mut()
             {
-                base.restore(m);
+                base.restore(m, base.position);
             }
             // A body this turn made starts over on the retry, with the inputs it took back in the carry.
             if fresh {
@@ -1070,9 +1083,10 @@ impl crate::game::ServerGame<'_> {
                 let teleported = std::mem::take(&mut m.teleported);
                 let teleported_delta = m.teleported_delta;
                 m.teleported_delta = [false; 3];
-                let moved: f64 = (0..3).map(|k| (at[k] - baseline.position[k]).powi(2)).sum();
-                // The resting body stays where the turn began; the hub's teleport moves it.
-                baseline.restore(m);
+                let rest = baseline.rest(g);
+                let moved: f64 = (0..3).map(|k| (at[k] - rest[k]).powi(2)).sum();
+                // The resting body stays where the turn began or the hub put it; the hub's teleport moves it.
+                baseline.restore(m, rest);
                 // The pearl and the bed took the rider out of its vehicle at their
                 // source (`stop_riding`), so `left_vehicle` already says so.
                 // ServerPlayer.dismountTo: the client hears it is out of the
@@ -1194,13 +1208,13 @@ impl crate::game::ServerGame<'_> {
             }
             self.bind_current_hook_residency(lp);
             if ended_digging {
-                self.guest_forget_digging(conn);
+                self.guest_forget_digging(lp, conn);
             }
             for event in turn_events {
                 match event {
                     MotionEvent::Health(sunrise_sim::health::HealthEvent::DamageBroadcast {
                         source,
-                    }) => self.guest_damage_broadcast(conn, source),
+                    }) => self.guest_damage_broadcast(lp, conn, source),
                     MotionEvent::HurtSound(sound) => self.guest_hurt_sound(lp, conn, sound),
                     _ => {}
                 }
@@ -1456,6 +1470,7 @@ impl crate::game::ServerGame<'_> {
     /// `ServerLevel.broadcastDamageEvent` for a guest that took an unblocked hit.
     pub(in crate::game) fn guest_damage_broadcast(
         &mut self,
+        lp: &ServerTurn,
         conn: u32,
         source: sunrise_world::damage_source::DamageTypeId,
     ) {
@@ -1465,7 +1480,8 @@ impl crate::game::ServerGame<'_> {
         let Some(g) = host.hub.guest(conn) else {
             return;
         };
-        let Some(read) = GuestRead::of(g, &self.server.players) else {
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let Some(read) = GuestRead::of(g, &players) else {
             return;
         };
         let (id, at) = (read.entity_id, read.position());
@@ -1475,8 +1491,7 @@ impl crate::game::ServerGame<'_> {
             .damage
             .definition(source)
             .map_or("minecraft:generic", |d| d.name.as_str());
-        host.hub
-            .damage_event(id, kind, None, None, at, &self.server.players);
+        host.hub.damage_event(id, kind, None, None, at, &players);
     }
 
     /// The game mode fields without `set_mode`'s side effects on the host.
@@ -1769,6 +1784,173 @@ mod tests {
                     "the retry builds the body from the saved inputs"
                 );
                 assert!(has_body(game), "the retry builds the body");
+            });
+        });
+    }
+
+    fn put_boat(lp: &mut ServerTurn, id: u32, at: [f64; 3]) {
+        let boat = sunrise_gameplay_common::game::boats_common::Boat::new(
+            id,
+            "oak".into(),
+            sunrise_core::geometry::Vec3::new(at[0], at[1], at[2]),
+            0.0,
+        );
+        lp.common.lv.entities.boats.push(boat);
+    }
+
+    fn rest_at(game: &crate::game::ServerGame<'_>, conn: u32) -> [f64; 3] {
+        let host = game.server.lan.as_ref().unwrap();
+        let key = host.hub.guest(conn).unwrap().player;
+        game.server.players.body_view(key).unwrap().body.position()
+    }
+
+    /// Boarding a vehicle across a chunk edge leaves the seat the hub published in place at exit, with one correction and the chunk the guest left held.
+    #[test]
+    #[ignore = "daily"]
+    fn boarding_across_a_chunk_edge_keeps_the_published_seat() {
+        with_guests(|game| {
+            game.with_turn(|game, lp| {
+                put_boat(lp, 700, [20.5, 64.0, 5.5]);
+                let corrections = |game: &crate::game::ServerGame<'_>| {
+                    game.server
+                        .lan
+                        .as_ref()
+                        .unwrap()
+                        .hub
+                        .guest(12)
+                        .unwrap()
+                        .teleport_counter
+                };
+                let before = corrections(game);
+                game.as_player(lp, 12, |game, lp| game.start_riding(lp, 700))
+                    .expect("guest 12 takes a turn");
+                let at = rest_at(game, 12);
+                assert!(
+                    (16.0..32.0).contains(&at[0]),
+                    "the resting body sits in the boat's chunk: {at:?}"
+                );
+                let g = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
+                assert_eq!(g.teleport_counter, before + 1, "one correction");
+                assert_eq!(g.held_ticket_chunk, Some((0, 0)), "the chunk it left");
+                assert_eq!(
+                    g.awaiting_teleport.map(|(_, to)| to),
+                    Some(at),
+                    "the client was sent the seat the server keeps"
+                );
+            });
+        });
+    }
+
+    /// A guest hurt, or killed mid-dig, by the acting guest publishes to the resumed outer guest without a fault.
+    #[test]
+    #[ignore = "daily"]
+    fn an_inner_guests_publications_reach_the_resumed_outer_guest() {
+        use crate::game::commands::Target;
+        with_guests(|game| {
+            game.with_turn(|game, lp| {
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .update_guest(13, |g| {
+                        g.loaded = true;
+                        g.load_timeout = 0;
+                    })
+                    .unwrap();
+                game.as_player(lp, 13, |_, _| ())
+                    .expect("guest 13 takes a turn");
+                game.as_player(lp, 12, |game, lp| {
+                    let hurt = game.hurt_target_from_source(
+                        lp,
+                        Target::Guest(13),
+                        1.0,
+                        "minecraft:generic",
+                        None,
+                        None,
+                        None,
+                    );
+                    assert!(hurt);
+                    let host = game.server.lan.as_ref().unwrap();
+                    let record = game.server.players.by_conn_mut(host, 13).unwrap();
+                    record.server.digging = Some(([1, 64, 1], [0; 3]));
+                    record.server.last_progress = 3;
+                    game.guest_forget_digging(lp, 13);
+                    let host = game.server.lan.as_ref().unwrap();
+                    let record = game.server.players.by_conn(host, 13).unwrap();
+                    assert!(record.server.digging.is_none());
+                    assert_eq!(record.server.last_progress, -1);
+                })
+                .expect("guest 12 takes a turn");
+                assert_rested(game, lp, 12);
+            });
+        });
+    }
+
+    /// A nested dismount tells the guest who got out the riders left in their own order, the outer guest's included.
+    #[test]
+    #[ignore = "daily"]
+    fn a_nested_dismount_tells_the_riders_left_in_their_own_order() {
+        use crate::game::native_guest_turn_tests::{add_fixture_guest_listening, with_guest_body};
+        with_guests(|game| {
+            game.with_turn(|game, lp| {
+                put_boat(lp, 700, [3.5, 64.0, 5.5]);
+                let heard = add_fixture_guest_listening(game, 14);
+                for (conn, order) in [(13, 3), (14, 1)] {
+                    with_guest_body(game, conn, |body| {
+                        *body.vehicle = Some(700);
+                        body.presence.vehicle_order = order;
+                    });
+                }
+                game.as_player(lp, 12, |game, lp| {
+                    lp.common.pl.riding = Some(700);
+                    lp.pl.presence.vehicle_order = 5;
+                    game.as_player(lp, 14, |_, lp| lp.common.pl.riding = None)
+                        .expect("guest 14 takes a nested turn");
+                })
+                .expect("guest 12 takes a turn");
+                let left = heard
+                    .try_iter()
+                    .flat_map(|out| match out {
+                        sunrise_sim::lan::Out::Packet(body) => vec![body],
+                        sunrise_sim::lan::Out::Packets(bodies) => bodies,
+                        sunrise_sim::lan::Out::Disconnect(_) => Vec::new(),
+                    })
+                    .filter_map(|body| {
+                        let mut r = sunrise_protocol::buf::Reader::new(&body);
+                        let id = r.varint().unwrap();
+                        match sunrise_protocol::packets::play::Clientbound::decode(id, r.rest())
+                            .unwrap()
+                        {
+                            sunrise_protocol::packets::play::Clientbound::SetPassengers(p) => {
+                                Some(p)
+                            }
+                            _ => None,
+                        }
+                    })
+                    .last()
+                    .expect("the guest who got out hears who still rides");
+                assert_eq!((left.vehicle, left.passengers), (700, vec![13, 12]));
+            });
+        });
+    }
+
+    /// An acting guest riding a boat counts for the movement guard and the rider check.
+    #[test]
+    #[ignore = "daily"]
+    fn an_acting_guest_riding_a_boat_is_counted_as_its_rider() {
+        use sunrise_gameplay_common::game::side_ops::lan::LanSideGameExt as _;
+        with_guests(|game| {
+            game.with_turn(|game, lp| {
+                put_boat(lp, 700, [3.5, 64.0, 5.5]);
+                game.as_player(lp, 12, |game, lp| {
+                    lp.common.pl.riding = Some(700);
+                    assert!(!game.server_boat_can_simulate_movement(lp, 700));
+                    assert!(game.guest_rides(lp, 700));
+                    assert!(game.server_boat_can_simulate_movement(lp, 701));
+                    assert!(!game.guest_rides(lp, 701));
+                })
+                .expect("guest 12 takes a turn");
             });
         });
     }
