@@ -444,7 +444,7 @@ pub fn custom_server_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEven
                 })
                 .map(|s| s.id as i32)
                 .collect();
-            if let Some(pl) = w.selected_player()
+            if let Some(pl) = w.level_player()
                 && pl.alive
                 && !pl.creative
                 && !pl.spectator

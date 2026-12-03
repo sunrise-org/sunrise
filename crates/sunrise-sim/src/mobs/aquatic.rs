@@ -1029,7 +1029,7 @@ impl Goal for PufferfishPuff {
         let area = m.bounds().inflate(Vec3::new(2.0, 2.0, 2.0));
         let player = cx
             .w
-            .selected_player()
+            .level_player()
             .is_some_and(|p| p.alive && !p.creative && !p.spectator && area.intersects(p.bounds));
         // TARGETING_CONDITIONS: not #not_scary_for_pufferfish, and alive.
         let mob = cx.w.others_near(area).any(|s| {

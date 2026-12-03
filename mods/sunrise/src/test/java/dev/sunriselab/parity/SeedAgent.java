@@ -27,14 +27,24 @@ public final class SeedAgent {
     private static volatile boolean installed;
 
     private static final String NO_PROBES = "no-state-transcript-probes";
+    // A dedicated server's console takes `seed-sync U E S`, the command harness's `sync_randoms` (Sunrise's
+    // dedicated console has it as `digest-sync`).
+    private static final String CONSOLE_SYNC = "console-sync";
+    private static final String DEDICATED_SERVER = "net/minecraft/server/dedicated/DedicatedServer";
+    private static final String CONSOLE_COMMAND = "seed-sync";
     private static boolean transcriptReady;
 
     public static void premain(String options, Instrumentation instrumentation) throws ClassNotFoundException {
-        if (options != null && !options.isEmpty() && !NO_PROBES.equals(options)) {
-            throw new IllegalArgumentException("Unknown SeedAgent option: " + options);
+        java.util.Set<String> given = new java.util.HashSet<>();
+        for (String option : options == null || options.isEmpty() ? new String[0] : options.split(",")) {
+            if (!NO_PROBES.equals(option) && !CONSOLE_SYNC.equals(option)) {
+                throw new IllegalArgumentException("Unknown SeedAgent option: " + option);
+            }
+            given.add(option);
         }
         boolean transcript = System.getProperty("sunrise.stateTranscript") != null;
-        boolean probes = transcript && !NO_PROBES.equals(options);
+        boolean probes = transcript && !given.contains(NO_PROBES);
+        boolean consoleSync = given.contains(CONSOLE_SYNC);
         ClassLoader oracleLoader = SeedAgent.class.getClassLoader();
         boolean[] probeClasses = {false, false};
         instrumentation.addTransformer(new ClassFileTransformer() {
@@ -42,6 +52,7 @@ public final class SeedAgent {
             public byte[] transform(ClassLoader loader, String name, Class<?> redefined, ProtectionDomain domain, byte[] bytes) {
                 try {
                     if (TARGET.equals(name)) return rewrite(bytes);
+                    if (consoleSync && DEDICATED_SERVER.equals(name)) return rewriteConsole(bytes);
                     if (probes && loader == oracleLoader && SERVER_LEVEL.equals(name)) {
                         byte[] rewritten = rewriteProbes(bytes, Probe.ROOT, Probe.PASSENGER);
                         probeClasses[0] = true;
@@ -175,6 +186,87 @@ public final class SeedAgent {
         }
         installed = true;
         return rewritten;
+    }
+
+    /**
+     * In `DedicatedServer.handleConsoleInputs`, which runs the console's lines on the server thread in the order they
+     * came, each line goes to {@link #consoleCommand} instead of `Commands.performPrefixedCommand`.
+     */
+    private static byte[] rewriteConsole(byte[] bytes) {
+        ClassFile files = ClassFile.of();
+        int[] replaced = {0};
+        byte[] rewritten = files.transformClass(files.parse(bytes), (builder, element) -> {
+            if (element instanceof MethodModel method && method.methodName().equalsString("handleConsoleInputs")
+                    && method.methodType().equalsString("()V")) {
+                builder.transformMethod(method, (target, part) -> {
+                    if (part instanceof CodeModel code) {
+                        target.transformCode(code, (body, instruction) -> {
+                            if (instruction instanceof InvokeInstruction invoke
+                                    && invoke.name().equalsString("performPrefixedCommand")
+                                    && invoke.typeSymbol().parameterCount() == 2
+                                    && invoke.typeSymbol().returnType().equals(ConstantDescs.CD_void)) {
+                                body.invokestatic(ClassDesc.of(SeedAgent.class.getName()), "consoleCommand",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_Object,
+                                        ConstantDescs.CD_Object, ConstantDescs.CD_String));
+                                replaced[0]++;
+                            } else {
+                                body.with(instruction);
+                            }
+                        });
+                    } else {
+                        target.with(part);
+                    }
+                });
+            } else {
+                builder.with(element);
+            }
+        });
+        if (replaced[0] != 1) {
+            throw new IllegalStateException("Expected one performPrefixedCommand call in handleConsoleInputs, found " + replaced[0]);
+        }
+        return rewritten;
+    }
+
+    /**
+     * A console line: `seed-sync U E S` sets the server thread's uniquifier to U, `ServerLevel.ENTITY_COUNTER` to E
+     * (the next entity is E + 1) and the Overworld's random to seed S, then prints `seed-sync done` (or
+     * `seed-sync failed: why`); any other line runs as the console's command.
+     */
+    public static void consoleCommand(Object commands, Object source, String line) throws Throwable {
+        if (!line.equals(CONSOLE_COMMAND) && !line.startsWith(CONSOLE_COMMAND + " ")) {
+            java.lang.reflect.Method perform = null;
+            for (java.lang.reflect.Method m : commands.getClass().getMethods()) {
+                if (m.getName().equals("performPrefixedCommand") && m.getParameterCount() == 2
+                        && m.getParameterTypes()[1] == String.class && m.getParameterTypes()[0].isInstance(source)) {
+                    perform = m;
+                }
+            }
+            if (perform == null) throw new IllegalStateException("Commands has no performPrefixedCommand(source, String)");
+            try {
+                perform.invoke(commands, source, line);
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                throw e.getCause();
+            }
+            return;
+        }
+        try {
+            String[] w = line.trim().split("\\s+");
+            if (w.length != 4) throw new IllegalArgumentException("usage: seed-sync UNIQUIFIER ENTITY_ID LEVEL_SEED");
+            ClassLoader loader = source.getClass().getClassLoader();
+            setUniquifier(Long.parseLong(w[1]));
+            java.lang.reflect.Field counter = Class.forName("net.minecraft.server.level.ServerLevel", false, loader)
+                .getDeclaredField("ENTITY_COUNTER");
+            counter.setAccessible(true);
+            ((java.util.concurrent.atomic.AtomicInteger) counter.get(null)).set(Integer.parseInt(w[2]));
+            Object server = source.getClass().getMethod("getServer").invoke(source);
+            Object overworld = server.getClass().getMethod("overworld").invoke(server);
+            Object random = overworld.getClass().getMethod("getRandom").invoke(overworld);
+            Class.forName("net.minecraft.util.RandomSource", false, loader).getMethod("setSeed", long.class)
+                .invoke(random, Long.parseLong(w[3]));
+            System.out.println("seed-sync done");
+        } catch (Throwable error) {
+            System.out.println("seed-sync failed: " + error);
+        }
     }
 
     public static long nextSeed() {

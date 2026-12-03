@@ -9,7 +9,7 @@ fn sense_hostiles(m: &mut Mob, w: &MobWorld) {
                 (seen.kind.id.as_str(), seen.position)
             }
             Who::Player => {
-                let Some(player) = w.selected_player() else {
+                let Some(player) = w.level_player() else {
                     return false;
                 };
                 ("minecraft:player", player.position)

@@ -73,7 +73,7 @@ pub fn register(m: &mut Mob) {
     m.ai.targets.add(
         2,
         NearestTarget::player(true).gate(peaceful_off).when(|m, w| {
-            let Some(p) = w.selected_player() else {
+            let Some(p) = w.level_player() else {
                 return false;
             };
             let d = p.position.subtract(m.core.position);

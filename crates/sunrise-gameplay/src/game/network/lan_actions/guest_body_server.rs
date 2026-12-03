@@ -6,13 +6,17 @@ use sunrise_sim::{lan::hub::CommittedMove, landing::PlayerLandingPause};
 
 impl crate::game::ServerGame<'_> {
     /// Install a newly constructed guest body and start its row-owned state from defaults.
+    /// The body is counted (`Guest::body`): a mob holding the one it replaces holds no one.
     pub(in crate::game) fn install_guest_body(
         &mut self,
         conn: u32,
         install: impl FnOnce(&mut sunrise_sim::lan::guest::Guest),
     ) -> Option<()> {
         let host = self.server.lan.as_mut()?;
-        host.hub.update_guest(conn, install)?;
+        host.hub.update_guest(conn, |guest| {
+            install(guest);
+            guest.body = guest.body.wrapping_add(1);
+        })?;
         let play = host.play.entry(conn).or_default();
         play.last_equipment = None;
         play.potions = Default::default();

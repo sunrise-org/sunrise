@@ -2392,6 +2392,51 @@ fn parked_guest_state(g: &sunrise_sim::lan::guest::Guest) -> String {
     )
 }
 
+/// A held guest elsewhere is seen from their row (position, own slot, no vehicle), unless dead.
+#[test]
+#[ignore = "daily"]
+fn a_held_guest_in_another_level_is_seen_from_their_own_row() {
+    use sunrise_sim::first_person_sim::Hand;
+    run_with_game_stack(|| {
+        mod_platform::testing::with_mods(Arc::from([]), || {
+            with_level(|game| {
+                // The guests' row stands at z 70 (chunk 4), which `with_level` leaves unloaded.
+                prepare_entity_ticking_neighborhood(game, ChunkPos::new(0, 4));
+                let _receivers = install_bench_guests(game, 1);
+                equip_parked_guests(game);
+                // A turn gives the guest the motion and combat state a view is read from.
+                let _ = game.lan_guest_views();
+                let id = sunrise_gameplay_common::game::entity_ids::entity_id_bits(10_001);
+                let lan = game.server.lan.as_mut().unwrap();
+                lan.hub.guests.update(0, |g| {
+                    g.dimension = "minecraft:the_nether".to_owned();
+                    g.position = [40.5, 70.0, -12.5];
+                    g.previous_position = g.position;
+                });
+                game.common.hand = Hand::Off;
+                let views = game.held_guest_views([id]);
+                assert_eq!(views.len(), 1, "the guest in the Nether has a view");
+                let view = &views[0].view;
+                assert_eq!(view.position, Vec3::new(40.5, 70.0, -12.5));
+                assert_eq!(view.main_hand.as_deref(), Some("minecraft:iron_pickaxe"));
+                assert!(
+                    view.vehicle.is_none(),
+                    "the boat here is not theirs to ride there"
+                );
+                let lan = game.server.lan.as_mut().unwrap();
+                lan.hub.guests.update(0, |g| g.dead = true);
+                assert!(game.held_guest_views([id]).is_empty(), "dead");
+                let lan = game.server.lan.as_mut().unwrap();
+                lan.hub.guests.update(0, |g| {
+                    g.dead = false;
+                    g.respawning = true;
+                });
+                assert!(game.held_guest_views([id]).is_empty(), "respawning");
+            });
+        });
+    });
+}
+
 #[test]
 #[ignore = "daily"]
 fn parked_guest_views_match_full_turns_across_level_tick() {

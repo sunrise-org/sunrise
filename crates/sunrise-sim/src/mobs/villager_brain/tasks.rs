@@ -696,7 +696,11 @@ impl B {
                         return false;
                     };
                     // item.closerThan(body, 4); a villager can pick up loot.
-                    if m.core.position.distance_squared(Vec3::new(at[0], at[1], at[2])) >= 16.0 {
+                    if m.core
+                        .position
+                        .distance_squared(Vec3::new(at[0], at[1], at[2]))
+                        >= 16.0
+                    {
                         return false;
                     }
                     let mm = mem(m);
@@ -931,8 +935,9 @@ impl B {
                     let w = cx.w;
                     let found = find_closest(m, w, |m, who| {
                         who == Who::Player
-                            && w.target_info(who)
-                                .is_some_and(|t| t.position.distance_squared(m.core.position) <= 16.0)
+                            && w.target_info(who).is_some_and(|t| {
+                                t.position.distance_squared(m.core.position) <= 16.0
+                            })
                     });
                     let Some(t) = found else { return false };
                     let mm = mem(m);
@@ -1244,8 +1249,9 @@ impl B {
                     }
                     if let Some(t) = find_closest(m, w, |m, who| {
                         is_villager(who)
-                            && w.target_info(who)
-                                .is_some_and(|i| i.position.distance_squared(m.core.position) <= 32.0)
+                            && w.target_info(who).is_some_and(|i| {
+                                i.position.distance_squared(m.core.position) <= 32.0
+                            })
                     }) {
                         let mm = mem(m);
                         mm.interaction_target.set(t);
@@ -1655,7 +1661,7 @@ impl B {
                     self.do_stop(m, cx);
                     return;
                 }
-                let Some(p) = cx.w.selected_player().cloned() else {
+                let Some(p) = cx.w.level_player().cloned() else {
                     return;
                 };
                 mem(m).look_target.set(Tracker::Entity(Who::Player, true));
@@ -1703,7 +1709,7 @@ impl B {
                     mem(m).look_target.set(Tracker::Entity(target, true));
                 }
                 // findItemsToDisplay: the trades the player's item pays for.
-                let current = cx.w.selected_player().and_then(|p| p.main_hand.clone());
+                let current = cx.w.level_player().and_then(|p| p.main_hand.clone());
                 // getOffers makes the trades on first use: the level rolls
                 // them, and the cost is compared from the next tick on.
                 let unset = m.extra.trade.as_ref().is_none_or(|t| t.unset);
@@ -1778,7 +1784,10 @@ impl B {
                 {
                     let Who::Mob(other) = target else { return };
                     lock_gaze(m, target, cx);
-                    cx.events.push(MobEvent::VillagerMeet { mob: m.core.id, other });
+                    cx.events.push(MobEvent::VillagerMeet {
+                        mob: m.core.id,
+                        other,
+                    });
                 }
             }
             B::MakeLove { birth, .. } => {
@@ -1927,7 +1936,10 @@ impl B {
                     if super::villager::ext(m)
                         .is_some_and(|e| e.count_item("minecraft:bone_meal") > 0)
                     {
-                        cx.events.push(MobEvent::Bonemeal { mob: m.core.id, pos: p });
+                        cx.events.push(MobEvent::Bonemeal {
+                            mob: m.core.id,
+                            pos: p,
+                        });
                     }
                     *worked += 1;
                 }
@@ -2138,7 +2150,7 @@ fn follow_trading_condition(m: &Mob, w: &MobWorld) -> bool {
         && m.alive()
         && !m.fluids.in_water
         && m.hurt_time <= 0
-        && w.selected_player()
+        && w.level_player()
             .is_some_and(|p| m.distance_sqr(p.position) <= 16.0)
 }
 fn follow_trading_player(m: &mut Mob) {
@@ -2153,7 +2165,7 @@ fn follow_trading_player(m: &mut Mob) {
 /// `GiveGiftToHero.isHeroVisible`.
 fn hero_visible(m: &Mob, w: &MobWorld) -> bool {
     mem_ref(m).is_some_and(|mm| mm.nearest_visible_player.get() == Some(&Who::Player))
-        && w.selected_player().is_some_and(|p| p.hero)
+        && w.level_player().is_some_and(|p| p.hero)
 }
 /// `ShowTradesToPlayer.checkExtraStartConditions`.
 fn show_trades_condition(m: &Mob, w: &MobWorld) -> bool {

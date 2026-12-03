@@ -1,5 +1,6 @@
 //! Apply a hoglin broadcast after its vanilla target selection and mod approval.
 use super::{Vec3, Who};
+use crate::game::server_side::lan_mobs::TargetPlayer;
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn hoglin_attack_target(
@@ -16,15 +17,22 @@ impl crate::game::ServerGame<'_> {
             .filter(|m| m.alive())
             .map(|m| (m.core.id, m.core.position))
             .collect();
+        // `Mob.getTarget`: the player the receiver's target is, if valid.
         let current_player = self
-            .server
-            .lan
-            .as_ref()
-            .and_then(|host| host.mob_players.get(&mob).copied());
+            .common
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == mob)
+            .and_then(|m| self.mob_player_target(m))
+            .map(|target| match target {
+                TargetPlayer::Guest(conn) => Some(conn),
+                TargetPlayer::InPlace => None,
+            });
         let position = |who: Who, current: bool| match who {
             Who::Mob(id) => places.iter().find(|(i, _)| *i == id).map(|(_, p)| *p),
             Who::Player => {
-                let connection = if current { current_player } else { player };
+                let connection = if current { current_player? } else { player };
                 let id = u32::try_from(self.player_entity_id_by_connection(connection)?).ok()?;
                 let epoch = self.common.native_lifecycle.epoch()?;
                 let p = self.entity_position(mod_api::EntityRef::new(epoch, id))?;

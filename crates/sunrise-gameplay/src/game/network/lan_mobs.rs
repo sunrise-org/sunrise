@@ -7,7 +7,7 @@ use crate::game::ServerGame;
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_gameplay::lan::mob_players::guest_view;
 pub(in crate::game) use sunrise_gameplay::lan::mob_players::{
-    Present, guest_bounds, omen_of, player_for,
+    Held, Present, guest_bounds, omen_of, player_for, unaimed,
 };
 use sunrise_gameplay_common::lan::mob_players::GuestViews;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
@@ -148,11 +148,7 @@ impl ServerGame<'_> {
         moved: [f64; 3],
     ) -> Result<PlayerView, ViewLoan> {
         use sunrise_core::geometry::border::BorderStatus;
-        use sunrise_gameplay_common::game::{held_items::OFFHAND_SLOT, view_vector};
-        use sunrise_sim::{
-            first_person_sim::Hand,
-            join_seq::residency::{Kind, Source},
-        };
+        use sunrise_sim::join_seq::residency::{Kind, Source};
 
         if self.server.lan_acting.is_some()
             || !self.server.lan_guest_swaps.is_empty()
@@ -296,7 +292,25 @@ impl ServerGame<'_> {
         {
             return Err(ViewLoan::ArmourCallback);
         }
-        let position = p.position;
+        Ok(self.guest_record_view(g, p, combat, uuid, moved, None))
+    }
+
+    /// A guest's view from their record; `elsewhere`: held in another level (own slot, no vehicle).
+    fn guest_record_view(
+        &self,
+        g: &sunrise_sim::lan::guest::Guest,
+        p: &sunrise_sim::motion::PlayerMotion,
+        combat: &crate::game::combat::CombatTracker,
+        uuid: u128,
+        moved: [f64; 3],
+        elsewhere: Option<mod_api::DimensionKey>,
+    ) -> PlayerView {
+        use sunrise_gameplay_common::game::{held_items::OFFHAND_SLOT, view_vector};
+        use sunrise_sim::first_person_sim::Hand;
+        let selected = g.inventory.get(g.selected).and_then(Option::as_ref);
+        let position = Vec3::new(g.position[0], g.position[1], g.position[2]);
+        let off_hand =
+            g.selected == OFFHAND_SLOT || (elsewhere.is_none() && self.common.hand == Hand::Off);
         let width = f64::from(p.dimensions.width) / 2.0;
         let bounds = Aabb::new(
             Vec3::new(position.x - width, position.y, position.z - width),
@@ -306,7 +320,8 @@ impl ServerGame<'_> {
                 position.z + width,
             ),
         );
-        Ok(PlayerView {
+        PlayerView {
+            dimension: elsewhere.unwrap_or_else(|| self.common.dim.key()),
             position,
             bounds,
             eye: [
@@ -322,7 +337,7 @@ impl ServerGame<'_> {
             sneaking: g.sneaking,
             swimming: p.swimming,
             look: view_vector(g.yaw, g.pitch),
-            main_hand: if self.common.hand == Hand::Off || g.selected == OFFHAND_SLOT {
+            main_hand: if off_hand {
                 g.offhand.as_ref()
             } else {
                 selected
@@ -354,8 +369,139 @@ impl ServerGame<'_> {
             sleep_timer: g.sleep_timer,
             passenger: g.vehicle.is_some(),
             riding_vehicle: g.vehicle,
-            vehicle: g.vehicle.and_then(|id| self.mob_player_vehicle(id)),
+            vehicle: g
+                .vehicle
+                .filter(|_| elsewhere.is_none())
+                .and_then(|id| self.mob_player_vehicle(id)),
+        }
+    }
+
+    /// The views of guests elsewhere whom mobs hold as targets; none for a dead or gone guest.
+    pub(in crate::game) fn held_guest_views(
+        &self,
+        held: impl IntoIterator<Item = u32>,
+    ) -> Vec<sunrise_sim::mobs::player_selection::TickPlayer> {
+        let Some(host) = self.server.lan.as_ref() else {
+            return Vec::new();
+        };
+        if host.hub.guests.iter().all(|g| host.hub.here(g)) {
+            return Vec::new();
+        }
+        let mut views: Vec<sunrise_sim::mobs::player_selection::TickPlayer> = Vec::new();
+        for id in held {
+            if views.iter().any(|v| v.entity_id == id) {
+                continue;
+            }
+            let Some(g) = host.hub.guests.iter().find(|g| {
+                !host.hub.here(g)
+                    && !g.is_fake()
+                    && sunrise_gameplay_common::game::entity_ids::entity_id_bits(g.entity_id) == id
+                    && g.participates_online()
+                    && !(g.dead || g.respawning || g.released)
+            }) else {
+                continue;
+            };
+            let (Some(p), Some(combat)) =
+                (g.motion.as_deref(), self.server.guest_combat.0.get(&g.conn))
+            else {
+                continue;
+            };
+            let moved = [0, 1, 2].map(|k| g.position[k] - g.previous_position[k]);
+            let dimension = sunrise_gameplay_common::game::Dim::from_id(&g.dimension).key();
+            views.push(sunrise_sim::mobs::player_selection::TickPlayer {
+                entity_id: id,
+                connection: Some(g.conn),
+                view: self.guest_record_view(g, p, combat, g.uuid, moved, Some(dimension)),
+            });
+        }
+        views
+    }
+
+    /// A hit on mob `id` by guest `conn` (None: the host): the mob retaliates on that player.
+    pub(in crate::game) fn bind_mob_to_attacker(&mut self, id: u32, conn: Option<u32>) {
+        let attacker = match conn {
+            Some(conn) => self.guest_identity(conn),
+            None => self.player_identity(),
+        };
+        if let Some(host) = self.server.lan.as_mut() {
+            match conn {
+                Some(conn) => {
+                    host.mob_players.insert(id, conn);
+                }
+                None => {
+                    host.mob_players.remove(&id);
+                }
+            }
+        }
+        let attacker = attacker.map(|(_, entity)| self.player_body(entity));
+        if let Some(m) = self
+            .common
+            .entities
+            .mobs
+            .iter_mut()
+            .find(|m| m.core.id == id)
+            && m.ai.target == Some(Who::Player)
+        {
+            m.ai.target_player = attacker;
+        }
+    }
+
+    /// The body of the player with this entity id: a guest's latest, else 0 (the player in place).
+    pub(in crate::game) fn player_body(&self, entity_id: u32) -> sunrise_sim::mobs::ai::PlayerBody {
+        let body = self.guest_of_entity(entity_id).map_or(0, |g| g.body);
+        sunrise_sim::mobs::ai::PlayerBody { entity_id, body }
+    }
+
+    /// The real guest whose entity id is `entity_id`, in any level.
+    fn guest_of_entity(&self, entity_id: u32) -> Option<&sunrise_sim::lan::guest::Guest> {
+        self.server.lan.as_ref()?.hub.guests.iter().find(|g| {
+            !g.is_fake()
+                && sunrise_gameplay_common::game::entity_ids::entity_id_bits(g.entity_id)
+                    == entity_id
         })
+    }
+
+    /// The connection of the player with this entity id: a guest's, or None for the one in place.
+    pub(in crate::game) fn guest_connection_of_entity(&self, entity_id: u32) -> Option<u32> {
+        self.guest_of_entity(entity_id).map(|g| g.conn)
+    }
+
+    /// `Mob.getTarget` of a player target outside its tick; None where `asValidTarget` refuses.
+    pub(in crate::game) fn mob_player_target(
+        &self,
+        m: &sunrise_sim::mobs::Mob,
+    ) -> Option<TargetPlayer> {
+        if self.difficulty_id() == 0 {
+            return None;
+        }
+        let host = self.server.lan.as_ref();
+        let hub = host.map(|host| &host.hub);
+        let guest = match m.ai.target_player {
+            Some(held) => match self.guest_of_entity(held.entity_id) {
+                Some(g) if g.body == held.body => g,
+                Some(_) => return None,
+                None => {
+                    return self
+                        .player_identity()
+                        .filter(|(_, own)| *own == held.entity_id)
+                        .and_then(|_| self.in_place_target());
+                }
+            },
+            None => match host.and_then(|host| host.mob_players.get(&m.core.id)) {
+                Some(conn) => hub
+                    .and_then(|hub| hub.guest(*conn))
+                    .filter(|g| !g.is_fake())?,
+                None => return self.player_identity().and_then(|_| self.in_place_target()),
+            },
+        };
+        (!refused_guest(guest)).then_some(TargetPlayer::Guest(guest.conn))
+    }
+
+    /// The player in place as a valid target; their game mode is known only outside a guest's turn.
+    fn in_place_target(&self) -> Option<TargetPlayer> {
+        let refused =
+            self.server.lan_acting.is_none() && (self.common.creative || self.common.spectator());
+        (!refused).then_some(TargetPlayer::InPlace)
     }
 
     /// The guest `conn`'s real identity — the uuid its lent view carries and
@@ -644,6 +790,7 @@ mod tests {
 
     fn view(x: f64, creative: bool) -> PlayerView {
         PlayerView {
+            dimension: mod_api::DimensionKey::OVERWORLD,
             position: Vec3::new(x, 64.0, 0.0),
             bounds: Aabb::new(Vec3::new(x, 64.0, 0.0), Vec3::new(x, 65.8, 0.0)),
             eye: [x, 65.62, 0.0],
@@ -802,11 +949,59 @@ mod tests {
         cow.extra.leash = Some(sunrise_sim::mobs::leash::Holder::Player);
         cow.extra.leash_player = Some(holder.uuid);
         let guests = vec![(7, holder.clone()), (8, nearby.clone())];
-        assert_eq!(player_for(&cow, None, &guests, None), Some(7));
+        assert_eq!(player_for(&cow, None, &guests, None, Held::None), Some(7));
         assert_eq!(
-            player_for(&cow, Some(&holder), &vec![(8, nearby)], None),
+            player_for(&cow, Some(&holder), &vec![(8, nearby)], None, Held::None),
             None
         );
+    }
+
+    /// A leashed mob holding another player sees that target; once they leave, it sees the holder.
+    #[test]
+    #[ignore = "daily"]
+    fn a_leashed_mob_sees_the_player_it_targets_not_its_holder() {
+        let mut wolf = prepared_mob_of("minecraft:wolf");
+        let mut holder = view(3.0, false);
+        holder.uuid = [1, 2, 3, 4];
+        let mut target = view(6.0, false);
+        target.uuid = [5, 6, 7, 8];
+        wolf.extra.leash = Some(sunrise_sim::mobs::leash::Holder::Player);
+        wolf.extra.leash_player = Some(holder.uuid);
+        wolf.ai.target = Some(Who::Player);
+        let guests = vec![(7, holder.clone()), (8, target.clone())];
+        assert_eq!(
+            player_for(&wolf, None, &guests, Some(8), Held::Guest(8)),
+            Some(8)
+        );
+        // The target is the host.
+        assert_eq!(
+            player_for(
+                &wolf,
+                Some(&target),
+                &vec![(7, holder.clone())],
+                None,
+                Held::Host
+            ),
+            None
+        );
+        assert_eq!(
+            player_for(
+                &wolf,
+                None,
+                &vec![(7, holder.clone())],
+                Some(8),
+                Held::Elsewhere(8)
+            ),
+            Some(7)
+        );
+        // Hurt by guest 8, no body held yet: `HurtByTargetGoal` picks the attacker, not the holder.
+        let both = vec![(7, holder), (8, target)];
+        wolf.ai.target = None;
+        wolf.ai.last_hurt_by = Some(Who::Player);
+        wolf.ai.last_hurt_by_time = wolf.age as i32;
+        assert_eq!(player_for(&wolf, None, &both, Some(8), Held::None), Some(8));
+        wolf.ai.target = Some(Who::Player);
+        assert_eq!(player_for(&wolf, None, &both, Some(8), Held::None), Some(8));
     }
 
     /// The mob of the prepared resources' type `kind` (None without them).
@@ -817,6 +1012,13 @@ mod tests {
         let types = sunrise_sim::mobs::MobTypes::load(&root).ok()?;
         let t = std::sync::Arc::new(types.types.get(kind)?.clone());
         Some(Mob::new(1, t, MOB, 0.0))
+    }
+
+    /// [`mob_of`] from the prepared root: the tests' one way to prepared data.
+    fn prepared_mob_of(kind: &str) -> Mob {
+        let root = crate::prepared_test_root::prepared_root(&[&["entity-types.json"]]);
+        let types = sunrise_sim::mobs::MobTypes::load(&root).unwrap();
+        Mob::new(1, std::sync::Arc::new(types.types[kind].clone()), MOB, 0.0)
     }
 
     /// #6781: a golem a guest hit stays angry for 400+ ticks but remembers
@@ -835,10 +1037,62 @@ mod tests {
         golem.extra.angry_at = Some(Who::Player);
         // The attacker (conn 7) ran off; a bystander (conn 8) is nearer.
         let guests = vec![(7, view(30.0, false)), (8, view(3.0, false))];
-        assert_eq!(player_for(&golem, None, &guests, Some(7)), Some(7));
+        assert_eq!(
+            player_for(&golem, None, &guests, Some(7), Held::None),
+            Some(7)
+        );
         // Calm again (`stopBeingAngry`): the nearest player is seen.
         golem.extra.anger = 0;
         golem.extra.angry_at = None;
-        assert_eq!(player_for(&golem, None, &guests, Some(7)), Some(8));
+        assert_eq!(
+            player_for(&golem, None, &guests, Some(7), Held::None),
+            Some(8)
+        );
     }
+
+    /// A zombie holding a guest sees them wherever they went; one whose guest left, the nearest.
+    #[test]
+    #[ignore = "daily"]
+    fn a_held_player_is_seen_where_they_are_and_a_gone_one_gives_way() {
+        let mut zombie = prepared_mob_of("minecraft:zombie");
+        zombie.ai.target = Some(Who::Player);
+        let host = view(40.0, false);
+        let guests = vec![(8, view(3.0, false))];
+        // Steve (conn 7) is in the Nether; Alex (conn 8) stands nearer, here.
+        assert_eq!(
+            player_for(&zombie, Some(&host), &guests, Some(8), Held::Elsewhere(7)),
+            Some(7)
+        );
+        assert_eq!(
+            player_for(&zombie, Some(&host), &guests, Some(7), Held::Guest(8)),
+            Some(8)
+        );
+        assert_eq!(
+            player_for(&zombie, Some(&host), &guests, Some(8), Held::Host),
+            None
+        );
+        // Steve left: the zombie sees Alex, nearer than the host.
+        assert_eq!(
+            player_for(&zombie, Some(&host), &guests, Some(7), Held::Gone),
+            Some(8)
+        );
+        assert_eq!(
+            player_for(&zombie, None, &Vec::new(), Some(7), Held::Gone),
+            None
+        );
+    }
+}
+
+/// The player a mob's `Who::Player` target is ([`ServerGame::mob_player_target`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) enum TargetPlayer {
+    /// The player in place (the host's).
+    InPlace,
+    /// A guest, in this level or another.
+    Guest(u32),
+}
+
+/// A guest `Mob.asValidTarget` refuses: dead, in creative or spectator mode.
+fn refused_guest(g: &sunrise_sim::lan::guest::Guest) -> bool {
+    g.dead || g.creative() || g.spectator()
 }

@@ -1,0 +1,3 @@
+# Daily tests of the player a LAN mob sees while it holds a target: each needs the prepared mob types.
+sunrise-gameplay game::server_side::lan_mobs::tests::a_held_player_is_seen_where_they_are_and_a_gone_one_gives_way lib daily resources
+sunrise-gameplay game::server_side::lan_mobs::tests::a_leashed_mob_sees_the_player_it_targets_not_its_holder lib daily resources

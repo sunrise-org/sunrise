@@ -212,7 +212,7 @@ fn visible(m: &mut Mob, w: &MobWorld, who: Who) -> bool {
     let range = m.attrs.follow_range;
     match who {
         Who::Player => {
-            let Some(p) = w.selected_player() else {
+            let Some(p) = w.level_player() else {
                 return false;
             };
             if !p.alive || p.spectator {
@@ -301,7 +301,7 @@ fn piglin_sense(m: &mut Mob, w: &MobWorld) {
         match who {
             Who::Player => {
                 if !loved
-                    && w.selected_player()
+                    && w.level_player()
                         .is_some_and(|p| !p.spectator && holds_loved(w, p))
                     && visible(m, w, who)
                 {
@@ -428,6 +428,7 @@ pub fn brain_step(m: &mut Mob, cx: &mut Cx) {
 /// `Zoglin.customServerAiStep` after the brain: `Zoglin.updateActivity` plays
 /// the angry grunt when the fight activity starts.
 pub(crate) fn zoglin_step(m: &mut Mob, cx: &mut Cx) {
+    drop_absent_player(m, cx.w);
     let now = if m.ai.target.is_some() {
         Activity::Fight
     } else {
@@ -986,8 +987,15 @@ fn broadcast_anger(m: &Mob, w: &MobWorld, by: Who, at: Vec3, events: &mut Vec<Mo
         })
         .map(|s| s.id)
         .collect();
+    let player = (by == Who::Player)
+        .then(|| w.level_player_identity().map(|(_, id)| id))
+        .flatten();
     for mob in others {
-        events.push(MobEvent::SetTarget { mob, target: by });
+        events.push(MobEvent::SetTarget {
+            mob,
+            target: by,
+            player,
+        });
     }
 }
 /// `PiglinAi.maybeRetaliate`: the tests. Not while retreating, only against
@@ -1372,9 +1380,7 @@ fn hostile_to_player(m: &Mob, w: &MobWorld) -> bool {
         return false;
     }
     match m.species() {
-        Species::Piglin => {
-            angry_at(m).is_some() || w.selected_player().is_some_and(|p| !p.gold_armor)
-        }
+        Species::Piglin => angry_at(m).is_some() || w.level_player().is_some_and(|p| !p.gold_armor),
         _ => true,
     }
 }
@@ -1825,7 +1831,7 @@ impl LookAtLoved {
             Activity::Ride => 64.0,
             _ => return None,
         };
-        let p = cx.w.selected_player()?;
+        let p = cx.w.level_player()?;
         if !holds_loved(cx.w, p) || m.distance_sqr(p.position) > range_sqr {
             return None;
         }
@@ -2104,6 +2110,15 @@ pub fn celebrate(m: &mut Mob, w: &MobWorld) {
 pub fn client_converting(m: &mut Mob, nether: bool) {
     m.extra.counter2 = i32::from(!nether && !m.extra.flag2 && !m.no_ai);
 }
+/// `StopAttackingIfTargetInvalid`: a player target elsewhere or gone is let go at the first brain tick.
+fn drop_absent_player(m: &mut Mob, w: &MobWorld) {
+    if m.ai.target == Some(Who::Player)
+        && w.target_absent()
+        && let super::TargetChange::Set(target) = w.change_target(m, true, None)
+    {
+        m.ai.target = target;
+    }
+}
 /// The piglin's, brute's and hoglin's brain in `customServerAiStep`, after
 /// [`brain_start`] and the goals and before [`brain_step`]: the hoglin's
 /// repellent behaviour, the hunt cooldown, a piglin dropping a dead or unseen
@@ -2115,6 +2130,7 @@ pub(crate) fn brain_tick(
     level_random: &mut LegacyRandom,
     events: &mut Vec<MobEvent>,
 ) {
+    drop_absent_player(m, w);
     if m.species() == Species::Hoglin && m.alive() {
         hoglin_repellent(m, w);
     }
@@ -2805,7 +2821,8 @@ mod hurt_broadcast_tests {
                 e,
                 MobEvent::SetTarget {
                     mob: 2,
-                    target: Who::Player
+                    target: Who::Player,
+                    ..
                 }
             )),
             "the piglin takes the player as its target: {events:?}"

@@ -104,7 +104,7 @@ struct Candidate {
 /// on or the rider it carries.
 fn candidates(m: &Mob, w: &MobWorld) -> Vec<Candidate> {
     let mut out = Vec::new();
-    if let Some(p) = w.selected_player().filter(|p| p.alive && !p.spectator) {
+    if let Some(p) = w.level_player().filter(|p| p.alive && !p.spectator) {
         out.push(Candidate {
             who: Who::Player,
             bounds: p.bounds,

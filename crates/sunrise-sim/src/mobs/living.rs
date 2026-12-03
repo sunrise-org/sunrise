@@ -3286,6 +3286,7 @@ mod tests {
                 }
             }
             let w = MobWorld {
+                dimension: mod_api::DimensionKey::OVERWORLD,
                 side: crate::motion::dry_side(),
                 variant_tables: None,
                 mob_maps: crate::neoforge_mob_maps::NeoForgeMobMaps::vanilla(),
@@ -3424,6 +3425,7 @@ mod tests {
                 .set(1, 0, 0, registry.default_state("minecraft:stone").unwrap())
                 .unwrap();
             let w = MobWorld {
+                dimension: mod_api::DimensionKey::OVERWORLD,
                 side: crate::motion::dry_side(),
                 variant_tables: None,
                 mob_maps: crate::neoforge_mob_maps::NeoForgeMobMaps::vanilla(),
@@ -3563,6 +3565,7 @@ mod tests {
             }
         }
         let w = MobWorld {
+            dimension: mod_api::DimensionKey::OVERWORLD,
             side: crate::motion::dry_side(),
             variant_tables: None,
             mob_maps: crate::neoforge_mob_maps::NeoForgeMobMaps::vanilla(),
@@ -3707,6 +3710,7 @@ mod tests {
         let mut landing = |below: &Mob| -> f64 {
             let others = [below.seen(None, &crate::items::Items::empty())];
             let w = MobWorld {
+                dimension: mod_api::DimensionKey::OVERWORLD,
                 side: crate::motion::dry_side(),
                 variant_tables: None,
                 mob_maps: crate::neoforge_mob_maps::NeoForgeMobMaps::vanilla(),

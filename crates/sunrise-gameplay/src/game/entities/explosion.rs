@@ -1413,18 +1413,9 @@ impl crate::game::ServerGame<'_> {
                         self.settle_mob_hurt(victim);
                         // The loan recorded the accepted hit's player credit
                         // (`resolvePlayerResponsibleForDamage`); a guest's also names its connection.
-                        if hurt
-                            && source.attacker == Some(Who::Player)
-                            && let Some(host) = self.server.lan.as_mut()
+                        if hurt && source.attacker == Some(Who::Player) && self.server.lan.is_some()
                         {
-                            match self.server.combat.0.blast_guest {
-                                Some(conn) => {
-                                    host.mob_players.insert(victim, conn);
-                                }
-                                None => {
-                                    host.mob_players.remove(&victim);
-                                }
-                            }
+                            self.bind_mob_to_attacker(victim, self.server.combat.0.blast_guest);
                         }
                         self.finish_mob_damage_at(i);
                         // Enderman.hurtServer teleports inside the hurt, before

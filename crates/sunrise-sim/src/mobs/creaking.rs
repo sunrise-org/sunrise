@@ -305,7 +305,7 @@ fn activation_effects(m: &mut Mob, active: bool, events: &mut Vec<MobEvent>) {
 /// (eyeY + y) / 2)`: within the player's view cone and seen through
 /// transparent blocks.
 fn looked_at_by(m: &Mob, w: &MobWorld) -> bool {
-    let Some(p) = w.selected_player() else {
+    let Some(p) = w.level_player() else {
         return false;
     };
     let look = normalize(p.look);
@@ -352,10 +352,7 @@ fn check_can_move(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) -> bool
         return true;
     }
     let mut potential = false;
-    if let Some(p) = w
-        .selected_player()
-        .filter(|_| players.contains(&Who::Player))
-    {
+    if let Some(p) = w.level_player().filter(|_| players.contains(&Who::Player)) {
         // canAttack (not creative, spectator or dead) and not allied.
         if p.alive && !p.creative && !p.spectator {
             potential = true;

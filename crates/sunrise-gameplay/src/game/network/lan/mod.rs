@@ -1066,7 +1066,18 @@ impl crate::game::ServerGame<'_> {
             if bare {
                 continue;
             }
-            self.fill_mob_state(m, hub, player_entity(), &mut speeds, e);
+            // `Mob.getTarget` for a player target (guardian beam, wither heads), else the seen one.
+            let shown_player = if m.ai.target == Some(sunrise_sim::mobs::Who::Player) {
+                match self.mob_player_target(m) {
+                    Some(super::lan_mobs::TargetPlayer::Guest(conn)) => {
+                        hub.guest(conn).map(|g| g.entity_id)
+                    }
+                    _ => None,
+                }
+            } else {
+                player_entity()
+            };
+            self.fill_mob_state(m, hub, shown_player, &mut speeds, e);
             let Some(host) = self.server.lan.as_mut() else {
                 return;
             };

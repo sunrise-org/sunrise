@@ -343,6 +343,7 @@ mod tests {
         let world = crate::world::World::new(air, 0);
         let lid_openers = std::collections::HashMap::new();
         let w = MobWorld {
+            dimension: mod_api::DimensionKey::OVERWORLD,
             side: crate::motion::dry_side(),
             variant_tables: None,
             mob_maps: crate::neoforge_mob_maps::NeoForgeMobMaps::vanilla(),

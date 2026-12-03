@@ -2,7 +2,7 @@
 //! `Leashable.tickLeash` (a pull once the rope stretches past six blocks,
 //! the lead snapping past twelve, `PathfinderMob`'s walk toward the holder
 //! while the rope is slack).
-use super::{Mob, MobEvent, MobWorld, Species, Who};
+use super::{Mob, MobEvent, MobWorld, PlayerView, Species, Who};
 use sunrise_core::geometry::Vec3;
 use sunrise_core::nbt::Tag;
 
@@ -98,11 +98,29 @@ pub fn knot_state(pos: [i32; 3]) -> HolderState {
         velocity: Vec3::ZERO,
     }
 }
-/// The holder's state, or `None` when it is gone.
-pub fn holder_state(w: &MobWorld, holder: Holder) -> Option<HolderState> {
+/// The lead's holder by its UUID, whoever the mob sees; a lead with no UUID is the level player's.
+pub fn holding_player<'w>(w: &'w MobWorld, player: Option<[i32; 4]>) -> Option<&'w PlayerView> {
+    match player {
+        Some(uuid) => w.level_player_with_uuid(uuid),
+        None => w.level_player(),
+    }
+}
+/// Whether another player of this level holds the lead, so the tick lists the level's players.
+pub fn reads_another_player<'v>(
+    m: &Mob,
+    seen: Option<&PlayerView>,
+    mut others: impl Iterator<Item = &'v PlayerView>,
+) -> bool {
+    m.extra.leash == Some(Holder::Player)
+        && m.extra.leash_player.is_some_and(|holder| {
+            seen.is_none_or(|p| p.uuid != holder) && others.any(|p| p.uuid == holder)
+        })
+}
+/// The holder's state, or None when it is gone; `player` is the lead's `leash_player`.
+pub fn holder_state(w: &MobWorld, holder: Holder, player: Option<[i32; 4]>) -> Option<HolderState> {
     match holder {
         Holder::Player => {
-            let p = w.selected_player()?;
+            let p = holding_player(w, player)?;
             let size = p.bounds.max_position().subtract(p.bounds.min_position());
             Some(HolderState {
                 position: p.position,
@@ -382,8 +400,7 @@ pub fn tick(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
     // Leashable.tickLeash: a holder that cannot interact with the level (dead
     // or spectating, `Entity.canInteractWithLevel`) drops the lead.
     if holder == Holder::Player
-        && let Some(p) = w.selected_player()
-        && m.extra.leash_player.is_none_or(|u| p.uuid == u)
+        && let Some(p) = holding_player(w, m.extra.leash_player)
         && (p.spectator || !p.alive)
     {
         events.push(MobEvent::LeashBreak {
@@ -393,13 +410,7 @@ pub fn tick(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
         });
         return;
     }
-    let state = holder_state(w, holder).filter(|_| {
-        holder != Holder::Player
-            || m.extra
-                .leash_player
-                .is_none_or(|u| w.selected_player().is_some_and(|p| p.uuid == u))
-    });
-    let Some(state) = state else {
+    let Some(state) = holder_state(w, holder, m.extra.leash_player) else {
         // The holder is gone: the lead drops.
         if !matches!(holder, Holder::Player) {
             events.push(MobEvent::LeashBreak {
@@ -744,7 +755,7 @@ mod tests {
             },
             |world, types| {
                 assert!(
-                    holder_state(world, Holder::Knot([0, 64, 0])).is_some(),
+                    holder_state(world, Holder::Knot([0, 64, 0]), None).is_some(),
                     "missing fence holder"
                 );
                 let mut failures = Vec::new();
@@ -839,7 +850,7 @@ mod tests {
                 let mut w = world.clone();
                 w.others = &others;
                 mob.extra.leash = Some(Holder::Mob(holder.core.id));
-                let state = holder_state(&w, Holder::Mob(holder.core.id)).unwrap();
+                let state = holder_state(&w, Holder::Mob(holder.core.id), None).unwrap();
                 let (force, torque) = elastic_pull(
                     mob.core.position,
                     mob.yaw,
@@ -902,6 +913,46 @@ mod tests {
                 cow.core.velocity.x > 0.0,
                 "the actual holder must still pull the cow"
             );
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn a_mob_that_sees_its_target_is_pulled_by_its_leash_holder() {
+        use crate::mobs::player_selection::{PlayerSelection, TickPlayer};
+        crate::mobs::world::with_prepared_test_world(&[], |world, types| {
+            let mut cow = Mob::new(
+                1,
+                std::sync::Arc::new(types.types["minecraft:cow"].clone()),
+                Vec3::new(0.5, 64.0, 0.5),
+                0.0,
+            );
+            let holder = [1, 2, 3, 4];
+            cow.extra.leash = Some(Holder::Player);
+            cow.extra.leash_player = Some(holder);
+            // The seen player (the target) is by the mob; the holder is past the elastic distance.
+            let mut target = crate::mobs::world::test_player(Vec3::new(1.5, 64.0, 0.5));
+            target.uuid = [5, 6, 7, 8];
+            let mut held_by = crate::mobs::world::test_player(Vec3::new(-8.5, 64.0, 0.5));
+            held_by.uuid = holder;
+            let player = |entity_id, view| TickPlayer {
+                entity_id,
+                connection: Some(entity_id),
+                view,
+            };
+            let selection =
+                PlayerSelection::new(vec![player(10, target), player(11, held_by)], Some(10))
+                    .unwrap();
+            let mut w = world.clone();
+            w.player_selection = Some(&selection);
+            let mut events = Vec::new();
+            tick(&mut cow, &w, &mut events);
+            assert!(
+                cow.core.velocity.x < 0.0,
+                "the holder pulls the mob, not the player it sees: {:?}",
+                cow.core.velocity
+            );
+            assert!(events.is_empty());
         });
     }
 

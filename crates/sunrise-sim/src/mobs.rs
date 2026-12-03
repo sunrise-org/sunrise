@@ -1779,10 +1779,11 @@ pub enum MobEvent {
         source: Damage,
         apply_blocking: Option<f32>,
     },
-    /// Set another mob's attack target (HurtByTargetGoal alerts).
+    /// Another mob's target (an alert); `player`: the entity id of the player the alerter meant.
     SetTarget {
         mob: u32,
         target: Who,
+        player: Option<u32>,
     },
     PiglinAlertTarget(undead::PiglinAlert),
     /// `HoglinAi.broadcastAttackTarget`: receiver and source player connection.
@@ -3054,6 +3055,8 @@ pub struct PlayerView {
     pub effects: Vec<&'static str>,
     /// The player's UUID (villagers' gossip is keyed by it).
     pub uuid: [i32; 4],
+    /// The player's level (`Entity.level()`): no line of sight from another level.
+    pub dimension: mod_api::DimensionKey,
     /// The mobs on the player's team (`isAlliedTo`): combat targeting leaves the player alone.
     pub allies: std::sync::Arc<std::collections::HashSet<u32>>,
     /// A LAN guest: its own client moves it, and touching mobs push it there
@@ -3184,6 +3187,8 @@ pub struct MobWorld<'a> {
     pub raining: bool,
     pub thundering: bool,
     pub level: sunrise_core::LevelKey,
+    /// This tick's level by key, compared with [`PlayerView::dimension`].
+    pub dimension: mod_api::DimensionKey,
     pub block_tags: &'a HashMap<String, std::collections::HashSet<String>>,
     /// [`crate::items::BlockTagFlags`] bits by block state id: the tags the
     /// mob code asks about by name (`minecraft:climbable`, `minecraft:fire`
@@ -3303,6 +3308,44 @@ impl MobWorld<'_> {
             Some(selection) => selection.selected().map(|player| &player.view),
             None => self.player.as_ref(),
         }
+    }
+
+    /// The player this level's queries find: the selected one unless the held target is elsewhere.
+    pub fn level_player(&self) -> Option<&PlayerView> {
+        match self.player_selection {
+            Some(selection) => selection.level().map(|player| &player.view),
+            None => self.player.as_ref(),
+        }
+    }
+
+    /// The player of this level with this UUID (`getPlayerByUUID`): a lead's holder.
+    pub fn level_player_with_uuid(&self, uuid: [i32; 4]) -> Option<&PlayerView> {
+        match self.player_selection {
+            Some(selection) => selection.by_uuid(uuid).map(|player| &player.view),
+            None => self.player.as_ref().filter(|player| player.uuid == uuid),
+        }
+    }
+
+    /// UUID and entity ID of [`Self::level_player`].
+    pub fn level_player_identity(&self) -> Option<([i32; 4], u32)> {
+        match self.player_selection {
+            Some(selection) => selection
+                .level()
+                .map(|player| (player.view.uuid, player.entity_id)),
+            None => self.player_identity,
+        }
+    }
+
+    /// Whether the held player target is in no lookup of this level (elsewhere, gone, replaced).
+    pub fn target_absent(&self) -> bool {
+        self.player_selection
+            .is_some_and(|selection| selection.holds_absent())
+    }
+
+    /// Whether the selected player is in another level than this tick's (no line of sight).
+    pub fn player_elsewhere(&self) -> bool {
+        self.selected_player()
+            .is_some_and(|p| p.dimension != self.dimension)
     }
 
     /// UUID and entity ID of the currently selected player, if any.

@@ -656,15 +656,8 @@ impl crate::game::ServerGame<'_> {
             self.flush_mob_death_protection(id);
             if damage.attacker == Some(Who::Player) {
                 self.remember_mob_player_credit(id);
-                if let Some(host) = self.server.lan.as_mut() {
-                    match self.server.lan_acting {
-                        Some(conn) => {
-                            host.mob_players.insert(id, conn);
-                        }
-                        None => {
-                            host.mob_players.remove(&id);
-                        }
-                    }
+                if self.server.lan.is_some() {
+                    self.bind_mob_to_attacker(id, self.server.lan_acting);
                 }
             }
             if health_changed {
@@ -889,8 +882,8 @@ impl crate::game::ServerGame<'_> {
                             g.with_attack(attack, |g| g.command_damage_mob(id, amount, damage))
                         })
                         .unwrap_or(false);
-                    if hurt && let Some(host) = self.server.lan.as_mut() {
-                        host.mob_players.insert(id, conn);
+                    if hurt && self.server.lan.is_some() {
+                        self.bind_mob_to_attacker(id, Some(conn));
                     }
                     hurt
                 } else {

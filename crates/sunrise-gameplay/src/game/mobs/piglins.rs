@@ -647,7 +647,15 @@ impl ServerGame<'_> {
                 player_uuid
             };
             let id = self.common.entities.mobs[i].core.id;
-            let change = if mod_api::__private::listened(mod_api::HookId::LivingChangeTarget) {
+            let listened = mod_api::__private::listened(mod_api::HookId::LivingChangeTarget);
+            // The body of the player the anger names; a listener's redirect keeps its own binding.
+            let body = if listened {
+                None
+            } else {
+                self.anger_target_entity(target_uuid, player_uuid)
+                    .map(|entity| self.player_body(entity))
+            };
+            let change = if listened {
                 let original = self
                     .server
                     .lan_acting_entity
@@ -685,7 +693,30 @@ impl ServerGame<'_> {
                 sunrise_sim::mobs::TargetChange::Keep => previous,
                 sunrise_sim::mobs::TargetChange::Set(target) => target,
             };
+            if matches!(change, sunrise_sim::mobs::TargetChange::Set(_)) {
+                m.ai.hold_player(body);
+            }
         }
+    }
+    /// The entity id of the player a piglin's anger names: the acting one, or universal anger's.
+    fn anger_target_entity(
+        &self,
+        target: Option<[i32; 4]>,
+        acting: Option<[i32; 4]>,
+    ) -> Option<u32> {
+        if target.is_some() && target != acting {
+            let uuid = target?;
+            let host = self.server.lan.as_ref()?;
+            return host
+                .hub
+                .guests
+                .iter()
+                .find(|g| !g.is_fake() && sunrise_sim::lan::playerdata::uuid_ints(g.uuid) == uuid)
+                .map(|g| sunrise_gameplay_common::game::entity_ids::entity_id_bits(g.entity_id));
+        }
+        self.server
+            .lan_acting_entity
+            .or_else(|| self.player_identity().map(|(_, id)| id))
     }
     /// A clear line of sight between two points (blocks with collision stop it).
     fn can_see(&self, from: [f64; 3], to: [f64; 3]) -> bool {

@@ -1540,7 +1540,7 @@ pub fn ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
             m.core.velocity.y += immersion.min(1.0) * f64::from(0.04f32);
         }
     }
-    if body && let Some(p) = w.selected_player() {
+    if body && let Some(p) = w.level_player() {
         player_push(m, p, w, events);
     }
 }
@@ -1697,7 +1697,7 @@ impl Goal for SulfurTempt {
     }
     #[inline]
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        let Some(p) = cx.w.selected_player() else {
+        let Some(p) = cx.w.level_player() else {
             return false;
         };
         let wants = |i: &Option<std::sync::Arc<str>>| {
@@ -1720,7 +1720,7 @@ impl Goal for SulfurTempt {
     }
     #[inline]
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
-        let Some(p) = cx.w.selected_player() else {
+        let Some(p) = cx.w.level_player() else {
             return;
         };
         if m.distance_sqr(p.position) < 1.0 {

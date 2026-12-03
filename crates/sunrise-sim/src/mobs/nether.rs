@@ -219,7 +219,7 @@ pub fn register_ghast(m: &mut Mob) {
     m.ai.targets.add(
         1,
         NearestTarget::player(true).when(|m, w| {
-            w.selected_player()
+            w.level_player()
                 .is_some_and(|p| (p.position.y - m.core.position.y).abs() <= 4.0)
         }),
     );

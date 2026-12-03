@@ -252,7 +252,7 @@ fn roar(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
         let dd = (xd * xd + zd * zd).max(0.001);
         [xd / dd * 4.0, 0.2, zd / dd * 4.0]
     };
-    if let Some(p) = w.selected_player()
+    if let Some(p) = w.level_player()
         && p.alive
         && p.bounds.intersects(area)
     {

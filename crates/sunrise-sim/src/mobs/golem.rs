@@ -250,10 +250,10 @@ impl Goal for DefendVillage {
     }
     #[inline]
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        let Some(p) = cx.w.selected_player() else {
+        let Some(p) = cx.w.level_player() else {
             return false;
         };
-        if !p.alive || p.creative || p.spectator || m.spares_players(cx.w) {
+        if !p.alive || p.creative || p.spectator || m.spares_player(cx.w, Some(p)) {
             return false;
         }
         // The box around the golem: 10 across, 8 up and down.

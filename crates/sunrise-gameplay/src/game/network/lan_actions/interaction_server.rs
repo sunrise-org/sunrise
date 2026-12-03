@@ -329,10 +329,13 @@ impl crate::game::ServerGame<'_> {
             self.send_guest_motion(conn, sent);
             // The mob now answers to this guest (game/network/lan_mobs.rs).
             if let Ok(id) = u32::try_from(id)
-                && let Some(host) = self.server.lan.as_mut()
-                && host.hub.guests[gi].participates_in_player_simulation()
+                && self
+                    .server
+                    .lan
+                    .as_ref()
+                    .is_some_and(|host| host.hub.guests[gi].participates_in_player_simulation())
             {
-                host.mob_players.insert(id, conn);
+                self.bind_mob_to_attacker(id, Some(conn));
             }
             return Ok(Struck::Landed);
         }
@@ -406,14 +409,18 @@ impl crate::game::ServerGame<'_> {
             return Ok(Struck::Spent);
         }
         // The mob now answers to this guest (game/network/lan_mobs.rs).
+        if self
+            .server
+            .lan
+            .as_ref()
+            .is_some_and(|host| host.hub.guests[gi].participates_in_player_simulation())
+            && let Ok(id) = u32::try_from(id)
+        {
+            self.bind_mob_to_attacker(id, Some(conn));
+        }
         let Some(host) = self.server.lan.as_mut() else {
             return Err(ActionRefused::Stale);
         };
-        if host.hub.guests[gi].participates_in_player_simulation()
-            && let Ok(id) = u32::try_from(id)
-        {
-            host.mob_players.insert(id, conn);
-        }
         {
             let value = old_yaw;
             host.hub.guests.update(gi, |guest| guest.yaw = value);

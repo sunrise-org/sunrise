@@ -110,7 +110,7 @@ impl Goal for LandOnOwnersShoulder {
             && is_owner(m, cx.w)
             && cx
                 .w
-                .selected_player()
+                .level_player()
                 .is_some_and(|p| m.bounds().intersects(p.bounds))
         {
             cx.events
@@ -227,7 +227,7 @@ fn owner_player<'a>(m: &Mob, w: &'a MobWorld) -> Option<(&'a PlayerView, Option<
         return None;
     }
     let owner = m.extra.owner?;
-    if let Some(p) = w.selected_player().filter(|p| p.uuid == owner) {
+    if let Some(p) = w.level_player().filter(|p| p.uuid == owner) {
         return Some((p, w.selected_player_identity().map(|(_, id)| id)));
     }
     let p = w.player_selection?.by_uuid(owner)?;
@@ -241,7 +241,7 @@ fn owner(m: &Mob, w: &MobWorld) -> Option<(Vec3, f64, bool)> {
 /// Whether the player the mob sees is the one saved as its owner (with
 /// guests on, that player is whoever stands nearest).
 fn is_owner(m: &Mob, w: &MobWorld) -> bool {
-    w.selected_player()
+    w.level_player()
         .is_some_and(|p| owned_by(m.extra.owner, p.uuid))
 }
 /// Whether `uuid` is the saved owner. A host with no UUID yet owns what it
@@ -760,7 +760,7 @@ struct Beg {
 }
 impl Beg {
     fn interesting(&self, w: &MobWorld) -> bool {
-        let Some(p) = w.selected_player() else {
+        let Some(p) = w.level_player() else {
             return false;
         };
         let held = |i: &Option<std::sync::Arc<str>>| {
@@ -779,13 +779,13 @@ impl Goal for Beg {
     }
     #[inline]
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        cx.w.selected_player()
+        cx.w.level_player()
             .is_some_and(|p| p.alive && !p.spectator && m.distance_sqr(p.position) <= 64.0)
             && self.interesting(cx.w)
     }
     #[inline]
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        cx.w.selected_player()
+        cx.w.level_player()
             .is_some_and(|p| p.alive && m.distance_sqr(p.position) <= 64.0)
             && self.ticks > 0
             && self.interesting(cx.w)
@@ -801,7 +801,7 @@ impl Goal for Beg {
     }
     #[inline]
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
-        if let Some(p) = cx.w.selected_player() {
+        if let Some(p) = cx.w.level_player() {
             let max = m.max_head_x_rot();
             m.look_at_speed([p.position.x, p.eye[1], p.position.z], 10.0, max);
         }
@@ -1338,7 +1338,7 @@ impl Goal for CatTempt {
             return false;
         }
         // CatTemptGoal.canScare: a selected player that is the tempter is not scared.
-        let picked = self.1.is_some() && self.1 == cx.w.selected_player().map(|p| p.uuid);
+        let picked = self.1.is_some() && self.1 == cx.w.level_player().map(|p| p.uuid);
         let scare = self.0.can_scare;
         self.0.can_scare = scare && !picked;
         let go = self.0.can_continue(m, cx);
@@ -1370,7 +1370,7 @@ impl Goal for CatTempt {
         // CatTemptGoal.tick: pick the tempting player with a 1 in 600 chance a
         // tick while none is picked, else drop the pick with a 1 in 500 chance.
         if self.1.is_none() && m.random.next_int_bound(reduced(600)).unwrap_or(1) == 0 {
-            self.1 = cx.w.selected_player().map(|p| p.uuid);
+            self.1 = cx.w.level_player().map(|p| p.uuid);
         } else if m.random.next_int_bound(reduced(500)).unwrap_or(1) == 0 {
             self.1 = None;
         }
@@ -1452,7 +1452,7 @@ impl CatRelaxOnOwner {
     /// The owner's sleeping state, when this cat may relax on them: the
     /// player it sees has to be its owner (`Cat.getOwner`).
     fn sleeping_owner<'w>(m: &Mob, w: &'w MobWorld) -> Option<&'w super::PlayerView> {
-        w.selected_player()
+        w.level_player()
             .filter(|p| m.extra.tame && !m.extra.sitting && p.sleeping && is_owner_of(m, p))
     }
 }
@@ -1521,7 +1521,7 @@ impl Goal for CatRelaxOnOwner {
             };
         if cx
             .w
-            .selected_player()
+            .level_player()
             .is_some_and(|p| is_owner_of(m, p) && p.sleep_timer >= 100)
             && m.random.next_float() < chance
         {
@@ -1533,7 +1533,7 @@ impl Goal for CatRelaxOnOwner {
     }
     #[inline]
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
-        let (Some(p), Some(g)) = (cx.w.selected_player(), self.goal) else {
+        let (Some(p), Some(g)) = (cx.w.level_player(), self.goal) else {
             return;
         };
         m.extra.sitting_pose = false;

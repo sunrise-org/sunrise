@@ -75,7 +75,7 @@ impl Goal for AttackPlayerTarget {
             return false;
         }
         self.next_scan = reduced(60);
-        let Some(p) = cx.w.selected_player() else {
+        let Some(p) = cx.w.level_player() else {
             return false;
         };
         let d = p.position;

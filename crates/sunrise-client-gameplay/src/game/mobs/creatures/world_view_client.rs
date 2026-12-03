@@ -119,6 +119,7 @@ impl crate::game::ClientGame<'_> {
             })
         });
         Some(PlayerView {
+            dimension: self.common.dim.key(),
             position: p.position,
             bounds,
             eye: [

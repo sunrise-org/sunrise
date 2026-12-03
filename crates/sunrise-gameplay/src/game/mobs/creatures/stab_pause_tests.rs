@@ -102,6 +102,7 @@ fn a_stab_settles_a_guest_contact_before_a_later_mob_contact() {
 
 fn player_view(x: f64, uuid: i32) -> PlayerView {
     PlayerView {
+        dimension: mod_api::DimensionKey::OVERWORLD,
         position: Vec3::new(x, 80.0, 0.0),
         bounds: sunrise_core::geometry::Aabb::new(
             Vec3::new(x - 0.3, 80.0, -0.3),

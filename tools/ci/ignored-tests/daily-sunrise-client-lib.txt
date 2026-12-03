@@ -124,6 +124,7 @@ sunrise-sim mobs::ai::noai_species_step_tests::noai_mobs_still_run_their_own_ai_
 sunrise-sim mobs::ai::ravager_noai_tests::ravager_counters_tick_without_ai_and_stun_starts_a_full_roar lib daily resources
 sunrise-sim mobs::ai::ridden_tests::the_server_leaves_a_horse_to_its_riders_client lib daily resources
 sunrise-sim mobs::ai::same_vehicle_push_tests::a_camel_and_its_rider_never_push_each_other lib daily resources
+sunrise-sim mobs::ai::same_vehicle_push_tests::a_held_player_in_another_level_does_not_push_the_mob lib daily resources
 sunrise-sim mobs::ai::same_vehicle_push_tests::a_mobs_equipment_is_listed_by_slot lib daily resources
 sunrise-sim mobs::ai::same_vehicle_push_tests::a_ridden_horse_is_not_pushed_but_still_pushes lib daily resources
 sunrise-sim mobs::ai::same_vehicle_push_tests::sleeping_fox_vetoes_pushes_received_during_other_mobs_ticks lib daily resources
@@ -261,6 +262,7 @@ sunrise-sim mobs::invisible_follow_tests::a_follow_mob_goal_ignores_an_invisible
 sunrise-sim mobs::leash::tests::a_camel_husk_takes_a_lead_until_a_mob_rides_it lib daily resources
 sunrise-sim mobs::leash::tests::a_golem_or_a_fox_hangs_its_lead_where_vanilla_does lib daily resources
 sunrise-sim mobs::leash::tests::a_leads_spin_uses_the_friction_of_the_block_under_the_mob lib daily resources
+sunrise-sim mobs::leash::tests::a_mob_that_sees_its_target_is_pulled_by_its_leash_holder lib daily resources
 sunrise-sim mobs::leash::tests::a_pig_a_rabbit_a_parrot_an_ocelot_and_a_ghast_hang_their_lead_where_vanilla_does lib daily resources
 sunrise-sim mobs::leash::tests::a_players_leash_does_not_pull_toward_a_different_player lib daily resources
 sunrise-sim mobs::leash::tests::a_sulfur_cube_is_leashed_by_its_block_and_hangs_at_its_middle lib daily resources
@@ -466,3 +468,6 @@ sunrise-sim ticket_levels::tiled_tests::tiles_match_scalar_levels_with_overlaps_
 sunrise-client-lib title::tests::f5_reloads_the_server_list lib daily network
 sunrise-sim vanillagen::structure_mobs::tests::structure_maps_reload_without_cross_world_bleed lib daily resources
 sunrise-sim mobs::ai::burn_and_rose_tests::a_mob_in_a_lava_cauldron_burns lib daily resources
+sunrise-sim mobs::goals::departed_target_tests::a_target_gone_from_the_server_gives_way_to_the_player_here_in_one_pass lib daily resources
+sunrise-sim mobs::goals::departed_target_tests::a_target_in_another_level_is_kept_unseen_then_the_same_pass_finds_the_player_here lib daily resources
+sunrise-sim mobs::goals::departed_target_tests::an_alerted_mob_whose_player_left_takes_the_player_here lib daily resources

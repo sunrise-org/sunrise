@@ -190,7 +190,7 @@ impl Goal for TradeWithPlayer {
             && m.ground.on_ground
             && cx
                 .w
-                .selected_player()
+                .level_player()
                 .is_some_and(|p| m.distance_sqr(p.position) <= 16.0)
     }
     #[inline]
@@ -209,7 +209,7 @@ impl Goal for LookAtTradingPlayer {
     }
     #[inline]
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        m.extra.flag2 && cx.w.selected_player().is_some()
+        m.extra.flag2 && cx.w.level_player().is_some()
     }
     #[inline]
     fn every_tick(&self) -> bool {
@@ -217,7 +217,7 @@ impl Goal for LookAtTradingPlayer {
     }
     #[inline]
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
-        if let Some(p) = cx.w.selected_player() {
+        if let Some(p) = cx.w.level_player() {
             m.look_at([p.position.x, p.eye[1], p.position.z]);
         }
     }

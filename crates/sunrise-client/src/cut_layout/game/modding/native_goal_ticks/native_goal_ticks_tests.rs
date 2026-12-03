@@ -615,6 +615,7 @@ fn mob_of(game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32, kind: &str
 fn view_player(at: [f64; 3]) -> sunrise_sim::mobs::PlayerView {
     use sunrise_sim::mobs::PlayerView;
     PlayerView {
+        dimension: mod_api::DimensionKey::OVERWORLD,
         position: Vec3::new(at[0], at[1], at[2]),
         bounds: sunrise_core::geometry::Aabb::new(
             Vec3::new(at[0] - 0.3, at[1], at[2] - 0.3),

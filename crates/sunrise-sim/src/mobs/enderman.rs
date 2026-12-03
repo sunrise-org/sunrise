@@ -72,6 +72,8 @@ pub fn stared_at(m: &Mob, w: &MobWorld) -> bool {
     }
     let dot = (look[0] * dir[0] + look[1] * dir[1] + look[2] * dir[2]) / dist;
     dot > 1.0 - 0.025 / dist
+        // The player's `hasLineOfSight(this)`: never from another level.
+        && !w.player_elsewhere()
         && w.line_of_sight(
             Vec3::new(p.eye[0], p.eye[1], p.eye[2]),
             Vec3::new(m.core.position.x, m.eye_y(), m.core.position.z),

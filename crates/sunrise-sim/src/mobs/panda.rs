@@ -979,7 +979,7 @@ impl PandaLook {
     fn target(m: &Mob, cx: &Cx) -> Option<(Vec3, f64)> {
         match get(m)?.look_at? {
             Who::Player => {
-                cx.w.selected_player()
+                cx.w.level_player()
                     .filter(|p| p.alive)
                     .map(|p| (p.position, p.eye[1]))
             }

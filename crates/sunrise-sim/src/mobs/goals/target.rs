@@ -146,7 +146,7 @@ pub fn target_continue(st: &mut TargetState, must_see: bool, m: &mut Mob, cx: &m
             }
         }
     }
-    m.set_ai_target(cx.w, Some(who));
+    m.keep_ai_target(cx.w, Some(who));
     true
 }
 impl Goal for NearestTarget {
@@ -367,7 +367,7 @@ impl Goal for HurtByTarget {
             // whether it is a pet at all.
             let tamable = m.is_tamable_animal();
             let owner = m.extra.tame.then_some(m.extra.owner).flatten();
-            let player = cx.w.selected_player().map(|p| p.uuid);
+            let player = cx.w.level_player().map(|p| p.uuid);
             let ids: Vec<u32> =
                 cx.w.others
                     .iter()
@@ -403,10 +403,15 @@ impl Goal for HurtByTarget {
             if self.bee && !ids.is_empty() && !m.sees(cx.w, by) {
                 return;
             }
+            // The player who hurt it is one of this level's.
+            let player = (by == Who::Player)
+                .then(|| cx.w.level_player_identity().map(|(_, id)| id))
+                .flatten();
             for other in ids {
                 cx.events.push(MobEvent::SetTarget {
                     mob: other,
                     target: by,
+                    player,
                 });
             }
         }
@@ -479,7 +484,7 @@ impl AvoidEntity {
     fn avoid_target(&mut self, m: &mut Mob, cx: &mut Cx) -> Option<Vec3> {
         let max = f64::from(self.max_dist);
         if matches!(self.what, Avoid::Player) {
-            let wanted = cx.w.selected_player().is_none_or(|p| {
+            let wanted = cx.w.level_player().is_none_or(|p| {
                 self.player_when.is_none_or(|f| f(m, p))
                     && (p.position.y - m.core.position.y).abs() <= max + 3.0
             });
@@ -487,7 +492,7 @@ impl AvoidEntity {
             if !wanted || !m.can_target_player(cx.w, max, true) {
                 return None;
             }
-            return cx.w.selected_player().map(|p| p.position);
+            return cx.w.level_player().map(|p| p.position);
         }
         let Avoid::Species(list) = &self.what else {
             return None;
@@ -566,11 +571,7 @@ impl Goal for AvoidEntity {
     #[inline]
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
         let from = match &self.what {
-            Avoid::Player => {
-                cx.w.selected_player()
-                    .map(|p| p.position)
-                    .unwrap_or(self.from)
-            }
+            Avoid::Player => cx.w.level_player().map(|p| p.position).unwrap_or(self.from),
             Avoid::Species(_) => self.from,
         };
         m.ai.nav.speed_modifier = if m.distance_sqr(from) < 49.0 {

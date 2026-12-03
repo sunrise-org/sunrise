@@ -58,7 +58,7 @@ pub fn register(m: &mut Mob) {
     m.ai.targets.add(
         1,
         NearestTarget::player(true).when(|m, w| {
-            w.selected_player()
+            w.level_player()
                 .is_some_and(|p| p.position.distance_squared(m.core.position) > 9.0)
         }),
     );

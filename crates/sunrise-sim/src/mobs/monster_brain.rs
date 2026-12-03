@@ -369,7 +369,7 @@ fn targetable(m: &mut Mob, w: &MobWorld, who: Who) -> bool {
 fn can_attack(m: &Mob, w: &MobWorld, who: Who) -> bool {
     match who {
         Who::Player => w
-            .selected_player()
+            .level_player()
             .is_some_and(|p| p.alive && !p.creative && !p.spectator),
         Who::Mob(id) => {
             let Some(s) = w.seen(id) else { return false };
@@ -382,8 +382,9 @@ fn can_attack(m: &Mob, w: &MobWorld, who: Who) -> bool {
 /// `Sensor.isEntityAttackable`: `TargetingConditions.forCombat()` within the
 /// follow range, in sight.
 fn attackable(m: &mut Mob, w: &MobWorld, who: Who) -> bool {
-    // The current ATTACK_TARGET is tested with ignoreInvisibilityTesting.
-    let current = mem_ref(m).attack_target.value() == Some(who);
+    // The current target is tested ignoring invisibility; a held player elsewhere is not listed.
+    let current =
+        mem_ref(m).attack_target.value() == Some(who) && !(who == Who::Player && w.target_absent());
     let range = m.attrs.follow_range;
     if !can_attack(m, w, who) {
         return false;
@@ -431,7 +432,7 @@ fn visible_contains(m: &mut Mob, w: &MobWorld, who: Who) -> bool {
 fn sense_players(m: &mut Mob, w: &MobWorld) {
     let range = m.attrs.follow_range;
     let near = w
-        .selected_player()
+        .level_player()
         .is_some_and(|p| !p.spectator && m.distance_sqr(p.position) < range * range);
     let players: Vec<Who> = if near { vec![Who::Player] } else { vec![] };
     let visible: Vec<Who> = players
@@ -459,7 +460,7 @@ fn sense_breeze_attack(m: &mut Mob, w: &MobWorld) {
     let found = list.into_iter().find(|&who| {
         let shown = match who {
             Who::Player => w
-                .selected_player()
+                .level_player()
                 .is_some_and(|p| !p.creative && !p.spectator),
             Who::Mob(_) => true,
         };
@@ -692,25 +693,30 @@ impl B {
                     .cant_reach_walk_target_since
                     .value()
                     .is_some_and(|since| cx.now - since > 200);
-                let stop_when = if *breeze {
-                    // Sensor.wasEntityAttackableLastNTicks(100).negate()
-                    if attackable(m, cx.w, target) {
-                        *positives_left = 100;
-                        false
+                // `target.level() != body.level()`: one elsewhere or gone goes before the stop check.
+                let away = target == Who::Player && cx.w.target_absent();
+                let invalid = !can_attack(m, cx.w, target) || tired || !alive || away;
+                // The stop condition runs only when the checks before it pass.
+                let stop_when = !invalid
+                    && if *breeze {
+                        // Sensor.wasEntityAttackableLastNTicks(100).negate()
+                        if attackable(m, cx.w, target) {
+                            *positives_left = 100;
+                            false
+                        } else {
+                            *positives_left -= 1;
+                            *positives_left < 0
+                        }
                     } else {
-                        *positives_left -= 1;
-                        *positives_left < 0
-                    }
-                } else {
-                    // CreakingAi.isAttackTargetStillReachable
-                    let reachable = target == Who::Player
-                        && mem(m)
-                            .nearest_visible_targetable_players
-                            .get()
-                            .is_some_and(|l| l.contains(&Who::Player));
-                    !reachable
-                };
-                if (!can_attack(m, cx.w, target) || tired || !alive || stop_when)
+                        // CreakingAi.isAttackTargetStillReachable
+                        let reachable = target == Who::Player
+                            && mem(m)
+                                .nearest_visible_targetable_players
+                                .get()
+                                .is_some_and(|l| l.contains(&Who::Player));
+                        !reachable
+                    };
+                if (invalid || stop_when)
                     && let super::TargetChange::Set(target) = cx.w.change_target(m, true, None)
                 {
                     set_attack_target(m, target);

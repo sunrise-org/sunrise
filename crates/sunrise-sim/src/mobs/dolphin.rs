@@ -152,12 +152,12 @@ impl Goal for SwimWithPlayer {
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
         // getNearestPlayer(forNonCombat().range(10).ignoreLineOfSight()).
         m.can_see_player_through_walls(cx.w, 10.0)
-            && cx.w.selected_player().is_some_and(|p| p.swimming)
+            && cx.w.level_player().is_some_and(|p| p.swimming)
             && m.ai.target != Some(Who::Player)
     }
     #[inline]
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        cx.w.selected_player()
+        cx.w.level_player()
             .is_some_and(|p| p.swimming && m.distance_sqr(p.position) < 256.0)
     }
     #[inline]
@@ -170,7 +170,7 @@ impl Goal for SwimWithPlayer {
     }
     #[inline]
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
-        let Some(p) = cx.w.selected_player().cloned() else {
+        let Some(p) = cx.w.level_player().cloned() else {
             return;
         };
         let (y, x) = (m.kind.max_head_y_rot + 20.0, m.kind.max_head_x_rot);
@@ -324,7 +324,7 @@ impl FollowPlayerRidden {
     /// `Entity.hasMovedHorizontallyRecently` of the rider, and the player's
     /// own position (its yaw gives the directions).
     fn rider<'a>(&self, cx: &'a Cx) -> Option<&'a super::PlayerView> {
-        cx.w.selected_player().filter(|p| {
+        cx.w.level_player().filter(|p| {
             p.vehicle
                 .as_ref()
                 .is_some_and(|v| v.nautilus == self.nautilus)

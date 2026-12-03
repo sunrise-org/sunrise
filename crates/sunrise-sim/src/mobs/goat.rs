@@ -76,7 +76,7 @@ fn tempted(m: &Mob, w: &MobWorld) -> bool {
         item.as_deref()
             .is_some_and(|i| m.kind.food.iter().any(|f| f.as_str() == i))
     };
-    w.selected_player().is_some_and(|p| {
+    w.level_player().is_some_and(|p| {
         p.alive
             && !p.spectator
             && m.distance_sqr(p.position) <= 100.0
@@ -247,7 +247,7 @@ fn choose(m: &mut Mob, w: &MobWorld, target: Who) {
 /// allow: not a goat, a player who is not creative or a spectator.
 fn nearest_target(m: &mut Mob, w: &MobWorld) -> Option<Who> {
     let mut best: Option<(Who, f64)> = None;
-    if let Some(p) = w.selected_player()
+    if let Some(p) = w.level_player()
         && p.alive
         && !p.creative
         && !p.spectator
@@ -495,7 +495,7 @@ fn ram_tick(m: &mut Mob, cx: &mut Cx) {
 /// allow.
 fn rammed(m: &Mob, w: &MobWorld) -> Option<Who> {
     let bounds = m.bounds();
-    if let Some(p) = w.selected_player()
+    if let Some(p) = w.level_player()
         && p.alive
         && !p.creative
         && !p.spectator

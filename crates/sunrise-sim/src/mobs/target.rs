@@ -47,6 +47,10 @@ impl Mob {
             }
             _ => {}
         }
+        // `Mob.target` names another entity now: the player body it held is not it.
+        if self.ai.target != target {
+            self.ai.target_player = None;
+        }
         self.ai.target = target;
     }
 }

@@ -732,9 +732,14 @@ pub(crate) mod tests {
             }
             assert!(!mob.set_target(game, Some(player)));
             assert_eq!(game.entities.mobs[0].ai.target, Some(Who::Player));
+            // The target is the held player, gone to the Nether (`Mob.target`), not the binding's.
             game.server.lan.as_mut().unwrap().mob_players.clear();
-            assert_eq!(mob.target(game), None);
+            assert_eq!(mob.target(game), Some(player));
             assert_eq!(game.entities.mobs[0].ai.target, Some(Who::Player));
+            // A target written from outside replaces the held player, so no tick lends them again.
+            assert!(mob.set_target(game, None));
+            assert!(game.entities.mobs[0].ai.target_player.is_none());
+            assert_eq!(mob.target(game), None);
         });
     }
 

@@ -40,6 +40,7 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
             .filter(|p| !p.spectator)
             .map(|p| p.position);
         MobWorld {
+            dimension: self.dim.key(),
             side: params.side,
             variant_tables: params.variant_tables,
             mob_maps: self.mob_maps(),

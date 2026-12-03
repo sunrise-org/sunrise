@@ -477,7 +477,7 @@ fn targetable(m: &mut Mob, w: &MobWorld, who: Who) -> bool {
 fn sense_players(m: &mut Mob, w: &MobWorld) {
     let range = m.attrs.follow_range;
     let near = w
-        .selected_player()
+        .level_player()
         .is_some_and(|p| !p.spectator && m.distance_sqr(p.position) < range * range);
     let players: Vec<Who> = if near { vec![Who::Player] } else { vec![] };
     let visible: Vec<Who> = players
@@ -509,7 +509,7 @@ fn sense_entities(m: &mut Mob, w: &MobWorld) {
             found.push((Who::Mob(o.id), m.distance_sqr(o.position)));
         }
     }
-    if let Some(p) = w.selected_player()
+    if let Some(p) = w.level_player()
         && p.alive
         && p.bounds.intersects(area)
     {
@@ -520,7 +520,7 @@ fn sense_entities(m: &mut Mob, w: &MobWorld) {
     let attackable = list
         .iter()
         .copied()
-        .find(|&e| e == Who::Player && warden::can_target(w, m.core.id, e))
+        .find(|&e| e == Who::Player && warden::can_target_sensed(w, m.core.id, e))
         .or_else(|| {
             list.iter()
                 .copied()

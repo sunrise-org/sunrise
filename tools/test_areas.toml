@@ -125,7 +125,7 @@ harnesses = [
   "noai_*", "nautilus_memory", "pet_owner_teleport", "enderman_placement", "loaded_pig_tags", "ageable_integer_load",
   "bed_poi", "peaceful_summon", "return_to_sender", "hostile_sound_categories", "ominous_warning_sound",
   "command_reinforcements", "last_hurt_by_mob", "spell_ticks", "gateway_cooldown", "damage_source_entities",
-  "creaking_hit_order", "first_tick_lava_burn", "fangs_ticking_gate", "fangs_fluid_current",
+  "creaking_hit_order", "first_tick_lava_burn", "fangs_ticking_gate", "fangs_fluid_current", "departed_target",
 ]
 lan = [
   "mobs", "barter", "piglin_offspring", "sleep-villager", "trials", "villagers", "hero-trading", "cure-discount",

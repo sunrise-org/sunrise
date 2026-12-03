@@ -111,6 +111,8 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
+        // The body of the player the target names, read before the mob is borrowed.
+        let body = player_id.map(|entity| self.player_body(entity));
         let Some(mob) = self
             .common
             .entities
@@ -123,6 +125,7 @@ impl crate::game::ServerGame<'_> {
         if !is_brain || !sunrise_sim::mobs::ai::set_brain_target(mob, chosen, player_id) {
             mob.set_target(chosen);
         }
+        mob.ai.hold_player(body);
         true
     }
     pub(in crate::game) fn hive_with_honey(

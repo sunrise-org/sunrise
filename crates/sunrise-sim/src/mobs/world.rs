@@ -935,6 +935,30 @@ pub(crate) fn with_built_test_world_rules(
     };
     run_test_world(resources, others, mob_griefing, mob_drops, build, f)
 }
+/// `with_test_world` on the prepared root: the tests' one way to prepared data.
+#[cfg(test)]
+pub(crate) fn with_prepared_test_world(
+    others: &[Seen],
+    f: impl FnOnce(&MobWorld<'_>, &super::MobTypes),
+) -> bool {
+    with_prepared_built_test_world(others, |_, _| {}, f)
+}
+/// `with_built_test_world` on the prepared root (`prepared_test_root::prepared_root`).
+#[cfg(test)]
+pub(crate) fn with_prepared_built_test_world(
+    others: &[Seen],
+    build: impl FnOnce(&mut crate::world::World, &sunrise_world::registry::BlockRegistry),
+    f: impl FnOnce(&MobWorld<'_>, &super::MobTypes),
+) -> bool {
+    let root = crate::prepared_test_root::prepared_root(&[&[
+        "entity-types.json",
+        "movement-properties.nbt",
+        "sunrise-resources.json",
+        "facts.json",
+        "block-tags.json",
+    ]]);
+    with_resource_test_world(&root, others, true, true, build, f)
+}
 /// The same mob world loaded from a content mod's resource root.
 #[cfg(any(test, feature = "test-support"))]
 pub fn with_resource_test_world(
@@ -1084,6 +1108,7 @@ fn run_test_world(
     build(&mut world, registry);
     let lid_openers = std::collections::HashMap::new();
     let w = MobWorld {
+        dimension: mod_api::DimensionKey::OVERWORLD,
         side: &crate::block_contact::DrySide(&motion.health.damage),
         variant_tables: None,
         mob_maps: crate::neoforge_mob_maps::NeoForgeMobMaps::vanilla(),
@@ -1154,6 +1179,7 @@ fn run_test_world(
 #[cfg(test)]
 pub(crate) fn test_player(position: Vec3) -> super::PlayerView {
     super::PlayerView {
+        dimension: mod_api::DimensionKey::OVERWORLD,
         position,
         bounds: Aabb::new(
             Vec3::new(position.x - 0.3, position.y, position.z - 0.3),

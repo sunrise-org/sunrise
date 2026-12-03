@@ -1,5 +1,6 @@
 //! Mob handles for native server mods.
 use super::commands::Target;
+use super::lan_mobs::TargetPlayer;
 use mod_api::{EntityRef, LivingRef, MobRef};
 use sunrise_core::geometry::{Aabb, Axis};
 use sunrise_game_data::scoreboard::Team;
@@ -317,13 +318,14 @@ impl crate::game::ServerGame<'_> {
         let target = brain_target(mob).unwrap_or(mob.ai.target)?;
         let target_id = match target {
             Who::Mob(id) => id,
-            Who::Player => {
-                let host = self.server.lan.as_ref()?;
-                let conn = host.mob_players.get(&id)?;
-                sunrise_gameplay_common::game::entity_ids::entity_id_bits(
-                    host.hub.guest(*conn)?.entity_id,
-                )
-            }
+            Who::Player => match self.mob_player_target(mob)? {
+                TargetPlayer::Guest(conn) => {
+                    sunrise_gameplay_common::game::entity_ids::entity_id_bits(
+                        self.server.lan.as_ref()?.hub.guest(conn)?.entity_id,
+                    )
+                }
+                TargetPlayer::InPlace => self.player_identity()?.1,
+            },
         };
         let entity = self.entity(target_id)?;
         self.native_mob_valid_target(mob, self.native_entity_target(entity)?)
@@ -375,6 +377,7 @@ impl crate::game::ServerGame<'_> {
         let Some(who) = self.native_mob_bind_target(id, target) else {
             return false;
         };
+        let body = target.map(|target| self.player_body(target.entity().id()));
         let Some(mob) = self
             .common
             .entities
@@ -385,6 +388,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         mob.set_target(who);
+        mob.ai.hold_player(body);
         true
     }
 
@@ -490,13 +494,20 @@ impl crate::game::ServerGame<'_> {
         let Some(who) = self.native_mob_bind_target(id, target) else {
             return false;
         };
+        let body = target.map(|target| self.player_body(target.entity().id()));
         self.common
             .entities
             .mobs
             .iter_mut()
             .find(|m| m.core.id == id)
             .is_some_and(|m| {
-                sunrise_sim::mobs::ai::set_brain_target(m, who, target.map(|t| t.entity().id()))
+                let set = sunrise_sim::mobs::ai::set_brain_target(
+                    m,
+                    who,
+                    target.map(|t| t.entity().id()),
+                );
+                m.ai.hold_player(body);
+                set
             })
     }
 

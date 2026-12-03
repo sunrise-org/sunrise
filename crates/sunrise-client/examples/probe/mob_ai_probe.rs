@@ -1282,6 +1282,7 @@ pub fn main() -> sunrise_client::Result<()> {
         let mut player = Some(s.player.unwrap_or(far)).map(|p| {
             let position = Vec3::new(p[0], p[1], p[2]);
             PlayerView {
+                dimension: mod_api::DimensionKey::OVERWORLD,
                 position,
                 bounds: Aabb::new(
                     Vec3::new(p[0] - 0.3, p[1], p[2] - 0.3),
@@ -1339,6 +1340,7 @@ pub fn main() -> sunrise_client::Result<()> {
             };
             ($snapshot:expr, $grid:expr) => {
                 MobWorld {
+                    dimension: mod_api::DimensionKey::OVERWORLD,
                     side: sunrise_client::motion::dry_side(),
                     variant_tables: Some(&variants),
                     mob_maps: sunrise_client::neoforge_mob_maps::NeoForgeMobMaps::vanilla(),

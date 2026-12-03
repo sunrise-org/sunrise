@@ -738,7 +738,7 @@ fn targetable(m: &mut Mob, w: &MobWorld, who: Who) -> bool {
         Who::Player => {
             // TargetingConditions.forNonCombat(): in range (scaled by the
             // player's visibility, at least 2) and in sight.
-            let Some(p) = w.selected_player() else {
+            let Some(p) = w.level_player() else {
                 return false;
             };
             if !p.alive || p.spectator {
@@ -787,7 +787,7 @@ fn visible_contains(m: &mut Mob, w: &MobWorld, who: Who) -> bool {
 fn sense_players(m: &mut Mob, w: &MobWorld) {
     let range = m.attrs.follow_range;
     let near = w
-        .selected_player()
+        .level_player()
         .is_some_and(|p| !p.spectator && m.distance_sqr(p.position) < range * range);
     let players: Vec<Who> = if near { vec![Who::Player] } else { vec![] };
     let visible: Vec<Who> = players
@@ -845,7 +845,7 @@ fn sense_tempting(m: &mut Mob, w: &MobWorld) {
         item.as_deref()
             .is_some_and(|i| food.iter().any(|f| f.as_str() == i))
     };
-    let tempting = w.selected_player().is_some_and(|p| {
+    let tempting = w.level_player().is_some_and(|p| {
         p.alive
             && !p.spectator
             && m.distance_sqr(p.position) <= range * range
@@ -2550,7 +2550,8 @@ fn axolotl_action(m: &mut Mob, cx: &mut Bx, action: AxolotlAction, until: &mut i
                     .is_some_and(|t| t.alive && !t.creative)
                     && match target {
                         Who::Mob(id) => cx.w.seen(id).is_some_and(|s| !s.playing_dead),
-                        Who::Player => true,
+                        // `target.level() != body.level()`: a player elsewhere, or gone, is let go.
+                        Who::Player => !cx.w.target_absent(),
                     };
             if (tired || !valid)
                 && let super::TargetChange::Set(next) = cx.w.change_target(m, true, None)

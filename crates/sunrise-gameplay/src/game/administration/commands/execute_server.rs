@@ -3,6 +3,7 @@ pub(in crate::game::server_side) use crate::game::commands::execute::Source;
 use crate::game::commands::execute::StoreEntry;
 use crate::game::commands::execute::StoreTarget;
 use crate::game::commands::execute::fork_limit_reached;
+use crate::game::server_side::lan_mobs::TargetPlayer;
 use sunrise_command::CommandError;
 use sunrise_game_data::{nbt_path::NbtPath, text::Text};
 
@@ -348,16 +349,20 @@ impl crate::game::ServerGame<'_> {
                                 brain_target(m).unwrap_or(m.ai.target)
                             }?;
                             match who {
+                                // `Mob.getTarget`: the held player, wherever; none if refused.
+                                Who::Player if !attacker => match self.mob_player_target(m)? {
+                                    TargetPlayer::Guest(conn)
+                                        if self.server.lan_acting != Some(conn) =>
+                                    {
+                                        Some(Target::Guest(conn))
+                                    }
+                                    _ => Some(Target::Player),
+                                },
                                 Who::Player => {
-                                    let conn = if attacker {
-                                        // `getLastHurtByMob`: the player who hit it,
-                                        // not whichever client is reading it.
-                                        self.server.last_hurt_by_player.get(&id).and_then(
-                                            |credit| self.resolve_player_credit(*credit).flatten(),
-                                        )
-                                    } else {
-                                        None
-                                    };
+                                    // `getLastHurtByMob`: the player who hit it, not the reader.
+                                    let conn = self.server.last_hurt_by_player.get(&id).and_then(
+                                        |credit| self.resolve_player_credit(*credit).flatten(),
+                                    );
                                     Some(
                                         conn.filter(|&conn| self.server.lan_acting != Some(conn))
                                             .map_or(Target::Player, Target::Guest),

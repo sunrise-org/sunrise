@@ -64,7 +64,7 @@ pub fn on_stop_attacking(m: &Mob, w: &MobWorld, target: Who, events: &mut Vec<Mo
         && !s.alive
         && s.last_damage
             .is_some_and(|d| d.attacker == Some(Who::Player))
-        && w.selected_player().is_some_and(|p| {
+        && w.level_player().is_some_and(|p| {
             m.bounds()
                 .inflate(sunrise_core::geometry::Vec3::new(20.0, 20.0, 20.0))
                 .intersects(p.bounds)

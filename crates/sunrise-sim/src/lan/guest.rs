@@ -219,6 +219,8 @@ pub struct Guest {
     /// The profile's properties, for the player list (skins).
     pub properties: Vec<sunrise_core::profile::AccountProperty>,
     pub entity_id: i32,
+    /// Bodies this player has had (join, respawn, End return): tells a held old body from the new.
+    pub body: u32,
     pub sender: PlayerSender,
     pub latency: Arc<AtomicI32>,
     pub info: ClientInformation,
@@ -938,6 +940,7 @@ impl Guest {
             name: j.name,
             properties: j.properties,
             entity_id,
+            body: 0,
             sender: j.sender,
             latency: j.latency,
             view_distance: i32::from(j.info.view_distance).max(2).min(view_distance),

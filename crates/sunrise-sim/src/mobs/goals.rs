@@ -1,6 +1,6 @@
 //! Vanilla's `GoalSelector` (priorities, MOVE/LOOK/JUMP/TARGET control flags,
 //! interruption) and the shared goals of `net.minecraft.world.entity.ai.goal`.
-use super::{Mob, MobEvent, MobWorld, Seen, Species, Who, world::TargetInfo};
+use super::{Mob, MobEvent, MobWorld, PlayerView, Seen, Species, Who, world::TargetInfo};
 use std::ops::ControlFlow;
 use std::sync::Arc;
 use sunrise_core::{
@@ -460,6 +460,11 @@ impl Mob {
         let Some(t) = w.target_info(who).filter(|_| !super::ravager::blind(self)) else {
             return false;
         };
+        // LivingEntity.hasLineOfSight: never a target in another level.
+        if who == Who::Player && w.player_elsewhere() {
+            self.ai.seen_cache.push((who, false));
+            return false;
+        }
         let eye = Vec3::new(self.core.position.x, self.eye_y(), self.core.position.z);
         let v = w.line_of_sight_for(
             Some(self.core.position.y),
@@ -575,13 +580,17 @@ impl Mob {
     /// (`TamableAnimal.canAttack`: `isOwnedBy`). In Peaceful nothing attacks a
     /// player (`LivingEntity.canAttack`, `TargetingConditions.test`: combat
     /// conditions fail when the difficulty is PEACEFUL).
+    /// Of the player the mob's target names (`selected_player`).
     pub fn spares_players(&self, w: &MobWorld) -> bool {
-        (w.difficulty.base == 0 && w.selected_player().is_some())
+        self.spares_player(w, w.selected_player())
+    }
+    /// [`Self::spares_players`] of a given player, or of no player.
+    pub fn spares_player(&self, w: &MobWorld, p: Option<&PlayerView>) -> bool {
+        (w.difficulty.base == 0 && p.is_some())
             || self.built_by_player()
             || (self.is_tamable_animal()
                 && self.extra.tame
-                && w.selected_player()
-                    .is_some_and(|p| super::tame::owned_by(self.extra.owner, p.uuid)))
+                && p.is_some_and(|p| super::tame::owned_by(self.extra.owner, p.uuid)))
     }
     /// `canAttack` of any target: the player rules above, and
     /// `IronGolem.canAttack`'s refusal of creepers. The callers check that
@@ -609,12 +618,34 @@ impl Mob {
     pub fn refuses_set_target(&self) -> bool {
         super::ai::brain_target(self).is_some()
     }
-    /// Apply an AI target change after listeners have had a chance to alter it.
+    /// Apply a target change after listeners; a player set here is one picked in this level.
     pub fn set_ai_target(&mut self, w: &MobWorld, target: Option<Who>) -> super::TargetChange {
+        self.change_ai_target(w, target, true)
+    }
+    /// `TargetGoal.canContinueToUse`'s `setTarget`: the held target again, wherever they are.
+    pub fn keep_ai_target(&mut self, w: &MobWorld, target: Option<Who>) -> super::TargetChange {
+        self.change_ai_target(w, target, false)
+    }
+    fn change_ai_target(
+        &mut self,
+        w: &MobWorld,
+        target: Option<Who>,
+        picked: bool,
+    ) -> super::TargetChange {
         let is_brain = super::ai::brain_target(self).is_some();
         let change = w.change_target(self, is_brain, target);
         if let super::TargetChange::Set(target) = change {
+            let held = self.ai.target == Some(Who::Player);
             self.set_target(target);
+            // Once the held player is let go or replaced, the pass sees whom level queries find.
+            let leaves = held && target != Some(Who::Player);
+            let replaces = picked && target == Some(Who::Player) && w.target_absent();
+            if (leaves || replaces)
+                && w.player_selection
+                    .is_some_and(|selection| selection.release())
+            {
+                self.ai.seen_cache.retain(|(who, _)| *who != Who::Player);
+            }
         }
         change
     }
@@ -680,57 +711,69 @@ impl Mob {
             }
         }
     }
-    /// TargetingConditions.forCombat().test for the player: alive, not
-    /// creative, within range scaled by visibility, optionally visible.
+    /// `forCombat().test` for this level's player (alive, not creative, scaled range, sight).
     pub fn can_target_player(&mut self, w: &MobWorld, range: f64, check_sight: bool) -> bool {
-        let Some(p) = w.selected_player() else {
+        let Some(p) = w.level_player() else {
             return false;
         };
-        if self.spares_players(w) {
+        if self.spares_player(w, Some(p)) {
             return false;
         }
         // TargetingConditions.isCombat: never an ally.
         if p.creative || p.allies.contains(&self.core.id) {
             return false;
         }
-        self.player_in_range(w, range, check_sight, true)
+        self.player_in_range(w, p, range, check_sight, true, false)
     }
-    /// forCombat().ignoreInvisibilityTesting() for the player: the check for
-    /// a target the mob already has, which ignores the visibility scaling.
+    /// `forCombat().ignoreInvisibilityTesting()` for the target's player: no visibility scaling.
     pub fn can_keep_target_player(&mut self, w: &MobWorld, range: f64) -> bool {
         let Some(p) = w.selected_player() else {
             return false;
         };
-        if self.spares_players(w) {
+        if self.spares_player(w, Some(p)) {
             return false;
         }
         if p.creative || p.allies.contains(&self.core.id) {
             return false;
         }
-        self.player_in_range(w, range, true, false)
+        self.player_in_range(w, p, range, true, false, true)
     }
-    /// TargetingConditions.forNonCombat().range(range).test for the player
-    /// (seen by anyone, within range scaled by visibility, in sight).
+    /// `forNonCombat().range(range).test` for this level's player: in scaled range and in sight.
     pub fn can_see_player(&mut self, w: &MobWorld, range: f64) -> bool {
-        self.player_in_range(w, range, true, true)
+        w.level_player()
+            .is_some_and(|p| self.player_in_range(w, p, range, true, true, false))
     }
     /// `TargetingConditions.forNonCombat().range(range).ignoreLineOfSight()`
-    /// for the player (still scaled by visibility).
+    /// for the player this level's search finds (still scaled by visibility).
     pub fn can_see_player_through_walls(&mut self, w: &MobWorld, range: f64) -> bool {
-        self.player_in_range(w, range, false, true)
+        w.level_player()
+            .is_some_and(|p| self.player_in_range(w, p, range, false, true, false))
     }
-    /// `scale` is `TargetingConditions.testInvisible`: scale the range by
-    /// the player's visibility.
+    /// Line of sight to this level's player, not cached while the mob holds an absent target.
+    pub fn sees_level_player(&mut self, w: &MobWorld) -> bool {
+        if !w.target_absent() {
+            return self.sees(w, Who::Player);
+        }
+        let Some(p) = w.level_player().filter(|_| !super::ravager::blind(self)) else {
+            return false;
+        };
+        let eye = Vec3::new(self.core.position.x, self.eye_y(), self.core.position.z);
+        w.line_of_sight_for(
+            Some(self.core.position.y),
+            eye,
+            Vec3::new(p.position.x, p.eye[1], p.position.z),
+        )
+    }
+    /// `scale`: scale range by visibility; `target`: `p` is the target's player, else this level's.
     fn player_in_range(
         &mut self,
         w: &MobWorld,
+        p: &PlayerView,
         range: f64,
         check_sight: bool,
         scale: bool,
+        target: bool,
     ) -> bool {
-        let Some(p) = w.selected_player() else {
-            return false;
-        };
         if !p.alive || p.spectator {
             return false;
         }
@@ -748,7 +791,12 @@ impl Mob {
                 return false;
             }
         }
-        !check_sight || self.sees(w, Who::Player)
+        !check_sight
+            || if target {
+                self.sees(w, Who::Player)
+            } else {
+                self.sees_level_player(w)
+            }
     }
 }
 
@@ -800,7 +848,7 @@ impl Goal for Tempt {
             self.calm_down -= 1;
             return false;
         }
-        let Some(p) = cx.w.selected_player() else {
+        let Some(p) = cx.w.level_player() else {
             return false;
         };
         let range =
@@ -813,7 +861,7 @@ impl Goal for Tempt {
     #[inline]
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
         if self.can_scare
-            && let Some(p) = cx.w.selected_player()
+            && let Some(p) = cx.w.level_player()
         {
             if m.distance_sqr(p.position) < 36.0 {
                 let moved = (p.position.x - self.p[0]).powi(2)
@@ -836,7 +884,7 @@ impl Goal for Tempt {
     }
     #[inline]
     fn start(&mut self, _: &mut Mob, cx: &mut Cx) {
-        if let Some(p) = cx.w.selected_player() {
+        if let Some(p) = cx.w.level_player() {
             self.p = [p.position.x, p.position.y, p.position.z];
         }
     }
@@ -847,7 +895,7 @@ impl Goal for Tempt {
     }
     #[inline]
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
-        let Some(p) = cx.w.selected_player().cloned() else {
+        let Some(p) = cx.w.level_player().cloned() else {
             return;
         };
         let (y, x) = (m.kind.max_head_y_rot + 20.0, m.max_head_x_rot());
@@ -3342,5 +3390,193 @@ mod breed_continue_tests {
             (Some(true), Some(true)),
             "the breed goal starts for a calm partner and stops when it panics"
         );
+    }
+}
+
+#[cfg(test)]
+mod departed_target_tests {
+    use super::*;
+    use crate::mobs::player_selection::{PlayerSelection, TickPlayer};
+    use crate::mobs::world::{test_player, with_prepared_built_test_world};
+    use std::sync::Arc;
+
+    /// One full zombie player-target pass with `players` lent as the server does: (moved, target).
+    fn passes(
+        lend: impl Fn(u32) -> (Option<crate::mobs::PlayerView>, Option<PlayerSelection>),
+        count: u32,
+    ) -> Option<Vec<(bool, Option<u32>)>> {
+        passes_from(None, lend, count)
+    }
+
+    /// [`passes`] for a zombie that starts on `target` with no target goal running (an alert).
+    fn passes_from(
+        target: Option<Who>,
+        lend: impl Fn(u32) -> (Option<crate::mobs::PlayerView>, Option<PlayerSelection>),
+        count: u32,
+    ) -> Option<Vec<(bool, Option<u32>)>> {
+        let build = |world: &mut crate::world::World,
+                     registry: &sunrise_world::registry::BlockRegistry| {
+            for cx in -1..2 {
+                for cz in -1..2 {
+                    world.chunks.insert(
+                        (cx, cz),
+                        std::sync::Arc::new(crate::chunk::Chunk::empty(cx, cz)),
+                    );
+                }
+            }
+            let stone = registry.default_state("minecraft:stone").unwrap();
+            for x in -8..9 {
+                for z in -8..20 {
+                    world.set(x, 64, z, stone).unwrap();
+                }
+            }
+        };
+        let mut out = Vec::new();
+        let ran = with_prepared_built_test_world(&[], build, |w, types| {
+            let mut m = Mob::new(
+                100,
+                Arc::new(types.types["minecraft:zombie"].clone()),
+                Vec3::new(0.5, 65.0, 0.5),
+                0.0,
+            );
+            m.ai.target = target;
+            let mut targets = GoalSelector::default();
+            targets.add(2, NearestTarget::player(true).interval(0));
+            for pass in 0..count {
+                let (player, selection) = lend(pass);
+                let mut world = w.clone();
+                world.difficulty = super::super::spawning::LocalDifficulty::new(2, 0, 0, 0.0);
+                world.player = player;
+                world.player_selection = selection.as_ref();
+                let mut level = crate::health::TestLevel::new(0);
+                let mut events = Vec::new();
+                let mut cx = Cx {
+                    w: &world,
+                    level: &mut level.level(),
+                    events: &mut events,
+                };
+                // Sensing.tick: sight is cached for one tick only.
+                m.ai.seen_cache.clear();
+                targets.tick(&mut m, &mut cx);
+                let switched = selection
+                    .as_ref()
+                    .is_some_and(PlayerSelection::has_switched);
+                let seen = (m.ai.target == Some(Who::Player)).then(|| {
+                    selection
+                        .as_ref()
+                        .and_then(|s| s.selected())
+                        .map_or(1, |p| p.entity_id)
+                });
+                out.push((switched, seen));
+            }
+        });
+        ran.then_some(out)
+    }
+
+    fn tick_player(id: u32, conn: u32, view: crate::mobs::PlayerView) -> TickPlayer {
+        TickPlayer {
+            entity_id: id,
+            connection: Some(conn),
+            view,
+        }
+    }
+
+    /// A target who changes level is kept unseen until `unseenMemoryTicks` run out; then Alex.
+    #[test]
+    #[ignore = "daily"]
+    fn a_target_in_another_level_is_kept_unseen_then_the_same_pass_finds_the_player_here() {
+        let steve = test_player(Vec3::new(0.5, 65.0, 6.5));
+        let mut away = steve.clone();
+        away.dimension = mod_api::DimensionKey::NETHER;
+        let alex = test_player(Vec3::new(0.5, 65.0, 14.5));
+        let Some(out) = passes(
+            |pass| {
+                if pass == 0 {
+                    return (Some(steve.clone()), None);
+                }
+                let selection = PlayerSelection::holding(
+                    vec![tick_player(2, 8, alex.clone())],
+                    None,
+                    Some(tick_player(1, 7, away.clone())),
+                    Some(2),
+                );
+                (Some(away.clone()), selection)
+            },
+            33,
+        ) else {
+            return;
+        };
+        assert_eq!(out[0], (false, Some(1)), "the first pass picks Steve, here");
+        for (pass, &result) in out.iter().enumerate().take(31).skip(1) {
+            assert_eq!(result, (false, Some(1)), "kept out of sight, pass {pass}");
+        }
+        assert_eq!(
+            out[31],
+            (true, Some(2)),
+            "unseen memory ran out: Alex, in the same pass"
+        );
+    }
+
+    /// A disconnected target is refused at once; the next full pass stops the goal and takes Alex.
+    #[test]
+    #[ignore = "daily"]
+    fn a_target_gone_from_the_server_gives_way_to_the_player_here_in_one_pass() {
+        let steve = test_player(Vec3::new(0.5, 65.0, 6.5));
+        let alex = test_player(Vec3::new(0.5, 65.0, 14.5));
+        let Some(out) = passes(
+            |pass| {
+                if pass == 0 {
+                    return (Some(steve.clone()), None);
+                }
+                let selection = PlayerSelection::holding(
+                    vec![tick_player(2, 8, alex.clone())],
+                    None,
+                    None,
+                    Some(2),
+                );
+                (Some(alex.clone()), selection)
+            },
+            2,
+        ) else {
+            return;
+        };
+        assert_eq!(out, vec![(false, Some(1)), (true, Some(2))]);
+    }
+
+    /// An alerted zombie whose player left takes Alex: `NearestAttackableTargetGoal` searches here.
+    #[test]
+    #[ignore = "daily"]
+    fn an_alerted_mob_whose_player_left_takes_the_player_here() {
+        let steve = test_player(Vec3::new(0.5, 65.0, 6.5));
+        let mut away = steve.clone();
+        away.dimension = mod_api::DimensionKey::NETHER;
+        let alex = test_player(Vec3::new(0.5, 65.0, 14.5));
+        for outside in [Some(tick_player(1, 7, away.clone())), None] {
+            let Some(out) = passes_from(
+                Some(Who::Player),
+                |_| {
+                    let selection = PlayerSelection::holding(
+                        vec![tick_player(2, 8, alex.clone())],
+                        None,
+                        outside.clone(),
+                        Some(2),
+                    );
+                    (Some(away.clone()), selection)
+                },
+                1,
+            ) else {
+                return;
+            };
+            let case = if outside.is_some() {
+                "elsewhere"
+            } else {
+                "gone"
+            };
+            assert_eq!(
+                out,
+                vec![(true, Some(2))],
+                "{case}: Alex, in the first pass"
+            );
+        }
     }
 }
