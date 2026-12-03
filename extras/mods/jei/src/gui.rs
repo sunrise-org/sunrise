@@ -2,8 +2,9 @@
 
 use crate::api::ingredient::fluid_identity_id;
 use crate::api::{
-    CatalystRegistration, CategoryIcon, Focus, JeiPlugin, RecipeIngredientRole, RecipeSlot,
-    RecipeTypeId, Rect2i, TypedIngredient,
+    CatalystRegistration, CategoryIcon, Focus, GhostIngredientHandler, GhostTarget,
+    GlobalGuiHandler, JeiPlugin, RecipeIngredientRole, RecipeSlot, RecipeTypeId, Rect2i,
+    TypedIngredient,
 };
 use crate::bookmarks::{BookmarkEntry, BookmarkList};
 use crate::layout::{DEFAULT_MAX_COLUMNS, OverlayLayout, RecipeGuiLayout};
@@ -48,6 +49,11 @@ const COLOR_BUTTON_CHEAT: u32 = 0xCC7A2828;
 const COLOR_TEXT_WHITE: u32 = 0xFFFFFFFF;
 const COLOR_TEXT_MUTED: u32 = 0xFFAAAAAA;
 const COLOR_TEXT_MOD: u32 = 0xFF5555FF;
+// Java JEI `JeiGuiColors.GHOST_INGREDIENT_DRAG_TARGET_HIGHLIGHT` / `HOVER_HIGHLIGHT`.
+const COLOR_GHOST_TARGET: u32 = 0x4013C90A;
+const COLOR_GHOST_HOVER: u32 = 0x804CC919;
+// Java JEI `GhostIngredientDrag.canStart`: 8 GUI pixels squared.
+const GHOST_DRAG_THRESHOLD_SQ: f32 = 64.0;
 
 /// Typed payload tokens stored once during `Hooks::register`.
 #[derive(Default)]
@@ -109,6 +115,35 @@ enum SlotSource {
     RecipeSlot,
 }
 
+/// Active ghost ingredient drag (`mezz.jei.gui.ghost.GhostIngredientDrag`).
+struct ActiveGhostDrag {
+    ingredient: TypedIngredient,
+    origin: Rect2i,
+    start_mouse: [f32; 2],
+    handlers: Vec<(Arc<dyn GhostIngredientHandler>, Vec<GhostTarget>)>,
+    started: bool,
+}
+
+impl ActiveGhostDrag {
+    fn can_start(&self, mouse: [f32; 2]) -> bool {
+        let [mx, my] = mouse;
+        let (cx, cy) = if self.origin.is_empty() {
+            (self.start_mouse[0], self.start_mouse[1])
+        } else {
+            if self.origin.contains(mx, my) {
+                return false;
+            }
+            (
+                self.origin.x as f32 + self.origin.width as f32 * 0.5,
+                self.origin.y as f32 + self.origin.height as f32 * 0.5,
+            )
+        };
+        let dx = cx - mx;
+        let dy = cy - my;
+        dx * dx + dy * dy > GHOST_DRAG_THRESHOLD_SQ
+    }
+}
+
 /// Mutable client-side JEI state.
 pub struct JeiClientState {
     pub registry: JeiRegistry,
@@ -125,6 +160,8 @@ pub struct JeiClientState {
     pub search_widget: Option<ScreenWidgetId>,
     pub recipe_view: Option<RecipeViewState>,
     pub keys: KeyHandles,
+    current_screen: (&'static str, Option<String>),
+    ghost_drag: Option<ActiveGhostDrag>,
     last_ingredient_layout: OverlayLayout,
     last_bookmark_layout: OverlayLayout,
     last_layout_key: Option<([i32; 2], Rect2i, Vec<Rect2i>)>,
@@ -153,6 +190,8 @@ impl Default for JeiClientState {
             search_widget: None,
             recipe_view: None,
             keys: KeyHandles::default(),
+            current_screen: ("", None),
+            ghost_drag: None,
             last_ingredient_layout: OverlayLayout::default(),
             last_bookmark_layout: OverlayLayout::default(),
             last_layout_key: None,
@@ -373,10 +412,11 @@ pub fn rebuild_registry(host: &mut dyn ClientHost) {
         st.refilter();
     }
 
+    let rt = crate::runtime();
     for plugin in &plugins {
         let uid = plugin.plugin_uid().to_owned();
         call_plugin(&uid, "on_runtime_available", || {
-            plugin.on_runtime_available();
+            plugin.on_runtime_available(rt);
         });
     }
 }
@@ -396,24 +436,31 @@ pub fn request_cheat_permission(host: &mut dyn ClientHost) {
 
 /// Clear live world/session state on logout or client stop.
 pub fn clear_runtime_state(host: &dyn ClientHost) {
-    let active_plugins: Vec<Arc<dyn JeiPlugin>> = if let Ok(mut st) = client_state().lock() {
-        if let Some(path) = &st.bookmarks_path {
-            let _ = st.bookmarks.save_to_file(host, path);
-        }
-        st.registry = JeiRegistry::default();
-        st.filtered_indices.clear();
-        st.recipe_view = None;
-        st.search_widget = None;
-        st.cheat_permitted = false;
-        st.cheat_mode = false;
-        st.slot_hits.clear();
-        st.hovered_slot = None;
-        st.transfer_buttons.clear();
-        st.last_layout_key = None;
-        std::mem::take(&mut st.plugins)
-    } else {
-        Vec::new()
-    };
+    let (active_plugins, stale_drag): (Vec<Arc<dyn JeiPlugin>>, Option<ActiveGhostDrag>) =
+        if let Ok(mut st) = client_state().lock() {
+            if let Some(path) = &st.bookmarks_path {
+                let _ = st.bookmarks.save_to_file(host, path);
+            }
+            st.registry = JeiRegistry::default();
+            st.filtered_indices.clear();
+            st.recipe_view = None;
+            st.search_widget = None;
+            st.cheat_permitted = false;
+            st.cheat_mode = false;
+            st.slot_hits.clear();
+            st.hovered_slot = None;
+            st.transfer_buttons.clear();
+            st.last_layout_key = None;
+            st.current_screen = ("", None);
+            let stale_drag = st.ghost_drag.take();
+            let plugins = std::mem::take(&mut st.plugins);
+            (plugins, stale_drag)
+        } else {
+            (Vec::new(), None)
+        };
+    if let Some(drag) = stale_drag {
+        complete_ghost_handlers(&drag.handlers);
+    }
     for plugin in &active_plugins {
         let uid = plugin.plugin_uid().to_owned();
         call_plugin(&uid, "on_runtime_unavailable", || {
@@ -455,16 +502,34 @@ fn collect_exclusions(host: &dyn ClientHost, screen: &ScreenView<'_>) -> Vec<Rec
         .map(Rect2i::from_f32)
         .collect();
     COMPUTING_LAYOUT.store(false, Ordering::Release);
-    // Include extra areas from registered `GuiContainerHandler` plugins (isolated via `PluginCaller`).
-    let handlers: Vec<Arc<dyn crate::api::GuiContainerHandler>> = client_state()
+    // Include extra areas from registered `GuiContainerHandler` and `GlobalGuiHandler` plugins
+    // (isolated via `PluginCaller`). Only called while the overlay is active on an overlay screen.
+    let (handlers, global_handlers): (
+        Vec<Arc<dyn crate::api::GuiContainerHandler>>,
+        Vec<Arc<dyn GlobalGuiHandler>>,
+    ) = client_state()
         .lock()
         .ok()
-        .map(|st| matching_gui_handlers(&st.registry, screen))
+        .map(|st| {
+            let globals = if st.registry.global_handlers.is_empty() {
+                Vec::new()
+            } else {
+                st.registry.global_handlers.clone()
+            };
+            (matching_gui_handlers(&st.registry, screen), globals)
+        })
         .unwrap_or_default();
     for handler in handlers {
         if let Some(areas) =
             call_plugin("gui_handler", "extra_areas", || handler.extra_areas(screen))
         {
+            exclusions.extend(areas);
+        }
+    }
+    for handler in global_handlers {
+        if let Some(areas) = call_plugin("global_gui_handler", "extra_areas", || {
+            handler.extra_areas(screen)
+        }) {
             exclusions.extend(areas);
         }
     }
@@ -475,6 +540,9 @@ fn matching_gui_handlers(
     registry: &JeiRegistry,
     screen: &ScreenView<'_>,
 ) -> Vec<Arc<dyn crate::api::GuiContainerHandler>> {
+    if registry.gui_handlers.is_empty() {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     if let Some(menu) = screen.menu
         && let Some(list) = registry.gui_handlers.get(menu)
@@ -485,6 +553,31 @@ fn matching_gui_handlers(
         out.extend(list.iter().cloned());
     }
     out
+}
+
+fn matching_ghost_handlers(
+    registry: &JeiRegistry,
+    screen: &ScreenView<'_>,
+) -> Vec<Arc<dyn GhostIngredientHandler>> {
+    if registry.ghost_handlers.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    if let Some(menu) = screen.menu
+        && let Some(list) = registry.ghost_handlers.get(menu)
+    {
+        out.extend(list.iter().cloned());
+    }
+    if let Some(list) = registry.ghost_handlers.get(screen.id) {
+        out.extend(list.iter().cloned());
+    }
+    out
+}
+
+fn complete_ghost_handlers(handlers: &[(Arc<dyn GhostIngredientHandler>, Vec<GhostTarget>)]) {
+    for (handler, _) in handlers {
+        call_plugin("ghost_handler", "on_complete", || handler.on_complete());
+    }
 }
 
 fn compute_layouts(
@@ -551,8 +644,14 @@ pub fn on_screen_init_post(
     if !is_jei_overlay_screen(screen) {
         if let Ok(mut st) = client_state().lock() {
             st.search_widget = None;
+            st.current_screen = (screen.id, screen.menu.map(str::to_owned));
         }
         return;
+    }
+    if screen.mod_screen != Some(MOD_ID)
+        && let Ok(mut st) = client_state().lock()
+    {
+        st.current_screen = (screen.id, screen.menu.map(str::to_owned));
     }
     let (overlay_enabled, search_text, last_size) = match client_state().lock() {
         Ok(st) => (
@@ -600,13 +699,19 @@ pub fn on_screen_init_post(
 }
 
 pub fn on_screen_closing(screen: &ScreenView<'_>) {
-    if let Ok(mut st) = client_state().lock() {
+    let stale_drag = if let Ok(mut st) = client_state().lock() {
         st.search_widget = None;
         st.slot_hits.clear();
         st.hovered_slot = None;
         if screen.mod_screen == Some(MOD_ID) {
             st.recipe_view = None;
         }
+        st.ghost_drag.take()
+    } else {
+        None
+    };
+    if let Some(drag) = stale_drag {
+        complete_ghost_handlers(&drag.handlers);
     }
 }
 
@@ -663,7 +768,8 @@ pub fn on_screen_render_foreground(
     draw_jei_overlay(host, draw, screen, true);
 }
 
-/// Draw the Recipe View screen (`mod_screen == Some("jei")`) and hover tooltips in `screen_render_post`.
+/// Draw the Recipe View screen (`mod_screen == Some("jei")`), active ghost drag, and hover tooltips
+/// in `screen_render_post`.
 pub fn on_screen_render_post(
     host: &dyn ClientHost,
     draw: &mut dyn DrawContext,
@@ -674,7 +780,50 @@ pub fn on_screen_render_post(
         draw_jei_overlay(host, draw, screen, false);
     }
     if is_jei_overlay_screen(screen) {
+        draw_active_ghost_drag(host, draw, screen);
         draw_hovered_tooltip(host, draw, screen);
+    }
+}
+
+fn draw_active_ghost_drag(
+    host: &dyn ClientHost,
+    draw: &mut dyn DrawContext,
+    screen: &ScreenView<'_>,
+) {
+    let (mx, my) = (screen.mouse[0], screen.mouse[1]);
+    let snapshot = {
+        let Ok(mut st) = client_state().lock() else {
+            return;
+        };
+        let Some(drag) = st.ghost_drag.as_mut() else {
+            return;
+        };
+        if !drag.started && drag.can_start(screen.mouse) {
+            drag.started = true;
+        }
+        let started = drag.started;
+        let targets: Vec<Rect2i> = drag
+            .handlers
+            .iter()
+            .filter(|(h, _)| h.should_highlight_targets())
+            .flat_map(|(_, ts)| ts.iter().map(|t| t.area))
+            .collect();
+        let ingredient = started.then(|| drag.ingredient.clone());
+        let ing_handlers = started.then(|| st.registry.ingredient_handlers.clone());
+        (targets, ingredient, ing_handlers)
+    };
+    let (targets, ingredient, ing_handlers) = snapshot;
+    for area in targets {
+        let color = if area.contains(mx, my) {
+            COLOR_GHOST_HOVER
+        } else {
+            COLOR_GHOST_TARGET
+        };
+        draw.fill(area.to_f32(), color);
+    }
+    if let (Some(ing), Some(handlers)) = (ingredient, ing_handlers) {
+        let drag_rect = Rect2i::new((mx - 9.0) as i32, (my - 9.0) as i32, 18, 18);
+        draw_ingredient_slot(host, draw, drag_rect, &ing, &handlers, false, SlotBg::None);
     }
 }
 
@@ -1368,6 +1517,62 @@ pub fn open_categories(
     open_recipe_tabs(host, None, tabs, current_screen, current_menu)
 }
 
+/// Runtime helper used by [`crate::JeiRuntime::show_focus`]: uses the currently open screen/menu
+/// tracked by JEI so callers don't need to pass screen/menu strings.
+pub(crate) fn show_focus(host: &mut dyn ClientHost, focus: Focus) -> bool {
+    let (screen_id, menu) = client_state()
+        .lock()
+        .ok()
+        .map(|st| st.current_screen.clone())
+        .unwrap_or(("", None));
+    open_focus(host, focus, screen_id, menu.as_deref())
+}
+
+/// Runtime helper used by [`crate::JeiRuntime::show_categories`].
+pub(crate) fn show_categories(host: &mut dyn ClientHost, recipe_types: &[RecipeTypeId]) -> bool {
+    let (screen_id, menu) = client_state()
+        .lock()
+        .ok()
+        .map(|st| st.current_screen.clone())
+        .unwrap_or(("", None));
+    open_categories(host, recipe_types, screen_id, menu.as_deref())
+}
+
+/// Runtime helper used by [`crate::JeiRuntime::filter_text`].
+pub(crate) fn filter_text() -> String {
+    client_state()
+        .lock()
+        .ok()
+        .map(|st| st.search_text.clone())
+        .unwrap_or_default()
+}
+
+/// Runtime helper used by [`crate::JeiRuntime::set_filter_text`].
+pub(crate) fn set_filter_text(host: &mut dyn ClientHost, text: &str) {
+    let widget = if let Ok(mut st) = client_state().lock() {
+        st.set_search_text(text);
+        st.search_widget
+    } else {
+        None
+    };
+    if let Some(id) = widget
+        && let Some(widgets) = host.screen_widgets()
+    {
+        widgets.set_message(id, Text::literal(text));
+    }
+}
+
+/// Runtime helper used by [`crate::JeiRuntime::filtered_ingredients`].
+pub(crate) fn filtered_ingredients() -> Vec<TypedIngredient> {
+    let Ok(st) = client_state().lock() else {
+        return Vec::new();
+    };
+    st.filtered_indices
+        .iter()
+        .filter_map(|&idx| st.registry.ingredients.get(idx).map(|(ing, _)| ing.clone()))
+        .collect()
+}
+
 fn open_recipe_tabs(
     host: &mut dyn ClientHost,
     focus: Option<Focus>,
@@ -1588,16 +1793,28 @@ fn hovered_ingredient_at(
 ) -> Option<TypedIngredient> {
     let mx = mouse[0];
     let my = mouse[1];
-    let handlers = if let Ok(st) = client_state().lock() {
+    let (handlers, global_handlers) = if let Ok(st) = client_state().lock() {
         if let Some(hit) = slot_hit_in_state(&st, mx, my) {
             return Some(hit.ingredient);
         }
-        matching_gui_handlers(&st.registry, screen)
+        let globals = if st.registry.global_handlers.is_empty() {
+            Vec::new()
+        } else {
+            st.registry.global_handlers.clone()
+        };
+        (matching_gui_handlers(&st.registry, screen), globals)
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
     for handler in handlers {
         if let Some(Some(ing)) = call_plugin("gui_handler", "ingredient_under_mouse", || {
+            handler.ingredient_under_mouse(screen, mouse)
+        }) {
+            return Some(ing);
+        }
+    }
+    for handler in global_handlers {
+        if let Some(Some(ing)) = call_plugin("global_gui_handler", "ingredient_under_mouse", || {
             handler.ingredient_under_mouse(screen, mouse)
         }) {
             return Some(ing);
@@ -1786,7 +2003,7 @@ pub fn on_screen_mouse_button_pressed_pre(
         }
     }
 
-    // 3. Slot interaction (cheat give or recipe/use lookup).
+    // 3. Slot interaction (cheat give, ghost drag/quick-move, or recipe/use lookup).
     if let Some((hit, cheat_mode)) = clicked_slot {
         if cheat_mode && hit.source != SlotSource::RecipeSlot {
             if let TypedIngredient::Item(stack) = &hit.ingredient {
@@ -1802,6 +2019,50 @@ pub fn on_screen_mouse_button_pressed_pre(
             }
             *canceled = true;
             return;
+        }
+        if button == 0 && hit.source != SlotSource::RecipeSlot && screen.mod_screen != Some(MOD_ID)
+        {
+            let ghost_handlers = client_state()
+                .lock()
+                .ok()
+                .map(|st| matching_ghost_handlers(&st.registry, screen))
+                .unwrap_or_default();
+            if !ghost_handlers.is_empty() {
+                let shift = ClientModifiers::new(modifiers).shift();
+                if shift {
+                    for handler in &ghost_handlers {
+                        if call_plugin("ghost_handler", "quick_move", || {
+                            handler.quick_move(host, screen, &hit.ingredient)
+                        }) == Some(true)
+                        {
+                            *canceled = true;
+                            return;
+                        }
+                    }
+                }
+                let mut active = Vec::new();
+                for handler in ghost_handlers {
+                    if let Some(targets) = call_plugin("ghost_handler", "targets", || {
+                        handler.targets(screen, &hit.ingredient, true)
+                    }) && !targets.is_empty()
+                    {
+                        active.push((handler, targets));
+                    }
+                }
+                if !active.is_empty() {
+                    if let Ok(mut st) = client_state().lock() {
+                        st.ghost_drag = Some(ActiveGhostDrag {
+                            ingredient: hit.ingredient,
+                            origin: hit.rect,
+                            start_mouse: screen.mouse,
+                            handlers: active,
+                            started: false,
+                        });
+                    }
+                    *canceled = true;
+                    return;
+                }
+            }
         }
         let focus = if button == 1 {
             Focus::input(hit.ingredient)
@@ -1845,6 +2106,46 @@ pub fn on_screen_mouse_button_pressed_pre(
         if let Some(area) = all_areas.iter().find(|a| a.area.contains(rel_x, rel_y))
             && open_categories(host, &area.recipe_types, screen.id, screen.menu)
         {
+            *canceled = true;
+        }
+    }
+}
+
+/// Handle `screen_mouse_button_released_pre`: complete an active ghost ingredient drag, or fall
+/// back to opening recipes if the pointer never moved past Java JEI's drag threshold.
+pub fn on_screen_mouse_button_released_pre(
+    host: &mut dyn ClientHost,
+    screen: &ScreenView<'_>,
+    button: i32,
+    canceled: &mut bool,
+) {
+    if button != 0 {
+        return;
+    }
+    let Some(drag) = client_state()
+        .lock()
+        .ok()
+        .and_then(|mut st| st.ghost_drag.take())
+    else {
+        return;
+    };
+    let dragged = drag.started || drag.can_start(screen.mouse);
+    if dragged {
+        let [mx, my] = screen.mouse;
+        let mut accepted = false;
+        for (handler, targets) in &drag.handlers {
+            if !accepted && let Some(target) = targets.iter().find(|t| t.area.contains(mx, my)) {
+                call_plugin("ghost_handler", "accept", || {
+                    handler.accept(host, target.id, &drag.ingredient);
+                });
+                accepted = true;
+            }
+            call_plugin("ghost_handler", "on_complete", || handler.on_complete());
+        }
+        *canceled = true;
+    } else {
+        complete_ghost_handlers(&drag.handlers);
+        if open_focus(host, Focus::output(drag.ingredient), screen.id, screen.menu) {
             *canceled = true;
         }
     }
@@ -2066,5 +2367,383 @@ mod tests {
         }
         .into();
         assert!(!is_jei_overlay_screen(&pause));
+    }
+
+    static GUI_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[derive(Default)]
+    struct TestClientHost {
+        opened_screen: Option<String>,
+        hovered_stack: Option<mod_api::ItemStack>,
+    }
+
+    impl mod_api::Backend for TestClientHost {}
+    impl mod_api::Host for TestClientHost {
+        fn backend(&self) -> Option<mod_api::BackendRef<'_>> {
+            Some(mod_api::BackendRef::of(self))
+        }
+    }
+    mod_api::impl_host_areas!(TestClientHost);
+    mod_api::impl_backend_areas!(TestClientHost);
+    impl mod_api::ClientHost for TestClientHost {}
+    mod_api::impl_client_host_areas!(TestClientHost, except(screens));
+    impl mod_api::prelude::ScreensClientHost for TestClientHost {
+        fn screen_exclusion(&self) -> Vec<[f32; 4]> {
+            Vec::new()
+        }
+        fn screen_hovered_stack(&self) -> Option<mod_api::ItemStack> {
+            self.hovered_stack.clone()
+        }
+        fn mod_screen(&self) -> Option<&str> {
+            self.opened_screen.as_deref()
+        }
+        fn mod_screen_open(&mut self, mod_id: &str) -> bool {
+            self.opened_screen = Some(mod_id.to_owned());
+            true
+        }
+        fn mod_screen_close(&mut self, mod_id: &str) {
+            if self.opened_screen.as_deref() == Some(mod_id) {
+                self.opened_screen = None;
+            }
+        }
+        fn screen_widgets(&mut self) -> Option<&mut dyn ScreenWidgets> {
+            None
+        }
+    }
+
+    #[derive(Default)]
+    struct TestDraw {
+        fills: Vec<([f32; 4], u32)>,
+    }
+    impl DrawContext for TestDraw {
+        fn size(&self) -> [f32; 2] {
+            [640.0, 360.0]
+        }
+        fn fill(&mut self, rect: [f32; 4], color: u32) {
+            self.fills.push((rect, color));
+        }
+        fn text(&mut self, _: &str, _: [f32; 2], _: u32, _: bool) {}
+        fn text_width(&self, _: &str) -> f32 {
+            0.0
+        }
+        fn item(&mut self, _: mod_api::ItemKey, _: [f32; 2], _: f32) -> bool {
+            true
+        }
+        fn fluid(&mut self, _: &str, _: [f32; 2], _: f32) {}
+    }
+
+    fn sample_custom_ingredient(id: &str, name: &str) -> (TypedIngredient, crate::SearchEntry) {
+        let ing = TypedIngredient::Custom(crate::CustomIngredient {
+            type_id: crate::IngredientTypeId::new("test:item"),
+            id: id.to_owned(),
+            display_name: Text::literal(name),
+            mod_id: "testmod".to_owned(),
+            data: None,
+        });
+        let entry = crate::SearchEntry {
+            display_name: name.to_lowercase(),
+            mod_id: "testmod".to_owned(),
+            mod_name: "testmod".to_owned(),
+            resource_id: id.to_lowercase(),
+            ..crate::SearchEntry::default()
+        };
+        (ing, entry)
+    }
+
+    fn test_screen(menu: Option<&'static str>, mouse: [f32; 2]) -> mod_api::ScreenView<'static> {
+        mod_api::__private::built::ScreenView {
+            id: "inventory",
+            mod_screen: None,
+            menu,
+            title: None,
+            rect: [232.0, 97.0, 176.0, 166.0],
+            slots: 36,
+            mouse,
+            partial_tick: 0.0,
+            regions: &[],
+        }
+        .into()
+    }
+
+    #[test]
+    fn ghost_ingredient_drag_highlights_accepts_quick_moves_and_falls_back_on_click() {
+        let _guard = GUI_TEST_LOCK.lock().unwrap();
+        struct ProbeGhost {
+            target: Rect2i,
+            accepted: Mutex<Vec<(u32, String)>>,
+            quick_moved: Mutex<Vec<String>>,
+            completed: Mutex<usize>,
+        }
+        impl GhostIngredientHandler for ProbeGhost {
+            fn targets(
+                &self,
+                _screen: &ScreenView<'_>,
+                _ingredient: &TypedIngredient,
+                _do_start: bool,
+            ) -> Vec<GhostTarget> {
+                vec![GhostTarget::new(self.target, 7)]
+            }
+            fn accept(&self, host: &mut dyn ClientHost, id: u32, ingredient: &TypedIngredient) {
+                self.accepted
+                    .lock()
+                    .unwrap()
+                    .push((id, ingredient.resource_id(host)));
+            }
+            fn on_complete(&self) {
+                *self.completed.lock().unwrap() += 1;
+            }
+            fn quick_move(
+                &self,
+                host: &mut dyn ClientHost,
+                _screen: &ScreenView<'_>,
+                ingredient: &TypedIngredient,
+            ) -> bool {
+                self.quick_moved
+                    .lock()
+                    .unwrap()
+                    .push(ingredient.resource_id(host));
+                true
+            }
+        }
+
+        let target_rect = Rect2i::new(260, 120, 18, 18);
+        let ghost = Arc::new(ProbeGhost {
+            target: target_rect,
+            accepted: Mutex::new(Vec::new()),
+            quick_moved: Mutex::new(Vec::new()),
+            completed: Mutex::new(0),
+        });
+        let (ing, entry) = sample_custom_ingredient("testmod:gear", "Brass Gear");
+        {
+            let mut st = client_state().lock().unwrap();
+            *st = JeiClientState::default();
+            st.registry.ingredients.push((ing, entry));
+            st.registry
+                .ghost_handlers
+                .insert("testmod:filter".to_owned(), vec![ghost.clone()]);
+            st.refilter();
+        }
+
+        let mut host = TestClientHost::default();
+        let mut draw = TestDraw::default();
+        let initial_screen = test_screen(Some("testmod:filter"), [0.0, 0.0]);
+        on_screen_render_foreground(&host, &mut draw, &initial_screen);
+        let slot_rect = client_state().lock().unwrap().last_ingredient_layout.slots[0];
+        let slot_center = [slot_rect.x as f32 + 9.0, slot_rect.y as f32 + 9.0];
+
+        // 1. Shift-click triggers quick_move without starting a drag.
+        let mut canceled = false;
+        on_screen_mouse_button_pressed_pre(
+            &mut host,
+            &test_screen(Some("testmod:filter"), slot_center),
+            0,
+            1, // Shift
+            &mut canceled,
+        );
+        assert!(canceled);
+        assert_eq!(
+            ghost.quick_moved.lock().unwrap().as_slice(),
+            &["testmod:gear"]
+        );
+
+        // 2. Press on slot, drag over target -> highlights target and draws dragged item, release accepts.
+        let mut canceled = false;
+        on_screen_mouse_button_pressed_pre(
+            &mut host,
+            &test_screen(Some("testmod:filter"), slot_center),
+            0,
+            0,
+            &mut canceled,
+        );
+        assert!(canceled);
+        let target_center = [target_rect.x as f32 + 9.0, target_rect.y as f32 + 9.0];
+        let mut drag_draw = TestDraw::default();
+        on_screen_render_post(
+            &host,
+            &mut drag_draw,
+            &test_screen(Some("testmod:filter"), target_center),
+        );
+        assert!(
+            drag_draw
+                .fills
+                .iter()
+                .any(|(r, c)| *r == target_rect.to_f32() && *c == COLOR_GHOST_HOVER),
+            "hovered ghost target must be highlighted with JEI hover color"
+        );
+        let mut rel_canceled = false;
+        on_screen_mouse_button_released_pre(
+            &mut host,
+            &test_screen(Some("testmod:filter"), target_center),
+            0,
+            &mut rel_canceled,
+        );
+        assert!(rel_canceled);
+        assert_eq!(
+            ghost.accepted.lock().unwrap().as_slice(),
+            &[(7, "testmod:gear".to_owned())]
+        );
+        assert_eq!(*ghost.completed.lock().unwrap(), 1);
+
+        // 3. Plain click (press + release inside origin slot) calls on_complete and does not accept.
+        let mut c3 = false;
+        on_screen_mouse_button_pressed_pre(
+            &mut host,
+            &test_screen(Some("testmod:filter"), slot_center),
+            0,
+            0,
+            &mut c3,
+        );
+        let mut r3 = false;
+        on_screen_mouse_button_released_pre(
+            &mut host,
+            &test_screen(Some("testmod:filter"), slot_center),
+            0,
+            &mut r3,
+        );
+        assert_eq!(ghost.accepted.lock().unwrap().len(), 1);
+        assert_eq!(*ghost.completed.lock().unwrap(), 2);
+
+        *client_state().lock().unwrap() = JeiClientState::default();
+    }
+
+    #[test]
+    fn global_gui_handler_excludes_areas_and_provides_hovered_ingredient_on_any_screen() {
+        let _guard = GUI_TEST_LOCK.lock().unwrap();
+        let (custom_ing, _) = sample_custom_ingredient("testmod:orb", "Mana Orb");
+        struct ProbeGlobal {
+            panel: Rect2i,
+            ing: TypedIngredient,
+        }
+        impl GlobalGuiHandler for ProbeGlobal {
+            fn extra_areas(&self, _screen: &ScreenView<'_>) -> Vec<Rect2i> {
+                vec![self.panel]
+            }
+            fn ingredient_under_mouse(
+                &self,
+                _screen: &ScreenView<'_>,
+                mouse: [f32; 2],
+            ) -> Option<TypedIngredient> {
+                self.panel
+                    .contains(mouse[0], mouse[1])
+                    .then(|| self.ing.clone())
+            }
+        }
+
+        let top_right_panel = Rect2i::new(460, 0, 180, 48);
+        {
+            let mut st = client_state().lock().unwrap();
+            *st = JeiClientState::default();
+            st.registry.global_handlers.push(Arc::new(ProbeGlobal {
+                panel: top_right_panel,
+                ing: custom_ing.clone(),
+            }));
+        }
+
+        let host = TestClientHost::default();
+        let screen = test_screen(Some("minecraft:chest"), [470.0, 20.0]);
+        let (right, _) = compute_layouts(&host, &screen, [640.0, 360.0]);
+        assert!(right.has_room);
+        assert!(
+            right.nav_bar.y >= top_right_panel.bottom(),
+            "global extra_areas must push overlay nav bar below panel"
+        );
+        for slot in &right.slots {
+            assert!(!slot.intersects(top_right_panel));
+        }
+        assert_eq!(
+            hovered_ingredient_at(&host, &screen, [470.0, 20.0]),
+            Some(custom_ing)
+        );
+
+        *client_state().lock().unwrap() = JeiClientState::default();
+    }
+
+    #[test]
+    fn runtime_api_shows_recipes_uses_categories_and_manages_filter_text() {
+        let _guard = GUI_TEST_LOCK.lock().unwrap();
+        let (ing_a, entry_a) = sample_custom_ingredient("testmod:copper", "Copper Ingot");
+        let (ing_b, entry_b) = sample_custom_ingredient("testmod:plate", "Copper Plate");
+
+        struct PressCategory;
+        impl crate::RecipeCategory for PressCategory {
+            fn recipe_type(&self) -> RecipeTypeId {
+                RecipeTypeId::new("testmod:pressing")
+            }
+            fn title(&self) -> Text {
+                Text::literal("Pressing")
+            }
+            fn width(&self) -> i32 {
+                100
+            }
+            fn height(&self) -> i32 {
+                40
+            }
+            fn set_recipe(
+                &self,
+                builder: &mut crate::RecipeLayoutBuilder,
+                recipe: &crate::RegisteredRecipe,
+                _focuses: &crate::FocusGroup,
+            ) {
+                if let Some((inp, out)) =
+                    recipe.downcast_ref::<(TypedIngredient, TypedIngredient)>()
+                {
+                    builder.add_input_slot(8, 12).add_ingredient(inp.clone());
+                    builder.add_output_slot(72, 12).add_ingredient(out.clone());
+                }
+            }
+        }
+        struct PressPlugin {
+            ing_a: TypedIngredient,
+            ing_b: TypedIngredient,
+        }
+        impl JeiPlugin for PressPlugin {
+            fn plugin_uid(&self) -> String {
+                "testmod:press".to_owned()
+            }
+            fn register_categories(&self, reg: &mut crate::CategoryRegistration) {
+                reg.add_category(Arc::new(PressCategory));
+            }
+            fn register_recipes(
+                &self,
+                _host: &dyn ClientHost,
+                reg: &mut crate::RecipeRegistration,
+            ) {
+                reg.add_recipes(
+                    RecipeTypeId::new("testmod:pressing"),
+                    [(self.ing_a.clone(), self.ing_b.clone())],
+                );
+            }
+        }
+
+        let mut host = TestClientHost::default();
+        let plugins: Vec<Arc<dyn JeiPlugin>> = vec![Arc::new(PressPlugin {
+            ing_a: ing_a.clone(),
+            ing_b: ing_b.clone(),
+        })];
+        let registry = JeiRegistry::build(
+            &host,
+            vec![(ing_a.clone(), entry_a), (ing_b.clone(), entry_b)],
+            &plugins,
+        );
+        {
+            let mut st = client_state().lock().unwrap();
+            *st = JeiClientState::default();
+            st.registry = registry;
+            st.current_screen = ("inventory", Some("minecraft:crafting".to_owned()));
+            st.refilter();
+        }
+
+        let rt = crate::runtime();
+        rt.set_filter_text(&mut host, "plate");
+        assert_eq!(rt.filter_text(), "plate");
+        assert_eq!(rt.filtered_ingredients(), vec![ing_b.clone()]);
+
+        assert!(rt.show_recipes(&mut host, &ing_b));
+        assert_eq!(host.opened_screen.as_deref(), Some(MOD_ID));
+        assert!(rt.show_uses(&mut host, &ing_a));
+        assert!(rt.show_categories(&mut host, &[RecipeTypeId::new("testmod:pressing")]));
+        assert!(!rt.show_recipes(&mut host, &ing_a));
+
+        *client_state().lock().unwrap() = JeiClientState::default();
     }
 }

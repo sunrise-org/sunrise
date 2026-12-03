@@ -2,7 +2,7 @@
 //!
 //! Mirrors `mezz.jei.api.registration.*`.
 
-use super::gui::{ClickableArea, GuiContainerHandler};
+use super::gui::{ClickableArea, GhostIngredientHandler, GlobalGuiHandler, GuiContainerHandler};
 use super::ingredient::{
     CustomIngredient, IngredientTypeHandler, IngredientTypeId, SubtypeInterpreter, SubtypeManager,
     TypedIngredient,
@@ -204,11 +204,16 @@ impl TransferRegistration {
     }
 }
 
-/// Collects GUI container handlers and clickable areas (`IGuiHandlerRegistration`).
+/// Collects GUI container handlers, global handlers, ghost ingredient handlers, and clickable areas
+/// (`IGuiHandlerRegistration`).
 #[derive(Default)]
 pub struct GuiHandlerRegistration {
     /// Handlers keyed by `ScreenView.menu` (or `ScreenView.id` when `menu` is `None`).
     pub(crate) container_handlers: HashMap<String, Vec<Arc<dyn GuiContainerHandler>>>,
+    /// Global handlers asked on every screen where JEI's overlay draws.
+    pub(crate) global_handlers: Vec<Arc<dyn GlobalGuiHandler>>,
+    /// Ghost ingredient handlers keyed by `ScreenView.menu` (or `ScreenView.id`).
+    pub(crate) ghost_handlers: HashMap<String, Vec<Arc<dyn GhostIngredientHandler>>>,
     /// Static clickable areas keyed by `ScreenView.menu` (or `ScreenView.id`).
     pub(crate) clickable_areas: HashMap<String, Vec<ClickableArea>>,
 }
@@ -221,6 +226,25 @@ impl GuiHandlerRegistration {
         handler: Arc<dyn GuiContainerHandler>,
     ) {
         self.container_handlers
+            .entry(screen_or_menu_id.into())
+            .or_default()
+            .push(handler);
+    }
+
+    /// Register a [`GlobalGuiHandler`] consulted on every JEI overlay screen
+    /// (`IGuiHandlerRegistration.addGlobalGuiHandler`).
+    pub fn add_global_gui_handler(&mut self, handler: Arc<dyn GlobalGuiHandler>) {
+        self.global_handlers.push(handler);
+    }
+
+    /// Register a [`GhostIngredientHandler`] for screens with menu/screen id `screen_or_menu_id`
+    /// (`IGuiHandlerRegistration.addGhostIngredientHandler`).
+    pub fn add_ghost_ingredient_handler(
+        &mut self,
+        screen_or_menu_id: impl Into<String>,
+        handler: Arc<dyn GhostIngredientHandler>,
+    ) {
+        self.ghost_handlers
             .entry(screen_or_menu_id.into())
             .or_default()
             .push(handler);

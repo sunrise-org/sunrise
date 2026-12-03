@@ -1,12 +1,20 @@
 //! Public JEI plugin API for Sunrise mods (`IModPlugin` and its registration categories).
 
+pub mod drawable;
 pub mod gui;
 pub mod ingredient;
 pub mod recipe;
 pub mod registration;
 pub mod transfer;
 
-pub use gui::{ClickableArea, GuiContainerHandler, Rect2i};
+pub use drawable::{
+    AnimatedDrawable, Drawable, StartDirection, TickTimer, draw_animated, draw_flame,
+    draw_output_slot, draw_plus_sign, draw_recipe_arrow, draw_slot,
+};
+pub use gui::{
+    ClickableArea, GhostIngredientHandler, GhostTarget, GlobalGuiHandler, GuiContainerHandler,
+    Rect2i,
+};
 pub use ingredient::{
     CustomIngredient, IngredientTypeHandler, IngredientTypeId, SubtypeInterpreter, SubtypeManager,
     TypedIngredient, UidContext,
@@ -63,8 +71,11 @@ pub trait JeiPlugin: Send + Sync {
     /// Register GUI container handlers (exclusion areas, clickable areas, custom hovered ingredients).
     fn register_gui_handlers(&self, _registration: &mut GuiHandlerRegistration) {}
 
-    /// Called after JEI finishes starting with all plugins loaded.
-    fn on_runtime_available(&self) {}
+    /// Called after JEI finishes starting with all plugins loaded (`IModPlugin.onRuntimeAvailable`).
+    ///
+    /// Receives the single process-wide [`crate::JeiRuntime`] handle (the same instance returned by
+    /// [`crate::runtime`]).
+    fn on_runtime_available(&self, _runtime: &crate::JeiRuntime) {}
 
     /// Called when JEI stops (e.g. disconnecting from a world).
     fn on_runtime_unavailable(&self) {}

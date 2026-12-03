@@ -3,11 +3,11 @@
 use crate::api::ingredient::text_plain_fallback;
 use crate::api::{
     AliasRegistration, CatalystRegistration, CategoryRegistration, ClickableArea,
-    ExtraIngredientRegistration, Focus, FocusGroup, GuiContainerHandler, GuiHandlerRegistration,
-    IngredientRegistration, IngredientTypeHandler, IngredientTypeId, JeiPlugin, RecipeCategory,
-    RecipeIngredientRole, RecipeLayoutBuilder, RecipeRegistration, RecipeTransferHandler,
-    RecipeTypeId, RegisteredRecipe, SubtypeManager, SubtypeRegistration, TransferRegistration,
-    TypedIngredient, UidContext,
+    ExtraIngredientRegistration, Focus, FocusGroup, GhostIngredientHandler, GlobalGuiHandler,
+    GuiContainerHandler, GuiHandlerRegistration, IngredientRegistration, IngredientTypeHandler,
+    IngredientTypeId, JeiPlugin, RecipeCategory, RecipeIngredientRole, RecipeLayoutBuilder,
+    RecipeRegistration, RecipeTransferHandler, RecipeTypeId, RegisteredRecipe, SubtypeManager,
+    SubtypeRegistration, TransferRegistration, TypedIngredient, UidContext,
 };
 use crate::search::{SearchEntry, SearchQuery};
 use mod_api::{ClientHost, Host};
@@ -45,6 +45,10 @@ pub struct JeiRegistry {
     pub transfer_handlers: Vec<Arc<dyn RecipeTransferHandler>>,
     /// Registered GUI container handlers keyed by menu/screen ID.
     pub gui_handlers: HashMap<String, Vec<Arc<dyn GuiContainerHandler>>>,
+    /// Registered global GUI handlers consulted on every JEI overlay screen.
+    pub global_handlers: Vec<Arc<dyn GlobalGuiHandler>>,
+    /// Registered ghost ingredient handlers keyed by menu/screen ID.
+    pub ghost_handlers: HashMap<String, Vec<Arc<dyn GhostIngredientHandler>>>,
     /// Static clickable areas keyed by menu/screen ID.
     pub clickable_areas: HashMap<String, Vec<ClickableArea>>,
     /// Search aliases keyed by ingredient UID.
@@ -258,6 +262,8 @@ impl JeiRegistry {
         }
         reg.transfer_handlers = transfer_reg.handlers;
         reg.gui_handlers = gui_reg.container_handlers;
+        reg.global_handlers = gui_reg.global_handlers;
+        reg.ghost_handlers = gui_reg.ghost_handlers;
         reg.clickable_areas = gui_reg.clickable_areas;
 
         reg

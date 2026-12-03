@@ -1,8 +1,9 @@
-//! JEI GUI handler traits (`IGuiContainerHandler`, `IGuiClickableArea`, `Rect2i`).
+//! JEI GUI handler traits (`IGuiContainerHandler`, `IGlobalGuiHandler`, `IGhostIngredientHandler`,
+//! `IGuiClickableArea`, `Rect2i`).
 
 use super::ingredient::TypedIngredient;
 use super::recipe::RecipeTypeId;
-use mod_api::ScreenView;
+use mod_api::{ClientHost, ScreenView};
 
 /// Integer rectangle in GUI pixels (`net.minecraft.client.renderer.Rect2i` / `ImmutableRect2i`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -122,5 +123,78 @@ pub trait GuiContainerHandler: Send + Sync {
         _mouse: [f32; 2],
     ) -> Option<TypedIngredient> {
         None
+    }
+}
+
+/// Global GUI handler consulted on every screen where the JEI overlay draws
+/// (`mezz.jei.api.gui.handlers.IGlobalGuiHandler`).
+///
+/// Use this for HUD panels, side tabs, or overlays that appear across all container screens rather
+/// than belonging to a single menu ID.
+pub trait GlobalGuiHandler: Send + Sync {
+    /// Return extra exclusion rectangles (in absolute GUI pixels) that JEI should avoid drawing over.
+    fn extra_areas(&self, _screen: &ScreenView<'_>) -> Vec<Rect2i> {
+        Vec::new()
+    }
+
+    /// Return a clickable ingredient under the mouse on any screen (`getClickableIngredientUnderMouse`).
+    fn ingredient_under_mouse(
+        &self,
+        _screen: &ScreenView<'_>,
+        _mouse: [f32; 2],
+    ) -> Option<TypedIngredient> {
+        None
+    }
+}
+
+/// Drop target returned by a [`GhostIngredientHandler`] (`IGhostIngredientHandler.Target`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct GhostTarget {
+    /// Drop area in absolute GUI pixels.
+    pub area: Rect2i,
+    /// Handler-defined target identifier passed back to [`GhostIngredientHandler::accept`].
+    pub id: u32,
+}
+
+impl GhostTarget {
+    /// Create a ghost drop target covering `area` with handler-defined `id`.
+    pub const fn new(area: Rect2i, id: u32) -> Self {
+        Self { area, id }
+    }
+}
+
+/// Plugin handler accepting ingredients dragged from JEI's list onto ghost/filter slots
+/// (`mezz.jei.api.gui.handlers.IGhostIngredientHandler`).
+pub trait GhostIngredientHandler: Send + Sync {
+    /// Return the targets on `screen` that can accept `ingredient`.
+    ///
+    /// Called with `do_start == true` when the player begins dragging `ingredient`.
+    fn targets(
+        &self,
+        screen: &ScreenView<'_>,
+        ingredient: &TypedIngredient,
+        do_start: bool,
+    ) -> Vec<GhostTarget>;
+
+    /// Called once when the player drops `ingredient` onto target `id`.
+    fn accept(&self, host: &mut dyn ClientHost, id: u32, ingredient: &TypedIngredient);
+
+    /// Called when a drag finishes (whether accepted or cancelled).
+    fn on_complete(&self) {}
+
+    /// Whether JEI should draw target highlights while dragging (default `true`).
+    fn should_highlight_targets(&self) -> bool {
+        true
+    }
+
+    /// Called on Shift-click quick-move over a JEI ingredient (`IGhostIngredientHandler.quickMove`).
+    /// Return `true` if handled so later handlers are skipped.
+    fn quick_move(
+        &self,
+        _host: &mut dyn ClientHost,
+        _screen: &ScreenView<'_>,
+        _ingredient: &TypedIngredient,
+    ) -> bool {
+        false
     }
 }

@@ -14,13 +14,15 @@ pub mod search;
 pub mod vanilla;
 
 pub use api::{
-    AliasRegistration, CatalystRegistration, CategoryIcon, CategoryRegistration, ClickableArea,
-    CustomIngredient, ErasedRecipe, ExtraIngredientRegistration, Focus, FocusGroup,
-    GuiContainerHandler, GuiHandlerRegistration, IngredientRegistration, IngredientTypeHandler,
-    IngredientTypeId, JeiPlugin, RecipeCategory, RecipeIngredientRole, RecipeLayoutBuilder,
-    RecipeRegistration, RecipeSlot, RecipeTransferError, RecipeTransferHandler, RecipeTypeId,
-    Rect2i, RegisteredRecipe, SubtypeInterpreter, SubtypeManager, SubtypeRegistration,
-    TransferRegistration, TypedIngredient, UidContext, recipe_types,
+    AliasRegistration, AnimatedDrawable, CatalystRegistration, CategoryIcon, CategoryRegistration,
+    ClickableArea, CustomIngredient, Drawable, ErasedRecipe, ExtraIngredientRegistration, Focus,
+    FocusGroup, GhostIngredientHandler, GhostTarget, GlobalGuiHandler, GuiContainerHandler,
+    GuiHandlerRegistration, IngredientRegistration, IngredientTypeHandler, IngredientTypeId,
+    JeiPlugin, RecipeCategory, RecipeIngredientRole, RecipeLayoutBuilder, RecipeRegistration,
+    RecipeSlot, RecipeTransferError, RecipeTransferHandler, RecipeTypeId, Rect2i, RegisteredRecipe,
+    StartDirection, SubtypeInterpreter, SubtypeManager, SubtypeRegistration, TickTimer,
+    TransferRegistration, TypedIngredient, UidContext, draw_animated, draw_flame, draw_output_slot,
+    draw_plus_sign, draw_recipe_arrow, draw_slot, recipe_types,
 };
 pub use bookmarks::{BookmarkEntry, BookmarkList};
 pub use layout::{OverlayLayout, RecipeGuiLayout};
@@ -95,7 +97,10 @@ impl Default for RegisterJeiPluginsEvent {
     }
 }
 
-/// Process-wide JEI runtime shared by the built-in mod and any dependent native mod.
+/// Process-wide JEI runtime shared by the built-in mod and any dependent native mod
+/// (`mezz.jei.api.runtime.IJeiRuntime`, `IRecipesGui`, `IIngredientFilter`).
+///
+/// Both [`runtime()`] and [`JeiPlugin::on_runtime_available`] hand out this same singleton.
 pub struct JeiRuntime {
     registrations: AtomicU64,
 }
@@ -115,6 +120,60 @@ impl JeiRuntime {
     /// Memory address of this runtime singleton, useful for verifying cross-dylib identity.
     pub fn instance_addr(&self) -> usize {
         std::ptr::from_ref(self) as usize
+    }
+
+    /// Open JEI's recipe viewer showing recipes that produce `ingredient`
+    /// (`IRecipesGui.show(IFocus)` with [`RecipeIngredientRole::Output`]).
+    /// Returns `false` when no matching recipes exist.
+    pub fn show_recipes(
+        &self,
+        host: &mut dyn mod_api::ClientHost,
+        ingredient: &TypedIngredient,
+    ) -> bool {
+        self.show_focus(host, Focus::output(ingredient.clone()))
+    }
+
+    /// Open JEI's recipe viewer showing recipes that consume or are catalyzed by `ingredient`
+    /// (`IRecipesGui.show(IFocus)` with [`RecipeIngredientRole::Input`]).
+    /// Returns `false` when no matching recipes exist.
+    pub fn show_uses(
+        &self,
+        host: &mut dyn mod_api::ClientHost,
+        ingredient: &TypedIngredient,
+    ) -> bool {
+        self.show_focus(host, Focus::input(ingredient.clone()))
+    }
+
+    /// Open JEI's recipe viewer for an explicit [`Focus`] (`IRecipesGui.show`).
+    /// Returns `false` when no matching recipes exist.
+    pub fn show_focus(&self, host: &mut dyn mod_api::ClientHost, focus: Focus) -> bool {
+        gui::show_focus(host, focus)
+    }
+
+    /// Open JEI's recipe viewer showing all recipes in `recipe_types` (`IRecipesGui.showTypes`).
+    /// Returns `false` when none of `recipe_types` have recipes.
+    pub fn show_categories(
+        &self,
+        host: &mut dyn mod_api::ClientHost,
+        recipe_types: &[RecipeTypeId],
+    ) -> bool {
+        gui::show_categories(host, recipe_types)
+    }
+
+    /// Return the current ingredient-list search text (`IIngredientFilter.getFilterText`).
+    pub fn filter_text(&self) -> String {
+        gui::filter_text()
+    }
+
+    /// Set the ingredient-list search text (`IIngredientFilter.setFilterText`), refiltering the
+    /// list and updating the open search box widget if present.
+    pub fn set_filter_text(&self, host: &mut dyn mod_api::ClientHost, text: &str) {
+        gui::set_filter_text(host, text);
+    }
+
+    /// Return all ingredients matching the current filter (`IIngredientFilter.getFilteredIngredients`).
+    pub fn filtered_ingredients(&self) -> Vec<TypedIngredient> {
+        gui::filtered_ingredients()
     }
 }
 
@@ -273,6 +332,20 @@ impl mod_api::Hooks for JeiMod {
             event.modifiers,
             &mut canceled,
         );
+        if canceled {
+            mod_api::Flow::Cancel
+        } else {
+            mod_api::Flow::Continue
+        }
+    }
+
+    fn screen_mouse_button_released_pre(
+        &self,
+        host: &mut dyn mod_api::ClientHost,
+        event: &mut mod_api::ScreenMouseButtonReleasedPreEvent<'_>,
+    ) -> mod_api::Flow {
+        let mut canceled = false;
+        gui::on_screen_mouse_button_released_pre(host, event.screen, event.button, &mut canceled);
         if canceled {
             mod_api::Flow::Cancel
         } else {
