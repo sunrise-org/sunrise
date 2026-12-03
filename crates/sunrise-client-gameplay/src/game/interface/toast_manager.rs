@@ -95,9 +95,7 @@ impl ToastManager {
 mod still_tests {
     use crate::game::{ClientGame, native_entity_refs::tests::with_client_game};
     use sunrise_client::{clock::FixedStep, hud::HudBatch, text::Text, toasts::SystemToast};
-    use sunrise_gameplay_common::game::{
-        in_own_process, native_hooks::block_entity_on_load::world_for_mods,
-    };
+    use sunrise_gameplay_common::game::in_own_process;
 
     /// One draw of every toast: its vertices' bytes.
     fn frame(game: &mut ClientGame<'_>, lp: &mut crate::game::ClientTurn) -> Vec<u8> {
@@ -135,10 +133,7 @@ mod still_tests {
                                 .unwrap();
                             }
                             match i {
-                                300 => {
-                                    lp.common.lv.world =
-                                        world_for_mods(game.common.res.facts().air, 9)
-                                }
+                                300 => game.reset_client_world_in(lp, 9, lp.common.lv.dim()),
                                 600 => {
                                     lp.common.lv.world.game_time = 90_000;
                                     lp.common.lv.world.day_time = 90_000;

@@ -1937,8 +1937,20 @@ impl CommonLevel {
         self.dim
     }
 
-    /// A world was adopted into this storage: it is a new level, so it takes a fresh identity.
-    pub fn begin_lifetime(&mut self, dim: Dim) {
+    /// Replaces the level's storage with a fresh identity before returning the old world to drop.
+    pub fn replace_world(
+        &mut self,
+        dim: Dim,
+        world: sunrise_level::world::World,
+    ) -> sunrise_level::world::World {
+        self.dim = dim;
+        self.instance_id = Self::next_instance_id();
+        std::mem::replace(&mut self.world, world)
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    /// Re-tags a test fixture's level with a fresh identity without rebuilding its world.
+    pub fn begin_lifetime_for_test(&mut self, dim: Dim) {
         self.dim = dim;
         self.instance_id = Self::next_instance_id();
     }

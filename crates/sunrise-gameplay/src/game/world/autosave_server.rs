@@ -11,14 +11,14 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         wait: bool,
     ) -> Result<bool> {
-        let saved = self.server.player_autosaves.0.completed(wait);
+        let saved = self.server.session.0.autosaves.completed(wait);
         if !saved.is_empty() {
             let directory = sunrise_sim::lan::playerdata::directory(&self.server.world_root);
             for player in saved {
                 self.native_player_save_to_file(lp, player.uuid, &player.name, &directory);
             }
         }
-        self.server.player_autosaves.0.writes_finished()
+        self.server.session.0.autosaves.writes_finished()
     }
     /// `MinecraftServer.computeNextAutosaveInterval`: three hundred seconds
     /// of ticks at the rate the server runs at now - its measured rate while
@@ -142,7 +142,7 @@ impl crate::game::ServerGame<'_> {
                                     "progress":g.advancements.to_json(&self.common.adv.tree, sunrise_world::DATA_VERSION)})
                             );
                         }
-                        self.server.player_autosaves.0.enqueue_with_context(
+                        self.server.session.0.autosaves.enqueue_with_context(
                             g,
                             &self.server.world_root,
                             self.common.res.items(),

@@ -234,7 +234,7 @@ impl ServerGame<'_> {
         // players are written.
         self.exclude_interrupted_players(lp, crashed, |m| log::warn!("{m}"));
         let save_started = if self.server.world_adopted
-            && self.server.session_lock.0.is_some()
+            && self.server.session.0.locked()
             && mod_api::__private::enabled_listened(mod_api::HookId::WorldSaveStart)
         {
             let started = match catch_unwind(AssertUnwindSafe(|| self.begin_world_save(lp, true))) {
@@ -267,7 +267,7 @@ impl ServerGame<'_> {
             }
         }
 
-        let save_world = self.server.world_adopted && self.server.session_lock.0.is_some();
+        let save_world = self.server.world_adopted && self.server.session.0.locked();
         if dedicated && save_world && save_started.is_ok() {
             crate::game::server_side::dedicated::log("INFO", "Saving worlds");
         }
@@ -329,7 +329,20 @@ impl ServerGame<'_> {
             rest.behaviours.monster_room_mobs().publish(None);
         }
         super::cauldron_interactions::clear();
-        self.finish_close_world_server();
+        // The players' files finish with their callbacks while the world is still locked.
+        if let Err(payload) =
+            catch_unwind(AssertUnwindSafe(|| self.finish_player_autosaves(lp, true)))
+        {
+            self.server.levels.0.note_unwound();
+            if result.is_ok() {
+                result = Err(shutdown_panic(payload.as_ref()).into());
+            }
+        }
+        if let Err(error) = self.finish_close_world_server()
+            && result.is_ok()
+        {
+            result = Err(error);
+        }
         result
     }
 }

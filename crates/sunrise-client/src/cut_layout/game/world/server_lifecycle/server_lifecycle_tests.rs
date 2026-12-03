@@ -108,7 +108,10 @@ fn integrated_stop_finishes_after_an_unencodable_record() {
                 game.join_world_rest().unwrap();
                 game.server.world_root = root.path().to_path_buf();
                 lp.lv.save.0 = Arc::new(open());
-                game.server.session_lock.0 = Some(SessionLock::acquire(root.path()).unwrap());
+                game.server
+                    .session
+                    .0
+                    .set_lock(SessionLock::acquire(root.path()).unwrap());
                 game.server.world_adopted = true;
                 game.native_lifecycle
                     .begin_open(Some(mod_api::Authority::IntegratedServer));
@@ -148,7 +151,7 @@ fn integrated_stop_finishes_after_an_unencodable_record() {
             // An Err here reaches the client through Integrated::stop and makes quitting fatal.
             game.run_server_lifecycle(false, |_| Ok(ServerRunOutcome::Orderly))
                 .unwrap();
-            assert!(game.server.session_lock.0.is_none());
+            assert!(!game.server.session.0.locked());
             let disk = open();
             assert_eq!(disk.load_entities(slot.0, slot.1).unwrap(), [entity(1)]);
             assert_eq!(
@@ -199,7 +202,10 @@ fn integrated_stop_propagates_metadata_errors_even_after_a_record_failure() {
                         LevelShape::OVERWORLD,
                         Some(Default::default()),
                     ));
-                    game.server.session_lock.0 = Some(SessionLock::acquire(root.path()).unwrap());
+                    game.server
+                        .session
+                        .0
+                        .set_lock(SessionLock::acquire(root.path()).unwrap());
                     game.server.world_adopted = true;
                     if mixed {
                         let invalid = (0..=DISK_WRITE_NESTING_GUARD)
@@ -223,7 +229,7 @@ fn integrated_stop_propagates_metadata_errors_even_after_a_record_failure() {
                     error.downcast_ref::<std::io::Error>().unwrap().kind(),
                     expected.kind()
                 );
-                assert!(game.server.session_lock.0.is_none());
+                assert!(!game.server.session.0.locked());
                 drop(root);
             }
         });
@@ -394,8 +400,7 @@ fn every_started_server_stops_and_saves_even_when_startup_or_ticks_fail() {
                         let adopted =
                             !matches!(case, "unopened" | "bind-failed-init" | "locked-unadopted");
                         if adopted || case == "locked-unadopted" {
-                            game.server.session_lock.0 =
-                                Some(sunrise_sim::save::SessionLock::acquire(&root).unwrap());
+                            game.server.session.0.set_lock(sunrise_sim::save::SessionLock::acquire(&root).unwrap());
                         }
 
                         game.server.world_adopted = adopted;
@@ -615,7 +620,7 @@ fn every_started_server_stops_and_saves_even_when_startup_or_ticks_fail() {
                                 "second close is a no-op after {case}"
                             );
                             assert!(
-                                game.server.session_lock.0.is_none(),
+                                !game.server.session.0.locked(),
                                 "storage released after {case}"
                             );
                             assert!(!game.server.world_adopted, "adoption cleared after {case}");
@@ -788,8 +793,10 @@ fn world_save_start_panic_during_shutdown() {
                     game.join_world_rest().unwrap();
                     game.server.world_root = root.path().to_path_buf();
                     lp.lv.save.0 = Arc::new(open());
-                    game.server.session_lock.0 =
-                        Some(save::SessionLock::acquire(root.path()).unwrap());
+                    game.server
+                        .session
+                        .0
+                        .set_lock(save::SessionLock::acquire(root.path()).unwrap());
                     game.server.world_adopted = true;
                     game.level.name = "saved despite start listener panic".into();
                     game.native_level_opened(lp, Dim::Overworld);
@@ -858,7 +865,7 @@ fn world_save_start_panic_during_shutdown() {
                 let reloaded = open().load(0, 0, registry, world_biomes!(game)).unwrap();
                 assert_eq!(reloaded.block(1, 64, 1), stone);
                 assert_eq!(reloaded.block(2, 64, 1), iron);
-                assert!(game.server.session_lock.0.is_none());
+                assert!(!game.server.session.0.locked());
 
                 game.with_turn(|game, lp| {
                     game.test_native_world_save_start(lp, true);
@@ -947,7 +954,10 @@ fn integrated_shutdown_reopens_the_authoritative_owner_or_keeps_an_interrupted_s
                     LevelShape::OVERWORLD,
                     Some(Default::default()),
                 ));
-                game.server.session_lock.0 = Some(save::SessionLock::acquire(dir).unwrap());
+                game.server
+                    .session
+                    .0
+                    .set_lock(save::SessionLock::acquire(dir).unwrap());
                 game.server.world_adopted = true;
                 game.level = old;
                 game.level.name = "stopped".into();
@@ -1064,7 +1074,10 @@ fn shutdown_notifies_only_for_replaced_player_files() {
                         LevelShape::OVERWORLD,
                         Some(Default::default()),
                     ));
-                    game.server.session_lock.0 = Some(SessionLock::acquire(dir).unwrap());
+                    game.server
+                        .session
+                        .0
+                        .set_lock(SessionLock::acquire(dir).unwrap());
                     game.server.world_adopted = true;
                     game.level = level;
                     game.level.name = "after shutdown".into();

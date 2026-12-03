@@ -144,3 +144,108 @@ fn adopting_a_dimension_that_is_already_open_is_refused_before_anything_changes(
         });
     });
 }
+
+#[test]
+#[ignore = "daily"]
+fn adopting_a_parked_dimension_is_refused_even_without_a_held_slot() {
+    with_game(|game| {
+        game.with_turn(|game, lp| {
+            game.enter_level(lp, Dim::Nether).unwrap();
+            let (dim, before) = (lp.common.lv.dim(), lp.common.lv.instance_id());
+            assert_eq!(dim, Dim::Nether);
+            assert!(game.server.levels.0.parked_mut(Dim::Overworld).is_some());
+
+            assert!(game.adopt_level_dim(lp, Dim::Overworld).is_err());
+
+            assert_eq!(lp.common.lv.dim(), Dim::Nether);
+            assert_eq!(lp.common.lv.instance_id(), before);
+            assert!(game.server.levels.0.parked_mut(Dim::Overworld).is_some());
+        });
+    });
+}
+
+#[test]
+#[ignore = "daily"]
+fn replace_world_commits_fresh_identity_before_dropping_a_panicking_old_world() {
+    struct PanicOnDrop;
+    impl Drop for PanicOnDrop {
+        fn drop(&mut self) {
+            panic!("old world drop");
+        }
+    }
+    let panic_key = sunrise_mod_runtime::attachments::CheckedAttachmentType::new(
+        sunrise_mod_runtime::attachments::AttachmentType {
+            namespace: "test",
+            name: "replace_world_drop_panic",
+            default: || PanicOnDrop,
+            codec: None,
+            copy_on_death: false,
+            sync_codec: None,
+        },
+    )
+    .unwrap();
+    with_game(|game| {
+        let before = game.with_turn(|_, lp| {
+            lp.common.lv.world.attachments.unbind_index();
+            panic_key
+                .set(
+                    &mut lp.common.lv.world.attachments,
+                    sunrise_mod_runtime::attachments::Holder::Level,
+                    PanicOnDrop,
+                )
+                .unwrap();
+            lp.common.lv.instance_id()
+        });
+        let air = game.common.res.facts().air;
+        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            game.with_turn(|game, lp| {
+                let fresh = sunrise_gameplay_common::game::world_for_mods(air, 42);
+                let old = game.adopt_world(lp, Dim::Nether, fresh).unwrap();
+                drop(old);
+            });
+        }));
+        assert_eq!(
+            panic
+                .expect_err("drop panicked")
+                .downcast_ref::<&str>()
+                .copied(),
+            Some("old world drop")
+        );
+        game.with_turn(|_, lp| {
+            assert_eq!(lp.common.lv.dim(), Dim::Nether);
+            assert_ne!(lp.common.lv.instance_id(), before);
+        });
+    });
+}
+
+#[test]
+#[ignore = "daily"]
+fn read_raids_for_loads_target_dimension_raids_while_placeholder_is_active() {
+    with_game(|game| {
+        let dir = tempfile::tempdir().unwrap();
+        let write_raids = |path: &std::path::Path, next_id: i32| {
+            let mut raids = sunrise_sim::raid::Raids::default();
+            raids.next_id = next_id;
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let tag = sunrise_core::nbt::Tag::compound([
+                ("data", raids.to_nbt()),
+                (
+                    "DataVersion",
+                    sunrise_core::nbt::Tag::Int(sunrise_world::DATA_VERSION),
+                ),
+            ]);
+            sunrise_sim::save::write_dat(path, tag).unwrap();
+        };
+
+        game.with_turn(|game, lp| {
+            assert_eq!(lp.common.lv.dim(), Dim::Overworld);
+            game.server.world_root = dir.path().to_path_buf();
+            write_raids(&game.raids_path(Dim::Overworld), 11);
+            write_raids(&game.raids_path(Dim::Nether), 77);
+            lp.lv.raiding.loaded = None;
+            game.read_raids_for(lp, Dim::Nether);
+            assert_eq!(lp.lv.raiding.loaded, Some(Dim::Nether));
+            assert_eq!(lp.lv.raiding.raids.next_id, 77);
+        });
+    });
+}

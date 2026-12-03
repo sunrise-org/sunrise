@@ -372,21 +372,22 @@ impl crate::game::ServerGame<'_> {
             lp.lv.raiding.raids.seed_loaded(seed, &order);
         }
     }
-    /// Reads the raids of the player's dimension from its file (the previous
-    /// dimension's saved first), as a level opens (`ServerLevel`'s
-    /// constructor). Their own randoms are seeded by `load_raids` on the first
-    /// raid tick without drawing from the level's stream.
+    /// Reads the active dimension's raids from its file, saving the previous dimension first.
     pub fn read_raids(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        if lp.lv.raiding.loaded == Some(lp.common.lv.dim()) {
+        self.read_raids_for(lp, lp.common.lv.dim());
+    }
+    /// Reads `dim`'s raids from its file before startup finishes adopting that dimension.
+    pub fn read_raids_for(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: Dim) {
+        if lp.lv.raiding.loaded == Some(dim) {
             return;
         }
         if lp.lv.raiding.loaded.is_some() {
             self.save_raids(lp);
         }
-        lp.lv.raiding.loaded = Some(lp.common.lv.dim());
+        lp.lv.raiding.loaded = Some(dim);
         lp.lv.raiding.bar_hurts.clear();
         lp.lv.raiding.homes.clear();
-        let (raids, order) = match sunrise_sim::save::read_dat(&self.raids_path(lp.common.lv.dim()))
+        let (raids, order) = match sunrise_sim::save::read_dat(&self.raids_path(dim))
             .and_then(|tag| tag.get("data").cloned())
         {
             Some(data) => Raids::from_nbt_unseeded(&data),

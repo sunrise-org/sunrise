@@ -115,8 +115,10 @@ fn world_saved_panic_during_shutdown() {
                         save::LevelShape::OVERWORLD,
                         Some(Default::default()),
                     ));
-                    game.server.session_lock.0 =
-                        Some(save::SessionLock::acquire(root.path()).unwrap());
+                    game.server
+                        .session
+                        .0
+                        .set_lock(save::SessionLock::acquire(root.path()).unwrap());
                     game.server.world_adopted = true;
                     game.level.name = "saved despite listener panic".into();
                     game.native_level_opened(lp, Dim::Overworld);
@@ -174,7 +176,7 @@ fn world_saved_panic_during_shutdown() {
                         .load(0, 0, registry, world_biomes!(game))
                         .unwrap();
                     assert_eq!(saved.block(1, 64, 1), stone);
-                    assert!(game.server.session_lock.0.is_none());
+                    assert!(!game.server.session.0.locked());
 
                     game.native_world_saved(lp, true);
                     assert_eq!(

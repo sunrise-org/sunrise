@@ -73,8 +73,10 @@ fn field(
 ) -> tempfile::TempDir {
     game.options.dedicated = Some(Vec::new());
     let folder = tempfile::tempdir().unwrap();
-    game.server.session_lock.0 =
-        Some(sunrise_sim::save::SessionLock::acquire(folder.path()).unwrap());
+    game.server
+        .session
+        .0
+        .set_lock(sunrise_sim::save::SessionLock::acquire(folder.path()).unwrap());
     game.native_lifecycle
         .begin_open(Some(mod_api::Authority::IntegratedServer));
     lp.common.lv.world = sunrise_level::world::World::new(game.res.facts().air, 1);

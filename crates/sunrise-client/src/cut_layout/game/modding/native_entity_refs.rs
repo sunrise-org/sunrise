@@ -4633,8 +4633,10 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 // Fluid clips read the tag tables once the world has built them (`native_tag_items`).
                 let root = tempfile::tempdir().unwrap();
-                game.server.session_lock.0 =
-                    Some(sunrise_sim::save::SessionLock::acquire(root.path()).unwrap());
+                game.server
+                    .session
+                    .0
+                    .set_lock(sunrise_sim::save::SessionLock::acquire(root.path()).unwrap());
                 lp.common
                     .lv
                     .world
@@ -4758,7 +4760,7 @@ pub(crate) mod tests {
                 assert_eq!(tagged_hit.location[1], 64.0 + h8);
                 game.common.server_items = None;
                 assert_eq!(lp.common.lv.world.chunks.len(), 2, "clip loads no chunks");
-                game.server.session_lock.0 = None;
+                game.server.session.0.clear_lock();
             });
         });
     }

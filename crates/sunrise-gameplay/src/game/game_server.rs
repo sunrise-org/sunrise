@@ -489,15 +489,17 @@ impl crate::game::ServerGame<'_> {
         }
         self.close_ender_chest(lp);
     }
-    pub fn finish_close_world_server(&mut self) {
+    /// Every save directory of the world is retired before its lock is let go; the first failure is returned.
+    pub fn finish_close_world_server(&mut self) -> Result<()> {
         self.clear_world_parts();
         self.server.server_loot.0.set(None);
         self.common.server_items = None;
         self.server.world_tables.0 = None;
         sunrise_sim::data_map_net::serve(None);
-        self.server.session_lock.0 = None;
+        let released = self.server.session.0.release();
         self.server.world_adopted = false;
         self.server.startup_ticket_restore_pending = false;
+        released
     }
     pub fn finish_open_world(
         &mut self,
@@ -535,7 +537,11 @@ impl crate::game::ServerGame<'_> {
             ..
         } = prepared;
         let dim = Dim::from_id(&level.dimension);
-        self.server.levels.0.check_adoption(dim)?;
+        if let Err(error) = self.server.levels.0.check_adoption(lp.common.lv.dim(), dim) {
+            // The save closes before `session_lock` is dropped with this return.
+            let _ = save.retire();
+            return Err(error);
+        }
         lp.common.lv.end.set_locator(locator);
         self.server.level_shapes = shapes;
         let root = self.common.options.resources.clone();
@@ -544,7 +550,8 @@ impl crate::game::ServerGame<'_> {
         self.server.structure_spawns =
             sunrise_sim::mobs::spawn_selection::StructureSpawns::load(&root);
         // Native tag reads use the lock to tell that the tag tables are ready.
-        self.server.session_lock.0 = Some(session_lock);
+        self.server.session.0.set_lock(session_lock);
+        self.server.session.0.register(&save);
         self.resolve_parts(lp)?;
         self.refresh_recipe_property_context();
         // Warm this world's pack-aware loot data before gameplay can unpack
@@ -557,7 +564,7 @@ impl crate::game::ServerGame<'_> {
         // ServerLevel's constructor reads its Raids saved data before any
         // server event; their randoms are seeded on the first raid tick.
         if self.common.is_logical_server() {
-            self.read_raids(lp);
+            self.read_raids_for(lp, dim);
         }
         self.announce_data_bound(
             lp,
@@ -609,11 +616,12 @@ impl crate::game::ServerGame<'_> {
         lp.common.pl.selected = level.selected_slot.clamp(0, 8) as usize;
         self.bind_chunk_disk_worker(&save, dim);
         self.install_save_codec_context(lp, &save);
+        let old_world = self.adopt_world(lp, dim, world)?;
         lp.lv.streaming = streaming;
         lp.lv.chunk_spawn_enemies = true;
-        lp.common.lv.world = world;
         lp.common.pl.inventory = inventory;
         lp.lv.save.0 = self.with_profession_save_snapshot(save);
+        drop(old_world);
         // MinecraftServer.prepareLevels restores the saved tickets after the
         // built-in levels have been published.
         lp.lv.chunk_ticking.tickets = Default::default();
@@ -635,7 +643,7 @@ impl crate::game::ServerGame<'_> {
         let book = &mut self.common.level.recipe_book;
         book.recipes.retain(|r| index.contains(r));
         book.to_be_displayed.retain(|r| index.contains(r));
-        self.enter_opened_dim(lp, dim)?;
+        self.refresh_infiniburn(lp);
         self.common.world_flat = sunrise_sim::save::WorldGen::read(&save_root)
             .is_some_and(|w| w.preset == sunrise_sim::save::WorldPreset::Flat);
         self.server.world_debug = sunrise_sim::save::WorldGen::read(&save_root)

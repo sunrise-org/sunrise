@@ -27,25 +27,37 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// An opened world's level starts a new lifetime as `dim`, then resolves its fire sources against the installed tags.
-    pub(in crate::game::server_side) fn enter_opened_dim(
+    /// Adopts a replacement world under a fresh identity and updates held-slot ownership before returning the old world to drop.
+    pub(in crate::game::server_side) fn adopt_world(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         dim: Dim,
-    ) -> Result<()> {
-        self.adopt_level_dim(lp, dim)?;
-        self.refresh_infiniburn(lp);
-        Ok(())
+        world: sunrise_level::world::World,
+    ) -> Result<sunrise_level::world::World> {
+        self.server
+            .levels
+            .0
+            .check_adoption(lp.common.lv.dim(), dim)?;
+        let old = lp.common.lv.replace_world(dim, world);
+        self.server
+            .levels
+            .0
+            .adopt_held(dim, lp.common.lv.instance_id());
+        Ok(old)
     }
 
-    /// The level in hand starts a new lifetime as `dim`, and its slot takes that label.
+    #[cfg(any(test, feature = "test-support"))]
+    /// Re-tags a test fixture's active level as `dim` through the same slot-ownership checks as `adopt_world`.
     pub fn adopt_level_dim(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         dim: Dim,
     ) -> Result<()> {
-        self.server.levels.0.check_adoption(dim)?;
-        lp.common.lv.begin_lifetime(dim);
+        self.server
+            .levels
+            .0
+            .check_adoption(lp.common.lv.dim(), dim)?;
+        lp.common.lv.begin_lifetime_for_test(dim);
         self.server
             .levels
             .0

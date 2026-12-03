@@ -658,6 +658,27 @@ impl Autosaves {
             let _ = writer.thread.join();
         }
     }
+
+    /// Wait until the writer has written everything queued; completions stay for `completed`.
+    pub fn join_writer(&mut self) {
+        let Some(writer) = self.writer.take() else {
+            return;
+        };
+        drop(writer.send);
+        while self.pending > 0 {
+            match writer.done.recv() {
+                Ok(Ok(player)) => self.ready.push(player),
+                Ok(Err(error)) => {
+                    log::warn!("Sunrise: {error}");
+                    self.error = Some(error);
+                }
+                Err(_) => break,
+            }
+            self.pending -= 1;
+        }
+        self.pending = 0;
+        let _ = writer.thread.join();
+    }
 }
 
 impl Drop for Autosaves {

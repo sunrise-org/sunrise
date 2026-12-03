@@ -9,6 +9,14 @@ pub(super) struct Writer {
     thread: std::thread::JoinHandle<()>,
 }
 
+impl Writer {
+    /// Close its input and wait until it has written everything queued; false if it panicked.
+    pub(super) fn finish(self) -> bool {
+        drop(self.send);
+        self.thread.join().is_ok()
+    }
+}
+
 enum WriteRequest {
     Batch(WriteBatch),
     Flush(mpsc::Sender<std::io::Result<()>>),
@@ -183,8 +191,18 @@ impl SaveDir {
 
     /// Queue `records` for the writer thread. With `wait`, wait for these and all earlier
     /// write attempts. Individual failures are reported; a failed sync fails the wait.
+    #[cfg(test)]
     pub(super) fn write_records(
         &self,
+        folder: &str,
+        records: Vec<((i32, i32), Option<NamedTag>)>,
+        wait: bool,
+    ) -> Result<()> {
+        self.write_records_with(&self.admit()?, folder, records, wait)
+    }
+    pub(super) fn write_records_with(
+        &self,
+        ticket: &WriteTicket<'_>,
         folder: &str,
         records: Vec<((i32, i32), Option<NamedTag>)>,
         wait: bool,
@@ -193,7 +211,7 @@ impl SaveDir {
             .into_iter()
             .map(|(k, t)| (k, t.map_or(Record::Delete, |t| Record::Tag(Arc::new(t)))))
             .collect();
-        self.queue(Folder::of(folder), records, wait)
+        self.queue_with(ticket, Folder::of(folder), records, wait)
     }
     pub(super) fn queue(
         &self,
@@ -201,15 +219,26 @@ impl SaveDir {
         records: Vec<((i32, i32), Record)>,
         wait: bool,
     ) -> Result<()> {
-        self.enqueue_records(folder, records, None)?;
+        self.queue_with(&self.admit()?, folder, records, wait)
+    }
+    /// One admission covers the enqueue and the flush that follows it.
+    pub(super) fn queue_with(
+        &self,
+        ticket: &WriteTicket<'_>,
+        folder: Folder,
+        records: Vec<((i32, i32), Record)>,
+        wait: bool,
+    ) -> Result<()> {
+        self.enqueue_records(ticket, folder, records, None)?;
         if wait {
-            self.flush()?;
+            self.flush_with_ticket(ticket)?;
         }
         Ok(())
     }
 
     pub(super) fn enqueue_records(
         &self,
+        _ticket: &WriteTicket<'_>,
         folder: Folder,
         records: Vec<((i32, i32), Record)>,
         eviction: Option<&EvictionWrites>,
@@ -284,6 +313,7 @@ impl SaveDir {
     /// Queue a durable barrier behind all earlier writes. The window only polls
     /// its receiver; draining writes and forcing regions stay off the event loop.
     pub fn flush_later(&self) -> Result<mpsc::Receiver<std::io::Result<()>>> {
+        let _ticket = self.admit()?;
         let mut writer = self.writer.lock().map_err(|_| "writer poisoned")?;
         let writer = writer
             .get_or_insert_with(|| self.start_writer(fs::File::sync_data, RegionFile::sync_all));
@@ -452,6 +482,10 @@ impl SaveDir {
     /// Drain queued writes and force every cached writable region. Individual record failures
     /// are reported by the writer; a storage sync failure fails the barrier that reports it.
     pub fn flush(&self) -> Result<()> {
+        self.flush_with_ticket(&self.admit()?)
+    }
+
+    pub(super) fn flush_with_ticket(&self, _ticket: &WriteTicket<'_>) -> Result<()> {
         self.flush_with(RegionFile::sync_all)
     }
 
@@ -467,7 +501,7 @@ impl SaveDir {
     /// Wait for every queued write batch to finish on the writer thread without
     /// calling `sync_all` across all cached regions (used by idle chunk eviction;
     /// full durability barriers use [`Self::flush`]).
-    pub(super) fn wait_for_writes(&self) -> Result<()> {
+    pub(super) fn wait_for_writes(&self, _ticket: &WriteTicket<'_>) -> Result<()> {
         let mut count = self
             .outstanding
             .count
@@ -551,7 +585,7 @@ impl SaveDir {
 }
 
 impl Outstanding {
-    fn write_result(&self, drained: bool) -> std::io::Result<()> {
+    pub(super) fn write_result(&self, drained: bool) -> std::io::Result<()> {
         if let Some(error) = &*self
             .error
             .lock()
@@ -613,19 +647,10 @@ fn force_cached_regions(
     result
 }
 
-impl SaveDir {
-    fn retire_writer(&mut self) {
-        if let Some(writer) = self.writer.get_mut().ok().and_then(Option::take) {
-            drop(writer.send);
-            let _ = writer.thread.join();
-        }
-    }
-}
-
 impl Drop for SaveDir {
-    /// Finish queued writes before the world is let go.
+    /// Finish queued writes before the world is let go; a failure is already logged.
     fn drop(&mut self) {
-        self.retire_writer();
+        let _ = self.retire();
     }
 }
 
@@ -990,7 +1015,7 @@ mod tests {
             false,
         )
         .unwrap();
-        save.wait_for_writes().unwrap();
+        save.wait_for_writes(&save.admit().unwrap()).unwrap();
         let before_sync_data = sync_data_calls.load(Ordering::Relaxed);
         let before_force = force_calls.load(Ordering::Relaxed);
 

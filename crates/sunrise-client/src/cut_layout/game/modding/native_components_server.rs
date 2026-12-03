@@ -39,8 +39,10 @@ pub(crate) mod item_resource_property_tests {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 // Authoritative tag reads are available only while a world is owned.
-                game.server.session_lock.0 =
-                    Some(sunrise_sim::save::SessionLock::acquire(&lp.lv.save.0.root).unwrap());
+                game.server
+                    .session
+                    .0
+                    .set_lock(sunrise_sim::save::SessionLock::acquire(&lp.lv.save.0.root).unwrap());
                 for (input, expected) in inputs.iter().zip(&expected) {
                     assert_eq!(input["name"], expected["name"]);
                     let support::Outcome {
@@ -98,7 +100,7 @@ pub(crate) mod item_resource_property_tests {
                         )
                     );
                 }
-                game.server.session_lock.0 = None;
+                game.server.session.0.clear_lock();
             });
         });
     }

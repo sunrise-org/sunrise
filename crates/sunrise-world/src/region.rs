@@ -438,6 +438,11 @@ impl RegionFile {
     /// `RegionFile.close`: pad the last sector, force data and metadata even if
     /// padding fails, then close the file on either outcome.
     pub fn close(self) -> io::Result<()> {
+        self.finish()
+    }
+
+    /// `close` for a file a reader still holds: the same padding and forcing, the handle stays open.
+    pub fn finish(&self) -> io::Result<()> {
         if !self.writable {
             return Ok(());
         }

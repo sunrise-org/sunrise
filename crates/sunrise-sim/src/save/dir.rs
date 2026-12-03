@@ -17,6 +17,8 @@ pub struct SaveDir {
     pub(super) disk: OnceLock<Arc<chunk_disk::DiskRuntime>>,
     pub(super) writer: Mutex<Option<Writer>>,
     pub(super) outstanding: Arc<Outstanding>,
+    /// Admits writes while open; `retire` closes it for good.
+    pub(super) lifecycle: Lifecycle,
     /// Set by `Persistent` before the first load.
     pub tables: OnceLock<Arc<SaveTables>>,
     pub(super) professions:
@@ -63,7 +65,9 @@ impl SaveDir {
                     path.display(),
                     aside.display()
                 );
-                let _ = fs::rename(&path, &aside);
+                if let Ok(_ticket) = self.admit() {
+                    let _ = fs::rename(&path, &aside);
+                }
                 Default::default()
             })
     }
@@ -104,6 +108,7 @@ impl SaveDir {
                     error,
                 );
             });
+        let _ticket = self.admit()?;
         // Emptied after a Horizon file was read: an empty file under Sunrise's name keeps it unread.
         if data.is_empty()
             && !path.exists()
@@ -169,7 +174,9 @@ impl SaveDir {
                     path.display(),
                     aside.display()
                 );
-                let _ = fs::rename(&path, &aside);
+                if let Ok(_ticket) = self.admit() {
+                    let _ = fs::rename(&path, &aside);
+                }
                 (HashSet::new(), false)
             }
         }
@@ -180,6 +187,7 @@ impl SaveDir {
     pub fn save_dragon_death_canceled(&self, uuids: &HashSet<[i32; 4]>) -> Result<()> {
         const VERSION: i32 = 1;
         let path = self.entity_metadata_path();
+        let _ticket = self.admit()?;
         if uuids.is_empty() {
             if let Err(err) = fs::remove_file(&path)
                 && err.kind() != std::io::ErrorKind::NotFound
@@ -224,6 +232,7 @@ impl SaveDir {
             disk: OnceLock::new(),
             writer: Mutex::new(None),
             outstanding: Default::default(),
+            lifecycle: Default::default(),
             tables: OnceLock::new(),
             professions: Default::default(),
             codec_context: Default::default(),
@@ -345,6 +354,7 @@ impl SaveDir {
         forced: &HashSet<(i32, i32)>,
         portal: &[crate::ticket_levels::PortalTicket],
     ) -> Result<()> {
+        let _ticket = self.admit()?;
         if forced.is_empty()
             && portal.is_empty()
             && !saved_data_path(&self.root, "chunk_tickets").exists()
@@ -435,6 +445,7 @@ impl SaveDir {
             .to_save()
             .filter_map(|t| Some(mod_ticket_to_nbt(t, id_of(t.controller)?)))
             .collect();
+        let _ticket = self.admit()?;
         if list.is_empty() && !path.exists() {
             return Ok(());
         }
@@ -785,15 +796,21 @@ impl SaveDir {
                 }
             })
             .collect();
-        self.write_records("region", records, true)?;
-        self.save_poi(chunks, true)?;
+        let ticket = self.admit()?;
+        self.write_records_with(&ticket, "region", records, true)?;
+        self.save_poi(&ticket, chunks, true)?;
         Ok(chunks.len())
     }
-    pub(super) fn save_poi(&self, chunks: &[Arc<Chunk>], wait: bool) -> Result<()> {
+    pub(super) fn save_poi(
+        &self,
+        ticket: &WriteTicket<'_>,
+        chunks: &[Arc<Chunk>],
+        wait: bool,
+    ) -> Result<()> {
         if self.tables.get().is_none() {
             return Ok(());
         }
-        self.queue(Folder::Poi, self.poi_records(chunks), wait)
+        self.queue_with(ticket, Folder::Poi, self.poi_records(chunks), wait)
     }
 
     fn poi_records(&self, chunks: &[Arc<Chunk>]) -> Vec<((i32, i32), Record)> {
@@ -824,12 +841,13 @@ impl SaveDir {
         registry: &'static BlockRegistry,
         biomes: &Arc<Biomes>,
     ) -> Result<usize> {
-        self.enqueue_chunk_saves(chunks, registry, biomes, None)?;
+        self.enqueue_chunk_saves(&self.admit()?, chunks, registry, biomes, None)?;
         Ok(chunks.len())
     }
 
     fn enqueue_chunk_saves(
         &self,
+        ticket: &WriteTicket<'_>,
         chunks: &[Arc<Chunk>],
         registry: &'static BlockRegistry,
         biomes: &Arc<Biomes>,
@@ -846,8 +864,8 @@ impl SaveDir {
                 )
             })
             .collect();
-        self.enqueue_records(Folder::Region, records, eviction)?;
-        self.enqueue_records(Folder::Poi, self.poi_records(chunks), eviction)
+        self.enqueue_records(ticket, Folder::Region, records, eviction)?;
+        self.enqueue_records(ticket, Folder::Poi, self.poi_records(chunks), eviction)
     }
 
     /// Save the records required by an idle column eviction and wait for queued
@@ -862,12 +880,13 @@ impl SaveDir {
         entities: Vec<((i32, i32), Vec<Tag>)>,
     ) -> Result<HashSet<(i32, i32)>> {
         let eviction = EvictionWrites::default();
+        let ticket = self.admit()?;
         if !chunks.is_empty() {
-            self.enqueue_chunk_saves(chunks, registry, biomes, Some(&eviction))?;
+            self.enqueue_chunk_saves(&ticket, chunks, registry, biomes, Some(&eviction))?;
         }
         let records = self.entity_records(entities, Some(&eviction));
-        self.enqueue_records(Folder::Entities, records, Some(&eviction))?;
-        self.wait_for_writes()?;
+        self.enqueue_records(&ticket, Folder::Entities, records, Some(&eviction))?;
+        self.wait_for_writes(&ticket)?;
         Ok(eviction.refused())
     }
 

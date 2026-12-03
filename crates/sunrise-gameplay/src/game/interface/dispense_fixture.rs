@@ -170,12 +170,13 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
 
-    pub(in crate::game::server_side) fn fixture_reset(
+    pub(in crate::game::server_side) fn fixture_reset_in(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         seed: i64,
+        dim: super::Dim,
     ) {
-        lp.common.lv.world =
+        let mut world =
             sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, seed);
         // The oracle level is plains everywhere (bone meal's flowers, freezing).
         let plains = u32::from(world_biomes!(self).id("minecraft:plains"));
@@ -188,9 +189,13 @@ impl crate::game::ServerGame<'_> {
                         plains,
                     );
                 }
-                lp.common.lv.world.chunks.insert((cx, cz), Arc::new(chunk));
+                world.chunks.insert((cx, cz), Arc::new(chunk));
             }
         }
+        let old = self
+            .adopt_world(lp, dim, world)
+            .expect("the fixture level adopts its dimension");
+        drop(old);
         lp.common.lv.block_ticks = Ticks::new(0);
         lp.lv.tick_chunks.clear();
         self.sync_tick_chunks(lp);
@@ -213,8 +218,6 @@ impl crate::game::ServerGame<'_> {
         // Hopper cooldowns of an earlier case.
         lp.lv.hoppers.clear();
         self.common.ui.rules = Default::default();
-        self.adopt_level_dim(lp, super::Dim::Overworld)
-            .expect("the fixture level adopts its dimension");
         lp.pl.respawn_config = None;
         // The oracle level plays on normal difficulty.
         self.common.ui.difficulty = 2;
@@ -230,7 +233,12 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<Vec<String>> {
         let seed = case["seed"].as_i64().unwrap_or(0);
         EXACT.set(case["exact"].as_bool().unwrap_or(false));
-        self.fixture_reset(lp, seed);
+        let case_dim = match case["dim"].as_str() {
+            Some("nether") => super::Dim::Nether,
+            Some("end") => super::Dim::End,
+            _ => super::Dim::Overworld,
+        };
+        self.fixture_reset_in(lp, seed, case_dim);
         if let Some(op) = case.get("blocking_wear") {
             return self.fixture_blocking_wear(lp, op);
         }
@@ -249,15 +257,6 @@ impl crate::game::ServerGame<'_> {
             }
         }
         lp.common.lv.world.game_time = case["time"].as_i64().unwrap_or(0);
-        let case_dim = match case["dim"].as_str() {
-            Some("nether") => Some(super::Dim::Nether),
-            Some("end") => Some(super::Dim::End),
-            _ => None,
-        };
-        if let Some(dim) = case_dim {
-            self.adopt_level_dim(lp, dim)
-                .expect("the fixture level adopts its dimension");
-        }
         // The level's build range follows its dimension, as `enter_dimension` sets it.
         lp.common.lv.world.shape = lp.common.lv.dim().shape();
         // The oracle level's clock stands at day time 6000.

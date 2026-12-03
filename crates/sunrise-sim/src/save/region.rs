@@ -35,6 +35,8 @@ pub(super) struct RegionFiles {
     pub(super) clock: u64,
     /// Each region's write stamp (`mark_written`).
     pub(super) written: HashMap<(i32, i32), u64>,
+    /// Set by `retire`: no file is cached, closed or created from then on.
+    pub(super) retired: bool,
     #[cfg(test)]
     pub(super) close_on_evict: Option<fn(RegionFile) -> std::io::Result<()>>,
 }
@@ -73,6 +75,31 @@ impl RegionFiles {
                 if let Err(error) = closed {
                     failures.push((key, error));
                 }
+            }
+        }
+        failures
+    }
+    /// Close every cached file for good, as `RegionFileStorage.close` does; later opens only read.
+    pub(super) fn retire(&mut self) -> Vec<((i32, i32), std::io::Error)> {
+        self.retired = true;
+        let poisoned = || std::io::Error::other("region file poisoned");
+        let mut failures = Vec::new();
+        for (key, (file, _)) in std::mem::take(&mut self.regions) {
+            let Some(file) = file else {
+                continue;
+            };
+            let closed = match Arc::try_unwrap(file) {
+                Ok(file) => file
+                    .into_inner()
+                    .map_err(|_| poisoned())
+                    .and_then(RegionFile::close),
+                Err(shared) => shared
+                    .lock()
+                    .map_err(|_| poisoned())
+                    .and_then(|file| file.finish()),
+            };
+            if let Err(error) = closed {
+                failures.push((key, error));
             }
         }
         failures

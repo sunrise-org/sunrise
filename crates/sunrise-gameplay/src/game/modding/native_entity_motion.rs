@@ -767,8 +767,10 @@ pub(in crate::game) mod tests {
             game.with_turn(|game, lp| {
                 // Fluid clips read the tag tables once the world has built them (`native_tag_items`).
                 let root = tempfile::tempdir().unwrap();
-                game.server.session_lock.0 =
-                    Some(sunrise_sim::save::SessionLock::acquire(root.path()).unwrap());
+                game.server
+                    .session
+                    .0
+                    .set_lock(sunrise_sim::save::SessionLock::acquire(root.path()).unwrap());
                 lp.common
                     .lv
                     .world
@@ -884,7 +886,7 @@ pub(in crate::game) mod tests {
                 let stale = EntityRef::new(mod_api::WorldEpoch::new(entity.epoch().get() + 1), 41);
                 assert!(stale.pick(&game.at_ref(lp), 5.0, false).is_none());
                 assert!(stale.pick(&game.at_ref(lp), 5.0, true).is_none());
-                game.server.session_lock.0 = None;
+                game.server.session.0.clear_lock();
             });
         });
     }

@@ -7,7 +7,7 @@ impl SideOps for crate::game::server_side::ServerState {
     }
 
     fn side_game_tag_items<'a>(&'a self, res: &'a Resources) -> Option<&'a Items> {
-        self.session_lock.0.is_some().then(|| res.items())
+        self.session.0.locked().then(|| res.items())
     }
     fn side_level_features<'a>(&'a self, enabled: &'a Arc<[String]>) -> &'a Arc<[String]> {
         enabled

@@ -218,8 +218,10 @@ mod tests {
             game.with_turn(|game, lp| {
                 let dir =
                     std::env::temp_dir().join(format!("sunrise-tag-reads-{}", std::process::id()));
-                game.server.session_lock.0 =
-                    Some(sunrise_sim::save::SessionLock::acquire(&dir).unwrap());
+                game.server
+                    .session
+                    .0
+                    .set_lock(sunrise_sim::save::SessionLock::acquire(&dir).unwrap());
                 let registry = game.pack.assets.registry;
                 let stone = registry.default_state("minecraft:stone").unwrap();
                 let water = registry.default_state("minecraft:water").unwrap();
@@ -564,7 +566,7 @@ mod tests {
                     .unwrap();
                 assert_eq!(tags.items(oak_tag), mod_api::TagMembers::Unavailable);
                 assert_eq!(tags.is_in_tag(item, oak_tag), None);
-                game.server.session_lock.0 = None;
+                game.server.session.0.clear_lock();
                 let _ = std::fs::remove_dir_all(dir);
             });
         });

@@ -153,8 +153,10 @@ fn reload_resolves_parts_against_reloaded_tags() {
                 .expect("stone is registered")
                 .to_owned();
             let dir = std::env::temp_dir().join(format!("sunrise-key-tags-{}", std::process::id()));
-            game.server.session_lock.0 =
-                Some(sunrise_sim::save::SessionLock::acquire(&dir).unwrap());
+            game.server
+                .session
+                .0
+                .set_lock(sunrise_sim::save::SessionLock::acquire(&dir).unwrap());
             let reload_tag = (*reload_tag.get().unwrap()).typed();
             let base_stone_tag = mod_api::Tags::key(
                 &sunrise_gameplay::game::server_side::ServerAtRef {
@@ -270,7 +272,7 @@ fn reload_resolves_parts_against_reloaded_tags() {
                     stone
                 )
             );
-            game.server.session_lock.0 = None;
+            game.server.session.0.clear_lock();
             let _ = std::fs::remove_dir_all(dir);
         });
     });

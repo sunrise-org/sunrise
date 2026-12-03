@@ -685,9 +685,8 @@ pub(in crate::game) mod wither;
 pub(in crate::game) mod world_fluids;
 #[path = "world/world_loading.rs"]
 pub mod world_loading;
-#[cfg(any(test, feature = "test-support"))]
 #[path = "world/world_session.rs"]
-mod world_session;
+pub(in crate::game) mod world_session;
 #[path = "world/world_update_server.rs"]
 pub(in crate::game) mod world_update_server;
 #[path = "mobs/xp_orb_targeting.rs"]
@@ -1323,9 +1322,6 @@ pub struct ServerState {
     pub effect_rng: sunrise_core::random::LegacyRandom,
     pub sculk: sculk_server::SculkState,
 
-    /// Must precede session_lock: dropping the writer drains writes while the world is locked.
-    pub(in crate::game::server_side) player_autosaves:
-        ServerOnly<sunrise_sim::lan::playerdata::Autosaves>,
     pub paused_mob_hurt: ServerOnly<Option<Box<sunrise_sim::mobs::PausedMobHurt>>>,
     pub raiding: ServerOnly<raids::Raiding>,
     /// The world's data packs' content tables, when it has packs (`None`
@@ -1335,8 +1331,8 @@ pub struct ServerState {
     pub server_loot: ServerOnly<sunrise_sim::structure_blocks::LootSnapshot>,
     /// Every open level of the server (game/world/levels.rs); the one a turn holds is in that turn.
     pub levels: ServerOnly<levels::Levels>,
-    /// After levels: while the lock is still stored, a level's SaveDir dropped with the game drains before the world unlocks.
-    pub session_lock: ServerShared<Option<sunrise_sim::save::SessionLock>>,
+    /// After levels: it retires every save directory of the world and the player autosaves before the lock is let go.
+    pub session: ServerShared<world_session::WorldSession>,
     /// Item entities spawned and block entities removed while the block
     /// behaviour ran (spilled contents, popped resources).
     pub spill: ServerOnly<spill_common::Spill>,
@@ -1573,8 +1569,7 @@ impl ServerState {
         let test_positional_sound_counts = Default::default();
         let effect_rng = sunrise_core::random::LegacyRandom::new(0);
         let (sculk, sculk_level) = sculk_server::SculkState::with_level();
-        let player_autosaves = ws.player_autosaves;
-        let session_lock = ws.session_lock;
+        let session = ws.session;
         let paused_mob_hurt = ws.paused_mob_hurt;
         let raiding = ws.raiding;
         let raid_level = ws.raid_level;
@@ -1790,8 +1785,7 @@ impl ServerState {
             pending_native_sounds: Vec::new(),
             effect_rng,
             sculk,
-            player_autosaves,
-            session_lock,
+            session,
             paused_mob_hurt,
             raiding,
             world_tables,
@@ -1896,7 +1890,7 @@ impl sunrise_gameplay_common::game::Side for ServerState {
         self.levels.0.runtime.generation_of(id)
     }
     fn session_lock_active(&self) -> bool {
-        self.session_lock.0.is_some()
+        self.session.0.locked()
     }
     fn level_ref(
         &self,

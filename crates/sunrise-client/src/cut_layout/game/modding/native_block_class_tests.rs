@@ -122,8 +122,10 @@ fn is_fire_reads_the_fire_tag_and_rejects_a_bad_state() {
                         "sunrise-block-state-is-fire-{}",
                         std::process::id()
                     ));
-                    game.server.session_lock.0 =
-                        Some(sunrise_sim::save::SessionLock::acquire(&dir).unwrap());
+                    game.server
+                        .session
+                        .0
+                        .set_lock(sunrise_sim::save::SessionLock::acquire(&dir).unwrap());
                     assert!(game.native_tag_items().is_some());
                     let at = sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                     let fire = BlockStatesHost::block_state_id(&at, "minecraft:fire").unwrap();
@@ -136,7 +138,7 @@ fn is_fire_reads_the_fire_tag_and_rejects_a_bad_state() {
                     let invalid =
                         mod_api::__private::block_state_from_ordinal(fire.block(), u16::MAX);
                     assert_eq!(facts.is_fire(invalid), None);
-                    game.server.session_lock.0 = None;
+                    game.server.session.0.clear_lock();
                     let _ = std::fs::remove_dir_all(dir);
                 });
             });

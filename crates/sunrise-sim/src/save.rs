@@ -25,7 +25,12 @@ pub(crate) use horizon_names::adopt_in_player as adopt_horizon_player;
 #[cfg(test)]
 mod horizon_names_tests;
 pub mod level_mods;
+mod lifecycle;
+#[cfg(test)]
+mod lifecycle_tests;
 mod respawn;
+use lifecycle::{Lifecycle, WriteTicket};
+pub use lifecycle::{RetireFailed, SaveClosed};
 mod writes;
 use writes::{EvictionWrites, Outstanding, Writer};
 
@@ -423,6 +428,18 @@ impl RegionStorage<'_> {
             .map_err(|_| std::io::Error::other("region cache poisoned"))?;
         cache.clock += 1;
         let now = cache.clock;
+        if cache.retired {
+            drop(cache);
+            if create {
+                return Err(std::io::Error::other("the world is closed"));
+            }
+            let path = region_path(self.root, self.folder.name(), rx, rz);
+            return match RegionFile::open(&path) {
+                Ok(region) => Ok(Some(Arc::new(Mutex::new(region)))),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(e),
+            };
+        }
         if let Some((cached, used)) = cache.regions.get_mut(&key)
             && (cached.is_some() || !create)
         {

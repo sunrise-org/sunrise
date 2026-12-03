@@ -203,7 +203,10 @@ impl crate::game::ServerGame<'_> {
         self.install_block_maps();
         self.install_registry_snapshots();
         if let Err(error) = self.install_fluid_interactions() {
-            self.finish_close_world_server();
+            let _ = self.finish_player_autosaves(lp, true);
+            if let Err(close) = self.finish_close_world_server() {
+                log::error!("{close}");
+            }
             return Err(error.into());
         }
         self.install_profession_save_snapshots(lp);
@@ -441,7 +444,7 @@ impl crate::game::ServerGame<'_> {
     }
     #[inline(always)]
     pub(in crate::game) fn server_tags_ready(&self) -> bool {
-        self.server.session_lock.0.is_some()
+        self.server.session.0.locked()
     }
     #[inline(always)]
     pub(in crate::game) fn server_world_tables(&self) -> Option<&WorldTables> {

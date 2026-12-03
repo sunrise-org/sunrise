@@ -7,7 +7,7 @@
 //! the generation each open of an id was given: a `LevelRef` from before an unload never names a
 //! later open of the same id. A delete is an unload and then the removal of the level's files, on
 //! the server thread in the same pass, so a reopen is applied only after the files are gone.
-use super::{Dim, world_loading::ModStem};
+use super::{Dim, levels::CloseFailure, world_loading::ModStem};
 use mod_api::{LevelRef, RuntimeBiomeSource, RuntimeGenerator, RuntimeLevel, RuntimeLevelError};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::Path;
@@ -949,15 +949,19 @@ impl crate::game::ServerGame<'_> {
                         log::warn!("mod {owner}: runtime level {id} did not open: {why}");
                     }
                 }
-                Request::Unload(owner, id) => {
-                    if let Err(why) = self.apply_runtime_unload(lp, &id) {
+                Request::Unload(owner, id) => match self.apply_runtime_unload(lp, &id) {
+                    Ok(()) => {}
+                    Err(CloseFailure::Closed(why)) => log::warn!(
+                        "mod {owner}: runtime level {id} is closed, its save did not close cleanly: {why}"
+                    ),
+                    Err(CloseFailure::Open(why)) => {
                         // Still open: `is_open` says true and the mod can unload it again.
                         self.server.levels.0.runtime.keep_open(&id);
                         log::warn!(
                             "mod {owner}: runtime level {id} stays open, its close failed: {why}"
                         );
                     }
-                }
+                },
                 Request::Delete(owner, id) => self.apply_runtime_delete(lp, owner, &id),
             }
         }
@@ -1018,7 +1022,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         id: &str,
-    ) -> sunrise_game_data::Result<()> {
+    ) -> Result<(), CloseFailure> {
         let dim = Dim::extra(id).ok_or("the level is not open")?;
         if self.level_has_players(lp, dim) {
             return Err("a player came in".into());
@@ -1028,17 +1032,23 @@ impl crate::game::ServerGame<'_> {
         if lp.common.lv.dim() == dim {
             self.enter_level(lp, Dim::Overworld)?;
         }
-        if self.server.levels.0.is_parked(dim)
-            && let Err(why) = self.close_parked_level(lp, dim)
-        {
-            // The level stays as it was, and in place if it was.
-            if lp.common.lv.dim() != back {
-                self.enter_level(lp, back)?;
+        let mut retired = Ok(());
+        if self.server.levels.0.is_parked(dim) {
+            match self.close_parked_level(lp, dim) {
+                Ok(()) => {}
+                Err(why @ CloseFailure::Closed(_)) => retired = Err(why),
+                Err(CloseFailure::Open(why)) => {
+                    // The level stays as it was, and in place if it was.
+                    if lp.common.lv.dim() != back {
+                        self.enter_level(lp, back)?;
+                    }
+                    return Err(CloseFailure::Open(why));
+                }
             }
-            return Err(why);
         }
+        // Closed either way: the level leaves every table, and a save that did not retire is reported.
         self.unpublish_runtime_level(id);
-        Ok(())
+        retired
     }
 
     /// Delete the level `id`: close it if it is open, then remove its files. A level that cannot
@@ -1050,11 +1060,17 @@ impl crate::game::ServerGame<'_> {
         owner: &'static str,
         id: &str,
     ) {
-        if let Err(why) = self.close_to_delete(lp, id) {
-            // Still open, for another try.
-            self.server.levels.0.runtime.keep_open(id);
-            log::warn!("mod {owner}: runtime level {id} was not deleted: {why}");
-            return;
+        match self.close_to_delete(lp, id) {
+            Ok(()) => {}
+            Err(CloseFailure::Closed(why)) => log::warn!(
+                "mod {owner}: runtime level {id} is closed, its save did not close cleanly: {why}"
+            ),
+            Err(CloseFailure::Open(why)) => {
+                // Still open, for another try.
+                self.server.levels.0.runtime.keep_open(id);
+                log::warn!("mod {owner}: runtime level {id} was not deleted: {why}");
+                return;
+            }
         }
         match self.erase_runtime_files(id) {
             Ok(()) => self.server.levels.0.runtime.finish_erasing(id),
@@ -1072,7 +1088,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         id: &str,
-    ) -> sunrise_game_data::Result<()> {
+    ) -> Result<(), CloseFailure> {
         // Admission already checked the id's syntax and portability. Recheck live-level safeguards.
         if !self.server.levels.0.runtime.holds(id) && Dim::exists(id) {
             return Err("a level every world has".into());

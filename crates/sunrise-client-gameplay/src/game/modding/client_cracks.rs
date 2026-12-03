@@ -54,8 +54,8 @@ impl crate::game::ClientGame<'_> {
         self.client.destroying.clear();
         self.client.mining_crack = None;
         lp.common.pl.mining = None;
-        lp.common.lv.world = world;
-        lp.common.lv.begin_lifetime(dim);
+        let old = lp.common.lv.replace_world(dim, world);
+        drop(old);
     }
 
     /// Preserve the stage's stored display answer across prediction updates.

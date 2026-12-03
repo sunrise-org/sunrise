@@ -1153,21 +1153,31 @@ impl Levels {
     }
 
     /// Whether the level in hand can start a new lifetime as `dim`.
-    pub(in crate::game) fn check_adoption(&self, dim: Dim) -> Result<()> {
-        let Some(home) = self.held.filter(|&home| home != dim) else {
-            return Ok(());
-        };
-        let index = self
-            .slot_index(home)
-            .ok_or_else(|| format!("{} has no slot for the level in hand", home.id()))?;
-        if self.slots[index].level.is_some() {
-            return Err(format!("{}'s slot is full while its level is in hand", home.id()).into());
-        }
-        if self.slot_index(dim).is_some() {
-            return Err(format!("{} is already open", dim.id()).into());
-        }
-        if self.closed_shell == Some(home) {
-            return Err(format!("{} is the closed level", home.id()).into());
+    pub(in crate::game) fn check_adoption(&self, active: Dim, dim: Dim) -> Result<()> {
+        if let Some(home) = self.held {
+            if home != dim {
+                let index = self
+                    .slot_index(home)
+                    .ok_or_else(|| format!("{} has no slot for the level in hand", home.id()))?;
+                if self.slots[index].level.is_some() {
+                    return Err(
+                        format!("{}'s slot is full while its level is in hand", home.id()).into(),
+                    );
+                }
+                if self.slot_index(dim).is_some() {
+                    return Err(format!("{} is already open", dim.id()).into());
+                }
+                if self.closed_shell == Some(home) {
+                    return Err(format!("{} is the closed level", home.id()).into());
+                }
+            }
+        } else {
+            if self.slot_index(dim).is_some() {
+                return Err(format!("{} is already open", dim.id()).into());
+            }
+            if active != dim && self.closed_shell == Some(active) {
+                return Err(format!("{} is the closed level", active.id()).into());
+            }
         }
         Ok(())
     }
@@ -1403,7 +1413,7 @@ impl Levels {
         }
     }
 
-    pub(in crate::game::server_side) fn parked_save_dir(&self, dim: Dim) -> Option<&Arc<SaveDir>> {
+    pub fn parked_save_dir(&self, dim: Dim) -> Option<&Arc<SaveDir>> {
         self.parked(dim).map(|level| &level.server.save.0)
     }
 
@@ -1785,6 +1795,33 @@ pub(in crate::game) enum EntryLeg<T> {
     Plain(T),
 }
 
+/// Why closing a parked level failed: `Open` leaves the level as it was, `Closed` only its save.
+#[derive(Debug)]
+pub enum CloseFailure {
+    Open(Box<dyn std::error::Error>),
+    Closed(Box<dyn std::error::Error>),
+}
+
+impl std::fmt::Display for CloseFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Open(error) | Self::Closed(error) => error.fmt(f),
+        }
+    }
+}
+
+impl From<Box<dyn std::error::Error>> for CloseFailure {
+    fn from(error: Box<dyn std::error::Error>) -> Self {
+        Self::Open(error)
+    }
+}
+
+impl From<&str> for CloseFailure {
+    fn from(error: &str) -> Self {
+        Self::Open(error.into())
+    }
+}
+
 /// How a scoped switch ended.
 #[must_use]
 pub(in crate::game) enum Switch<R> {
@@ -1928,6 +1965,7 @@ impl crate::game::ServerGame<'_> {
             lp.lv.save.0.chunk_reports().clone(),
             lp.lv.save.0.save_failure_reporter().clone(),
         )?;
+        self.server.session.0.register(&save);
         self.bind_chunk_disk_worker(&save, dim);
         self.install_save_codec_context(lp, &save);
         save.install_profession_snapshot(self.stations().professions.clone());
@@ -3254,7 +3292,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         dim: Dim,
-    ) -> Result<()> {
+    ) -> std::result::Result<(), CloseFailure> {
         debug_assert!(
             !dim.is_builtin(),
             "built-in levels stay open until server shutdown"
@@ -3300,13 +3338,18 @@ impl crate::game::ServerGame<'_> {
         match closed {
             Ok(Ok(())) => {
                 self.native_level_closed(lp, dim);
+                let save = self.server.levels.0.parked_save_dir(dim).cloned();
                 self.server.levels.0.close_slot(dim);
-                Ok(())
+                // The close is committed: the save closes for good, whatever it reports.
+                match save.map(|save| self.server.session.0.retire_save(&save)) {
+                    Some(Err(why)) => Err(CloseFailure::Closed(why)),
+                    _ => Ok(()),
+                }
             }
-            Ok(Err(save)) => Err(save),
-            Err(LevelGone { back, .. }) => {
-                Err(format!("could not return to {}: the level closed", back.id()).into())
-            }
+            Ok(Err(save)) => Err(CloseFailure::Open(save)),
+            Err(LevelGone { back, .. }) => Err(CloseFailure::Open(
+                format!("could not return to {}: the level closed", back.id()).into(),
+            )),
         }
     }
 
@@ -3965,7 +4008,7 @@ mod tests {
                             game.server.levels.0.open_incarnation(Dim::Overworld);
                             game.server.levels.0.close_incarnation(Dim::Overworld);
                             game.server.levels.0.mark_closed_shell(Dim::Overworld);
-                            lp.common.lv.begin_lifetime(Dim::Overworld);
+                            lp.common.lv.begin_lifetime_for_test(Dim::Overworld);
                             let shell_id = game.server.levels.0.shell_identity();
                             game.enter_level(lp, Dim::Nether).unwrap();
                             shell_id
@@ -3973,7 +4016,7 @@ mod tests {
                         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                             game.with_turn(|game, lp| {
                                 game.server.levels.0.forget_held_slot();
-                                lp.common.lv.begin_lifetime(Dim::Overworld);
+                                lp.common.lv.begin_lifetime_for_test(Dim::Overworld);
                                 panic!("fallback overwrite");
                             });
                         }));
@@ -4001,7 +4044,7 @@ mod tests {
                             .unwrap();
                         game.with_turn(|game, lp| {
                             game.server.levels.0.clear();
-                            lp.common.lv.begin_lifetime(Dim::Overworld);
+                            lp.common.lv.begin_lifetime_for_test(Dim::Overworld);
                             game.enter_level(lp, Dim::Nether).unwrap();
                             lp.common.lv.world.attachments.unbind_index();
                             panic_key
@@ -4043,8 +4086,9 @@ mod tests {
                         });
                         let displace_panic =
                             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                game.with_turn(|_, lp| {
-                                    lp.common.lv.begin_lifetime(Dim::Nether);
+                                game.with_turn(|game, lp| {
+                                    game.server.levels.0.forget_held_slot();
+                                    lp.common.lv.begin_lifetime_for_test(Dim::Nether);
                                     panic!("body panic");
                                 });
                             }));
@@ -4054,6 +4098,7 @@ mod tests {
                             Some("body panic"),
                             "displaced destructor panic must not mask the body panic"
                         );
+                        game.server.levels.0.assert_at_rest();
                         let after_displace_dim = game.with_turn(|_, lp| lp.common.lv.dim());
                         assert_eq!(after_displace_dim, Dim::Nether);
                     });

@@ -1111,7 +1111,10 @@ pub(crate) mod tests {
                     game.server.world_root = root.to_path_buf();
                     lp.lv.save.0 = Arc::new(open());
                     // Crash shutdown only saves an adopted world whose storage is owned.
-                    game.server.session_lock.0 = Some(SessionLock::acquire(root).unwrap());
+                    game.server
+                        .session
+                        .0
+                        .set_lock(SessionLock::acquire(root).unwrap());
                     game.server.world_adopted = true;
                     game.native_level_opened(lp, Dim::Overworld);
                     game.native_lifecycle_world_ready(lp);
@@ -1290,7 +1293,7 @@ pub(crate) mod tests {
             // No hub: players are not saved, so the owner's file keeps what it had.
             assert_eq!(owner_xp(&owner_file), Some(11));
             assert_eq!(flags.published.load(Ordering::Relaxed), 0);
-            assert!(game.server.session_lock.0.is_none());
+            assert!(!game.server.session.0.locked());
         });
     }
 }

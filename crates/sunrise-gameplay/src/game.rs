@@ -742,8 +742,7 @@ pub(in crate::game) use server_side::zombie_villagers;
 use server_state::ServerState;
 
 pub(in crate::game) struct WrappedServerInit {
-    player_autosaves: server_side::ServerOnly<sunrise_sim::lan::playerdata::Autosaves>,
-    session_lock: server_side::ServerShared<Option<sunrise_sim::save::SessionLock>>,
+    session: server_side::ServerShared<server_side::world_session::WorldSession>,
     /// The hit a mob's tick paused, typed for the closure that resumes it.
     paused_mob_hurt: server_side::ServerOnly<Option<Box<sunrise_sim::mobs::PausedMobHurt>>>,
     raiding: server_side::ServerOnly<raids::Raiding>,
@@ -783,11 +782,9 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
     }
     #[inline(never)]
     fn build_wrapped_server() -> Box<WrappedServerInit> {
-        let player_autosaves = server_side::ServerOnly::new(Default::default());
         let (raiding, raid_level) = raids::Raiding::with_level();
         Box::new(WrappedServerInit {
-            player_autosaves,
-            session_lock: server_side::ServerShared::new(None),
+            session: server_side::ServerShared::new(Default::default()),
             paused_mob_hurt: server_side::ServerOnly::new(None),
             raiding: server_side::ServerOnly::new(raiding),
             raid_level,

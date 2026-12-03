@@ -26,6 +26,7 @@ impl SaveDir {
     /// Chunk NBT is authoritative; preserve its exit and all unrelated tags.
     /// Retire the JSON only after the region writer confirms every update.
     pub fn migrate_end_gateway_exits(&self) -> Result<usize> {
+        let ticket = self.admit()?;
         let path = self.root.join(LEGACY_FILE);
         let bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
@@ -111,7 +112,7 @@ impl SaveDir {
             .filter(|(k, _)| changed.contains(k))
             .map(|(k, root)| (k, Some(root)))
             .collect();
-        self.write_records("region", records, true)?;
+        self.write_records_with(&ticket, "region", records, true)?;
         fs::remove_file(path)?;
         Ok(migrated)
     }

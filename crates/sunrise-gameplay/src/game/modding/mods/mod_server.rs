@@ -96,11 +96,14 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn test_acquire_session_lock(&mut self, root: &std::path::Path) {
-        self.server.session_lock.0 = Some(sunrise_sim::save::SessionLock::acquire(root).unwrap());
+        self.server
+            .session
+            .0
+            .set_lock(sunrise_sim::save::SessionLock::acquire(root).unwrap());
     }
 
     pub fn test_clear_session_lock(&mut self) {
-        self.server.session_lock.0 = None;
+        self.server.session.0.clear_lock();
     }
 
     pub fn test_set_world_recipes(&mut self, recipes: sunrise_sim::crafting::Recipes) {

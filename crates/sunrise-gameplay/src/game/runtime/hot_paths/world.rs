@@ -17,7 +17,7 @@ impl ServerGame<'_> {
         seed: i64,
         radius: i32,
     ) -> Result<()> {
-        lp.common.lv.world =
+        let mut world =
             sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, seed);
         let plains = u32::from(world_biomes!(self).id("minecraft:plains"));
         for cx in -radius..=radius {
@@ -31,9 +31,11 @@ impl ServerGame<'_> {
                     );
                     section.light = sunrise_level::chunk::Light::Uniform(15 << 4);
                 }
-                lp.common.lv.world.chunks.insert((cx, cz), Arc::new(chunk));
+                world.chunks.insert((cx, cz), Arc::new(chunk));
             }
         }
+        let old = self.adopt_world(lp, super::super::Dim::Overworld, world)?;
+        drop(old);
         lp.common.lv.block_ticks = Ticks::new(0);
         lp.lv.tick_chunks.clear();
         self.sync_tick_chunks(lp);
@@ -43,8 +45,6 @@ impl ServerGame<'_> {
         lp.lv.hoppers.clear();
         lp.common.lv.level_events.clear();
         self.common.ui.rules = Default::default();
-        self.adopt_level_dim(lp, super::super::Dim::Overworld)
-            .expect("the bench level adopts its dimension");
         lp.common.lv.world.shape = lp.common.lv.dim().shape();
         self.common.ui.difficulty = 2;
         self.common.level.seed = seed;

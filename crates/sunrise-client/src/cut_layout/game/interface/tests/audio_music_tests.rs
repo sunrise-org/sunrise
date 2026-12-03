@@ -195,7 +195,7 @@ fn music_selection_and_gain_follow_the_camera_across_a_biome_boundary() {
             with_client_game(|game| {
                 game.with_here(|game, lp| {
                 game.client.title.0 = None;
-                lp.common.lv.begin_lifetime(Dim::Overworld);
+                lp.common.lv.begin_lifetime_for_test(Dim::Overworld);
                 lp.common.pl.player = Some(Box::new(PlayerMotion::new(
                     game.motion,
                     Vec3::new(-20.0, 64.0, 0.0),

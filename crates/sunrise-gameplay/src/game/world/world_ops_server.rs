@@ -18,11 +18,7 @@ impl crate::game::ServerGame<'_> {
                 self.server.levels.0.runtime.generation_of(id),
             ))
         });
-        (
-            lp.pl.lan_acting_uuid,
-            level,
-            self.server.session_lock.0.is_some(),
-        )
+        (lp.pl.lan_acting_uuid, level, self.server.session.0.locked())
     }
 
     pub(in crate::game) fn server_with_level_access<R>(

@@ -1409,9 +1409,11 @@ impl crate::game::ClientGame<'_> {
         self.client.kept_block_entities.get_mut().clear();
         self.client.mod_view_distances.take();
         self.client.streaming.paused = true;
-        lp.common.lv.world =
-            sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, 0);
-        lp.common.lv.begin_lifetime(lp.common.lv.dim());
+        let old = lp.common.lv.replace_world(
+            lp.common.lv.dim(),
+            sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, 0),
+        );
+        drop(old);
         lp.common.pl.player = None;
         // The last world's camera goes with it: frames without a level extract none.
         self.client.native_camera_frame = None;

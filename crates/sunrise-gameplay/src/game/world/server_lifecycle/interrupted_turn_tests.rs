@@ -94,8 +94,10 @@ fn scenario(interruption: Interruption) {
                 Some(Default::default()),
             ));
             game.level.name = "interrupted turn".into();
-            game.server.session_lock.0 =
-                Some(sunrise_sim::save::SessionLock::acquire(&root).unwrap());
+            game.server
+                .session
+                .0
+                .set_lock(sunrise_sim::save::SessionLock::acquire(&root).unwrap());
             game.server.world_adopted = true;
             assert!(
                 !game.advancement_tree().list.is_empty(),

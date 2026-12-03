@@ -1243,6 +1243,57 @@ fn a_failed_unload_leaves_the_level_open_for_a_retry() {
     });
 }
 
+/// A save that cannot retire after the close was committed: the level is closed, not kept open.
+#[test]
+#[ignore = "daily"]
+fn an_unload_whose_save_fails_to_retire_still_closes_the_level() {
+    with_opener("retire1", "retire1:a", flat(), |game, seen| {
+        game.with_turn(|game, lp| {
+            tick_post(game, lp);
+            game.apply_runtime_levels(lp);
+            let first = seen.answers.lock().unwrap()[0].unwrap();
+            let dim = Dim::extra("retire1:a").unwrap();
+            game.enter_level(lp, dim).unwrap();
+            game.enter_level(lp, Dim::Overworld).unwrap();
+            let save = game.server.levels.0.parked_save_dir(dim).unwrap().clone();
+            save.inject_retire_error_for_test(std::io::Error::other("disk gone"));
+            assert_eq!(unload_as(game, lp, "retire1", "retire1:a"), Ok(()));
+            game.apply_runtime_levels(lp);
+            assert!(!game.runtime_level_is_open("retire1:a"));
+            assert!(Dim::extra("retire1:a").is_none());
+            assert!(!game.level_handle_current(lp, first));
+            assert_eq!(lp.common.lv.dim(), Dim::Overworld);
+            assert_eq!(*seen.unloads.lock().unwrap(), ["retire1:a"]);
+            assert!(save.save_entities(Vec::new()).is_err());
+        });
+    });
+}
+
+/// A delete whose save fails to retire still removes the closed level's files.
+#[test]
+#[ignore = "daily"]
+fn a_delete_whose_save_fails_to_retire_still_removes_the_closed_level() {
+    with_opener("retire2", "retire2:a", flat(), |game, seen| {
+        game.with_turn(|game, lp| {
+            tick_post(game, lp);
+            game.apply_runtime_levels(lp);
+            let dim = Dim::extra("retire2:a").unwrap();
+            game.enter_level(lp, dim).unwrap();
+            game.enter_level(lp, Dim::Overworld).unwrap();
+            let folder = game.server.world_root.join("dimensions/retire2/a");
+            write_file(&folder.join("data/marker.dat"));
+            let save = game.server.levels.0.parked_save_dir(dim).unwrap().clone();
+            save.inject_retire_error_for_test(std::io::Error::other("disk gone"));
+            assert_eq!(delete_as(game, lp, "retire2", "retire2:a"), Ok(()));
+            game.apply_runtime_levels(lp);
+            assert!(!game.runtime_level_is_open("retire2:a"));
+            assert!(Dim::extra("retire2:a").is_none());
+            assert!(!folder.exists());
+            assert_eq!(*seen.unloads.lock().unwrap(), ["retire2:a"]);
+        });
+    });
+}
+
 /// A save a mod asked for, then an unload in the same tick: the save leaves with the level, so
 /// the next tick does not open it again.
 #[test]

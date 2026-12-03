@@ -53,8 +53,7 @@ pub(crate) mod tests {
                             LevelShape::OVERWORLD,
                             Some(Default::default()),
                         ));
-                        game.server.session_lock.0 =
-                            Some(sunrise_sim::save::SessionLock::acquire(dir.path()).unwrap());
+                        game.server.session.0.set_lock(sunrise_sim::save::SessionLock::acquire(dir.path()).unwrap());
                         game.server.world_adopted = true;
                         assert_eq!(
                             game.save_dedicated_checkpoint(lp, "startup fixture").unwrap(),
@@ -105,8 +104,9 @@ pub(crate) mod tests {
                             game.native_lifecycle
                                 .begin_open(Some(Authority::DedicatedServer));
                             game.native_lifecycle.world_open_ready().unwrap();
-                            game.server.session_lock.0 =
-                                Some(sunrise_sim::save::SessionLock::acquire(dir.path()).unwrap());
+                            game.server.session.0.set_lock(
+                                sunrise_sim::save::SessionLock::acquire(dir.path()).unwrap(),
+                            );
                             game.server.world_adopted = true;
                         });
                         let error = game
