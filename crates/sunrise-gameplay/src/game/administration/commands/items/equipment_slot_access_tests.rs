@@ -18,10 +18,13 @@ fn game_with_player<'a>(
     let mut fixture = crate::game::game_tests::tests::server_game(resources);
     let game = fixture.game_mut();
     game.with_turn(|game, lp| {
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            Vec3::new(4.5, 200.0, 4.5),
-        )));
+        game.hold_console_body(
+            lp,
+            Box::new(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                Vec3::new(4.5, 200.0, 4.5),
+            )),
+        );
         game.build_registries();
         game.set_allow_commands(true);
         assert!(game.run_command(lp, "forceload add 0 0"));

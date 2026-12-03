@@ -254,10 +254,10 @@ fn with_level_membership(
 }
 
 fn cast_bobber(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
-    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-        game.motion,
-        Vec3::new(2.5, 100.0, 5.5),
-    )));
+    game.hold_console_body(
+        lp,
+        Box::new(PlayerMotion::new(game.motion, Vec3::new(2.5, 100.0, 5.5))),
+    );
     bind_local_player(game, lp, 99, 99);
     let rod = ItemStack::new("minecraft:fishing_rod", 1);
     lp.common.pl.offhand = Some(rod.clone());
@@ -3334,10 +3334,10 @@ fn parked_guest_fallback_edits_match_full_turns() {
                 game.server.interrupted_turns.push(1)
             });
             assert_guest_resume_pair("local player residency", 1, |game, lp| {
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(2.5, 100.0, 5.5),
-                )));
+                game.hold_console_body(
+                    lp,
+                    Box::new(PlayerMotion::new(game.motion, Vec3::new(2.5, 100.0, 5.5))),
+                );
                 bind_local_player(game, lp, 99, 99);
             });
         });

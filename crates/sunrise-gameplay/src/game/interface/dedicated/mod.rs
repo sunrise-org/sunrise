@@ -1578,17 +1578,21 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> Result<()> {
+        if lp.common.pl.player.take().is_some() {
+            return Ok(());
+        }
         let deadline = Instant::now() + Duration::from_secs(600);
-        while lp.common.pl.player.is_none() {
+        loop {
             self.server_update_world(lp);
-            self.spawn_player(lp)?;
+            if let Some(body) = self.prepare_spawn_body(lp)? {
+                self.with_console_body(lp, body, |g, lp| g.finish_spawn_settle(lp));
+                return Ok(());
+            }
             if Instant::now() > deadline {
                 return Err("the spawn area did not load".into());
             }
             std::thread::sleep(Duration::from_millis(2));
         }
-        lp.common.pl.player = None;
-        Ok(())
     }
 
     /// The chunks to keep loaded: the players' (lan_update_streaming). While

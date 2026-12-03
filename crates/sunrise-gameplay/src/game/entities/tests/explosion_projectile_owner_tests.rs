@@ -14,10 +14,10 @@ fn host_above_the_blast(
     game: &mut crate::game::ServerGame<'_>,
     lp: &mut crate::game::server_side::ServerTurn,
 ) {
-    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-        game.motion,
-        Vec3::new(8.5, 70.0, 8.5),
-    )));
+    game.hold_console_body(
+        lp,
+        Box::new(PlayerMotion::new(game.motion, Vec3::new(8.5, 70.0, 8.5))),
+    );
     crate::game::native_entity_refs::tests::bind_local_player(game, lp, 1, 7);
 }
 

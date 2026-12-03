@@ -278,113 +278,115 @@ fn death_loot_uses_call_scoped_source_and_hand() {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                let console_body = Box::new(sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     Vec3::ZERO,
-                )));
-                crate::game::native_entity_refs::tests::bind_local_player(game, lp, 11, 123);
-                // Reserve the fixture's explicit IDs before spawning experience orbs.
-                game.server.next_entity = 1000;
-                lp.common.pl.inventory[lp.common.pl.selected] =
-                    Some(ItemStack::new("minecraft:iron_sword", 2));
-                for (id, environmental) in [(68, false), (69, true)] {
-                    let mut victim = Mob::new(id, ty.clone(), Vec3::ZERO, 0.0);
-                    victim.ai.last_hurt_by_player = 100;
-                    game.remember_mob_player_credit(lp, id);
-                    victim.last_damage = Some((
-                        if environmental {
-                            Damage::fall()
-                        } else {
-                            Damage::player([0.0; 3])
-                        },
-                        0,
-                    ));
-                    game.mob_die(lp, &victim);
-                }
-                let mut killer = Mob::new(41, ty.clone(), Vec3::ZERO, 0.0);
-                killer
-                    .extra
-                    .set_main_hand_stack(Some(ItemStack::new("minecraft:diamond_sword", 7)));
-                lp.common.lv.entities.mobs.push(killer);
-                for (id, kind, attacker) in [
-                    (70, DamageKind::MobAttack, Some(Who::Mob(41))),
-                    (71, DamageKind::Arrow, Some(Who::Mob(41))),
-                    (72, DamageKind::Fall, None),
-                ] {
-                    let mut victim = Mob::new(id, ty.clone(), Vec3::ZERO, 0.0);
-                    let mut damage = Damage::of(kind);
-                    damage.attacker = attacker;
+                ));
+                game.with_console_body(lp, console_body, |game, lp| {
+                    crate::game::native_entity_refs::tests::bind_local_player(game, lp, 11, 123);
+                    // Reserve the fixture's explicit IDs before spawning experience orbs.
+                    game.server.next_entity = 1000;
+                    lp.common.pl.inventory[lp.common.pl.selected] =
+                        Some(ItemStack::new("minecraft:iron_sword", 2));
+                    for (id, environmental) in [(68, false), (69, true)] {
+                        let mut victim = Mob::new(id, ty.clone(), Vec3::ZERO, 0.0);
+                        victim.ai.last_hurt_by_player = 100;
+                        game.remember_mob_player_credit(lp, id);
+                        victim.last_damage = Some((
+                            if environmental {
+                                Damage::fall()
+                            } else {
+                                Damage::player([0.0; 3])
+                            },
+                            0,
+                        ));
+                        game.mob_die(lp, &victim);
+                    }
+                    let mut killer = Mob::new(41, ty.clone(), Vec3::ZERO, 0.0);
+                    killer
+                        .extra
+                        .set_main_hand_stack(Some(ItemStack::new("minecraft:diamond_sword", 7)));
+                    lp.common.lv.entities.mobs.push(killer);
+                    for (id, kind, attacker) in [
+                        (70, DamageKind::MobAttack, Some(Who::Mob(41))),
+                        (71, DamageKind::Arrow, Some(Who::Mob(41))),
+                        (72, DamageKind::Fall, None),
+                    ] {
+                        let mut victim = Mob::new(id, ty.clone(), Vec3::ZERO, 0.0);
+                        let mut damage = Damage::of(kind);
+                        damage.attacker = attacker;
+                        victim.last_damage = Some((damage, 0));
+                        game.mob_die(lp, &victim);
+                    }
+                    // Predicate attempts cannot become the source of a later unrelated death.
+                    for (id, refused) in [(76, false), (77, true)] {
+                        let mut victim = Mob::new(id, ty.clone(), Vec3::ZERO, 0.0);
+                        victim.invulnerable_flag = refused;
+                        victim.last_damage = Some((Damage::fall(), 0));
+                        lp.common.lv.entities.mobs.push(victim);
+                        let landed = game.mob_hits_mob(
+                            lp,
+                            id,
+                            if refused { 5.0 } else { 0.0 },
+                            Damage::player([0.0; 3]),
+                        );
+                        if refused {
+                            assert!(!landed);
+                        }
+                        let victim = lp
+                            .common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter_mut()
+                            .find(|m| m.core.id == id)
+                            .unwrap();
+                        victim.invulnerable_flag = false;
+                        victim.invulnerable = 0;
+                        let before = seen.lock().unwrap().len();
+                        assert!(game.mob_hits_mob(lp, id, 1000.0, Damage::fall()));
+                        assert_eq!(
+                            seen.lock().unwrap()[before..],
+                            [("minecraft:fall".to_owned(), 0, 0, None)],
+                        );
+                    }
+                    // IDs belong to the killing blow, not a lookup of a surviving mob.
+                    lp.common.lv.entities.mobs.retain(|m| m.core.id != 41);
+                    let mut victim = Mob::new(73, ty.clone(), Vec3::ZERO, 0.0);
+                    let mut damage = Damage::of(DamageKind::Arrow);
+                    damage.attacker = Some(Who::Mob(41));
                     victim.last_damage = Some((damage, 0));
                     game.mob_die(lp, &victim);
-                }
-                // Predicate attempts cannot become the source of a later unrelated death.
-                for (id, refused) in [(76, false), (77, true)] {
-                    let mut victim = Mob::new(id, ty.clone(), Vec3::ZERO, 0.0);
-                    victim.invulnerable_flag = refused;
-                    victim.last_damage = Some((Damage::fall(), 0));
-                    lp.common.lv.entities.mobs.push(victim);
-                    let landed = game.mob_hits_mob(
-                        lp,
-                        id,
-                        if refused { 5.0 } else { 0.0 },
-                        Damage::player([0.0; 3]),
-                    );
-                    if refused {
-                        assert!(!landed);
-                    }
-                    let victim = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter_mut()
-                        .find(|m| m.core.id == id)
-                        .unwrap();
-                    victim.invulnerable_flag = false;
-                    victim.invulnerable = 0;
-                    let before = seen.lock().unwrap().len();
-                    assert!(game.mob_hits_mob(lp, id, 1000.0, Damage::fall()));
-                    assert_eq!(
-                        seen.lock().unwrap()[before..],
-                        [("minecraft:fall".to_owned(), 0, 0, None)],
-                    );
-                }
-                // IDs belong to the killing blow, not a lookup of a surviving mob.
-                lp.common.lv.entities.mobs.retain(|m| m.core.id != 41);
-                let mut victim = Mob::new(73, ty.clone(), Vec3::ZERO, 0.0);
-                let mut damage = Damage::of(DamageKind::Arrow);
-                damage.attacker = Some(Who::Mob(41));
-                victim.last_damage = Some((damage, 0));
-                game.mob_die(lp, &victim);
-                let mods = vec![
-                    mod_api::ModEntry::new(
-                        "cancel_once",
-                        Box::new(CancelOnce(std::sync::atomic::AtomicBool::new(true)))
-                            as Box<dyn mod_api::Hooks>,
-                    ),
-                    mod_api::ModEntry::new(
-                        "cancellation_probe",
-                        Box::new(Probe(seen.clone())) as Box<dyn mod_api::Hooks>,
-                    ),
-                ]
-                .into();
-                mod_platform::testing::with_mods(mods, || {
-                    let before = seen.lock().unwrap().len();
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(78, ty.clone(), Vec3::ZERO, 0.0));
-                    assert!(game.mob_hits_mob(lp, 78, 1000.0, Damage::fall()));
-                    assert_eq!(seen.lock().unwrap().len(), before);
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(79, ty, Vec3::ZERO, 0.0));
-                    assert!(game.mob_hits_mob(lp, 79, 1000.0, Damage::fall()));
-                    assert_eq!(seen.lock().unwrap().len(), before + 1);
-                });
+                    let mods = vec![
+                        mod_api::ModEntry::new(
+                            "cancel_once",
+                            Box::new(CancelOnce(std::sync::atomic::AtomicBool::new(true)))
+                                as Box<dyn mod_api::Hooks>,
+                        ),
+                        mod_api::ModEntry::new(
+                            "cancellation_probe",
+                            Box::new(Probe(seen.clone())) as Box<dyn mod_api::Hooks>,
+                        ),
+                    ]
+                    .into();
+                    mod_platform::testing::with_mods(mods, || {
+                        let before = seen.lock().unwrap().len();
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .push(Mob::new(78, ty.clone(), Vec3::ZERO, 0.0));
+                        assert!(game.mob_hits_mob(lp, 78, 1000.0, Damage::fall()));
+                        assert_eq!(seen.lock().unwrap().len(), before);
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .push(Mob::new(79, ty, Vec3::ZERO, 0.0));
+                        assert!(game.mob_hits_mob(lp, 79, 1000.0, Damage::fall()));
+                        assert_eq!(seen.lock().unwrap().len(), before + 1);
+                    });
+                })
             });
             assert_eq!(
                 *seen.lock().unwrap(),

@@ -44,184 +44,184 @@ impl crate::game::ServerGame<'_> {
                 .map_err(|error| format!("attack damage update: {error:?}"))?;
         }
         player.set_sprinting(op["sprint"].as_bool().unwrap_or(false))?;
-        lp.common.pl.player = Some(Box::new(player));
-        lp.common.pl.mode = if creative {
-            sunrise_command::args::GameMode::Creative
-        } else {
-            sunrise_command::args::GameMode::Survival
-        };
-        lp.common.pl.creative = creative;
-        lp.common.pl.inventory.fill(None);
-        lp.common.pl.inventory[lp.common.pl.selected] =
-            parse_stack(op["item"].as_str().unwrap_or("-"))?;
-        lp.common.pl.offhand = None;
-        // Every case installed a fresh player attribute map; the previous
-        // actor's applied-effect cache must not suppress this actor's modifiers.
-        self.common.potions = Default::default();
-        lp.common.pl.reset_potions();
-        if op["weakness"].as_bool().unwrap_or(false) {
-            self.add_player_effect(
-                lp,
-                sunrise_level::effects::EffectInstance::new("weakness", 200, 0),
-            );
-        }
-        lp.pl.attack_ticks = op["ticks"].as_i64().unwrap_or(20) as i32;
-        lp.common.lv.world.game_time = 100;
-        let at = Vec3::new(0.5, 1.0, 0.5);
-        // The fixture targets and the live drops from breaking them share one allocator.
-        let center = match kind {
-            "boat" => {
-                let id = self.take_entity_id();
-                lp.common
-                    .lv
-                    .entities
-                    .boats
-                    .push(Boat::new(id, "oak".into(), at, 0.0));
-                lp.common.lv.entities.boats[0].bounds().center()
+        self.with_console_body(lp, Box::new(player), |game, lp| -> Result<Vec<String>> {
+            lp.common.pl.mode = if creative {
+                sunrise_command::args::GameMode::Creative
+            } else {
+                sunrise_command::args::GameMode::Survival
+            };
+            lp.common.pl.creative = creative;
+            lp.common.pl.inventory.fill(None);
+            lp.common.pl.inventory[lp.common.pl.selected] =
+                parse_stack(op["item"].as_str().unwrap_or("-"))?;
+            lp.common.pl.offhand = None;
+            // Every case installed a fresh player attribute map; the previous
+            // actor's applied-effect cache must not suppress this actor's modifiers.
+            game.common.potions = Default::default();
+            lp.common.pl.reset_potions();
+            if op["weakness"].as_bool().unwrap_or(false) {
+                game.add_player_effect(
+                    lp,
+                    sunrise_level::effects::EffectInstance::new("weakness", 200, 0),
+                );
             }
-            "cart" => {
-                let id = self.take_entity_id();
-                lp.common
-                    .lv
-                    .entities
-                    .carts
-                    .push(Minecart::new(id, CartKind::Rideable, at));
-                lp.common.lv.entities.carts[0].bounds().center()
-            }
-            "stand" => {
-                let id = self.take_entity_id();
-                let mut stand = ArmorStand::new(id, Vec3::new(0.5, 0.0, 0.5), 0.0);
-                stand.last_hit = if op["break"].as_bool().unwrap_or(false) {
-                    100
-                } else {
-                    0
-                };
-                lp.common.lv.entities.armor_stands.push(stand);
-                lp.common.lv.entities.armor_stands[0].bounds().center()
-            }
-            "dragon" => {
-                let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
-                for part in &mut dragon.parts {
-                    part.0 = Vec3::new(100.0, 100.0, 100.0);
-                    part.1 = Vec3::ZERO;
-                }
-                dragon.parts[0].0 = at;
-                dragon.parts[0].1 = at;
-                lp.common.lv.entities.dragon.replace(dragon);
-                self.common.special_targets(&lp.common)[0].1.center()
-            }
-            "painting" => {
-                let id = self.take_entity_id();
-                lp.common.lv.entities.paintings.push(Painting {
-                    attachment_lifetime: Default::default(),
-                    join: Default::default(),
-                    id,
-                    pos: [0, 1, 0],
-                    facing: 2,
-                    variant: Some("minecraft:kebab".into()),
-                    asset: None,
-                    width: 1,
-                    height: 1,
-                    check_interval: 0,
-                    ticks: 0,
-                });
-                let (lo, hi) = lp.common.lv.entities.paintings[0].bounds();
-                Vec3::new(
-                    (lo[0] + hi[0]) / 2.0,
-                    (lo[1] + hi[1]) / 2.0,
-                    (lo[2] + hi[2]) / 2.0,
-                )
-            }
-            "frame" | "fixed_frame" | "filled_frame" => {
-                let id = self.take_entity_id();
-                lp.common.lv.entities.item_frames.push(ItemFrame {
-                    attachment_lifetime: Default::default(),
-                    join: Default::default(),
-                    id,
-                    pos: [0, 1, 0],
-                    facing: 2,
-                    glow: false,
-                    item: if kind == "filled_frame" {
-                        Some(sunrise_items::items::ItemStack::new("minecraft:stone", 1))
-                    } else {
-                        None
-                    },
-                    rotation: 0,
-                    drop_chance: 1.0,
-                    fixed: kind == "fixed_frame",
-                    invisible: false,
-                    check_interval: 0,
-                    ticks: 0,
-                    custom_name: None,
-                    random: sunrise_core::random::LegacyRandom::new(0),
-                });
-                let (lo, hi) = lp.common.lv.entities.item_frames[0].bounds();
-                Vec3::new(
-                    (lo[0] + hi[0]) / 2.0,
-                    (lo[1] + hi[1]) / 2.0,
-                    (lo[2] + hi[2]) / 2.0,
-                )
-            }
-            _ => return Err(format!("unknown special attack target {kind}").into()),
-        };
-        let eye = self
-            .common
-            .eye_position(&lp.common)
-            .ok_or("special attack player missing")?;
-        let dx = center.x - eye[0];
-        let dy = center.y - eye[1];
-        let dz = center.z - eye[2];
-        lp.common.pl.yaw = (-dx).atan2(dz).to_degrees() as f32;
-        lp.common.pl.pitch = (-dy).atan2((dx * dx + dz * dz).sqrt()).to_degrees() as f32;
-        self.attack(lp);
-        // A ray miss must not pass as an accepted hit with an unchanged cost.
-        let accepted =
-            match kind {
-                "boat" => Some(
+            lp.pl.attack_ticks = op["ticks"].as_i64().unwrap_or(20) as i32;
+            lp.common.lv.world.game_time = 100;
+            let at = Vec3::new(0.5, 1.0, 0.5);
+            // The fixture targets and the live drops from breaking them share one allocator.
+            let center = match kind {
+                "boat" => {
+                    let id = game.take_entity_id();
                     lp.common
                         .lv
                         .entities
                         .boats
-                        .first()
-                        .is_none_or(|b| b.hurt_time > 0),
-                ),
-                "cart" => Some(
+                        .push(Boat::new(id, "oak".into(), at, 0.0));
+                    lp.common.lv.entities.boats[0].bounds().center()
+                }
+                "cart" => {
+                    let id = game.take_entity_id();
                     lp.common
                         .lv
                         .entities
                         .carts
-                        .first()
-                        .is_none_or(|c| c.hurt_time > 0),
-                ),
-                "stand" => {
-                    Some(lp.common.lv.entities.armor_stands.first().is_none_or(|s| {
-                        !op["break"].as_bool().unwrap_or(false) && s.last_hit == 100
-                    }))
+                        .push(Minecart::new(id, CartKind::Rideable, at));
+                    lp.common.lv.entities.carts[0].bounds().center()
                 }
-                "dragon" => Some(
-                    lp.common
-                        .lv
-                        .entities
-                        .dragon
-                        .as_ref()
-                        .is_some_and(|d| d.health < 200.0),
-                ),
-                _ => None,
+                "stand" => {
+                    let id = game.take_entity_id();
+                    let mut stand = ArmorStand::new(id, Vec3::new(0.5, 0.0, 0.5), 0.0);
+                    stand.last_hit = if op["break"].as_bool().unwrap_or(false) {
+                        100
+                    } else {
+                        0
+                    };
+                    lp.common.lv.entities.armor_stands.push(stand);
+                    lp.common.lv.entities.armor_stands[0].bounds().center()
+                }
+                "dragon" => {
+                    let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
+                    for part in &mut dragon.parts {
+                        part.0 = Vec3::new(100.0, 100.0, 100.0);
+                        part.1 = Vec3::ZERO;
+                    }
+                    dragon.parts[0].0 = at;
+                    dragon.parts[0].1 = at;
+                    lp.common.lv.entities.dragon.replace(dragon);
+                    game.common.special_targets(&lp.common)[0].1.center()
+                }
+                "painting" => {
+                    let id = game.take_entity_id();
+                    lp.common.lv.entities.paintings.push(Painting {
+                        attachment_lifetime: Default::default(),
+                        join: Default::default(),
+                        id,
+                        pos: [0, 1, 0],
+                        facing: 2,
+                        variant: Some("minecraft:kebab".into()),
+                        asset: None,
+                        width: 1,
+                        height: 1,
+                        check_interval: 0,
+                        ticks: 0,
+                    });
+                    let (lo, hi) = lp.common.lv.entities.paintings[0].bounds();
+                    Vec3::new(
+                        (lo[0] + hi[0]) / 2.0,
+                        (lo[1] + hi[1]) / 2.0,
+                        (lo[2] + hi[2]) / 2.0,
+                    )
+                }
+                "frame" | "fixed_frame" | "filled_frame" => {
+                    let id = game.take_entity_id();
+                    lp.common.lv.entities.item_frames.push(ItemFrame {
+                        attachment_lifetime: Default::default(),
+                        join: Default::default(),
+                        id,
+                        pos: [0, 1, 0],
+                        facing: 2,
+                        glow: false,
+                        item: if kind == "filled_frame" {
+                            Some(sunrise_items::items::ItemStack::new("minecraft:stone", 1))
+                        } else {
+                            None
+                        },
+                        rotation: 0,
+                        drop_chance: 1.0,
+                        fixed: kind == "fixed_frame",
+                        invisible: false,
+                        check_interval: 0,
+                        ticks: 0,
+                        custom_name: None,
+                        random: sunrise_core::random::LegacyRandom::new(0),
+                    });
+                    let (lo, hi) = lp.common.lv.entities.item_frames[0].bounds();
+                    Vec3::new(
+                        (lo[0] + hi[0]) / 2.0,
+                        (lo[1] + hi[1]) / 2.0,
+                        (lo[2] + hi[2]) / 2.0,
+                    )
+                }
+                _ => return Err(format!("unknown special attack target {kind}").into()),
             };
-        let outcome = accepted.map_or("control", |hit| if hit { "accepted" } else { "unchanged" });
-        let player = lp
-            .common
-            .pl
-            .player
-            .take()
-            .ok_or("special attack player missing")?;
-        Ok(vec![format!(
-            "special {outcome} {:08x} {:016x} {:016x} {} {}",
-            player.health.food.exhaustion.to_bits(),
-            player.velocity.x.to_bits(),
-            player.velocity.z.to_bits(),
-            player.sprinting,
-            lp.pl.attack_ticks
-        )])
+            let eye = game
+                .common
+                .eye_position(&lp.common)
+                .ok_or("special attack player missing")?;
+            let dx = center.x - eye[0];
+            let dy = center.y - eye[1];
+            let dz = center.z - eye[2];
+            lp.common.pl.yaw = (-dx).atan2(dz).to_degrees() as f32;
+            lp.common.pl.pitch = (-dy).atan2((dx * dx + dz * dz).sqrt()).to_degrees() as f32;
+            game.attack(lp);
+            // A ray miss must not pass as an accepted hit with an unchanged cost.
+            let accepted =
+                match kind {
+                    "boat" => Some(
+                        lp.common
+                            .lv
+                            .entities
+                            .boats
+                            .first()
+                            .is_none_or(|b| b.hurt_time > 0),
+                    ),
+                    "cart" => Some(
+                        lp.common
+                            .lv
+                            .entities
+                            .carts
+                            .first()
+                            .is_none_or(|c| c.hurt_time > 0),
+                    ),
+                    "stand" => Some(lp.common.lv.entities.armor_stands.first().is_none_or(|s| {
+                        !op["break"].as_bool().unwrap_or(false) && s.last_hit == 100
+                    })),
+                    "dragon" => Some(
+                        lp.common
+                            .lv
+                            .entities
+                            .dragon
+                            .as_ref()
+                            .is_some_and(|d| d.health < 200.0),
+                    ),
+                    _ => None,
+                };
+            let outcome =
+                accepted.map_or("control", |hit| if hit { "accepted" } else { "unchanged" });
+            let player = lp
+                .common
+                .pl
+                .player
+                .take()
+                .ok_or("special attack player missing")?;
+            Ok(vec![format!(
+                "special {outcome} {:08x} {:016x} {:016x} {} {}",
+                player.health.food.exhaustion.to_bits(),
+                player.velocity.x.to_bits(),
+                player.velocity.z.to_bits(),
+                player.sprinting,
+                lp.pl.attack_ticks
+            )])
+        })
     }
 }

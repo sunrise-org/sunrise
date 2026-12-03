@@ -1061,120 +1061,121 @@ mod tests {
 
                 let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
                 player.entity_id = 511;
-                lp.common.pl.player = Some(Box::new(player));
-                lp.pl.lan_acting = None;
-                lp.pl.lan_acting_entity = None;
-                lp.pl.lan_acting_uuid = None;
-                lp.common.pl.riding = Some(vehicle);
-                game.server.riding_order = 0;
+                let console_body = Box::new(player);
+                game.with_console_body(lp, console_body, |game, lp| {
+                    lp.pl.lan_acting = None;
+                    lp.pl.lan_acting_entity = None;
+                    lp.pl.lan_acting_uuid = None;
+                    lp.common.pl.riding = Some(vehicle);
+                    game.server.riding_order = 0;
 
-                let guest_index = game.server.lan.as_ref().unwrap().hub.guests.len();
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .push(test_guest(1, 510, Some(vehicle), 0));
-                let mob_index = lp.common.lv.entities.mobs.len();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(test_mob(520, Some(vehicle), 0, false));
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(test_mob(521, Some(vehicle), 0, true));
-                lp.common
-                    .lv
-                    .persist
-                    .off_level
-                    .insert(522, OffLevel::Mob(test_mob(522, Some(vehicle), 0, false)));
-                let general_index = lp.common.lv.entities.general.rows.len();
-                lp.common
-                    .lv
-                    .entities
-                    .general
-                    .rows
-                    .push(test_general_row(530, Some(vehicle), 0));
-                let bolt_index = lp.common.lv.entities.bolts.len();
-                let (mut bolt, _) = Bolt::new(540, [0.0, 64.0, 0.0], false);
-                bolt.mount = Some(vehicle);
-                bolt.vehicle_order = 0;
-                lp.common.lv.entities.bolts.push(bolt);
+                    let guest_index = game.server.lan.as_ref().unwrap().hub.guests.len();
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .push(test_guest(1, 510, Some(vehicle), 0));
+                    let mob_index = lp.common.lv.entities.mobs.len();
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .push(test_mob(520, Some(vehicle), 0, false));
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .push(test_mob(521, Some(vehicle), 0, true));
+                    lp.common
+                        .lv
+                        .persist
+                        .off_level
+                        .insert(522, OffLevel::Mob(test_mob(522, Some(vehicle), 0, false)));
+                    let general_index = lp.common.lv.entities.general.rows.len();
+                    lp.common.lv.entities.general.rows.push(test_general_row(
+                        530,
+                        Some(vehicle),
+                        0,
+                    ));
+                    let bolt_index = lp.common.lv.entities.bolts.len();
+                    let (mut bolt, _) = Bolt::new(540, [0.0, 64.0, 0.0], false);
+                    bolt.mount = Some(vehicle);
+                    bolt.vehicle_order = 0;
+                    lp.common.lv.entities.bolts.push(bolt);
 
-                assert_eq!(
-                    game.seated_passengers(lp, vehicle),
-                    vec![
-                        (0, 510, true),
-                        (0, 511, true),
-                        (0, 520, false),
-                        (0, 522, false),
-                        (0, 530, false),
-                        (0, 540, false),
-                    ]
-                );
-                assert_eq!(
-                    game.passenger_order(lp, vehicle),
-                    vec![510, 511, 520, 522, 530, 540]
-                );
-                assert_eq!(
-                    game.first_seated_passenger(lp, vehicle),
-                    Some((0, 510, true))
-                );
-                assert_eq!(game.seated_passenger_count(lp, vehicle), 6);
-                assert!(game.has_seated_passengers(lp, vehicle));
+                    assert_eq!(
+                        game.seated_passengers(lp, vehicle),
+                        vec![
+                            (0, 510, true),
+                            (0, 511, true),
+                            (0, 520, false),
+                            (0, 522, false),
+                            (0, 530, false),
+                            (0, 540, false),
+                        ]
+                    );
+                    assert_eq!(
+                        game.passenger_order(lp, vehicle),
+                        vec![510, 511, 520, 522, 530, 540]
+                    );
+                    assert_eq!(
+                        game.first_seated_passenger(lp, vehicle),
+                        Some((0, 510, true))
+                    );
+                    assert_eq!(game.seated_passenger_count(lp, vehicle), 6);
+                    assert!(game.has_seated_passengers(lp, vehicle));
 
-                for rider in [510, 511, 520, 522, 530] {
-                    assert_eq!(game.seated_passenger_vehicle(lp, rider), Some(vehicle));
-                }
-                assert_eq!(game.seated_passenger_vehicle(lp, 521), None);
-                assert_eq!(game.seated_passenger_vehicle(lp, 540), None);
-                assert_eq!(game.vehicle_of_any(lp, 540), None);
+                    for rider in [510, 511, 520, 522, 530] {
+                        assert_eq!(game.seated_passenger_vehicle(lp, rider), Some(vehicle));
+                    }
+                    assert_eq!(game.seated_passenger_vehicle(lp, 521), None);
+                    assert_eq!(game.seated_passenger_vehicle(lp, 540), None);
+                    assert_eq!(game.vehicle_of_any(lp, 540), None);
 
-                // Reassign places with mixed and equal orders across sources.
-                game.server.riding_order = 1;
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(guest_index, |g| g.vehicle_order = 1);
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .update(mob_index, |m| m.extra.vehicle_order = -1);
-                lp.common
-                    .lv
-                    .entities
-                    .general
-                    .rows
-                    .update(general_index, |r| r.vehicle_order = -1);
-                lp.common
-                    .lv
-                    .entities
-                    .bolts
-                    .update(bolt_index, |b| b.vehicle_order = 0);
+                    // Reassign places with mixed and equal orders across sources.
+                    game.server.riding_order = 1;
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .update(guest_index, |g| g.vehicle_order = 1);
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .update(mob_index, |m| m.extra.vehicle_order = -1);
+                    lp.common
+                        .lv
+                        .entities
+                        .general
+                        .rows
+                        .update(general_index, |r| r.vehicle_order = -1);
+                    lp.common
+                        .lv
+                        .entities
+                        .bolts
+                        .update(bolt_index, |b| b.vehicle_order = 0);
 
-                assert_eq!(
-                    game.seated_passengers(lp, vehicle),
-                    vec![
-                        (-1, 520, false),
-                        (-1, 530, false),
-                        (0, 522, false),
-                        (0, 540, false),
-                        (1, 510, true),
-                        (1, 511, true),
-                    ]
-                );
-                assert_eq!(
-                    game.passenger_order(lp, vehicle),
-                    vec![520, 530, 522, 540, 510, 511]
-                );
+                    assert_eq!(
+                        game.seated_passengers(lp, vehicle),
+                        vec![
+                            (-1, 520, false),
+                            (-1, 530, false),
+                            (0, 522, false),
+                            (0, 540, false),
+                            (1, 510, true),
+                            (1, 511, true),
+                        ]
+                    );
+                    assert_eq!(
+                        game.passenger_order(lp, vehicle),
+                        vec![520, 530, 522, 540, 510, 511]
+                    );
+                })
             });
         });
     }
@@ -1289,147 +1290,150 @@ mod tests {
                 .unwrap();
 
                 // Local player admitted via residency, riding `vehicle`.
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                let console_body = Box::new(sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     Vec3::ZERO,
-                )));
-                crate::game::native_entity_refs::tests::bind_local_player(game, lp, 810, 0x810);
-                lp.pl.lan_acting = None;
-                lp.pl.lan_acting_entity = None;
-                lp.pl.lan_acting_uuid = None;
-                lp.common.pl.riding = Some(vehicle);
-                game.server.riding_order = 0;
-
-                let hub_guest = test_guest(1, 811, Some(vehicle), 0);
-                // Placed guest in another dimension: excluded from same-dimension seat scans.
-                let mut nether_guest = test_guest(2, 812, Some(vehicle), 0);
-                nether_guest.dimension = "minecraft:the_nether".to_owned();
-                // Guest whose hub vehicle differs from `common.riding` when acting.
-                let acting_guest = test_guest(3, 813, Some(hub_vehicle), 0);
-                {
-                    let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-                    guests.push(hub_guest);
-                    guests.push(nether_guest);
-                    guests.push(acting_guest);
-                }
-
-                // Resident mobs, bolt, and armor stand with a vehicle link.
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(test_mob(820, Some(vehicle), 0, false));
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(test_mob(821, Some(mob_only_vehicle), 0, false));
-                let (mut bolt, _) = Bolt::new(840, [0.0, 64.0, 0.0], false);
-                bolt.mount = Some(vehicle);
-                bolt.vehicle_order = 0;
-                lp.common.lv.entities.bolts.push(bolt);
-                let mut stand = ArmorStand::new(850, Vec3::new(0.0, 64.0, 0.0), 0.0);
-                stand.vehicle = Some(vehicle);
-                lp.common.lv.entities.armor_stands.push(stand);
-
-                // Stale VehicleMobs cache stays unbuilt on early player hit, builds on full scan.
-                game.vehicles_ticking(lp, true);
-                assert_eq!(game.server.vehicle_mobs.riders_cache_stamp(), None);
-                assert!(game.has_seated_passengers(lp, vehicle));
-                assert_eq!(game.server.vehicle_mobs.riders_cache_stamp(), None);
-                let full = game.seated_passengers(lp, vehicle);
-                assert_eq!(
-                    game.server.vehicle_mobs.riders_cache_stamp(),
-                    Some(lp.common.lv.entities.mobs.stamp())
-                );
-                assert_eq!(
-                    full,
-                    vec![
-                        (0, 811, true),
-                        (0, 810, true),
-                        (0, 820, false),
-                        (0, 840, false),
-                    ]
-                );
-
-                assert_eq!(game.passenger_order(lp, vehicle), vec![811, 810, 820, 840]);
-
-                // Physically lent mob list works with VehicleMobs indexing active.
-                let lent = lp.common.lv.entities.mobs.lift();
-                assert!(!game.has_seated_passengers(lp, mob_only_vehicle));
-                assert!(game.has_seated_passengers_with_lent_mobs(lp, mob_only_vehicle, &lent));
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .restore(lent, RestoreOrder::SurvivorsFirst);
-                game.vehicles_ticking(lp, false);
-
-                // Fresh vs stale RiderIndex ordering for equal-place general rows.
-                lp.common.lv.entities.general.rows.push(test_general_row(
-                    831,
-                    Some(gen_vehicle),
-                    0,
                 ));
-                lp.common.lv.entities.general.rows.push(test_general_row(
-                    830,
-                    Some(gen_vehicle),
-                    0,
-                ));
-                assert_eq!(
-                    game.seated_passengers(lp, gen_vehicle),
-                    vec![(0, 831, false), (0, 830, false)]
-                );
-                lp.common.lv.entities.general.riders.refresh(
-                    &lp.common.lv.entities.general.rows,
-                    lp.common.lv.entities.general.mount_writes,
-                );
-                assert_eq!(
-                    game.seated_passengers(lp, gen_vehicle),
-                    vec![(0, 830, false), (0, 831, false)]
-                );
+                game.with_console_body(lp, console_body, |game, lp| {
+                    crate::game::native_entity_refs::tests::bind_local_player(game, lp, 810, 0x810);
+                    lp.pl.lan_acting = None;
+                    lp.pl.lan_acting_entity = None;
+                    lp.pl.lan_acting_uuid = None;
+                    lp.common.pl.riding = Some(vehicle);
+                    game.server.riding_order = 0;
 
-                assert_eq!(game.vehicle_of_any(lp, 811), Some(vehicle));
-                // Hiding the handle leaves the guest's seat in the hub.
-                game.server.held_out.push(811);
-                assert_eq!(game.seated_passenger_vehicle(lp, 811), Some(vehicle));
-                assert_eq!(game.vehicle_of_any(lp, 811), None);
-                game.server.held_out.pop();
+                    let hub_guest = test_guest(1, 811, Some(vehicle), 0);
+                    // Placed guest in another dimension: excluded from same-dimension seat scans.
+                    let mut nether_guest = test_guest(2, 812, Some(vehicle), 0);
+                    nether_guest.dimension = "minecraft:the_nether".to_owned();
+                    // Guest whose hub vehicle differs from `common.riding` when acting.
+                    let acting_guest = test_guest(3, 813, Some(hub_vehicle), 0);
+                    {
+                        let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
+                        guests.push(hub_guest);
+                        guests.push(nether_guest);
+                        guests.push(acting_guest);
+                    }
 
-                // Placed guest in another dimension: excluded from placed same-level lookup.
-                assert_eq!(game.seated_passenger_vehicle(lp, 812), None);
-                assert_eq!(game.vehicle_of_any(lp, 812), None);
+                    // Resident mobs, bolt, and armor stand with a vehicle link.
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .push(test_mob(820, Some(vehicle), 0, false));
+                    lp.common.lv.entities.mobs.push(test_mob(
+                        821,
+                        Some(mob_only_vehicle),
+                        0,
+                        false,
+                    ));
+                    let (mut bolt, _) = Bolt::new(840, [0.0, 64.0, 0.0], false);
+                    bolt.mount = Some(vehicle);
+                    bolt.vehicle_order = 0;
+                    lp.common.lv.entities.bolts.push(bolt);
+                    let mut stand = ArmorStand::new(850, Vec3::new(0.0, 64.0, 0.0), 0.0);
+                    stand.vehicle = Some(vehicle);
+                    lp.common.lv.entities.armor_stands.push(stand);
 
-                // Bolt is excluded from both reverse lookups; ArmorStand is camera-step only.
-                assert_eq!(game.seated_passenger_vehicle(lp, 840), None);
-                assert_eq!(game.vehicle_of_any(lp, 840), None);
-                assert_eq!(game.seated_passenger_vehicle(lp, 850), None);
-                assert_eq!(game.vehicle_of_any(lp, 850), None);
-                assert_eq!(game.test_pick_vehicle_step(lp, 850), Some(vehicle));
+                    // Stale VehicleMobs cache stays unbuilt on early player hit, builds on full scan.
+                    game.vehicles_ticking(lp, true);
+                    assert_eq!(game.server.vehicle_mobs.riders_cache_stamp(), None);
+                    assert!(game.has_seated_passengers(lp, vehicle));
+                    assert_eq!(game.server.vehicle_mobs.riders_cache_stamp(), None);
+                    let full = game.seated_passengers(lp, vehicle);
+                    assert_eq!(
+                        game.server.vehicle_mobs.riders_cache_stamp(),
+                        Some(lp.common.lv.entities.mobs.stamp())
+                    );
+                    assert_eq!(
+                        full,
+                        vec![
+                            (0, 811, true),
+                            (0, 810, true),
+                            (0, 820, false),
+                            (0, 840, false),
+                        ]
+                    );
 
-                // Acting guest with distinct live/hub links: riding_player match uses live link;
-                // unmatched riding_player falls back to stored hub link.
-                lp.pl.lan_acting = Some(3);
-                lp.pl.lan_acting_entity = Some(813);
-                lp.pl.lan_acting_uuid = Some(0x813);
-                lp.common.pl.riding = Some(vehicle);
-                assert_eq!(game.seated_passenger_vehicle(lp, 813), Some(vehicle));
-                lp.pl.lan_acting_uuid = None;
-                assert_eq!(game.seated_passenger_vehicle(lp, 813), Some(hub_vehicle));
-                lp.pl.lan_acting = None;
-                lp.pl.lan_acting_entity = None;
+                    assert_eq!(game.passenger_order(lp, vehicle), vec![811, 810, 820, 840]);
 
-                // Held-out local player: ordinary lookup returns None; seated lookup still sees riding.
-                assert_eq!(game.vehicle_of_any(lp, 810), Some(vehicle));
-                game.server.held_out.push(810);
-                assert_eq!(game.vehicle_of_any(lp, 810), None);
-                assert_eq!(game.seated_passenger_vehicle(lp, 810), Some(vehicle));
-                game.server.held_out.clear();
+                    // Physically lent mob list works with VehicleMobs indexing active.
+                    let lent = lp.common.lv.entities.mobs.lift();
+                    assert!(!game.has_seated_passengers(lp, mob_only_vehicle));
+                    assert!(game.has_seated_passengers_with_lent_mobs(lp, mob_only_vehicle, &lent));
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .restore(lent, RestoreOrder::SurvivorsFirst);
+                    game.vehicles_ticking(lp, false);
 
-                // No active epoch: ordinary lookup returns None; seated lookup still sees riding.
-                assert!(game.common.native_lifecycle.retire());
-                assert_eq!(game.vehicle_of_any(lp, 810), None);
-                assert_eq!(game.seated_passenger_vehicle(lp, 810), Some(vehicle));
+                    // Fresh vs stale RiderIndex ordering for equal-place general rows.
+                    lp.common.lv.entities.general.rows.push(test_general_row(
+                        831,
+                        Some(gen_vehicle),
+                        0,
+                    ));
+                    lp.common.lv.entities.general.rows.push(test_general_row(
+                        830,
+                        Some(gen_vehicle),
+                        0,
+                    ));
+                    assert_eq!(
+                        game.seated_passengers(lp, gen_vehicle),
+                        vec![(0, 831, false), (0, 830, false)]
+                    );
+                    lp.common.lv.entities.general.riders.refresh(
+                        &lp.common.lv.entities.general.rows,
+                        lp.common.lv.entities.general.mount_writes,
+                    );
+                    assert_eq!(
+                        game.seated_passengers(lp, gen_vehicle),
+                        vec![(0, 830, false), (0, 831, false)]
+                    );
+
+                    assert_eq!(game.vehicle_of_any(lp, 811), Some(vehicle));
+                    // Hiding the handle leaves the guest's seat in the hub.
+                    game.server.held_out.push(811);
+                    assert_eq!(game.seated_passenger_vehicle(lp, 811), Some(vehicle));
+                    assert_eq!(game.vehicle_of_any(lp, 811), None);
+                    game.server.held_out.pop();
+
+                    // Placed guest in another dimension: excluded from placed same-level lookup.
+                    assert_eq!(game.seated_passenger_vehicle(lp, 812), None);
+                    assert_eq!(game.vehicle_of_any(lp, 812), None);
+
+                    // Bolt is excluded from both reverse lookups; ArmorStand is camera-step only.
+                    assert_eq!(game.seated_passenger_vehicle(lp, 840), None);
+                    assert_eq!(game.vehicle_of_any(lp, 840), None);
+                    assert_eq!(game.seated_passenger_vehicle(lp, 850), None);
+                    assert_eq!(game.vehicle_of_any(lp, 850), None);
+                    assert_eq!(game.test_pick_vehicle_step(lp, 850), Some(vehicle));
+
+                    // Acting guest with distinct live/hub links: riding_player match uses live link;
+                    // unmatched riding_player falls back to stored hub link.
+                    lp.pl.lan_acting = Some(3);
+                    lp.pl.lan_acting_entity = Some(813);
+                    lp.pl.lan_acting_uuid = Some(0x813);
+                    lp.common.pl.riding = Some(vehicle);
+                    assert_eq!(game.seated_passenger_vehicle(lp, 813), Some(vehicle));
+                    lp.pl.lan_acting_uuid = None;
+                    assert_eq!(game.seated_passenger_vehicle(lp, 813), Some(hub_vehicle));
+                    lp.pl.lan_acting = None;
+                    lp.pl.lan_acting_entity = None;
+
+                    // Held-out local player: ordinary lookup returns None; seated lookup still sees riding.
+                    assert_eq!(game.vehicle_of_any(lp, 810), Some(vehicle));
+                    game.server.held_out.push(810);
+                    assert_eq!(game.vehicle_of_any(lp, 810), None);
+                    assert_eq!(game.seated_passenger_vehicle(lp, 810), Some(vehicle));
+                    game.server.held_out.clear();
+
+                    // No active epoch: ordinary lookup returns None; seated lookup still sees riding.
+                    assert!(game.common.native_lifecycle.retire());
+                    assert_eq!(game.vehicle_of_any(lp, 810), None);
+                    assert_eq!(game.seated_passenger_vehicle(lp, 810), Some(vehicle));
+                })
             });
         });
     }

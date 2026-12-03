@@ -60,30 +60,32 @@ impl ServerGame<'_> {
                 attack.player_velocity[2],
             );
             player.set_sprinting(attack.sprint)?;
-            lp.common.pl.player = Some(Box::new(player));
-            lp.common.pl.inventory.fill(None);
-            lp.common.pl.selected = 0;
-            if attack.knockback > 0 {
-                lp.common.pl.inventory[0] = sunrise_items::item_data::parse_stack(&format!(
-                    r#"{{id:"minecraft:stick",count:1,components:{{"minecraft:enchantments":{{"minecraft:knockback":{}}}}}}}"#,
-                    attack.knockback
-                ))?;
-            }
-            lp.common.pl.yaw = attack.yaw;
-            lp.pl.attack_ticks = attack.ticks;
-            lp.common.pl.creative = attack.creative;
-            self.strike_boat(lp, 0);
-            let player = lp.common.pl.player.as_ref().unwrap();
-            results.push((
-                index,
-                json!({
-                    "name": case.name,
-                    "velocity": lp.common.lv.entities.boats.first().map(|boat| boat.core.velocity.components().map(|v| format!("{:016x}", v.to_bits()))),
-                    "destroyed": lp.common.lv.entities.boats.is_empty(),
-                    "player_velocity": player.velocity.components().map(|v| format!("{:016x}", v.to_bits())),
-                    "sprint": player.sprinting,
-                }),
-            ));
+            self.with_console_body(lp, Box::new(player), |game, lp| -> Result<()> {
+                lp.common.pl.inventory.fill(None);
+                lp.common.pl.selected = 0;
+                if attack.knockback > 0 {
+                    lp.common.pl.inventory[0] = sunrise_items::item_data::parse_stack(&format!(
+                        r#"{{id:"minecraft:stick",count:1,components:{{"minecraft:enchantments":{{"minecraft:knockback":{}}}}}}}"#,
+                        attack.knockback
+                    ))?;
+                }
+                lp.common.pl.yaw = attack.yaw;
+                lp.pl.attack_ticks = attack.ticks;
+                lp.common.pl.creative = attack.creative;
+                game.strike_boat(lp, 0);
+                let player = lp.common.pl.player.as_ref().unwrap();
+                results.push((
+                    index,
+                    json!({
+                        "name": case.name,
+                        "velocity": lp.common.lv.entities.boats.first().map(|boat| boat.core.velocity.components().map(|v| format!("{:016x}", v.to_bits()))),
+                        "destroyed": lp.common.lv.entities.boats.is_empty(),
+                        "player_velocity": player.velocity.components().map(|v| format!("{:016x}", v.to_bits())),
+                        "sprint": player.sprinting,
+                    }),
+                ));
+                Ok(())
+            })?;
         }
         *out.lock().unwrap() = results;
         Ok(())

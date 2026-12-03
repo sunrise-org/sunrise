@@ -165,10 +165,12 @@ fn with_probe(test: impl FnOnce(&mut ServerGame<'_>, &mut ServerTurn, &Mutex<Vec
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-                bind_local_player(game, lp, 7, 7);
-                game.set_game_mode(lp, GameMode::Survival);
-                test(game, lp, &seen);
+                let console_body = Box::new(PlayerMotion::new(game.motion, Vec3::ZERO));
+                game.with_console_body(lp, console_body, |game, lp| {
+                    bind_local_player(game, lp, 7, 7);
+                    game.set_game_mode(lp, GameMode::Survival);
+                    test(game, lp, &seen);
+                })
             });
         });
     });

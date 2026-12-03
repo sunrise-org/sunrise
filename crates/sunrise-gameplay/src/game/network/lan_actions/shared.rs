@@ -1651,25 +1651,29 @@ pub(in crate::game) mod pickup_xp_tests {
         mod_platform::testing::with_mods(mods.into(), || {
             with_game(|game| {
                 game.with_turn(|game, lp| {
-                    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                    let console_body = Box::new(sunrise_sim::motion::PlayerMotion::new(
                         game.motion,
                         Vec3::new(0.5, 70.0, 0.5),
-                    )));
-                    crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
-                    lp.pl.xp_delay = 0;
-                    lp.common.pl.experience = Default::default();
-                    lp.common
-                        .lv
-                        .entities
-                        .orbs
-                        .push(make_orb(initial_value, initial_count));
-                    game.tick_experience(lp);
-                    let surviving = lp.common.lv.entities.orbs.iter().find(|o| o.core.id == 40);
-                    out = (
-                        surviving.map(|o| (o.value, o.count)),
-                        lp.common.pl.experience.total,
-                        lp.pl.xp_delay,
-                    );
+                    ));
+                    game.with_console_body(lp, console_body, |game, lp| {
+                        crate::game::native_entity_refs::tests::bind_local_player(
+                            game, lp, 20, 123,
+                        );
+                        lp.pl.xp_delay = 0;
+                        lp.common.pl.experience = Default::default();
+                        lp.common
+                            .lv
+                            .entities
+                            .orbs
+                            .push(make_orb(initial_value, initial_count));
+                        game.tick_experience(lp);
+                        let surviving = lp.common.lv.entities.orbs.iter().find(|o| o.core.id == 40);
+                        out = (
+                            surviving.map(|o| (o.value, o.count)),
+                            lp.common.pl.experience.total,
+                            lp.pl.xp_delay,
+                        );
+                    })
                 })
             });
         });

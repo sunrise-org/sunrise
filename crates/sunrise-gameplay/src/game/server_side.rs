@@ -1064,6 +1064,8 @@ pub struct ServerState {
     pub(in crate::game::server_side) dedicated_services: Option<dedicated::Services>,
     /// The player's boxes between turns; empty while a turn is running (`with_turn`).
     pub(in crate::game) own_player: Option<lan_actions_server::PlayerBoxes>,
+    /// Console body leases in force (`with_console_body`).
+    pub(in crate::game) console_lease_depth: u32,
     pub be_anims: sunrise_level::block_entity_ticks::BlockEntityTicks,
     pub settings: sunrise_level::sim_settings::SimSettings,
     pub(in crate::game) profile: crate::game::server_side::profile_capture_server::ServerProfile,
@@ -1804,6 +1806,7 @@ impl ServerState {
             exec: ws.exec,
             profile_resolver,
             own_player: None,
+            console_lease_depth: 0,
         });
         (server, lv, pl)
     }

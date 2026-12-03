@@ -842,11 +842,13 @@ mod tests {
                 assert!(mob.discard(&mut game.at(lp)));
                 assert!(lp.common.lv.entities.mobs[0].removed);
                 assert!(!mob.discard(&mut game.at(lp)));
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-                crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
-                let player = game.entity(lp, 20).unwrap();
-                assert!(!player.discard(&mut game.at(lp)));
-                assert!(lp.common.pl.player.is_some());
+                let console_body = Box::new(PlayerMotion::new(game.motion, Vec3::ZERO));
+                game.with_console_body(lp, console_body, |game, lp| {
+                    crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
+                    let player = game.entity(lp, 20).unwrap();
+                    assert!(!player.discard(&mut game.at(lp)));
+                    assert!(lp.common.pl.player.is_some());
+                })
             })
         });
     }

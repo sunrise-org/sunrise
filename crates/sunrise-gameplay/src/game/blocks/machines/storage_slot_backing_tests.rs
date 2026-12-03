@@ -50,10 +50,10 @@ fn game<'a>(resources: &'a mut Option<Arc<Resources>>) -> TestServerGame<'a> {
                     .unwrap();
             }
         }
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(8.5, 64.0, 8.5),
-        )));
+        game.hold_console_body(
+            lp,
+            Box::new(PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5))),
+        );
         for command in [
             "forceload add 0 0",
             "fill 0 63 0 15 63 15 stone",

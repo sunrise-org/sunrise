@@ -1218,21 +1218,23 @@ mod fire_radius_tests {
                     game.ui
                         .rules
                         .set("fire_spread_radius_around_player", Value::Int(radius));
-                    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                    let console_body = Box::new(sunrise_sim::motion::PlayerMotion::new(
                         game.motion,
                         Vec3::new(player_x, 65.0, 8.5),
-                    )));
-                    let random = lp.common.lv.world.random.clone();
-                    let mut bolt_random = LegacyRandom::new(0);
-                    let set = game.bolt_fire(lp, bolt, 4, &mut bolt_random);
-                    let burning = lp.common.lv.world.block(8, 65, 8) != air;
-                    assert_eq!((set > 0, burning), (fires, fires), "radius {radius}");
-                    if !fires {
-                        // Neither the bolt nor level RNG draws when fire is disallowed.
-                        assert_eq!(bolt_random.next_long(), LegacyRandom::new(0).next_long());
-                        let mut before = random;
-                        assert_eq!(lp.common.lv.world.random.next_long(), before.next_long());
-                    }
+                    ));
+                    game.with_console_body(lp, console_body, |game, lp| {
+                        let random = lp.common.lv.world.random.clone();
+                        let mut bolt_random = LegacyRandom::new(0);
+                        let set = game.bolt_fire(lp, bolt, 4, &mut bolt_random);
+                        let burning = lp.common.lv.world.block(8, 65, 8) != air;
+                        assert_eq!((set > 0, burning), (fires, fires), "radius {radius}");
+                        if !fires {
+                            // Neither the bolt nor level RNG draws when fire is disallowed.
+                            assert_eq!(bolt_random.next_long(), LegacyRandom::new(0).next_long());
+                            let mut before = random;
+                            assert_eq!(lp.common.lv.world.random.next_long(), before.next_long());
+                        }
+                    })
                 }
             })
         });

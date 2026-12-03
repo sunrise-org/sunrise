@@ -312,46 +312,48 @@ mod tests {
             |game, lp, hits, reads, cancel| {
                 let mut player = PlayerMotion::new(game.motion, Vec3::new(0.0, 64.0, 0.0));
                 player.ground.on_ground = true;
-                lp.common.pl.player = Some(Box::new(player));
-                bind_local_player(game, lp, 7, 1);
-                let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                lp.common.lv.entities.mobs.push(Mob::new(
-                    21,
-                    kind.clone(),
-                    Vec3::new(1.0, 64.0, 0.0),
-                    0.0,
-                ));
-                let mut victim = Mob::new(22, kind, Vec3::new(1.5, 64.0, 0.0), 0.0);
-                let mut boots = ItemStack::new("minecraft:stick", 1);
-                boots.damage = 22;
-                boots.enchant("damage_test:swept_boots", 1);
-                victim
-                    .extra
-                    .set_slot_stack(sunrise_items::equipment::FEET, Some(boots));
-                let health = victim.health;
-                lp.common.lv.entities.mobs.push(victim);
-                let mut weapon = ItemStack::new("minecraft:stick", 1);
-                weapon.damage = 11;
-                weapon.enchant("damage_test:sweep", 1);
-                lp.common.pl.inventory[lp.common.pl.selected] = Some(weapon);
-                let primary = lp.common.lv.entities.mobs[0].bounds();
+                let console_body = Box::new(player);
+                game.with_console_body(lp, console_body, |game, lp| {
+                    bind_local_player(game, lp, 7, 1);
+                    let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                    lp.common.lv.entities.mobs.push(Mob::new(
+                        21,
+                        kind.clone(),
+                        Vec3::new(1.0, 64.0, 0.0),
+                        0.0,
+                    ));
+                    let mut victim = Mob::new(22, kind, Vec3::new(1.5, 64.0, 0.0), 0.0);
+                    let mut boots = ItemStack::new("minecraft:stick", 1);
+                    boots.damage = 22;
+                    boots.enchant("damage_test:swept_boots", 1);
+                    victim
+                        .extra
+                        .set_slot_stack(sunrise_items::equipment::FEET, Some(boots));
+                    let health = victim.health;
+                    lp.common.lv.entities.mobs.push(victim);
+                    let mut weapon = ItemStack::new("minecraft:stick", 1);
+                    weapon.damage = 11;
+                    weapon.enchant("damage_test:sweep", 1);
+                    lp.common.pl.inventory[lp.common.pl.selected] = Some(weapon);
+                    let primary = lp.common.lv.entities.mobs[0].bounds();
 
-                cancel.store(true, Ordering::Relaxed);
-                game.sweep_damage(lp, primary, Spared::Mob(21), 1.0);
-                assert_eq!(lp.common.lv.entities.mobs[1].health, health);
-                assert!(hits.lock().unwrap().is_empty());
-                cancel.store(false, Ordering::Relaxed);
-                game.sweep_damage(lp, primary, Spared::Mob(21), 1.0);
-                assert_eq!(health - lp.common.lv.entities.mobs[1].health, 2.0);
-                assert_eq!(*reads.lock().unwrap(), [(1, 1.0), (1, 1.0)]);
-                assert_eq!(
-                    *hits.lock().unwrap(),
-                    [
-                        (String::from("equipped"), 22, 22),
-                        (String::from("sweep-before"), 7, 22),
-                        (String::from("sweep-after"), 7, 22),
-                    ]
-                );
+                    cancel.store(true, Ordering::Relaxed);
+                    game.sweep_damage(lp, primary, Spared::Mob(21), 1.0);
+                    assert_eq!(lp.common.lv.entities.mobs[1].health, health);
+                    assert!(hits.lock().unwrap().is_empty());
+                    cancel.store(false, Ordering::Relaxed);
+                    game.sweep_damage(lp, primary, Spared::Mob(21), 1.0);
+                    assert_eq!(health - lp.common.lv.entities.mobs[1].health, 2.0);
+                    assert_eq!(*reads.lock().unwrap(), [(1, 1.0), (1, 1.0)]);
+                    assert_eq!(
+                        *hits.lock().unwrap(),
+                        [
+                            (String::from("equipped"), 22, 22),
+                            (String::from("sweep-before"), 7, 22),
+                            (String::from("sweep-after"), 7, 22),
+                        ]
+                    );
+                })
             },
         );
     }
@@ -512,229 +514,231 @@ mod tests {
                         let mut player = PlayerMotion::new(game.motion, Vec3::new(0.0, 64.0, 0.0));
                         player.entity_id = 7;
                         player.ground.on_ground = true;
-                        lp.common.pl.player = Some(Box::new(player));
-                        crate::game::native_entity_refs::tests::bind_local_player(game, lp, 7, 1);
-                        lp.pl.lan_acting_uuid = Some(1);
-                        lp.pl.lan_acting_entity = Some(7);
-                        lp.pl.lan_acting_name = Some("attacker".into());
-                        let golem = game
-                            .res
-                            .mob_types()
-                            .get("minecraft:iron_golem")
-                            .unwrap()
-                            .clone();
-                        let mut damage_with = |levels: &[(&str, u32)]| {
-                            lp.common.lv.entities.mobs.clear();
-                            lp.common.lv.entities.mobs.push(Mob::new(
-                                21,
-                                golem.clone(),
-                                Vec3::new(1.0, 64.0, 0.0),
-                                0.0,
-                            ));
-                            if levels.iter().any(|(id, _)| *id == "damage_test:force") {
-                                let mut boots = ItemStack::new("minecraft:stick", 1);
-                                boots.damage = 22;
-                                boots.enchant("damage_test:equipment", 1);
-                                lp.common.lv.entities.mobs[0]
-                                    .extra
-                                    .set_slot_stack(sunrise_items::equipment::FEET, Some(boots));
-                            }
-                            let mut weapon = ItemStack::new("minecraft:stick", 1);
+                        let console_body = Box::new(player);
+                        game.with_console_body(lp, console_body, |game, lp| {
+                            crate::game::native_entity_refs::tests::bind_local_player(game, lp, 7, 1);
+                            lp.pl.lan_acting_uuid = Some(1);
+                            lp.pl.lan_acting_entity = Some(7);
+                            lp.pl.lan_acting_name = Some("attacker".into());
+                            let golem = game
+                                .res
+                                .mob_types()
+                                .get("minecraft:iron_golem")
+                                .unwrap()
+                                .clone();
+                            let mut damage_with = |levels: &[(&str, u32)]| {
+                                lp.common.lv.entities.mobs.clear();
+                                lp.common.lv.entities.mobs.push(Mob::new(
+                                    21,
+                                    golem.clone(),
+                                    Vec3::new(1.0, 64.0, 0.0),
+                                    0.0,
+                                ));
+                                if levels.iter().any(|(id, _)| *id == "damage_test:force") {
+                                    let mut boots = ItemStack::new("minecraft:stick", 1);
+                                    boots.damage = 22;
+                                    boots.enchant("damage_test:equipment", 1);
+                                    lp.common.lv.entities.mobs[0]
+                                        .extra
+                                        .set_slot_stack(sunrise_items::equipment::FEET, Some(boots));
+                                }
+                                let mut weapon = ItemStack::new("minecraft:stick", 1);
+                                weapon.damage = 11;
+                                weapon.data_mut().enchantments = levels
+                                    .iter()
+                                    .map(|&(id, level)| (id.into(), level))
+                                    .collect();
+                                lp.common.pl.inventory[lp.common.pl.selected] = Some(weapon);
+                                lp.pl.attack_ticks = 100;
+                                let before = lp.common.lv.entities.mobs[0].health;
+                                game.attack_mob(lp, 0);
+                                before - lp.common.lv.entities.mobs[0].health
+                            };
+                            let sharpness = ("minecraft:sharpness", 3);
+                            let force = ("damage_test:force", 2);
+                            assert_eq!(damage_with(&[]), 1.0);
+                            let sharpness_damage = damage_with(&[sharpness]);
+                            assert_eq!(sharpness_damage, 3.0);
+                            // Within one all_of the order is defined: add 2, double, add level 2.
+                            cancel.store(true, Ordering::Relaxed);
+                            assert_eq!(damage_with(&[force]), 0.0);
+                            assert!(hits.lock().unwrap().is_empty());
+                            assert_eq!(panics.load(Ordering::Relaxed), 0);
+                            cancel.store(false, Ordering::Relaxed);
+                            // Vanilla computes damage before asking whether the victim accepts the hit.
+                            assert_eq!(
+                                std::mem::take(&mut *reads.lock().unwrap()),
+                                [(2, 3.0), (2, 6.0)]
+                            );
+                            let force_damage = damage_with(&[force]);
+                            assert_eq!(force_damage, (1.0 + 2.0) * 2.0 + 2.0);
+                            assert_eq!(
+                                std::mem::take(&mut *reads.lock().unwrap()),
+                                [(2, 3.0), (2, 6.0)]
+                            );
+                            assert_eq!(
+                                std::mem::take(&mut *hits.lock().unwrap()),
+                                [
+                                    ("equipped".into(), 21, 21),
+                                    ("first".into(), 7, 21),
+                                    ("second".into(), 7, 21)
+                                ]
+                            );
+                            assert_eq!(panics.load(Ordering::Relaxed), 1);
+                            assert_eq!(
+                                mod_api::__private::take_hook_panics(),
+                                [mod_api::__private::HookPanicReport {
+                                    mod_id: "damage_test",
+                                    hook: "enchantment_entity_apply",
+                                }]
+                            );
+                            // Distinct enchantments have no defined order: both must contribute.
+                            let mixed_damage = damage_with(&[sharpness, force]);
+                            assert!(mixed_damage > sharpness_damage && mixed_damage > force_damage);
+                            assert_eq!(std::mem::take(&mut *reads.lock().unwrap()).len(), 2);
+                            assert_eq!(
+                                std::mem::take(&mut *hits.lock().unwrap()),
+                                [
+                                    ("equipped".into(), 21, 21),
+                                    ("first".into(), 7, 21),
+                                    ("second".into(), 7, 21)
+                                ]
+                            );
+                            assert_eq!(panics.load(Ordering::Relaxed), 1);
+                            assert!(mod_api::__private::take_hook_panics().is_empty());
+                            let mut trident = sunrise_sim::projectiles::Projectile::new(
+                                sunrise_sim::projectiles::ProjectileKind::Trident,
+                                Vec3::ZERO,
+                                Some(sunrise_sim::mobs::Who::Player),
+                            );
+                            let mut weapon = ItemStack::new("minecraft:trident", 1);
                             weapon.damage = 11;
-                            weapon.data_mut().enchantments = levels
-                                .iter()
-                                .map(|&(id, level)| (id.into(), level))
-                                .collect();
-                            lp.common.pl.inventory[lp.common.pl.selected] = Some(weapon);
-                            lp.pl.attack_ticks = 100;
-                            let before = lp.common.lv.entities.mobs[0].health;
-                            game.attack_mob(lp, 0);
-                            before - lp.common.lv.entities.mobs[0].health
-                        };
-                        let sharpness = ("minecraft:sharpness", 3);
-                        let force = ("damage_test:force", 2);
-                        assert_eq!(damage_with(&[]), 1.0);
-                        let sharpness_damage = damage_with(&[sharpness]);
-                        assert_eq!(sharpness_damage, 3.0);
-                        // Within one all_of the order is defined: add 2, double, add level 2.
-                        cancel.store(true, Ordering::Relaxed);
-                        assert_eq!(damage_with(&[force]), 0.0);
-                        assert!(hits.lock().unwrap().is_empty());
-                        assert_eq!(panics.load(Ordering::Relaxed), 0);
-                        cancel.store(false, Ordering::Relaxed);
-                        // Vanilla computes damage before asking whether the victim accepts the hit.
-                        assert_eq!(
-                            std::mem::take(&mut *reads.lock().unwrap()),
-                            [(2, 3.0), (2, 6.0)]
-                        );
-                        let force_damage = damage_with(&[force]);
-                        assert_eq!(force_damage, (1.0 + 2.0) * 2.0 + 2.0);
-                        assert_eq!(
-                            std::mem::take(&mut *reads.lock().unwrap()),
-                            [(2, 3.0), (2, 6.0)]
-                        );
-                        assert_eq!(
-                            std::mem::take(&mut *hits.lock().unwrap()),
-                            [
-                                ("equipped".into(), 21, 21),
-                                ("first".into(), 7, 21),
-                                ("second".into(), 7, 21)
-                            ]
-                        );
-                        assert_eq!(panics.load(Ordering::Relaxed), 1);
-                        assert_eq!(
-                            mod_api::__private::take_hook_panics(),
-                            [mod_api::__private::HookPanicReport {
-                                mod_id: "damage_test",
-                                hook: "enchantment_entity_apply",
-                            }]
-                        );
-                        // Distinct enchantments have no defined order: both must contribute.
-                        let mixed_damage = damage_with(&[sharpness, force]);
-                        assert!(mixed_damage > sharpness_damage && mixed_damage > force_damage);
-                        assert_eq!(std::mem::take(&mut *reads.lock().unwrap()).len(), 2);
-                        assert_eq!(
-                            std::mem::take(&mut *hits.lock().unwrap()),
-                            [
-                                ("equipped".into(), 21, 21),
-                                ("first".into(), 7, 21),
-                                ("second".into(), 7, 21)
-                            ]
-                        );
-                        assert_eq!(panics.load(Ordering::Relaxed), 1);
-                        assert!(mod_api::__private::take_hook_panics().is_empty());
-                        let mut trident = sunrise_sim::projectiles::Projectile::new(
-                            sunrise_sim::projectiles::ProjectileKind::Trident,
-                            Vec3::ZERO,
-                            Some(sunrise_sim::mobs::Who::Player),
-                        );
-                        let mut weapon = ItemStack::new("minecraft:trident", 1);
-                        weapon.damage = 11;
-                        weapon.data_mut().enchantments = vec![("damage_test:force".into(), 2)];
-                        trident.arrow.as_mut().unwrap().pickup_item = weapon;
-                        assert_eq!(
-                            game.shot_damage(
-                                lp,
-                                &mut trident,
-                                Some("minecraft:iron_golem"),
-                                sunrise_sim::mobs::Who::Mob(21)
-                            ),
-                            22.0
-                        );
-                        let mut arrow = sunrise_sim::projectiles::Projectile::new(
-                            sunrise_sim::projectiles::ProjectileKind::Arrow {
-                                base_damage: 2.0,
-                                critical: false,
-                                effect: None,
-                            },
-                            Vec3::ZERO,
-                            Some(sunrise_sim::mobs::Who::Player),
-                        );
-                        arrow.core.velocity = Vec3::new(3.0, 0.0, 0.0);
-                        let mut bow = ItemStack::new("minecraft:bow", 1);
-                        bow.damage = 11;
-                        bow.data_mut().enchantments = vec![("damage_test:force".into(), 2)];
-                        arrow.arrow.as_mut().unwrap().fired_from_weapon = Some(bow);
-                        assert_eq!(
-                            game.shot_damage(
-                                lp,
-                                &mut arrow,
-                                Some("minecraft:iron_golem"),
-                                sunrise_sim::mobs::Who::Mob(21)
-                            ),
-                            30.0
-                        );
-                        if let sunrise_sim::projectiles::ProjectileKind::Arrow { critical, .. } =
-                            &mut arrow.kind
-                        {
-                            *critical = true;
-                        }
-                        arrow.random.0 = sunrise_core::random::LegacyRandom::new(42);
-                        assert_eq!(
-                            game.shot_damage(
-                                lp,
-                                &mut arrow,
-                                Some("minecraft:iron_golem"),
-                                sunrise_sim::mobs::Who::Mob(21)
-                            ),
-                            39.0
-                        );
-                        // java.util.Random(42): nextInt(17) = 9, then nextInt() = 234785527.
-                        use sunrise_core::random::RandomSource;
-                        assert_eq!(arrow.random.0.next_int(), 234785527);
-                        assert_eq!(
-                            *reads.lock().unwrap(),
-                            [(2, 10.0), (2, 20.0), (2, 4.0), (2, 8.0), (2, 4.0), (2, 8.0)]
-                        );
-                        let mut invalid = definition.clone();
-                        invalid["effects"]["minecraft:damage"][0]["effect"]["effects"][1]["factor"] =
-                            serde_json::Value::Null;
-                        std::fs::write(
-                            definitions.join("force.json"),
-                            serde_json::to_vec(&invalid).unwrap(),
-                        )
-                        .unwrap();
-                        // The reload decodes every enchantment's effects and refuses the pack.
-                        let error = game.reload_datapacks(lp, false, &[]).err().unwrap();
-                        assert!(error.to_string().contains("damage_test:force"));
-                        assert!(error.to_string().contains("factor"));
-                        assert_eq!(
-                            game.shot_damage(
-                                lp,
-                                &mut trident,
-                                Some("minecraft:iron_golem"),
-                                sunrise_sim::mobs::Who::Mob(21)
-                            ),
-                            22.0
-                        );
-                        invalid["effects"]["minecraft:damage"][0]["effect"]["effects"][1]["factor"] =
-                            serde_json::json!(3);
-                        std::fs::write(
-                            definitions.join("force.json"),
-                            serde_json::to_vec(&invalid).unwrap(),
-                        )
-                        .unwrap();
-                        let stack = game.reload_datapacks(lp, false, &[]).unwrap();
-                        game.server.world_tables.0 = game
-                            .stage_world_tables(lp, &stack, false, &resources)
-                            .unwrap()
-                            .tables;
-                        assert_eq!(
-                            game.shot_damage(
-                                lp,
-                                &mut trident,
-                                Some("minecraft:iron_golem"),
-                                sunrise_sim::mobs::Who::Mob(21)
-                            ),
-                            32.0
-                        );
-                        invalid["effects"]["minecraft:post_attack"][0]["effect"]["effects"][2]["fail_decode"] =
-                            serde_json::json!(true);
-                        std::fs::write(
-                            definitions.join("force.json"),
-                            serde_json::to_vec(&invalid).unwrap(),
-                        )
-                        .unwrap();
-                        // The reload decodes every enchantment's effects and refuses the pack.
-                        let error = game.reload_datapacks(lp, false, &[]).err().unwrap();
-                        assert!(error.to_string().contains("codec fixture panic"));
-                        assert_eq!(
-                            mod_api::__private::take_hook_panics(),
-                            [mod_api::__private::HookPanicReport {
-                                mod_id: "damage_test",
-                                hook: "enchantment_entity_decode",
-                            }]
-                        );
-                        assert_eq!(
-                            game.shot_damage(
-                                lp,
-                                &mut trident,
-                                Some("minecraft:iron_golem"),
-                                sunrise_sim::mobs::Who::Mob(21)
-                            ),
-                            32.0
-                        );
-                        std::fs::remove_dir_all(root).unwrap();
+                            weapon.data_mut().enchantments = vec![("damage_test:force".into(), 2)];
+                            trident.arrow.as_mut().unwrap().pickup_item = weapon;
+                            assert_eq!(
+                                game.shot_damage(
+                                    lp,
+                                    &mut trident,
+                                    Some("minecraft:iron_golem"),
+                                    sunrise_sim::mobs::Who::Mob(21)
+                                ),
+                                22.0
+                            );
+                            let mut arrow = sunrise_sim::projectiles::Projectile::new(
+                                sunrise_sim::projectiles::ProjectileKind::Arrow {
+                                    base_damage: 2.0,
+                                    critical: false,
+                                    effect: None,
+                                },
+                                Vec3::ZERO,
+                                Some(sunrise_sim::mobs::Who::Player),
+                            );
+                            arrow.core.velocity = Vec3::new(3.0, 0.0, 0.0);
+                            let mut bow = ItemStack::new("minecraft:bow", 1);
+                            bow.damage = 11;
+                            bow.data_mut().enchantments = vec![("damage_test:force".into(), 2)];
+                            arrow.arrow.as_mut().unwrap().fired_from_weapon = Some(bow);
+                            assert_eq!(
+                                game.shot_damage(
+                                    lp,
+                                    &mut arrow,
+                                    Some("minecraft:iron_golem"),
+                                    sunrise_sim::mobs::Who::Mob(21)
+                                ),
+                                30.0
+                            );
+                            if let sunrise_sim::projectiles::ProjectileKind::Arrow { critical, .. } =
+                                &mut arrow.kind
+                            {
+                                *critical = true;
+                            }
+                            arrow.random.0 = sunrise_core::random::LegacyRandom::new(42);
+                            assert_eq!(
+                                game.shot_damage(
+                                    lp,
+                                    &mut arrow,
+                                    Some("minecraft:iron_golem"),
+                                    sunrise_sim::mobs::Who::Mob(21)
+                                ),
+                                39.0
+                            );
+                            // java.util.Random(42): nextInt(17) = 9, then nextInt() = 234785527.
+                            use sunrise_core::random::RandomSource;
+                            assert_eq!(arrow.random.0.next_int(), 234785527);
+                            assert_eq!(
+                                *reads.lock().unwrap(),
+                                [(2, 10.0), (2, 20.0), (2, 4.0), (2, 8.0), (2, 4.0), (2, 8.0)]
+                            );
+                            let mut invalid = definition.clone();
+                            invalid["effects"]["minecraft:damage"][0]["effect"]["effects"][1]["factor"] =
+                                serde_json::Value::Null;
+                            std::fs::write(
+                                definitions.join("force.json"),
+                                serde_json::to_vec(&invalid).unwrap(),
+                            )
+                            .unwrap();
+                            // The reload decodes every enchantment's effects and refuses the pack.
+                            let error = game.reload_datapacks(lp, false, &[]).err().unwrap();
+                            assert!(error.to_string().contains("damage_test:force"));
+                            assert!(error.to_string().contains("factor"));
+                            assert_eq!(
+                                game.shot_damage(
+                                    lp,
+                                    &mut trident,
+                                    Some("minecraft:iron_golem"),
+                                    sunrise_sim::mobs::Who::Mob(21)
+                                ),
+                                22.0
+                            );
+                            invalid["effects"]["minecraft:damage"][0]["effect"]["effects"][1]["factor"] =
+                                serde_json::json!(3);
+                            std::fs::write(
+                                definitions.join("force.json"),
+                                serde_json::to_vec(&invalid).unwrap(),
+                            )
+                            .unwrap();
+                            let stack = game.reload_datapacks(lp, false, &[]).unwrap();
+                            game.server.world_tables.0 = game
+                                .stage_world_tables(lp, &stack, false, &resources)
+                                .unwrap()
+                                .tables;
+                            assert_eq!(
+                                game.shot_damage(
+                                    lp,
+                                    &mut trident,
+                                    Some("minecraft:iron_golem"),
+                                    sunrise_sim::mobs::Who::Mob(21)
+                                ),
+                                32.0
+                            );
+                            invalid["effects"]["minecraft:post_attack"][0]["effect"]["effects"][2]["fail_decode"] =
+                                serde_json::json!(true);
+                            std::fs::write(
+                                definitions.join("force.json"),
+                                serde_json::to_vec(&invalid).unwrap(),
+                            )
+                            .unwrap();
+                            // The reload decodes every enchantment's effects and refuses the pack.
+                            let error = game.reload_datapacks(lp, false, &[]).err().unwrap();
+                            assert!(error.to_string().contains("codec fixture panic"));
+                            assert_eq!(
+                                mod_api::__private::take_hook_panics(),
+                                [mod_api::__private::HookPanicReport {
+                                    mod_id: "damage_test",
+                                    hook: "enchantment_entity_decode",
+                                }]
+                            );
+                            assert_eq!(
+                                game.shot_damage(
+                                    lp,
+                                    &mut trident,
+                                    Some("minecraft:iron_golem"),
+                                    sunrise_sim::mobs::Who::Mob(21)
+                                ),
+                                32.0
+                            );
+                            std::fs::remove_dir_all(root).unwrap();
+                        })
                     });
                 });
             },

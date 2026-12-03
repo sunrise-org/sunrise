@@ -80,10 +80,13 @@ mod tests {
     ) -> u8 {
         let state = game.pack.assets.registry.default_state(floor).unwrap();
         lp.common.lv.world.set(5, 63, 5, state).unwrap();
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            sunrise_core::geometry::Vec3::new(5.5, 64.0, 5.5),
-        )));
+        game.hold_console_body(
+            lp,
+            Box::new(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                sunrise_core::geometry::Vec3::new(5.5, 64.0, 5.5),
+            )),
+        );
         let map = MapData::fresh(5.5, 5.5, 0, game.dimension_id(lp));
         game.maps.data.insert(0, map);
         // A map reveals one column in sixteen per update.

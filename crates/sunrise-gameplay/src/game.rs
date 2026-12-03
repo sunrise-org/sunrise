@@ -1095,8 +1095,15 @@ impl ServerGame<'_> {
         f: impl FnOnce(&mut Self, &mut server_side::ServerTurn) -> R,
     ) -> R {
         let mut turn = self.take_turn();
+        // Joined-shell tests still install console bodies directly.
+        if cfg!(not(any(test, feature = "test-support"))) {
+            self.debug_assert_console_lease(&turn);
+        }
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, &mut turn))) {
             Ok(result) => {
+                if cfg!(not(any(test, feature = "test-support"))) {
+                    self.debug_assert_console_lease(&turn);
+                }
                 self.release_turn(turn);
                 #[cfg(debug_assertions)]
                 self.server.levels.0.assert_at_rest();

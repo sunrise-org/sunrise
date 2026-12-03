@@ -878,10 +878,12 @@ pub mod tests {
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-                crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
-                let player = game.entity(lp, 20).unwrap();
-                test(game, lp, player);
+                let console_body = Box::new(PlayerMotion::new(game.motion, Vec3::ZERO));
+                game.with_console_body(lp, console_body, |game, lp| {
+                    crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
+                    let player = game.entity(lp, 20).unwrap();
+                    test(game, lp, player);
+                })
             })
         });
     }
@@ -1091,82 +1093,82 @@ pub mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(8.5, 65.0, 8.5),
-                )));
-                for z in [8, 12] {
-                    lp.common.lv.world.set(0, 63, z, stone).unwrap();
-                }
-                lp.common.lv.world.set(0, 64, 8, portal).unwrap();
-                lp.common.lv.world.set(0, 65, 8, portal).unwrap();
-                lp.common.lv.entities.mobs.push(Mob::new(
-                    40,
-                    zombie,
-                    Vec3::new(0.5, 64.0, 8.5),
-                    0.0,
-                ));
-                use sunrise_gameplay_common::game::GameGameExt1 as _;
-                lp.common.load_ticking_neighbourhood(0, 0);
-                game.update_chunk_tickets(lp);
-                assert!(
-                    game.entity_ticking_area(lp)(0, 8),
-                    "the mob's chunk ticks entities"
-                );
-                let mob = game.entity(lp, 40).unwrap();
+                let console_body =
+                    Box::new(PlayerMotion::new(game.motion, Vec3::new(8.5, 65.0, 8.5)));
+                game.with_console_body(lp, console_body, |game, lp| {
+                    for z in [8, 12] {
+                        lp.common.lv.world.set(0, 63, z, stone).unwrap();
+                    }
+                    lp.common.lv.world.set(0, 64, 8, portal).unwrap();
+                    lp.common.lv.world.set(0, 65, 8, portal).unwrap();
+                    lp.common.lv.entities.mobs.push(Mob::new(
+                        40,
+                        zombie,
+                        Vec3::new(0.5, 64.0, 8.5),
+                        0.0,
+                    ));
+                    use sunrise_gameplay_common::game::GameGameExt1 as _;
+                    lp.common.load_ticking_neighbourhood(0, 0);
+                    game.update_chunk_tickets(lp);
+                    assert!(
+                        game.entity_ticking_area(lp)(0, 8),
+                        "the mob's chunk ticks entities"
+                    );
+                    let mob = game.entity(lp, 40).unwrap();
 
-                // A written positive value blocks the portal: the mob stays, and
-                // standing in the portal refills the countdown.
-                assert!(mob.set_portal_cooldown(&mut game.at(lp), 40));
-                assert_eq!(mob.portal_cooldown(&game.at_ref(lp)), Some(40));
-                game.find_entity_portals(lp);
-                game.handle_entity_portals(lp);
-                assert!(
-                    lp.common.lv.entities.mobs.iter().any(|m| m.core.id == 40),
-                    "the mob stays in its portal"
-                );
-                let held = mob.portal_cooldown(&game.at_ref(lp)).unwrap();
-                assert_eq!(
-                    held,
-                    sunrise_sim::nether_portal::ENTITY_DELAY - 1,
-                    "standing in the portal refills the cooldown before the tick"
-                );
+                    // A written positive value blocks the portal: the mob stays, and
+                    // standing in the portal refills the countdown.
+                    assert!(mob.set_portal_cooldown(&mut game.at(lp), 40));
+                    assert_eq!(mob.portal_cooldown(&game.at_ref(lp)), Some(40));
+                    game.find_entity_portals(lp);
+                    game.handle_entity_portals(lp);
+                    assert!(
+                        lp.common.lv.entities.mobs.iter().any(|m| m.core.id == 40),
+                        "the mob stays in its portal"
+                    );
+                    let held = mob.portal_cooldown(&game.at_ref(lp)).unwrap();
+                    assert_eq!(
+                        held,
+                        sunrise_sim::nether_portal::ENTITY_DELAY - 1,
+                        "standing in the portal refills the cooldown before the tick"
+                    );
 
-                // Out of the portal, the value counts down one per tick.
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == 40)
-                    .unwrap()
-                    .core
-                    .position = Vec3::new(0.5, 64.0, 12.5);
-                game.handle_entity_portals(lp);
-                assert_eq!(mob.portal_cooldown(&game.at_ref(lp)), Some(held - 1));
+                    // Out of the portal, the value counts down one per tick.
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter_mut()
+                        .find(|m| m.core.id == 40)
+                        .unwrap()
+                        .core
+                        .position = Vec3::new(0.5, 64.0, 12.5);
+                    game.handle_entity_portals(lp);
+                    assert_eq!(mob.portal_cooldown(&game.at_ref(lp)), Some(held - 1));
 
-                // A negative value is refused and leaves the value alone.
-                assert!(!mob.set_portal_cooldown(&mut game.at(lp), -1));
-                assert_eq!(mob.portal_cooldown(&game.at_ref(lp)), Some(held - 1));
+                    // A negative value is refused and leaves the value alone.
+                    assert!(!mob.set_portal_cooldown(&mut game.at(lp), -1));
+                    assert_eq!(mob.portal_cooldown(&game.at_ref(lp)), Some(held - 1));
 
-                // 0 lets it enter on the next tick.
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == 40)
-                    .unwrap()
-                    .core
-                    .position = Vec3::new(0.5, 64.0, 8.5);
-                assert!(mob.set_portal_cooldown(&mut game.at(lp), 0));
-                assert_eq!(mob.portal_cooldown(&game.at_ref(lp)), Some(0));
-                game.find_entity_portals(lp);
-                game.handle_entity_portals(lp);
-                assert!(
-                    !lp.common.lv.entities.mobs.iter().any(|m| m.core.id == 40),
-                    "0 lets the mob through"
-                );
+                    // 0 lets it enter on the next tick.
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter_mut()
+                        .find(|m| m.core.id == 40)
+                        .unwrap()
+                        .core
+                        .position = Vec3::new(0.5, 64.0, 8.5);
+                    assert!(mob.set_portal_cooldown(&mut game.at(lp), 0));
+                    assert_eq!(mob.portal_cooldown(&game.at_ref(lp)), Some(0));
+                    game.find_entity_portals(lp);
+                    game.handle_entity_portals(lp);
+                    assert!(
+                        !lp.common.lv.entities.mobs.iter().any(|m| m.core.id == 40),
+                        "0 lets the mob through"
+                    );
+                })
             })
         });
     }

@@ -402,104 +402,109 @@ mod tests {
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-                crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
-                let player = game.entity(lp, 20).unwrap();
-                lp.common.pl.player.as_mut().unwrap().spectator = false;
-                lp.common.pl.player.as_mut().unwrap().local_spectator = false;
-                assert_eq!(player.no_physics(&game.at_ref(lp)), Some(false));
-                lp.common.pl.player.as_mut().unwrap().spectator = true;
-                lp.common.pl.player.as_mut().unwrap().local_spectator = true;
-                assert_eq!(player.no_physics(&game.at_ref(lp)), Some(true));
+                let console_body = Box::new(PlayerMotion::new(game.motion, Vec3::ZERO));
+                game.with_console_body(lp, console_body, |game, lp| {
+                    crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
+                    let player = game.entity(lp, 20).unwrap();
+                    lp.common.pl.player.as_mut().unwrap().spectator = false;
+                    lp.common.pl.player.as_mut().unwrap().local_spectator = false;
+                    assert_eq!(player.no_physics(&game.at_ref(lp)), Some(false));
+                    lp.common.pl.player.as_mut().unwrap().spectator = true;
+                    lp.common.pl.player.as_mut().unwrap().local_spectator = true;
+                    assert_eq!(player.no_physics(&game.at_ref(lp)), Some(true));
 
-                let kind = game.res.mob_types().get("minecraft:vex").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(42, kind, Vec3::ZERO, 0.0));
-                let mob = game.entity(lp, 42).unwrap();
-                assert_eq!(mob.no_physics(&game.at_ref(lp)), Some(false));
+                    let kind = game.res.mob_types().get("minecraft:vex").unwrap().clone();
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .push(Mob::new(42, kind, Vec3::ZERO, 0.0));
+                    let mob = game.entity(lp, 42).unwrap();
+                    assert_eq!(mob.no_physics(&game.at_ref(lp)), Some(false));
 
-                let mut arrow = Projectile::new(
-                    ProjectileKind::Arrow {
-                        base_damage: 2.0,
-                        critical: false,
-                        effect: None,
-                    },
-                    Vec3::ZERO,
-                    None,
-                );
-                arrow.core.id = game.take_entity_id();
-                let arrow_id = arrow.core.id;
-                lp.common.lv.entities.projectiles.push(arrow);
-                let arrow = game.entity(lp, arrow_id).unwrap();
-                assert_eq!(arrow.no_physics(&game.at_ref(lp)), Some(false));
-                lp.common
-                    .lv
-                    .entities
-                    .projectiles
-                    .update(0, |p| p.arrow.as_mut().unwrap().no_physics = true);
-                assert_eq!(arrow.no_physics(&game.at_ref(lp)), Some(true));
+                    let mut arrow = Projectile::new(
+                        ProjectileKind::Arrow {
+                            base_damage: 2.0,
+                            critical: false,
+                            effect: None,
+                        },
+                        Vec3::ZERO,
+                        None,
+                    );
+                    arrow.core.id = game.take_entity_id();
+                    let arrow_id = arrow.core.id;
+                    lp.common.lv.entities.projectiles.push(arrow);
+                    let arrow = game.entity(lp, arrow_id).unwrap();
+                    assert_eq!(arrow.no_physics(&game.at_ref(lp)), Some(false));
+                    lp.common
+                        .lv
+                        .entities
+                        .projectiles
+                        .update(0, |p| p.arrow.as_mut().unwrap().no_physics = true);
+                    assert_eq!(arrow.no_physics(&game.at_ref(lp)), Some(true));
 
-                let trident_id = game.take_entity_id();
-                lp.common.lv.entities.tridents.push(ThrownTrident::remote(
-                    trident_id,
-                    Vec3::ZERO,
-                    0.0,
-                    0.0,
-                ));
-                let trident = game.entity(lp, trident_id).unwrap();
-                assert_eq!(trident.no_physics(&game.at_ref(lp)), Some(false));
-                lp.common.lv.entities.tridents[0].no_physics = true;
-                assert_eq!(trident.no_physics(&game.at_ref(lp)), Some(true));
-
-                let mut snowball = Projectile::new(ProjectileKind::Snowball, Vec3::ZERO, None);
-                snowball.core.id = game.take_entity_id();
-                let snowball_id = snowball.core.id;
-                lp.common.lv.entities.projectiles.push(snowball);
-                let snowball = game.entity(lp, snowball_id).unwrap();
-                assert_eq!(snowball.no_physics(&game.at_ref(lp)), None);
-
-                let mut bullet = Projectile::new(
-                    ProjectileKind::ShulkerBullet {
-                        target: None,
-                        dir: None,
-                        steps: 0,
-                        delta: [0.0; 3],
-                        seed: 0,
-                    },
-                    Vec3::ZERO,
-                    None,
-                );
-                bullet.core.id = game.take_entity_id();
-                let bullet_id = bullet.core.id;
-                lp.common.lv.entities.projectiles.push(bullet);
-                let bullet = game.entity(lp, bullet_id).unwrap();
-                assert_eq!(bullet.no_physics(&game.at_ref(lp)), Some(true));
-
-                let mut dragon =
-                    sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
-                dragon.id = game.take_entity_id();
-                let dragon_id = dragon.id;
-                lp.common.lv.entities.dragon.replace(dragon);
-                let dragon = game.entity(lp, dragon_id).unwrap();
-                assert_eq!(dragon.no_physics(&game.at_ref(lp)), Some(true));
-
-                lp.common
-                    .lv
-                    .entities
-                    .boats
-                    .push(super::super::boats_common::Boat::new(
-                        44,
-                        "oak".into(),
+                    let trident_id = game.take_entity_id();
+                    lp.common.lv.entities.tridents.push(ThrownTrident::remote(
+                        trident_id,
                         Vec3::ZERO,
                         0.0,
+                        0.0,
                     ));
-                let boat = game.entity(lp, 44).unwrap();
-                assert_eq!(boat.no_physics(&game.at_ref(lp)), None);
-                let stale = EntityRef::new(WorldEpoch::new(mob.epoch().get() + 1), mob.id());
-                assert_eq!(stale.no_physics(&game.at_ref(lp)), None);
+                    let trident = game.entity(lp, trident_id).unwrap();
+                    assert_eq!(trident.no_physics(&game.at_ref(lp)), Some(false));
+                    lp.common.lv.entities.tridents[0].no_physics = true;
+                    assert_eq!(trident.no_physics(&game.at_ref(lp)), Some(true));
+
+                    let mut snowball = Projectile::new(ProjectileKind::Snowball, Vec3::ZERO, None);
+                    snowball.core.id = game.take_entity_id();
+                    let snowball_id = snowball.core.id;
+                    lp.common.lv.entities.projectiles.push(snowball);
+                    let snowball = game.entity(lp, snowball_id).unwrap();
+                    assert_eq!(snowball.no_physics(&game.at_ref(lp)), None);
+
+                    let mut bullet = Projectile::new(
+                        ProjectileKind::ShulkerBullet {
+                            target: None,
+                            dir: None,
+                            steps: 0,
+                            delta: [0.0; 3],
+                            seed: 0,
+                        },
+                        Vec3::ZERO,
+                        None,
+                    );
+                    bullet.core.id = game.take_entity_id();
+                    let bullet_id = bullet.core.id;
+                    lp.common.lv.entities.projectiles.push(bullet);
+                    let bullet = game.entity(lp, bullet_id).unwrap();
+                    assert_eq!(bullet.no_physics(&game.at_ref(lp)), Some(true));
+
+                    let mut dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
+                        Vec3::ZERO,
+                        0.0,
+                        0,
+                    );
+                    dragon.id = game.take_entity_id();
+                    let dragon_id = dragon.id;
+                    lp.common.lv.entities.dragon.replace(dragon);
+                    let dragon = game.entity(lp, dragon_id).unwrap();
+                    assert_eq!(dragon.no_physics(&game.at_ref(lp)), Some(true));
+
+                    lp.common
+                        .lv
+                        .entities
+                        .boats
+                        .push(super::super::boats_common::Boat::new(
+                            44,
+                            "oak".into(),
+                            Vec3::ZERO,
+                            0.0,
+                        ));
+                    let boat = game.entity(lp, 44).unwrap();
+                    assert_eq!(boat.no_physics(&game.at_ref(lp)), None);
+                    let stale = EntityRef::new(WorldEpoch::new(mob.epoch().get() + 1), mob.id());
+                    assert_eq!(stale.no_physics(&game.at_ref(lp)), None);
+                })
             });
         });
     }
@@ -530,175 +535,181 @@ mod tests {
                         .chunks
                         .insert((x, z), std::sync::Arc::new(chunk));
                 }
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-                crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
-                lp.lv.others.0.push(OtherEntity {
-                    size_answer: None,
-                    attachment_lifetime: Default::default(),
-                    join: Default::default(),
-                    id: 14,
-                    kind: "minecraft:marker".into(),
-                    position: Vec3::new(0.5, 64.0, 0.5),
-                    yaw: 0.0,
-                    pitch: 0.0,
-                    display: None,
-                    interaction: None,
-                    knot_check: None,
-                    eye: None,
-                });
-                let marker = game.entity(lp, 14).unwrap();
-                assert_eq!(marker.no_physics(&game.at_ref(lp)), Some(false));
-                // The write lands, and holds: no tick of the marker's own rewrites it.
-                assert!(marker.set_no_physics(&mut game.at(lp), true));
-                assert_eq!(marker.no_physics(&game.at_ref(lp)), Some(true));
-                for _ in 0..20 {
+                let console_body = Box::new(PlayerMotion::new(game.motion, Vec3::ZERO));
+                game.with_console_body(lp, console_body, |game, lp| {
+                    crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
+                    lp.lv.others.0.push(OtherEntity {
+                        size_answer: None,
+                        attachment_lifetime: Default::default(),
+                        join: Default::default(),
+                        id: 14,
+                        kind: "minecraft:marker".into(),
+                        position: Vec3::new(0.5, 64.0, 0.5),
+                        yaw: 0.0,
+                        pitch: 0.0,
+                        display: None,
+                        interaction: None,
+                        knot_check: None,
+                        eye: None,
+                    });
+                    let marker = game.entity(lp, 14).unwrap();
+                    assert_eq!(marker.no_physics(&game.at_ref(lp)), Some(false));
+                    // The write lands, and holds: no tick of the marker's own rewrites it.
+                    assert!(marker.set_no_physics(&mut game.at(lp), true));
+                    assert_eq!(marker.no_physics(&game.at_ref(lp)), Some(true));
+                    for _ in 0..20 {
+                        game.tick_mobs(lp).unwrap();
+                    }
+                    assert_eq!(
+                        marker.no_physics(&game.at_ref(lp)),
+                        Some(true),
+                        "the write did not hold across ticks"
+                    );
+                    assert!(marker.set_no_physics(&mut game.at(lp), false));
+                    assert_eq!(marker.no_physics(&game.at_ref(lp)), Some(false));
+
+                    // A player rewrites the flag from its spectator state every tick.
+                    let player = game.entity(lp, 20).unwrap();
+                    assert!(!player.set_no_physics(&mut game.at(lp), true));
+                    assert_eq!(player.no_physics(&game.at_ref(lp)), Some(false));
+
+                    // An item entity recomputes it from the blocks it is in.
+                    game.spawn_item(
+                        lp,
+                        ItemStack {
+                            item: "minecraft:stone".into(),
+                            count: 1,
+                            damage: 0,
+                            extra: None,
+                        },
+                        [0.0; 3],
+                        [0.0; 3],
+                        0,
+                    );
+                    let item = game
+                        .entity(lp, lp.common.lv.entities.dropped[0].core.id)
+                        .unwrap();
+                    assert!(!item.set_no_physics(&mut game.at(lp), true));
+                    assert_eq!(item.no_physics(&game.at_ref(lp)), None);
+
+                    // A vex sets it inside its own tick.
+                    let vex = game.res.mob_types().get("minecraft:vex").unwrap().clone();
+                    lp.common.lv.entities.mobs.push(Mob::new(
+                        42,
+                        vex,
+                        Vec3::new(0.5, 100.0, 0.5),
+                        0.0,
+                    ));
+                    let vex = game.entity(lp, 42).unwrap();
+                    assert!(!vex.set_no_physics(&mut game.at(lp), true));
+                    assert_eq!(vex.no_physics(&game.at_ref(lp)), Some(false));
+
+                    // A mob that keeps its flag takes the write and holds it.
+                    let zombie = game
+                        .res
+                        .mob_types()
+                        .get("minecraft:zombie")
+                        .unwrap()
+                        .clone();
+                    lp.common.lv.entities.mobs.push(Mob::new(
+                        43,
+                        zombie,
+                        Vec3::new(1.5, 100.0, 0.5),
+                        0.0,
+                    ));
+                    let zombie = game.entity(lp, 43).unwrap();
+                    assert!(zombie.set_no_physics(&mut game.at(lp), true));
                     game.tick_mobs(lp).unwrap();
-                }
-                assert_eq!(
-                    marker.no_physics(&game.at_ref(lp)),
-                    Some(true),
-                    "the write did not hold across ticks"
-                );
-                assert!(marker.set_no_physics(&mut game.at(lp), false));
-                assert_eq!(marker.no_physics(&game.at_ref(lp)), Some(false));
+                    assert_eq!(zombie.no_physics(&game.at_ref(lp)), Some(true));
 
-                // A player rewrites the flag from its spectator state every tick.
-                let player = game.entity(lp, 20).unwrap();
-                assert!(!player.set_no_physics(&mut game.at(lp), true));
-                assert_eq!(player.no_physics(&game.at_ref(lp)), Some(false));
+                    // An arrow and a trident write their synced flag with it.
+                    let mut arrow = Projectile::new(
+                        ProjectileKind::Arrow {
+                            base_damage: 2.0,
+                            critical: false,
+                            effect: None,
+                        },
+                        Vec3::ZERO,
+                        None,
+                    );
+                    arrow.core.id = game.take_entity_id();
+                    let arrow_id = arrow.core.id;
+                    lp.common.lv.entities.projectiles.push(arrow);
+                    let arrow = game.entity(lp, arrow_id).unwrap();
+                    assert!(arrow.set_no_physics(&mut game.at(lp), true));
+                    assert_eq!(arrow.no_physics(&game.at_ref(lp)), Some(true));
+                    assert!(lp.common.lv.entities.projectiles[0].needs_sync);
 
-                // An item entity recomputes it from the blocks it is in.
-                game.spawn_item(
-                    lp,
-                    ItemStack {
-                        item: "minecraft:stone".into(),
-                        count: 1,
-                        damage: 0,
-                        extra: None,
-                    },
-                    [0.0; 3],
-                    [0.0; 3],
-                    0,
-                );
-                let item = game
-                    .entity(lp, lp.common.lv.entities.dropped[0].core.id)
-                    .unwrap();
-                assert!(!item.set_no_physics(&mut game.at(lp), true));
-                assert_eq!(item.no_physics(&game.at_ref(lp)), None);
+                    let trident_id = game.take_entity_id();
+                    lp.common.lv.entities.tridents.push(ThrownTrident::remote(
+                        trident_id,
+                        Vec3::ZERO,
+                        0.0,
+                        0.0,
+                    ));
+                    let trident_id = lp.common.lv.entities.tridents[0].core.id;
+                    let trident = game.entity(lp, trident_id).unwrap();
+                    assert!(trident.set_no_physics(&mut game.at(lp), true));
+                    assert_eq!(trident.no_physics(&game.at_ref(lp)), Some(true));
+                    assert!(lp.common.lv.entities.tridents[0].needs_sync);
 
-                // A vex sets it inside its own tick.
-                let vex = game.res.mob_types().get("minecraft:vex").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(42, vex, Vec3::new(0.5, 100.0, 0.5), 0.0));
-                let vex = game.entity(lp, 42).unwrap();
-                assert!(!vex.set_no_physics(&mut game.at(lp), true));
-                assert_eq!(vex.no_physics(&game.at_ref(lp)), Some(false));
+                    // An armor stand takes it, and recomputes it on a load.
+                    lp.common
+                        .lv
+                        .entities
+                        .armor_stands
+                        .push(ArmorStand::new(44, Vec3::ZERO, 0.0));
+                    let stand = game.entity(lp, 44).unwrap();
+                    assert!(stand.set_no_physics(&mut game.at(lp), true));
+                    assert_eq!(stand.no_physics(&game.at_ref(lp)), Some(true));
+                    let saved = sunrise_sim::entity_nbt::armor_stand_to_nbt(
+                        &lp.common.lv.entities.armor_stands[0],
+                        [1, 2, 3, 4],
+                        None,
+                        &Default::default(),
+                    );
+                    let loaded = sunrise_sim::entity_nbt::armor_stand_from_nbt(&saved, 44).unwrap();
+                    assert!(
+                        !loaded.no_physics(None),
+                        "a stand recomputes the flag on load"
+                    );
 
-                // A mob that keeps its flag takes the write and holds it.
-                let zombie = game
-                    .res
-                    .mob_types()
-                    .get("minecraft:zombie")
-                    .unwrap()
-                    .clone();
-                lp.common.lv.entities.mobs.push(Mob::new(
-                    43,
-                    zombie,
-                    Vec3::new(1.5, 100.0, 0.5),
-                    0.0,
-                ));
-                let zombie = game.entity(lp, 43).unwrap();
-                assert!(zombie.set_no_physics(&mut game.at(lp), true));
-                game.tick_mobs(lp).unwrap();
-                assert_eq!(zombie.no_physics(&game.at_ref(lp)), Some(true));
+                    // A shulker bullet and the dragon read a constant `true` before;
+                    // now their write lands and the read answers it.
+                    let mut bullet = Projectile::new(
+                        ProjectileKind::ShulkerBullet {
+                            target: None,
+                            dir: None,
+                            steps: 0,
+                            delta: [0.0; 3],
+                            seed: 0,
+                        },
+                        Vec3::ZERO,
+                        None,
+                    );
+                    bullet.core.id = game.take_entity_id();
+                    let bullet_id = bullet.core.id;
+                    lp.common.lv.entities.projectiles.push(bullet);
+                    let bullet = game.entity(lp, bullet_id).unwrap();
+                    assert_eq!(bullet.no_physics(&game.at_ref(lp)), Some(true));
+                    assert!(bullet.set_no_physics(&mut game.at(lp), false));
+                    assert_eq!(bullet.no_physics(&game.at_ref(lp)), Some(false));
+                    assert!(bullet.set_no_physics(&mut game.at(lp), true));
+                    assert_eq!(bullet.no_physics(&game.at_ref(lp)), Some(true));
 
-                // An arrow and a trident write their synced flag with it.
-                let mut arrow = Projectile::new(
-                    ProjectileKind::Arrow {
-                        base_damage: 2.0,
-                        critical: false,
-                        effect: None,
-                    },
-                    Vec3::ZERO,
-                    None,
-                );
-                arrow.core.id = game.take_entity_id();
-                let arrow_id = arrow.core.id;
-                lp.common.lv.entities.projectiles.push(arrow);
-                let arrow = game.entity(lp, arrow_id).unwrap();
-                assert!(arrow.set_no_physics(&mut game.at(lp), true));
-                assert_eq!(arrow.no_physics(&game.at_ref(lp)), Some(true));
-                assert!(lp.common.lv.entities.projectiles[0].needs_sync);
-
-                let trident_id = game.take_entity_id();
-                lp.common.lv.entities.tridents.push(ThrownTrident::remote(
-                    trident_id,
-                    Vec3::ZERO,
-                    0.0,
-                    0.0,
-                ));
-                let trident_id = lp.common.lv.entities.tridents[0].core.id;
-                let trident = game.entity(lp, trident_id).unwrap();
-                assert!(trident.set_no_physics(&mut game.at(lp), true));
-                assert_eq!(trident.no_physics(&game.at_ref(lp)), Some(true));
-                assert!(lp.common.lv.entities.tridents[0].needs_sync);
-
-                // An armor stand takes it, and recomputes it on a load.
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(ArmorStand::new(44, Vec3::ZERO, 0.0));
-                let stand = game.entity(lp, 44).unwrap();
-                assert!(stand.set_no_physics(&mut game.at(lp), true));
-                assert_eq!(stand.no_physics(&game.at_ref(lp)), Some(true));
-                let saved = sunrise_sim::entity_nbt::armor_stand_to_nbt(
-                    &lp.common.lv.entities.armor_stands[0],
-                    [1, 2, 3, 4],
-                    None,
-                    &Default::default(),
-                );
-                let loaded = sunrise_sim::entity_nbt::armor_stand_from_nbt(&saved, 44).unwrap();
-                assert!(
-                    !loaded.no_physics(None),
-                    "a stand recomputes the flag on load"
-                );
-
-                // A shulker bullet and the dragon read a constant `true` before;
-                // now their write lands and the read answers it.
-                let mut bullet = Projectile::new(
-                    ProjectileKind::ShulkerBullet {
-                        target: None,
-                        dir: None,
-                        steps: 0,
-                        delta: [0.0; 3],
-                        seed: 0,
-                    },
-                    Vec3::ZERO,
-                    None,
-                );
-                bullet.core.id = game.take_entity_id();
-                let bullet_id = bullet.core.id;
-                lp.common.lv.entities.projectiles.push(bullet);
-                let bullet = game.entity(lp, bullet_id).unwrap();
-                assert_eq!(bullet.no_physics(&game.at_ref(lp)), Some(true));
-                assert!(bullet.set_no_physics(&mut game.at(lp), false));
-                assert_eq!(bullet.no_physics(&game.at_ref(lp)), Some(false));
-                assert!(bullet.set_no_physics(&mut game.at(lp), true));
-                assert_eq!(bullet.no_physics(&game.at_ref(lp)), Some(true));
-
-                let mut dragon =
-                    sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
-                dragon.id = game.take_entity_id();
-                let dragon_id = dragon.id;
-                lp.common.lv.entities.dragon.replace(dragon);
-                let dragon = game.entity(lp, dragon_id).unwrap();
-                assert_eq!(dragon.no_physics(&game.at_ref(lp)), Some(true));
-                assert!(dragon.set_no_physics(&mut game.at(lp), false));
-                assert_eq!(dragon.no_physics(&game.at_ref(lp)), Some(false));
+                    let mut dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
+                        Vec3::ZERO,
+                        0.0,
+                        0,
+                    );
+                    dragon.id = game.take_entity_id();
+                    let dragon_id = dragon.id;
+                    lp.common.lv.entities.dragon.replace(dragon);
+                    let dragon = game.entity(lp, dragon_id).unwrap();
+                    assert_eq!(dragon.no_physics(&game.at_ref(lp)), Some(true));
+                    assert!(dragon.set_no_physics(&mut game.at(lp), false));
+                    assert_eq!(dragon.no_physics(&game.at_ref(lp)), Some(false));
+                })
             });
         });
     }

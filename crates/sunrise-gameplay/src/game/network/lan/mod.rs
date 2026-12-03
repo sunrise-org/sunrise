@@ -6274,282 +6274,284 @@ pub(in crate::game) mod merchant_packet_tests {
                 rx.try_iter().for_each(drop);
 
                 let at = [0.5, 4.0, 0.5];
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                let console_body = Box::new(sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     Vec3::new(at[0], at[1], at[2]),
-                )));
-                bind_local_player(game, lp, 300, 3);
-                lp.common.lv.entities.mobs[0].ambient_timer = 0;
-                lp.common.lv.entities.mobs[0].random = LegacyRandom::new(42);
-                let mut random = LegacyRandom::new(42);
-                let pitch = (random.next_float() - random.next_float()) * 0.2 + 1.0;
-                if buyer_first {
-                    // The yes/no voice consumes the first pitch pair, then hurt consumes the second.
-                    random.next_float();
-                    random.next_float();
-                }
-                let record = || {
-                    let mut actual = Vec::new();
-                    for out in rx.try_iter() {
-                        let sunrise_sim::lan::Out::Packet(body) = out else {
-                            continue;
-                        };
-                        let mut reader = sunrise_protocol::buf::Reader::new(&body);
-                        let id = reader.varint().unwrap();
-                        match Clientbound::decode(id, reader.rest()).unwrap() {
-                            Clientbound::MerchantOffers(packet) => {
-                                let offer = &packet.offers[0];
-                                actual.push(format!(
-                                    "offer:{}",
-                                    offer.cost_a.count + offer.special_price
-                                ));
-                            }
-                            Clientbound::EntityEvent(packet)
-                                if packet.id == 77 && packet.event == 13 =>
-                            {
-                                actual.push("entity:13".to_owned());
-                            }
-                            Clientbound::DamageEvent(packet) if packet.id == 77 => {
-                                actual.push("damage".to_owned());
-                            }
-                            Clientbound::Sound(packet)
-                                if packet.sound.1.as_ref().is_some_and(|(name, _)| {
-                                    name == "minecraft:entity.villager.no"
-                                }) =>
-                            {
-                                assert_eq!(packet.pitch.to_bits(), pitch.to_bits());
-                                actual.push("no".to_owned());
-                            }
-                            Clientbound::Sound(packet)
-                                if packet.sound.1.as_ref().is_some_and(|(name, _)| {
-                                    name == "minecraft:entity.villager.hurt"
-                                }) =>
-                            {
-                                actual.push("sound".to_owned());
-                            }
-                            Clientbound::ContainerSetSlot(packet)
-                                if packet.container == merchant_window =>
-                            {
-                                assert_eq!(packet.slot, 2, "only the result slot changed");
-                                assert!(packet.item.is_none());
-                                actual.push("result:empty".to_owned());
-                            }
-                            Clientbound::ContainerSetContent(packet)
-                                if packet.container == merchant_window =>
-                            {
-                                panic!("a price refresh must not send another player's inventory");
-                            }
-                            _ => {}
-                        }
+                ));
+                game.with_console_body(lp, console_body, |game, lp| {
+                    bind_local_player(game, lp, 300, 3);
+                    lp.common.lv.entities.mobs[0].ambient_timer = 0;
+                    lp.common.lv.entities.mobs[0].random = LegacyRandom::new(42);
+                    let mut random = LegacyRandom::new(42);
+                    let pitch = (random.next_float() - random.next_float()) * 0.2 + 1.0;
+                    if buyer_first {
+                        // The yes/no voice consumes the first pitch pair, then hurt consumes the second.
+                        random.next_float();
+                        random.next_float();
                     }
-                    actual
-                };
-                let other_hit = |game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, amount| {
-                    assert_eq!(
-                        game.hurt_by_player(lp, 0, amount, Damage::player(at)),
-                        (true, false)
-                    );
-                };
-                let buyer_hit = |game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, amount| {
-                    assert_eq!(
-                        game.as_player(lp, 1, |g, lp| g.hurt_by_player(lp, 0, amount, Damage::player(at))),
-                        Some((true, false))
-                    );
-                };
-                if case.starts_with("sound-replaces-") {
-                    let buyer = game.server_player(lp, 2).expect("buyer player handle");
-                    let abort = case.ends_with("-abort");
-                    let mods = vec![mod_api::ModEntry::new(
-                        "replace_on_trade_voice",
-                        Box::new(ReplaceOnTradeVoice { buyer, abort }),
-                    )]
-                    .into();
-                    mod_platform::testing::with_mods(mods, || {
-                        if case.starts_with("sound-replaces-suspended-menu") {
-                            let mut inner = sunrise_gameplay_common::game::server_side::native_item_places::tests::guest(2);
-                            inner.dimension = "minecraft:overworld".into();
-                            game.server.lan.as_mut().unwrap().hub.guests.push(inner);
-                            game.as_player(lp, 1, |game, lp| {
-                                game.as_player(lp, 2, |game, lp| {
-                                    // A player-owned event (such as a cloud) can refresh prices
-                                    // even when that player isn't the current actor.
-                                    sunrise_sim::mobs::villager::ext_mut(&mut lp.common.lv.entities.mobs[0])
-                                        .gossips
-                                        .add(
-                                            [0, 0, 0, 2],
-                                            sunrise_sim::gossip::GossipType::MinorNegative,
-                                            sunrise_sim::gossip::REPUTATION_CHANGE_PER_EVENT,
+                    let record = || {
+                        let mut actual = Vec::new();
+                        for out in rx.try_iter() {
+                            let sunrise_sim::lan::Out::Packet(body) = out else {
+                                continue;
+                            };
+                            let mut reader = sunrise_protocol::buf::Reader::new(&body);
+                            let id = reader.varint().unwrap();
+                            match Clientbound::decode(id, reader.rest()).unwrap() {
+                                Clientbound::MerchantOffers(packet) => {
+                                    let offer = &packet.offers[0];
+                                    actual.push(format!(
+                                        "offer:{}",
+                                        offer.cost_a.count + offer.special_price
+                                    ));
+                                }
+                                Clientbound::EntityEvent(packet)
+                                    if packet.id == 77 && packet.event == 13 =>
+                                {
+                                    actual.push("entity:13".to_owned());
+                                }
+                                Clientbound::DamageEvent(packet) if packet.id == 77 => {
+                                    actual.push("damage".to_owned());
+                                }
+                                Clientbound::Sound(packet)
+                                    if packet.sound.1.as_ref().is_some_and(|(name, _)| {
+                                        name == "minecraft:entity.villager.no"
+                                    }) =>
+                                {
+                                    assert_eq!(packet.pitch.to_bits(), pitch.to_bits());
+                                    actual.push("no".to_owned());
+                                }
+                                Clientbound::Sound(packet)
+                                    if packet.sound.1.as_ref().is_some_and(|(name, _)| {
+                                        name == "minecraft:entity.villager.hurt"
+                                    }) =>
+                                {
+                                    actual.push("sound".to_owned());
+                                }
+                                Clientbound::ContainerSetSlot(packet)
+                                    if packet.container == merchant_window =>
+                                {
+                                    assert_eq!(packet.slot, 2, "only the result slot changed");
+                                    assert!(packet.item.is_none());
+                                    actual.push("result:empty".to_owned());
+                                }
+                                Clientbound::ContainerSetContent(packet)
+                                    if packet.container == merchant_window =>
+                                {
+                                    panic!("a price refresh must not send another player's inventory");
+                                }
+                                _ => {}
+                            }
+                        }
+                        actual
+                    };
+                    let other_hit = |game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, amount| {
+                        assert_eq!(
+                            game.hurt_by_player(lp, 0, amount, Damage::player(at)),
+                            (true, false)
+                        );
+                    };
+                    let buyer_hit = |game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, amount| {
+                        assert_eq!(
+                            game.as_player(lp, 1, |g, lp| g.hurt_by_player(lp, 0, amount, Damage::player(at))),
+                            Some((true, false))
+                        );
+                    };
+                    if case.starts_with("sound-replaces-") {
+                        let buyer = game.server_player(lp, 2).expect("buyer player handle");
+                        let abort = case.ends_with("-abort");
+                        let mods = vec![mod_api::ModEntry::new(
+                            "replace_on_trade_voice",
+                            Box::new(ReplaceOnTradeVoice { buyer, abort }),
+                        )]
+                        .into();
+                        mod_platform::testing::with_mods(mods, || {
+                            if case.starts_with("sound-replaces-suspended-menu") {
+                                let mut inner = sunrise_gameplay_common::game::server_side::native_item_places::tests::guest(2);
+                                inner.dimension = "minecraft:overworld".into();
+                                game.server.lan.as_mut().unwrap().hub.guests.push(inner);
+                                game.as_player(lp, 1, |game, lp| {
+                                    game.as_player(lp, 2, |game, lp| {
+                                        // A player-owned event (such as a cloud) can refresh prices
+                                        // even when that player isn't the current actor.
+                                        sunrise_sim::mobs::villager::ext_mut(&mut lp.common.lv.entities.mobs[0])
+                                            .gossips
+                                            .add(
+                                                [0, 0, 0, 2],
+                                                sunrise_sim::gossip::GossipType::MinorNegative,
+                                                sunrise_sim::gossip::REPUTATION_CHANGE_PER_EVENT,
+                                            );
+                                        game.lan_merchant_reputation(lp,
+                                            77,
+                                            Some([0, 0, 0, 2]),
+                                            TradeFeedback::AtHurt(Some(1.0)),
                                         );
-                                    game.lan_merchant_reputation(lp,
-                                        77,
-                                        Some([0, 0, 0, 2]),
-                                        TradeFeedback::AtHurt(Some(1.0)),
-                                    );
+                                    })
+                                    .unwrap();
                                 })
                                 .unwrap();
-                            })
-                            .unwrap();
-                        } else {
-                            buyer_hit(game, lp, 1.0);
-                        }
-                    });
-                    let host = game.server.lan.as_ref().unwrap();
-                    let buyer = host.hub.guest(1).unwrap();
-                    let emeralds = buyer
-                        .inventory
-                        .iter()
-                        .flatten()
-                        .filter(|item| item.item.as_ref() == "minecraft:emerald")
-                        .map(|item| item.count)
-                        .sum::<u32>();
-                    let (offers, contents) = packets(&rx);
-                    if abort {
-                        assert!(
-                            buyer.menu.is_none(),
-                            "the aborted replacement did not remain open"
-                        );
-                        assert_eq!(
-                            emeralds, 0,
-                            "aborting did not duplicate the payment into inventory"
-                        );
-                        assert_eq!(
-                            buyer.carried.as_ref().unwrap().count,
-                            3,
-                            "the old cursor was restored"
-                        );
-                        let gm = host.menus[&1]
-                            .merchant
-                            .as_ref()
-                            .expect("merchant restored on abort");
-                        assert_eq!(gm.window, merchant_window);
-                        assert_eq!(gm.slots[0].as_ref().unwrap().count, 4);
-                        assert!(
-                            gm.slots[2].is_none(),
-                            "the hit's earlier reprice still applies"
-                        );
-                        assert!(
-                            contents.is_empty(),
-                            "no tentative replacement snapshot escaped"
-                        );
-                        assert_eq!(
-                            offers.len(),
-                            1,
-                            "the restored merchant window still receives its reprice"
-                        );
-                        assert_eq!(offers[0].container, merchant_window);
-                        return;
-                    }
-                    let replacement = buyer.menu.as_ref().expect("sound hook opened a new window");
-                    assert_ne!(replacement.window, merchant_window);
-                    assert!(
-                        host.menus[&1].merchant.is_none(),
-                        "the old merchant window was retired"
-                    );
-                    assert_eq!(emeralds, 4, "the payment went back to the buyer");
-                    assert!(offers.is_empty(), "no offer packet for the retired window");
-                    let content = contents
-                        .iter()
-                        .find(|packet| packet.container == replacement.window)
-                        .expect("replacement inventory snapshot");
-                    let emerald = host
-                        .hub
-                        .registry_id("minecraft:item", "minecraft:emerald")
-                        .unwrap();
-                    assert_eq!(
-                        content.items[9..]
+                            } else {
+                                buyer_hit(game, lp, 1.0);
+                            }
+                        });
+                        let host = game.server.lan.as_ref().unwrap();
+                        let buyer = host.hub.guest(1).unwrap();
+                        let emeralds = buyer
+                            .inventory
                             .iter()
                             .flatten()
-                            .filter(|item| item.item == emerald)
+                            .filter(|item| item.item.as_ref() == "minecraft:emerald")
                             .map(|item| item.count)
-                            .sum::<i32>(),
-                        4
-                    );
-                    return;
-                }
-                // Use two accepted hits in one turn with no flush or tick between them.
-                if buyer_first {
-                    buyer_hit(game, lp, 1.0);
-                    other_hit(game, lp, 3.0);
-                } else {
-                    other_hit(game, lp, 1.0);
-                    buyer_hit(game, lp, 3.0);
-                }
-                assert_eq!(lp.common.lv.entities.mobs[0].ambient_timer, -80);
-                assert_eq!(
-                    lp.common.lv.entities.mobs[0].random.clone().next_long(),
-                    random.next_long()
-                );
-                let mut actual = record();
-                assert!(!actual.iter().any(|event| event == "result:empty"));
-                game.lan_flush_effects(lp);
-                assert!(
-                    record().is_empty(),
-                    "no hurt or slot packet waited for the effects flush"
-                );
-                game.lan_merchant_tick(lp);
-                let sync = record();
-                assert_eq!(
-                    sync,
-                    ["result:empty"],
-                    "the result must reach the client at menu broadcast"
-                );
-                actual.extend(sync);
-                game.lan_merchant_tick(lp);
-                assert!(record().is_empty(), "an unchanged result is not resent");
-                let hub = &game.server.lan.as_ref().unwrap().hub;
-                assert_eq!(hub.guests[0].carried.as_ref().unwrap().count, 3);
-                let gm = game.server.lan.as_ref().unwrap().menus[&1]
-                    .merchant
-                    .as_ref()
-                    .unwrap();
-                assert!(
-                    gm.slots[2].is_none(),
-                    "the buyer cannot afford the refreshed offer"
-                );
-                assert_eq!(
-                    gm.slots[0].as_ref().unwrap().count,
-                    4,
-                    "payment stayed in the menu"
-                );
-                let kind = lp.common.lv.entities.mobs[0].kind.clone();
-                lp.common.lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(78, kind.clone(), Vec3::new(1.0, 4.0, 1.0), 0.0));
-                lp.common.lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(79, kind, Vec3::new(1.5, 4.0, 1.0), 0.0));
-                game.admit_new_mobs(lp, 0);
-                assert!(game.mob_hits_mob(lp, 77, 5.0, Damage::mob(78, at)));
-                assert!(!game.mob_hits_mob(lp, 77, 2.0, Damage::mob(79, at)));
-                assert!(game.mob_hits_mob(lp, 77, 7.0, Damage::mob(78, at)));
-                bind_local_player(game, lp, 300, 5);
-                assert_eq!(
-                    game.hurt_by_player(lp, 0, 1000.0, Damage::player(at)),
-                    (true, true)
-                );
-                game.lan_flush_effects(lp);
-                actual.extend(record());
-                let expected = match std::env::var_os("SUNRISE_REPUTATION_ORACLE") {
-                    Some(oracle) => std::fs::read_to_string(oracle)
-                        .unwrap()
-                        .lines()
-                        .find_map(|line| {
-                            line.strip_prefix(if buyer_first {
-                                "hurt_order_buyer "
-                            } else {
-                                "hurt_order "
-                            })
-                        })
-                        .unwrap()
-                        .to_owned(),
-                    None if buyer_first => {
-                        "no,offer:9,entity:13,damage,sound,entity:13,result:empty".to_owned()
+                            .sum::<u32>();
+                        let (offers, contents) = packets(&rx);
+                        if abort {
+                            assert!(
+                                buyer.menu.is_none(),
+                                "the aborted replacement did not remain open"
+                            );
+                            assert_eq!(
+                                emeralds, 0,
+                                "aborting did not duplicate the payment into inventory"
+                            );
+                            assert_eq!(
+                                buyer.carried.as_ref().unwrap().count,
+                                3,
+                                "the old cursor was restored"
+                            );
+                            let gm = host.menus[&1]
+                                .merchant
+                                .as_ref()
+                                .expect("merchant restored on abort");
+                            assert_eq!(gm.window, merchant_window);
+                            assert_eq!(gm.slots[0].as_ref().unwrap().count, 4);
+                            assert!(
+                                gm.slots[2].is_none(),
+                                "the hit's earlier reprice still applies"
+                            );
+                            assert!(
+                                contents.is_empty(),
+                                "no tentative replacement snapshot escaped"
+                            );
+                            assert_eq!(
+                                offers.len(),
+                                1,
+                                "the restored merchant window still receives its reprice"
+                            );
+                            assert_eq!(offers[0].container, merchant_window);
+                            return;
+                        }
+                        let replacement = buyer.menu.as_ref().expect("sound hook opened a new window");
+                        assert_ne!(replacement.window, merchant_window);
+                        assert!(
+                            host.menus[&1].merchant.is_none(),
+                            "the old merchant window was retired"
+                        );
+                        assert_eq!(emeralds, 4, "the payment went back to the buyer");
+                        assert!(offers.is_empty(), "no offer packet for the retired window");
+                        let content = contents
+                            .iter()
+                            .find(|packet| packet.container == replacement.window)
+                            .expect("replacement inventory snapshot");
+                        let emerald = host
+                            .hub
+                            .registry_id("minecraft:item", "minecraft:emerald")
+                            .unwrap();
+                        assert_eq!(
+                            content.items[9..]
+                                .iter()
+                                .flatten()
+                                .filter(|item| item.item == emerald)
+                                .map(|item| item.count)
+                                .sum::<i32>(),
+                            4
+                        );
+                        return;
                     }
-                    None => "entity:13,damage,sound,offer:9,entity:13,result:empty".to_owned(),
-                };
-                assert_eq!(actual.join(","), expected);
+                    // Use two accepted hits in one turn with no flush or tick between them.
+                    if buyer_first {
+                        buyer_hit(game, lp, 1.0);
+                        other_hit(game, lp, 3.0);
+                    } else {
+                        other_hit(game, lp, 1.0);
+                        buyer_hit(game, lp, 3.0);
+                    }
+                    assert_eq!(lp.common.lv.entities.mobs[0].ambient_timer, -80);
+                    assert_eq!(
+                        lp.common.lv.entities.mobs[0].random.clone().next_long(),
+                        random.next_long()
+                    );
+                    let mut actual = record();
+                    assert!(!actual.iter().any(|event| event == "result:empty"));
+                    game.lan_flush_effects(lp);
+                    assert!(
+                        record().is_empty(),
+                        "no hurt or slot packet waited for the effects flush"
+                    );
+                    game.lan_merchant_tick(lp);
+                    let sync = record();
+                    assert_eq!(
+                        sync,
+                        ["result:empty"],
+                        "the result must reach the client at menu broadcast"
+                    );
+                    actual.extend(sync);
+                    game.lan_merchant_tick(lp);
+                    assert!(record().is_empty(), "an unchanged result is not resent");
+                    let hub = &game.server.lan.as_ref().unwrap().hub;
+                    assert_eq!(hub.guests[0].carried.as_ref().unwrap().count, 3);
+                    let gm = game.server.lan.as_ref().unwrap().menus[&1]
+                        .merchant
+                        .as_ref()
+                        .unwrap();
+                    assert!(
+                        gm.slots[2].is_none(),
+                        "the buyer cannot afford the refreshed offer"
+                    );
+                    assert_eq!(
+                        gm.slots[0].as_ref().unwrap().count,
+                        4,
+                        "payment stayed in the menu"
+                    );
+                    let kind = lp.common.lv.entities.mobs[0].kind.clone();
+                    lp.common.lv
+                        .entities
+                        .mobs
+                        .push(Mob::new(78, kind.clone(), Vec3::new(1.0, 4.0, 1.0), 0.0));
+                    lp.common.lv
+                        .entities
+                        .mobs
+                        .push(Mob::new(79, kind, Vec3::new(1.5, 4.0, 1.0), 0.0));
+                    game.admit_new_mobs(lp, 0);
+                    assert!(game.mob_hits_mob(lp, 77, 5.0, Damage::mob(78, at)));
+                    assert!(!game.mob_hits_mob(lp, 77, 2.0, Damage::mob(79, at)));
+                    assert!(game.mob_hits_mob(lp, 77, 7.0, Damage::mob(78, at)));
+                    bind_local_player(game, lp, 300, 5);
+                    assert_eq!(
+                        game.hurt_by_player(lp, 0, 1000.0, Damage::player(at)),
+                        (true, true)
+                    );
+                    game.lan_flush_effects(lp);
+                    actual.extend(record());
+                    let expected = match std::env::var_os("SUNRISE_REPUTATION_ORACLE") {
+                        Some(oracle) => std::fs::read_to_string(oracle)
+                            .unwrap()
+                            .lines()
+                            .find_map(|line| {
+                                line.strip_prefix(if buyer_first {
+                                    "hurt_order_buyer "
+                                } else {
+                                    "hurt_order "
+                                })
+                            })
+                            .unwrap()
+                            .to_owned(),
+                        None if buyer_first => {
+                            "no,offer:9,entity:13,damage,sound,entity:13,result:empty".to_owned()
+                        }
+                        None => "entity:13,damage,sound,offer:9,entity:13,result:empty".to_owned(),
+                    };
+                    assert_eq!(actual.join(","), expected);
+                })
             });
         });
     }

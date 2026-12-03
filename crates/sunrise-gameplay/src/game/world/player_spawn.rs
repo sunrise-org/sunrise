@@ -3,12 +3,13 @@
 use super::*;
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn spawn_player(
+    /// The player's body once its spawn area is lit; `None` while it is not.
+    pub(in crate::game) fn prepare_spawn_body(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-    ) -> Result<()> {
+    ) -> Result<Option<Box<PlayerMotion>>> {
         if lp.common.pl.player.is_some() || !self.common.is_logical_server() {
-            return Ok(());
+            return Ok(None);
         }
         let saved = self
             .common
@@ -26,14 +27,14 @@ impl crate::game::ServerGame<'_> {
             let (cx, cz) = ((p.x.floor() as i32) >> 4, (p.z.floor() as i32) >> 4);
             lp.lv.streaming.center = (cx, cz);
             if !(-1..=1).all(|dz| (-1..=1).all(|dx| lp.lv.streaming.is_lit(cx + dx, cz + dz))) {
-                return Ok(());
+                return Ok(None);
             }
             self.common.level.position = None;
             p
         } else if lp.common.pl.spawn.is_none() || self.server.player_spawn.is_some() {
             // A new world: its spawn, then the first player around it.
             if lp.common.pl.spawn.is_none() && !self.try_initialize_world_spawn(lp, false)? {
-                return Ok(());
+                return Ok(None);
             }
             let s = self
                 .common
@@ -42,7 +43,7 @@ impl crate::game::ServerGame<'_> {
                 .unwrap_or_default()
                 .map(|v| v.floor() as i32);
             let Some(feet) = self.find_player_spawn(lp, s)? else {
-                return Ok(());
+                return Ok(None);
             };
             feet
         } else {
@@ -50,7 +51,7 @@ impl crate::game::ServerGame<'_> {
             let (cx, cz) = ((s.x.floor() as i32) >> 4, (s.z.floor() as i32) >> 4);
             lp.lv.streaming.center = (cx, cz);
             if !(-1..=1).all(|dz| (-1..=1).all(|dx| lp.lv.streaming.is_lit(cx + dx, cz + dz))) {
-                return Ok(());
+                return Ok(None);
             }
             let column = [s.x.floor() as i32, s.y.floor() as i32, s.z.floor() as i32];
             if self.common.level.world_spawn == Some(column) {
@@ -58,7 +59,7 @@ impl crate::game::ServerGame<'_> {
                 // around the world spawn, not its exact column; its candidates'
                 // chunks load first.
                 let Some(feet) = self.find_player_spawn(lp, column)? else {
-                    return Ok(());
+                    return Ok(None);
                 };
                 feet
             } else {
@@ -98,12 +99,18 @@ impl crate::game::ServerGame<'_> {
         lp.common.pl.hook.discard();
         lp.common.pl.player_attachments.retire();
         self.common.resident_entities.local_player.renew();
-        lp.common.pl.player = Some(Box::new(player));
+        Ok(Some(Box::new(player)))
+    }
+
+    /// What follows the body's installation: its equipment, eye height and the clock.
+    pub(in crate::game) fn finish_spawn_settle(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         self.bind_local_player_residency(lp);
         self.apply_equipment(lp);
         lp.common.pl.eye = 1.62;
         self.common.clock.reset();
-        Ok(())
     }
 }
 

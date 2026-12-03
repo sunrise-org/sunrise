@@ -2450,28 +2450,29 @@ pub(in crate::game) mod forced_respawn_tests {
 
         with_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(5.5, 64.0, 5.5),
-                )));
-                game.build_registries();
-                game.set_allow_commands(true);
-                lp.common
-                    .lv
-                    .world
-                    .chunks
-                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                game.server.chat_capture = Some(Vec::new());
+                let console_body =
+                    Box::new(PlayerMotion::new(game.motion, Vec3::new(5.5, 64.0, 5.5)));
+                game.with_console_body(lp, console_body, |game, lp| {
+                    game.build_registries();
+                    game.set_allow_commands(true);
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                    game.server.chat_capture = Some(Vec::new());
 
-                assert!(game.run_command(lp, "setworldspawn 5 64 5 270 120"));
-                assert_eq!(game.level.world_spawn_angle, [-90.0, 90.0]);
-                let expected = Text::translate(
-                    "commands.setworldspawn.success",
-                    &["5", "64", "5", "-90.0", "90.0", "minecraft:overworld"].map(Text::literal),
-                );
-                let lines = game.server.chat_capture.take().unwrap();
-                assert_eq!(lines.len(), 1);
-                assert_eq!(lines[0].plain(), expected.plain());
+                    assert!(game.run_command(lp, "setworldspawn 5 64 5 270 120"));
+                    assert_eq!(game.level.world_spawn_angle, [-90.0, 90.0]);
+                    let expected = Text::translate(
+                        "commands.setworldspawn.success",
+                        &["5", "64", "5", "-90.0", "90.0", "minecraft:overworld"]
+                            .map(Text::literal),
+                    );
+                    let lines = game.server.chat_capture.take().unwrap();
+                    assert_eq!(lines.len(), 1);
+                    assert_eq!(lines[0].plain(), expected.plain());
+                })
             });
         });
     }
@@ -2498,51 +2499,55 @@ mod persistent_component_tests {
         sunrise_protocol::item::custom::install(1000, vec!["example:marker".into()]).unwrap();
         crate::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                let console_body = Box::new(sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     sunrise_core::geometry::Vec3::ZERO,
-                )));
-                game.build_registries();
-                game.build_registries();
-                game.ui.registries.permission = 4;
-                assert_eq!(
-                    game.ui
-                        .registries
-                        .persistent_components
-                        .iter()
-                        .filter(|id| *id == "example:marker")
-                        .count(),
-                    1
-                );
-                let mut suggestions =
-                    sunrise_command::SuggestionsBuilder::new("minecraft:apple[example:", 0);
-                sunrise_command::item::suggest_stack(&mut suggestions, &game.ui.registries);
-                assert!(
-                    suggestions
-                        .out
-                        .iter()
-                        .any(|entry| entry.text == "example:marker=")
-                );
-                assert!(game.run_command(lp, "give @s minecraft:apple[example:marker={probe:1}]"));
-                let item = lp
-                    .common
-                    .pl
-                    .inventory
-                    .iter()
-                    .flatten()
-                    .find(|item| &*item.item == "minecraft:apple")
-                    .unwrap();
-                assert_eq!(
-                    item.data().and_then(|data| data.other("example:marker")),
-                    Some(&sunrise_core::nbt::Tag::compound([(
-                        "probe",
-                        sunrise_core::nbt::Tag::Int(1)
-                    )]))
-                );
-                assert!(!game.run_command(
-                    lp,
-                    "give @s minecraft:apple[minecraft:creative_slot_lock={}]"
                 ));
+                game.with_console_body(lp, console_body, |game, lp| {
+                    game.build_registries();
+                    game.build_registries();
+                    game.ui.registries.permission = 4;
+                    assert_eq!(
+                        game.ui
+                            .registries
+                            .persistent_components
+                            .iter()
+                            .filter(|id| *id == "example:marker")
+                            .count(),
+                        1
+                    );
+                    let mut suggestions =
+                        sunrise_command::SuggestionsBuilder::new("minecraft:apple[example:", 0);
+                    sunrise_command::item::suggest_stack(&mut suggestions, &game.ui.registries);
+                    assert!(
+                        suggestions
+                            .out
+                            .iter()
+                            .any(|entry| entry.text == "example:marker=")
+                    );
+                    assert!(
+                        game.run_command(lp, "give @s minecraft:apple[example:marker={probe:1}]")
+                    );
+                    let item = lp
+                        .common
+                        .pl
+                        .inventory
+                        .iter()
+                        .flatten()
+                        .find(|item| &*item.item == "minecraft:apple")
+                        .unwrap();
+                    assert_eq!(
+                        item.data().and_then(|data| data.other("example:marker")),
+                        Some(&sunrise_core::nbt::Tag::compound([(
+                            "probe",
+                            sunrise_core::nbt::Tag::Int(1)
+                        )]))
+                    );
+                    assert!(!game.run_command(
+                        lp,
+                        "give @s minecraft:apple[minecraft:creative_slot_lock={}]"
+                    ));
+                })
             });
         });
     }

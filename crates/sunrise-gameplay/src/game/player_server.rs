@@ -249,6 +249,64 @@ impl crate::game::ServerGame<'_> {
         lp.common.pl.player = None;
     }
 
+    fn install_console_body(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        body: Box<sunrise_sim::motion::PlayerMotion>,
+    ) {
+        assert!(
+            lp.pl.lan_acting.is_none(),
+            "a console body is leased outside a player action"
+        );
+        assert!(
+            lp.common.pl.player.is_none(),
+            "the console already holds a body"
+        );
+        lp.common.pl.player = Some(body);
+        self.server.console_lease_depth += 1;
+    }
+
+    /// Runs `f` with `body` installed as the console's, and retires it on return, error and unwind.
+    pub(in crate::game) fn with_console_body<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        body: Box<sunrise_sim::motion::PlayerMotion>,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
+    ) -> R {
+        self.install_console_body(lp, body);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, lp)));
+        self.server_remove_local_player_body(lp);
+        self.server.console_lease_depth -= 1;
+        match result {
+            Ok(result) => result,
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
+    }
+
+    /// Installs `body` as the console's for the rest of a test fixture's life, replacing any held one.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn hold_console_body(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        body: Box<sunrise_sim::motion::PlayerMotion>,
+    ) {
+        lp.common.pl.player = Some(body);
+        self.server.console_lease_depth = self.server.console_lease_depth.max(1);
+    }
+
+    /// A body in the console's place outside a lease, with no guest acting, is a bug.
+    pub(in crate::game) fn debug_assert_console_lease(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) {
+        debug_assert!(
+            lp.common.pl.player.is_none()
+                || lp.pl.lan_acting.is_some()
+                || self.server.console_lease_depth > 0,
+            "the console holds a body outside a lease"
+        );
+    }
+
     pub(in crate::game) fn server_bind_local_player_residency(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

@@ -181,36 +181,38 @@ pub(crate) mod tests {
             }
 
             let at = Vec3::new(4.5, 200.0, 4.5);
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, at)));
-            let player = game.take_entity_id();
-            bind_local_player(game, lp, player, 42);
-            let Some(Target::Mob(cow)) = game
-                .summon_with_nbt(lp, "minecraft:cow", at.components(), "{}")
-                .unwrap()
-            else {
-                panic!("the cow is live");
-            };
-            let doses = Arc::new(Mutex::new(Vec::new()));
-            let mods = [mod_api::ModEntry::new(
-                "cloud-doses",
-                Box::new(ObserveDoses(doses.clone())),
-            )];
-            mod_platform::testing::with_mods(Arc::from(mods), || game.tick_potion_clouds(lp));
-            let expected: Vec<Dose> = [player, cow]
-                .into_iter()
-                .flat_map(|id| {
-                    [
-                        (id, Some("minecraft:poison".into()), 225, true, false, true),
-                        (id, Some("minecraft:poison".into()), 30, false, true, false),
-                    ]
-                })
-                .collect();
-            assert_eq!(*doses.lock().unwrap(), expected);
+            let console_body = Box::new(PlayerMotion::new(game.motion, at));
+            game.with_console_body(lp, console_body, |game, lp| {
+                let player = game.take_entity_id();
+                bind_local_player(game, lp, player, 42);
+                let Some(Target::Mob(cow)) = game
+                    .summon_with_nbt(lp, "minecraft:cow", at.components(), "{}")
+                    .unwrap()
+                else {
+                    panic!("the cow is live");
+                };
+                let doses = Arc::new(Mutex::new(Vec::new()));
+                let mods = [mod_api::ModEntry::new(
+                    "cloud-doses",
+                    Box::new(ObserveDoses(doses.clone())),
+                )];
+                mod_platform::testing::with_mods(Arc::from(mods), || game.tick_potion_clouds(lp));
+                let expected: Vec<Dose> = [player, cow]
+                    .into_iter()
+                    .flat_map(|id| {
+                        [
+                            (id, Some("minecraft:poison".into()), 225, true, false, true),
+                            (id, Some("minecraft:poison".into()), 30, false, true, false),
+                        ]
+                    })
+                    .collect();
+                assert_eq!(*doses.lock().unwrap(), expected);
 
-            let active = lp.common.pl.potion_effects.get("poison").unwrap();
-            let previous = active.hidden.as_ref().unwrap();
-            assert_eq!((active.duration, active.visible), (30, false));
-            assert_eq!((previous.duration, previous.visible), (225, true));
+                let active = lp.common.pl.potion_effects.get("poison").unwrap();
+                let previous = active.hidden.as_ref().unwrap();
+                assert_eq!((active.duration, active.visible), (30, false));
+                assert_eq!((previous.duration, previous.visible), (225, true));
+            })
         })
         });
     }

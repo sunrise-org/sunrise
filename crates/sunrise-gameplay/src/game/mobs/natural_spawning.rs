@@ -3232,10 +3232,10 @@ mod tests {
     ) {
         use std::sync::Arc;
         use sunrise_level::chunk::Chunk;
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            at,
-        )));
+        game.hold_console_body(
+            lp,
+            Box::new(sunrise_sim::motion::PlayerMotion::new(game.motion, at)),
+        );
         for cx in -2..=4 {
             for cz in -2..=4 {
                 let mut chunk = Chunk::empty(cx, cz);

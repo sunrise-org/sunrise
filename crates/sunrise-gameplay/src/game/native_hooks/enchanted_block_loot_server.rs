@@ -77,51 +77,53 @@ pub(in crate::game) mod tests {
                 let origin = sunrise_core::geometry::Vec3::ZERO;
                 let mut host = sunrise_sim::motion::PlayerMotion::new(game.motion, origin);
                 host.entity_id = 7;
-                lp.common.pl.player = Some(Box::new(host));
-                with_mods(mods(None), || {
-                    game.block_loot_at(lp, POS, gravel, None);
-                });
-                lp.common.pl.player = None;
-                assert_eq!(reads.lock().unwrap()[0].entity, Some(7));
-                reads.lock().unwrap().clear();
-
-                assert_eq!(break_gravel(game, lp, gravel, Some(&pick)).0, ROLLS);
-                with_mods(mods(Some(0)), || {
-                    assert!(break_gravel(game, lp, gravel, Some(&pick)).0 < ROLLS / 2);
-                });
-                let first = reads.lock().unwrap().swap_remove(0);
-                assert_eq!(first.level, 3);
-                assert_eq!(first.tool.as_deref(), Some("minecraft:iron_pickaxe"));
-                reads.lock().unwrap().clear();
-
-                with_mods(mods(Some(3)), || {
-                    assert_eq!(break_gravel(game, lp, gravel, None).0, ROLLS);
+                let console_body = Box::new(host);
+                game.with_console_body(lp, console_body, |game, lp| {
+                    with_mods(mods(None), || {
+                        game.block_loot_at(lp, POS, gravel, None);
+                    });
+                    lp.common.pl.player = None;
+                    assert_eq!(reads.lock().unwrap()[0].entity, Some(7));
                     reads.lock().unwrap().clear();
 
-                    lp.common.lv.entities.dropped.clear();
-                    let at = BlockPos::new(POS[0], POS[1], POS[2]);
-                    game.with_level(lp, |_, level, _| level.drop_resources_now(at, gravel));
-                    assert_eq!(
-                        &*lp.common.lv.entities.dropped[0].stack.item,
-                        "minecraft:flint"
-                    );
-                    let level_side = reads.lock().unwrap().swap_remove(0);
-                    assert_eq!(level_side.entity, None);
+                    assert_eq!(break_gravel(game, lp, gravel, Some(&pick)).0, ROLLS);
+                    with_mods(mods(Some(0)), || {
+                        assert!(break_gravel(game, lp, gravel, Some(&pick)).0 < ROLLS / 2);
+                    });
+                    let first = reads.lock().unwrap().swap_remove(0);
+                    assert_eq!(first.level, 3);
+                    assert_eq!(first.tool.as_deref(), Some("minecraft:iron_pickaxe"));
                     reads.lock().unwrap().clear();
 
-                    lp.pl.combat.0.explosion_direct = Some((9, "minecraft:tnt"));
-                    lp.common
-                        .lv
-                        .world
-                        .set(POS[0], POS[1], POS[2], gravel)
-                        .unwrap();
-                    let center = POS.map(|c| f64::from(c) + 0.5);
-                    let blast = crate::game::explosion::BlockInteraction::Destroy;
-                    game.server_explode(lp, center, 4.0, blast, false).unwrap();
-                    lp.pl.combat.0.explosion_direct = None;
-                    let blast = reads.lock().unwrap().swap_remove(0);
-                    assert_eq!((blast.tool, blast.entity), (None, Some(9)));
-                });
+                    with_mods(mods(Some(3)), || {
+                        assert_eq!(break_gravel(game, lp, gravel, None).0, ROLLS);
+                        reads.lock().unwrap().clear();
+
+                        lp.common.lv.entities.dropped.clear();
+                        let at = BlockPos::new(POS[0], POS[1], POS[2]);
+                        game.with_level(lp, |_, level, _| level.drop_resources_now(at, gravel));
+                        assert_eq!(
+                            &*lp.common.lv.entities.dropped[0].stack.item,
+                            "minecraft:flint"
+                        );
+                        let level_side = reads.lock().unwrap().swap_remove(0);
+                        assert_eq!(level_side.entity, None);
+                        reads.lock().unwrap().clear();
+
+                        lp.pl.combat.0.explosion_direct = Some((9, "minecraft:tnt"));
+                        lp.common
+                            .lv
+                            .world
+                            .set(POS[0], POS[1], POS[2], gravel)
+                            .unwrap();
+                        let center = POS.map(|c| f64::from(c) + 0.5);
+                        let blast = crate::game::explosion::BlockInteraction::Destroy;
+                        game.server_explode(lp, center, 4.0, blast, false).unwrap();
+                        lp.pl.combat.0.explosion_direct = None;
+                        let blast = reads.lock().unwrap().swap_remove(0);
+                        assert_eq!((blast.tool, blast.entity), (None, Some(9)));
+                    });
+                })
             });
         });
     }

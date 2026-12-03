@@ -85,145 +85,147 @@ fn the_end_fight_hooks_cancel_answer_and_hear_the_fight() {
                     }),
                     "set up as the End opens"
                 );
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                let console_body = Box::new(PlayerMotion::new(
                     game.common.motion,
                     Vec3::new(0.5, 128.0, 0.5),
-                )));
-                // The chunks `EnderDragonFight.isArenaLoaded` waits for.
-                {
-                    let streaming = &mut lp.lv.streaming;
-                    let world = &mut lp.common.lv.world;
-                    for z in -2..=1 {
-                        for x in -2..=1 {
-                            streaming.insert_remote(world, Chunk::empty(x, z));
+                ));
+                game.with_console_body(lp, console_body, |game, lp| {
+                    // The chunks `EnderDragonFight.isArenaLoaded` waits for.
+                    {
+                        let streaming = &mut lp.lv.streaming;
+                        let world = &mut lp.common.lv.world;
+                        for z in -2..=1 {
+                            for x in -2..=1 {
+                                streaming.insert_remote(world, Chunk::empty(x, z));
+                            }
                         }
                     }
-                }
 
-                // Canceled ticks scan no players, so no dragon is made.
-                log.lock().unwrap().cancel = true;
-                for _ in 0..20 {
-                    game.tick_fight(lp);
-                }
-                assert_eq!(log.lock().unwrap().ticks, 20);
-                assert!(
-                    lp.common.lv.entities.dragon.is_none(),
-                    "a canceled fight makes no dragon"
-                );
-                // `updatePlayers` every 20 ticks, then `findOrCreateDragon`.
-                log.lock().unwrap().cancel = false;
-                for _ in 0..20 {
-                    game.tick_fight(lp);
-                }
-                assert!(
-                    lp.common.lv.entities.dragon.is_some(),
-                    "the fight made its dragon"
-                );
-                let fight = level.dragon_fight(&game.at_ref(lp)).unwrap();
-                assert!(!fight.won && !fight.previously_won);
-                assert_eq!(fight.respawn_stage, None);
-                assert!(
-                    !level.dragon_fight_try_respawn(&mut game.at(lp)),
-                    "no respawn while unwon"
-                );
-
-                // The first win with no answer: vanilla's egg on top of the podium's pillar
-                // (origin to origin + 3), the MOTION_BLOCKING height of the column.
-                let origin = [0, 70, 0];
-                game.set_exit_portal(origin);
-                game.dragon_killed(lp);
-                let egg = BlockPos::new(0, origin[1] + 4, 0);
-                assert_eq!(log.lock().unwrap().wins, [(egg, false)]);
-                assert_eq!(
-                    &*game.block_name_at(lp, [0, egg.y, 0]),
-                    "minecraft:dragon_egg"
-                );
-                let air = game
-                    .common
-                    .pack
-                    .assets
-                    .registry
-                    .default_state("minecraft:air")
-                    .unwrap();
-                let _ = game.level_set(lp, [0, egg.y, 0], air);
-                // A later win places none unless a listener answers.
-                game.dragon_killed(lp);
-                assert_eq!(&*game.block_name_at(lp, [0, egg.y, 0]), "minecraft:air");
-                log.lock().unwrap().answer = Some(true);
-                game.dragon_killed(lp);
-                assert_eq!(
-                    &*game.block_name_at(lp, [0, egg.y, 0]),
-                    "minecraft:dragon_egg"
-                );
-                assert_eq!(log.lock().unwrap().wins[1..], [(egg, true), (egg, true)]);
-                assert_eq!(
-                    level.dragon_fight(&game.at_ref(lp)),
-                    Some(DragonFightState {
-                        won: true,
-                        previously_won: true,
-                        respawn_stage: None,
-                        alive_crystals: game.server.fight.alive_crystals,
-                    })
-                );
-
-                // A crystal on each side of the exit portal: `tryRespawn` starts.
-                let mut ids = Vec::new();
-                for [dx, dz] in [[0, -1], [0, 1], [-1, 0], [1, 0]] {
-                    game.server.next_entity += 1;
-                    ids.push(game.server.next_entity);
-                    let at = Vec3::new(
-                        f64::from(origin[0] + dx * 3) + 0.5,
-                        f64::from(origin[1] + 1),
-                        f64::from(origin[2] + dz * 3) + 0.5,
+                    // Canceled ticks scan no players, so no dragon is made.
+                    log.lock().unwrap().cancel = true;
+                    for _ in 0..20 {
+                        game.tick_fight(lp);
+                    }
+                    assert_eq!(log.lock().unwrap().ticks, 20);
+                    assert!(
+                        lp.common.lv.entities.dragon.is_none(),
+                        "a canceled fight makes no dragon"
                     );
+                    // `updatePlayers` every 20 ticks, then `findOrCreateDragon`.
+                    log.lock().unwrap().cancel = false;
+                    for _ in 0..20 {
+                        game.tick_fight(lp);
+                    }
+                    assert!(
+                        lp.common.lv.entities.dragon.is_some(),
+                        "the fight made its dragon"
+                    );
+                    let fight = level.dragon_fight(&game.at_ref(lp)).unwrap();
+                    assert!(!fight.won && !fight.previously_won);
+                    assert_eq!(fight.respawn_stage, None);
+                    assert!(
+                        !level.dragon_fight_try_respawn(&mut game.at(lp)),
+                        "no respawn while unwon"
+                    );
+
+                    // The first win with no answer: vanilla's egg on top of the podium's pillar
+                    // (origin to origin + 3), the MOTION_BLOCKING height of the column.
+                    let origin = [0, 70, 0];
+                    game.set_exit_portal(origin);
+                    game.dragon_killed(lp);
+                    let egg = BlockPos::new(0, origin[1] + 4, 0);
+                    assert_eq!(log.lock().unwrap().wins, [(egg, false)]);
+                    assert_eq!(
+                        &*game.block_name_at(lp, [0, egg.y, 0]),
+                        "minecraft:dragon_egg"
+                    );
+                    let air = game
+                        .common
+                        .pack
+                        .assets
+                        .registry
+                        .default_state("minecraft:air")
+                        .unwrap();
+                    let _ = game.level_set(lp, [0, egg.y, 0], air);
+                    // A later win places none unless a listener answers.
+                    game.dragon_killed(lp);
+                    assert_eq!(&*game.block_name_at(lp, [0, egg.y, 0]), "minecraft:air");
+                    log.lock().unwrap().answer = Some(true);
+                    game.dragon_killed(lp);
+                    assert_eq!(
+                        &*game.block_name_at(lp, [0, egg.y, 0]),
+                        "minecraft:dragon_egg"
+                    );
+                    assert_eq!(log.lock().unwrap().wins[1..], [(egg, true), (egg, true)]);
+                    assert_eq!(
+                        level.dragon_fight(&game.at_ref(lp)),
+                        Some(DragonFightState {
+                            won: true,
+                            previously_won: true,
+                            respawn_stage: None,
+                            alive_crystals: game.server.fight.alive_crystals,
+                        })
+                    );
+
+                    // A crystal on each side of the exit portal: `tryRespawn` starts.
+                    let mut ids = Vec::new();
+                    for [dx, dz] in [[0, -1], [0, 1], [-1, 0], [1, 0]] {
+                        game.server.next_entity += 1;
+                        ids.push(game.server.next_entity);
+                        let at = Vec3::new(
+                            f64::from(origin[0] + dx * 3) + 0.5,
+                            f64::from(origin[1] + 1),
+                            f64::from(origin[2] + dz * 3) + 0.5,
+                        );
+                        lp.common.lv.entities.crystals.push(Crystal::new(
+                            game.server.next_entity,
+                            at,
+                            false,
+                            0,
+                        ));
+                    }
+                    assert!(level.dragon_fight_try_respawn(&mut game.at(lp)));
+                    assert!(
+                        !level.dragon_fight_try_respawn(&mut game.at(lp)),
+                        "one respawn at a time"
+                    );
+                    assert_eq!(log.lock().unwrap().stages, [DragonRespawnStage::Start]);
+                    let fight = level.dragon_fight(&game.at_ref(lp)).unwrap();
+                    assert_eq!(fight.respawn_stage, Some(DragonRespawnStage::Start));
+                    // Destroying one aborts it, and the listener hears it after.
+                    game.kill_crystal(lp, ids[0]);
+                    let first = BlockPos::new(origin[0], origin[1] + 1, origin[2] - 3);
+                    assert_eq!(log.lock().unwrap().crystals, [(first, true)]);
+                    assert_eq!(
+                        level.dragon_fight(&game.at_ref(lp)).unwrap().respawn_stage,
+                        None
+                    );
+                    assert!(level.dragon_fight_reset_spike_crystals(&mut game.at(lp)));
+
+                    // A crystal destroyed outside the End is no fight's.
+                    let _ = (lp.common.lv.dim() != Dim::Overworld
+                        && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim())
+                    .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok());
+                    assert!(
+                        !level.dragon_fight_reset_spike_crystals(&mut game.at(lp)),
+                        "the End is parked"
+                    );
+                    assert!(
+                        level.dragon_fight(&game.at_ref(lp)).is_some(),
+                        "read while parked"
+                    );
+                    game.server.next_entity += 1;
+                    let stray = game.server.next_entity;
                     lp.common.lv.entities.crystals.push(Crystal::new(
-                        game.server.next_entity,
-                        at,
+                        stray,
+                        Vec3::new(0.5, 64.0, 0.5),
                         false,
                         0,
                     ));
-                }
-                assert!(level.dragon_fight_try_respawn(&mut game.at(lp)));
-                assert!(
-                    !level.dragon_fight_try_respawn(&mut game.at(lp)),
-                    "one respawn at a time"
-                );
-                assert_eq!(log.lock().unwrap().stages, [DragonRespawnStage::Start]);
-                let fight = level.dragon_fight(&game.at_ref(lp)).unwrap();
-                assert_eq!(fight.respawn_stage, Some(DragonRespawnStage::Start));
-                // Destroying one aborts it, and the listener hears it after.
-                game.kill_crystal(lp, ids[0]);
-                let first = BlockPos::new(origin[0], origin[1] + 1, origin[2] - 3);
-                assert_eq!(log.lock().unwrap().crystals, [(first, true)]);
-                assert_eq!(
-                    level.dragon_fight(&game.at_ref(lp)).unwrap().respawn_stage,
-                    None
-                );
-                assert!(level.dragon_fight_reset_spike_crystals(&mut game.at(lp)));
-
-                // A crystal destroyed outside the End is no fight's.
-                let _ = (lp.common.lv.dim() != Dim::Overworld
-                    && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim())
-                .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok());
-                assert!(
-                    !level.dragon_fight_reset_spike_crystals(&mut game.at(lp)),
-                    "the End is parked"
-                );
-                assert!(
-                    level.dragon_fight(&game.at_ref(lp)).is_some(),
-                    "read while parked"
-                );
-                game.server.next_entity += 1;
-                let stray = game.server.next_entity;
-                lp.common.lv.entities.crystals.push(Crystal::new(
-                    stray,
-                    Vec3::new(0.5, 64.0, 0.5),
-                    false,
-                    0,
-                ));
-                game.kill_crystal(lp, stray);
-                assert_eq!(log.lock().unwrap().crystals.len(), 1);
+                    game.kill_crystal(lp, stray);
+                    assert_eq!(log.lock().unwrap().crystals.len(), 1);
+                })
             });
         });
     });

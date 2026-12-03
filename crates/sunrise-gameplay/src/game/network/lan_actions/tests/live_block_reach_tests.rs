@@ -161,54 +161,56 @@ fn issue_6828_host_menus_close_on_live_range_decrease() {
     let mut fixture = crate::game::game_tests::tests::server_game(&mut resources);
     let game = fixture.game_mut();
     game.with_turn(|game, lp| {
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+        let console_body = Box::new(sunrise_sim::motion::PlayerMotion::new(
             game.common.motion,
             Vec3::new(0.5, 64.0, 0.5),
-        )));
-        let chest = [10, 65, 0];
-        let table = [0, 65, 10];
-        for ([x, y, z], block) in [
-            (chest, "minecraft:chest"),
-            (table, "minecraft:crafting_table"),
-        ] {
-            let state = game.pack.assets.registry.default_state(block).unwrap();
-            lp.common.lv.world.set(x, y, z, state).unwrap();
-        }
-        let extend_range = |lp: &mut crate::game::server_side::ServerTurn, present| {
-            lp.common
-                .pl
-                .player
-                .as_mut()
-                .unwrap()
-                .set_modifier(
-                    "minecraft:block_interaction_range",
-                    "sunrise:test",
-                    6.0,
-                    "add_value",
-                    present,
-                )
-                .unwrap();
-        };
+        ));
+        game.with_console_body(lp, console_body, |game, lp| {
+            let chest = [10, 65, 0];
+            let table = [0, 65, 10];
+            for ([x, y, z], block) in [
+                (chest, "minecraft:chest"),
+                (table, "minecraft:crafting_table"),
+            ] {
+                let state = game.pack.assets.registry.default_state(block).unwrap();
+                lp.common.lv.world.set(x, y, z, state).unwrap();
+            }
+            let extend_range = |lp: &mut crate::game::server_side::ServerTurn, present| {
+                lp.common
+                    .pl
+                    .player
+                    .as_mut()
+                    .unwrap()
+                    .set_modifier(
+                        "minecraft:block_interaction_range",
+                        "sunrise:test",
+                        6.0,
+                        "add_value",
+                        present,
+                    )
+                    .unwrap();
+            };
 
-        // Both block boxes are 9.5 blocks from the standing eyes: inside the raised
-        // reach of 10.5, but outside the default 4.5 even with the menu's 4-block buffer.
-        extend_range(lp, true);
-        game.open_block_effect_menu(lp, chest);
-        game.common.update_interaction_ranges(&mut lp.common);
-        game.tick_container_reach(lp);
-        assert_eq!(lp.common.pl.container, Some((10, 65, 0)));
-        extend_range(lp, false);
-        game.tick_container_reach(lp);
-        assert_eq!(lp.common.pl.container, None, "the host chest menu closes");
+            // Both block boxes are 9.5 blocks from the standing eyes: inside the raised
+            // reach of 10.5, but outside the default 4.5 even with the menu's 4-block buffer.
+            extend_range(lp, true);
+            game.open_block_effect_menu(lp, chest);
+            game.common.update_interaction_ranges(&mut lp.common);
+            game.tick_container_reach(lp);
+            assert_eq!(lp.common.pl.container, Some((10, 65, 0)));
+            extend_range(lp, false);
+            game.tick_container_reach(lp);
+            assert_eq!(lp.common.pl.container, None, "the host chest menu closes");
 
-        extend_range(lp, true);
-        game.open_block_effect_menu(lp, table);
-        game.common.update_interaction_ranges(&mut lp.common);
-        game.tick_craft_table(lp);
-        assert_eq!(lp.pl.craft_table, Some(table));
-        extend_range(lp, false);
-        game.tick_craft_table(lp);
-        assert_eq!(lp.pl.craft_table, None, "the host crafting menu closes");
+            extend_range(lp, true);
+            game.open_block_effect_menu(lp, table);
+            game.common.update_interaction_ranges(&mut lp.common);
+            game.tick_craft_table(lp);
+            assert_eq!(lp.pl.craft_table, Some(table));
+            extend_range(lp, false);
+            game.tick_craft_table(lp);
+            assert_eq!(lp.pl.craft_table, None, "the host crafting menu closes");
+        })
     });
 }
 

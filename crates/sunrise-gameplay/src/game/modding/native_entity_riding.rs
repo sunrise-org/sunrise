@@ -1501,36 +1501,38 @@ pub mod tests {
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_resident_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-                lp.common.pl.yaw = 10.0;
-                lp.common
-                    .lv
-                    .entities
-                    .boats
-                    .push(Boat::new(60, "oak".into(), Vec3::ZERO, 45.0));
-                assert!(game.interact_boat(
-                    lp,
-                    Some(InteractTarget {
-                        id: 60,
-                        location: [0.0; 3]
-                    })
-                ));
-                assert_eq!(lp.common.pl.riding, Some(60));
-                assert_eq!(lp.common.pl.yaw, 10.0, "mounting keeps the rider's view");
-                lp.common.pl.riding = None;
-                lp.common
-                    .lv
-                    .entities
-                    .carts
-                    .push(Minecart::new(61, CartKind::Rideable, Vec3::ZERO));
-                assert!(game.interact_cart(
-                    lp,
-                    Some(InteractTarget {
-                        id: 61,
-                        location: [0.0; 3]
-                    })
-                ));
-                assert_eq!(lp.common.pl.riding, Some(61));
+                let console_body = Box::new(PlayerMotion::new(game.motion, Vec3::ZERO));
+                game.with_console_body(lp, console_body, |game, lp| {
+                    lp.common.pl.yaw = 10.0;
+                    lp.common
+                        .lv
+                        .entities
+                        .boats
+                        .push(Boat::new(60, "oak".into(), Vec3::ZERO, 45.0));
+                    assert!(game.interact_boat(
+                        lp,
+                        Some(InteractTarget {
+                            id: 60,
+                            location: [0.0; 3]
+                        })
+                    ));
+                    assert_eq!(lp.common.pl.riding, Some(60));
+                    assert_eq!(lp.common.pl.yaw, 10.0, "mounting keeps the rider's view");
+                    lp.common.pl.riding = None;
+                    lp.common.lv.entities.carts.push(Minecart::new(
+                        61,
+                        CartKind::Rideable,
+                        Vec3::ZERO,
+                    ));
+                    assert!(game.interact_cart(
+                        lp,
+                        Some(InteractTarget {
+                            id: 61,
+                            location: [0.0; 3]
+                        })
+                    ));
+                    assert_eq!(lp.common.pl.riding, Some(61));
+                })
             })
         });
     }

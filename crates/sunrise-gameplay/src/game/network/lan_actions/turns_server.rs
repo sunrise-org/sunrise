@@ -259,6 +259,10 @@ impl crate::game::ServerGame<'_> {
                 .map(|p| PlayerMotion::bounds(p)),
             borrowed: true,
         };
+        // Joined-shell tests still install console bodies directly.
+        if cfg!(not(any(test, feature = "test-support"))) {
+            self.debug_assert_console_lease(lp);
+        }
         let Some(host) = self.server.lan.as_mut() else {
             return Err(TurnRefused::Gone);
         };

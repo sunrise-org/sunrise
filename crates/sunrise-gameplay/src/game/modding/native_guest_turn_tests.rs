@@ -165,7 +165,7 @@ pub fn place_host(
 ) {
     let mut body = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.0, 64.0, 0.0));
     body.entity_id = 99;
-    lp.common.pl.player = Some(Box::new(body));
+    game.hold_console_body(lp, Box::new(body));
     game.level.player_uuid = Some([0, 0, 0, 99]);
 }
 

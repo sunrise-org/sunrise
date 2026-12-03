@@ -80,7 +80,7 @@ fn player_with_sword(game: &mut ServerGame<'_>, lp: &mut crate::game::server_sid
     use sunrise_sim::motion::PlayerMotion;
     let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
     player.entity_id = 7;
-    lp.common.pl.player = Some(Box::new(player));
+    game.hold_console_body(lp, Box::new(player));
     lp.common.pl.inventory[lp.common.pl.selected] = Some(ItemStack::new("minecraft:iron_sword", 1));
 }
 

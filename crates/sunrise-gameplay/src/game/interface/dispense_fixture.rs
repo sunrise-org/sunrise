@@ -669,57 +669,59 @@ impl crate::game::ServerGame<'_> {
         // A creative player is invulnerable (`GameType.updatePlayerAbilities`): the
         // arrow's hurt is refused before the shield is reached.
         player.invulnerable = lp.common.pl.creative;
-        lp.common.pl.player = Some(Box::new(player));
-        lp.common.pl.yaw = 0.0;
-        lp.common.pl.armor = Default::default();
-        lp.common.pl.offhand = Some(stack);
-        lp.common.pl.using = Some((super::shield::OFFHAND_SLOT, 100));
-        lp.pl.combat.0 = Default::default();
-        let before = lp.common.pl.stats.get("used", &item);
-        let from = sunrise_core::geometry::Vec3::new(
-            0.0,
-            0.0,
-            if op["behind"].as_bool().unwrap_or(false) {
-                -1.0
-            } else {
-                1.0
-            },
-        );
-        let mut arrow = sunrise_sim::projectiles::Projectile::new(
-            ProjectileKind::Arrow {
-                base_damage: op["damage"].as_f64().unwrap_or(8.0),
-                critical: false,
-                effect: None,
-            },
-            from,
-            None,
-        );
-        arrow.core.velocity = sunrise_core::geometry::Vec3::new(0.0, 0.0, 1.0);
-        arrow.arrow.as_mut().unwrap().pierce = u8::from(op["pierce"].as_bool().unwrap_or(false));
-        self.projectile_hit(
-            lp,
-            &arrow,
-            sunrise_sim::projectiles::Hit::Entity {
-                who: sunrise_sim::mobs::Who::Player,
-                at: sunrise_core::geometry::Vec3::ZERO,
-            },
-        )?;
-        let out = vec![format!(
-            "shield health={} used={} stack={}",
-            num(f64::from(
-                lp.common.pl.player.as_ref().unwrap().health.health()
-            )),
-            lp.common.pl.stats.get("used", &item) - before,
-            lp.common
-                .pl
-                .offhand
-                .as_ref()
-                .map_or_else(|| "-".to_owned(), |s| format!("{}:{}", s.count, s.damage))
-        )];
-        lp.common.pl.player = None;
-        lp.common.pl.offhand = None;
-        lp.common.pl.using = None;
-        Ok(out)
+        let console_body = Box::new(player);
+        self.with_console_body(lp, console_body, |game, lp| -> Result<Vec<String>> {
+            lp.common.pl.yaw = 0.0;
+            lp.common.pl.armor = Default::default();
+            lp.common.pl.offhand = Some(stack);
+            lp.common.pl.using = Some((super::shield::OFFHAND_SLOT, 100));
+            lp.pl.combat.0 = Default::default();
+            let before = lp.common.pl.stats.get("used", &item);
+            let from = sunrise_core::geometry::Vec3::new(
+                0.0,
+                0.0,
+                if op["behind"].as_bool().unwrap_or(false) {
+                    -1.0
+                } else {
+                    1.0
+                },
+            );
+            let mut arrow = sunrise_sim::projectiles::Projectile::new(
+                ProjectileKind::Arrow {
+                    base_damage: op["damage"].as_f64().unwrap_or(8.0),
+                    critical: false,
+                    effect: None,
+                },
+                from,
+                None,
+            );
+            arrow.core.velocity = sunrise_core::geometry::Vec3::new(0.0, 0.0, 1.0);
+            arrow.arrow.as_mut().unwrap().pierce =
+                u8::from(op["pierce"].as_bool().unwrap_or(false));
+            game.projectile_hit(
+                lp,
+                &arrow,
+                sunrise_sim::projectiles::Hit::Entity {
+                    who: sunrise_sim::mobs::Who::Player,
+                    at: sunrise_core::geometry::Vec3::ZERO,
+                },
+            )?;
+            let out = vec![format!(
+                "shield health={} used={} stack={}",
+                num(f64::from(
+                    lp.common.pl.player.as_ref().unwrap().health.health()
+                )),
+                lp.common.pl.stats.get("used", &item) - before,
+                lp.common
+                    .pl
+                    .offhand
+                    .as_ref()
+                    .map_or_else(|| "-".to_owned(), |s| format!("{}:{}", s.count, s.damage))
+            )];
+            lp.common.pl.offhand = None;
+            lp.common.pl.using = None;
+            Ok(out)
+        })
     }
 
     /// A player holding the case's item right-clicks the block at `pos`
@@ -827,126 +829,127 @@ impl crate::game::ServerGame<'_> {
             });
         }
         player.health.food.food = op["food"].as_i64().unwrap_or(20) as i32;
-        lp.common.pl.player = Some(Box::new(player));
-        lp.common.pl.yaw = op["yaw"].as_f64().unwrap_or(0.0) as f32;
-        lp.common.pl.pitch = 90.0;
-        self.server_clear_acting_input(lp);
-        // The oracle supplies the acting player's logical sneak state for each click.
-        self.server_set_acting_sneak(lp, op["sneaking"].as_bool().unwrap_or(false));
-        lp.common.pl.using = None;
-        // The oracle's player wears nothing: no armor left on from an earlier case.
-        lp.common.pl.armor = Default::default();
-        lp.common.pl.inventory[lp.common.pl.selected] = stack.clone();
-        lp.common.pl.offhand = parse_stack(op["offhand"].as_str().unwrap_or("-"))?;
-        // The used statistic of each item held, once.
-        let mut items: Vec<_> = [stack.as_ref(), lp.common.pl.offhand.as_ref()]
-            .into_iter()
-            .flatten()
-            .map(|s| s.item.clone())
-            .collect();
-        items.dedup();
-        let used_before: Vec<_> = items
-            .iter()
-            .map(|i| lp.common.pl.stats.get("used", i))
-            .collect();
-        // The top face, or the case's `face`, clicked at its centre.
-        let face = match op["face"].as_str() {
-            Some("down") => [0, -1, 0],
-            Some("north") => [0, 0, -1],
-            Some("south") => [0, 0, 1],
-            Some("west") => [-1, 0, 0],
-            Some("east") => [1, 0, 0],
-            _ => [0, 1, 0],
-        };
-        let centre = |c: i32, f: i32| f64::from(c) + 0.5 + f64::from(f) * 0.5;
-        self.server.forced_hit = Some(super::Hit {
-            pos: [pos.x, pos.y, pos.z],
-            face,
-            point: [
-                centre(pos.x, face[0]),
-                centre(pos.y, face[1]),
-                centre(pos.z, face[2]),
-            ],
-            inside: false,
-        });
-        self.server.chat_capture = Some(Vec::new());
-        self.server.use_failed = false;
-        // A case's `game_master`: the oracle's player is an operator at game master level, or none.
-        let permission = self.common.ui.registries.permission;
-        if let Some(game_master) = op["game_master"].as_bool() {
-            self.common.ui.registries.permission = if game_master { 2 } else { 0 };
-        }
-        let used = self.use_item_as_player(lp);
-        self.common.ui.registries.permission = permission;
-        self.server.forced_hit = None;
-        let messages = self.server.chat_capture.take().unwrap_or_default();
-        // The hand whose click ended `startUseItem` and whether it failed, which the
-        // oracle prints when the case asks (`result`): the only trace of a block's
-        // SUCCESS against its PASS to an item whose `useOn` then fails.
-        let ended = match used? {
-            Some(hand) => format!(
-                "ended {} {}",
-                if matches!(hand, sunrise_sim::first_person_sim::Hand::Main) {
-                    "main"
-                } else {
-                    "off"
-                },
-                if self.server.use_failed {
-                    "fail"
-                } else {
-                    "success"
+        let console_body = Box::new(player);
+        self.with_console_body(lp, console_body, |game, lp| -> Result<Vec<String>> {
+            lp.common.pl.yaw = op["yaw"].as_f64().unwrap_or(0.0) as f32;
+            lp.common.pl.pitch = 90.0;
+            game.server_clear_acting_input(lp);
+            // The oracle supplies the acting player's logical sneak state for each click.
+            game.server_set_acting_sneak(lp, op["sneaking"].as_bool().unwrap_or(false));
+            lp.common.pl.using = None;
+            // The oracle's player wears nothing: no armor left on from an earlier case.
+            lp.common.pl.armor = Default::default();
+            lp.common.pl.inventory[lp.common.pl.selected] = stack.clone();
+            lp.common.pl.offhand = parse_stack(op["offhand"].as_str().unwrap_or("-"))?;
+            // The used statistic of each item held, once.
+            let mut items: Vec<_> = [stack.as_ref(), lp.common.pl.offhand.as_ref()]
+                .into_iter()
+                .flatten()
+                .map(|s| s.item.clone())
+                .collect();
+            items.dedup();
+            let used_before: Vec<_> = items
+                .iter()
+                .map(|i| lp.common.pl.stats.get("used", i))
+                .collect();
+            // The top face, or the case's `face`, clicked at its centre.
+            let face = match op["face"].as_str() {
+                Some("down") => [0, -1, 0],
+                Some("north") => [0, 0, -1],
+                Some("south") => [0, 0, 1],
+                Some("west") => [-1, 0, 0],
+                Some("east") => [1, 0, 0],
+                _ => [0, 1, 0],
+            };
+            let centre = |c: i32, f: i32| f64::from(c) + 0.5 + f64::from(f) * 0.5;
+            game.server.forced_hit = Some(super::Hit {
+                pos: [pos.x, pos.y, pos.z],
+                face,
+                point: [
+                    centre(pos.x, face[0]),
+                    centre(pos.y, face[1]),
+                    centre(pos.z, face[2]),
+                ],
+                inside: false,
+            });
+            game.server.chat_capture = Some(Vec::new());
+            game.server.use_failed = false;
+            // A case's `game_master`: the oracle's player is an operator at game master level, or none.
+            let permission = game.common.ui.registries.permission;
+            if let Some(game_master) = op["game_master"].as_bool() {
+                game.common.ui.registries.permission = if game_master { 2 } else { 0 };
+            }
+            let used = game.use_item_as_player(lp);
+            game.common.ui.registries.permission = permission;
+            game.server.forced_hit = None;
+            let messages = game.server.chat_capture.take().unwrap_or_default();
+            // The hand whose click ended `startUseItem` and whether it failed, which the
+            // oracle prints when the case asks (`result`): the only trace of a block's
+            // SUCCESS against its PASS to an item whose `useOn` then fails.
+            let ended = match used? {
+                Some(hand) => format!(
+                    "ended {} {}",
+                    if matches!(hand, sunrise_sim::first_person_sim::Hand::Main) {
+                        "main"
+                    } else {
+                        "off"
+                    },
+                    if game.server.use_failed {
+                        "fail"
+                    } else {
+                        "success"
+                    }
+                ),
+                None => "ended -".to_owned(),
+            };
+            game.server_process_level_events(lp)?;
+            let mut out = Vec::new();
+            if op["result"].as_bool().unwrap_or(false) {
+                out.push(ended);
+            }
+            for m in messages {
+                let key = m.component()["translate"]
+                    .as_str()
+                    .map_or_else(|| m.plain(), str::to_owned);
+                // The oracle player's advancements are not tracked.
+                if !key.starts_with("chat.type.advancement") {
+                    out.push(format!("msg {key}"));
                 }
-            ),
-            None => "ended -".to_owned(),
-        };
-        self.server_process_level_events(lp)?;
-        let mut out = Vec::new();
-        if op["result"].as_bool().unwrap_or(false) {
-            out.push(ended);
-        }
-        for m in messages {
-            let key = m.component()["translate"]
-                .as_str()
-                .map_or_else(|| m.plain(), str::to_owned);
-            // The oracle player's advancements are not tracked.
-            if !key.starts_with("chat.type.advancement") {
-                out.push(format!("msg {key}"));
             }
-        }
-        for (item, before) in items.iter().zip(used_before) {
-            let used = lp.common.pl.stats.get("used", item) - before;
-            if used != 0 {
-                out.push(format!("stat {item} minecraft:used {used}"));
+            for (item, before) in items.iter().zip(used_before) {
+                let used = lp.common.pl.stats.get("used", item) - before;
+                if used != 0 {
+                    out.push(format!("stat {item} minecraft:used {used}"));
+                }
             }
-        }
-        let using = lp
-            .common
-            .pl
-            .using
-            .and_then(|(slot, _)| self.common.stack_in(&lp.common, slot))
-            .map_or("-".to_owned(), |s| s.item.to_string());
-        out.push(format!(
-            "held {} offhand {} using {using}",
-            canon_stack(
-                lp.common.pl.inventory[lp.common.pl.selected].as_ref(),
-                self.res.items()
-            ),
-            canon_stack(lp.common.pl.offhand.as_ref(), self.res.items())
-        ));
-        out.push(match lp.pl.respawn_config {
-            Some(c) => format!(
-                "respawn {} {},{},{}",
-                c.dim.id(),
-                c.pos[0],
-                c.pos[1],
-                c.pos[2]
-            ),
-            None => "respawn -".to_owned(),
-        });
-        lp.common.pl.player = None;
-        lp.common.pl.using = None;
-        lp.common.pl.offhand = None;
-        Ok(out)
+            let using = lp
+                .common
+                .pl
+                .using
+                .and_then(|(slot, _)| game.common.stack_in(&lp.common, slot))
+                .map_or("-".to_owned(), |s| s.item.to_string());
+            out.push(format!(
+                "held {} offhand {} using {using}",
+                canon_stack(
+                    lp.common.pl.inventory[lp.common.pl.selected].as_ref(),
+                    game.res.items()
+                ),
+                canon_stack(lp.common.pl.offhand.as_ref(), game.res.items())
+            ));
+            out.push(match lp.pl.respawn_config {
+                Some(c) => format!(
+                    "respawn {} {},{},{}",
+                    c.dim.id(),
+                    c.pos[0],
+                    c.pos[1],
+                    c.pos[2]
+                ),
+                None => "respawn -".to_owned(),
+            });
+            lp.common.pl.using = None;
+            lp.common.pl.offhand = None;
+            Ok(out)
+        })
     }
 
     /// Compare a raised item's durability across two frontal hits.
@@ -972,33 +975,34 @@ impl crate::game::ServerGame<'_> {
         lp.common.pl.using = None;
         lp.pl.shield_cooldown = 0;
         lp.common.pl.yaw = 0.0;
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+        let console_body = Box::new(PlayerMotion::new(
             self.common.motion,
             sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
-        )));
-        if !self.raise_shield(lp, lp.common.pl.selected) || lp.common.pl.using.is_none() {
-            return Err("could not raise blocking stack".into());
-        }
-        let mut lines = Vec::new();
-        for _ in 0..2 {
-            self.hurt_player_from(
-                lp,
-                4.0,
-                Some([0.0, 64.0, 2.0]),
-                "minecraft:arrow",
-                sunrise_gameplay_common::game::creatures::KnownCause::None,
-                false,
-            );
-            let stack = lp.common.pl.inventory[lp.common.pl.selected].as_ref();
-            let (count, damage) = stack.map_or((0, 0), |stack| (stack.count, stack.damage));
-            lines.push(format!("blocking wear {count} {damage}"));
-        }
-        lp.common.pl.player = None;
-        lp.common.pl.using = None;
-        lp.common.pl.inventory[lp.common.pl.selected] = None;
-        lp.common.pl.creative = creative;
-        lp.common.pl.mode = mode;
-        Ok(lines)
+        ));
+        self.with_console_body(lp, console_body, |game, lp| -> Result<Vec<String>> {
+            if !game.raise_shield(lp, lp.common.pl.selected) || lp.common.pl.using.is_none() {
+                return Err("could not raise blocking stack".into());
+            }
+            let mut lines = Vec::new();
+            for _ in 0..2 {
+                game.hurt_player_from(
+                    lp,
+                    4.0,
+                    Some([0.0, 64.0, 2.0]),
+                    "minecraft:arrow",
+                    sunrise_gameplay_common::game::creatures::KnownCause::None,
+                    false,
+                );
+                let stack = lp.common.pl.inventory[lp.common.pl.selected].as_ref();
+                let (count, damage) = stack.map_or((0, 0), |stack| (stack.count, stack.damage));
+                lines.push(format!("blocking wear {count} {damage}"));
+            }
+            lp.common.pl.using = None;
+            lp.common.pl.inventory[lp.common.pl.selected] = None;
+            lp.common.pl.creative = creative;
+            lp.common.pl.mode = mode;
+            Ok(lines)
+        })
     }
 
     /// The player's hit on the first target with the case's item, from the
@@ -1041,189 +1045,191 @@ impl crate::game::ServerGame<'_> {
             player.impulse.impact_position = Some(v3(&op["impact"]));
         }
         let feet = [player.position.x, player.position.y, player.position.z];
-        lp.common.pl.player = Some(Box::new(player));
-        lp.common.pl.inventory[lp.common.pl.selected] = stack.clone();
-        let used_before = stack
-            .as_ref()
-            .map_or(0, |s| lp.common.pl.stats.get("used", &s.item));
-        let taken_before = lp.common.pl.stats.get("custom", "minecraft:damage_taken");
-        let base = op["base"].as_f64().unwrap_or(0.0) as f32;
-        let source = self.attack_source(lp, feet);
-        let (bonus, hurt) = match targets.first() {
-            Some(&Target::Mob(id)) => {
-                let index = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .position(|m| m.core.id == id)
-                    .ok_or("the target is gone")?;
-                let kind = lp.common.lv.entities.mobs[index].kind.id.clone();
-                let bonus = self.smash_damage_bonus(lp, &kind, Some(id));
-                let join = lp.common.lv.entities.mobs[index].core.join;
-                let (hurt, _) = self.hurt_by_player(lp, index, base + bonus, source);
-                let index = self
-                    .common
-                    .mob_index
-                    .find(&lp.common.lv.entities.mobs, id)
-                    .filter(|&i| {
-                        lp.common.lv.entities.mobs[i].core.join == join
-                            && !lp.common.lv.entities.mobs[i].removed
-                    })
-                    .ok_or("the target is gone")?;
-                // The hurt sound the mob raised, where it stands.
-                for event in std::mem::take(&mut lp.common.lv.entities.mobs[index].outbox) {
-                    if let sunrise_sim::mobs::MobEvent::Sound(s, at, volume, pitch) = event {
-                        self.server_play_sound(&format!("minecraft:{s}"), at, volume, pitch);
+        let console_body = Box::new(player);
+        self.with_console_body(lp, console_body, |game, lp| -> Result<Vec<String>> {
+            lp.common.pl.inventory[lp.common.pl.selected] = stack.clone();
+            let used_before = stack
+                .as_ref()
+                .map_or(0, |s| lp.common.pl.stats.get("used", &s.item));
+            let taken_before = lp.common.pl.stats.get("custom", "minecraft:damage_taken");
+            let base = op["base"].as_f64().unwrap_or(0.0) as f32;
+            let source = game.attack_source(lp, feet);
+            let (bonus, hurt) = match targets.first() {
+                Some(&Target::Mob(id)) => {
+                    let index = lp
+                        .common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .position(|m| m.core.id == id)
+                        .ok_or("the target is gone")?;
+                    let kind = lp.common.lv.entities.mobs[index].kind.id.clone();
+                    let bonus = game.smash_damage_bonus(lp, &kind, Some(id));
+                    let join = lp.common.lv.entities.mobs[index].core.join;
+                    let (hurt, _) = game.hurt_by_player(lp, index, base + bonus, source);
+                    let index = game
+                        .common
+                        .mob_index
+                        .find(&lp.common.lv.entities.mobs, id)
+                        .filter(|&i| {
+                            lp.common.lv.entities.mobs[i].core.join == join
+                                && !lp.common.lv.entities.mobs[i].removed
+                        })
+                        .ok_or("the target is gone")?;
+                    // The hurt sound the mob raised, where it stands.
+                    for event in std::mem::take(&mut lp.common.lv.entities.mobs[index].outbox) {
+                        if let sunrise_sim::mobs::MobEvent::Sound(s, at, volume, pitch) = event {
+                            game.server_play_sound(&format!("minecraft:{s}"), at, volume, pitch);
+                        }
                     }
-                }
-                if hurt {
-                    self.weapon_hit(lp, index, sunrise_sim::mobs::Damage::player([0.0; 3]));
-                }
-                (bonus, hurt)
-            }
-            Some(&Target::Stand(id)) => {
-                let index = lp
-                    .common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter()
-                    .position(|s| s.core.id == id)
-                    .ok_or("the target is gone")?;
-                let bonus = self.smash_damage_bonus(lp, "minecraft:armor_stand", Some(id));
-                (bonus, self.hit_armor_stand(lp, index, |_, _lp, _, _| {}))
-            }
-            _ => return Err("an attack case has a living target or armor stand".into()),
-        };
-        self.server_process_level_events(lp)?;
-        let mut out = Vec::new();
-        // What the player's tick makes of its own hurt (the victim's Thorns):
-        // the combat record with its statistic, the hurt sound where it
-        // stands and the damage game event of the health it lost.
-        let events = lp
-            .common
-            .pl
-            .player
-            .as_mut()
-            .map(|p| std::mem::take(&mut p.events))
-            .unwrap_or_default();
-        self.record_combat(lp, &events);
-        for event in &events {
-            if let sunrise_sim::motion::MotionEvent::HurtSound(sound) = event {
-                out.push(format!("S {} {sound}", floor_pos(feet)));
-            }
-        }
-        if lp
-            .common
-            .pl
-            .player
-            .as_ref()
-            .is_some_and(|p| p.health.health() < 20.0)
-        {
-            self.post_entity_event(
-                lp,
-                "minecraft:entity_damage",
-                sunrise_sim::mobs::Who::Player,
-            );
-        }
-        if let Some(s) = &stack {
-            let used = lp.common.pl.stats.get("used", &s.item) - used_before;
-            if used != 0 {
-                out.push(format!("stat {} minecraft:used {used}", s.item));
-            }
-        }
-        let taken = lp.common.pl.stats.get("custom", "minecraft:damage_taken") - taken_before;
-        if taken != 0 {
-            out.push(format!(
-                "stat minecraft:damage_taken minecraft:custom {taken}"
-            ));
-        }
-        let source = match source.kind {
-            sunrise_sim::mobs::DamageKind::MaceSmash => "minecraft:mace_smash",
-            sunrise_sim::mobs::DamageKind::Spear => "minecraft:spear",
-            _ => "minecraft:player_attack",
-        };
-        out.push(format!(
-            "attack bonus={} source={source} hurt={hurt}",
-            num(f64::from(bonus))
-        ));
-        for (i, t) in targets.iter().enumerate() {
-            let (health, v) = match *t {
-                Target::Mob(id) => {
-                    match lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) {
-                        Some(m) => (num(f64::from(m.health)), m.core.velocity),
-                        None => continue,
+                    if hurt {
+                        game.weapon_hit(lp, index, sunrise_sim::mobs::Damage::player([0.0; 3]));
                     }
+                    (bonus, hurt)
                 }
-                Target::Stand(id) => match lp
-                    .common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter()
-                    .find(|s| s.core.id == id)
-                {
-                    Some(s) => ("-".to_owned(), s.core.velocity),
-                    None => {
-                        out.push(format!("V {i} gone"));
-                        continue;
-                    }
-                },
-                Target::Boat(_) | Target::Cart(_) => continue,
+                Some(&Target::Stand(id)) => {
+                    let index = lp
+                        .common
+                        .lv
+                        .entities
+                        .armor_stands
+                        .iter()
+                        .position(|s| s.core.id == id)
+                        .ok_or("the target is gone")?;
+                    let bonus = game.smash_damage_bonus(lp, "minecraft:armor_stand", Some(id));
+                    (bonus, game.hit_armor_stand(lp, index, |_, _lp, _, _| {}))
+                }
+                _ => return Err("an attack case has a living target or armor stand".into()),
+            };
+            game.server_process_level_events(lp)?;
+            let mut out = Vec::new();
+            // What the player's tick makes of its own hurt (the victim's Thorns):
+            // the combat record with its statistic, the hurt sound where it
+            // stands and the damage game event of the health it lost.
+            let events = lp
+                .common
+                .pl
+                .player
+                .as_mut()
+                .map(|p| std::mem::take(&mut p.events))
+                .unwrap_or_default();
+            game.record_combat(lp, &events);
+            for event in &events {
+                if let sunrise_sim::motion::MotionEvent::HurtSound(sound) = event {
+                    out.push(format!("S {} {sound}", floor_pos(feet)));
+                }
+            }
+            if lp
+                .common
+                .pl
+                .player
+                .as_ref()
+                .is_some_and(|p| p.health.health() < 20.0)
+            {
+                game.post_entity_event(
+                    lp,
+                    "minecraft:entity_damage",
+                    sunrise_sim::mobs::Who::Player,
+                );
+            }
+            if let Some(s) = &stack {
+                let used = lp.common.pl.stats.get("used", &s.item) - used_before;
+                if used != 0 {
+                    out.push(format!("stat {} minecraft:used {used}", s.item));
+                }
+            }
+            let taken = lp.common.pl.stats.get("custom", "minecraft:damage_taken") - taken_before;
+            if taken != 0 {
+                out.push(format!(
+                    "stat minecraft:damage_taken minecraft:custom {taken}"
+                ));
+            }
+            let source = match source.kind {
+                sunrise_sim::mobs::DamageKind::MaceSmash => "minecraft:mace_smash",
+                sunrise_sim::mobs::DamageKind::Spear => "minecraft:spear",
+                _ => "minecraft:player_attack",
             };
             out.push(format!(
-                "V {i} {health} {} {} {}",
-                num(v.x),
-                num(v.y),
-                num(v.z)
+                "attack bonus={} source={source} hurt={hurt}",
+                num(f64::from(bonus))
             ));
-        }
-        // What the first target wears, worn by its Thorns.
-        if let Some(&Target::Mob(id)) = targets.first()
-            && let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id)
-        {
-            use sunrise_sim::mobs::finalize as f;
-            for (slot, name) in [
-                (f::FEET, "feet"),
-                (f::LEGS, "legs"),
-                (f::CHEST, "chest"),
-                (f::HEAD, "head"),
-            ] {
-                if let Some(s) = f::item_stack(m, slot) {
-                    out.push(format!(
-                        "W {name} {}",
-                        canon_stack(Some(&s), self.res.items())
-                    ));
+            for (i, t) in targets.iter().enumerate() {
+                let (health, v) = match *t {
+                    Target::Mob(id) => {
+                        match lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) {
+                            Some(m) => (num(f64::from(m.health)), m.core.velocity),
+                            None => continue,
+                        }
+                    }
+                    Target::Stand(id) => match lp
+                        .common
+                        .lv
+                        .entities
+                        .armor_stands
+                        .iter()
+                        .find(|s| s.core.id == id)
+                    {
+                        Some(s) => ("-".to_owned(), s.core.velocity),
+                        None => {
+                            out.push(format!("V {i} gone"));
+                            continue;
+                        }
+                    },
+                    Target::Boat(_) | Target::Cart(_) => continue,
+                };
+                out.push(format!(
+                    "V {i} {health} {} {} {}",
+                    num(v.x),
+                    num(v.y),
+                    num(v.z)
+                ));
+            }
+            // What the first target wears, worn by its Thorns.
+            if let Some(&Target::Mob(id)) = targets.first()
+                && let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id)
+            {
+                use sunrise_sim::mobs::finalize as f;
+                for (slot, name) in [
+                    (f::FEET, "feet"),
+                    (f::LEGS, "legs"),
+                    (f::CHEST, "chest"),
+                    (f::HEAD, "head"),
+                ] {
+                    if let Some(s) = f::item_stack(m, slot) {
+                        out.push(format!(
+                            "W {name} {}",
+                            canon_stack(Some(&s), game.res.items())
+                        ));
+                    }
                 }
             }
-        }
-        if let Some(p) = lp.common.pl.player.as_ref() {
-            out.push(format!("H {}", num(f64::from(p.health.health()))));
-        }
-        if let Some(p) = lp.common.pl.player.take() {
-            let impact = p.impulse.impact_position.map_or("-".to_owned(), |i| {
-                format!("{},{},{}", num(i.x), num(i.y), num(i.z))
-            });
+            if let Some(p) = lp.common.pl.player.as_ref() {
+                out.push(format!("H {}", num(f64::from(p.health.health()))));
+            }
+            if let Some(p) = lp.common.pl.player.take() {
+                let impact = p.impulse.impact_position.map_or("-".to_owned(), |i| {
+                    format!("{},{},{}", num(i.x), num(i.y), num(i.z))
+                });
+                out.push(format!(
+                    "P {} {} {} fall={} impact={impact} grace={} extra={}",
+                    num(p.velocity.x),
+                    num(p.velocity.y),
+                    num(p.velocity.z),
+                    num(p.fall_distance),
+                    p.impulse.reset_grace_time,
+                    p.spawn_extra_particles_on_fall
+                ));
+            }
             out.push(format!(
-                "P {} {} {} fall={} impact={impact} grace={} extra={}",
-                num(p.velocity.x),
-                num(p.velocity.y),
-                num(p.velocity.z),
-                num(p.fall_distance),
-                p.impulse.reset_grace_time,
-                p.spawn_extra_particles_on_fall
+                "held {}",
+                canon_stack(
+                    lp.common.pl.inventory[lp.common.pl.selected].as_ref(),
+                    game.res.items()
+                )
             ));
-        }
-        out.push(format!(
-            "held {}",
-            canon_stack(
-                lp.common.pl.inventory[lp.common.pl.selected].as_ref(),
-                self.res.items()
-            )
-        ));
-        Ok(out)
+            Ok(out)
+        })
     }
 
     /// A stack in a block entity's slot: a container's, a jukebox's record, a
@@ -1395,51 +1401,53 @@ impl crate::game::ServerGame<'_> {
             GameMode::Survival
         };
         lp.common.pl.creative = lp.common.pl.mode == GameMode::Creative;
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+        let console_body = Box::new(PlayerMotion::new(
             self.common.motion,
             sunrise_core::geometry::Vec3::new(
                 f64::from(pos.x) + 0.5,
                 f64::from(pos.y) + 1.0,
                 f64::from(pos.z) + 3.5,
             ),
-        )));
-        lp.common.pl.yaw = 0.0;
-        lp.common.pl.pitch = 90.0;
-        self.server_clear_acting_input(lp);
-        lp.common.pl.inventory[lp.common.pl.selected] = stack.clone();
-        lp.common.pl.offhand = None;
-        let state = lp.common.lv.world.block(pos.x, pos.y, pos.z);
-        let block = self.common.res.facts().get(state).name.clone();
-        let item = stack.as_ref().map(|s| s.item.clone());
-        let before = |lp: &crate::game::server_side::ServerTurn| {
-            let used = item
-                .as_ref()
-                .map_or(0, |i| lp.common.pl.stats.get("used", i));
-            (used, lp.common.pl.stats.get("mined", &block))
-        };
-        let (used, mined) = before(lp);
-        self.break_block(lp, [pos.x, pos.y, pos.z])?;
-        let (used_after, mined_after) = before(lp);
-        let mut out = Vec::new();
-        if let Some(item) = &item
-            && used_after != used
-        {
-            out.push(format!("stat {item} minecraft:used {}", used_after - used));
-        }
-        if mined_after != mined {
-            out.push(format!(
-                "stat {block} minecraft:mined {}",
-                mined_after - mined
-            ));
-        }
-        out.push(format!(
-            "mine held {}",
-            canon_stack(
-                lp.common.pl.inventory[lp.common.pl.selected].as_ref(),
-                self.res.items()
-            )
         ));
-        Ok(out)
+        self.with_console_body(lp, console_body, |game, lp| -> Result<Vec<String>> {
+            lp.common.pl.yaw = 0.0;
+            lp.common.pl.pitch = 90.0;
+            game.server_clear_acting_input(lp);
+            lp.common.pl.inventory[lp.common.pl.selected] = stack.clone();
+            lp.common.pl.offhand = None;
+            let state = lp.common.lv.world.block(pos.x, pos.y, pos.z);
+            let block = game.common.res.facts().get(state).name.clone();
+            let item = stack.as_ref().map(|s| s.item.clone());
+            let before = |lp: &crate::game::server_side::ServerTurn| {
+                let used = item
+                    .as_ref()
+                    .map_or(0, |i| lp.common.pl.stats.get("used", i));
+                (used, lp.common.pl.stats.get("mined", &block))
+            };
+            let (used, mined) = before(lp);
+            game.break_block(lp, [pos.x, pos.y, pos.z])?;
+            let (used_after, mined_after) = before(lp);
+            let mut out = Vec::new();
+            if let Some(item) = &item
+                && used_after != used
+            {
+                out.push(format!("stat {item} minecraft:used {}", used_after - used));
+            }
+            if mined_after != mined {
+                out.push(format!(
+                    "stat {block} minecraft:mined {}",
+                    mined_after - mined
+                ));
+            }
+            out.push(format!(
+                "mine held {}",
+                canon_stack(
+                    lp.common.pl.inventory[lp.common.pl.selected].as_ref(),
+                    game.res.items()
+                )
+            ));
+            Ok(out)
+        })
     }
 
     /// A villager lying in the bed at `origin` with `yaw` wakes up

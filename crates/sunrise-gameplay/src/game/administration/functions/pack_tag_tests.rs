@@ -53,69 +53,71 @@ fn a_packs_own_item_and_block_tags_admit_and_match_its_functions() {
              execute if block ~ ~ ~ #p:stopper run scoreboard players add #block p 1\n",
         );
         game.server.world_root = dir.clone();
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+        let console_body = Box::new(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             Vec3::new(4.5, 200.0, 4.5),
-        )));
-        game.build_registries();
-        game.set_allow_commands(true);
-        lp.common.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        lp.common.lv
-            .block_ticks
-            .add_empty_chunk(ChunkPos::new(0, 0))
-            .unwrap();
-        assert!(game.run_command(lp, "scoreboard objectives add p dummy"));
-        assert!(game.run_command(lp, "reload"));
-        assert!(
-            game.server.fns.0.store.errors.is_empty(),
-            "{:?}",
-            game.server.fns.0.store.errors
-        );
-        assert!(
-            game.server.fns.0.store.functions.contains_key("p:t"),
-            "the pack's function loaded against its own tags"
-        );
-        let stone = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:stone")
-            .unwrap();
-        let dirt = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:dirt")
-            .unwrap();
-        lp.common.lv.world.set(4, 200, 4, stone).unwrap();
-        let score = |game: &crate::game::ServerGame<'_>, key: &str| {
-            game.score
-                .board
-                .score(key, "p")
-                .map(|s| s.value)
-                .unwrap_or(0)
-        };
-        assert!(game.run_command(lp, "item replace entity @s weapon.mainhand with minecraft:diamond"));
-        assert!(game.run_command(lp, "function p:t"));
-        assert_eq!(score(&*game, "#item"), 1, "the diamond is in #p:shiny");
-        assert_eq!(score(&*game, "#block"), 1, "the stone is in #p:stopper");
-        // The same tag, a member it doesn't hold: the function still runs, and
-        // neither test matches.
-        lp.common.lv.world.set(4, 200, 4, dirt).unwrap();
-        assert!(game.run_command(lp, "item replace entity @s weapon.mainhand with minecraft:stick"));
-        assert!(game.run_command(lp, "function p:t"));
-        assert_eq!(score(&*game, "#item"), 1, "a stick is not in #p:shiny");
-        assert_eq!(score(&*game, "#block"), 1, "dirt is not in #p:stopper");
-        // Both match again.
-        lp.common.lv.world.set(4, 200, 4, stone).unwrap();
-        assert!(game.run_command(lp, "item replace entity @s weapon.mainhand with minecraft:diamond"));
-        assert!(game.run_command(lp, "function p:t"));
-        assert_eq!(score(&*game, "#item"), 2);
-        assert_eq!(score(&*game, "#block"), 2);
-        let _ = std::fs::remove_dir_all(&dir);
+        ));
+        game.with_console_body(lp, console_body, |game, lp| {
+            game.build_registries();
+            game.set_allow_commands(true);
+            lp.common.lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            lp.common.lv
+                .block_ticks
+                .add_empty_chunk(ChunkPos::new(0, 0))
+                .unwrap();
+            assert!(game.run_command(lp, "scoreboard objectives add p dummy"));
+            assert!(game.run_command(lp, "reload"));
+            assert!(
+                game.server.fns.0.store.errors.is_empty(),
+                "{:?}",
+                game.server.fns.0.store.errors
+            );
+            assert!(
+                game.server.fns.0.store.functions.contains_key("p:t"),
+                "the pack's function loaded against its own tags"
+            );
+            let stone = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:stone")
+                .unwrap();
+            let dirt = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:dirt")
+                .unwrap();
+            lp.common.lv.world.set(4, 200, 4, stone).unwrap();
+            let score = |game: &crate::game::ServerGame<'_>, key: &str| {
+                game.score
+                    .board
+                    .score(key, "p")
+                    .map(|s| s.value)
+                    .unwrap_or(0)
+            };
+            assert!(game.run_command(lp, "item replace entity @s weapon.mainhand with minecraft:diamond"));
+            assert!(game.run_command(lp, "function p:t"));
+            assert_eq!(score(&*game, "#item"), 1, "the diamond is in #p:shiny");
+            assert_eq!(score(&*game, "#block"), 1, "the stone is in #p:stopper");
+            // The same tag, a member it doesn't hold: the function still runs, and
+            // neither test matches.
+            lp.common.lv.world.set(4, 200, 4, dirt).unwrap();
+            assert!(game.run_command(lp, "item replace entity @s weapon.mainhand with minecraft:stick"));
+            assert!(game.run_command(lp, "function p:t"));
+            assert_eq!(score(&*game, "#item"), 1, "a stick is not in #p:shiny");
+            assert_eq!(score(&*game, "#block"), 1, "dirt is not in #p:stopper");
+            // Both match again.
+            lp.common.lv.world.set(4, 200, 4, stone).unwrap();
+            assert!(game.run_command(lp, "item replace entity @s weapon.mainhand with minecraft:diamond"));
+            assert!(game.run_command(lp, "function p:t"));
+            assert_eq!(score(&*game, "#item"), 2);
+            assert_eq!(score(&*game, "#block"), 2);
+            let _ = std::fs::remove_dir_all(&dir);
+        })
     });
 }
 

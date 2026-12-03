@@ -22,10 +22,13 @@ pub mod sweep_tests {
             lp.common.lv.world.set(x, 100, 0, stone).unwrap();
         }
         if lp.common.pl.player.is_none() {
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5),
-            )));
+            game.hold_console_body(
+                lp,
+                Box::new(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5),
+                )),
+            );
         }
         lp.common.pl.player.as_mut().unwrap().history.add(
             sunrise_world::entity_move::MovementRecord {
