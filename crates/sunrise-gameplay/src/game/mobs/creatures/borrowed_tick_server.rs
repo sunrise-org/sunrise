@@ -398,6 +398,82 @@ impl crate::game::ServerGame<'_> {
         };
         (damage_type, attacker)
     }
+    /// `alertOther` sets each ally's target at once: this mob's alerts apply before the next ticks.
+    fn apply_alerts_in_pass(
+        &self,
+        mobs: &mut sunrise_sim::join_seq::JoinList<Mob>,
+        snapshot: &mut [Seen],
+        events: &mut Vec<MobEvent>,
+        from: usize,
+        bindings: &mut sunrise_level::fast_hash::FxHashMap<u32, u32>,
+        bindings_here: bool,
+    ) {
+        if mod_api::__private::listened(mod_api::HookId::LivingChangeTarget) {
+            return;
+        }
+        let mut k = from;
+        while k < events.len() {
+            let MobEvent::SetTarget {
+                mob,
+                target,
+                player,
+            } = events[k]
+            else {
+                k += 1;
+                continue;
+            };
+            // For a player: the alerter's player, by entity id, and their connection.
+            let named = match (target, player) {
+                (Who::Player, Some(entity)) if bindings_here && !self.server.lan_acting_fake => {
+                    let conn = self.guest_connection_of_entity(entity);
+                    let fake = conn.is_some_and(|conn| {
+                        self.server
+                            .lan
+                            .as_ref()
+                            .and_then(|host| host.hub.guest(conn))
+                            .is_some_and(|guest| guest.is_fake())
+                    });
+                    if fake {
+                        k += 1;
+                        continue;
+                    }
+                    Some((entity, conn))
+                }
+                (Who::Player, _) => {
+                    k += 1;
+                    continue;
+                }
+                (Who::Mob(_), _) => None,
+            };
+            let Some(m) = mobs.iter_mut().find(|m| m.core.id == mob) else {
+                k += 1;
+                continue;
+            };
+            if sunrise_sim::mobs::ai::brain_target(m).is_some() {
+                k += 1;
+                continue;
+            }
+            if let Some((_, conn)) = named
+                && self.server.lan.is_some()
+            {
+                match conn {
+                    Some(conn) => {
+                        bindings.insert(mob, conn);
+                    }
+                    None => {
+                        bindings.remove(&mob);
+                    }
+                }
+            }
+            m.set_target(Some(target));
+            m.ai.hold_player(named.map(|(entity, _)| self.player_body(entity)));
+            let now = m.ai.target;
+            if let Some(row) = snapshot.iter_mut().find(|row| row.id == mob) {
+                row.target = now;
+            }
+            events.remove(k);
+        }
+    }
     pub(in crate::game::server_side) fn tick_borrowed_creatures(
         &mut self,
         state: BorrowedMobTick<'_>,
@@ -1520,6 +1596,14 @@ impl crate::game::ServerGame<'_> {
                         from,
                         &base.teams,
                         true,
+                    );
+                    self.apply_alerts_in_pass(
+                        &mut mobs,
+                        &mut snapshot,
+                        &mut events,
+                        from,
+                        &mut bindings,
+                        !guests.is_empty() || self.server.lan.is_none(),
                     );
                     views_dirty |= mobs.stamp() != before_brain;
                     if sting.is_none()
