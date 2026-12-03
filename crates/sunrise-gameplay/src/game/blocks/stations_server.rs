@@ -115,7 +115,7 @@ impl ServerGame<'_> {
                     let _ = self.set_state_named(lp, pos, "minecraft:chipped_anvil", &["facing"]);
                     self.native_anvil_damaged(
                         lp,
-                        lp.common.lv.dim.id(),
+                        lp.common.lv.dim().id(),
                         pos,
                         &name,
                         "minecraft:chipped_anvil",
@@ -125,7 +125,7 @@ impl ServerGame<'_> {
                     let _ = self.set_state_named(lp, pos, "minecraft:damaged_anvil", &["facing"]);
                     self.native_anvil_damaged(
                         lp,
-                        lp.common.lv.dim.id(),
+                        lp.common.lv.dim().id(),
                         pos,
                         &name,
                         "minecraft:damaged_anvil",
@@ -144,7 +144,7 @@ impl ServerGame<'_> {
                         .insert((pos[0] >> 4, pos[2] >> 4));
                     self.native_anvil_damaged(
                         lp,
-                        lp.common.lv.dim.id(),
+                        lp.common.lv.dim().id(),
                         pos,
                         &name,
                         "minecraft:air",
@@ -352,7 +352,7 @@ impl ServerGame<'_> {
                 .pl
                 .lan_acting
                 .and_then(|conn| host.hub.guest(conn))
-                .map_or(lp.common.lv.dim, |guest| {
+                .map_or(lp.common.lv.dim(), |guest| {
                     sunrise_gameplay_common::game::Dim::from_id(&guest.dimension)
                 });
             let sound = sunrise_gameplay_common::game::level_sounds_common::LevelSound::new(

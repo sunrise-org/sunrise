@@ -28,7 +28,7 @@ fn actual_guest_membership_and_lifetime_survive_nested_body_loans_and_reset() {
                 sync_codec: None,
             };
             let index = Arc::new(Mutex::new(AttachmentIndex::default()));
-            let dimension = lp.common.lv.dim.key();
+            let dimension = lp.common.lv.dim().key();
             let id = NonZeroU32::new(12).unwrap();
             let host = game.server.lan.as_mut().unwrap();
             host.hub.guests.update(0, |guest| guest.placed = false);
@@ -328,7 +328,7 @@ fn production_login_and_local_body_constructor_admit_profile_and_real_loan() {
                 hardcore: false,
                 view_distance: 2,
                 simulation_distance: 2,
-                dimension: lp.common.lv.dim.id().into(),
+                dimension: lp.common.lv.dim().id().into(),
                 allow_flight: true,
                 seed: 0,
                 max_players: 2,
@@ -385,7 +385,7 @@ fn actual_dragon_admits_exactly_eight_checked_parts_with_independent_uuids() {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
         game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
-            game.native_level_opened(lp, lp.common.lv.dim);
+            game.native_level_opened(lp, lp.common.lv.dim());
             let parent = game
                 .spawn_dragon_spawned(
                     lp,
@@ -421,7 +421,7 @@ fn actual_dragon_admits_exactly_eight_checked_parts_with_independent_uuids() {
                 assert_eq!(
                     game.with_resident_slot(
                         lp,
-                        &lp.common.lv.dim.key(),
+                        &lp.common.lv.dim().key(),
                         NonZeroU32::new(id).unwrap(),
                         |slot| { slot.is_bound() }
                     ),
@@ -473,7 +473,7 @@ fn actual_dragon_admits_exactly_eight_checked_parts_with_independent_uuids() {
                 ),
                 Ok(99)
             );
-            let index = game.attachment_indexes[&lp.common.lv.dim].clone();
+            let index = game.attachment_indexes[&lp.common.lv.dim()].clone();
             let key = ("source_test".into(), "part_lifetime".into());
             let retained = index.lock().unwrap().snapshot(&key);
             assert_eq!(retained.len(), 8);
@@ -506,7 +506,7 @@ fn actual_dragon_admits_exactly_eight_checked_parts_with_independent_uuids() {
                     7,
                 )
                 .unwrap();
-            let home = lp.common.lv.dim;
+            let home = lp.common.lv.dim();
             game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             game.prune_entity_attachments(lp);
@@ -582,7 +582,7 @@ fn dragon_part_registrations_retire_on_replacement_command_and_chunk_unload() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
-                game.native_level_opened(lp, lp.common.lv.dim);
+                game.native_level_opened(lp, lp.common.lv.dim());
                 install_dragon(game, lp, 420);
                 for id in 421..=428 {
                     VALUE
@@ -593,7 +593,7 @@ fn dragon_part_registrations_retire_on_replacement_command_and_chunk_unload() {
                         )
                         .unwrap();
                 }
-                let index = game.attachment_indexes[&lp.common.lv.dim].clone();
+                let index = game.attachment_indexes[&lp.common.lv.dim()].clone();
                 let key = ("source_test".into(), "part_retirement".into());
                 let retained = index.lock().unwrap().snapshot(&key);
                 assert_eq!(retained.len(), 8);
@@ -621,7 +621,7 @@ fn dragon_part_registrations_retire_on_replacement_command_and_chunk_unload() {
                     assert_eq!(
                         game.with_resident_slot(
                             lp,
-                            &lp.common.lv.dim.key(),
+                            &lp.common.lv.dim().key(),
                             NonZeroU32::new(id).unwrap(),
                             |_| ()
                         ),
@@ -682,8 +682,8 @@ fn parked_mob_attachment_values_survive_other_level_cleanup() {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
         game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
-            game.native_level_opened(lp, lp.common.lv.dim);
-            let home = lp.common.lv.dim;
+            game.native_level_opened(lp, lp.common.lv.dim());
+            let home = lp.common.lv.dim();
             let id = game
                 .spawn_mob_spawned(
                     lp,

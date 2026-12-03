@@ -269,7 +269,7 @@ impl ClientGame<'_> {
         let (background, probe_volume) = if in_world {
             let biome = self.biome_at(lp, self.client.view.position);
             self.client_res().music().at(
-                lp.common.lv.dim.id(),
+                lp.common.lv.dim().id(),
                 biome,
                 world_biomes!(self).pack_file(biome),
             )
@@ -284,7 +284,7 @@ impl ClientGame<'_> {
                 .is_some()
                 .then(mod_api::client::music::Music::credits),
             in_world,
-            in_end: lp.common.lv.dim == super::Dim::End,
+            in_end: lp.common.lv.dim() == super::Dim::End,
             boss_music: self.boss_music(),
             background: &background,
             probe_volume,
@@ -350,7 +350,7 @@ impl ClientGame<'_> {
         let eye_y = feet[1] + f64::from(p.dimensions.eye_height);
         let biome = self.biome_at(lp, feet);
         let sounds = self.client_res().ambient().at(
-            lp.common.lv.dim.id(),
+            lp.common.lv.dim().id(),
             biome,
             world_biomes!(self).pack_file(biome),
         );

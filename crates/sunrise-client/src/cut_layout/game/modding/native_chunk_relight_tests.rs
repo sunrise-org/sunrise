@@ -50,7 +50,7 @@ fn a_mod_queues_the_chunks_it_wrote() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             roofed(game, lp);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             lp.common.lv.world.dirty_light.clear();
             // Unloaded chunk adjacent to a loaded chunk queues nothing.
             assert_eq!(
@@ -98,7 +98,7 @@ fn relight_chunks_accepts_large_batches_without_synthetic_quotas() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             roofed(game, lp);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             lp.common.lv.world.dirty_light.clear();
             lp.common
                 .lv
@@ -127,7 +127,7 @@ fn a_stale_handle_is_refused_by_name() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             roofed(game, lp);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             assert_eq!(
                 stale(level).relight_chunks(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -582,7 +582,7 @@ fn a_chunk_is_resent_only_when_loaded() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             roofed(game, lp);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let loaded = game.chunk(lp, level, [100, 100]).unwrap();
             assert_eq!(
                 loaded.resend(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }),
@@ -607,7 +607,7 @@ fn a_client_cannot_relight_or_resend() {
             roofed(game, lp);
             let role = game.common.options.execution_role;
             game.common.options.execution_role = ExecutionRole::Client;
-            let level = LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim.key());
+            let level = LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim().key());
             assert_eq!(
                 level.relight_chunks(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },

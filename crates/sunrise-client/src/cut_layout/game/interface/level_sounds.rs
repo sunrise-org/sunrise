@@ -74,7 +74,7 @@ pub(crate) mod tests {
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension: lp.common.lv.dim.id().to_owned(),
+            dimension: lp.common.lv.dim().id().to_owned(),
             allow_flight: true,
             seed: 0,
             max_players: 3,
@@ -96,7 +96,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 host(game, lp);
-                let overworld = lp.common.lv.dim;
+                let overworld = lp.common.lv.dim();
                 let nether = sunrise_gameplay_common::game::Dim::Nether;
                 game.enter_level(lp, nether).unwrap();
                 game.enter_level(lp, overworld).unwrap();
@@ -127,7 +127,7 @@ pub(crate) mod tests {
                 let target = host.player(21).unwrap();
                 assert!(target.give_experience_points(host, 15));
                 assert_eq!(target.experience(host).unwrap().level, 5);
-                assert_eq!(lp.common.lv.dim, overworld);
+                assert_eq!(lp.common.lv.dim(), overworld);
                 game.lan_broadcast_effects(lp);
                 game.flush_native_sounds(lp);
                 let id = game
@@ -299,7 +299,7 @@ pub(crate) mod tests {
                         hardcore: false,
                         view_distance: 2,
                         simulation_distance: 2,
-                        dimension: lp.common.lv.dim.id().to_owned(),
+                        dimension: lp.common.lv.dim().id().to_owned(),
                         allow_flight: true,
                         seed: 0,
                         max_players: 3,

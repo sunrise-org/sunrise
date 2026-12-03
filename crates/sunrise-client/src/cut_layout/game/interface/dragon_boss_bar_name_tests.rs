@@ -51,8 +51,8 @@ fn end_game<'a>(
         game.build_registries();
         game.set_allow_commands(true);
         assert_eq!(
-            (lp.common.lv.dim != Dim::End && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+            (lp.common.lv.dim() != Dim::End && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim())
                 .filter(|_| game.enter_level(lp, Dim::End).is_ok()),
             Some(Dim::Overworld)
         );

@@ -273,7 +273,7 @@ pub(crate) mod tests {
                         .or_default()
                         .cooldown = 3;
                     game.server.portals.carried_cooldown.insert(base + 1, 7);
-                    let source = lp.common.lv.dim;
+                    let source = lp.common.lv.dim();
                     game.enter_level(lp, Dim::Nether).unwrap();
                     lp.common.lv.entities.carts.push(minecarts::Minecart::new(
                         base + 2,
@@ -288,7 +288,7 @@ pub(crate) mod tests {
                     let arrival = sunrise_gameplay::game::server_side::levels::LevelId::loaded(
                         lp,
                         game,
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                     )
                     .unwrap();
                     game.arrive_vehicle(lp, departure, arrival, base + 1, Vec3::ZERO, 0.0);
@@ -391,7 +391,7 @@ pub(crate) mod tests {
                         .entry(leaf)
                         .or_default()
                         .cooldown = 19;
-                    let source = lp.common.lv.dim;
+                    let source = lp.common.lv.dim();
                     game.enter_level(lp, Dim::Nether).unwrap();
                     fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                     fixture_resident_column(&mut lp.common.lv.world, (2, 3));
@@ -409,7 +409,7 @@ pub(crate) mod tests {
                     let arrival = sunrise_gameplay::game::server_side::levels::LevelId::loaded(
                         lp,
                         game,
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                     )
                     .unwrap();
                     game.arrive_vehicle(lp, departure, arrival, leaf, destination, 90.0);
@@ -460,7 +460,7 @@ pub(crate) mod tests {
                     let arrival = sunrise_gameplay::game::server_side::levels::LevelId::loaded(
                         lp,
                         game,
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                     )
                     .unwrap();
                     game.arrive_vehicle(lp, departure, arrival, leaf, destination, 90.0);
@@ -512,7 +512,7 @@ pub(crate) mod tests {
                 let pig = game.mob_passenger_ids(lp, root)[0];
                 let chicken = game.mob_passenger_ids(lp, pig)[0];
                 assert!(lp.common.lv.persist.off_level.contains_key(&pig));
-                let source = lp.common.lv.dim;
+                let source = lp.common.lv.dim();
                 game.enter_level(lp, Dim::Nether).unwrap();
                 fixture_resident_column(&mut lp.common.lv.world, (2, 3));
                 let departure =
@@ -521,7 +521,7 @@ pub(crate) mod tests {
                 let arrival = sunrise_gameplay::game::server_side::levels::LevelId::loaded(
                     lp,
                     game,
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                 )
                 .unwrap();
                 game.arrive_vehicle(
@@ -560,7 +560,7 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
                 sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
-                let source = lp.common.lv.dim;
+                let source = lp.common.lv.dim();
                 let tag = sunrise_core::nbt::parse_snbt(
                     r#"{
                 id:"minecraft:pig",UUID:[I;704,0,0,1],Pos:[1.0d,80.0d,2.0d],NoAI:1b,
@@ -613,7 +613,7 @@ pub(crate) mod tests {
                     Some(held),
                     "keep the direct mount in the ticket"
                 );
-                assert_eq!(lp.common.lv.dim, source);
+                assert_eq!(lp.common.lv.dim(), source);
                 game.enter_level(lp, Dim::Nether).unwrap();
                 let departure =
                     sunrise_gameplay::game::server_side::levels::LevelId::loaded(lp, game, source)
@@ -621,7 +621,7 @@ pub(crate) mod tests {
                 let arrival = sunrise_gameplay::game::server_side::levels::LevelId::loaded(
                     lp,
                     game,
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                 )
                 .unwrap();
                 game.arrive_vehicle(
@@ -688,7 +688,7 @@ pub(crate) mod transfer_lifetime_tests {
                     };
                     assert!(old_join.is_joined());
                     let uuid = game.uuid_for(lp, id);
-                    let source = lp.common.lv.dim;
+                    let source = lp.common.lv.dim();
                     let source_ref = game.entity(lp, id).unwrap();
                     let source_index = game.attachment_indexes.entry(source).or_default().clone();
                     let mut map = Attachments::default();
@@ -726,7 +726,7 @@ pub(crate) mod transfer_lifetime_tests {
                         (0, 0),
                     );
                     let destination_ref =
-                        mod_api::EntityRef::new(game.level(lp, lp.common.lv.dim.id()).unwrap().epoch(), id);
+                        mod_api::EntityRef::new(game.level(lp, lp.common.lv.dim().id()).unwrap().epoch(), id);
                     assert_eq!(source_ref, destination_ref);
                     let departure =
                         sunrise_gameplay::game::server_side::levels::LevelId::loaded(lp, game, source)
@@ -734,7 +734,7 @@ pub(crate) mod transfer_lifetime_tests {
                     let arrival = sunrise_gameplay::game::server_side::levels::LevelId::loaded(
                         lp,
                         game,
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                     )
                     .unwrap();
                     game.arrive_vehicle(lp, departure, arrival, id, Vec3::ZERO, 0.0);
@@ -774,7 +774,7 @@ pub(crate) mod transfer_lifetime_tests {
                         _ => transferred!(mobs),
                     }
                     assert!(source_index.lock().unwrap().snapshot(&key).is_empty());
-                    let dim = lp.common.lv.dim;
+                    let dim = lp.common.lv.dim();
                     let destination_index = game.attachment_indexes.entry(dim).or_default().clone();
                     let rows = destination_index.lock().unwrap().snapshot(&key);
                     assert_eq!(rows.len(), usize::from(bound));

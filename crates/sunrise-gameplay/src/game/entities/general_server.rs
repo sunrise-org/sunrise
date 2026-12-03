@@ -231,7 +231,7 @@ impl crate::game::ServerGame<'_> {
         turn_riders: bool,
         motion: super::vehicle_teleport::TeleportMotion,
     ) -> Result<bool, String> {
-        let source = lp.common.lv.dim;
+        let source = lp.common.lv.dim();
         if source == destination {
             return Ok(false);
         }
@@ -276,7 +276,7 @@ impl crate::game::ServerGame<'_> {
         // The only failing step: if the destination cannot open, every row
         // returns to the source, at its place and with its join identity.
         #[cfg(feature = "state-digest")]
-        let source_dim = lp.common.lv.dim;
+        let source_dim = lp.common.lv.dim();
         if let Err(error) = self.enter_level(lp, destination) {
             self.restore_general_tree_after_failed_transfer(lp, extracted);
             return Err(format!("{error}"));
@@ -335,7 +335,7 @@ impl crate::game::ServerGame<'_> {
             let transient = lp.common.lv.persist.transient.remove(&row.core.id);
             let record = std::num::NonZeroU32::new(row.core.id).map(|id| {
                 MembershipRecord::transferred(
-                    exceptional_location(lp.common.lv.dim.key(), Kind::General, row.core.join),
+                    exceptional_location(lp.common.lv.dim().key(), Kind::General, row.core.join),
                     id,
                     IdentityDetails {
                         known_uuid: Some(row.uuid),
@@ -778,7 +778,7 @@ mod tests {
                         .collect::<Vec<_>>()
                 };
                 let before = rows(lp);
-                let source = lp.common.lv.dim;
+                let source = lp.common.lv.dim();
                 let missing =
                     Dim::Extra(mod_api::__private::dimension_key("test:missing_generator"));
                 assert!(
@@ -793,7 +793,7 @@ mod tests {
                     )
                     .is_err()
                 );
-                assert_eq!(lp.common.lv.dim, source);
+                assert_eq!(lp.common.lv.dim(), source);
                 assert_eq!(rows(lp), before);
                 assert_eq!(lp.common.lv.persist.transient, HashSet::from([rider]));
                 assert_eq!(

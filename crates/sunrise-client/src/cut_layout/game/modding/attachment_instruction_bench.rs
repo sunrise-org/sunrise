@@ -47,7 +47,7 @@ fn attachment_instruction_count() {
                     .expect("BenchMod registered");
                 game.options.dedicated = Some(Vec::new());
                 prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 sunrise_gameplay::game::attachment_index::bind_level_attachments(
                     &mut game.attachment_indexes,
                     &mut lp.common.lv,
@@ -81,7 +81,7 @@ fn attachment_instruction_count() {
                     .unwrap_or_else(|e| panic!("warm holder {holder:?}: {e:?}"));
                 }
                 assert_eq!(
-                    game.attachment_indexes[&lp.common.lv.dim]
+                    game.attachment_indexes[&lp.common.lv.dim()]
                         .lock()
                         .unwrap()
                         .snapshot_named("bench", "tick_state")

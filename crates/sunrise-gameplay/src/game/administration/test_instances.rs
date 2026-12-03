@@ -592,7 +592,7 @@ impl crate::game::ServerGame<'_> {
             ),
         );
         let id = self.server.game_tests.0.next_id();
-        let info = Info::new(id, key, def, Some(pos), lp.common.lv.dim, rotation);
+        let info = Info::new(id, key, def, Some(pos), lp.common.lv.dim(), rotation);
         self.track_and_start_runner(lp, vec![info], false, None, false);
     }
 }

@@ -139,7 +139,7 @@ impl AllayLevel for crate::game::server_side::ServerAt<'_, '_> {
             })
     }
     fn dimension_id(&self) -> &'static str {
-        self.lp.common.lv.dim.id()
+        self.lp.common.lv.dim().id()
     }
     fn play_mob_bound_sound(
         &mut self,

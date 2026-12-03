@@ -646,10 +646,11 @@ impl ServerGame<'_> {
         else {
             return;
         };
+        let hit_dim = lp.common.lv.dim();
         let m = &mut lp.common.lv.entities.mobs[index];
         let at = [m.core.position.x, m.core.position.y, m.core.position.z];
         m.damage(
-            crate::game::server_side::entity_server::damage_level_of!(lp;
+            crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                 self,
                 &sunrise_sim::health::NO_ATTACK,
                 no_push,

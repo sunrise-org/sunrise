@@ -194,9 +194,9 @@ fn enchant_power_query_reads_the_named_server_level_and_refuses_cycles() {
                 place(game, lp, [2, 0, 0], "minecraft:stone");
                 let overworld = game.level(lp, "minecraft:overworld").unwrap();
                 assert_eq!(
-                    (lp.common.lv.dim != Dim::Nether
+                    (lp.common.lv.dim() != Dim::Nether
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game.enter_level(lp, Dim::Nether).is_ok()),
                     Some(Dim::Overworld)
                 );

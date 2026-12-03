@@ -556,7 +556,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             told = Some(id);
-            crate::game::record_turn!(lp.common.lv.dim, id, "minecraft:trident", None);
+            crate::game::record_turn!(lp.common.lv.dim(), id, "minecraft:trident", None);
             let mut t = lp.common.lv.entities.tridents.remove(i);
             t.previous = t.core.position;
             t.previous_yaw = t.yaw;
@@ -588,7 +588,7 @@ impl crate::game::ServerGame<'_> {
                     self.spawn_at_location(lp, t.core.position, f64::from(0.1f32), t.stack.clone());
                 }
                 crate::game::record_departure!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     t.core.id,
                     "minecraft:trident",
                     Some("discarded")
@@ -670,7 +670,7 @@ impl crate::game::ServerGame<'_> {
                     // `discard()`: gone for everything after, so no block
                     // effects (`isAlive`) and no pickup this tick.
                     crate::game::record_departure!(
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         t.core.id,
                         "minecraft:trident",
                         Some("discarded")
@@ -914,11 +914,12 @@ impl crate::game::ServerGame<'_> {
                                         t.core.position.z,
                                     ]);
                                     let join = lp.common.lv.entities.mobs[mob_idx].core.join;
+                                    let hit_dim = lp.common.lv.dim();
                                     let (victim, lend) = crate::game::server_side::entity_server::victim_and_causer!(lp;
                                         self, mob_idx, causing, decision
                                     );
                                     let hurt = victim.damage_projectile(
-                                        crate::game::server_side::entity_server::damage_level_of!(lp;
+                                        crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                                             self,
                                             &attack,
                                             &mut credit,
@@ -1217,7 +1218,7 @@ impl crate::game::ServerGame<'_> {
                     && self.trident_taken(lp, &t, by)
                 {
                     crate::game::record_departure!(
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         t.core.id,
                         "minecraft:trident",
                         Some("discarded")

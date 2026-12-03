@@ -103,7 +103,7 @@ fn shoot_listener_panic_after_admission_preserves_owned_rows() {
                     let journal = game.resident_entities.table.borrow().producer();
                     let observation = journal.observe_structural_events();
                     let owner = Owner {
-                        dimension: lp.common.lv.dim.key(),
+                        dimension: lp.common.lv.dim().key(),
                         kind: Kind::Projectile,
                     };
                     lp.common
@@ -218,7 +218,7 @@ fn normal_dispatch_returns_the_owned_pass_for_explicit_restore() {
                 game.enter_level(lp, dimension).unwrap();
                 let journal = Journal::default();
                 let owner = Owner {
-                    dimension: lp.common.lv.dim.key(),
+                    dimension: lp.common.lv.dim().key(),
                     kind: Kind::Projectile,
                 };
                 lp.common

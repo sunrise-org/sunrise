@@ -134,7 +134,7 @@ pub(crate) mod tests {
                 // The block entity's container does not open.
                 assert!(game.refuse_locked_container(lp, (4, 64, 4), "minecraft:chest"));
                 // Every mod write through the level gate refuses.
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert!(!game.native_level_write_allowed(lp, level, fenced));
 
                 // No operation, no refusals: the checks cost one set load.
@@ -1171,7 +1171,7 @@ pub(crate) mod tests {
                 // The transfer happens in the Nether, opened on demand.
                 game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                     .unwrap();
-                assert_eq!(lp.common.lv.dim, crate::game::Dim::Nether);
+                assert_eq!(lp.common.lv.dim(), crate::game::Dim::Nether);
                 lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                     root.join("dimensions/minecraft/the_nether"),
                     sunrise_sim::save::LevelShape::NETHER,
@@ -1197,7 +1197,7 @@ pub(crate) mod tests {
                 lp.common.lv.world.carrier_fences.fail_flush = false;
                 game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
                     .unwrap();
-                assert_eq!(lp.common.lv.dim, crate::game::Dim::Overworld);
+                assert_eq!(lp.common.lv.dim(), crate::game::Dim::Overworld);
                 // A fresh open holds no parked level: drop the Nether so
                 // recovery has to open it from disk, as at world load.
                 game.server
@@ -1207,7 +1207,7 @@ pub(crate) mod tests {
                 assert!(!game.server.levels.0.is_parked(crate::game::Dim::Nether));
                 game.carrier_recover_all_levels(lp).unwrap();
                 assert_eq!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     crate::game::Dim::Overworld,
                     "the player stays in the level the world opened in"
                 );
@@ -1267,7 +1267,7 @@ pub(crate) mod tests {
                     .unwrap();
                 drop(store);
 
-                let back = lp.common.lv.dim;
+                let back = lp.common.lv.dim();
                 let refused = game.carrier_world_opened(lp);
                 match refused {
                     Err(error) => {
@@ -1283,7 +1283,7 @@ pub(crate) mod tests {
                 assert!(game.admit_level_save(&lp.common).is_err());
                 // No level was touched: the game still holds the level it
                 // opened in, with nothing parked.
-                assert_eq!(lp.common.lv.dim, back);
+                assert_eq!(lp.common.lv.dim(), back);
                 assert!(!lp.common.lv.world.carrier_fences.locks_carrier(12));
             });
         });
@@ -1381,11 +1381,11 @@ pub(crate) mod tests {
                     let _lease = sunrise_sim::join_seq::visibility::PassLease::enter();
                     assert!(game.save_game_with(lp, true).is_err(), "autosave");
                     assert!(game.save_level(lp, true).is_err(), "save-all");
-                    game.server.levels.0.request_save(lp.common.lv.dim);
+                    game.server.levels.0.request_save(lp.common.lv.dim());
                     game.run_requested_saves(lp);
                     // The requested save was refused while lifted and stays
                     // queued for the next tick, as #2488 defines.
-                    assert!(game.server.levels.0.save_pending(lp.common.lv.dim));
+                    assert!(game.server.levels.0.save_pending(lp.common.lv.dim()));
                 }
                 // Committed: the routes admit again (the full save writes
                 // the harness's throwaway world, which is allowed here).

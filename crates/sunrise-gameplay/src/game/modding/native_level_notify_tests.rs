@@ -28,7 +28,7 @@ fn crack_packets_wait_for_root_commit_and_preserve_fifo() {
                     guest.sender = PlayerSender::new(tx, Arc::default());
                 })
                 .unwrap();
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let host: &mut dyn mod_api::ServerHost = &mut game.at(lp);
             let aborted: Result<(), TransactionError<()>> = host.transaction(|host, _| {
                 host.transaction(|host, _| {
@@ -129,7 +129,7 @@ fn break_progress_waits_for_commit_but_explicit_block_updates_survive_abort() {
                     })
                     .collect()
             };
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let host: &mut dyn mod_api::ServerHost = &mut game.at(lp);
             let aborted: Result<(), TransactionError<()>> = host.transaction(|host, _| {
                 assert!(level.set_break_progress(host, -7, [1, 64, 1], 3));
@@ -187,7 +187,7 @@ fn bone_meal_on_an_invalid_block_changes_nothing() {
                 .unwrap();
             lp.common.lv.world.set(5, 64, 5, stone).unwrap();
             lp.common.lv.world.modified.clear();
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             assert!(!game.level_bone_meal(lp, level, [5, 64, 5]));
             assert!(!game.level_bone_meal(lp, level, [100_000, 64, 0]));
             assert_eq!(lp.common.lv.world.block(5, 64, 5), stone);
@@ -223,7 +223,7 @@ fn biome_writes_roll_back_and_only_the_root_commit_notifies_clients() {
                     guest.sent_chunks.insert((0, 0));
                 })
                 .unwrap();
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let pos = [0, 64, 0];
             let old = 0_u16;
             assert_eq!(lp.common.lv.world.chunks[&(0, 0)].biome(0, 64, 0), 0);
@@ -336,7 +336,7 @@ fn biome_negative_min_y_and_unwind_restore_without_publication() {
             assert_eq!(lp.common.lv.world.bottom_y(), -64);
             assert_eq!(lp.common.lv.world.chunks[&(-1, -1)].biome(-1, -64, -1), 0);
             let name = world_biomes!(game).list[1].name.clone();
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let host: &mut dyn mod_api::ServerHost = &mut game.at(lp);
                 let _: Result<(), TransactionError<()>> = host.transaction(|host, _| {

@@ -411,7 +411,7 @@ impl crate::game::ServerGame<'_> {
             sunrise_sim::join_seq::residency::Kind::Player
                 | sunrise_sim::join_seq::residency::Kind::Hook
         ) {
-            if *dimension != lp.common.lv.dim.key() {
+            if *dimension != lp.common.lv.dim().key() {
                 let dim = match *dimension {
                     DimensionKey::OVERWORLD => Dim::Overworld,
                     DimensionKey::NETHER => Dim::Nether,
@@ -424,7 +424,7 @@ impl crate::game::ServerGame<'_> {
             }
             return self.with_specialized_resident_slot(lp, location, visit);
         }
-        if *dimension == lp.common.lv.dim.key() {
+        if *dimension == lp.common.lv.dim().key() {
             self.with_resident_owner_slot(lp, location, visit)
         } else {
             let dim = match *dimension {
@@ -505,7 +505,7 @@ impl crate::game::ServerGame<'_> {
         uuid: [i32; 4],
     ) -> bool {
         if self
-            .level_target_by_uuid(lp, lp.common.lv.dim, uuid)
+            .level_target_by_uuid(lp, lp.common.lv.dim(), uuid)
             .is_some()
         {
             return true;
@@ -529,7 +529,7 @@ impl crate::game::ServerGame<'_> {
             .any(|g| {
                 g.placed
                     && !g.released
-                    && Dim::from_id(&g.dimension) == lp.common.lv.dim
+                    && Dim::from_id(&g.dimension) == lp.common.lv.dim()
                     && sunrise_sim::lan::playerdata::uuid_ints(g.uuid) == uuid
             })
     }
@@ -578,7 +578,7 @@ impl crate::game::ServerGame<'_> {
         self.bind_resident_owners(
             lp,
             &journal,
-            lp.common.lv.dim.key(),
+            lp.common.lv.dim().key(),
             self.common.is_logical_server(),
         );
         self.bind_specialized_resident_owners(lp, &journal);
@@ -586,7 +586,7 @@ impl crate::game::ServerGame<'_> {
             lp.common
                 .lv
                 .persist
-                .bind_exceptional_membership(&journal, lp.common.lv.dim.key());
+                .bind_exceptional_membership(&journal, lp.common.lv.dim().key());
             for arrival in &mut self.common.end.arrivals {
                 arrival.bind_membership(&journal);
             }
@@ -642,7 +642,7 @@ impl crate::game::ServerGame<'_> {
                     source
                 });
         }
-        if at.owner.dimension == lp.common.lv.dim.key() {
+        if at.owner.dimension == lp.common.lv.dim().key() {
             // An open transaction's removal reads as gone already.
             return self.locate_resident_owner(lp, at).map(|mut source| {
                 source.value.1 &= !self.removal_pending(lp, &source.value.0);
@@ -1118,67 +1118,24 @@ impl Levels {
     }
 
     fn put_back(&mut self, level: Parked, now_held: Option<Dim>, strict: bool) -> Option<Parked> {
-        let label = level.lv.dim;
-        let displaced_slot;
-        let displaced_level;
-        match self
-            .held
-            .filter(|&home| home != label && self.slot_index(home).is_some())
-        {
-            Some(home) => {
-                displaced_level = None;
-                displaced_slot = if let Some(other) = self.slot_index(label) {
-                    debug_assert!(
-                        !strict,
-                        "{} was relabelled to {}, which is already open",
-                        home.id(),
-                        label.id()
-                    );
-                    log::error!(
-                        "{} was relabelled to {}, which is already open; the level there is dropped",
-                        home.id(),
-                        label.id()
-                    );
-                    if self.closed_shell == Some(label) && self.closed_shell != Some(home) {
-                        self.closed_shell = None;
-                        self.shell_generation = self
-                            .shell_generation
-                            .checked_add(1)
-                            .expect("closed shell generations exhausted");
-                    }
-                    self.order.retain(|&announced| announced != home);
-                    Some(self.slots.remove(other))
-                } else {
-                    None
-                };
-                let slot = (self.slots.iter_mut().find(|slot| slot.dim == home))
-                    .expect("the held slot exists");
-                slot.dim = label;
-                slot.level = Some(level);
-                if self.closed_shell == Some(home) {
-                    self.closed_shell = Some(label);
-                }
-                self.held = now_held;
-                self.reorder();
-            }
-            None => {
-                displaced_slot = None;
-                displaced_level = self.put(label, level, strict);
-                self.held = now_held;
-            }
-        }
-        displaced_slot
-            .and_then(|slot| slot.level)
-            .or(displaced_level)
+        let label = level.lv.dim();
+        debug_assert!(
+            !strict || self.held.is_none_or(|home| home == label),
+            "a level left the hand under another label"
+        );
+        let displaced = self.put(label, level, strict);
+        self.held = now_held;
+        displaced
     }
 
-    /// Fills `dim`'s slot, creating and ranking it if missing: for a level that was never in hand.
-    pub(in crate::game) fn park(&mut self, dim: Dim, level: Parked) {
+    /// Fills the level's own slot, creating and ranking it if missing: for a level that was never in hand.
+    pub(in crate::game) fn park(&mut self, level: Parked) {
+        let dim = level.lv.dim();
         debug_assert!(self.held != Some(dim), "{} is the level in hand", dim.id());
         drop(self.put(dim, level, true));
     }
 
-    /// The level that just left the hand goes back to its own slot, relabelled in place if the turn relabelled it.
+    /// The level that just left the hand goes back to its own slot.
     pub(in crate::game) fn park_left(&mut self, level: Parked, now_held: Option<Dim>) {
         drop(self.put_back(level, now_held, true));
     }
@@ -1193,6 +1150,37 @@ impl Levels {
         let slot = self.slots.remove(index);
         self.reorder();
         slot.level
+    }
+
+    /// Whether the level in hand can start a new lifetime as `dim`.
+    pub(in crate::game) fn check_adoption(&self, dim: Dim) -> Result<()> {
+        let Some(home) = self.held.filter(|&home| home != dim) else {
+            return Ok(());
+        };
+        let index = self
+            .slot_index(home)
+            .ok_or_else(|| format!("{} has no slot for the level in hand", home.id()))?;
+        if self.slots[index].level.is_some() {
+            return Err(format!("{}'s slot is full while its level is in hand", home.id()).into());
+        }
+        if self.slot_index(dim).is_some() {
+            return Err(format!("{} is already open", dim.id()).into());
+        }
+        if self.closed_shell == Some(home) {
+            return Err(format!("{} is the closed level", home.id()).into());
+        }
+        Ok(())
+    }
+
+    /// The level in hand started a new lifetime as `dim` (`check_adoption` passed): its slot takes that label.
+    pub(in crate::game) fn adopt_held(&mut self, dim: Dim, common_id: u64) {
+        if let Some(home) = self.held.filter(|&home| home != dim) {
+            let index = self.slot_index(home).expect("the held slot exists");
+            self.slots[index].dim = dim;
+            self.held = Some(dim);
+            self.reorder();
+        }
+        self.held_common_id = Some(common_id);
     }
 
     /// The level in hand leaves for a local and will not come back to its slot.
@@ -1257,7 +1245,7 @@ impl Levels {
         server: Box<ServerLevel>,
         lv: Box<CommonLevel>,
     ) -> Option<Parked> {
-        let dim = lv.dim;
+        let dim = lv.dim();
         let level = Parked {
             server,
             lv,
@@ -1275,7 +1263,7 @@ impl Levels {
         server: Box<ServerLevel>,
         lv: Box<CommonLevel>,
     ) -> Option<Parked> {
-        let dim = lv.dim;
+        let dim = lv.dim();
         let level = Parked {
             server,
             lv,
@@ -1360,11 +1348,11 @@ impl Levels {
                 )
             });
             assert_eq!(
-                level.lv.dim,
+                level.lv.dim(),
                 slot.dim,
                 "slot {} holds {}",
                 slot.dim.id(),
-                level.lv.dim.id()
+                level.lv.dim().id()
             );
         }
         for dim in [Dim::Overworld, Dim::Nether, Dim::End] {
@@ -1858,7 +1846,7 @@ impl<'s, 'g> SwitchBack<'s, 'g> {
         if self.game.return_to(self.lp, self.origin, ret) {
             return Ok(value);
         }
-        log::error!("{}", self.origin.gone_reason(self.lp.common.lv.dim));
+        log::error!("{}", self.origin.gone_reason(self.lp.common.lv.dim()));
         Err(LevelGone {
             back: self.origin.dim,
             value,
@@ -1880,13 +1868,13 @@ impl Drop for SwitchBack<'_, '_> {
             Ok(true) => {}
             Ok(false) => log::error!(
                 "while a switch unwound: {}",
-                origin.gone_reason(lp.common.lv.dim)
+                origin.gone_reason(lp.common.lv.dim())
             ),
             Err(second) => log::error!(
                 "returning to {} panicked during an unwind: {}; the turn is in {}, possibly half-swapped",
                 origin.dim.id(),
                 crate::game::server_side::dedicated::panic_message(second.as_ref()),
-                lp.common.lv.dim.id()
+                lp.common.lv.dim().id()
             ),
         }
     }
@@ -1985,11 +1973,11 @@ impl crate::game::ServerGame<'_> {
             let levels = &self.server.levels.0;
             let shell_present = levels
                 .closed_shell
-                .is_some_and(|shell| shell == lp.common.lv.dim || levels.is_parked(shell));
+                .is_some_and(|shell| shell == lp.common.lv.dim() || levels.is_parked(shell));
             if levels.order.len() != levels.parked_count() + 1 - usize::from(shell_present) {
                 // Isolated Game fixtures can populate level storage without running createLevels.
                 let mut dims = levels.order.clone();
-                let mut unannounced: Vec<_> = std::iter::once(lp.common.lv.dim)
+                let mut unannounced: Vec<_> = std::iter::once(lp.common.lv.dim())
                     .chain(levels.parked_levels().map(|(dim, _)| dim))
                     .filter(|dim| levels.closed_shell != Some(*dim) && !dims.contains(dim))
                     .collect();
@@ -2010,7 +1998,7 @@ impl crate::game::ServerGame<'_> {
         if self.common.options.execution_role.is_client() {
             return Ok(());
         }
-        let starting_dim = lp.common.lv.dim;
+        let starting_dim = lp.common.lv.dim();
         // World preparation can build the owner's starting level before the
         // Overworld. Keep it out of both the current and parked slots until
         // its registry turn, so earlier `level_load` listeners cannot see it.
@@ -2038,7 +2026,7 @@ impl crate::game::ServerGame<'_> {
             if dim == starting_dim
                 && let Some(level) = starting_level.take()
             {
-                self.server.levels.0.park(dim, *level);
+                self.server.levels.0.park(*level);
                 self.enter_level(lp, dim)?;
             } else {
                 let mut level = self.open_level(lp, dim)?;
@@ -2223,7 +2211,7 @@ impl crate::game::ServerGame<'_> {
         p.lv.world.health_rules = lp.common.lv.world.health_rules;
         // The sculk tables' watched blocks are built once per game.
         p.lv.world.watched = std::mem::take(&mut lp.common.lv.world.watched);
-        p.lv.dim = target;
+        debug_assert_eq!(p.lv.dim(), target);
         self.swap_level(lp, p);
         // The tracked entities go with their level: a level's moves, read before its tick
         // describes its entities again, would otherwise meet the last level's (a move
@@ -2231,7 +2219,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(h) = self.server.lan.as_mut() {
             std::mem::swap(&mut h.states, &mut p.lan_states);
         }
-        p.lv.dim
+        p.lv.dim()
     }
 
     /// Activate the target level and park the previous one while keeping shared clocks and weather parameters.
@@ -2244,7 +2232,7 @@ impl crate::game::ServerGame<'_> {
         if self.common.options.execution_role.is_client() {
             return Ok(());
         }
-        if target != lp.common.lv.dim {
+        if target != lp.common.lv.dim() {
             let (mut p, opened) = match self.server.levels.0.take_parked(target) {
                 Some(p) => (p, false),
                 None => (*self.open_runtime_level(lp, target)?, true),
@@ -2375,7 +2363,7 @@ impl crate::game::ServerGame<'_> {
                             subtype: mob_membership_subtype(&mob),
                         },
                         Some(exceptional_location(
-                            lp.common.lv.dim.key(),
+                            lp.common.lv.dim().key(),
                             Kind::Mob,
                             JoinSeq::UNJOINED,
                         )),
@@ -2416,7 +2404,7 @@ impl crate::game::ServerGame<'_> {
             }
         };
         self.common.journal_arrival(&mut lp.common, id);
-        let level = lp.common.lv.dim;
+        let level = lp.common.lv.dim();
         self.common.entity_attachments.move_collider(id, level);
         if self.uuid_admission_refused(lp, lp.common.lv.persist.uuids.get(&id).copied()) {
             self.retain_refused_admission(lp, id, object);
@@ -2431,7 +2419,7 @@ impl crate::game::ServerGame<'_> {
 
     /// The level in place, by identity.
     pub(in crate::game) fn origin(&self, lp: &ServerTurn) -> Origin {
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         let of = match LevelId::loaded(lp, self, dim) {
             Some(id) => OriginOf::Open(id),
             None if self.server.levels.0.closed_shell == Some(dim) => {
@@ -2456,7 +2444,7 @@ impl crate::game::ServerGame<'_> {
                 if levels.closed_shell != Some(origin.dim) || levels.shell_identity() != expected {
                     return false;
                 }
-                if lp.common.lv.dim == origin.dim {
+                if lp.common.lv.dim() == origin.dim {
                     None
                 } else if levels.is_parked(origin.dim) {
                     Some(origin.dim)
@@ -2467,7 +2455,7 @@ impl crate::game::ServerGame<'_> {
             // No identity to find again: back only if still on the same retired instance with no reopen.
             OriginOf::Retired(expected) => {
                 let levels = &self.server.levels.0;
-                if lp.common.lv.dim == origin.dim
+                if lp.common.lv.dim() == origin.dim
                     && levels.closed_shell != Some(origin.dim)
                     && LevelId::loaded(lp, self, origin.dim).is_none()
                     && levels.retired_identity(origin.dim) == expected
@@ -2480,7 +2468,7 @@ impl crate::game::ServerGame<'_> {
         };
         match parked {
             // Verified, not assumed: a closure that switched the role to client turns `enter_level` into a no-op.
-            Some(dim) => self.enter_level(lp, dim).is_ok() && lp.common.lv.dim == dim,
+            Some(dim) => self.enter_level(lp, dim).is_ok() && lp.common.lv.dim() == dim,
             None => {
                 if ret == Return::Always {
                     let _ = self.enter_level(lp, origin.dim);
@@ -2497,7 +2485,7 @@ impl crate::game::ServerGame<'_> {
         dim: Dim,
         f: impl FnOnce(&mut Self, &mut ServerTurn) -> R,
     ) -> Switch<R> {
-        if dim == lp.common.lv.dim {
+        if dim == lp.common.lv.dim() {
             return Switch::Here(f(self, lp));
         }
         if self.common.options.execution_role.is_client() {
@@ -2522,7 +2510,7 @@ impl crate::game::ServerGame<'_> {
         dim: Dim,
         f: impl FnOnce(&mut Self, &mut ServerTurn) -> R,
     ) -> R {
-        if dim == lp.common.lv.dim || self.common.options.execution_role.is_client() {
+        if dim == lp.common.lv.dim() || self.common.options.execution_role.is_client() {
             return f(self, lp);
         }
         let origin = self.origin(lp);
@@ -2545,7 +2533,7 @@ impl crate::game::ServerGame<'_> {
         f: impl FnOnce(&mut Self, &mut ServerTurn) -> R,
     ) -> Switch<R> {
         // Identity first, on every role: a stale id, a new incarnation or registry scope, or the closed shell never runs `f`.
-        if id.dim == lp.common.lv.dim {
+        if id.dim == lp.common.lv.dim() {
             return match id.residence(lp, self) {
                 Some(LevelResidence::Installed) => Switch::Here(f(self, lp)),
                 _ => Switch::NotEntered(None),
@@ -2606,7 +2594,8 @@ impl crate::game::ServerGame<'_> {
             Err(error) => {
                 // Every entry leg fails before its swap (`enter_level` errs only in `open_runtime_level`).
                 debug_assert_eq!(
-                    guard.lp.common.lv.dim, origin.dim,
+                    guard.lp.common.lv.dim(),
+                    origin.dim,
                     "a failed entry leg moved the turn"
                 );
                 guard.disarm();
@@ -2857,7 +2846,7 @@ impl crate::game::ServerGame<'_> {
             self.update_parked_light(lp, &order);
         }
         if let Some(&first) = order.first()
-            && lp.common.lv.dim != first
+            && lp.common.lv.dim() != first
         {
             let _ = self.enter_level(lp, first);
         }
@@ -3058,7 +3047,7 @@ impl crate::game::ServerGame<'_> {
 
     fn should_tick_level(&self, lp: &crate::game::server_side::ServerTurn, dim: Dim) -> bool {
         // `/forceload`ed chunks, or a native mod's tickets.
-        let streaming = if dim == lp.common.lv.dim {
+        let streaming = if dim == lp.common.lv.dim() {
             Some(&lp.lv.streaming)
         } else {
             self.server
@@ -3102,7 +3091,7 @@ impl crate::game::ServerGame<'_> {
         }) {
             return true;
         }
-        if dim == lp.common.lv.dim {
+        if dim == lp.common.lv.dim() {
             lp.lv.chunk_ticking.tickets.spawn_areas().next().is_some()
         } else {
             self.server.levels.0.parked(dim).is_some_and(|p| {
@@ -3122,7 +3111,7 @@ impl crate::game::ServerGame<'_> {
         lp: &'a crate::game::server_side::ServerTurn,
         dim: Dim,
     ) -> &'a [PortalTicket] {
-        if dim == lp.common.lv.dim {
+        if dim == lp.common.lv.dim() {
             lp.lv.chunk_ticking.tickets.portal_tickets()
         } else {
             self.server
@@ -3271,7 +3260,7 @@ impl crate::game::ServerGame<'_> {
             "built-in levels stay open until server shutdown"
         );
         debug_assert!(
-            dim != lp.common.lv.dim && self.server.levels.0.is_parked(dim),
+            dim != lp.common.lv.dim() && self.server.levels.0.is_parked(dim),
             "close_parked_level closes a parked level"
         );
         let origin = self.origin(lp);
@@ -3332,7 +3321,7 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() || self.server.levels.0.order.contains(&dim) {
             return;
         }
-        let in_place = dim == lp.common.lv.dim;
+        let in_place = dim == lp.common.lv.dim();
         if !in_place && self.server.levels.0.parked_mut(dim).is_none() {
             log::error!("{} opened with no level to open", dim.id());
             return;
@@ -3388,7 +3377,7 @@ impl crate::game::ServerGame<'_> {
             self.server.levels.0.retire_at(index);
         }
         self.server.levels.0.close_incarnation(dim);
-        if dim == lp.common.lv.dim {
+        if dim == lp.common.lv.dim() {
             lp.common.lv.world.water_tickets.clear();
         } else if let Some(world) = self.server.levels.0.parked_world_mut_of(dim.id()) {
             world.water_tickets.clear();
@@ -3411,7 +3400,7 @@ impl crate::game::ServerGame<'_> {
             if self.server.levels.0.closed_shell == Some(dim) {
                 continue;
             }
-            if dim == lp.common.lv.dim {
+            if dim == lp.common.lv.dim() {
                 match lp.lv.save.0.flush() {
                     Ok(()) => {
                         lp.lv.streaming.abort_generation();
@@ -3631,7 +3620,7 @@ impl crate::game::ServerGame<'_> {
         if !slot.is_bound() {
             return;
         }
-        let Some(level) = self.level(lp, lp.common.lv.dim.id()) else {
+        let Some(level) = self.level(lp, lp.common.lv.dim().id()) else {
             return;
         };
         let Some(map) = self.common.entity_attachments.get_mut(&id) else {
@@ -3641,7 +3630,7 @@ impl crate::game::ServerGame<'_> {
             map,
             self.common
                 .attachment_indexes
-                .entry(lp.common.lv.dim)
+                .entry(lp.common.lv.dim())
                 .or_default(),
             mod_api::AttachmentHolder::Entity(mod_api::EntityRef::new(level.epoch(), id)),
         );
@@ -3686,7 +3675,7 @@ impl crate::game::ServerGame<'_> {
         self.common.ticks += 1;
         span("mods_inventory_ticks", || self.native_inventory_ticks(lp));
         if running {
-            self.tick_level_environment(lp, lp.common.lv.dim);
+            self.tick_level_environment(lp, lp.common.lv.dim());
             lp.common.lv.world.game_time += 1;
             #[cfg(feature = "net-trace")]
             if let Some(host) = self.server.lan.as_ref() {
@@ -3802,7 +3791,7 @@ mod tests {
                         Some("commands.save.success")
                     );
                     assert_eq!(lp.lv.save.0.record_save_failures(), 2);
-                    assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                    assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                     assert_eq!(
                         Level::read(root.path()).unwrap().name,
                         "saved despite two refused records"
@@ -3854,7 +3843,7 @@ mod tests {
                                 SaveDir::new(lp.lv.save.0.root.clone(), lp.lv.save.0.shape, None);
                             game.enter_level(lp, Dim::Overworld).unwrap();
                             game.close_parked_level(lp, custom).unwrap();
-                            assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                            assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                             assert!(!game.server.levels.0.is_parked(custom));
                             assert_eq!(lp.lv.save.0.record_save_failures(), 1);
                             assert!(disk.raw_chunk(0, 0).is_some());
@@ -3903,7 +3892,7 @@ mod tests {
                             assert!(
                                 matches!(r, Switch::Gone(LevelGone { back, .. }) if back == custom)
                             );
-                            assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                            assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                             assert!(!game.server.levels.0.is_parked(custom));
                             assert_eq!(
                                 game.server.levels.0.incarnation(custom),
@@ -3923,7 +3912,7 @@ mod tests {
                                 "the injected payload, not a restore panic"
                             );
                             assert_eq!(
-                                lp.common.lv.dim,
+                                lp.common.lv.dim(),
                                 Dim::Overworld,
                                 "the guard returned during the unwind"
                             );
@@ -3947,7 +3936,7 @@ mod tests {
                                     ..
                                 })
                             ));
-                            assert_eq!(lp.common.lv.dim, Dim::End);
+                            assert_eq!(lp.common.lv.dim(), Dim::End);
 
                             // Re-retired origin under the same dimension must not pass as the original.
                             game.enter_level(lp, Dim::Overworld).unwrap();
@@ -3970,39 +3959,13 @@ mod tests {
                                 .reset_active_closed_for_test(Dim::Overworld);
                         });
 
-                        // Relabelling a closed shell moves the marker, preserves its generation, and keeps rest invariants intact.
-                        let shell_gen_before = game.with_turn(|game, lp| {
-                            game.server.levels.0.clear();
-                            game.server.levels.0.open_incarnation(Dim::Overworld);
-                            game.server.levels.0.close_incarnation(Dim::Overworld);
-                            game.server.levels.0.mark_closed_shell(Dim::Overworld);
-                            lp.common.lv.dim = Dim::Overworld;
-                            game.server.levels.0.shell_identity()
-                        });
-                        game.with_turn(|_, lp| {
-                            lp.common.lv.dim = Dim::End;
-                        });
-                        assert_eq!(game.server.levels.0.closed_shell, Some(Dim::End));
-                        assert_eq!(game.server.levels.0.shell_identity(), shell_gen_before);
-                        game.with_turn(|game, lp| {
-                            assert!(
-                                game.server
-                                    .levels
-                                    .0
-                                    .locate_open(Dim::End, None, lp.common.lv.dim)
-                                    .is_none()
-                            );
-                            game.server.levels.0.reset_active_closed_for_test(Dim::End);
-                            lp.common.lv.dim = Dim::Overworld;
-                        });
-
                         // Overwriting a parked shell through the no-held-slot fallback clears the marker and bumps its identity.
                         let overwritten_shell_gen = game.with_turn(|game, lp| {
                             game.server.levels.0.clear();
                             game.server.levels.0.open_incarnation(Dim::Overworld);
                             game.server.levels.0.close_incarnation(Dim::Overworld);
                             game.server.levels.0.mark_closed_shell(Dim::Overworld);
-                            lp.common.lv.dim = Dim::Overworld;
+                            lp.common.lv.begin_lifetime(Dim::Overworld);
                             let shell_id = game.server.levels.0.shell_identity();
                             game.enter_level(lp, Dim::Nether).unwrap();
                             shell_id
@@ -4010,34 +3973,12 @@ mod tests {
                         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                             game.with_turn(|game, lp| {
                                 game.server.levels.0.forget_held_slot();
-                                lp.common.lv.dim = Dim::Overworld;
+                                lp.common.lv.begin_lifetime(Dim::Overworld);
                                 panic!("fallback overwrite");
                             });
                         }));
                         assert_eq!(game.server.levels.0.closed_shell, None);
                         assert_ne!(game.server.levels.0.shell_identity(), overwritten_shell_gen);
-
-                        // Overwriting a parked shell through a held-slot collision clears the marker, bumps its identity, and retires the old announced dim.
-                        let collided_shell_gen = game.with_turn(|game, lp| {
-                            game.server.levels.0.clear();
-                            lp.common.lv.dim = Dim::Overworld;
-                            game.enter_level(lp, Dim::Nether).unwrap();
-                            game.native_level_closed(lp, Dim::Nether);
-                            game.server.levels.0.mark_closed_shell(Dim::Nether);
-                            let shell_id = game.server.levels.0.shell_identity();
-                            game.enter_level(lp, Dim::Overworld).unwrap();
-                            game.server.levels.0.announce(Dim::Overworld);
-                            shell_id
-                        });
-                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            game.with_turn(|_, lp| {
-                                lp.common.lv.dim = Dim::Nether;
-                                panic!("held collision overwrite");
-                            });
-                        }));
-                        assert_eq!(game.server.levels.0.closed_shell, None);
-                        assert_ne!(game.server.levels.0.shell_identity(), collided_shell_gen);
-                        assert!(!game.server.levels.0.order.contains(&Dim::Overworld));
 
                         // A panicking destructor on a parked level during clear or unwind displacement preserves the original payload.
                         struct PanicOnDrop;
@@ -4060,7 +4001,7 @@ mod tests {
                             .unwrap();
                         game.with_turn(|game, lp| {
                             game.server.levels.0.clear();
-                            lp.common.lv.dim = Dim::Overworld;
+                            lp.common.lv.begin_lifetime(Dim::Overworld);
                             game.enter_level(lp, Dim::Nether).unwrap();
                             lp.common.lv.world.attachments.unbind_index();
                             panic_key
@@ -4084,7 +4025,7 @@ mod tests {
                             Some("parked drop"),
                             "the parked destructor payload must not be masked by release"
                         );
-                        let recovered_dim = game.with_turn(|_, lp| lp.common.lv.dim);
+                        let recovered_dim = game.with_turn(|_, lp| lp.common.lv.dim());
                         assert_eq!(recovered_dim, Dim::Overworld);
 
                         // Release-time displacement during unwind keeps both operands restored and preserves the body panic.
@@ -4103,7 +4044,7 @@ mod tests {
                         let displace_panic =
                             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                 game.with_turn(|_, lp| {
-                                    lp.common.lv.dim = Dim::Nether;
+                                    lp.common.lv.begin_lifetime(Dim::Nether);
                                     panic!("body panic");
                                 });
                             }));
@@ -4113,7 +4054,7 @@ mod tests {
                             Some("body panic"),
                             "displaced destructor panic must not mask the body panic"
                         );
-                        let after_displace_dim = game.with_turn(|_, lp| lp.common.lv.dim);
+                        let after_displace_dim = game.with_turn(|_, lp| lp.common.lv.dim());
                         assert_eq!(after_displace_dim, Dim::Nether);
                     });
                 });
@@ -4383,7 +4324,7 @@ mod tests {
                         &*lp.lv as *const ServerLevel,
                     );
                     assert_ne!(nether, overworld);
-                    assert_eq!(lp.common.lv.dim, Dim::Nether);
+                    assert_eq!(lp.common.lv.dim(), Dim::Nether);
                     let parked = game.server.levels.0.parked(Dim::Overworld).unwrap();
                     assert_eq!(
                         (
@@ -4392,7 +4333,7 @@ mod tests {
                         ),
                         overworld
                     );
-                    assert_eq!(parked.lv.dim, Dim::Overworld);
+                    assert_eq!(parked.lv.dim(), Dim::Overworld);
                     assert!(lp.lv.lectern_pulses.is_empty());
                     assert!(lp.lv.lid_openers.is_empty());
                     assert!(lp.lv.chunk_spawn_enemies);
@@ -4414,7 +4355,7 @@ mod tests {
                         ),
                         nether
                     );
-                    assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                    assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                     assert_eq!(lp.lv.lectern_pulses.len(), 1);
                     assert_eq!(lp.lv.lid_openers.get(&(1, 2, 3)), Some(&5));
                     assert!(!lp.lv.chunk_spawn_enemies);
@@ -4532,7 +4473,7 @@ mod tests {
                     let terrain_nether = make_flat_terrain(game, 22222);
                     lp.common.lv.end.set_locator(Some(terrain_ow.clone()));
                     game.enter_level(lp, Dim::Nether).unwrap();
-                    assert_eq!(lp.common.lv.dim, Dim::Nether);
+                    assert_eq!(lp.common.lv.dim(), Dim::Nether);
                     assert_eq!(lp.lv.raiding.loaded, Some(Dim::Nether));
                     assert!(game.server.levels.0.order.contains(&Dim::Nether));
                     assert!(lp.lv.chunk_ticking.tickets.portal_tickets().is_empty());
@@ -4841,7 +4782,7 @@ mod tests {
 
                     // First transition: Nether -> Overworld through production enter_level / swap_level.
                     game.enter_level(lp, Dim::Overworld).unwrap();
-                    assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                    assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                     check_siblings(game, lp);
 
                     assert_eq!(lp.lv.creaking.scanned.len(), 1);
@@ -5028,7 +4969,7 @@ mod tests {
 
                     // Return transition: Overworld -> Nether restores both sides completely.
                     game.enter_level(lp, Dim::Nether).unwrap();
-                    assert_eq!(lp.common.lv.dim, Dim::Nether);
+                    assert_eq!(lp.common.lv.dim(), Dim::Nether);
                     check_siblings(game, lp);
 
                     assert_eq!(lp.lv.creaking.scanned.len(), 1);
@@ -5227,7 +5168,7 @@ mod departure_order_tests {
             game.with_turn(|game, lp| {
                 let saves = tempfile::tempdir().unwrap();
                 game.server.world_root = saves.path().to_owned();
-                let earlier = lp.common.lv.dim;
+                let earlier = lp.common.lv.dim();
                 let layout = lp.common.lv.world.layout();
                 for x in -1..=1 {
                     for z in -1..=1 {
@@ -5274,7 +5215,7 @@ mod departure_order_tests {
 
                 assert!(game.land_arrivals_in_earlier_levels(lp, &[earlier]));
 
-                assert_eq!(lp.common.lv.dim, earlier);
+                assert_eq!(lp.common.lv.dim(), earlier);
                 assert!(game.server.portals.arrivals.is_empty());
                 assert_eq!(lp.common.lv.world.loaded_entities.len(), 1);
                 assert_eq!(lp.common.lv.world.loaded_entities[0].0, (5, 5));

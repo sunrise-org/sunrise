@@ -333,7 +333,7 @@ pub(crate) mod add_blocks_tests {
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 let registry = game.pack.assets.registry;
                 let state = registry.default_state(BLOCK).unwrap();
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert!(
                     game.level_set_block(lp, level, [1, 64, 1], state, BlockUpdateFlags::NONE)
                         .unwrap()

@@ -242,7 +242,7 @@ mod tests {
                         -1,
                         -2
                     ));
-                    assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                    assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                     assert_eq!(
                         overworld.world_border(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
@@ -326,7 +326,7 @@ mod tests {
                     );
                     game.tick_server(lp, false).unwrap();
                     game.tick_server(lp, false).unwrap();
-                    assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                    assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                     assert_eq!(game.levels_to_tick(lp), [Dim::Overworld]);
                     assert_eq!(
                         *heard.lock().unwrap(),

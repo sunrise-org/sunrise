@@ -21,7 +21,7 @@ impl crate::game::ServerGame<'_> {
         if !self.native_authoritative() {
             return;
         }
-        let Some(level) = self.level(lp, lp.common.lv.dim.id()) else {
+        let Some(level) = self.level(lp, lp.common.lv.dim().id()) else {
             return;
         };
         let Some(map) = self
@@ -35,7 +35,7 @@ impl crate::game::ServerGame<'_> {
         let index = self
             .common
             .attachment_indexes
-            .entry(lp.common.lv.dim)
+            .entry(lp.common.lv.dim())
             .or_default();
         slot.bind(
             map,
@@ -47,7 +47,7 @@ impl crate::game::ServerGame<'_> {
 
 /// Publish the level's saved maps before listeners observe its load.
 pub fn bind_level_attachments(indexes: &mut Indexes, lv: &mut CommonLevel, level: LevelRef) {
-    let index = indexes.entry(lv.dim).or_default();
+    let index = indexes.entry(lv.dim()).or_default();
     lv.world
         .attachments
         .bind_index(index, AttachmentHolder::Level(level));

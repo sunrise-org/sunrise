@@ -375,7 +375,7 @@ mod tests {
                 ready_chunked_game(game, lp);
                 let level = game.level_ref(
                     game.native_lifecycle.epoch().unwrap(),
-                    lp.common.lv.dim.key(),
+                    lp.common.lv.dim().key(),
                 );
                 let registry = game.pack.assets.registry;
                 let at = [2, 64, 2];
@@ -452,7 +452,7 @@ mod tests {
                 ready_chunked_game(game, lp);
                 let level = game.level_ref(
                     game.native_lifecycle.epoch().unwrap(),
-                    lp.common.lv.dim.key(),
+                    lp.common.lv.dim().key(),
                 );
                 let registry = game.pack.assets.registry;
                 let stone = registry.default_state("minecraft:stone").unwrap();

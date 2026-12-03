@@ -134,7 +134,7 @@ fn registered_crafting_remainder_drops_through_server_item_toss() {
                 assert_eq!(machine[0].json["duration"], 42);
                 assert!(host.recipes_of_type("recipe_probe:machine_json").is_empty());
                 assert_eq!(game.recipes().crafting.len(), 1);
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let kind = mod_api::Identifier::parse("minecraft:crafting").unwrap();
                 let stick = mod_api::ItemStack::new(
                     mod_api::__private::item_key("minecraft:stick").unwrap(),

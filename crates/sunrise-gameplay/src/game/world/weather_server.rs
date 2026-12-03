@@ -8,12 +8,13 @@ impl crate::game::ServerGame<'_> {
     ) {
         let _rng = crate::rng_count::guard_consumer(crate::rng_count::Consumer::WeatherCycle);
         let parameters = lp.common.lv.world.weather;
+        let here = lp.common.lv.dim();
         let advance = self
             .common
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::ADVANCE_WEATHER);
-        let world = if dim == lp.common.lv.dim {
+        let world = if dim == here {
             &mut lp.common.lv.world
         } else if let Some(parked) = self.server.levels.0.parked_mut(dim) {
             &mut parked.lv.world
@@ -23,14 +24,14 @@ impl crate::game::ServerGame<'_> {
         if !world.shape.can_have_weather(dim == Dim::End) {
             return;
         }
-        if dim != lp.common.lv.dim {
+        if dim != here {
             world.weather.copy_parameters_from(parameters);
         }
         if advance {
             world.weather.tick_timers(&mut world.random);
         }
         world.weather.tick_levels();
-        if dim != lp.common.lv.dim {
+        if dim != here {
             let parameters = world.weather;
             lp.common.lv.world.weather.copy_parameters_from(parameters);
         }

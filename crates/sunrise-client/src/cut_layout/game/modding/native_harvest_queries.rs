@@ -196,7 +196,7 @@ pub(crate) mod tests {
         mod_platform::testing::with_mods(mods, || {
             with_guests(|game| {
                 game.with_turn(|game, lp| {
-                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     let stone =
                         (&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }
                             as &dyn mod_api::Host)

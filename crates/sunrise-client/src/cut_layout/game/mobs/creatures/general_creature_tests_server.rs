@@ -116,7 +116,7 @@ fn ender_pearl_clears_impulse_before_next_fall() {
         let player = lp2.common.pl.player.as_mut().unwrap();
         assert_eq!(player.position, destination);
         assert_eq!(player.fall_distance, 0.0);
-        let level = state.level_ref(lp2.common.lv.dim, common.native_lifecycle.epoch());
+        let level = state.level_ref(lp2.common.lv.dim(), common.native_lifecycle.epoch());
         let side = sunrise_gameplay_common::game_side!(lp2.common;
             common,
             (acting, level, state.session_lock_active()),

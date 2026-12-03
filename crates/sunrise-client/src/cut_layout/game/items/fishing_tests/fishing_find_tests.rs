@@ -55,7 +55,7 @@ fn a_cast_bobber_is_found_by_selectors_and_entities_in() {
                 assert!(
                     game.run_command(lp, "execute if entity @e[type=minecraft:fishing_bobber]")
                 );
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let found = collect_game_entities_in(
                     game,
                     lp,
@@ -86,7 +86,7 @@ fn a_bobber_is_a_candidate_of_its_casters_level_only() {
             mod_platform::testing::with_mods(Default::default(), || {
                 with_guests(|game| {
                     game.with_turn(|game, lp| {
-                        assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                        assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                         lp.common
                             .lv
                             .world

@@ -273,7 +273,7 @@ pub(crate) mod tests {
                     else {
                         unreachable!()
                     };
-                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     let entity = game
                         .level_summon(lp, level, kind, [1.0, 70.0, 1.0], tag)
                         .unwrap()

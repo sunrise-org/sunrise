@@ -56,7 +56,7 @@ impl crate::game::ServerGame<'_> {
         if count == 0 || !self.common.pack.chunk_context.light.any_dynamic() {
             return;
         }
-        let dimension = if dim == lp.common.lv.dim {
+        let dimension = if dim == lp.common.lv.dim() {
             self.current_light_emission_dimension(lp)
         } else {
             dim.level()
@@ -85,7 +85,7 @@ impl crate::game::ServerGame<'_> {
         lp: &'a mut crate::game::server_side::ServerTurn,
         dim: Dim,
     ) -> Option<&'a mut World> {
-        if dim == lp.common.lv.dim {
+        if dim == lp.common.lv.dim() {
             Some(&mut lp.common.lv.world)
         } else {
             self.server

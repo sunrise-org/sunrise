@@ -188,7 +188,7 @@ pub(super) fn probe_batch_admission(
     let entries = project_membership_sources(
         game,
         lp,
-        lp.common.lv.dim,
+        lp.common.lv.dim(),
         ProjectionMode::Walk,
         &mut scratch,
         &mut |_, _| {},
@@ -209,7 +209,7 @@ fn sources_for<'g>(
     lp: &'g crate::game::server_side::ServerTurn,
     dim: Dim,
 ) -> Option<MembershipSources<'g>> {
-    if dim == lp.common.lv.dim {
+    if dim == lp.common.lv.dim() {
         Some(MembershipSources {
             entities: &lp.common.lv.entities,
             others: &lp.lv.others.0,
@@ -265,7 +265,7 @@ fn capture_passive(
     let observer = producer.observe_structural_events();
     observer.drain_into(&mut Vec::new());
     PassiveSnapshot {
-        dim: lp.common.lv.dim,
+        dim: lp.common.lv.dim(),
         next_entity: game.server.next_entity,
         uuids_len: sources.persist.uuids.len(),
         joined_seq: sources.persist.joined_seq,
@@ -291,7 +291,7 @@ fn assert_passive_unchanged(
     before: PassiveSnapshot,
 ) {
     let sources = sources_for(game, lp, dim).expect("loaded level disappeared during walk");
-    assert_eq!(lp.common.lv.dim, before.dim, "walk swapped active level");
+    assert_eq!(lp.common.lv.dim(), before.dim, "walk swapped active level");
     assert_eq!(
         game.server.next_entity, before.next_entity,
         "walk advanced entity ID counter"
@@ -1707,7 +1707,7 @@ fn parse_tag(snbt: &str) -> Tag {
 
 #[inline(always)]
 fn start_test_lan_host(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
-    let dimension = lp.common.lv.dim.id().to_owned();
+    let dimension = lp.common.lv.dim().id().to_owned();
     game.lan_host(
         lp,
         LanSettings {
@@ -2123,7 +2123,7 @@ fn assert_recorded_legacy_order(
         }
     });
     let mut scratch = MembershipScratch::default();
-    let ordered: Vec<_> = walk_all(game, lp, lp.common.lv.dim, &mut scratch)
+    let ordered: Vec<_> = walk_all(game, lp, lp.common.lv.dim(), &mut scratch)
         .unwrap()
         .iter()
         .filter(|row| is_twelve(row.member.location.owner.kind))
@@ -2810,8 +2810,8 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
         .unwrap();
 
         let mut scratch = MembershipScratch::default();
-        (lp.common.lv.dim != Dim::Nether && !game.common.options.execution_role.is_client())
-            .then_some(lp.common.lv.dim)
+        (lp.common.lv.dim() != Dim::Nether && !game.common.options.execution_role.is_client())
+            .then_some(lp.common.lv.dim())
             .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
             .expect("entered Nether");
         assert!(
@@ -2829,8 +2829,8 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
                 .iter()
                 .any(|row| row.member.id == NonZeroU32::new(hook_a))
         );
-        (lp.common.lv.dim != Dim::Overworld && !game.common.options.execution_role.is_client())
-            .then_some(lp.common.lv.dim)
+        (lp.common.lv.dim() != Dim::Overworld && !game.common.options.execution_role.is_client())
+            .then_some(lp.common.lv.dim())
             .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok())
             .expect("entered Overworld");
         let host = game.server.lan.as_mut().unwrap();
@@ -3401,8 +3401,8 @@ fn exceptional_owners_and_passenger_tree_match_oracle() {
         }
 
         // 3. Gateway arrival in End: owned pearl (`Transferred`) vs `Arriving::Live` reference (one resident row).
-        (lp.common.lv.dim != Dim::End && !game.common.options.execution_role.is_client())
-            .then_some(lp.common.lv.dim)
+        (lp.common.lv.dim() != Dim::End && !game.common.options.execution_role.is_client())
+            .then_some(lp.common.lv.dim())
             .filter(|_| game.enter_level(lp, Dim::End).is_ok())
             .expect("entered End");
         let end_mob_id = game.take_entity_id();
@@ -3524,11 +3524,11 @@ fn parked_level_oracle_matches_without_swapping_and_isolates_dimensions() {
         game.retain_removed_vehicle(lp, ret_boat_id, RemovedVehicle::Boat(removed_boat));
 
         // Park Overworld by entering Nether; populate Nether with distinct entities.
-        (lp.common.lv.dim != Dim::Nether && !game.common.options.execution_role.is_client())
-            .then_some(lp.common.lv.dim)
+        (lp.common.lv.dim() != Dim::Nether && !game.common.options.execution_role.is_client())
+            .then_some(lp.common.lv.dim())
             .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
             .expect("entered Nether");
-        assert_eq!(lp.common.lv.dim, Dim::Nether);
+        assert_eq!(lp.common.lv.dim(), Dim::Nether);
         let n_stand_id = game.take_entity_id();
         lp.common
             .lv
@@ -3552,7 +3552,7 @@ fn parked_level_oracle_matches_without_swapping_and_isolates_dimensions() {
             "parked_overworld_while_in_nether",
         );
         assert_eq!(
-            lp.common.lv.dim,
+            lp.common.lv.dim(),
             Dim::Nether,
             "probing parked level must not swap active dimension"
         );
@@ -3571,8 +3571,8 @@ fn parked_level_oracle_matches_without_swapping_and_isolates_dimensions() {
         );
 
         // Open End as a loaded empty dimension and confirm it returns Ok(&[]), not AbsentDimension.
-        (lp.common.lv.dim != Dim::End && !game.common.options.execution_role.is_client())
-            .then_some(lp.common.lv.dim)
+        (lp.common.lv.dim() != Dim::End && !game.common.options.execution_role.is_client())
+            .then_some(lp.common.lv.dim())
             .filter(|_| game.enter_level(lp, Dim::End).is_ok())
             .expect("entered End");
         assert!(

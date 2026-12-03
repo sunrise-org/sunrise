@@ -219,7 +219,7 @@ impl crate::game::ServerGame<'_> {
         self.native_entity_mount(
             lp,
             mod_api::__private::EntityMountCall {
-                dimension: lp.common.lv.dim.id(),
+                dimension: lp.common.lv.dim().id(),
                 entity,
                 kind: &kind,
                 vehicle,

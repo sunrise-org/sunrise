@@ -299,7 +299,7 @@ mod tests {
                 place(game, lp, pos, "minecraft:bedrock");
                 game.level.world_spawn = Some(pos);
                 lp.pl.lan_acting_spawn_protection = Some(1);
-                assert!(game.spawn_protects(1, lp.common.lv.dim.id(), pos));
+                assert!(game.spawn_protects(1, lp.common.lv.dim().id(), pos));
                 assert!(game.player_destroy_block(lp, player, pos, false));
                 assert_eq!(block(game, lp, pos), "minecraft:air");
             });

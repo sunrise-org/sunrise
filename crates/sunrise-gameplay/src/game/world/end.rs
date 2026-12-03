@@ -56,7 +56,7 @@ impl crate::game::ServerGame<'_> {
         let ticking = self.entity_ticking_area(lp);
         let mut shattered = Vec::new();
         #[cfg(feature = "state-digest")]
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         lp.lv.others.0.retain_mut(|o| {
             let Some(eye) = o.eye.as_mut() else {
                 return true;
@@ -259,7 +259,7 @@ impl crate::game::ServerGame<'_> {
                         && hi[1] > f64::from(y) + 0.375
                     {
                         portal = true;
-                    } else if &*name == "minecraft:end_gateway" && lp.common.lv.dim == Dim::End {
+                    } else if &*name == "minecraft:end_gateway" && lp.common.lv.dim() == Dim::End {
                         gateway = Some([x, y, z]);
                     }
                 }
@@ -351,7 +351,7 @@ impl crate::game::ServerGame<'_> {
         // ServerPlayer.findRespawnPositionAndUseSpawnBlock: where the bed or
         // anchor puts the player, facing it; else onto the spawn column.
         let mut target = target;
-        if let Some(c) = lp.pl.respawn_config.filter(|c| c.dim == lp.common.lv.dim) {
+        if let Some(c) = lp.pl.respawn_config.filter(|c| c.dim == lp.common.lv.dim()) {
             if let Some((at, yaw, pitch)) = self.find_respawn_and_use(lp, c, false)? {
                 return Ok(Some((at, [Some(yaw), Some(pitch)])));
             }
@@ -918,7 +918,7 @@ impl crate::game::ServerGame<'_> {
     /// entities in entity-ticking chunks: one past the simulation distance
     /// enters none (and costs nothing here, however many lie there).
     pub fn find_end_gateway_portals(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        if !self.common.is_logical_server() || lp.common.lv.dim != Dim::End {
+        if !self.common.is_logical_server() || lp.common.lv.dim() != Dim::End {
             return;
         }
         let is_gateway = |game: &Self, p: BlockPos| {
@@ -1076,7 +1076,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         // Nobody in a gateway: nothing to look up.
         if !self.common.is_logical_server()
-            || lp.common.lv.dim != Dim::End
+            || lp.common.lv.dim() != Dim::End
             || self.common.end.gateways.is_empty()
         {
             return;
@@ -1210,7 +1210,7 @@ impl crate::game::ServerGame<'_> {
         {
             let pearl = Box::new(lp.common.lv.entities.projectiles.remove(i));
             let location =
-                exceptional_location(lp.common.lv.dim.key(), Kind::Projectile, pearl.core.join);
+                exceptional_location(lp.common.lv.dim().key(), Kind::Projectile, pearl.core.join);
             let membership = ExceptionalMembership::publish(
                 lp.common.lv.persist.membership_journal(),
                 std::num::NonZeroU32::new(id).map(|id| {
@@ -1248,7 +1248,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> Result<()> {
-        if !self.common.is_logical_server() || lp.common.lv.dim != Dim::End {
+        if !self.common.is_logical_server() || lp.common.lv.dim() != Dim::End {
             return Ok(());
         }
         for arrival in std::mem::take(&mut self.common.end.arrivals) {
@@ -1307,7 +1307,7 @@ impl crate::game::ServerGame<'_> {
                     if let Some(level) = crate::game::server_side::levels::LevelId::loaded(
                         lp,
                         self,
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                     ) {
                         self.place_portal_ticket(lp, level, key);
                     }
@@ -1338,7 +1338,7 @@ impl crate::game::ServerGame<'_> {
             .retain(|&(c, r)| !(r == 1 && areas.contains(&c)));
         // The pearls' portal tickets hold End chunks, and run out there
         // (TicketType.PORTAL's timeout).
-        let in_end = lp.common.lv.dim == Dim::End;
+        let in_end = lp.common.lv.dim() == Dim::End;
         if in_end {
             self.common.end.tickets.retain_mut(|(_, ticks)| {
                 *ticks = ticks.saturating_sub(1);

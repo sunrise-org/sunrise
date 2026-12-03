@@ -1808,7 +1808,7 @@ mod tests {
                         game.tick_server(lp, false).unwrap();
 
                         assert_eq!(game.levels_to_tick(lp), [Dim::Nether]);
-                        assert_eq!(lp.common.lv.dim, Dim::Nether);
+                        assert_eq!(lp.common.lv.dim(), Dim::Nether);
                         let border = game.server.levels.0.parked_border(Dim::Overworld).unwrap();
                         assert_eq!((border.target_size(), border.remaining_ticks()), (20.0, 4));
                         let world = game.server.levels.0.parked_world(Dim::Overworld).unwrap();

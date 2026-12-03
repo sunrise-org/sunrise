@@ -97,8 +97,8 @@ impl crate::game::ServerGame<'_> {
             eyes: false,
             silent: false,
             store: None,
-            dimension: lp.common.lv.dim,
-            origin_dimension: lp.common.lv.dim,
+            dimension: lp.common.lv.dim(),
+            origin_dimension: lp.common.lv.dim(),
             origin_player: lp.common.pl.player.is_some(),
             native_output: None,
             level: None,
@@ -279,7 +279,7 @@ impl crate::game::ServerGame<'_> {
                         pos: self.target_position(lp, t)?,
                         rot: self.target_rotation(lp, t),
                         dimension: level,
-                        level: (level != lp.common.lv.dim).then_some(level),
+                        level: (level != lp.common.lv.dim()).then_some(level),
                         ..s.clone()
                     })
                 })

@@ -54,7 +54,7 @@ impl ServerGame<'_> {
         if !self.level_handle_current(lp, level) {
             return Err(ChunkRefusal::Stale);
         }
-        let (world, streaming) = if level.dimension() == lp.common.lv.dim.key() {
+        let (world, streaming) = if level.dimension() == lp.common.lv.dim().key() {
             (&mut lp.common.lv.world, &mut lp.lv.streaming)
         } else {
             let parked = self

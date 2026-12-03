@@ -2655,7 +2655,7 @@ pub(crate) mod tests {
                                         Err(())
                                     });
                             assert_eq!(aborted, Err(mod_api::TransactionError::Aborted(())));
-                            assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                            assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                             assert_eq!(calls.load(Relaxed), 0);
                             assert_eq!(lp.common.lv.world.block(POS[0], POS[1], POS[2]), stone);
                             assert!(
@@ -2712,7 +2712,7 @@ pub(crate) mod tests {
                                         Ok(())
                                     });
                             assert_eq!(committed, Ok(()));
-                            assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                            assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                             assert_eq!(calls.load(Relaxed), 1);
                             assert_eq!(
                                 lp.common.lv.world.block(POS[0], POS[1], POS[2]),

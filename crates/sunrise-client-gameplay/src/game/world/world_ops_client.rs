@@ -15,7 +15,7 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
     ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
         let level = self.common.native_lifecycle.epoch().and_then(|epoch| {
-            let key = lp.common.lv.dim.key();
+            let key = lp.common.lv.dim().key();
             mod_api::__private::dimension_id(key)?;
             Some(mod_api::LevelRef::with_generation(epoch, key, 0))
         });
@@ -171,7 +171,7 @@ impl crate::game::ClientGame<'_> {
                 golem_chests,
             )
         };
-        let dimension = lp.common.lv.dim.level();
+        let dimension = lp.common.lv.dim().level();
         let rules = self.common.level_rules();
         let api_level = self.native_client_level();
         let liquid_transaction_open = self.has_level_transaction(lp);
@@ -181,7 +181,7 @@ impl crate::game::ClientGame<'_> {
                 .as_ref()
                 .and_then(|r| r.level_environment.as_deref()),
             &self.common.res,
-            lp.common.lv.dim.id(),
+            lp.common.lv.dim().id(),
             &self.dimension_type(lp).id,
         );
         let side = client_game_side!(lp; self, self.client_game_side_meta(lp));
@@ -223,12 +223,13 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .and_then(|remote| remote.tags.as_ref());
 
+        let dim = lp.common.lv.dim();
         let mut level = GameLevel {
             cake_probe: false,
             cake_requested: std::cell::Cell::new(false),
             cake_answer: None,
             api_level,
-            part_state_index: self.common.attachment_indexes.get(&lp.common.lv.dim),
+            part_state_index: self.common.attachment_indexes.get(&dim),
             attachment_query_scopes: &self.common.transactions.attachment_query_scopes,
             attachment_decode_context: self.side_attachment_codec_context(lp),
             command_block_transition: None,
@@ -307,7 +308,7 @@ impl crate::game::ClientGame<'_> {
             interacting: None,
             interacting_tool: None,
             location: location_world::LocationRefs {
-                dimension: lp.common.lv.dim.id(),
+                dimension: dim.id(),
                 end: &lp.common.lv.end,
                 tags: sunrise_gameplay_common::game::advancements_common::TagSources {
                     pack_tags: None,
@@ -473,7 +474,7 @@ impl crate::game::ClientGame<'_> {
         &mut self,
         lp: &mut crate::game::ClientTurn,
     ) {
-        let dimension = lp.common.lv.dim.key();
+        let dimension = lp.common.lv.dim().key();
         let table = self.common.resident_entities.table.get_mut();
         table.reset();
         let journal = table.producer();

@@ -72,7 +72,7 @@ impl PickFingerprint {
     fn of(lp: &crate::game::ClientTurn, game: &crate::game::ClientGame<'_>) -> Self {
         Self {
             epoch: game.native_lifecycle.epoch(),
-            dim: Some(lp.common.lv.dim),
+            dim: Some(lp.common.lv.dim()),
             is_remote: game.client.remote.is_some(),
             mobs: (
                 lp.common.lv.entities.mobs.len(),

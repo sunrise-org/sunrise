@@ -257,7 +257,7 @@ impl crate::game::ServerGame<'_> {
             source,
             emitter: sound.entity,
         };
-        let Some(heard) = self.ask_level_sound(lp, lp.common.lv.dim.id(), level_sound) else {
+        let Some(heard) = self.ask_level_sound(lp, lp.common.lv.dim().id(), level_sound) else {
             return;
         };
         let name = heard.name.into_owned();

@@ -95,7 +95,7 @@ fn rectangular_recipe_for_preserves_two_custom_remainder_cells() {
                         stack("minecraft:stick", 1),
                     ],
                 };
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let recipe = level
                     .recipe_for(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },

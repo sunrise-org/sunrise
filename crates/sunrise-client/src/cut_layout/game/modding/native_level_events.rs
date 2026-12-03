@@ -42,7 +42,7 @@ mod tests {
         use sunrise_core::position::BlockPos;
         super::super::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let stale =
                     LevelRef::new(WorldEpoch::new(level.epoch().get() + 1), level.dimension());
                 let nether = LevelRef::new(level.epoch(), mod_api::DimensionKey::NETHER);
@@ -234,7 +234,7 @@ mod tests {
         use sunrise_game_data::gamerules::Value;
         super::super::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let stale =
                     LevelRef::new(WorldEpoch::new(level.epoch().get() + 1), level.dimension());
                 game.start_audio_capture();
@@ -333,7 +333,7 @@ mod tests {
                     hardcore: false,
                     view_distance: 2,
                     simulation_distance: 2,
-                    dimension: lp.common.lv.dim.id().to_owned(),
+                    dimension: lp.common.lv.dim().id().to_owned(),
                     allow_flight: true,
                     seed: 0,
                     max_players: 2,
@@ -367,7 +367,7 @@ mod tests {
                         10,
                     );
                     guest.placed = true;
-                    guest.dimension = lp.common.lv.dim.id().to_owned();
+                    guest.dimension = lp.common.lv.dim().id().to_owned();
                     game.server.lan.as_mut().unwrap().hub.guests.push(guest);
                     rx
                 };
@@ -394,7 +394,7 @@ mod tests {
                 events(&near);
                 events(&far);
                 assert!(game.ui.rules.set("global_sound_events", Value::Bool(false)));
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert!(level.global_level_event(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     1038,

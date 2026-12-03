@@ -230,7 +230,7 @@ impl crate::game::ClientGame<'_> {
         let admitted = self.common.resident_entities.local_player.bind(
             &journal,
             Owner {
-                dimension: lp.common.lv.dim.key(),
+                dimension: lp.common.lv.dim().key(),
                 kind: Kind::Player,
             },
             id,

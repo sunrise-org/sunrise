@@ -1438,11 +1438,11 @@ impl crate::game::ServerGame<'_> {
             player.position,
             player.entity_id,
             lp.pl.lan_acting,
-            lp.common.lv.dim,
+            lp.common.lv.dim(),
         );
         macro_rules! motion_phase {
             ($world:ident, $body:expr) => {{
-                if lp.pl.lan_acting != conn || lp.common.lv.dim != dim {
+                if lp.pl.lan_acting != conn || lp.common.lv.dim() != dim {
                     return Ok(None);
                 }
                 let entities = self.entity_collisions(lp, Mover::Player);

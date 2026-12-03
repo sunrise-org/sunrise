@@ -414,7 +414,7 @@ impl ServerGame<'_> {
             .lan
             .iter()
             .flat_map(|h| h.hub.guests.iter())
-            .filter(move |g| g.placed && g.dimension == lp.common.lv.dim.id())
+            .filter(move |g| g.placed && g.dimension == lp.common.lv.dim().id())
     }
 
     /// The parent behind a boarded seat. A displaced player's handle can be hidden during a
@@ -1028,7 +1028,7 @@ mod tests {
         crate::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 let vehicle = 500;
-                let dimension = lp.common.lv.dim.id().to_owned();
+                let dimension = lp.common.lv.dim().id().to_owned();
                 game.lan_host(
                     lp,
                     crate::game::server_side::lan::LanSettings {
@@ -1257,7 +1257,7 @@ mod tests {
                 let mob_only_vehicle = 802;
                 let gen_vehicle = 803;
 
-                let dimension = lp.common.lv.dim.id().to_owned();
+                let dimension = lp.common.lv.dim().id().to_owned();
                 game.lan_host(
                     lp,
                     crate::game::server_side::lan::LanSettings {

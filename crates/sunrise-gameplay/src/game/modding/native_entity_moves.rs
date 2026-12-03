@@ -210,7 +210,7 @@ impl crate::game::ServerGame<'_> {
                         }
                     })
                     .ok_or(MoveWriteError::Unavailable)?;
-                if self.target_level(lp, t) == lp.common.lv.dim {
+                if self.target_level(lp, t) == lp.common.lv.dim() {
                     self.entity_section_moved_id(lp, entity.id());
                     self.tell_entity_sections(lp);
                 } else {

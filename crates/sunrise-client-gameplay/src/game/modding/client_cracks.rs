@@ -29,9 +29,19 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub fn reset_client_world(&mut self, lp: &mut crate::game::ClientTurn, seed: i64) {
+        self.reset_client_world_in(lp, seed, lp.common.lv.dim());
+    }
+
+    pub(in crate::game) fn reset_client_world_in(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        seed: i64,
+        dim: sunrise_gameplay_common::game::Dim,
+    ) {
         self.install_client_world(
             lp,
             sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, seed),
+            dim,
         );
     }
 
@@ -39,11 +49,13 @@ impl crate::game::ClientGame<'_> {
         &mut self,
         lp: &mut crate::game::ClientTurn,
         world: sunrise_level::world::World,
+        dim: sunrise_gameplay_common::game::Dim,
     ) {
         self.client.destroying.clear();
         self.client.mining_crack = None;
         lp.common.pl.mining = None;
         lp.common.lv.world = world;
+        lp.common.lv.begin_lifetime(dim);
     }
 
     /// Preserve the stage's stored display answer across prediction updates.

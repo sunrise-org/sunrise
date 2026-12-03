@@ -98,7 +98,7 @@ impl ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
     ) -> sunrise_world::moving_colliders::Prepared {
         use sunrise_world::moving_colliders::{Placed, Prepared};
-        let level = lp.common.lv.dim;
+        let level = lp.common.lv.dim();
         let mut any = false;
         self.client_each_collider(|_, _| {
             any = true;

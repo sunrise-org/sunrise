@@ -99,7 +99,12 @@ impl ServerGame<'_> {
         let (_save_lease, shattered) = self.with_lifted_eyes(lp, |game, lp, eyes| {
             let mut shattered = Vec::new();
             eyes.retain_mut(|eye| {
-                crate::game::record_turn!(lp.common.lv.dim, eye.id, "minecraft:eye_of_ender", None);
+                crate::game::record_turn!(
+                    lp.common.lv.dim(),
+                    eye.id,
+                    "minecraft:eye_of_ender",
+                    None
+                );
                 eye.previous = eye.position;
                 let next = eye.position + eye.velocity;
                 eye.velocity = EyeOfEnder::update_delta(eye.velocity, next, eye.target);
@@ -127,7 +132,7 @@ impl ServerGame<'_> {
                     shattered.push(at.map(|v| v.floor() as i32));
                 }
                 crate::game::record_departure!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     eye.id,
                     "minecraft:eye_of_ender",
                     Some("discarded")

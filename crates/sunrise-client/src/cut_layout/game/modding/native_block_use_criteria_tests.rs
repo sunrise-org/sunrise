@@ -413,7 +413,7 @@ fn an_already_acting_guest_is_reached_in_their_own_level_and_the_outer_level_ret
         |g| {
             g.with_turn(|g, lp| {
                 install(g, lp);
-                let outer = lp.common.lv.dim;
+                let outer = lp.common.lv.dim();
                 assert_ne!(outer, Dim::Nether);
                 g.server
                     .lan
@@ -424,9 +424,9 @@ fn an_already_acting_guest_is_reached_in_their_own_level_and_the_outer_level_ret
                     .unwrap();
                 // A nested call: the guest's body is in place while the level is the outer one.
                 lp.pl.lan_acting = Some(12);
-                let seen = g.for_player(lp, Target::Guest(12), |_g, lp| lp.common.lv.dim);
+                let seen = g.for_player(lp, Target::Guest(12), |_g, lp| lp.common.lv.dim());
                 assert_eq!(seen, Some(Dim::Nether));
-                assert_eq!(lp.common.lv.dim, outer, "the outer level is restored");
+                assert_eq!(lp.common.lv.dim(), outer, "the outer level is restored");
                 assert_eq!(
                     lp.pl.lan_acting,
                     Some(12),
@@ -450,7 +450,7 @@ fn an_unreachable_guest_level_cannot_award_criteria_in_the_current_level() {
                 install(g, lp);
                 let root = tempfile::tempdir().unwrap();
                 g.options.resources = root.path().join("missing-resources");
-                let here = lp.common.lv.dim;
+                let here = lp.common.lv.dim();
                 let player = g.player(lp, 12).unwrap();
                 g.server
                     .lan
@@ -470,7 +470,7 @@ fn an_unreachable_guest_level_cannot_award_criteria_in_the_current_level() {
                     Err(TriggerCriterionError::PlayerUnavailable)
                 );
                 assert!(!has(g, "default_unconditional"));
-                assert_eq!(lp.common.lv.dim, here);
+                assert_eq!(lp.common.lv.dim(), here);
                 assert!(lp.pl.lan_acting.is_none());
             });
         },

@@ -78,7 +78,7 @@ mod tests {
     fn all_entities_uses_lookup_order_without_bounds_or_parts() {
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert_eq!(
                     level.visit_all_entities(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -208,7 +208,7 @@ mod tests {
                 let mut dragon = Dragon::new(Vec3::new(0.0, 80.0, 0.0), 0.0, 0);
                 dragon.id = 20;
                 lp.common.lv.entities.dragon.replace(dragon);
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 // Parts start at the origin, away from the dragon's own body.
                 let ids = collect_game_entities_in(
                     game,
@@ -266,7 +266,7 @@ mod tests {
                 dragon.id = 20;
                 lp.common.lv.entities.dragon.replace(dragon);
 
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let host: &dyn mod_api::Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 let min = [-10.0; 3];
@@ -322,7 +322,7 @@ mod tests {
                         0.0,
                     ));
                 }
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let exclude = Some(game.entity(lp, 10).unwrap());
                 let host: &dyn mod_api::Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
@@ -457,7 +457,7 @@ mod tests {
                     .entities
                     .mobs
                     .push(Mob::new(12, kind, Vec3::new(5.0, 64.0, 5.0), 0.0));
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let query = |game: &sunrise_gameplay::game::ServerGame<'_>,
                              lp: &sunrise_gameplay::game::server_side::ServerTurn,
                              lo,

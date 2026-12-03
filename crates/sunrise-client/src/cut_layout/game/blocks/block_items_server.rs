@@ -128,7 +128,7 @@ pub(crate) mod tests {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let state = game.pack.assets.registry.default_state(CRATE).unwrap();
                 for x in [1, 2] {
                     assert_eq!(
@@ -260,7 +260,7 @@ pub(crate) mod tests {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let blocks = [
                     "pick_test:crop",
                     "pick_test:gold",

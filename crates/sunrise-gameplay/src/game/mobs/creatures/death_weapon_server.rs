@@ -224,11 +224,12 @@ impl crate::game::ServerGame<'_> {
         let shooter = lp.pl.combat.0.attack().attacker;
         let decision = crate::game::server_side::entity_server::causer_decision!(lp; self, shooter);
         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
+        let hit_dim = lp.common.lv.dim();
         let (victim, lend) = crate::game::server_side::entity_server::victim_and_causer!(lp;
             self, index, shooter, decision
         );
         let hurt = victim.damage_projectile(
-            crate::game::server_side::entity_server::damage_level_of!(lp;
+            crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                 self,
                 lp.pl.combat.0.attack(),
                 &mut credit,
@@ -446,7 +447,7 @@ impl crate::game::ServerGame<'_> {
             damage_source: hurt,
             weapon: weapon.as_ref(),
             table: table.as_deref().unwrap_or_default(),
-            dimension: lp.common.lv.dim.id(),
+            dimension: lp.common.lv.dim().id(),
             origin: [m.core.position.x, m.core.position.y, m.core.position.z],
             block: None,
             entity: Some((m.core.id, &kind)),

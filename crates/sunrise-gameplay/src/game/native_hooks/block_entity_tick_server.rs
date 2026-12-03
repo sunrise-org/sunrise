@@ -273,6 +273,7 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
             .mod_container(live_state.0)
             .map_or(0, |c| c.slots);
         let pos = (x, y, z);
+        let dim = self.at.lp.common.lv.dim();
         let common = &mut self.at.g.common;
         let Some(loan) = self
             .at
@@ -294,7 +295,7 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
             *checked = Some(live_state);
         }
         let mut data = ServerBlockEntityData {
-            dim: self.at.lp.common.lv.dim,
+            dim,
             pos,
             loan,
             slot_count,
@@ -358,7 +359,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         pos: Pos,
     ) -> Option<(BlockEntityRef, BlockStateId)> {
-        let level = self.level(lp, lp.common.lv.dim.id())?;
+        let level = self.level(lp, lp.common.lv.dim().id())?;
         let handle = self.block_entity(lp, level, [pos.0, pos.1, pos.2])?;
         matches!(
             lp.common.lv.world.block_entities.get(&pos),
@@ -418,7 +419,7 @@ impl crate::game::ServerGame<'_> {
         if !mod_api::__private::block_entity_ticker_runs(kind) {
             return false;
         }
-        let Some(level) = self.level(lp, lp.common.lv.dim.id()) else {
+        let Some(level) = self.level(lp, lp.common.lv.dim().id()) else {
             return false;
         };
         let subject =

@@ -810,7 +810,7 @@ fn the_idle_close_keeps_a_runtime_level_open_until_its_unload() {
             game.enter_level(lp, Dim::Overworld).unwrap();
             let error = game.evict_idle_level_chunks(lp, dim).unwrap_err();
             assert!(error.to_string().contains("without a loaded item catalog"));
-            assert_eq!(lp.common.lv.dim, Dim::Overworld);
+            assert_eq!(lp.common.lv.dim(), Dim::Overworld);
             game.enter_level(lp, dim).unwrap();
             assert_eq!(lp.common.lv.world.block(1, 64, 1), stone);
             assert!(lp.common.lv.world.modified.contains(&(0, 0)));
@@ -1232,7 +1232,7 @@ fn a_failed_unload_leaves_the_level_open_for_a_retry() {
             game.apply_runtime_levels(lp);
             assert!(game.runtime_level_is_open("stuck:a"));
             assert!(Dim::extra("stuck:a").is_some());
-            assert_eq!(lp.common.lv.dim, dim);
+            assert_eq!(lp.common.lv.dim(), dim);
             // The save can be written again: the same unload, asked again, goes through.
             lp.common.lv.world.carrier_fences = Default::default();
             assert_eq!(unload_as(game, lp, "stuck", "stuck:a"), Ok(()));

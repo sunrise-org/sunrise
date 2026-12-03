@@ -73,7 +73,7 @@ impl ServerGame<'_> {
         let (conn, dim, back) = (
             guest.conn,
             super::Dim::from_id(&guest.dimension),
-            lp.common.lv.dim,
+            lp.common.lv.dim(),
         );
         let origin = self.origin(lp);
         let held = self.enter_returning_to(
@@ -1540,7 +1540,7 @@ impl ServerGame<'_> {
                     let dimension = op["dimension"].as_str().unwrap_or("minecraft:overworld");
                     let block = op["block"].as_str().unwrap_or("minecraft:sand");
                     let no_gravity = op["no_gravity"].as_bool().unwrap_or(false);
-                    let back = lp.common.lv.dim;
+                    let back = lp.common.lv.dim();
                     let origin = self.origin(lp);
                     let counted = self.enter_returning_to(
                         lp,

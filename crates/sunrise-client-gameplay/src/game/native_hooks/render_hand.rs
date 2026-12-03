@@ -62,7 +62,7 @@ impl crate::game::ClientGame<'_> {
                 eye.map(|c| c.floor() as i32),
                 to_world,
                 sunrise_client::block_entity_render::diffuse_lights(
-                    lp.common.lv.dim == Dim::Nether,
+                    lp.common.lv.dim() == Dim::Nether,
                 ),
                 std::mem::take(out),
             )

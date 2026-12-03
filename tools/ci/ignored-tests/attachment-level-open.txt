@@ -1,2 +1,4 @@
 sunrise-gameplay game::server_side::levels::level_open_tests::a_parked_level_binds_its_own_world_under_its_own_dimension lib daily resources
 sunrise-gameplay game::server_side::levels::level_open_tests::opening_a_level_that_is_neither_in_place_nor_parked_announces_nothing lib daily resources
+sunrise-gameplay game::server_side::levels::level_open_tests::every_adopted_world_lifetime_gets_a_fresh_identity_even_in_the_same_dimension lib daily resources
+sunrise-gameplay game::server_side::levels::level_open_tests::adopting_a_dimension_that_is_already_open_is_refused_before_anything_changes lib daily resources

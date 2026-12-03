@@ -123,7 +123,7 @@ mod tests {
                 );
 
                 // A box query finds it, as `Level.getEntities` does.
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let found =
                     collect_game_entities_in(game, lp, level, [0.0, 60.0, 0.0], [6.0, 70.0, 6.0])
                         .unwrap();

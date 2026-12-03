@@ -280,7 +280,7 @@ fn a_command_arrival_holds_movement_until_lit_then_ticks_damage_again() {
         // Exercise the queued command arrival without opening a second saved level.
         game.server.level_teleports.push(LevelTeleport {
             conn: CONN,
-            dim: lp.common.lv.dim,
+            dim: lp.common.lv.dim(),
             at,
             rotation: None,
             motion: sunrise_gameplay::teleport_transition::TeleportMotion::Stop,
@@ -410,7 +410,7 @@ fn respawn_arrivals_hold_movement_then_resume_damage_and_pickups() {
                 game.level.world_spawn = Some(pos);
                 assert!(game.ui.rules.set_string("respawn_radius", "0"));
                 let elsewhere =
-                    personal.then(|| (lp.common.lv.dim.id().into(), pos, 93.0, 12.0, true));
+                    personal.then(|| (lp.common.lv.dim().id().into(), pos, 93.0, 12.0, true));
                 game.server
                     .lan
                     .as_mut()

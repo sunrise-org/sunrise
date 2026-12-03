@@ -408,7 +408,7 @@ impl ServerGame<'_> {
             kind: OpKind::Assemble,
             uuid,
             generation,
-            dimension: lp.common.lv.dim.id().to_string(),
+            dimension: lp.common.lv.dim().id().to_string(),
             cells: operation_cells.clone(),
         };
         let encoded = encode_operation(&operation).map_err(|_| TransferError::Envelope)?;
@@ -454,7 +454,7 @@ impl ServerGame<'_> {
             .write_operation(op_id, &encoded)
             .map_err(|e| TransferError::Store(e.to_string()))?;
         store
-            .begin(OpKind::Assemble, uuid, generation, lp.common.lv.dim.id())
+            .begin(OpKind::Assemble, uuid, generation, lp.common.lv.dim().id())
             .map_err(|e| TransferError::Store(e.to_string()))?;
         for pos in cells {
             let old = lp.common.lv.world.block(pos.x, pos.y, pos.z);
@@ -695,7 +695,7 @@ impl ServerGame<'_> {
             kind: OpKind::Disassemble,
             uuid,
             generation,
-            dimension: lp.common.lv.dim.id().to_string(),
+            dimension: lp.common.lv.dim().id().to_string(),
             cells: operation_cells.clone(),
         };
         let encoded = sunrise_sim::save::carrier::encode_operation(&operation)
@@ -713,7 +713,12 @@ impl ServerGame<'_> {
             .write_operation(op_id, &encoded)
             .map_err(|e| TransferError::Store(e.to_string()))?;
         store
-            .begin(OpKind::Disassemble, uuid, generation, lp.common.lv.dim.id())
+            .begin(
+                OpKind::Disassemble,
+                uuid,
+                generation,
+                lp.common.lv.dim().id(),
+            )
             .map_err(|e| TransferError::Store(e.to_string()))?;
         for cell in &operation_cells {
             let pos = BlockPos::new(cell.world[0], cell.world[1], cell.world[2]);
@@ -1012,7 +1017,7 @@ impl ServerGame<'_> {
                 }
             },
         };
-        let recovered = if target == lp.common.lv.dim {
+        let recovered = if target == lp.common.lv.dim() {
             self.carrier_recover_current(lp)
         } else {
             let origin = self.origin(lp);
@@ -1080,7 +1085,7 @@ impl ServerGame<'_> {
         let region = lp.lv.save.0.root.join("region");
         let states =
             sunrise_sim::save::carrier::RegistryStates::new(self.common.pack.assets.registry);
-        sunrise_sim::save::carrier::recover(&mut store, &region, &states, lp.common.lv.dim.id())
+        sunrise_sim::save::carrier::recover(&mut store, &region, &states, lp.common.lv.dim().id())
             .map(|_| ())
             .map_err(|e| e.to_string())
     }

@@ -2139,7 +2139,7 @@ fn late_container_sync_invalidation_closes_in_its_original_level() {
             LAST_CLOSE_DIMENSION.with(|dimension| {
                 assert_eq!(dimension.borrow().as_deref(), Some(Dim::Nether.id()))
             });
-            assert_eq!(lp.common.lv.dim, Dim::Overworld);
+            assert_eq!(lp.common.lv.dim(), Dim::Overworld);
             assert_eq!(
                 menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,

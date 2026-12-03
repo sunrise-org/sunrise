@@ -33,7 +33,7 @@ impl ServerGame<'_> {
         if self.block_entity_identity(lp, fields.level, fields.position) != Some(entity) {
             return Err(LevelWriteError::Stale);
         }
-        let world = if fields.level.dimension() == lp.common.lv.dim.key() {
+        let world = if fields.level.dimension() == lp.common.lv.dim().key() {
             &mut lp.common.lv.world
         } else {
             self.server
@@ -173,7 +173,7 @@ impl ServerGame<'_> {
     ) -> Option<Vec<BlockEntityAt>> {
         let world = self.native_level_world(lp, level)?;
         // The level's moving pistons as its ticks hold them now, not the copy collision reads.
-        let ticks = if level.dimension() == lp.common.lv.dim.key() {
+        let ticks = if level.dimension() == lp.common.lv.dim().key() {
             &lp.common.lv.block_ticks
         } else {
             self.server
@@ -1200,14 +1200,14 @@ mod tests {
                 assert!(lp.common.lv.world.block_entities.put(lease, entity));
                 lp.common.lv.world.block_log = Some(Vec::new());
 
-                (lp.common.lv.dim != Dim::Nether
+                (lp.common.lv.dim() != Dim::Nether
                     && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+                .then_some(lp.common.lv.dim())
                 .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
                 .expect("entered Nether");
                 lp.common.lv.world.block_log = Some(Vec::new());
                 assert_eq!(holder.sync(&mut game.at(lp)), Ok(()));
-                assert_eq!(lp.common.lv.dim, Dim::Nether);
+                assert_eq!(lp.common.lv.dim(), Dim::Nether);
                 assert!(lp.common.lv.world.block_log.as_ref().unwrap().is_empty());
                 assert_eq!(
                     game.native_level_world(lp, level)
@@ -1666,18 +1666,18 @@ mod tests {
                 assert!(lp.common.lv.world.block_entities.put(lease, taken));
 
                 // Parked level is not writable in place -> Stale.
-                (lp.common.lv.dim != Dim::Nether
+                (lp.common.lv.dim() != Dim::Nether
                     && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+                .then_some(lp.common.lv.dim())
                 .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
                 .expect("entered Nether");
                 assert_eq!(
                     refuse_ref.remove(&mut game.at(lp)),
                     Err(BlockEntityError::Stale)
                 );
-                (lp.common.lv.dim != Dim::Overworld
+                (lp.common.lv.dim() != Dim::Overworld
                     && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+                .then_some(lp.common.lv.dim())
                 .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok())
                 .expect("entered Overworld");
 

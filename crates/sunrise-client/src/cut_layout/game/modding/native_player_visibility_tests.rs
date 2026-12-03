@@ -37,7 +37,7 @@ fn fake(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) -> PlayerRef {
     game.server.next_entity = 100;
-    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
     game.fake_player(lp, level, 1234, "machine").unwrap()
 }
 

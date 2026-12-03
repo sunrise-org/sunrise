@@ -14,7 +14,7 @@ pub trait EndGameExt<'__sg>: crate::game::SideGame<'__sg> {
         Self::level_environment(
             self.side_state().side_remote_environment(),
             &self.res,
-            lp.common.lv.dim.id(),
+            lp.common.lv.dim().id(),
             &self.dimension_type(lp).id,
         )
     }

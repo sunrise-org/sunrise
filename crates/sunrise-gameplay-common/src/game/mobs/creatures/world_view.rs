@@ -72,7 +72,7 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
             passenger_objects: &[],
             others_villagers: None,
             others_solid: None,
-            daylight: lp.common.lv.dim != Dim::Nether && self.sky_darken(lp) < 4,
+            daylight: lp.common.lv.dim() != Dim::Nether && self.sky_darken(lp) < 4,
             // day.json: false from tick 12542, true from 23460 (a step track).
             monsters_burn: self.dimension_type(lp).has_timeline("minecraft:day")
                 && !(12542..23460).contains(&lp.common.lv.world.day_time.rem_euclid(24000)),
@@ -107,7 +107,7 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
                 .int_at(sunrise_game_data::gamerules::vanilla::MAX_ENTITY_CRAMMING),
             dimension_type: self.dimension_type(lp),
             world_seed: self.level.seed,
-            sea_level: lp.common.lv.dim.sea_level(),
+            sea_level: lp.common.lv.dim().sea_level(),
             teams: params.teams,
             items: Some(self.items()),
             lid_openers: params.lid_openers,

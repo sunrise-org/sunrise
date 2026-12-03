@@ -20,7 +20,7 @@ impl crate::game::ServerGame<'_> {
         // A borrowed player's body is in place but their world may be parked. The shared
         // give effects put that world in place only while replaying the sound or drop.
         let dim = self.target_level(lp, Target::Player);
-        if dim != lp.common.lv.dim && self.server.levels.0.parked_world(dim).is_none() {
+        if dim != lp.common.lv.dim() && self.server.levels.0.parked_world(dim).is_none() {
             return left.then_some(stack);
         }
         if left {

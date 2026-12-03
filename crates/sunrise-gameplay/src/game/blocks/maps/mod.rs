@@ -76,7 +76,7 @@ impl ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> &'static str {
-        lp.common.lv.dim.id()
+        lp.common.lv.dim().id()
     }
     pub(in crate::game::server_side) fn map_path(&self, name: &str) -> std::path::PathBuf {
         self.server
@@ -475,7 +475,7 @@ impl ServerGame<'_> {
         let (world, facts, dim) = (
             &lp.common.lv.world,
             self.common.res.facts(),
-            lp.common.lv.dim.id(),
+            lp.common.lv.dim().id(),
         );
         let stacks = lp
             .common

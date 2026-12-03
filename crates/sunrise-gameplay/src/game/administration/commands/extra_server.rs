@@ -676,7 +676,7 @@ impl crate::game::ServerGame<'_> {
         self.server.cmds.0.waypoints = Some(alive.clone());
         alive
             .into_iter()
-            .filter(|t| self.target_level(lp, *t) == lp.common.lv.dim)
+            .filter(|t| self.target_level(lp, *t) == lp.common.lv.dim())
             .map(|t| match t {
                 Target::Guest(conn) if lp.pl.lan_acting == Some(conn) => Target::Player,
                 _ => t,

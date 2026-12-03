@@ -20,9 +20,9 @@ impl crate::game::ServerGame<'_> {
             ..
         } = trample;
         let at = [pos.x, pos.y, pos.z];
-        let dimension = lp.common.lv.dim;
+        let dimension = lp.common.lv.dim();
         let still = |game: &Self, lp: &crate::game::server_side::ServerTurn| {
-            lp.common.lv.dim == dimension
+            lp.common.lv.dim() == dimension
                 && !game.server.world_debug
                 && lp.common.lv.world.is_loaded_at(pos.x, pos.y, pos.z)
                 && !lp.common.lv.world.carrier_fences.locks_cell(&at)

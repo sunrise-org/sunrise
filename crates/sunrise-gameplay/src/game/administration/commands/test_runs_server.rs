@@ -126,7 +126,7 @@ impl crate::game::ServerGame<'_> {
         }
         let rotation = self.test_rotation(lp, pos);
         let id = self.server.game_tests.0.next_id();
-        Some(Info::new(id, key, def, Some(pos), lp.common.lv.dim, rotation).with_retry(retry))
+        Some(Info::new(id, key, def, Some(pos), lp.common.lv.dim(), rotation).with_retry(retry))
     }
     /// `toGameTestInfo`: a test without a block, in the level in place.
     pub(in crate::game::server_side) fn test_info_for(
@@ -147,7 +147,7 @@ impl crate::game::ServerGame<'_> {
             }
             _ => None,
         }
-        .filter(|d| *d == lp.common.lv.dim || !self.common.options.execution_role.is_client());
+        .filter(|d| *d == lp.common.lv.dim() || !self.common.options.execution_role.is_client());
         let Some(dim) = dim else {
             self.test_failure(
                 lp,

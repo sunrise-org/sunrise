@@ -838,7 +838,7 @@ impl crate::game::ServerGame<'_> {
             .hub
             .holder_guest(
                 sunrise_sim::lan::playerdata::ints_uuid(uuid),
-                lp.common.lv.dim.id(),
+                lp.common.lv.dim().id(),
             )
             .filter(|guest| host.hub.here(guest))
         else {
@@ -1130,7 +1130,7 @@ pub mod tests {
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension: lp.common.lv.dim.id().to_owned(),
+            dimension: lp.common.lv.dim().id().to_owned(),
             allow_flight: true,
             seed: 0,
             max_players: 2,

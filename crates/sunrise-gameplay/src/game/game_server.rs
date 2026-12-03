@@ -111,7 +111,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
     ) {
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         for active in &mut self.server.active_player_breaks {
             if active.dim == dim && active.pos == pos {
                 active.removed_by_nested = true;
@@ -177,7 +177,7 @@ impl crate::game::ServerGame<'_> {
         let state = lp.common.lv.world.block(x, y, z);
         let mut canceled = self.break_block_precanceled(lp, pos, state)?;
         let mut exp_to_drop = None;
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         let outstanding = self
             .server
             .active_player_breaks
@@ -535,6 +535,7 @@ impl crate::game::ServerGame<'_> {
             ..
         } = prepared;
         let dim = Dim::from_id(&level.dimension);
+        self.server.levels.0.check_adoption(dim)?;
         lp.common.lv.end.set_locator(locator);
         self.server.level_shapes = shapes;
         let root = self.common.options.resources.clone();
@@ -634,7 +635,7 @@ impl crate::game::ServerGame<'_> {
         let book = &mut self.common.level.recipe_book;
         book.recipes.retain(|r| index.contains(r));
         book.to_be_displayed.retain(|r| index.contains(r));
-        self.enter_opened_dim(lp, dim);
+        self.enter_opened_dim(lp, dim)?;
         self.common.world_flat = sunrise_sim::save::WorldGen::read(&save_root)
             .is_some_and(|w| w.preset == sunrise_sim::save::WorldPreset::Flat);
         self.server.world_debug = sunrise_sim::save::WorldGen::read(&save_root)
@@ -1491,7 +1492,7 @@ impl crate::game::ServerGame<'_> {
             .server
             .lan
             .as_ref()
-            .map(|h| self.ridden_by_others(lp, &h.hub.guests, lp.common.lv.dim.id(), None, false))
+            .map(|h| self.ridden_by_others(lp, &h.hub.guests, lp.common.lv.dim().id(), None, false))
             .unwrap_or_default();
         let vehicle = self.parent_vehicle_tag(lp, lp.common.pl.riding, &others);
         // In-frame singleplayer is gone; server players save through guest records.
@@ -1609,7 +1610,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        level.dimension = lp.common.lv.dim.id().to_owned();
+        level.dimension = lp.common.lv.dim().id().to_owned();
         // An open ender chest holds the live copy.
         if let Some(key) = lp.pl.ender_open
             && let Some(BlockEntity::Chest(items)) = lp.common.lv.world.block_entities.get(&key)
@@ -1866,7 +1867,8 @@ impl crate::game::ServerGame<'_> {
         // and finds where to stand up (findRespawnAndUseSpawnBlock).
         // Straw beds never set it (`straw_bed_rule`).
         if problem.is_none() && self.bed_sets_spawn(lp, state) {
-            let config = respawn_anchor::RespawnConfig::wrapped(lp.common.lv.dim, head, yaw, false);
+            let config =
+                respawn_anchor::RespawnConfig::wrapped(lp.common.lv.dim(), head, yaw, false);
             // ServerPlayer.setRespawnPosition: the chat message only when the
             // point moved (`isSamePosition`).
             let moved = lp
@@ -1875,7 +1877,7 @@ impl crate::game::ServerGame<'_> {
                 .is_none_or(|c| (c.dim, c.pos) != (config.dim, config.pos));
             // `canSetSpawn` calls the setter every time, the same bed too (it
             // refreshes the angle).
-            let cancel = self.spawn_point_change(lp, lp.common.lv.dim, Some(head), false);
+            let cancel = self.spawn_point_change(lp, lp.common.lv.dim(), Some(head), false);
             if !cancel {
                 lp.pl.respawn_config = Some(config);
                 if moved {
@@ -2588,7 +2590,7 @@ impl crate::game::ServerGame<'_> {
                 .pl
                 .lan_acting
                 .is_some()
-                .then(|| lp.pl.lan_building_boxes.0.boxes(lp.common.lv.dim));
+                .then(|| lp.pl.lan_building_boxes.0.boxes(lp.common.lv.dim()));
             let fire_players: Vec<[f64; 3]> = lp
                 .common
                 .pl
@@ -2673,14 +2675,14 @@ impl crate::game::ServerGame<'_> {
                 golem_chests,
             )
         };
-        let dimension = lp.common.lv.dim.level();
+        let dimension = lp.common.lv.dim().level();
         let rules = self.common.level_rules();
         let native_authoritative = self.native_authoritative();
         let liquid_transaction_open = self.has_level_transaction(lp);
         let environment = Self::level_environment(
             None,
             &self.common.res,
-            lp.common.lv.dim.id(),
+            lp.common.lv.dim().id(),
             &self.dimension_type(lp).id,
         );
         let other_entities = entity::entity_lists_of!(lp.common, without_carts);
@@ -2689,16 +2691,17 @@ impl crate::game::ServerGame<'_> {
             sunrise_gameplay_common::game::tables::WorldTablesExt::native_tag_items(self).is_some();
         let items = server_world_items!(self);
         let tag_items = tags_ready.then_some(items);
+        let level_dim = lp.common.lv.dim();
         let mut level = GameLevel {
             cake_probe: false,
             cake_requested: std::cell::Cell::new(false),
             cake_answer: None,
             api_level: if native_authoritative {
-                self.level(lp, lp.common.lv.dim.id())
+                self.level(lp, level_dim.id())
             } else {
                 self.native_client_level()
             },
-            part_state_index: self.common.attachment_indexes.get(&lp.common.lv.dim),
+            part_state_index: self.common.attachment_indexes.get(&lp.common.lv.dim()),
             attachment_query_scopes: &self.common.transactions.attachment_query_scopes,
             attachment_decode_context: self.attachment_codec_context(lp),
             command_block_transition: None,
@@ -2783,7 +2786,7 @@ impl crate::game::ServerGame<'_> {
             debug: self.server.world_debug,
             native_sounds: &mut self.server.pending_native_sounds,
             loop_context: &self.common.loop_context,
-            side: server_game_side!(lp; self),
+            side: server_game_side!(lp; self; level_dim),
             native_particles: &mut self.server.pending_particles,
             sound_seeds: self.server.lan.as_ref().map(|host| &host.hub),
             drop_tool: None,
@@ -2791,7 +2794,7 @@ impl crate::game::ServerGame<'_> {
             interacting: None,
             interacting_tool: None,
             location: location_world::LocationRefs {
-                dimension: lp.common.lv.dim.id(),
+                dimension: level_dim.id(),
                 end: &lp.common.lv.end,
                 tags: advancements_common::TagSources {
                     pack_tags: self.server.world_tables.0.as_ref().map(|t| &*t.pack_tags),

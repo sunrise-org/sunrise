@@ -899,7 +899,7 @@ impl crate::game::ClientGame<'_> {
         self.client.client_pick.ray = Some((origin, direction));
         self.client.client_pick.origin = origin;
         self.client.client_pick.epoch = self.common.native_lifecycle.epoch();
-        self.client.client_pick.dimension = Some(lp.common.lv.dim);
+        self.client.client_pick.dimension = Some(lp.common.lv.dim());
         let from = sunrise_core::geometry::Vec3::new(origin[0], origin[1], origin[2]);
         let max_distance = lp.common.pl.block_reach.max(lp.common.pl.entity_reach);
         let block_hit = self.pick_unfiltered(lp);
@@ -972,7 +972,7 @@ impl crate::game::ClientGame<'_> {
                 // Refuse the pick if a rider listener changed camera, epoch, or dimension.
                 if camera_id != self.pick_camera_id(lp)
                     || self.client.client_pick.epoch != self.common.native_lifecycle.epoch()
-                    || self.client.client_pick.dimension != Some(lp.common.lv.dim)
+                    || self.client.client_pick.dimension != Some(lp.common.lv.dim())
                 {
                     self.client.client_pick.ray = None;
                     self.publish_client_pick(lp, None);
@@ -1031,7 +1031,7 @@ impl crate::game::ClientGame<'_> {
             );
             if camera_id != self.pick_camera_id(lp)
                 || self.client.client_pick.epoch != self.common.native_lifecycle.epoch()
-                || self.client.client_pick.dimension != Some(lp.common.lv.dim)
+                || self.client.client_pick.dimension != Some(lp.common.lv.dim())
             {
                 self.client.client_pick.ray = None;
                 self.publish_client_pick(lp, None);
@@ -1068,7 +1068,7 @@ impl crate::game::ClientGame<'_> {
             );
             game.client.client_pick.dispatching = false;
             let valid_context = game.client.client_pick.epoch == game.native_lifecycle.epoch()
-                && game.client.client_pick.dimension == Some(lp.common.lv.dim);
+                && game.client.client_pick.dimension == Some(lp.common.lv.dim());
             let result = result.filter(|&result| {
                 valid_context && (Some(result) == original || game.accept_client_pick(lp, result))
             });
@@ -1083,7 +1083,7 @@ impl crate::game::ClientGame<'_> {
             return self.client.client_pick.result;
         }
         (self.client.client_pick.epoch == self.common.native_lifecycle.epoch()
-            && self.client.client_pick.dimension == Some(lp.common.lv.dim))
+            && self.client.client_pick.dimension == Some(lp.common.lv.dim()))
         .then_some(())?;
         self.client.client_pick.result
     }

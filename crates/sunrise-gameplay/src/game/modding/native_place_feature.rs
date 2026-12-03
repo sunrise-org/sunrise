@@ -41,7 +41,7 @@ impl ServerGame<'_> {
         match self.native_level_world_result(lp, level) {
             Err(LevelReadError::Unavailable) => return Err(PlaceFeatureRefusal::Client),
             Err(_) => return Err(PlaceFeatureRefusal::Stale),
-            Ok(_) if level.dimension() != lp.common.lv.dim.key() => {
+            Ok(_) if level.dimension() != lp.common.lv.dim().key() => {
                 return Err(PlaceFeatureRefusal::NotInPlace);
             }
             Ok(_) => {}

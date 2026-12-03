@@ -32,7 +32,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let block_entity = self
-            .level(lp, lp.common.lv.dim.id())
+            .level(lp, lp.common.lv.dim().id())
             .and_then(|level| self.block_entity(lp, level, pos));
         self.contained_block_exploded(
             lp,

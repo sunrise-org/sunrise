@@ -265,18 +265,24 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         c: GuestCommand,
     ) -> Option<(bool, Vec<sunrise_game_data::text::Text>)> {
-        let (ok, mut lines) = self.with_player_swap(lp, c.conn, lp.common.lv.dim, |game, lp| {
-            game.server.chat_capture = Some(Vec::new());
-            let level = std::mem::replace(&mut game.ui.registries.permission, c.permission);
-            let ok =
-                match game.perform_native_command(lp, c.conn, c.permission, &c.command, c.quiet) {
+        let (ok, mut lines) =
+            self.with_player_swap(lp, c.conn, lp.common.lv.dim(), |game, lp| {
+                game.server.chat_capture = Some(Vec::new());
+                let level = std::mem::replace(&mut game.ui.registries.permission, c.permission);
+                let ok = match game.perform_native_command(
+                    lp,
+                    c.conn,
+                    c.permission,
+                    &c.command,
+                    c.quiet,
+                ) {
                     Some(ok) => ok,
                     None if c.quiet => game.run_command_quietly(lp, &c.command),
                     None => game.run_command(lp, &c.command),
                 };
-            game.ui.registries.permission = level;
-            (ok, game.server.chat_capture.take().unwrap_or_default())
-        })?;
+                game.ui.registries.permission = level;
+                (ok, game.server.chat_capture.take().unwrap_or_default())
+            })?;
         if std::mem::take(&mut self.server.save_after_guest_turn) {
             lines.push(self.save_all_reply(lp));
         }

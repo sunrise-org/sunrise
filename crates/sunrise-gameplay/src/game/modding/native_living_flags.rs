@@ -36,7 +36,7 @@ impl crate::game::ServerGame<'_> {
                 // The entity resolver includes players in other levels, but a
                 // body swap does not swap the world a bed write would touch.
                 if self.server.lan.as_ref().unwrap().hub.guests[gi].dimension
-                    != lp.common.lv.dim.id()
+                    != lp.common.lv.dim().id()
                 {
                     return false;
                 }

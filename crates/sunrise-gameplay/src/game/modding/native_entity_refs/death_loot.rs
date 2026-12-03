@@ -38,7 +38,7 @@ impl ServerGame<'_> {
         if !target.is_living() {
             return Err(DeathLootError::NotLiving);
         }
-        if self.target_level(lp, target) != lp.common.lv.dim {
+        if self.target_level(lp, target) != lp.common.lv.dim() {
             return Err(DeathLootError::StaleEntity);
         }
         let origin = self

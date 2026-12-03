@@ -112,7 +112,7 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                 game.adv.tree =
                     Arc::new(sunrise_sim::advancements::Tree::load(&scratch.join("data")));
                 lp.common.pl.adv_loaded = true;
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let mut ids = Vec::new();
                 for count in [1, 3, 2] {
                     let item = game
@@ -150,7 +150,7 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                 lp.common.lv.entities.dropped.bind_residency(
                     &table.producer(),
                     Owner {
-                        dimension: lp.common.lv.dim.key(),
+                        dimension: lp.common.lv.dim().key(),
                         kind: Kind::Item,
                     },
                     |item| (item.core.id, item.core.join),
@@ -222,7 +222,7 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                     .expect("actual pickup pass closes its original binding");
                 for &id in &ids {
                     use sunrise_sim::join_seq::residency::table::{EntityLookup, SourceEntity};
-                    let result = table.entity_lookup(&lp.common.lv.dim.key(), id, |location| {
+                    let result = table.entity_lookup(&lp.common.lv.dim().key(), id, |location| {
                         let index = lp.common.lv.entities.dropped.locate(location.join)?;
                         Some(SourceEntity {
                             id: lp.common.lv.entities.dropped[index].core.id,

@@ -146,7 +146,7 @@ impl crate::game::ServerGame<'_> {
         let Some(at) = self.target_position(lp, target) else {
             return false;
         };
-        let Some(level) = self.level(lp, lp.common.lv.dim.id()) else {
+        let Some(level) = self.level(lp, lp.common.lv.dim().id()) else {
             return false;
         };
         self.level_game_event(
@@ -190,7 +190,7 @@ impl crate::game::ServerGame<'_> {
         self.emit_level_effect(
             lp,
             sunrise_gameplay_common::game::journal_level_effects::PendingWrite::EntityEvent {
-                level: lp.common.lv.dim,
+                level: lp.common.lv.dim(),
                 entity_id,
                 event: id as i8,
                 at,

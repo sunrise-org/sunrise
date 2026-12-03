@@ -116,7 +116,7 @@ pub(in crate::game) fn record_vehicle_tree_departures(
     if !is_recording() {
         return;
     }
-    let dim = lp.common.lv.dim;
+    let dim = lp.common.lv.dim();
     for &id in ids {
         if let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) {
             record_departure(dim, id, mob_kind(m), reason);
@@ -254,7 +254,7 @@ impl TranscriptWriter {
         if !self.enabled {
             return None;
         }
-        let target_dim = owner_dim(game).unwrap_or(lp.common.lv.dim);
+        let target_dim = owner_dim(game).unwrap_or(lp.common.lv.dim());
         self.tick_dim = Some(target_dim);
         self.step += 1;
         self.ordinal = 0;
@@ -278,11 +278,11 @@ impl TranscriptWriter {
         if !self.enabled {
             return Ok(());
         }
-        let expected_dim = owner_dim(game).unwrap_or(lp.common.lv.dim);
+        let expected_dim = owner_dim(game).unwrap_or(lp.common.lv.dim());
         if is_tick && self.tick_dim != Some(expected_dim) {
             return Err("state_transcript: player level changed during recorded tick".into());
         }
-        if lp.common.lv.dim != expected_dim {
+        if lp.common.lv.dim() != expected_dim {
             return Err("state_transcript: active level does not match player level".into());
         }
         let members = collect_members(game, lp)?;
@@ -293,7 +293,7 @@ impl TranscriptWriter {
             "P\tstep={}\tphase={phase}\tord={ord}\top={op}\tgame_time={}\tdim={}",
             self.step,
             lp.common.lv.world.game_time,
-            lp.common.lv.dim.id(),
+            lp.common.lv.dim().id(),
         ))?;
         self.write_row(&format!(
             "L\tlevel_random={}\trand_value={}\tlast_entity_id={}\tmembers={}\tday_time={}",
@@ -520,7 +520,7 @@ fn local_player_here(game: &ServerGame<'_>, lp: &crate::game::server_side::Serve
         .resident_entities
         .local_player
         .location()
-        .is_some_and(|location| location.owner.dimension == lp.common.lv.dim.key())
+        .is_some_and(|location| location.owner.dimension == lp.common.lv.dim().key())
 }
 
 // Pure seat walk over shared stores; avoids replaceable game methods and vehicle rider caches.
@@ -530,7 +530,7 @@ fn passive_passengers(
     vehicle: u32,
 ) -> Vec<u32> {
     let mut seats: Vec<(i64, u32)> = Vec::new();
-    let dim_id = lp.common.lv.dim.id();
+    let dim_id = lp.common.lv.dim().id();
     let acting = lp.pl.lan_acting.filter(|_| lp.common.pl.player.is_some());
     let mut acting_listed = false;
     if let Some(host) = game.server.lan.as_ref() {
@@ -749,7 +749,7 @@ fn collect_members(
             uuid: passive_player_uuid(game, lp),
         });
     }
-    let dim_id = lp.common.lv.dim.id();
+    let dim_id = lp.common.lv.dim().id();
     if let Some(host) = game.server.lan.as_ref() {
         for g in host
             .hub

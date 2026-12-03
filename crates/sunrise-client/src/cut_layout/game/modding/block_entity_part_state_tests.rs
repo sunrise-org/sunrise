@@ -197,7 +197,7 @@ fn press(
         .world
         .block_entities
         .insert(pos, BlockEntity::Mod(Box::new(entity)));
-    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
     game.block_entity(lp, level, [pos.0, pos.1, pos.2]).unwrap()
 }
 
@@ -317,7 +317,7 @@ fn part_state_is_per_block_entity_through_ticks_transactions_and_replacement() {
                 }
             }
             lp.common.lv.world.chunks.insert((0, 0), chunk);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             lp.common.lv.world.weather.rain_level = (1.0, 1.0);
             let server_rain = game
                 .level_is_raining_at(lp, level, rain_pos)
@@ -722,7 +722,7 @@ fn part_state_saves_with_its_chunk_and_reloads_under_a_fresh_handle() {
                 .unwrap();
             lp.common.lv.world.install_chunk_block_entities(&mut chunk);
             lp.common.lv.world.chunks.insert(key, Arc::new(chunk));
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let reloaded = game.block_entity(lp, level, [pos.0, pos.1, pos.2]).unwrap();
             assert_ne!(reloaded, entity);
             assert_eq!(

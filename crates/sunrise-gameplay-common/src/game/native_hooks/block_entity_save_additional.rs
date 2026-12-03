@@ -123,7 +123,7 @@ pub trait BlockEntitySaveAdditionalGameExt1<'__sg>: crate::game::SideGame<'__sg>
     ) -> Option<Compound> {
         if self.is_logical_server()
             && mod_api::__private::has_part_hook(HookId::BlockEntitySaveAdditional)
-            && let Some(level) = self.level(lp, lp.common.lv.dim.id())
+            && let Some(level) = self.level(lp, lp.common.lv.dim().id())
         {
             let host = ReadLevel::new(lp, self, level, &lp.common.lv.world);
             save_additional(

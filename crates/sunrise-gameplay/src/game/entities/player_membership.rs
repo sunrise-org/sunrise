@@ -146,7 +146,7 @@ fn check_actor_sources(
         Ok(())
     };
     let acting = lp.pl.lan_acting;
-    check_hook(&lp.common.pl.hook, lp.common.lv.dim == ctx.dim, acting)?;
+    check_hook(&lp.common.pl.hook, lp.common.lv.dim() == ctx.dim, acting)?;
     if let Some(host) = ctx.game.server.lan.as_ref() {
         for guest in host.hub.guests.iter() {
             if let Some(address) = guest.residency.membership_address() {

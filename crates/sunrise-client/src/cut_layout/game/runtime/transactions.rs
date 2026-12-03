@@ -1561,7 +1561,7 @@ pub(crate) mod mod_capability_tests {
                         config,
                     )
                     .unwrap();
-                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     let player_ref = game.fake_player(lp, level, guest, "test").unwrap();
                     let conn = game
                         .server

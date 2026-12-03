@@ -225,7 +225,7 @@ fn test_pos_refuses_other_sources_and_restores_the_views() {
         );
         let g = game.server.lan.as_ref().unwrap().hub.guest(2).unwrap();
         assert_eq!((g.position, g.pitch), ([22.5, 101.0, 9.5], -90.0));
-        assert_eq!(lp.common.lv.dim, Dim::Overworld);
+        assert_eq!(lp.common.lv.dim(), Dim::Overworld);
     });
 }
 

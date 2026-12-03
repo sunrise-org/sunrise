@@ -15,7 +15,7 @@ mod tests {
 
         super::super::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let stone = || ItemStack::new("minecraft:stone", 3);
 
                 // Block.popResource: three level-random offsets, then the entity.
@@ -156,7 +156,7 @@ mod tests {
                 assert_eq!(values, [73, 17, 7, 3]);
                 assert!(!game.level_award_experience(lp, level, 100.5, 70.0, 0.5, 0));
 
-                let stale = LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim.key());
+                let stale = LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim().key());
                 assert!(
                     game.level_spawn_item(lp, stale, 0.0, 0.0, 0.0, stone(), 0)
                         .is_none()

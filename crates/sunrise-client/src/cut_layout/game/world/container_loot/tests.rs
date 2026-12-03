@@ -35,7 +35,7 @@ fn level_container_reads_preserve_snapshot_and_unpack_comparator_once() {
             game.with_turn(|game, lp| {
                 use mod_api::LevelRandomHost;
                 place(game, lp, POS, TABLE, 37);
-                let handle = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let handle = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let at = mod_api::BlockSide {
                     level: handle,
                     pos: [8, 64, 8],
@@ -96,7 +96,7 @@ fn level_container_reads_preserve_snapshot_and_unpack_comparator_once() {
                 game.client.remote.as_mut().unwrap().logged_in = true;
                 lp.common.lv.world.chunks.insert((0, 0), chunk);
                 lp.common.lv.world.block_entities.insert(POS, chest);
-                let client_level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let client_level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let at = mod_api::BlockSide {
                     level: client_level,
                     pos: [8, 64, 8],

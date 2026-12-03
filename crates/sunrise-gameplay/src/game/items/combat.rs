@@ -1142,7 +1142,7 @@ impl crate::game::ServerGame<'_> {
         match value {
             Target::Player | Target::Guest(_) => Some((value, location.join)),
             Target::Mob(_) | Target::Stand(_) | Target::Dragon(_)
-                if location.owner.dimension == lp.common.lv.dim.key() =>
+                if location.owner.dimension == lp.common.lv.dim().key() =>
             {
                 Some((value, location.join))
             }

@@ -683,7 +683,7 @@ impl crate::game::ServerGame<'_> {
         };
         let uuid = guest.uuid;
         let name = (heard && open).then(|| guest.name.clone());
-        let dimension = lp.common.lv.dim.id();
+        let dimension = lp.common.lv.dim().id();
         self.player_hook(lp, conn, move |g, lp| {
             for (pos, generation) in openers.into_iter().flatten() {
                 g.mod_container_player_opener_for(lp, pos, open, Some(generation));

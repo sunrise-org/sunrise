@@ -48,7 +48,7 @@ impl crate::game::ServerGame<'_> {
             self.after_commit(
                 lp,
                 After::LevelWrite(Box::new(PendingWrite::PlayerStopSound {
-                    level: lp.common.lv.dim,
+                    level: lp.common.lv.dim(),
                     player,
                     sound: sound.map(str::to_owned),
                     source,
@@ -86,7 +86,7 @@ impl crate::game::ServerGame<'_> {
             self.after_commit(
                 lp,
                 After::LevelWrite(Box::new(PendingWrite::PlayerSound {
-                    level: lp.common.lv.dim,
+                    level: lp.common.lv.dim(),
                     player,
                     sound: sound.to_owned(),
                     at,

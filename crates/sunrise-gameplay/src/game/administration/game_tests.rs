@@ -782,7 +782,7 @@ impl crate::game::ServerGame<'_> {
         if self.server.game_tests.0.runner.is_none() {
             return;
         }
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         self.server.game_tests.0.ticking = true;
         let mut infos = std::mem::take(&mut self.server.game_tests.0.ticker);
         for info in infos.iter_mut().filter(|i| i.dim == dim) {
@@ -897,7 +897,7 @@ impl crate::game::ServerGame<'_> {
         dim: Dim,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
-        if dim == lp.common.lv.dim {
+        if dim == lp.common.lv.dim() {
             return Some(f(self, lp));
         }
         let origin = self.origin(lp);
@@ -1125,7 +1125,7 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(callback) = info.def.callback.clone() {
             let context = mod_api::GameTestContext::new(
-                self.level(lp, lp.common.lv.dim.id())
+                self.level(lp, lp.common.lv.dim().id())
                     .expect("test server level"),
                 self.test_origin(lp, info),
                 match info.rotation() {
@@ -2021,7 +2021,7 @@ pub mod tests {
                                     (nether(), 0, 100_000, true, true),
                                 ]
                             );
-                            assert_eq!(lp.common.lv.dim, Dim::Nether);
+                            assert_eq!(lp.common.lv.dim(), Dim::Nether);
                         })
                     });
                 });

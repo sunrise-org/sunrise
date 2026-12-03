@@ -210,7 +210,7 @@ impl ServerGame<'_> {
                 .iter()
                 .position(|t| t.core.id == id)?;
             crate::game::record_departure!(
-                lp.common.lv.dim,
+                lp.common.lv.dim(),
                 id,
                 "minecraft:tnt",
                 Some("discarded")

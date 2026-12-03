@@ -955,7 +955,7 @@ impl crate::game::ClientGame<'_> {
                     use sunrise_core::java_number::format_fixed2 as f2;
                     let command = format!(
                         "/execute in {} run tp @s {} {} {} {} {}",
-                        lp.common.lv.dim.id(),
+                        lp.common.lv.dim().id(),
                         f2(p.position.x),
                         f2(p.position.y),
                         f2(p.position.z),

@@ -106,9 +106,9 @@ fn abort_restores_fake_players_with_the_same_uuid_in_different_levels() {
             let overworld = game.level(lp, "minecraft:overworld").unwrap();
             let outside = game.fake_player(lp, overworld, 99, "test").unwrap();
             assert!(
-                (lp.common.lv.dim != Dim::Nether
+                (lp.common.lv.dim() != Dim::Nether
                     && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+                .then_some(lp.common.lv.dim())
                 .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
                 .is_some()
             );

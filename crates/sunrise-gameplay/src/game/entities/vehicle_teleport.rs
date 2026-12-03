@@ -340,7 +340,7 @@ impl ServerGame<'_> {
     ) -> sunrise_game_data::Result<Option<bool>> {
         if let Target::General(id) = target {
             // Entity.teleport's stopRiding(): a targeted rider leaves its vehicle first.
-            if lp.common.lv.dim != destination
+            if lp.common.lv.dim() != destination
                 && self
                     .common
                     .general_row(&lp.common, id)
@@ -431,7 +431,7 @@ impl ServerGame<'_> {
             return Ok(None);
         };
         self.in_target_level(lp, target, |game, lp| {
-            let source = lp.common.lv.dim;
+            let source = lp.common.lv.dim();
             // Entity.teleportCrossDimension carries the riders; nothing rides
             // these kinds but a mob a server seats on a primed TNT.
             if source == destination
@@ -522,7 +522,7 @@ impl ServerGame<'_> {
             return Ok(false);
         };
         self.in_target_level(lp, target, |game, lp| {
-            let source = lp.common.lv.dim;
+            let source = lp.common.lv.dim();
             if source == destination {
                 return Ok(false);
             }
@@ -601,7 +601,7 @@ impl ServerGame<'_> {
             if let Some(from) = from
                 && game.options.dedicated.is_some()
             {
-                game.native_entity_teleport(lp, lp.common.lv.dim.id(), root, from, at);
+                game.native_entity_teleport(lp, lp.common.lv.dim().id(), root, from, at);
             }
             match kept {
                 Some(kept) => game.restore_transition_motion(lp, target, kept),

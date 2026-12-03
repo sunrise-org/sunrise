@@ -14,7 +14,7 @@ impl ServerGame<'_> {
         self.server
             .lan
             .as_ref()
-            .map_or_else(Vec::new, |h| h.hub.viewed_extra(lp.common.lv.dim.id()))
+            .map_or_else(Vec::new, |h| h.hub.viewed_extra(lp.common.lv.dim().id()))
     }
 
     /// The areas' tickets in the level in place.
@@ -25,6 +25,6 @@ impl ServerGame<'_> {
         self.server
             .lan
             .as_ref()
-            .map_or_else(Vec::new, |h| h.hub.viewed_tickets(lp.common.lv.dim.id()))
+            .map_or_else(Vec::new, |h| h.hub.viewed_tickets(lp.common.lv.dim().id()))
     }
 }

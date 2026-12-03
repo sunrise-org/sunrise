@@ -78,15 +78,15 @@ pub(crate) fn load_chunk_in(
     dim: Dim,
     back: Dim,
 ) {
-    let _ = (lp.common.lv.dim != dim && !game.common.options.execution_role.is_client())
-        .then_some(lp.common.lv.dim)
+    let _ = (lp.common.lv.dim() != dim && !game.common.options.execution_role.is_client())
+        .then_some(lp.common.lv.dim())
         .filter(|_| game.enter_level(lp, dim).is_ok());
-    assert_eq!(lp.common.lv.dim, dim, "the level is in place");
+    assert_eq!(lp.common.lv.dim(), dim, "the level is in place");
     load_chunk(game, lp, 0, 0);
-    let _ = (lp.common.lv.dim != back && !game.common.options.execution_role.is_client())
-        .then_some(lp.common.lv.dim)
+    let _ = (lp.common.lv.dim() != back && !game.common.options.execution_role.is_client())
+        .then_some(lp.common.lv.dim())
         .filter(|_| game.enter_level(lp, back).is_ok());
-    assert_eq!(lp.common.lv.dim, back, "back in the first level");
+    assert_eq!(lp.common.lv.dim(), back, "back in the first level");
 }
 
 #[allow(unused_imports)]
@@ -145,7 +145,7 @@ fn a_clone_into_the_nether_counts_by_the_nether_build_height() {
     let mut resources = None;
     let mut game = game(&mut resources);
     game.with_turn(|game, lp| {
-        let here = lp.common.lv.dim;
+        let here = lp.common.lv.dim();
         load_chunk(game, lp, 0, 0);
         load_chunk_in(game, lp, Dim::Nether, here);
         assert!(game.run_command(lp, "scoreboard objectives add h236 dummy"));
@@ -160,7 +160,7 @@ fn a_clone_into_the_nether_counts_by_the_nether_build_height() {
             (true, Some("Successfully cloned 1 block(s)".to_owned()), 1),
             "the nether's highest block is y=255"
         );
-        assert_eq!(lp.common.lv.dim, here, "the command's level is back");
+        assert_eq!(lp.common.lv.dim(), here, "the command's level is back");
         assert!(
             run(
                 game,
@@ -184,7 +184,7 @@ fn a_clone_into_the_nether_counts_by_the_nether_build_height() {
             ),
             "the nether's build height ends at y=255"
         );
-        assert_eq!(lp.common.lv.dim, here, "the command's level is back");
+        assert_eq!(lp.common.lv.dim(), here, "the command's level is back");
     });
 }
 

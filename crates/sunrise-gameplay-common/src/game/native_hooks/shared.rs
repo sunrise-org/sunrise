@@ -807,7 +807,7 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let current = |game: &Self, lp: &crate::game::Turn<Self::TurnSide>| {
             game.side_has_remote()
                 && game.native_lifecycle.epoch() == epoch
-                && lp.common.lv.dim.level() == click.dimension
+                && lp.common.lv.dim().level() == click.dimension
                 && lp.common.lv.world.block(x, y, z) == state
                 && match click.hand {
                     Hand::Main => {

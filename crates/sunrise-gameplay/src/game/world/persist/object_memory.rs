@@ -959,7 +959,7 @@ impl crate::game::ServerGame<'_> {
             && let Some(mob) = self.mob_object(&lp.common, id)
         {
             self.server.natural_admission = Some(NaturalAdmission::Placed {
-                level: lp.common.lv.dim,
+                level: lp.common.lv.dim(),
                 id,
                 join: mob.core.join,
             });
@@ -1222,7 +1222,7 @@ impl crate::game::ServerGame<'_> {
         lp.common
             .lv
             .persist
-            .insert_refused_object(lp.common.lv.dim.key(), id, object);
+            .insert_refused_object(lp.common.lv.dim().key(), id, object);
     }
 
     /// Trace only edges touching off-level objects. A rejected leaf is owned

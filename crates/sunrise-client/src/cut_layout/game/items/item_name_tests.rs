@@ -72,7 +72,7 @@ fn with_command_player<T>(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     run: impl FnOnce(&mut ServerGame<'_>, &mut sunrise_gameplay::game::server_side::ServerTurn) -> T,
 ) -> T {
-    let dim = lp.common.lv.dim;
+    let dim = lp.common.lv.dim();
     let conn = owner_connection(game);
     game.with_player_swap(lp, conn, dim, run)
         .expect("the connected owner's command turn")

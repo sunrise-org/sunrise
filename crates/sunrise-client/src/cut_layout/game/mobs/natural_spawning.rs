@@ -132,7 +132,7 @@ pub(crate) mod tests {
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {
-            lp.common.lv.dim = Dim::End;
+            game.adopt_level_dim(lp, Dim::End).unwrap();
             lp.common.lv.world.shape = LevelShape::END;
             let end = world_biomes!(game).id("minecraft:the_end");
             // The column runs -64..320: quart rows 16..80 are the level's 0..256. The zoom

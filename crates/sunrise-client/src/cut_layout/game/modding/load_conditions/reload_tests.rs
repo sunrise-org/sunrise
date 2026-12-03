@@ -196,7 +196,7 @@ fn reload_conditions_read_candidate_registries_and_bound_tags() {
                     let check_stages = |game: &sunrise_gameplay::game::ServerGame<'_>,
                                         lp: &sunrise_gameplay::game::server_side::ServerTurn,
                                         admitted: bool| {
-                        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                         for (registry, entry, power) in STAGES {
                             let registry = format!("reload_conditions:{registry}");
                             let entry = format!("reload_conditions:{entry}");

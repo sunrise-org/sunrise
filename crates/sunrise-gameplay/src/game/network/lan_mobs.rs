@@ -192,7 +192,7 @@ impl ServerGame<'_> {
             || member.id.get() != g.entity_id as u32
             || member.source != Source::Guest(conn)
             || owner.kind != Kind::Player
-            || owner.dimension != lp.common.lv.dim.key()
+            || owner.dimension != lp.common.lv.dim().key()
             || !g.participates_online()
             || !host.hub.here(g)
             || !g.placed

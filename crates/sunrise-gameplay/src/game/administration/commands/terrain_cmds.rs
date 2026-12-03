@@ -57,7 +57,7 @@ impl crate::game::ServerGame<'_> {
         id: &str,
         ctx: &Context,
     ) -> R<i32> {
-        let dim = Text::literal(lp.common.lv.dim.id());
+        let dim = Text::literal(lp.common.lv.dim().id());
         match id {
             "forceload.query" if ctx.get("pos").is_none() => {
                 let count = lp.lv.streaming.commanded().len();

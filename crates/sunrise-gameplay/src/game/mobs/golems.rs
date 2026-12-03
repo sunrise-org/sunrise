@@ -312,7 +312,7 @@ impl ServerGame<'_> {
         let air = lp.common.lv.world.air;
         let capture = self
             .captures_placement(lp)
-            .then(|| self.level(lp, lp.common.lv.dim.id()).unwrap());
+            .then(|| self.level(lp, lp.common.lv.dim().id()).unwrap());
         for &p in cells {
             let state = lp.common.lv.world.block(p[0], p[1], p[2]);
             let pos = sunrise_core::position::BlockPos::new(p[0], p[1], p[2]);

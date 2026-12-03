@@ -513,9 +513,9 @@ mod tests {
                     Ok(true)
                 );
                 assert!(
-                    (lp.common.lv.dim != Dim::Nether
+                    (lp.common.lv.dim() != Dim::Nether
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
                     .is_some()
                 );
@@ -1566,9 +1566,9 @@ mod tests {
                         Ok(true)
                     );
                     assert_eq!(
-                        (lp.common.lv.dim != Dim::Nether
+                        (lp.common.lv.dim() != Dim::Nether
                             && !game.common.options.execution_role.is_client())
-                        .then_some(lp.common.lv.dim)
+                        .then_some(lp.common.lv.dim())
                         .filter(|_| game.enter_level(lp, Dim::Nether).is_ok()),
                         Some(Dim::Overworld)
                     );
@@ -1605,9 +1605,9 @@ mod tests {
                         Ok(true)
                     );
                     assert_eq!(
-                        (lp.common.lv.dim != Dim::Overworld
+                        (lp.common.lv.dim() != Dim::Overworld
                             && !game.common.options.execution_role.is_client())
-                        .then_some(lp.common.lv.dim)
+                        .then_some(lp.common.lv.dim())
                         .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok()),
                         Some(Dim::Nether)
                     );
@@ -1640,9 +1640,9 @@ mod tests {
                         Ok(true)
                     );
                     assert_eq!(
-                        (lp.common.lv.dim != Dim::Nether
+                        (lp.common.lv.dim() != Dim::Nether
                             && !game.common.options.execution_role.is_client())
-                        .then_some(lp.common.lv.dim)
+                        .then_some(lp.common.lv.dim())
                         .filter(|_| game.enter_level(lp, Dim::Nether).is_ok()),
                         Some(Dim::Overworld)
                     );
@@ -1667,9 +1667,9 @@ mod tests {
                         Ok(None)
                     );
                     assert_eq!(
-                        (lp.common.lv.dim != Dim::Overworld
+                        (lp.common.lv.dim() != Dim::Overworld
                             && !game.common.options.execution_role.is_client())
-                        .then_some(lp.common.lv.dim)
+                        .then_some(lp.common.lv.dim())
                         .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok()),
                         Some(Dim::Nether)
                     );

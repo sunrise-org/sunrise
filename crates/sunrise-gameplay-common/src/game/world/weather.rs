@@ -86,7 +86,7 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
     fn weather_sea_level(&self, lp: &crate::game::Turn<Self::TurnSide>) -> i32 {
         self.side_state()
             .side_remote_sea_level()
-            .unwrap_or_else(|| lp.common.lv.dim.sea_level())
+            .unwrap_or_else(|| lp.common.lv.dim().sea_level())
     }
 
     /// `Level.isDarkOutside`.
@@ -99,7 +99,7 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
             .lv
             .world
             .shape
-            .can_have_weather(lp.common.lv.dim == Dim::End)
+            .can_have_weather(lp.common.lv.dim() == Dim::End)
     }
 
     /// The rain and thunder levels (`Level.getRainLevel`, `getThunderLevel`):
@@ -124,7 +124,7 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
         let environment = match self
             .side_state()
             .side_remote_environment()
-            .filter(|_| dimension == lp.common.lv.dim)
+            .filter(|_| dimension == lp.common.lv.dim())
         {
             Some(own) => own,
             None => {
@@ -142,7 +142,7 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
             lp.common.lv.world.weather.levels(1.0),
         );
         let clock = |name: &str| {
-            if dimension == lp.common.lv.dim
+            if dimension == lp.common.lv.dim()
                 && let Some(time) = self.side_state().side_remote_named_clock_time(name)
             {
                 time
@@ -154,10 +154,10 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn sky_darken(&self, lp: &crate::game::Turn<Self::TurnSide>) -> i32 {
-        if lp.common.lv.dim == Dim::Nether {
+        if lp.common.lv.dim() == Dim::Nether {
             return 11;
         }
-        if lp.common.lv.dim == Dim::End {
+        if lp.common.lv.dim() == Dim::End {
             let clock = |name: &str| {
                 self.side_state()
                     .side_remote_named_clock_time(name)
@@ -173,7 +173,7 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
         let (rain, thunder) = self.weather_levels(lp, 1.0);
         // Sampled once per (dimension, time, weather): every mob asks each tick.
         let key = (
-            lp.common.lv.dim,
+            lp.common.lv.dim(),
             lp.common.lv.world.day_time,
             rain.to_bits(),
             thunder.to_bits(),
@@ -183,7 +183,7 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
         {
             return darken;
         }
-        let darken = self.sky_darken_in(lp, &lp.common.lv.world, lp.common.lv.dim);
+        let darken = self.sky_darken_in(lp, &lp.common.lv.world, lp.common.lv.dim());
         self.sky_darken_memo.set(Some((key, darken)));
         darken
     }

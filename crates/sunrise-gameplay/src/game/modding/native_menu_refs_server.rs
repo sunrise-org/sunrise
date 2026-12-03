@@ -84,7 +84,7 @@ impl crate::game::ServerGame<'_> {
         let host = self.server.lan.as_ref()?;
         (host
             .hub
-            .holder_guest(guest.uuid, lp.common.lv.dim.id())?
+            .holder_guest(guest.uuid, lp.common.lv.dim().id())?
             .conn
             == guest.conn)
             .then_some(())?;
@@ -145,7 +145,7 @@ impl crate::game::ServerGame<'_> {
         menu: MenuRef,
     ) -> Option<bool> {
         let guest = self.native_menu_guest(lp, menu)?;
-        if guest.dimension != lp.common.lv.dim.id()
+        if guest.dimension != lp.common.lv.dim().id()
             || guest.menu.as_ref().is_some_and(|open| open.removed)
         {
             return None;

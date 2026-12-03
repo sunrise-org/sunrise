@@ -175,7 +175,7 @@ fn client_clouds_fog_and_precipitation_follow_the_joined_level() {
                                     sunrise_core::LevelKey::parse(dimension).unwrap(),
                                     0,
                                 );
-                                assert_eq!(lp.common.lv.dim.sea_level(), 0);
+                                assert_eq!(lp.common.lv.dim().sea_level(), 0);
                                 assert_eq!(game.weather_sea_level(lp), sea_level);
                                 assert_eq!(precipitation_at(game, lp, 13, 170, 10), Some(false));
 

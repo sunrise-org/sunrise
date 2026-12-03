@@ -44,7 +44,7 @@ impl ServerGame<'_> {
                 let actor = mod_api::EntityRef::new(epoch, self.native_acting_entity(lp));
                 mod_api::__private::game::player_ref(actor, player_id)
             });
-            let level = self.level_ref(epoch, lp.common.lv.dim.key());
+            let level = self.level_ref(epoch, lp.common.lv.dim().key());
             let held = held
                 .try_into_api()
                 .map_err(|err| format!("held stack projection failed: {err:?}"))?;

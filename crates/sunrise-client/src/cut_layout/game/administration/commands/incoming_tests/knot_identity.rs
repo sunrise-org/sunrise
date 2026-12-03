@@ -220,11 +220,11 @@ fn a_knot_tied_again_after_its_last_lead_is_a_new_entity() {
 fn the_same_fence_position_in_another_level_is_another_knot() {
     let mut resources = None;
     let mut game = game(&mut resources);
-    game.with_turn(|game, lp| {let _ = (lp.common.lv.dim != Dim::Nether
+    game.with_turn(|game, lp| {let _ = (lp.common.lv.dim() != Dim::Nether
         && !game.common.options.execution_role.is_client())
-    .then_some(lp.common.lv.dim)
+    .then_some(lp.common.lv.dim())
     .filter(|_| game.enter_level(lp, Dim::Nether).is_ok());
-    assert_eq!(lp.common.lv.dim, Dim::Nether);
+    assert_eq!(lp.common.lv.dim(), Dim::Nether);
     for x in 0..2 {
         lp.common.lv
             .world
@@ -240,25 +240,25 @@ fn the_same_fence_position_in_another_level_is_another_knot() {
     ] {
         assert!(game.run_command(lp, command), "{command}");
     }
-    let _ = (lp.common.lv.dim != Dim::Overworld && !game.common.options.execution_role.is_client())
-        .then_some(lp.common.lv.dim)
+    let _ = (lp.common.lv.dim() != Dim::Overworld && !game.common.options.execution_role.is_client())
+        .then_some(lp.common.lv.dim())
         .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok());
-    assert_eq!(lp.common.lv.dim, Dim::Overworld);
+    assert_eq!(lp.common.lv.dim(), Dim::Overworld);
     summon_pig(game, lp, 1, 16.5);
     step(game, lp);
     // The server tick leaves its first active level in place (the Nether, whose chunks are
     // forced), not the one the test was in: name the Overworld again before reading its knot.
-    let _ = (lp.common.lv.dim != Dim::Overworld && !game.common.options.execution_role.is_client())
-        .then_some(lp.common.lv.dim)
+    let _ = (lp.common.lv.dim() != Dim::Overworld && !game.common.options.execution_role.is_client())
+        .then_some(lp.common.lv.dim())
         .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok());
-    assert_eq!(lp.common.lv.dim, Dim::Overworld);
+    assert_eq!(lp.common.lv.dim(), Dim::Overworld);
     let here = knots(game, lp);
-    let _ = (lp.common.lv.dim != Dim::Nether && !game.common.options.execution_role.is_client())
-        .then_some(lp.common.lv.dim)
+    let _ = (lp.common.lv.dim() != Dim::Nether && !game.common.options.execution_role.is_client())
+        .then_some(lp.common.lv.dim())
         .filter(|_| game.enter_level(lp, Dim::Nether).is_ok());
     let there = knots(game, lp);
-    let _ = (lp.common.lv.dim != Dim::Overworld && !game.common.options.execution_role.is_client())
-        .then_some(lp.common.lv.dim)
+    let _ = (lp.common.lv.dim() != Dim::Overworld && !game.common.options.execution_role.is_client())
+        .then_some(lp.common.lv.dim())
         .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok());
     let ([here], [there]) = (&here[..], &there[..]) else {
         panic!("one knot in each level: {here:?} {there:?}");

@@ -959,7 +959,7 @@ impl crate::game::ServerGame<'_> {
             let mut push = [dir[0] * power, dir[1] * power, dir[2] * power];
             self.native_explosion_knockback(
                 lp,
-                lp.common.lv.dim.id(),
+                lp.common.lv.dim().id(),
                 center,
                 blocks,
                 None,
@@ -1450,11 +1450,12 @@ impl crate::game::ServerGame<'_> {
                         let decision =
                             crate::game::entity_server::causer_decision!(lp; self, causing);
                         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
+                        let hit_dim = lp.common.lv.dim();
                         let (victim_mob, lend) = crate::game::entity_server::victim_and_causer!(lp;
                             self, i, causing, decision
                         );
                         let hurt = hurt_mob(
-                            crate::game::entity_server::damage_level_of!(lp;
+                            crate::game::entity_server::damage_level_at!(hit_dim; lp;
                                 self,
                                 &blast_attack,
                                 &mut credit,
@@ -1588,7 +1589,7 @@ impl crate::game::ServerGame<'_> {
                         Some(EntityHandle::Item(i)) => {
                             lp.common.lv.entities.dropped.remove(i);
                             crate::game::record_departure!(
-                                lp.common.lv.dim,
+                                lp.common.lv.dim(),
                                 entity,
                                 "minecraft:item",
                                 Some("killed")
@@ -1597,7 +1598,7 @@ impl crate::game::ServerGame<'_> {
                         Some(EntityHandle::Orb(i)) => {
                             lp.common.lv.entities.orbs.remove(i);
                             crate::game::record_departure!(
-                                lp.common.lv.dim,
+                                lp.common.lv.dim(),
                                 entity,
                                 "minecraft:experience_orb",
                                 Some("killed")
@@ -1610,7 +1611,7 @@ impl crate::game::ServerGame<'_> {
                 let mut velocity = [push.x * k, push.y * k, push.z * k];
                 self.native_explosion_knockback(
                     lp,
-                    lp.common.lv.dim.id(),
+                    lp.common.lv.dim().id(),
                     center,
                     blocks,
                     Some(entity),
@@ -2088,7 +2089,7 @@ impl crate::game::ServerGame<'_> {
             ))
         };
         ExplosionStart::from(mod_api::__private::built::ExplosionStart {
-            dimension: lp.common.lv.dim.key(),
+            dimension: lp.common.lv.dim().key(),
             center,
             radius,
             fire,

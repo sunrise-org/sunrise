@@ -324,7 +324,7 @@ impl crate::game::ServerGame<'_> {
             Target::Player => Some(Target::Player),
             Target::Guest(conn) => {
                 let g = self.server.lan.as_ref()?.hub.guest(conn)?;
-                (g.dimension == lp.common.lv.dim.id()).then_some(Target::Guest(conn))
+                (g.dimension == lp.common.lv.dim().id()).then_some(Target::Guest(conn))
             }
             _ => None,
         }

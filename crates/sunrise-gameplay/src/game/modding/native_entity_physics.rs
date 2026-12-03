@@ -243,7 +243,7 @@ impl crate::game::ServerGame<'_> {
                 .find(|p| p.core.id == id)
         {
             crate::game::state_transcript::record_departure(
-                lp.common.lv.dim,
+                lp.common.lv.dim(),
                 p.core.id,
                 p.entity_type(),
                 None,
@@ -265,7 +265,7 @@ impl crate::game::ServerGame<'_> {
         i: usize,
     ) -> Projectile {
         let p = lp.common.lv.entities.projectiles.remove(i);
-        crate::game::record_departure!(lp.common.lv.dim, p.core.id, p.entity_type(), None);
+        crate::game::record_departure!(lp.common.lv.dim(), p.core.id, p.entity_type(), None);
         self.forget_entity(lp, p.core.id);
         p
     }
@@ -288,7 +288,7 @@ impl crate::game::ServerGame<'_> {
                 .any(|s| s.id == id)
         {
             crate::game::state_transcript::record_departure(
-                lp.common.lv.dim,
+                lp.common.lv.dim(),
                 id,
                 "minecraft:ominous_item_spawner",
                 None,
@@ -320,7 +320,7 @@ impl crate::game::ServerGame<'_> {
                 .any(|c| c.id == id)
         {
             crate::game::state_transcript::record_departure(
-                lp.common.lv.dim,
+                lp.common.lv.dim(),
                 id,
                 "minecraft:area_effect_cloud",
                 None,
@@ -338,7 +338,7 @@ impl crate::game::ServerGame<'_> {
         mut keep: impl FnMut(&sunrise_gameplay_common::game::dragon_common::Breath) -> bool,
     ) {
         #[cfg(feature = "state-digest")]
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         let mut gone = Vec::new();
         lp.common.lv.entities.breath_clouds.retain(|c| {
             let kept = keep(c);

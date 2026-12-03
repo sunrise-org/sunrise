@@ -19,7 +19,7 @@ impl crate::game::ServerGame<'_> {
                     set.remove(&uuid);
                 }
                 crate::game::record_departure!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     id,
                     "minecraft:ender_dragon",
                     Some("killed")
@@ -78,7 +78,7 @@ impl crate::game::ServerGame<'_> {
             #[cfg(feature = "state-digest")]
             if id != 0 {
                 crate::game::record_departure!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     id,
                     "minecraft:ender_dragon",
                     Some("killed")

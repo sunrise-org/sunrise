@@ -87,7 +87,7 @@ impl crate::game::ServerGame<'_> {
         };
         let state = ColliderState::from_api(&collider)?;
         let previous = self.common.entity_attachments.collider(id).cloned();
-        let level = lp.common.lv.dim;
+        let level = lp.common.lv.dim();
         self.common
             .entity_attachments
             .insert_collider(id, level, state.clone());
@@ -133,7 +133,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(state) = ColliderState::from_nbt(saved) {
             self.common
                 .entity_attachments
-                .insert_collider(id, lp.common.lv.dim, state);
+                .insert_collider(id, lp.common.lv.dim(), state);
         } else {
             log::warn!("Sunrise: dropped a malformed saved collider of entity {id}");
         }
@@ -186,7 +186,7 @@ impl crate::game::ServerGame<'_> {
         for id in self
             .common
             .entity_attachments
-            .colliders_in(lp.common.lv.dim)
+            .colliders_in(lp.common.lv.dim())
         {
             if let Some(entry) = self.common.entity_attachments.collider(id)
                 && !f(id, entry)
@@ -235,7 +235,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> sunrise_world::moving_colliders::Prepared {
         use sunrise_world::moving_colliders::{Placed, Prepared};
-        let level = lp.common.lv.dim;
+        let level = lp.common.lv.dim();
         let mut any = false;
         self.each_collider(lp, |_, _| {
             any = true;
@@ -303,7 +303,7 @@ impl crate::game::ServerGame<'_> {
         self.server
             .collider_histories
             .0
-            .get(&lp.common.lv.dim)
+            .get(&lp.common.lv.dim())
             .cloned()
     }
 
@@ -314,7 +314,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<mod_api::LevelRef> {
         Some(self.level_ref(
             self.common.native_lifecycle.epoch()?,
-            lp.common.lv.dim.key(),
+            lp.common.lv.dim().key(),
         ))
     }
 
@@ -335,7 +335,7 @@ impl crate::game::ServerGame<'_> {
             .server
             .collider_histories
             .0
-            .get(&lp.common.lv.dim)
+            .get(&lp.common.lv.dim())
             .cloned();
         let _history = HistoryScope::replace(history);
         let _scope = Scope::enter_level(level, placed);
@@ -348,7 +348,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         placed: &sunrise_world::moving_colliders::Prepared,
     ) -> Option<std::rc::Rc<std::cell::RefCell<sunrise_world::moving_colliders::History>>> {
-        let level = lp.common.lv.dim;
+        let level = lp.common.lv.dim();
         if placed.is_empty() {
             self.server.collider_histories.0.remove(&level);
             return None;

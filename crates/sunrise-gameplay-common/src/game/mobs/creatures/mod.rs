@@ -467,7 +467,7 @@ impl crate::game::CommonGame<'_> {
     }
     /// Highest motion-blocking (no leaves) block + 1 (Heightmap MOTION_BLOCKING_NO_LEAVES).
     pub fn motion_top(&self, lp: &crate::game::CommonTurn, x: i32, z: i32) -> i32 {
-        self.motion_top_in(&lp.lv.world, lp.lv.dim, x, z)
+        self.motion_top_in(&lp.lv.world, lp.lv.dim(), x, z)
     }
     /// [`Self::motion_top`] in the loaded level `world` of `dim`.
     pub fn motion_top_in(

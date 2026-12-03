@@ -211,7 +211,7 @@ pub(in crate::game) mod tests {
                             .world
                             .chunks
                             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                         let stone = game
                             .pack
                             .assets
@@ -845,7 +845,7 @@ pub(in crate::game) mod tests {
                 // Populate stock tables through the game's real declarations -> table path.
                 game.tick_block_entities_with(lp, &mut ()).unwrap();
 
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let vault_pos = [1, 64, 0];
                 let tank_pos = [2, 64, 0];
                 let battery_pos = [3, 64, 0];

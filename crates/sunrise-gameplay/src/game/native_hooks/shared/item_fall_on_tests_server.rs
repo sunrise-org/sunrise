@@ -36,7 +36,7 @@ fn a_dropped_item_lands_on_a_fall_on_part() {
                     }
                 }
                 lp.common.lv.world.set(1, 64, 1, stone).unwrap();
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let stack = ItemStack::new("minecraft:apple", 1);
                 let item = game
                     .level_spawn_item(lp, level, 1.5, 70.0, 1.5, stack, 10)
@@ -58,7 +58,7 @@ fn a_dropped_item_lands_on_a_fall_on_part() {
                     game.server.ticked_entities_through = u32::MAX;
                     sunrise_sim::block_contact::in_level(
                         sunrise_sim::parallel::TickThread::mint(),
-                        Some(lp.common.lv.dim.id()),
+                        Some(lp.common.lv.dim().id()),
                         || {
                             game.tick_items(lp);
                         },
@@ -142,7 +142,7 @@ fn item_fall_on_returns_progressed_level_loan_after_part_panic() {
                          lp: &mut crate::game::server_side::ServerTurn| {
                             sunrise_sim::block_contact::in_level(
                                 sunrise_sim::parallel::TickThread::mint(),
-                                Some(lp.common.lv.dim.id()),
+                                Some(lp.common.lv.dim().id()),
                                 || game.item_fall_on(lp, 42, pos, 5.0),
                             );
                         };

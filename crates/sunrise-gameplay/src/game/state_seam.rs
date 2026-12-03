@@ -25,7 +25,7 @@ impl LevelId {
         game.server.levels.0.locate_open(
             dim,
             game.common.native_lifecycle.epoch(),
-            lp.common.lv.dim,
+            lp.common.lv.dim(),
         )
     }
 
@@ -41,7 +41,7 @@ impl LevelId {
         game.server.levels.0.locate_exact(
             self,
             game.common.native_lifecycle.epoch(),
-            lp.common.lv.dim,
+            lp.common.lv.dim(),
         )
     }
 

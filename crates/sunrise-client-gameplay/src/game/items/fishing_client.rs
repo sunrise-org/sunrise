@@ -419,7 +419,7 @@ impl crate::game::ClientGame<'_> {
         use sunrise_items::equipment::{BODY, SADDLE};
         let level = self.native_client_level();
         let side = sunrise_gameplay_common::game::native_surface::GameSide {
-            dim: lp.common.lv.dim,
+            dim: lp.common.lv.dim(),
             level,
             facts: self.common.res.facts(),
             biomes: self.common.res.biomes(),

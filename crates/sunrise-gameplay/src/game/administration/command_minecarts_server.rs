@@ -28,7 +28,7 @@ impl crate::game::ServerGame<'_> {
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::COMMAND_BLOCKS_WORK);
-        let dimension = lp.common.lv.dim;
+        let dimension = lp.common.lv.dim();
         let Some(prepared) = self.common.edit_command_cart(&mut lp.common, id, |c| {
             use std::ops::ControlFlow::{Break, Continue};
             if c.command.last_execution == game_time {

@@ -28,7 +28,7 @@ impl ServerGame<'_> {
             let at = [f64::from(x), f64::from(y), f64::from(z)];
             self.common.local_difficulty(&lp.common, at).effective
         });
-        let spawn_counts = self.server.spawn_counts.get(&lp.common.lv.dim).copied();
+        let spawn_counts = self.server.spawn_counts.get(&lp.common.lv.dim()).copied();
         // ServerLevel.gatherChunkSourceStats: the chunk map's size, then
         // PersistentEntitySectionManager's known and visible entities, its
         // sections, the chunks it loaded and sees, and its two queues

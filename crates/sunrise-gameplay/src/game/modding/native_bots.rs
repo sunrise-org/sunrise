@@ -147,7 +147,7 @@ impl crate::game::ServerGame<'_> {
             g.placed
                 && !g.dead
                 && g.uuid == uuid
-                && g.dimension == lp.common.lv.dim.id()
+                && g.dimension == lp.common.lv.dim().id()
                 && g.vehicle.is_none()
                 && !g.spectator()
         })?;

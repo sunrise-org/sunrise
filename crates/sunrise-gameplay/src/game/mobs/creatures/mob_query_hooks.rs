@@ -11,7 +11,7 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAtRef<'_, '
         ) {
             return None;
         }
-        let level_ref = self.g.level(self.lp, self.lp.common.lv.dim.id())?;
+        let level_ref = self.g.level(self.lp, self.lp.common.lv.dim().id())?;
         let level = sunrise_gameplay_common::game::native_level_signals::ReadLevel::new(
             self.lp,
             self.g,

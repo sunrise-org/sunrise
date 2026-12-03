@@ -61,7 +61,7 @@ impl ServerGame<'_> {
             };
             let identity = vehicle.membership_identity(mob);
             lp.common.lv.persist.insert_removed_vehicle(
-                lp.common.lv.dim.key(),
+                lp.common.lv.dim().key(),
                 id,
                 vehicle,
                 identity,

@@ -411,7 +411,7 @@ pub(crate) mod pitch_preservation_controls {
             assert_eq!(stored.1.to_bits(), look_at_yaw(stored.0, bed.pos).to_bits());
 
             // Existing built-in dimension facts select the anchor rule; no new world or actor API.
-            lp.common.lv.dim = Dim::Nether;
+            game.adopt_level_dim(lp, Dim::Nether).unwrap();
             let anchor = state(&*game, "minecraft:respawn_anchor", &[("charges", "2")]);
             lp.common.lv.world.set(10, 100, 10, anchor).unwrap();
             assert!(game.anchor_works(lp) && game.is_anchor(anchor));

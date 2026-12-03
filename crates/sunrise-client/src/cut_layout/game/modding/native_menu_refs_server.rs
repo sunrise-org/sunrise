@@ -555,9 +555,9 @@ pub(crate) mod tests {
                 let overworld_menu = game.player_container_menu(lp, player).unwrap();
                 let overworld = game.level(lp, "minecraft:overworld").unwrap();
                 assert!(
-                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                    (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Nether
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game
                         .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok())
@@ -609,9 +609,9 @@ pub(crate) mod tests {
                     })
                 );
                 assert!(
-                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Overworld
+                    (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Overworld
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game
                         .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .is_ok())

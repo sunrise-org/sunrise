@@ -104,7 +104,7 @@ fn a_mod_takes_the_weather_effects_over() {
                     sound_time,
                     "and the rain sound's timing"
                 );
-                let dimension = lp.common.lv.dim.id().to_owned();
+                let dimension = lp.common.lv.dim().id().to_owned();
                 assert_eq!(
                     *weather.heard.lock().unwrap(),
                     [(dimension.clone(), 701, 1.0), (dimension, 702, 1.0)],

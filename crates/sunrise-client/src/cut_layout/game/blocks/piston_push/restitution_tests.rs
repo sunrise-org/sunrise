@@ -132,7 +132,7 @@ fn a_bounce_listener_can_remove_a_later_lid_target() {
                         let area = Aabb::new(Vec3::new(3.0, 64.5, 4.5), Vec3::new(12.0, 65.0, 6.0));
                         sunrise_sim::block_contact::in_level(
                             game.tick,
-                            Some(lp.common.lv.dim.id()),
+                            Some(lp.common.lv.dim().id()),
                             || {
                                 game.lid_push(lp, Lid::Box, area, Vec3::new(-0.5, -0.5, 0.0));
                             },
@@ -200,7 +200,7 @@ fn a_downward_shulker_box_lid_bounces_only_the_locally_driven_boat() {
                             .unwrap() as u8;
                         sunrise_sim::block_contact::in_level(
                             game.tick,
-                            Some(lp.common.lv.dim.id()),
+                            Some(lp.common.lv.dim().id()),
                             || {
                                 game.push_shulker_local(
                                     lp,

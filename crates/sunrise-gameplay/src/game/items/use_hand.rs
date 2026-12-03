@@ -837,7 +837,7 @@ impl crate::game::ServerGame<'_> {
             ConsumeSound::Direct { id, range } => (id, Some(*range)),
         };
         let at = [pos.x, pos.y, pos.z].map(|v| f64::from(v) + 0.5);
-        let level = self.level(lp, lp.common.lv.dim.id())?;
+        let level = self.level(lp, lp.common.lv.dim().id())?;
         self.native_queue_sound(
             lp,
             super::native_level_effects::NativeSoundRequest {

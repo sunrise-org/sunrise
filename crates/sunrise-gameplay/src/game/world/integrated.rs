@@ -391,7 +391,7 @@ impl crate::game::ServerGame<'_> {
         if let (Some(terrain), Ok(mut terrains)) =
             (lp.common.lv.end.locator(), flags.terrain.lock())
         {
-            terrains.insert(lp.common.lv.dim.id(), terrain);
+            terrains.insert(lp.common.lv.dim().id(), terrain);
         }
         self.follow_distances(flags);
         Ok(())
@@ -475,7 +475,7 @@ impl crate::game::ServerGame<'_> {
             hardcore: self.common.level.hardcore,
             view_distance,
             simulation_distance: self.server.settings.simulation_distance.max(2),
-            dimension: lp.common.lv.dim.id().to_owned(),
+            dimension: lp.common.lv.dim().id().to_owned(),
             levels: self.server.level_shapes.clone(),
             level_seeds: self.server.levels.0.runtime.seeds(),
             seed: self.common.level.seed,
@@ -619,7 +619,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(g) = host.hub.guests.iter().find(|g| g.uuid == owner && g.placed) {
             let conn = g.conn;
             // Commands.performCommand runs in the player's level.
-            let (back, theirs) = (lp.common.lv.dim, super::Dim::from_id(&g.dimension));
+            let (back, theirs) = (lp.common.lv.dim(), super::Dim::from_id(&g.dimension));
             let origin = self.origin(lp);
             let mut run = |game: &mut Self,
                            lp: &mut crate::game::server_side::ServerTurn,
@@ -706,7 +706,7 @@ impl crate::game::ServerGame<'_> {
             .find(|g| g.uuid == owner && g.placed)
             .ok_or_else(|| "owner player is not present in the world".to_owned())?;
         let conn = guest.conn;
-        let (back, theirs) = (lp.common.lv.dim, super::Dim::from_id(&guest.dimension));
+        let (back, theirs) = (lp.common.lv.dim(), super::Dim::from_id(&guest.dimension));
         let origin = self.origin(lp);
         if theirs == back {
             return self

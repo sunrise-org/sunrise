@@ -378,21 +378,21 @@ fn light_query_reads_live_answers_in_the_named_level_without_publication() {
                     level,
                     &depth,
                     "minecraft:overworld",
-                    |game, lp| game.test_ask_edited_light_emission(lp, lp.common.lv.dim),
+                    |game, lp| game.test_ask_edited_light_emission(lp, lp.common.lv.dim()),
                     |game, lp| {
                         assert_eq!(
-                            (lp.common.lv.dim != Dim::Nether
+                            (lp.common.lv.dim() != Dim::Nether
                                 && !game.common.options.execution_role.is_client())
-                            .then_some(lp.common.lv.dim)
+                            .then_some(lp.common.lv.dim())
                             .filter(|_| game.enter_level(lp, Dim::Nether).is_ok()),
                             Some(Dim::Overworld)
                         );
                     },
                     |game, lp| {
                         assert_eq!(
-                            (lp.common.lv.dim != Dim::Overworld
+                            (lp.common.lv.dim() != Dim::Overworld
                                 && !game.common.options.execution_role.is_client())
-                            .then_some(lp.common.lv.dim)
+                            .then_some(lp.common.lv.dim())
                             .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok()),
                             Some(Dim::Nether)
                         );
@@ -439,7 +439,7 @@ fn light_providers_can_delegate_but_an_active_cycle_refuses() {
                     .world
                     .set_with_notification(1, 66, 2, placed, false)
                     .unwrap();
-                game.test_ask_edited_light_emission(lp, lp.common.lv.dim);
+                game.test_ask_edited_light_emission(lp, lp.common.lv.dim());
                 assert_eq!(
                     calls.load(Ordering::Relaxed),
                     3,
@@ -490,7 +490,7 @@ fn a_dynamic_light_part_answers_by_position_for_declared_blocks_only() {
                     .world
                     .set_with_notification(1, 68, 2, plain, false)
                     .unwrap();
-                game.test_ask_edited_light_emission(lp, lp.common.lv.dim);
+                game.test_ask_edited_light_emission(lp, lp.common.lv.dim());
                 assert_eq!(
                     depth.take(),
                     [[1, -10, 2], [1, 64, 2], [1, 65, 2], [1, 66, 2], [1, 67, 2]],
@@ -576,7 +576,7 @@ fn an_edit_pending_when_its_level_parks_uses_that_levels_dynamic_emission() {
 
                 game.update_parked_light(lp, &[Dim::Nether]);
 
-                assert_eq!(lp.common.lv.dim, Dim::Nether);
+                assert_eq!(lp.common.lv.dim(), Dim::Nether);
                 assert_eq!(depth.take(), [[1, 70, 2]]);
                 assert_eq!(
                     game.level_brightness(lp, overworld, LightLayer::Block, [1, 70, 2]),
@@ -667,7 +667,7 @@ fn check_light_and_a_light_update_ask_the_part_again() {
                     .world
                     .set_with_notification(1, 71, 2, plain, false)
                     .unwrap();
-                game.test_ask_edited_light_emission(lp, lp.common.lv.dim);
+                game.test_ask_edited_light_emission(lp, lp.common.lv.dim());
                 assert_eq!(depth.take(), [[1, 70, 2]]);
                 assert_eq!(answer(&lp.common.lv.world, 70), Some(5));
                 lp.common.lv.world.light_edits.clear();
@@ -684,7 +684,7 @@ fn check_light_and_a_light_update_ask_the_part_again() {
                     "repeated checks queue one edit"
                 );
                 assert_eq!(answer(&lp.common.lv.world, 70), Some(5));
-                game.test_ask_edited_light_emission(lp, lp.common.lv.dim);
+                game.test_ask_edited_light_emission(lp, lp.common.lv.dim());
                 assert_eq!(
                     depth.take(),
                     [[1, 70, 2]],

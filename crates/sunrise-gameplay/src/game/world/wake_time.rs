@@ -52,14 +52,14 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> Option<(String, i64)> {
-        let clock = self.common.level_clock_name(lp.common.lv.dim);
+        let clock = self.common.level_clock_name(lp.common.lv.dim());
         let current = self.common.command_clock_time(&lp.common, &clock);
         let morning = vanilla_morning(current);
         let vanilla =
             ClockAdjustment::Marker(Identifier::parse(WAKE_UP_FROM_SLEEP).expect("a valid id"));
         let mut adjustment = vanilla.clone();
         let mut cancel = false;
-        let dimension = lp.common.lv.dim.id();
+        let dimension = lp.common.lv.dim().id();
         // `new_time` is the morning, or the time now when no morning fits.
         let shown = morning.unwrap_or(current);
         self.native_sleep_finished_time(

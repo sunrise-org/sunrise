@@ -43,7 +43,7 @@ fn lookup_order(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) -> Vec<i32> {
-    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
     let members = collect_game_all_entities(game, lp, level).unwrap();
     members
         .into_iter()

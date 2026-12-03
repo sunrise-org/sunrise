@@ -85,7 +85,7 @@ fn advancement_criteria_straddle_the_player_body_even_with_entity_cancel() {
                     let levitation = sunrise_level::brewing::effect("levitation").unwrap().id;
                     for (conn, ticks) in [(1, 19), (4, 20)] {
                         let mut player = guest(conn);
-                        player.dimension = lp.common.lv.dim.id().into();
+                        player.dimension = lp.common.lv.dim().id().into();
                         player.loaded = true;
                         player.position = [5.5 + f64::from(conn), 64.0, 8.5];
                         game.server.lan.as_mut().unwrap().hub.guests.push(player);

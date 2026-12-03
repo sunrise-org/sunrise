@@ -32,9 +32,13 @@ macro_rules! server_world_stations {
 /// Direct `self.server` borrows leave sibling fields available for ordered ticks.
 #[allow(unused_macros)]
 macro_rules! server_game_side {
-    ($lp:expr; $s:expr) => {{
+    ($lp:expr; $s:expr) => {
+        server_game_side!($lp; $s; $lp.common.lv.dim())
+    };
+    ($lp:expr; $s:expr; $dim:expr) => {{
+        let dim = $dim;
         let level = $s.common.native_lifecycle.epoch().and_then(|epoch| {
-            let key = $lp.common.lv.dim.key();
+            let key = dim.key();
             let id = mod_api::__private::dimension_id(key)?;
             Some(mod_api::LevelRef::with_generation(
                 epoch,
@@ -49,7 +53,8 @@ macro_rules! server_game_side {
             (player_uuid, level, session_lock),
             $s.common.level.enabled_features.as_arc(),
             (session_lock && !$s.common.options.execution_role.is_client())
-                .then(|| $s.common.res.items())
+                .then(|| $s.common.res.items());
+            dim
         )
     }};
 }

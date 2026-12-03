@@ -120,7 +120,7 @@ pub(crate) mod tests {
                 lp,
                 sunrise_gameplay_common::game::commands_common::Target::Guest(2),
                 |_g, lp| {
-                    assert_eq!(lp.common.lv.dim, Dim::Nether);
+                    assert_eq!(lp.common.lv.dim(), Dim::Nether);
                     // for_player already switched the level before entering the guest.
                     // The host's body must not become a phantom blocker in the Nether.
                     assert!(lp.pl.lan_building_boxes.0.boxes(Dim::Nether).is_empty());
@@ -135,7 +135,7 @@ pub(crate) mod tests {
                 },
             );
             assert_eq!(seen, Some(Vec3::new(20.5, 64.0, 0.5)));
-            assert_eq!(lp.common.lv.dim, Dim::Overworld);
+            assert_eq!(lp.common.lv.dim(), Dim::Overworld);
             assert_eq!(
                 lp.common.pl.player.as_ref().unwrap().position,
                 Vec3::new(10.5, 64.0, 0.5)

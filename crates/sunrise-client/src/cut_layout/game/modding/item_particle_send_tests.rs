@@ -18,7 +18,7 @@ fn stack_particle_crosses_server_packet_and_resolves_apple() {
             let api_stack = stack.try_into_api().unwrap();
             let key = mod_api::__private::particle_named_key("minecraft:item").unwrap();
             let options = mod_api::ParticleOptions::item_stack(key, api_stack.clone());
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             assert!(level.send_particles(
                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                 &options,

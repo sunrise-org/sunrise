@@ -180,7 +180,7 @@ impl crate::game::CommonGame<'_> {
     /// The level in place (`minecraft:overworld`), for a hook that isn't told
     /// which it runs in.
     pub fn dimension(&self, lp: &crate::game::CommonTurn) -> &'static str {
-        lp.lv.dim.id()
+        lp.lv.dim().id()
     }
 }
 

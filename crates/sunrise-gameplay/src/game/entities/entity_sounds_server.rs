@@ -46,7 +46,7 @@ impl ServerGame<'_> {
         }
         if let Some(guest) = self.server.lan.as_ref().and_then(|host| {
             host.hub.guests.iter().find(|g| {
-                g.entity_id as u32 == id && g.placed && g.dimension == lp.common.lv.dim.id()
+                g.entity_id as u32 == id && g.placed && g.dimension == lp.common.lv.dim().id()
             })
         }) {
             return Some(SoundEntityState {

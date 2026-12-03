@@ -75,7 +75,7 @@ mod tests {
                 lp.common.lv.world.set(8, 63, 8, dirt).unwrap();
                 lp.common.lv.world.health_rules.difficulty =
                     sunrise_world::food::Difficulty::Normal;
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let host: &dyn Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 let ask = |light| {
@@ -141,7 +141,7 @@ mod tests {
         with_client_game(|game| {
             game.with_here(|game, lp| {
                 let epoch = game.native_lifecycle.epoch().unwrap();
-                let level = LevelRef::new(epoch, lp.common.lv.dim.key());
+                let level = LevelRef::new(epoch, lp.common.lv.dim().key());
                 let host: &dyn Host =
                     &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp };
                 assert_eq!(
@@ -270,7 +270,7 @@ mod tests {
                             )
                         };
                         let before = <(u64, Option<f64>)>::from(&*lp.common.lv.world.random);
-                        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                         let host: &dyn Host =
                             &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                         let real_sky = level.brightness(host, LightLayer::Sky, at);
@@ -505,7 +505,7 @@ mod tests {
         with_types(ExecutionRole::IntegratedServer, |game| {
             game.with_turn(|game, lp| {
                 mod_platform::testing::with_mods(mods.into(), || {
-                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     let cow = game
                         .level_spawn_entity(
                             lp,
@@ -546,7 +546,7 @@ mod tests {
                     );
 
                     let mobs = lp.common.lv.entities.mobs.len();
-                    let stale = LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim.key());
+                    let stale = LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim().key());
                     let at = [8.5, 64.0, 8.5];
                     let refused: [(LevelRef, &str, [f64; 3]); 10] = [
                         (level, "minecraft:cow", [f64::NAN, 64.0, 8.5]),
@@ -626,7 +626,7 @@ mod tests {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let mut spawn = living();
                 spawn.velocity = [0.25, 0.5, -0.125];
                 spawn.rotation = Some([45.0, -10.0]);
@@ -693,7 +693,7 @@ mod tests {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let cow = game
                     .level_spawn_entity(lp, level, "minecraft:cow", [8.5, 64.0, 8.5], &living())
                     .unwrap();
@@ -821,7 +821,7 @@ mod tests {
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 // The persistent categories' pass, under vanilla's default rules.
                 lp.common.lv.world.game_time = 400;
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert_eq!(
                     game.level_spawn_limits(lp, level),
                     Some(SpawnLimits::VANILLA)
@@ -866,7 +866,7 @@ mod tests {
                     "flags leave limits"
                 );
 
-                let stale = LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim.key());
+                let stale = LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim().key());
                 assert_eq!(game.level_spawn_limits(lp, stale), None);
                 assert_eq!(game.level_spawn_flags(lp, stale), None);
                 assert!(!game.level_set_spawn_limits(lp, stale, SpawnLimits::VANILLA));

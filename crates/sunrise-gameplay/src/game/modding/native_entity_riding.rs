@@ -447,7 +447,7 @@ impl crate::game::ServerGame<'_> {
         if let Target::Guest(conn) = rider {
             if self
                 .command_guest(conn)
-                .is_none_or(|guest| guest.dimension != lp.common.lv.dim.id())
+                .is_none_or(|guest| guest.dimension != lp.common.lv.dim().id())
             {
                 return Err(StartRidingRefusal::NoEntity);
             }

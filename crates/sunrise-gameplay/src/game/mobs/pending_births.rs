@@ -57,7 +57,7 @@ impl ServerGame<'_> {
             attachments,
             initialized,
             origin_reservation: Some((action, id)),
-            dimension: lp.common.lv.dim,
+            dimension: lp.common.lv.dim(),
             resources: self.common.res.clone(),
             attributes: self.common.motion.attributes().clone(),
         }
@@ -100,7 +100,7 @@ impl ServerGame<'_> {
             .into_any()
             .downcast::<PendingMob>()
             .map_err(|_| UnspawnedMobError::Invalid)?;
-        if child.dimension != lp.common.lv.dim || child.origin_reservation.is_some() {
+        if child.dimension != lp.common.lv.dim() || child.origin_reservation.is_some() {
             return Err(UnspawnedMobError::Invalid);
         }
         let id = self
@@ -212,7 +212,7 @@ impl ServerGame<'_> {
             self.admit_split_children(lp, proposals.into_iter().flatten(), action);
             return;
         }
-        let dimension = lp.common.lv.dim;
+        let dimension = lp.common.lv.dim();
         let resources = self.common.res.clone();
         let attributes = self.common.motion.attributes().clone();
         let (parent, size) = (dying.core.id, dying.extra.size);
@@ -285,7 +285,7 @@ impl ServerGame<'_> {
         baby: Option<Mob>,
         constraint: ChildConstraint,
     ) -> BreedOutcome {
-        let dimension = lp.common.lv.dim;
+        let dimension = lp.common.lv.dim();
         let resources = self.common.res.clone();
         let attributes = self.common.motion.attributes().clone();
         let action = NEXT_CHILD_ACTION.fetch_add(1, Ordering::Relaxed);

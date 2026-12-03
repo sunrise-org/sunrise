@@ -151,7 +151,7 @@ fn stateful_creation_fixture(strict: bool) {
         let populated_api = populated.try_into_api().unwrap();
         let empty_api = empty.try_into_api().unwrap();
         observed.populated.set(populated_api).unwrap();
-        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
         let stone = registry.default_state("minecraft:stone").unwrap();
         for x in [1, 2, 3] {
             assert_eq!(

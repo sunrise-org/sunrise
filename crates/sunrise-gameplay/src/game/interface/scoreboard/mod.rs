@@ -98,7 +98,7 @@ impl crate::game::ServerGame<'_> {
         }
         if lp.common.lv.border != sunrise_level::worldborder::WorldBorder::default()
             && let Err(e) = save::write_dat(
-                &self.border_path(lp.common.lv.dim),
+                &self.border_path(lp.common.lv.dim()),
                 Tag::compound([
                     ("data", lp.common.lv.border.pack()),
                     ("DataVersion", Tag::Int(sunrise_world::DATA_VERSION)),
@@ -107,7 +107,7 @@ impl crate::game::ServerGame<'_> {
         {
             log::warn!(
                 "the world border of {} was not written: {e}",
-                lp.common.lv.dim.id()
+                lp.common.lv.dim().id()
             );
         }
     }
@@ -214,7 +214,7 @@ impl crate::game::ServerGame<'_> {
             Target::Projectile(_) | Target::DragonPart(_) => None,
             other => {
                 let id = gives_uuid(other)?;
-                self.known_resident_entity_uuid_at(lp, lp.common.lv.dim.key(), id)
+                self.known_resident_entity_uuid_at(lp, lp.common.lv.dim().key(), id)
                     .or_else(|| lp.common.lv.persist.uuids.get(&id).copied())
                     .map(uuid_text)
             }

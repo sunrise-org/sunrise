@@ -393,7 +393,7 @@ mod tests {
                 let mut chunk = Chunk::empty(0, 0);
                 chunk.set(1, 64, 1, slab.0);
                 lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let chunks = lp.common.lv.world.chunks.len();
                 assert_eq!(
                     game.level_fluid_state(lp, level, [1, 64, 1]),

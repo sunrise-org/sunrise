@@ -286,12 +286,12 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         ctx: &Context,
     ) -> R<i32> {
-        let here = lp.common.lv.dim;
+        let here = lp.common.lv.dim();
         let source_level = self
             .server
             .command_source
             .as_ref()
-            .map_or(lp.common.lv.dim, |s| s.dimension);
+            .map_or(lp.common.lv.dim(), |s| s.dimension);
         // The coordinates, from the command's own source, before any level moves.
         let position = |name: &str| -> R<[i32; 3]> {
             let c = self
@@ -858,7 +858,7 @@ impl crate::game::ServerGame<'_> {
             .server
             .command_source
             .as_ref()
-            .map_or(lp.common.lv.dim, |s| s.dimension);
+            .map_or(lp.common.lv.dim(), |s| s.dimension);
         let [yaw, pitch] = self.set_world_spawn(lp, dimension, pos, rot);
         let args = [
             Text::literal(pos[0].to_string()),
@@ -1136,7 +1136,7 @@ impl crate::game::ServerGame<'_> {
         let source_level = match self.server.command_source.as_ref().and_then(|s| s.level) {
             Some(level) => level,
             None if self.source_entity(lp).is_none() => super::Dim::Overworld,
-            None => lp.common.lv.dim,
+            None => lp.common.lv.dim(),
         };
         let target_name = (targets.len() == 1).then(|| {
             self.in_target_level(lp, targets[0], |game, lp| game.target_name(lp, targets[0]))
@@ -1576,7 +1576,7 @@ impl crate::game::ServerGame<'_> {
                     && lp.common.lv.entities.orbs.iter().any(|o| o.core.id == id)
                 {
                     crate::game::state_transcript::record_departure(
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         id,
                         "minecraft:experience_orb",
                         Some("killed"),
@@ -1614,7 +1614,7 @@ impl crate::game::ServerGame<'_> {
                         .find(|f| f.id == id)
                 {
                     crate::game::state_transcript::record_departure(
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         id,
                         f.kind(),
                         Some("killed"),
@@ -1628,7 +1628,7 @@ impl crate::game::ServerGame<'_> {
                     && lp.common.lv.entities.paintings.iter().any(|p| p.id == id)
                 {
                     crate::game::state_transcript::record_departure(
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         id,
                         "minecraft:painting",
                         Some("killed"),
@@ -1649,7 +1649,7 @@ impl crate::game::ServerGame<'_> {
                             && let Some(o) = lp.lv.others.0.iter().find(|o| o.id == id)
                         {
                             crate::game::state_transcript::record_departure(
-                                lp.common.lv.dim,
+                                lp.common.lv.dim(),
                                 id,
                                 &o.kind,
                                 Some("killed"),
@@ -1669,7 +1669,7 @@ impl crate::game::ServerGame<'_> {
                     && lp.common.lv.entities.fangs.list.iter().any(|f| f.id == id)
                 {
                     crate::game::state_transcript::record_departure(
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         id,
                         "minecraft:evoker_fangs",
                         Some("killed"),
@@ -1701,7 +1701,7 @@ impl crate::game::ServerGame<'_> {
                         .any(|f| f.core.id == id)
                 {
                     crate::game::state_transcript::record_departure(
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         id,
                         "minecraft:falling_block",
                         Some("killed"),
@@ -1721,7 +1721,7 @@ impl crate::game::ServerGame<'_> {
                         .any(|r| r.core.id == id)
                 {
                     crate::game::state_transcript::record_departure(
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         id,
                         "minecraft:firework_rocket",
                         Some("killed"),
@@ -1741,7 +1741,7 @@ impl crate::game::ServerGame<'_> {
                         .any(|t| t.core.id == id)
                 {
                     crate::game::state_transcript::record_departure(
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         id,
                         "minecraft:trident",
                         Some("killed"),
@@ -1869,7 +1869,7 @@ impl crate::game::ServerGame<'_> {
         // The player in place keeps their hook across level swaps.
         let player_here = self
             .current_player_resident_location(lp)
-            .is_some_and(|location| location.owner.dimension == lp.common.lv.dim.key());
+            .is_some_and(|location| location.owner.dimension == lp.common.lv.dim().key());
         candidates.extend(
             self.fishing_hooks_here(lp)
                 .filter(|(_, caster)| player_here || *caster != Target::Player)
@@ -1892,7 +1892,7 @@ impl crate::game::ServerGame<'_> {
         };
         match self.server_resident_entity(lp, id) {
             sunrise_sim::join_seq::residency::table::EntityLookup::Found { location, value }
-                if location.owner.dimension == lp.common.lv.dim.key() =>
+                if location.owner.dimension == lp.common.lv.dim().key() =>
             {
                 value == t
                     || matches!(t, Target::Guest(conn) if lp.pl.lan_acting == Some(conn) && value == Target::Player)

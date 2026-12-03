@@ -578,7 +578,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.load_bossbars();
         self.update_dragon_bar_name(lp);
-        if self.owns_fight(lp.common.lv.dim) {
+        if self.owns_fight(lp.common.lv.dim()) {
             // `EnderDragonFight.updateDragon`'s `setProgress`, read while the
             // fight's level is in place.
             self.fight_bar_progress(lp);
@@ -723,7 +723,7 @@ impl crate::game::ServerGame<'_> {
                     uuid: g.uuid,
                     ints: sunrise_sim::lan::playerdata::uuid_ints(g.uuid),
                     at: g.position,
-                    here: g.dimension == lp.common.lv.dim.id(),
+                    here: g.dimension == lp.common.lv.dim().id(),
                     conn: Some(g.conn),
                     view_chunks: g.view_distance,
                 });
@@ -794,7 +794,7 @@ impl crate::game::ServerGame<'_> {
                     darken: true,
                     music: false,
                     fog: false,
-                    scope: Scope::Level(lp.common.lv.dim),
+                    scope: Scope::Level(lp.common.lv.dim()),
                 });
             }
         }
@@ -809,7 +809,7 @@ impl crate::game::ServerGame<'_> {
                     darken: false,
                     music: false,
                     fog: false,
-                    scope: Scope::Level(lp.common.lv.dim),
+                    scope: Scope::Level(lp.common.lv.dim()),
                 });
             }
         }
@@ -823,7 +823,7 @@ impl crate::game::ServerGame<'_> {
         viewer: &Viewer,
         desired: Vec<Offer>,
     ) -> Vec<play::BossEvent> {
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         let sent = self.server.bosses.sent.entry(viewer.uuid).or_default();
         let mut out = Vec::new();
         let event = |id, action| play::BossEvent { id, action };
@@ -996,7 +996,7 @@ pub mod audience_tests {
         // The real guest took entity id 1: the fake made next takes the one after it.
         game.server.next_entity = game.server.next_entity.max(1);
         use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
-        let dim = lp.common.lv.dim.id();
+        let dim = lp.common.lv.dim().id();
         let level = game.level(lp, dim).unwrap();
         game.fake_player(lp, level, 2, "fake").unwrap();
         let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;

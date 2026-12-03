@@ -84,7 +84,7 @@ fn current_dimension_capture_and_foreign_residency_validation() {
                 let b = AttachmentHolder::Entity(mod_api::EntityRef::new(epoch, 313));
                 let mut local_map = sunrise_mod_runtime::attachments::Attachments::default();
                 VALUE.set(&mut local_map, Holder::Entity(313), 8).unwrap();
-                local_map.bind_index(&game.attachment_indexes[&lp.common.lv.dim], b);
+                local_map.bind_index(&game.attachment_indexes[&lp.common.lv.dim()], b);
                 let token_b = capture(game, lp, &key)
                     .into_iter()
                     .find_map(|(holder, _, token)| (holder == b).then_some(token))
@@ -111,13 +111,13 @@ fn current_dimension_capture_and_foreign_residency_validation() {
                     Ok(())
                 );
 
-                lp.common.lv.dim = Dim::Nether;
+                game.adopt_level_dim(lp, Dim::Nether).unwrap();
                 assert!(capture(game, lp, &key).is_empty());
                 assert_eq!(
                     game.attachment_validate_write(&lp.common, token),
                     Err(AttachmentRowError::StaleHolder)
                 );
-                lp.common.lv.dim = Dim::Overworld;
+                game.adopt_level_dim(lp, Dim::Overworld).unwrap();
             });
         });
     });

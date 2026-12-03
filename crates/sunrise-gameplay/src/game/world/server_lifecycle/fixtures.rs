@@ -440,7 +440,7 @@ fn datapack_dimensions_open_prepare_save_and_close_in_creation_order() {
                             );
                             game.enter_level(lp, Dim::Nether).unwrap();
                             game.save_game(lp).unwrap();
-                            assert_eq!(lp.common.lv.dim, Dim::Nether);
+                            assert_eq!(lp.common.lv.dim(), Dim::Nether);
                             game.close_loaded_levels_for_stop(lp);
                             game.native_lifecycle_world_closed(lp);
                             Dim::set_extra(std::iter::empty());

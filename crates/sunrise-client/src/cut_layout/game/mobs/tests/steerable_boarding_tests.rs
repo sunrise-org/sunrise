@@ -84,7 +84,7 @@ fn scene(
             position,
             2,
         );
-        guest.dimension = lp.common.lv.dim.id().to_owned();
+        guest.dimension = lp.common.lv.dim().id().to_owned();
         guest.placed = true;
         guest.loaded = true;
         guest.load_timeout = 0;

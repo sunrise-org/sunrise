@@ -193,7 +193,7 @@ pub(crate) fn spawn(
     at: [f64; 3],
     case: &Case,
 ) -> u32 {
-    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
     game.level_spawn_item(
         lp,
         level,

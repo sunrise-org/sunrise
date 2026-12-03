@@ -117,7 +117,7 @@ impl crate::game::ServerGame<'_> {
     pub fn native_level_here(&self, lp: &crate::game::server_side::ServerTurn) -> Option<LevelRef> {
         let epoch = self.common.native_lifecycle.epoch()?;
         self.native_simulates()
-            .then(|| self.level_ref(epoch, lp.common.lv.dim.key()))
+            .then(|| self.level_ref(epoch, lp.common.lv.dim().key()))
     }
 }
 

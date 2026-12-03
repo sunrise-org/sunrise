@@ -89,7 +89,7 @@ impl crate::game::ServerGame<'_> {
         if matches!(value, Target::DragonPart(_)) {
             return Ok(false);
         }
-        if location.owner.dimension != lp.common.lv.dim.key()
+        if location.owner.dimension != lp.common.lv.dim().key()
             && !self.common.transactions.is_empty()
         {
             return Err(LevelWriteError::InTransaction);
@@ -178,7 +178,7 @@ impl crate::game::ServerGame<'_> {
         }
         let target = self.native_entity_target(lp, entity)?;
         if let Target::Guest(conn) = target
-            && self.command_guest(conn)?.dimension != lp.common.lv.dim.id()
+            && self.command_guest(conn)?.dimension != lp.common.lv.dim().id()
         {
             return None;
         }
@@ -340,7 +340,7 @@ impl crate::game::ServerGame<'_> {
         mut retired: impl FnMut(&ItemEntity),
     ) {
         #[cfg(feature = "state-digest")]
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         let dropped = &mut lp.common.lv.entities.dropped;
         lp.common.lv.persist.removals.retain(|target| {
             let Target::Item(id) = *target else {
@@ -390,7 +390,7 @@ impl crate::game::ServerGame<'_> {
                             .any(|t| t.core.id == id)
                     {
                         crate::game::state_transcript::record_departure(
-                            lp.common.lv.dim,
+                            lp.common.lv.dim(),
                             id,
                             "minecraft:trident",
                             Some("discarded"),
@@ -426,7 +426,7 @@ impl crate::game::ServerGame<'_> {
                         && lp.common.lv.entities.crystals.iter().any(|c| c.id == id)
                     {
                         crate::game::state_transcript::record_departure(
-                            lp.common.lv.dim,
+                            lp.common.lv.dim(),
                             id,
                             "minecraft:end_crystal",
                             Some("discarded"),
@@ -444,7 +444,7 @@ impl crate::game::ServerGame<'_> {
                         .is_some_and(|d| d.id == id)
                     {
                         crate::game::record_departure!(
-                            lp.common.lv.dim,
+                            lp.common.lv.dim(),
                             id,
                             "minecraft:ender_dragon",
                             Some("discarded")
@@ -482,7 +482,7 @@ impl crate::game::ServerGame<'_> {
                         #[cfg(feature = "state-digest")]
                         if let Some(kind) = kind {
                             crate::game::state_transcript::record_departure(
-                                lp.common.lv.dim,
+                                lp.common.lv.dim(),
                                 id,
                                 kind,
                                 Some("discarded"),
@@ -1104,8 +1104,8 @@ mod tests {
                     .push(Mob::new(cow_id, cow_kind, Vec3::ZERO, 0.0));
                 let cow = game.entity(lp, cow_id).unwrap();
                 let nether = super::super::Dim::Nether;
-                (lp.common.lv.dim != nether && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                (lp.common.lv.dim() != nether && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game.enter_level(lp, nether).is_ok())
                     .expect("entered nether");
 
@@ -1118,7 +1118,7 @@ mod tests {
                 });
 
                 assert_eq!(cow.kill(&mut game.at(lp)), Ok(true));
-                assert_eq!(lp.common.lv.dim, nether);
+                assert_eq!(lp.common.lv.dim(), nether);
                 assert!(
                     !game
                         .server

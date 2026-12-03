@@ -56,20 +56,20 @@ fn with_where(test: impl FnOnce(&mut ServerGame<'_>, &mut ServerTurn, &Heard)) {
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                    let back = (lp.common.lv.dim != Dim::Nether
+                    let back = (lp.common.lv.dim() != Dim::Nether
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game.enter_level(lp, Dim::Nether).is_ok());
-                    assert_eq!(lp.common.lv.dim, Dim::Nether, "the fixture has a Nether");
+                    assert_eq!(lp.common.lv.dim(), Dim::Nether, "the fixture has a Nether");
                     lp.common
                         .lv
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                     if let Some(back) = back {
-                        let _ = (lp.common.lv.dim != back
+                        let _ = (lp.common.lv.dim() != back
                             && !game.common.options.execution_role.is_client())
-                        .then_some(lp.common.lv.dim)
+                        .then_some(lp.common.lv.dim())
                         .filter(|_| game.enter_level(lp, back).is_ok());
                     }
                     test(game, lp, &heard);
@@ -90,8 +90,8 @@ fn last(heard: &Heard) -> (CommandSource, CommandInvocation) {
 
 /// The handle of the only mob in `dim`, looked up with that level in place.
 fn only_mob(game: &mut ServerGame<'_>, lp: &mut ServerTurn, dim: Dim) -> EntityRef {
-    let back = (lp.common.lv.dim != dim && !game.common.options.execution_role.is_client())
-        .then_some(lp.common.lv.dim)
+    let back = (lp.common.lv.dim() != dim && !game.common.options.execution_role.is_client())
+        .then_some(lp.common.lv.dim())
         .filter(|_| game.enter_level(lp, dim).is_ok());
     let id = lp
         .common
@@ -105,8 +105,8 @@ fn only_mob(game: &mut ServerGame<'_>, lp: &mut ServerTurn, dim: Dim) -> EntityR
         .id;
     let entity = game.entity(lp, id).expect("a summoned mob has a handle");
     if let Some(back) = back {
-        let _ = (lp.common.lv.dim != back && !game.common.options.execution_role.is_client())
-            .then_some(lp.common.lv.dim)
+        let _ = (lp.common.lv.dim() != back && !game.common.options.execution_role.is_client())
+            .then_some(lp.common.lv.dim())
             .filter(|_| game.enter_level(lp, back).is_ok());
     }
     entity
@@ -447,7 +447,7 @@ fn execute_on_origin_reaches_a_fake_players_projectile() {
                 projectiles::{Projectile, ProjectileKind},
             };
             with_where(|game, lp, heard| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let fake = game.fake_player(lp, level, 77, "machine").unwrap();
                 assert_eq!(game.player(lp, 77), None, "a fake is not an online player");
                 let conn = game

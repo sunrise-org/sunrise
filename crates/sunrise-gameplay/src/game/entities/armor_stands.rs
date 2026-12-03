@@ -704,7 +704,7 @@ impl crate::game::ServerGame<'_> {
             };
             told = Some(id);
             crate::game::record_turn!(
-                lp.common.lv.dim,
+                lp.common.lv.dim(),
                 id,
                 TYPE_ID,
                 lp.common.lv.entities.armor_stands[i].vehicle
@@ -757,11 +757,12 @@ impl crate::game::ServerGame<'_> {
             // aiStep's freezing step (removeFrost) makes the speed instance.
             a.speed_instance = true;
             // LivingEntity.aiStep -> EntityEquipment.tick, before movement.
+            let level_dim = lp.common.lv.dim();
             let a = &mut lp.common.lv.entities.armor_stands[i];
             super::inventory_tick::equipment_inventory_tick(
                 &lp.common.lv.world,
                 self.common.res.facts(),
-                lp.common.lv.dim.id(),
+                level_dim.id(),
                 &mut a.equipment,
             );
             // Entity.baseTick's updateFluidInteraction; a marker takes none.
@@ -841,6 +842,7 @@ impl crate::game::ServerGame<'_> {
             } else {
                 i
             };
+            let level_dim = lp.common.lv.dim();
             let a = &mut lp.common.lv.entities.armor_stands[i];
             if a.hurt_time > 0 {
                 a.hurt_time -= 1;
@@ -867,7 +869,7 @@ impl crate::game::ServerGame<'_> {
                 binding: collision,
                 subject: None,
             };
-            let side = game_side!(lp; self);
+            let side = server_game_side!(lp; self; level_dim);
             let step = a.tick_move(
                 &scene,
                 facts,
@@ -1353,7 +1355,7 @@ impl crate::game::ServerGame<'_> {
                     .position(|stand| stand.core.id == id)
                 {
                     lp.common.lv.entities.armor_stands.remove(i);
-                    crate::game::record_departure!(lp.common.lv.dim, id, TYPE_ID, None);
+                    crate::game::record_departure!(lp.common.lv.dim(), id, TYPE_ID, None);
                 }
             },
         )

@@ -295,7 +295,7 @@ pub(crate) mod tests {
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension: lp.common.lv.dim.id().to_owned(),
+            dimension: lp.common.lv.dim().id().to_owned(),
             allow_flight: true,
             seed: 0,
             max_players: 2,
@@ -345,7 +345,7 @@ pub(crate) mod tests {
         g.loaded = true;
         g.loading = false;
         g.load_timeout = 0;
-        g.dimension = lp.common.lv.dim.id().to_owned();
+        g.dimension = lp.common.lv.dim().id().to_owned();
         // The test client's initial column has already arrived, so the
         // real tracker can pair the other guest and publish dirty flags.
         g.sent_chunks.insert((0, 0));
@@ -696,7 +696,7 @@ pub(crate) mod tests {
                     assert_eq!(lp.common.lv.world.block(5, 64, 5), foreign_bed);
                     assert_eq!(lp.common.lv.world.block(7, 64, 7), outer_bed);
                     assert!(game.server.lan_guest_swaps.is_empty());
-                    assert_eq!(lp.common.lv.dim, sunrise_gameplay_common::game::Dim::Overworld);
+                    assert_eq!(lp.common.lv.dim(), sunrise_gameplay_common::game::Dim::Overworld);
                 });
                 });
             }
@@ -846,7 +846,7 @@ pub(crate) mod tests {
                 bed(game, lp, "minecraft:red_bed", [5, 64, 5]);
                 let motion = PlayerMotion::new(game.motion, Vec3::ZERO);
                 let mut fake = Guest::connectionless(14, 14, "fake14".into(), 14, [0.0; 3], motion);
-                fake.dimension = lp.common.lv.dim.id().to_owned();
+                fake.dimension = lp.common.lv.dim().id().to_owned();
                 game.server.lan.as_mut().unwrap().hub.guests.push(fake);
                 let fake = game.living(lp, game.entity(lp, 14).unwrap()).unwrap();
                 for conn in [12, 13, 14] {

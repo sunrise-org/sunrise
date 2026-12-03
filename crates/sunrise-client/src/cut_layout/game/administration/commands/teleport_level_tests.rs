@@ -52,7 +52,7 @@ fn a_mod_sends_an_item_and_an_arrow_to_another_level_with_their_motion() {
         let nether = "minecraft:the_nether";
         assert!(game.entity_teleport_to_level(lp, item, nether, [3.5, 70.0, -2.5], None));
         assert!(game.entity_teleport_to_level(lp, arrow, nether, [4.5, 71.0, -2.5], None));
-        assert_eq!(lp.common.lv.dim, Dim::Overworld);
+        assert_eq!(lp.common.lv.dim(), Dim::Overworld);
         assert!(
             !lp.common.lv
                 .entities

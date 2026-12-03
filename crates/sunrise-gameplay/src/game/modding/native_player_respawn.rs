@@ -62,7 +62,7 @@ impl crate::game::ServerGame<'_> {
             PlayerRead::Guest(guest) => guest.respawn_elsewhere.clone(),
         };
         let config = saved.as_ref().and_then(RespawnConfig::from_saved);
-        let back = lp.common.lv.dim;
+        let back = lp.common.lv.dim();
         let found = self.in_level_for_read(lp, back, config.map(|c| c.dim), |game, lp| {
             let c = config.expect("a level only with a point");
             Ok(game.respawn_point_target(lp, c))
@@ -94,13 +94,14 @@ impl crate::game::ServerGame<'_> {
         ) -> Result<T, RespawnTargetUnavailable>,
     ) -> Option<Result<T, RespawnTargetUnavailable>> {
         let dim = dim?;
-        if dim != lp.common.lv.dim
+        if dim != lp.common.lv.dim()
             && (lp.pl.lan_acting.is_some() || !self.common.player_state.cloning_players.is_empty())
         {
             return Some(Err(RespawnTargetUnavailable::InPlayerHook));
         }
         debug_assert_eq!(
-            lp.common.lv.dim, back,
+            lp.common.lv.dim(),
+            back,
             "the caller's `back` is the level in place"
         );
         let origin = self.origin(lp);

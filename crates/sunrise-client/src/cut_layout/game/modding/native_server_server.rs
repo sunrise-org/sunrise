@@ -779,7 +779,7 @@ pub(crate) mod tests {
                             assert_eq!(block.success_count, 1);
                             let source = heard.lock().unwrap()[0].clone();
                             assert!(
-                                matches!(source, CommandSource::CommandBlock { position: [1, 64, 1], level, .. } if level == lp.common.lv.dim.key())
+                                matches!(source, CommandSource::CommandBlock { position: [1, 64, 1], level, .. } if level == lp.common.lv.dim().key())
                             );
                             assert_eq!(source.permission(), Permission::Gamemasters);
                             assert!(game.perform_cart_command(lp, 99));
@@ -1305,7 +1305,7 @@ pub(crate) mod fake_action_tests {
                             ))
                         );
                         assert!(game.server.use_failed, "outer per-action flag restored");
-                        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                         assert_eq!(
                             game.level_block(lp, level, [1, 64, 0])
                                 .and_then(mod_api::__private::block_key_id),
@@ -1354,7 +1354,7 @@ pub(crate) mod fake_action_tests {
                         &ItemStack::new("minecraft:bucket", 1)
                     ))
                 );
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert_eq!(
                     game.level_block(lp, level, [2, 64, 2])
                         .and_then(mod_api::__private::block_key_id),
@@ -1443,7 +1443,7 @@ pub(crate) mod fake_action_tests {
         super::super::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 let (player, ..) = fake(game, lp, None, 0);
-                let dim = lp.common.lv.dim;
+                let dim = lp.common.lv.dim();
                 let config = RespawnConfig {
                     dim,
                     pos: [1, 2, 3],
@@ -1581,7 +1581,7 @@ pub(crate) mod fake_action_tests {
                         60.0,
                         false,
                     ));
-                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     game.native_level_tick_pre(lp, level);
                     game.native_level_tick_post(lp, level);
                     let used = |stage| {
@@ -1670,7 +1670,7 @@ pub(crate) mod fake_action_tests {
                         Ok(ActionOutcome::Consumed)
                     );
                 });
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let log = game.level_block_property(lp, level, [10, 64, 0], "axis");
                 assert_eq!(log, Some("y"), "the far use placed the log");
             });

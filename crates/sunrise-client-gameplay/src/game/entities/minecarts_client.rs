@@ -198,7 +198,7 @@ impl ClientGame<'_> {
         vanilla: Shape,
     ) -> Shape {
         let (Some(level), Some(epoch), Ok(api_state)) = (
-            self.level(lp, lp.common.lv.dim.id()),
+            self.level(lp, lp.common.lv.dim().id()),
             self.common.native_lifecycle.epoch(),
             state.try_into_api(),
         ) else {
@@ -207,7 +207,7 @@ impl ClientGame<'_> {
         let read = ReadLevel::new(lp, self, level, &lp.common.lv.world);
         let side = mod_api::LevelSide::Client(&read);
         let cart = cart.map(|id| mod_api::EntityRef::new(epoch, id));
-        dispatch_cart_rail_direction(side, lp.common.lv.dim.level(), api_state, pos, cart, text)
+        dispatch_cart_rail_direction(side, lp.common.lv.dim().level(), api_state, pos, cart, text)
     }
 
     /// `tinted_block_model_vertices` for baked models given as they are (a

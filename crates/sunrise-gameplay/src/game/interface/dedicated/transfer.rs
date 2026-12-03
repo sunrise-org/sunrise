@@ -591,7 +591,7 @@ mod tests {
                 // The Nether parked, the Overworld in place.
                 game.enter_level(lp, Dim::Nether).unwrap();
                 game.enter_level(lp, Dim::Overworld).unwrap();
-                assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
                 assert_eq!(hub.config.dimension, "minecraft:overworld");
                 hub.transfers = Some(arrivals::Transfers::new(arrivals::Settings::default()));

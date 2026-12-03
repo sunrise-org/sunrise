@@ -379,7 +379,7 @@ impl crate::game::ServerGame<'_> {
         remainder: ItemStack,
     ) -> std::result::Result<(), mod_api::LevelWriteError> {
         if !(self.server.serving.is_some() || self.common.options.dedicated.is_some())
-            || dimension != lp.common.lv.dim.id()
+            || dimension != lp.common.lv.dim().id()
             || !lp
                 .common
                 .lv
@@ -431,7 +431,7 @@ impl crate::game::ServerGame<'_> {
         // the transfer or its commit listeners replace the block. A stand-alone helper
         // call has no BlockSource and uses the currently resident container.
         let holder = match self.server.dispense_source {
-            Some(source) if source.dim == lp.common.lv.dim && source.pos == pos => source.holder,
+            Some(source) if source.dim == lp.common.lv.dim() && source.pos == pos => source.holder,
             _ => resident,
         };
         let slots = lp
@@ -540,7 +540,7 @@ impl crate::game::ServerGame<'_> {
         stack: ItemStack,
     ) -> Result<ControlFlow<(), Option<ItemStack>>> {
         let outer = self.server.dispense_source.replace(DispenseSource {
-            dim: lp.common.lv.dim,
+            dim: lp.common.lv.dim(),
             pos,
             holder: lp.common.lv.world.block_entities.identity(pos),
         });
@@ -565,7 +565,7 @@ impl crate::game::ServerGame<'_> {
             let mut inert = false;
             self.native_dispense_method(
                 lp,
-                lp.common.lv.dim.id(),
+                lp.common.lv.dim().id(),
                 [pos.0, pos.1, pos.2],
                 facing,
                 front,
@@ -579,7 +579,7 @@ impl crate::game::ServerGame<'_> {
             if answer.is_none() {
                 self.native_dispense_item(
                     lp,
-                    lp.common.lv.dim.id(),
+                    lp.common.lv.dim().id(),
                     [pos.0, pos.1, pos.2],
                     facing,
                     &stack,
@@ -603,7 +603,7 @@ impl crate::game::ServerGame<'_> {
             if event == FAIL {
                 self.native_block_failed_dispense(
                     lp,
-                    lp.common.lv.dim.id(),
+                    lp.common.lv.dim().id(),
                     [pos.0, pos.1, pos.2],
                     &stack.item,
                 );
@@ -694,7 +694,7 @@ impl crate::game::ServerGame<'_> {
         if event == FAIL {
             self.native_block_failed_dispense(
                 lp,
-                lp.common.lv.dim.id(),
+                lp.common.lv.dim().id(),
                 [pos.0, pos.1, pos.2],
                 &item,
             );
@@ -2329,7 +2329,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 self.native_block_dispense_armor(
                     lp,
-                    lp.common.lv.dim.id(),
+                    lp.common.lv.dim().id(),
                     [pos.0, pos.1, pos.2],
                     &stack.item,
                     "player",
@@ -2340,7 +2340,7 @@ impl crate::game::ServerGame<'_> {
                 self.put_on_player(lp, slot, &one);
                 self.native_block_dispense_armor(
                     lp,
-                    lp.common.lv.dim.id(),
+                    lp.common.lv.dim().id(),
                     [pos.0, pos.1, pos.2],
                     &stack.item,
                     "player",
@@ -2382,7 +2382,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.native_block_dispense_armor(
             lp,
-            lp.common.lv.dim.id(),
+            lp.common.lv.dim().id(),
             [pos.0, pos.1, pos.2],
             &stack.item,
             match target {
@@ -2759,7 +2759,7 @@ impl crate::game::ServerGame<'_> {
             }
             self.native_block_shear_entity(
                 lp,
-                lp.common.lv.dim.id(),
+                lp.common.lv.dim().id(),
                 [target.0, target.1, target.2],
                 entity_id,
                 &kind,

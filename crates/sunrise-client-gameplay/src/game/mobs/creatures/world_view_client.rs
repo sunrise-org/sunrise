@@ -193,12 +193,12 @@ impl crate::game::ClientGame<'_> {
     ) -> sunrise_gameplay_common::game::native_surface::GameSide<'a> {
         use sunrise_items::equipment::{BODY, SADDLE};
         let level = self.common.native_lifecycle.epoch().and_then(|epoch| {
-            let key = lp.common.lv.dim.key();
+            let key = lp.common.lv.dim().key();
             mod_api::__private::dimension_id(key)?;
             Some(mod_api::LevelRef::with_generation(epoch, key, 0))
         });
         sunrise_gameplay_common::game::native_surface::GameSide {
-            dim: lp.common.lv.dim,
+            dim: lp.common.lv.dim(),
             level,
             facts: self.common.res.facts(),
             tables: BlockTables::new(&self.common.res, &self.common.pack),

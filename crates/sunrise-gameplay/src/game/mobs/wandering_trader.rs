@@ -35,7 +35,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        if lp.common.lv.dim != Dim::Overworld
+        if lp.common.lv.dim() != Dim::Overworld
             || !self
                 .common
                 .ui

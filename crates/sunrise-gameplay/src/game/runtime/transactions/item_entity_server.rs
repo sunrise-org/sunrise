@@ -21,7 +21,7 @@ impl ServerGame<'_> {
         else {
             return false;
         };
-        let Some(level) = self.common.transactions.level_frame(lp.common.lv.dim) else {
+        let Some(level) = self.common.transactions.level_frame(lp.common.lv.dim()) else {
             return self.native_set_item_entity(lp, index, stack);
         };
         if stack.count == 0 {
@@ -69,11 +69,12 @@ impl ServerGame<'_> {
         &'a mut sunrise_sim::entities::ItemEntity,
         Option<&'a mut KeptItemEntity>,
     ) {
+        let dim = lp.common.lv.dim();
         let item = &mut lp.common.lv.entities.dropped[index];
         let kept = self
             .common
             .transactions
-            .level_frame(lp.common.lv.dim)
+            .level_frame(dim)
             .map(|level| level.item_entities.entry(item.core.join).or_default());
         (item, kept)
     }

@@ -220,7 +220,7 @@ impl crate::game::ServerGame<'_> {
         }
         match self.server_resident_entity(lp, id) {
             EntityLookup::Found { location, value }
-                if location.owner.dimension == lp.common.lv.dim.key()
+                if location.owner.dimension == lp.common.lv.dim().key()
                     && self.warden_valid_target(lp, own_team, value) =>
             {
                 Some((id, value))
@@ -264,7 +264,7 @@ impl crate::game::ServerGame<'_> {
                 let Some(g) = self.command_guest(conn) else {
                     return false;
                 };
-                if g.dimension != lp.common.lv.dim.id()
+                if g.dimension != lp.common.lv.dim().id()
                     || g.dead
                     || g.health <= 0.0
                     || matches!(g.game_mode, 1 | 3)
@@ -462,7 +462,7 @@ impl crate::game::ServerGame<'_> {
                 t @ Target::Guest(conn) if lp.pl.lan_acting_uuid.is_none() => {
                     self.native_player_facts(lp, t)?;
                     let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
-                    if guest.dimension != lp.common.lv.dim.id() {
+                    if guest.dimension != lp.common.lv.dim().id() {
                         return None;
                     }
                     (Some(Who::Player), Some(conn))

@@ -68,7 +68,7 @@ impl ServerGame<'_> {
         if bound.is_some_and(|opened| opened != generation) {
             return;
         }
-        let key = (lp.common.lv.dim.id(), pos);
+        let key = (lp.common.lv.dim().id(), pos);
         if self
             .server
             .mod_container_viewers
@@ -128,12 +128,12 @@ impl ServerGame<'_> {
         } else if previous > 0 && count == 0 {
             self.post_block_game_event(lp, "minecraft:container_close", at, source, None);
         }
-        self.native_mod_container_viewers(lp, lp.common.lv.dim.id(), at, count, previous);
+        self.native_mod_container_viewers(lp, lp.common.lv.dim().id(), at, count, previous);
     }
 
     /// Scheduled rechecks only: no player or mob walk without an open container.
     pub fn tick_mod_container_viewers(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let dim = lp.common.lv.dim.id();
+        let dim = lp.common.lv.dim().id();
         let time = lp.common.lv.world.game_time;
         let due: Vec<_> = self
             .server

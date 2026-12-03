@@ -1115,9 +1115,9 @@ pub(crate) mod combat_query_tests {
                         }
                         let nether = sunrise_gameplay_common::game::Dim::Nether;
                         assert!(
-                            (lp.common.lv.dim != nether
+                            (lp.common.lv.dim() != nether
                                 && !game.common.options.execution_role.is_client())
-                            .then_some(lp.common.lv.dim)
+                            .then_some(lp.common.lv.dim())
                             .filter(|_| game.enter_level(lp, nether).is_ok())
                             .is_some()
                         );

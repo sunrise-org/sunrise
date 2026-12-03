@@ -44,7 +44,7 @@ impl ServerGame<'_> {
         if self.server.audio_capture_active {
             self.server
                 .lan_global_events
-                .push((lp.common.lv.dim.id(), id, pos, data));
+                .push((lp.common.lv.dim().id(), id, pos, data));
         }
     }
     /// Deliver one committed global level event immediately without touching unrelated
@@ -75,11 +75,11 @@ impl ServerGame<'_> {
         }
         if let Some(host) = self.server.lan.as_ref() {
             host.hub
-                .global_level_event(lp.common.lv.dim.id(), id, pos, data);
+                .global_level_event(lp.common.lv.dim().id(), id, pos, data);
         } else if self.server.audio_capture_active {
             self.server
                 .lan_global_events
-                .push((lp.common.lv.dim.id(), id, pos, data));
+                .push((lp.common.lv.dim().id(), id, pos, data));
         }
     }
     /// Queue and play level event `id` at `pos` (`Level.levelEvent`).

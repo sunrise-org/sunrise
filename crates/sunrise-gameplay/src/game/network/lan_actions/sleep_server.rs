@@ -55,7 +55,7 @@ impl crate::game::ServerGame<'_> {
         };
         if mod_api::__private::listened(mod_api::HookId::SleepStatusAnnounce) {
             let mut canceled = false;
-            let dimension = lp.common.lv.dim.id();
+            let dimension = lp.common.lv.dim().id();
             self.native_sleep_status_announce(
                 lp,
                 dimension,
@@ -105,7 +105,7 @@ impl crate::game::ServerGame<'_> {
             .rules
             .int_at(sunrise_game_data::gamerules::vanilla::PLAYERS_SLEEPING_PERCENTAGE);
         let mut canceled = false;
-        let dimension = lp.common.lv.dim.id();
+        let dimension = lp.common.lv.dim().id();
         self.native_sleep_skip_night(lp, dimension, percentage, sleeping, active, &mut canceled);
         // The listener's writes (`PlayerRef::set_sleep_timer`, a teleport) can leave too
         // few sleepers; the night is then not skipped, as the counts it answered are gone.
@@ -258,7 +258,13 @@ impl crate::game::ServerGame<'_> {
             .int_at(sunrise_game_data::gamerules::vanilla::PLAYERS_SLEEPING_PERCENTAGE);
         let mut needed = ((active * i64::from(percentage.max(0)) + 99) / 100).max(1);
         if percentage <= 100 && mod_api::__private::listened(mod_api::HookId::SleepersNeeded) {
-            self.native_sleepers_needed(lp, lp.common.lv.dim.id(), percentage, active, &mut needed);
+            self.native_sleepers_needed(
+                lp,
+                lp.common.lv.dim().id(),
+                percentage,
+                active,
+                &mut needed,
+            );
             needed = needed.max(1);
         }
         needed

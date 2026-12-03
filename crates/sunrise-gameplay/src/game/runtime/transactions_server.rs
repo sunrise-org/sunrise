@@ -64,7 +64,7 @@ impl crate::game::ServerGame<'_> {
             .transactions
             .last()?
             .dimension
-            .unwrap_or(lp.common.lv.dim);
+            .unwrap_or(lp.common.lv.dim());
         let settled = match LevelId::loaded(lp, self, owner) {
             Some(level_id) => self.in_level(lp, level_id, |game, lp| {
                 game.close_storage_transaction_in_place(lp, commit)
@@ -124,7 +124,7 @@ impl crate::game::ServerGame<'_> {
         // Each world's retired rows stay bound through its own root commit, including
         // transactions reentered by that commit's listeners.
         let retire = !self.has_level_transaction(lp)
-            && !entities::is_committing(&self.common.transactions.committing, lp.common.lv.dim);
+            && !entities::is_committing(&self.common.transactions.committing, lp.common.lv.dim());
         let guard = ClosingPhase::new(self, outer);
         #[cfg(any(test, feature = "test-support"))]
         guard
@@ -264,7 +264,7 @@ impl crate::game::ServerGame<'_> {
         }
         debug_assert_eq!(
             level.dimension,
-            Some(lp.common.lv.dim),
+            Some(lp.common.lv.dim()),
             "transaction closed in a different level"
         );
         // Fast path for transactions that only touched lightweight journals (e.g. energy moves
@@ -276,7 +276,7 @@ impl crate::game::ServerGame<'_> {
                     .transactions
                     .close_retained_originals(level.frame, true);
                 if let Some(owner) =
-                    entities::open_in(&mut self.common.transactions, lp.common.lv.dim)
+                    entities::open_in(&mut self.common.transactions, lp.common.lv.dim())
                 {
                     owner.merge_energy_only(&mut level.energy_only);
                 } else {
@@ -309,7 +309,7 @@ impl crate::game::ServerGame<'_> {
         let mut snapshot_panic = None;
         debug_assert_eq!(
             level.dimension,
-            Some(lp.common.lv.dim),
+            Some(lp.common.lv.dim()),
             "transaction closed in a different level"
         );
         // A nested operation can briefly put another dimension in place. Its inline snapshot
@@ -325,7 +325,7 @@ impl crate::game::ServerGame<'_> {
             self.common
                 .native_lifecycle
                 .epoch()
-                .map(|epoch| self.level_ref(epoch, lp.common.lv.dim.key()))
+                .map(|epoch| self.level_ref(epoch, lp.common.lv.dim().key()))
         } else {
             None
         };
@@ -358,14 +358,14 @@ impl crate::game::ServerGame<'_> {
                     ..Level::default()
                 };
                 level.save_chunks.retain(|&(dim, chunk, scope)| {
-                    if dim != lp.common.lv.dim || scope == SaveChunkScope::Transaction {
+                    if dim != lp.common.lv.dim() || scope == SaveChunkScope::Transaction {
                         return true;
                     }
                     local.save_chunks.insert((dim, chunk, scope));
                     false
                 });
                 if let Some(owner) =
-                    entities::open_in(&mut self.common.transactions, lp.common.lv.dim)
+                    entities::open_in(&mut self.common.transactions, lp.common.lv.dim())
                 {
                     owner.merge_level_writes(&mut local);
                     owner.save_chunks.extend(local.save_chunks);
@@ -531,7 +531,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
         self.journal_level_random(lp);
-        if let Some(level) = entities::open_in(&mut self.common.transactions, lp.common.lv.dim) {
+        if let Some(level) = entities::open_in(&mut self.common.transactions, lp.common.lv.dim()) {
             level
                 .loot_sequences
                 .get_or_insert_with(|| self.server.rand_sequences.clone());
@@ -546,7 +546,8 @@ impl crate::game::ServerGame<'_> {
         pos: Pos,
     ) {
         self.common.transactions.writes = self.common.transactions.writes.wrapping_add(1);
-        let Some(level) = entities::open_in(&mut self.common.transactions, lp.common.lv.dim) else {
+        let Some(level) = entities::open_in(&mut self.common.transactions, lp.common.lv.dim())
+        else {
             return;
         };
         level
@@ -562,7 +563,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         holder: Holder,
     ) {
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         let level = if matches!(holder, Holder::BlockEntity(_)) {
             entities::open_in(&mut self.common.transactions, dim)
         } else {
@@ -839,7 +840,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
     ) {
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         let Some(level) = self.common.transactions.last_mut() else {
             return;
         };
@@ -870,7 +871,7 @@ impl crate::game::ServerGame<'_> {
         effect: Option<&'static str>,
         mutate: impl FnOnce(&mut Mob) -> R,
     ) -> Option<R> {
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         self.journal_mob_health(lp, id);
         let mob = lp
             .common
@@ -1149,7 +1150,7 @@ impl crate::game::ServerGame<'_> {
             lp.common.lv.world.modified.insert((pos.0 >> 4, pos.2 >> 4));
         }
         for (dim, chunk, _) in level.save_chunks {
-            let world = if dim == lp.common.lv.dim {
+            let world = if dim == lp.common.lv.dim() {
                 Some(&mut lp.common.lv.world)
             } else {
                 self.server
@@ -2042,7 +2043,7 @@ impl crate::game::ServerGame<'_> {
                 .server
                 .lan
                 .as_ref()
-                .and_then(|host| host.hub.holder_guest(uuid, lp.common.lv.dim.id()))
+                .and_then(|host| host.hub.holder_guest(uuid, lp.common.lv.dim().id()))
                 .map(|guest| guest.conn)
         {
             return PlayerBodyKey::Guest(conn);
@@ -2170,7 +2171,7 @@ impl crate::game::ServerGame<'_> {
             After::ChangedHolder { holder, silent } => {
                 if !silent && let Some(queue) = &mut self.common.transactions.quick_move_notices {
                     queue.push(QuickMoveNotice {
-                        dim: lp.common.lv.dim,
+                        dim: lp.common.lv.dim(),
                         holder,
                     });
                 } else {
@@ -2402,7 +2403,7 @@ impl crate::game::ServerGame<'_> {
                 entities::Removal::Other(entity) | entities::Removal::Kill(entity) => entity.id(),
             })
             .collect();
-        let dimension = lp.common.lv.dim;
+        let dimension = lp.common.lv.dim();
         let steps = entities::Step::of(journal.announcements, journal.removals);
         if let Some(commit) =
             entities::committing_in(&mut self.common.transactions.committing, dimension)
@@ -2435,7 +2436,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         use crate::game::entity_residency::SlotAccess;
         let lifetime = std::num::NonZeroU32::new(id)
-            .map(|id| self.with_resident_slot(lp, &lp.common.lv.dim.key(), id, std::mem::take))
+            .map(|id| self.with_resident_slot(lp, &lp.common.lv.dim().key(), id, std::mem::take))
             .and_then(|access| match access {
                 SlotAccess::Done(lifetime) => Some(lifetime),
                 _ => None,
@@ -2479,7 +2480,7 @@ impl crate::game::ServerGame<'_> {
             .transactions
             .committing
             .iter()
-            .rposition(|commit| commit.dimension == lp.common.lv.dim)
+            .rposition(|commit| commit.dimension == lp.common.lv.dim())
         else {
             return self.native_joins_flush(lp, false, watch);
         };
@@ -2553,7 +2554,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         id: Option<u32>,
     ) -> Option<u32> {
-        let dimension = lp.common.lv.dim;
+        let dimension = lp.common.lv.dim();
         let commit = entities::committing_in(&mut self.common.transactions.committing, dimension)?;
         std::mem::replace(&mut commit.removing, id)
     }

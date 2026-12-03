@@ -71,14 +71,15 @@ pub fn in_both_dimensions(
                         .producer()
                         .observe_structural_events(),
                     owner: Owner {
-                        dimension: lp.common.lv.dim.key(),
+                        dimension: lp.common.lv.dim().key(),
                         kind: Kind::Mob,
                     },
                 };
                 test(game, lp, &balance);
                 balance.assert_parked(game, lp);
                 assert_eq!(
-                    lp.common.lv.dim, dimension,
+                    lp.common.lv.dim(),
+                    dimension,
                     "fixture changed the selected dimension"
                 );
             })
@@ -118,7 +119,7 @@ impl PassBalance {
         game: &mut crate::game::ServerGame<'_>,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        let home = lp.common.lv.dim;
+        let home = lp.common.lv.dim();
         let away = match home {
             sunrise_gameplay_common::game::Dim::Overworld => {
                 sunrise_gameplay_common::game::Dim::Nether

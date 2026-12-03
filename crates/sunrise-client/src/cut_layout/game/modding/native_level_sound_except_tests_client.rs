@@ -114,7 +114,7 @@ fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet
                         Ok::<(), ()>(())
                     });
                     assert!(committed.is_ok());
-                    assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                    assert_eq!(lp.common.lv.dim(), Dim::Overworld);
 
                     // Overworld guest 12 receives ONLY the global level event (1038); no Nether-local
                     // level event, entity event, particles, or sounds leak into the Overworld.
@@ -222,7 +222,7 @@ fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet
                         Ok::<(), ()>(())
                     });
                     assert!(cross_commit.is_ok());
-                    assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                    assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                     assert!(decode_packets(&rx12).is_empty());
                     let cross_tags: Vec<&'static str> = decode_packets(&rx13)
                         .iter()
@@ -332,7 +332,7 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                 let player13 = game.player(lp, 13).unwrap();
                 let entity13 = player13.entity();
                 let entity13_id = i32::try_from(entity13.id()).unwrap();
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let pos = [3, 64, 5];
                 lp.common.pl.player = Some(
                     Box::new(sunrise_sim::motion::PlayerMotion::new(

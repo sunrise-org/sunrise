@@ -74,7 +74,7 @@ pub(crate) fn place_subject(
     lp.common.lv.world.set(POS.0, POS.1, POS.2, block).unwrap();
     lp.common.lv.world.block_entities.insert(POS, row(kind, 23));
     lp.common.lv.world.modified.clear();
-    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
     game.block_entity(lp, level, [POS.0, POS.1, POS.2]).unwrap()
 }
 
@@ -387,7 +387,7 @@ fn aborted_block_entity_edits_preserve_a_queued_client_update() {
                     .unwrap()
                     .try_into_api()
                     .unwrap();
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 for replace in [false, true] {
                     lp.common
                         .lv
@@ -1349,7 +1349,7 @@ fn a_client_loaded_pack_ticks_native_block_entities_on_the_integrated_server() {
                 .world
                 .chunks
                 .insert(CHUNK, Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let machine = game.pack.assets.registry.default_state(MACHINE).unwrap();
             assert!(
                 game.level_set_block(lp, level, AT, machine, BlockUpdateFlags::NONE)
@@ -1746,7 +1746,7 @@ fn chunk_save_reloads_reordered_slotless_items() {
             lp.common.lv.world.modified.clear();
             let pos = [POS.0, POS.1, POS.2];
             let subject = game
-                .block_entity(lp, game.level(lp, lp.common.lv.dim.id()).unwrap(), pos)
+                .block_entity(lp, game.level(lp, lp.common.lv.dim().id()).unwrap(), pos)
                 .unwrap();
             game.fire_pending_block_entity_loads(lp);
             assert_eq!(
@@ -1928,7 +1928,7 @@ fn set_nbt_items_follows_declared_slot_count_and_clears_decoded_slots() {
                 Some(&expected_decoded)
             );
             lp.common.lv.world.block_entities.insert(POS, reloaded);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let reloaded_subject = game.block_entity(lp, level, [POS.0, POS.1, POS.2]).unwrap();
             {
                 let mut access = access(game, lp, reloaded_subject);

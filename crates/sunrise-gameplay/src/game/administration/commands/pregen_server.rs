@@ -38,7 +38,7 @@ impl crate::game::ServerGame<'_> {
                 let total = pregen.total;
                 self.feedback(lp, Text::literal(format!(
                     "Pregenerating {total} chunks of {}: a {} of radius {radius} around {x} {z}",
-                    lp.common.lv.dim.id(),
+                    lp.common.lv.dim().id(),
                     match shape {
                         Shape::Square => "square",
                         Shape::Circle => "circle",
@@ -46,7 +46,7 @@ impl crate::game::ServerGame<'_> {
                 )));
                 self.server.cmds.0.pregen = Some(PregenTask {
                     pregen,
-                    dim: lp.common.lv.dim,
+                    dim: lp.common.lv.dim(),
                     paused: false,
                     ran: Duration::ZERO,
                     resumed: now,
@@ -74,7 +74,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 let (progress, dim) = (task.progress(), task.dim);
-                if pause && lp.common.lv.dim == dim {
+                if pause && lp.common.lv.dim() == dim {
                     lp.lv.streaming.set_band(None);
                 }
                 self.feedback(
@@ -91,7 +91,7 @@ impl crate::game::ServerGame<'_> {
                     .pregen
                     .take()
                     .ok_or_else(|| failure("No pregeneration is running"))?;
-                if lp.common.lv.dim == task.dim {
+                if lp.common.lv.dim() == task.dim {
                     lp.lv.streaming.set_band(None);
                 }
                 self.feedback(lp, Text::literal("Cancelled. ").append(task.progress()));
@@ -127,7 +127,7 @@ impl crate::game::ServerGame<'_> {
             .0
             .pregen
             .as_ref()
-            .is_some_and(|t| t.dim == lp.common.lv.dim && !t.paused)
+            .is_some_and(|t| t.dim == lp.common.lv.dim() && !t.paused)
     }
     /// Keep the workers fed until `until`: collect what they finished and
     /// hand them the next jobs as soon as each one is done, rather than once
@@ -149,7 +149,7 @@ impl crate::game::ServerGame<'_> {
         // only asked for by the tick's own `update_world`.
         // A viewed area's chunks (#3716) as the forced ones.
         let players = !paused && self.server.spawn_wait.is_empty();
-        let viewed = self.viewed_level(lp.common.lv.dim).is_some();
+        let viewed = self.viewed_level(lp.common.lv.dim()).is_some();
         let mut idle = Duration::ZERO;
         while self.pregen_runs_here(lp)
             || ((players || viewed || !lp.lv.streaming.forced.is_empty()) && lp.lv.streaming.busy())
@@ -177,7 +177,7 @@ impl crate::game::ServerGame<'_> {
         let Some(task) = self.server.cmds.0.pregen.as_mut() else {
             return;
         };
-        if task.dim != lp.common.lv.dim || task.paused {
+        if task.dim != lp.common.lv.dim() || task.paused {
             return;
         }
         // A row is done once its chunks are lit and post-processed

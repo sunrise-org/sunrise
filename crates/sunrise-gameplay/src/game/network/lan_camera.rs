@@ -224,7 +224,7 @@ impl crate::game::ServerGame<'_> {
             },
             None => guest.position,
         };
-        let back = lp.common.lv.dim;
+        let back = lp.common.lv.dim();
         let origin = self.origin(lp);
         let body = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
             match camera {

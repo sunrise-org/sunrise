@@ -14,7 +14,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<[i32; 4]> {
-        self.known_resident_entity_uuid_at(lp, lp.common.lv.dim.key(), id)
+        self.known_resident_entity_uuid_at(lp, lp.common.lv.dim().key(), id)
             .or_else(|| lp.common.lv.persist.uuids.get(&id).copied())
     }
     /// The credited entity and its main hand: in the level in place, or a mob

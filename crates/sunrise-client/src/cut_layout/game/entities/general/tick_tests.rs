@@ -1232,7 +1232,7 @@ fn spawn_entity_returns_its_own_row_when_a_join_spawns_another() {
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             SPAWN_HEARD.lock().unwrap().clear();
             SPAWN_ON_JOIN.store(true, std::sync::atomic::Ordering::SeqCst);
             let missile = game
@@ -1283,7 +1283,7 @@ fn spawn_entity_inserts_a_general_row_with_its_owner() {
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let reason = mod_api::SpawnReason::Command;
             let living = EntitySpawn::new(SpawnBody::Living { reason });
             let turret = game

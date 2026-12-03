@@ -250,7 +250,7 @@ impl crate::game::ServerGame<'_> {
                 .iter()
                 .position(|c| c.id == id)?;
             let c = lp.common.lv.entities.cushions.remove(i);
-            crate::game::record_departure!(lp.common.lv.dim, c.id, "minecraft:cushion", None);
+            crate::game::record_departure!(lp.common.lv.dim(), c.id, "minecraft:cushion", None);
             lp.common
                 .lv
                 .world
@@ -435,7 +435,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             crate::game::record_turn!(
-                lp.common.lv.dim,
+                lp.common.lv.dim(),
                 lp.common.lv.entities.cushions[i].id,
                 "minecraft:cushion",
                 None

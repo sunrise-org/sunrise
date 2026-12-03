@@ -208,7 +208,12 @@ impl crate::game::ServerGame<'_> {
         let before = lp.common.lv.entities.bolts.len();
         lp.common.lv.entities.bolts.retain(|b| b.id != id);
         if lp.common.lv.entities.bolts.len() != before {
-            crate::game::record_departure!(lp.common.lv.dim, id, "minecraft:lightning_bolt", None);
+            crate::game::record_departure!(
+                lp.common.lv.dim(),
+                id,
+                "minecraft:lightning_bolt",
+                None
+            );
             if let Some(uuid) = uuid {
                 self.common
                     .score
@@ -366,7 +371,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             let mount = lp.common.lv.entities.bolts[i].mount;
-            crate::game::record_turn!(lp.common.lv.dim, id, "minecraft:lightning_bolt", mount);
+            crate::game::record_turn!(lp.common.lv.dim(), id, "minecraft:lightning_bolt", mount);
             let mount_gone = mount.is_some_and(|vehicle| {
                 self.level_entity(lp, vehicle as i32).is_none()
                     && !lp
@@ -834,6 +839,7 @@ impl crate::game::ServerGame<'_> {
                     continue;
                 }
             }
+            let hit_dim = lp.common.lv.dim();
             let m = &mut lp.common.lv.entities.mobs[i];
             let at = [m.core.position.x, m.core.position.y, m.core.position.z];
             match m.species() {
@@ -847,7 +853,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 Species::Turtle => {
                     m.damage(
-                        crate::game::entity_server::damage_level_of!(lp;
+                        crate::game::entity_server::damage_level_at!(hit_dim; lp;
                             self,
                             &sunrise_sim::health::NO_ATTACK,
                             no_push,
@@ -886,7 +892,7 @@ impl crate::game::ServerGame<'_> {
             }
 
             m.damage(
-                crate::game::entity_server::damage_level_of!(lp;
+                crate::game::entity_server::damage_level_at!(hit_dim; lp;
                     self,
                     &sunrise_sim::health::NO_ATTACK,
                     no_push,
@@ -994,7 +1000,7 @@ impl crate::game::ServerGame<'_> {
                     {
                         lp.common.lv.entities.orbs.remove(i);
                         crate::game::record_departure!(
-                            lp.common.lv.dim,
+                            lp.common.lv.dim(),
                             id,
                             "minecraft:experience_orb",
                             Some("killed")
@@ -1077,7 +1083,7 @@ impl crate::game::ServerGame<'_> {
         let (rain, thunder) = lp.common.lv.world.weather.levels(1.0);
         let weather = lp.common.lv.world.shape.sky_light
             && !lp.common.lv.world.shape.has_ceiling
-            && lp.common.lv.dim != super::Dim::End;
+            && lp.common.lv.dim() != super::Dim::End;
         if rain <= 0.2 || thunder <= 0.9 || !weather || self.server.world_debug {
             return;
         }

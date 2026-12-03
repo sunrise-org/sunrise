@@ -186,7 +186,7 @@ impl crate::game::ServerGame<'_> {
             return true;
         };
         let window = MountClickWindow {
-            dim: lp.common.lv.dim,
+            dim: lp.common.lv.dim(),
             conn,
             generation: host.hub.guests[gi].menu_generation,
             window: open.window,
@@ -223,7 +223,7 @@ impl crate::game::ServerGame<'_> {
                         .lan
                         .as_ref()
                         .and_then(|host| live_guest(window, host));
-                    let Some(gi) = live.filter(|_| lp.common.lv.dim == window.dim) else {
+                    let Some(gi) = live.filter(|_| lp.common.lv.dim() == window.dim) else {
                         return refuse();
                     };
                     let Some(index) = lp
@@ -481,7 +481,7 @@ impl crate::game::ServerGame<'_> {
             self.after_commit(
                 lp,
                 After::MountEquipment {
-                    dim: lp.common.lv.dim,
+                    dim: lp.common.lv.dim(),
                     id,
                     at: [pos.x, pos.y, pos.z],
                     sound: sound.map(|sound| (sound, at)),

@@ -875,7 +875,7 @@ mod tests {
                                 })
                                 .unwrap();
                             assert_eq!(
-                                lp.common.lv.dim,
+                                lp.common.lv.dim(),
                                 Dim::End,
                                 "the caller's tick level is restored"
                             );

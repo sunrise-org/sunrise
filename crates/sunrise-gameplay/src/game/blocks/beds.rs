@@ -71,8 +71,12 @@ impl crate::game::ServerGame<'_> {
         head: [i32; 3],
     ) {
         self.set_bed_occupied(lp, head, true);
-        if !self.server.player_beds.contains(&(lp.common.lv.dim, head)) {
-            self.server.player_beds.push((lp.common.lv.dim, head));
+        if !self
+            .server
+            .player_beds
+            .contains(&(lp.common.lv.dim(), head))
+        {
+            self.server.player_beds.push((lp.common.lv.dim(), head));
         }
     }
 
@@ -83,7 +87,7 @@ impl crate::game::ServerGame<'_> {
                 h.hub
                     .guests
                     .iter()
-                    .any(|g| g.bed == Some(head) && g.dimension == lp.common.lv.dim.id())
+                    .any(|g| g.bed == Some(head) && g.dimension == lp.common.lv.dim().id())
             })
     }
 
@@ -92,7 +96,7 @@ impl crate::game::ServerGame<'_> {
     /// level's tick, after the players' packets and sleep ticks, never inside
     /// a guest's turn.
     pub fn free_left_beds(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         let left: Vec<[i32; 3]> = self
             .server
             .player_beds
@@ -142,7 +146,7 @@ impl crate::game::ServerGame<'_> {
             for (dim, head) in std::mem::take(&mut g.server.player_beds) {
                 g.enter_level(lp, dim)?;
                 // A client holds no other levels (`enter_level`).
-                if lp.common.lv.dim == dim {
+                if lp.common.lv.dim() == dim {
                     g.set_bed_occupied(lp, head, false);
                 }
             }

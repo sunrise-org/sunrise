@@ -75,7 +75,7 @@ fn fixture(
     Fixture {
         rx12,
         rx13,
-        level: game.level(lp, lp.common.lv.dim.id()).unwrap(),
+        level: game.level(lp, lp.common.lv.dim().id()).unwrap(),
         player13: game.player(lp, 13).unwrap(),
         cow: game.entity(lp, 40).unwrap(),
         stream: LegacyRandom::new(STREAM_SEED),

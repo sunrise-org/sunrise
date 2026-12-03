@@ -783,7 +783,7 @@ impl crate::game::ServerGame<'_> {
             }
         };
         let (mut consumed, mut block_fell_through) = (false, false);
-        let level = LevelId::loaded(lp, self, lp.common.lv.dim);
+        let level = LevelId::loaded(lp, self, lp.common.lv.dim());
         let Some(host) = self.server.lan.as_mut() else {
             return Err(ActionRefused::Stale);
         };

@@ -1215,7 +1215,7 @@ impl crate::game::ServerGame<'_> {
             owner_profile: None,
             singleplayer_profile: None,
         };
-        let dimension = self.with_turn(|_, lp| lp.common.lv.dim.id().to_owned());
+        let dimension = self.with_turn(|_, lp| lp.common.lv.dim().id().to_owned());
         let config = HubConfig {
             allow_flight: props.allow_flight,
             default_game_mode: game_mode,
@@ -1613,7 +1613,7 @@ impl crate::game::ServerGame<'_> {
         // The live setter and startup put the effective ChunkMap radius in settings;
         // the PlayerList keeps the raw value separately for its packets.
         if self.common.is_dedicated_server()
-            || lp.common.lv.dim != super::Dim::Overworld
+            || lp.common.lv.dim() != super::Dim::Overworld
             || guest.is_some()
         {
             lp.lv.streaming.radius = if guest.is_some() {
@@ -1866,7 +1866,7 @@ impl crate::game::ServerGame<'_> {
             g.server.command_source = outer;
             out
         };
-        match console_level(lp.common.lv.dim, self.world_spawn_level()) {
+        match console_level(lp.common.lv.dim(), self.world_spawn_level()) {
             Some(dim) => self.in_dim_or_here(lp, dim, body),
             None => body(self, lp),
         }

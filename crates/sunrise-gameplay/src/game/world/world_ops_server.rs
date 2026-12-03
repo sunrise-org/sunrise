@@ -10,7 +10,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
     ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
         let level = self.common.native_lifecycle.epoch().and_then(|epoch| {
-            let key = lp.common.lv.dim.key();
+            let key = lp.common.lv.dim().key();
             let id = mod_api::__private::dimension_id(key)?;
             Some(mod_api::LevelRef::with_generation(
                 epoch,
@@ -180,7 +180,7 @@ impl crate::game::ServerGame<'_> {
         if self.common.transactions.is_empty() {
             return;
         }
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         let Some(slots) = self.edit_entity_slots(lp, id, |slots, _| slots.to_vec()) else {
             return;
         };
@@ -194,7 +194,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         epoch: mod_api::WorldEpoch,
     ) -> Option<mod_api::LevelRef> {
-        Some(self.level_ref(epoch, lp.common.lv.dim.key()))
+        Some(self.level_ref(epoch, lp.common.lv.dim().key()))
     }
 
     pub(in crate::game) fn server_recipes(&self) -> &Recipes {

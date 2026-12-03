@@ -21,7 +21,7 @@ mod tests {
     fn recipe_for_matches_the_grid_and_returns_what_each_slot_keeps() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let kind = mod_api::Identifier::parse("minecraft:crafting").unwrap();
                 let lookup = |width, height, slots: &[Option<mod_api::ItemStack>]| {
                     level.recipe_for(
@@ -114,7 +114,7 @@ mod tests {
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
                 game.with_turn(|game, lp| {
-                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     let kind = |name| mod_api::Identifier::parse(name).unwrap();
                     let raw = mod_api::ItemStack::new(
                         mod_api::__private::item_key("minecraft:raw_iron").unwrap(),
@@ -213,7 +213,7 @@ mod tests {
         mod_platform::testing::with_mods(Vec::new().into(), || {
             with_game(|game| {
                 game.with_turn(|game, lp| {
-                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     let kind = |name| mod_api::Identifier::parse(name).unwrap();
                     let mut sword = stack("diamond_sword").unwrap();
                     sword.set_damage(17);
@@ -279,7 +279,7 @@ mod tests {
         mod_platform::testing::with_mods(Vec::new().into(), || {
             with_game(|game| {
                 game.with_turn(|game, lp| {
-                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     let kind = mod_api::Identifier::parse("test:crusher").unwrap();
                     assert_eq!(
                         level.recipe_for(
@@ -299,7 +299,7 @@ mod tests {
     fn craft_cost() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let mut cake = vec![stack("milk_bucket"); 3];
                 cake.extend([stack("sugar"), stack("egg"), stack("sugar")]);
                 cake.extend(vec![stack("wheat"); 3]);

@@ -215,7 +215,7 @@ fn an_unserved_build_is_still_taken_across_a_dimension_change() {
                 .unwrap()
                 .test_hooks
                 .pack_loads;
-            lp.common.lv.dim = super::Dim::Nether;
+            lp.common.lv.begin_lifetime(super::Dim::Nether);
             loader_frame(game, lp);
             assert_eq!(
                 outcome(

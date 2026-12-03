@@ -30,7 +30,7 @@ fn a_block_placed_without_a_player_runs_set_placed_by() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             loaded(game, lp);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let bed = state(game, "minecraft:red_bed");
             assert_eq!(
                 game.level_place_block(lp, level, [2, 70, 2], bed, true),
@@ -64,7 +64,7 @@ fn a_post_write_placement_reads_the_stack_without_loading_its_data() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             loaded(game, lp);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let pos = [2, 70, 2];
             let jukebox = state(game, "minecraft:jukebox");
             assert_eq!(
@@ -203,7 +203,7 @@ fn a_code_placement_notifies_only_the_blocks_part_with_its_stack() {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 loaded(game, lp);
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let wool = state(game, "minecraft:white_wool");
                 let stone = state(game, "minecraft:stone");
                 game.level_set_block(lp, level, POS, wool, BlockUpdateFlags::NONE)
@@ -267,7 +267,7 @@ fn a_command_block_placement_callback_saves_updated_entity_data() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             loaded(game, lp);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let pos = [2, 70, 2];
             let command = state(game, "minecraft:command_block");
             assert_eq!(
@@ -327,7 +327,7 @@ fn placement_does_not_write_a_fenced_companion() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             loaded(game, lp);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let foot = [2, 70, 2];
             let head = [2, 70, 1];
             let bed = state(game, "minecraft:red_bed");
@@ -366,7 +366,7 @@ fn a_tripwire_placement_cannot_rewrite_a_fenced_hook_or_wire() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             loaded(game, lp);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let hook = state(game, "minecraft:tripwire_hook");
             let east = game.with_props(hook, &[("facing", "east")]).unwrap();
             let west = game.with_props(hook, &[("facing", "west")]).unwrap();
@@ -453,7 +453,7 @@ fn placement_previews_shape_updates_before_the_tripwire_callback() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
             loaded(game, lp);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let player = game.player(lp, 13).unwrap();
             let hook = state(game, "minecraft:tripwire_hook");
             let east = game
@@ -527,7 +527,7 @@ fn a_transaction_refuses_only_a_completing_wither_placement() {
         game.with_turn(|game, lp| {
             loaded(game, lp);
             game.ui.difficulty = 2;
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let player = game.player(lp, 13).unwrap();
             let skull = state(game, "minecraft:wither_skeleton_skull");
             let soul = state(game, "minecraft:soul_sand");
@@ -639,7 +639,7 @@ fn a_state_is_fitted_to_its_neighbours_without_a_write() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             loaded(game, lp);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let fence = state(game, "minecraft:oak_fence");
             let air = lp.common.lv.world.block(2, 70, 2);
             assert_eq!(
@@ -678,7 +678,7 @@ fn a_break_effect_is_played_for_a_state() {
         game.with_turn(|game, lp| {
             loaded(game, lp);
             game.server.audio_capture_active = true;
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let stone = state(game, "minecraft:stone");
             lp.lv.lan_events.clear();
             assert!(game.level_block_break_effect(lp, level, [1, 70, 1], stone));

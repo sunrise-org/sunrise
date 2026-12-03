@@ -364,7 +364,7 @@ fn a_mod_wears_a_stack_nobody_holds_as_vanilla_does() {
             lp.common.lv.world.random = sunrise_core::random::LevelRandom::for_level(
                 sunrise_core::random::LegacyRandom::new(12345),
             );
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let api = |stack: &ItemStack| -> mod_api::ItemStack { stack.try_into_api().unwrap() };
             let pickaxe = api(&ItemStack::new("minecraft:iron_pickaxe", 1));
             let worn = pickaxe
@@ -434,8 +434,10 @@ fn a_mod_wears_a_stack_nobody_holds_as_vanilla_does() {
             );
             lp.common.pl.creative = false;
             // Refusals: a stale level, a player handle whose uuid is not the player's, a client.
-            let stale =
-                mod_api::LevelRef::new(mod_api::WorldEpoch::new(u64::MAX), lp.common.lv.dim.key());
+            let stale = mod_api::LevelRef::new(
+                mod_api::WorldEpoch::new(u64::MAX),
+                lp.common.lv.dim().key(),
+            );
             assert_eq!(
                 pickaxe.hurt_and_break(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },

@@ -74,7 +74,7 @@ fn admitted_raid_loses_removed_loaded_bed_without_erasing_memory() {
             .begin_open(Some(Authority::IntegratedServer));
         let level = game.level_ref(
             game.native_lifecycle.epoch().unwrap(),
-            lp.common.lv.dim.key(),
+            lp.common.lv.dim().key(),
         );
         let bed = [2, 200, 1];
         assert_eq!(
@@ -85,7 +85,7 @@ fn admitted_raid_loses_removed_loaded_bed_without_erasing_memory() {
             Ok(false)
         );
         assert_eq!(
-            LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim.key()).is_village(
+            LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim().key()).is_village(
                 &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
                 bed
             ),

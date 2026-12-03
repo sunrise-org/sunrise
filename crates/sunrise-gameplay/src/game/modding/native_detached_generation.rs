@@ -281,7 +281,7 @@ impl ServerGame<'_> {
         }
         let world = self.native_level_world(lp, level)?;
         let dim = dim_of(level.dimension());
-        let terrain = if dim == lp.common.lv.dim {
+        let terrain = if dim == lp.common.lv.dim() {
             lp.common.lv.end.locator()
         } else {
             self.server.levels.0.parked_locator_of(level.dimension_id())
@@ -462,7 +462,7 @@ mod tests {
                 );
 
                 // Closing the level immediately invalidates handles and drops all pooled workers.
-                let dim = lp.common.lv.dim;
+                let dim = lp.common.lv.dim();
                 game.close_detached_generators_for_dim(dim);
                 assert_eq!(
                     generator
@@ -676,11 +676,11 @@ mod tests {
                     )
                     .expect("nether terrain"),
                 );
-                let back = lp.common.lv.dim;
+                let back = lp.common.lv.dim();
                 game.enter_level(lp, Dim::Nether).unwrap();
                 lp.common.lv.end.set_locator(Some(nether_terrain));
                 game.enter_level(lp, back).unwrap();
-                assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                assert_eq!(lp.common.lv.dim(), Dim::Overworld);
 
                 let nether = game.level(lp, "minecraft:the_nether").unwrap();
                 let nether_gen = nether

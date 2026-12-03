@@ -118,11 +118,12 @@ macro_rules! acting_equipment {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! game_side {
-    ($lp:expr; $s:expr) => {
+    ($lp:expr; $s:expr) => {{
+        let dim = $lp.lv.dim();
         $crate::game::native_surface::GameSide {
-            dim: $lp.lv.dim,
+            dim,
             level: $s.native_lifecycle.epoch().and_then(|epoch| {
-                let key = $lp.lv.dim.key();
+                let key = dim.key();
                 let id = mod_api::__private::dimension_id(key)?;
                 Some(mod_api::LevelRef::with_generation(
                     epoch,
@@ -172,7 +173,7 @@ macro_rules! game_side {
                 &$s.res,
             ),
         }
-    };
+    }};
     ($lp:expr; $s:expr, $meta:expr) => {{
         let (player_uuid, level, session_lock): (Option<u128>, Option<mod_api::LevelRef>, bool) =
             $meta;
@@ -193,11 +194,14 @@ macro_rules! game_side {
             }
         )
     }};
-    ($lp:expr; $s:expr, $meta:expr, $features:expr, $tags:expr) => {{
+    ($lp:expr; $s:expr, $meta:expr, $features:expr, $tags:expr) => {
+        $crate::game_side!($lp; $s, $meta, $features, $tags; $lp.lv.dim())
+    };
+    ($lp:expr; $s:expr, $meta:expr, $features:expr, $tags:expr; $dim:expr) => {{
         let (player_uuid, level, _session_lock): (Option<u128>, Option<mod_api::LevelRef>, bool) =
             $meta;
         $crate::game::native_surface::GameSide {
-            dim: $lp.lv.dim,
+            dim: $dim,
             level,
             facts: $s.res.facts(),
             tables: $crate::game::native_block_tables::BlockTables::new(&$s.res, &$s.pack),
@@ -1888,7 +1892,7 @@ pub trait HasTurn {
 pub struct CommonLevel {
     pub world: World,
     pub entities: entity_store::EntityStore,
-    pub dim: Dim,
+    dim: Dim,
     pub end: end_state::EndLevelState,
     pub block_ticks: Ticks,
     pub level_events: Vec<LevelEvent>,
@@ -1909,11 +1913,7 @@ impl CommonLevel {
         persist: entity_memory::EntityMemory,
         border: sunrise_level::worldborder::WorldBorder,
     ) -> Self {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        let instance_id = NEXT
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
-            .expect("common level identities exhausted");
+        let instance_id = Self::next_instance_id();
         Self {
             world,
             entities,
@@ -1930,6 +1930,24 @@ impl CommonLevel {
     #[inline(always)]
     pub fn instance_id(&self) -> u64 {
         self.instance_id
+    }
+
+    #[inline(always)]
+    pub fn dim(&self) -> Dim {
+        self.dim
+    }
+
+    /// A world was adopted into this storage: it is a new level, so it takes a fresh identity.
+    pub fn begin_lifetime(&mut self, dim: Dim) {
+        self.dim = dim;
+        self.instance_id = Self::next_instance_id();
+    }
+
+    fn next_instance_id() -> u64 {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .expect("common level identities exhausted")
     }
 }
 
@@ -2317,7 +2335,7 @@ impl crate::game::CommonGame<'_> {
     /// ceiling) and the End, which vanilla names by id. Every rain, thunder
     /// and lightning rule asks this, never the dimension's id.
     fn level_key(&self, lp: &crate::game::CommonTurn) -> sunrise_core::LevelKey {
-        sunrise_core::LevelKey::builtin_or_overworld(lp.lv.dim.id())
+        sunrise_core::LevelKey::builtin_or_overworld(lp.lv.dim().id())
     }
     pub fn dimension_type_of(
         &self,
@@ -2423,8 +2441,9 @@ impl crate::game::CommonGame<'_> {
         };
         let levels = lp.lv.world.weather.levels(1.0);
         // Level.canHaveWeather: sky light, no ceiling and not the End.
-        let can_have_weather =
-            lp.lv.world.shape.sky_light && !lp.lv.world.shape.has_ceiling && lp.lv.dim != Dim::End;
+        let can_have_weather = lp.lv.world.shape.sky_light
+            && !lp.lv.world.shape.has_ceiling
+            && lp.lv.dim() != Dim::End;
         let (raining, thundering) = weather::loot_weather(levels, can_have_weather);
         sunrise_world::loot::LootPlace {
             origin: Some(origin),
@@ -2432,7 +2451,7 @@ impl crate::game::CommonGame<'_> {
             block_components,
             storage: Some(self.score.storage.snapshot()),
             level: Some(sunrise_world::loot::LootLevel {
-                dimension: lp.lv.dim.id().to_owned(),
+                dimension: lp.lv.dim().id().to_owned(),
                 game_time: lp.lv.world.game_time,
                 day_time: lp.lv.world.day_time,
                 raining,
@@ -2473,7 +2492,7 @@ impl crate::game::CommonGame<'_> {
     }
     /// A column whose surface is a full solid, non-fluid, non-leaf block open to the sky.
     pub fn land_column(&self, lp: &crate::game::CommonTurn, x: i32, z: i32) -> Option<i32> {
-        if lp.lv.dim == Dim::Nether {
+        if lp.lv.dim() == Dim::Nether {
             // Below the bedrock ceiling: a solid floor with two air blocks above.
             for y in (32..120).rev() {
                 let floor = self.res.facts().get(lp.lv.world.block(x, y - 1, z));
@@ -2629,7 +2648,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let level = remote
             .map(|(name, _)| name)
             .filter(|level| !level.is_empty())
-            .unwrap_or_else(|| lp.common.lv.dim.id());
+            .unwrap_or_else(|| lp.common.lv.dim().id());
         self.dimension_facts_for(
             sunrise_core::LevelKey::parse(level).unwrap_or(sunrise_core::LevelKey::OVERWORLD),
         )
@@ -3515,7 +3534,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             world,
             registry,
             pos,
-            sea_level: lp.common.lv.dim.sea_level(),
+            sea_level: lp.common.lv.dim().sea_level(),
         };
         let fallback;
         let transformers = match self.side_transformers() {
@@ -4425,7 +4444,7 @@ pub trait GameGameExt3<'__sg>: crate::game::SideGame<'__sg> {
         {
             return false;
         }
-        if dimension == lp.common.lv.dim.key() {
+        if dimension == lp.common.lv.dim().key() {
             return !self.target_removed(lp, &target);
         }
         let dim = match dimension {

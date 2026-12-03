@@ -721,7 +721,7 @@ impl crate::game::ClientGame<'_> {
         let sky = i32::from(packed >> 4) - self.sky_darken(lp);
         let raw = sky.max(i32::from(packed & 15)).clamp(0, 15) as u8;
         lightmap_brightness(
-            if lp.common.lv.dim == Dim::Nether {
+            if lp.common.lv.dim() == Dim::Nether {
                 0.1
             } else {
                 0.0
@@ -890,7 +890,7 @@ impl crate::game::ClientGame<'_> {
                     .as_ref()
                     .and_then(|r| r.level_environment.as_deref()),
                 &self.common.res,
-                lp.common.lv.dim.id(),
+                lp.common.lv.dim().id(),
                 &self.dimension_type(lp).id,
             );
             let ui = &self.common.ui;
@@ -1235,7 +1235,7 @@ pub(in crate::game::client_side) fn tick_client_weather_effects(
         let mut canceled = false;
         game.native_tick_weather_effects(
             lp,
-            lp.common.lv.dim.id(),
+            lp.common.lv.dim().id(),
             lp.common.lv.world.game_time,
             cam_pos,
             rain,

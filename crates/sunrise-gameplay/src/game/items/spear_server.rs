@@ -55,7 +55,7 @@ impl crate::game::ServerGame<'_> {
         if actual > 2.0 {
             // The players a server serves are sent them too (the window of the server thread).
             self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-                dimension: lp.common.lv.dim.id(),
+                dimension: lp.common.lv.dim().id(),
                 particle: sunrise_sim::lan::server_effects::ServerParticle::simple(
                     sunrise_level::particle_options::ParticleType::DamageIndicator,
                 ),

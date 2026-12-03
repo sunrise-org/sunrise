@@ -2787,7 +2787,7 @@ fn a_click_replaces_another_players_container_in_its_own_level() {
                     ..Script::default()
                 });
                 game.lan_guest_packet(lp, 12, container_click(window, 0, 0));
-                assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                 assert_eq!(lp.lv.lid_openers.get(&POS), Some(&1));
                 let hub = &game.server.lan.as_ref().unwrap().hub;
                 assert_eq!(hub.guest(12).unwrap().menu.as_ref().unwrap().window, window);

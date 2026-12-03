@@ -708,7 +708,7 @@ impl crate::game::ClientGame<'_> {
         let reason = sunrise_client::level_loading::reason_for_respawn(
             died,
             &p.spawn.dimension,
-            lp.common.lv.dim.id(),
+            lp.common.lv.dim().id(),
         );
         if dimension_changed {
             sunrise_level::spans::startup::arm("dimension.change");

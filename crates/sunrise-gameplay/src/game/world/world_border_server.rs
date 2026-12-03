@@ -35,7 +35,7 @@ impl ServerGame<'_> {
         target: BorderTarget,
     ) -> Result<LevelBorderMut<'a>> {
         let (dimension, border) = match target {
-            BorderTarget::InPlace => (lp.common.lv.dim.id(), &mut lp.common.lv.border),
+            BorderTarget::InPlace => (lp.common.lv.dim().id(), &mut lp.common.lv.border),
             BorderTarget::Handle(level) => {
                 if !self.is_logical_server() {
                     return Err("not on the logical server".into());
@@ -44,7 +44,7 @@ impl ServerGame<'_> {
                     return Err("stale level handle".into());
                 }
                 let dimension = level.dimension_id();
-                let border = if dimension == lp.common.lv.dim.id() {
+                let border = if dimension == lp.common.lv.dim().id() {
                     &mut lp.common.lv.border
                 } else {
                     &mut self
@@ -77,7 +77,7 @@ impl ServerGame<'_> {
                 .common
                 .native_lifecycle
                 .epoch()
-                .map(|epoch| self.level_ref(epoch, lp.common.lv.dim.key())),
+                .map(|epoch| self.level_ref(epoch, lp.common.lv.dim().key())),
             BorderTarget::InPlace => None,
         }
     }
@@ -166,7 +166,7 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         dim: Dim,
     ) {
-        let border = if dim == lp.common.lv.dim {
+        let border = if dim == lp.common.lv.dim() {
             &mut lp.common.lv.border
         } else if let Some(parked) = self.server.levels.0.parked_mut(dim) {
             &mut parked.lv.border

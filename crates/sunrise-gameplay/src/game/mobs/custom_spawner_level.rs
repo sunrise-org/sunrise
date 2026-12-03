@@ -14,7 +14,7 @@ impl CustomSpawnerLevel for crate::game::server_side::ServerAt<'_, '_> {
         }
     }
     fn overworld(&self) -> bool {
-        self.lp.common.lv.dim == super::Dim::Overworld
+        self.lp.common.lv.dim() == super::Dim::Overworld
     }
     fn rule(&self, rule: RuleIndex) -> bool {
         self.g.common.ui.rules.bool_at(rule)

@@ -14,10 +14,10 @@ impl crate::game::ServerGame<'_> {
             .server
             .command_source
             .as_ref()
-            .map_or(lp.common.lv.dim, |s| s.dimension);
+            .map_or(lp.common.lv.dim(), |s| s.dimension);
         for cx in min[0]..=max[0] {
             for cz in min[1]..=max[1] {
-                if dimension != lp.common.lv.dim
+                if dimension != lp.common.lv.dim()
                     || !lp.common.lv.world.chunks.contains_key(&(cx, cz))
                 {
                     return Err(err("argument.pos.unloaded", &[]));

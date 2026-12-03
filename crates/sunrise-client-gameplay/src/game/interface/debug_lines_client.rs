@@ -275,7 +275,7 @@ impl ClientGame<'_> {
                             cam.camera.position,
                             cam.camera.y_rot,
                             cam.camera.x_rot,
-                            lp.common.lv.dim.id(),
+                            lp.common.lv.dim().id(),
                             self.client.streaming.forced.len(),
                         );
                         let section = lines.pop().unwrap_or_default();
@@ -361,8 +361,8 @@ impl ClientGame<'_> {
                             .client
                             .integrated
                             .as_ref()
-                            .and_then(|server| server.terrain(lp.common.lv.dim.id()));
-                        let dim = lp.common.lv.dim.id();
+                            .and_then(|server| server.terrain(lp.common.lv.dim().id()));
+                        let dim = lp.common.lv.dim().id();
                         let mut cache = self.client.debug_density.borrow_mut();
                         let line = cache.line(
                             dim,
@@ -554,7 +554,7 @@ impl ClientGame<'_> {
         let at = self
             .debug_feet(lp)
             .filter(|_| wanted)
-            .map(|feet| (lp.common.lv.dim, feet));
+            .map(|feet| (lp.common.lv.dim(), feet));
         server.request_debug(at);
         at?;
         let (revision, sample) = server.debug();

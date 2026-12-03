@@ -28,7 +28,7 @@ impl crate::game::ServerGame<'_> {
         };
         self.command_system_message(lp, Text::translate("commands.test.locate.started", &[]));
         let center = self.test_source_block(lp);
-        let source_dim = lp.common.lv.dim;
+        let source_dim = lp.common.lv.dim();
         // findSelectedTestPositionsAcrossDimensions: every level's test
         // blocks within 250 blocks whose test was selected.
         let mut found: Vec<(Pos, String, Rotation)> = Vec::new();

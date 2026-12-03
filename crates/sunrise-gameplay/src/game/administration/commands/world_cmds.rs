@@ -338,7 +338,7 @@ impl crate::game::ServerGame<'_> {
         let range = if volume > 1.0 { 16.0 * volume } else { 16.0 };
         // PlaySoundCommand: one seed for every player.
         let seed = lp.common.lv.world.random.next_long();
-        let here = lp.common.lv.dim.id();
+        let here = lp.common.lv.dim().id();
         let mut tracker = Tracker::default();
         for t in targets {
             if !matches!(t, Target::Player | Target::Guest(_)) {

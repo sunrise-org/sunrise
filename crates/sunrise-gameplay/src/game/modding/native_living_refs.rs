@@ -202,9 +202,9 @@ impl ServerGame<'_> {
         let plan = self.prepare_knockback_credit(lp, id as i32, None, attack);
         let dimension = self
             .resident_target_dimension(lp, target)
-            .unwrap_or(lp.common.lv.dim);
+            .unwrap_or(lp.common.lv.dim());
         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-        let world = if dimension == lp.common.lv.dim {
+        let world = if dimension == lp.common.lv.dim() {
             &mut lp.common.lv.world
         } else {
             &mut self.server.levels.0.parked_mut(dimension)?.lv.world
@@ -1529,7 +1529,7 @@ impl ServerGame<'_> {
     ) -> bool {
         let uuid = match target {
             Target::Guest(conn) => match self.command_guest(conn) {
-                Some(g) if g.dimension == lp.common.lv.dim.id() => g.uuid,
+                Some(g) if g.dimension == lp.common.lv.dim().id() => g.uuid,
                 _ => return false,
             },
             _ => self.native_acting_id(lp),
@@ -1662,7 +1662,7 @@ pub mod tests {
             )
             .unwrap()
         );
-        assert_eq!(lp.common.lv.dim, Dim::Overworld);
+        assert_eq!(lp.common.lv.dim(), Dim::Overworld);
     }
 
     /// `LivingEntity.getKillCredit` resolves the remembered player. The mod

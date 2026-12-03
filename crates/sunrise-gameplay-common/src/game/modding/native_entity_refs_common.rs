@@ -883,7 +883,7 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
         lp: &crate::game::Turn<Self::TurnSide>,
         entity: EntityRef,
     ) -> Result<Target, EntityReadError> {
-        self.resolve_server_entity_in(lp, entity, lp.common.lv.dim.key())
+        self.resolve_server_entity_in(lp, entity, lp.common.lv.dim().key())
             .map(|(target, _)| target)
     }
 
@@ -942,7 +942,7 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
         lp: &crate::game::Turn<Self::TurnSide>,
         entity: EntityRef,
     ) -> Option<(Target, Option<Location>)> {
-        self.resolve_server_entity_in(lp, entity, lp.common.lv.dim.key())
+        self.resolve_server_entity_in(lp, entity, lp.common.lv.dim().key())
             .ok()
     }
 

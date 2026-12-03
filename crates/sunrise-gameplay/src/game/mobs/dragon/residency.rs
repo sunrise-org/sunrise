@@ -55,7 +55,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return None;
         };
-        if location.owner.dimension != lp.common.lv.dim.key() {
+        if location.owner.dimension != lp.common.lv.dim().key() {
             return None;
         }
         let Source::DragonPart(offset) = location.source else {

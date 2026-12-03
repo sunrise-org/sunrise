@@ -313,7 +313,7 @@ impl crate::game::ServerGame<'_> {
         let (kind, at) = self.slot_kind_and_position(lp, slot);
         let kind = kind.into_owned();
         let mut canceled = false;
-        let dimension = lp.common.lv.dim.id();
+        let dimension = lp.common.lv.dim().id();
         #[cfg(any(test, feature = "state-digest"))]
         self.common.native_lifecycle.membership_admissions.push(id);
         let admission = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -744,7 +744,7 @@ impl crate::game::ServerGame<'_> {
         self.entity_section_forget(lp, id);
         if let Ok(i) = lp.common.lv.persist.live.binary_search_by_key(&id, |l| l.0) {
             let (id, kind, _) = lp.common.lv.persist.live.remove(i);
-            let dimension = lp.common.lv.dim.id();
+            let dimension = lp.common.lv.dim().id();
             self.native_entity_leave_level(lp, dimension, id, &kind);
         }
     }
@@ -815,7 +815,7 @@ impl crate::game::ServerGame<'_> {
         while let Some(i) = lp.common.lv.persist.live.iter().position(|l| !l.2) {
             let (id, kind, _) = lp.common.lv.persist.live.remove(i);
             self.entity_section_forget(lp, id);
-            let dimension = lp.common.lv.dim.id();
+            let dimension = lp.common.lv.dim().id();
             self.native_entity_leave_level(lp, dimension, id, &kind);
         }
     }
@@ -890,7 +890,7 @@ mod tests {
                 .world
                 .chunks
                 .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let compound = |s| match parse_snbt(s).unwrap().0 {
                 Tag::Compound(c) => c,
                 _ => panic!("expected a compound"),
@@ -944,8 +944,8 @@ mod tests {
                     .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
                 let overworld = game.level(lp, "minecraft:overworld").unwrap();
                 let nether = Dim::Nether;
-                (lp.common.lv.dim != nether && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                (lp.common.lv.dim() != nether && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game.enter_level(lp, nether).is_ok())
                     .expect("entered nether");
                 lp.common
@@ -976,7 +976,7 @@ mod tests {
                     )
                     .unwrap()
                     .expect("summoned in parked overworld");
-                assert_eq!(lp.common.lv.dim, nether);
+                assert_eq!(lp.common.lv.dim(), nether);
                 assert!(lp.common.lv.entities.mobs.is_empty());
                 assert!(
                     game.server
@@ -1007,9 +1007,9 @@ mod tests {
                     Err(LevelWriteError::Stale)
                 );
 
-                (lp.common.lv.dim != Dim::Overworld
+                (lp.common.lv.dim() != Dim::Overworld
                     && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+                .then_some(lp.common.lv.dim())
                 .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok())
                 .expect("entered Overworld");
                 assert_eq!(game.entity(lp, pig.id()), Some(pig));
@@ -1043,7 +1043,7 @@ mod departure_order_tests {
                         .mobs
                         .push(Mob::new(id, kind.clone(), Vec3::ZERO, 0.0));
                     game.server.natural_admission = Some(NaturalAdmission::Placed {
-                        level: lp.common.lv.dim,
+                        level: lp.common.lv.dim(),
                         id,
                         join: lp.common.lv.entities.mobs[0].core.join,
                     });

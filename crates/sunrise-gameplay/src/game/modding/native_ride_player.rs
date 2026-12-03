@@ -33,7 +33,7 @@ impl crate::game::ServerGame<'_> {
                 .filter(|&id| id != 0),
             Target::Guest(conn) => self
                 .command_guest(conn)
-                .filter(|g| g.dimension == lp.common.lv.dim.id())
+                .filter(|g| g.dimension == lp.common.lv.dim().id())
                 .map(|g| g.entity_id as u32),
             _ => None,
         }
@@ -281,7 +281,7 @@ impl crate::game::ServerGame<'_> {
             Target::Player => lp.common.pl.player.as_ref().map(|_| Target::Player),
             Target::Guest(conn) => self
                 .command_guest(conn)
-                .filter(|g| g.dimension == lp.common.lv.dim.id())
+                .filter(|g| g.dimension == lp.common.lv.dim().id())
                 .map(|_| Target::Guest(conn)),
             _ => None,
         }

@@ -167,7 +167,7 @@ fn removing_a_fake_player_drops_its_menu_owners() {
                 game, false,
             );
             game.server.next_entity = 100;
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let fake = game.fake_player(lp, level, 1234, "machine").unwrap();
             let conn = game
                 .server

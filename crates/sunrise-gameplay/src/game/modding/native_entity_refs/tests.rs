@@ -138,7 +138,7 @@ pub fn bind_acting_guest(
     let uuid = lp.pl.lan_acting_uuid.unwrap();
     let name = lp.pl.lan_acting_name.clone().unwrap();
     let at = lp.common.pl.player.as_ref().unwrap().position;
-    let dimension = lp.common.lv.dim.id().to_owned();
+    let dimension = lp.common.lv.dim().id().to_owned();
     game.server.next_entity = game.server.next_entity.max(id);
     game.lan_host(
         lp,

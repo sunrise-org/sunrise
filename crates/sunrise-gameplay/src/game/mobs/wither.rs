@@ -339,11 +339,12 @@ impl ServerGame<'_> {
                         let decision =
                             crate::game::entity_server::causer_decision!(lp; self, causing);
                         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
+                        let hit_dim = lp.common.lv.dim();
                         let (victim, lend) = crate::game::entity_server::victim_and_causer!(lp;
                             self, index, causing, decision
                         );
                         let hit = victim.damage(
-                            crate::game::entity_server::damage_level_of!(lp;
+                            crate::game::entity_server::damage_level_at!(hit_dim; lp;
                                 self,
                                 lp.pl.combat.0.attack(),
                                 &mut credit,

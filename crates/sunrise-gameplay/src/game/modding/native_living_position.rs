@@ -20,10 +20,10 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<bool> {
         let viewer = self.native_living_target(lp, living)?;
         let seen = self.native_entity_target(lp, target)?;
-        if self.target_level(lp, viewer) != lp.common.lv.dim {
+        if self.target_level(lp, viewer) != lp.common.lv.dim() {
             return None;
         }
-        if self.target_level(lp, seen) != lp.common.lv.dim {
+        if self.target_level(lp, seen) != lp.common.lv.dim() {
             return Some(false);
         }
         let feet = self.entity_position(lp, living.entity())?;
@@ -65,7 +65,7 @@ impl crate::game::ServerGame<'_> {
         let at = Vec3::new(at[0], at[1], at[2]);
         match self.native_living_target(lp, living) {
             Some(target @ (Target::Player | Target::Guest(_))) => {
-                if self.target_level(lp, target) != lp.common.lv.dim {
+                if self.target_level(lp, target) != lp.common.lv.dim() {
                     return false;
                 }
                 self.native_player_sleep_write(lp, target, |game, lp| {

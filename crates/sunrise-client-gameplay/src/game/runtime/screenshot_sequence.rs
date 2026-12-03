@@ -124,7 +124,7 @@ impl crate::game::ClientGame<'_> {
             "{:?}",
             (
                 (
-                    lp.common.lv.dim.id(),
+                    lp.common.lv.dim().id(),
                     lp.common.lv.world.game_time,
                     lp.common.lv.world.day_time
                 ),

@@ -76,7 +76,7 @@ pub(super) fn place(
     block: &str,
     pos: [i32; 3],
 ) -> BlockEntityRef {
-    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
     let state = game.pack.assets.registry.default_state(block).unwrap();
     assert!(
         game.level_set_block(lp, level, pos, state, BlockUpdateFlags::NONE)
@@ -137,12 +137,12 @@ fn each_level_answers_with_its_own_published_shape() {
         game.with_turn(|game, lp| {
             let pos = [2, 64, 2];
             let state = game.pack.assets.registry.default_state(BUS).unwrap();
-            let overworld = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let overworld = game.level(lp, lp.common.lv.dim().id()).unwrap();
             publish(game, lp, pos, shapes(&[HALF], &[SMALL]));
             assert!(
-                (lp.common.lv.dim != crate::game::Dim::Nether
+                (lp.common.lv.dim() != crate::game::Dim::Nether
                     && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+                .then_some(lp.common.lv.dim())
                 .filter(|_| game.enter_level(lp, crate::game::Dim::Nether).is_ok())
                 .is_some()
             );
@@ -151,7 +151,7 @@ fn each_level_answers_with_its_own_published_shape() {
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-            let nether = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let nether = game.level(lp, lp.common.lv.dim().id()).unwrap();
             publish(game, lp, pos, shapes(&[LOW], &[TALL]));
             for (level, collision, outline) in [(overworld, HALF, SMALL), (nether, LOW, TALL)] {
                 assert_eq!(
@@ -170,9 +170,9 @@ fn each_level_answers_with_its_own_published_shape() {
                 );
             }
             assert!(
-                (lp.common.lv.dim != crate::game::Dim::Overworld
+                (lp.common.lv.dim() != crate::game::Dim::Overworld
                     && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+                .then_some(lp.common.lv.dim())
                 .filter(|_| game.enter_level(lp, crate::game::Dim::Overworld).is_ok())
                 .is_some()
             );
@@ -236,7 +236,7 @@ fn collision_selection_and_support_read_the_published_shape() {
     with_bus(|game| {
         game.with_turn(|game, lp| {
             let pos = [2, 64, 2];
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let entity = place(game, lp, BUS, pos);
             let outline_hit =
                 |game: &sunrise_gameplay::game::ServerGame<'_>,
@@ -358,7 +358,7 @@ fn pathfinding_stands_on_the_published_collision_top() {
             let pos = [2, 64, 2];
             let entity = place(game, lp, BUS, pos);
             // Unflagged controls: stone and a vanilla bottom slab keep their own tops.
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             for (block, x) in [("minecraft:stone", 5), ("minecraft:oak_slab", 6)] {
                 let state = game.pack.assets.registry.default_state(block).unwrap();
                 assert!(
@@ -435,7 +435,7 @@ fn a_published_shape_stands_over_a_dynamic_template_and_takes_its_offset() {
     }
     with_bus(|game| {
         game.with_turn(|game, lp| {
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             // Before the first publish and once cleared, the dynamic shape is refused again.
             let down =
                 |game: &sunrise_gameplay::game::ServerGame<'_>,
@@ -524,7 +524,7 @@ fn inherited_published_outline_hits_at_the_template_column() {
             // Vanilla's XZ column offset at (1, 2) is (-0.1166666597, -0.1833333299).
             let x = 1.3833333402872086;
             let z = 2.3166666701436043;
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let ray = |mode| {
                 found(game.level_clip(
                     lp,
@@ -558,7 +558,7 @@ fn an_aborted_publish_restores_the_shape_and_notifies_the_neighbours() {
         game.with_turn(|game, lp| {
             let pos = [2, 64, 2];
             let state = game.pack.assets.registry.default_state(BUS).unwrap();
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             publish(game, lp, pos, shapes(&[HALF], &[SMALL]));
             let water = game
                 .pack

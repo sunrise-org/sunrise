@@ -1339,7 +1339,7 @@ fn local_player_here(game: &ServerGame<'_>, lp: &crate::game::server_side::Serve
         .local_player
         .location()
         .map_or(game.server.level_pass.last, |location| {
-            location.owner.dimension == lp.common.lv.dim.key()
+            location.owner.dimension == lp.common.lv.dim().key()
         })
 }
 
@@ -1347,7 +1347,7 @@ fn level_guests<'a>(
     game: &'a ServerGame<'_>,
     lp: &crate::game::server_side::ServerTurn,
 ) -> impl Iterator<Item = &'a sunrise_sim::lan::guest::Guest> {
-    let dim = lp.common.lv.dim.id();
+    let dim = lp.common.lv.dim().id();
     game.server
         .lan
         .iter()

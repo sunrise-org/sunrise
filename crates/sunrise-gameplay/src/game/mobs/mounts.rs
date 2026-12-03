@@ -1011,6 +1011,7 @@ impl ServerGame<'_> {
             let fall = sunrise_sim::mobs::living::PassengerFall { distance, modifier };
             let mut resume = None;
             let mut events = Vec::new();
+            let hit_dim = lp.common.lv.dim();
             while let Some(i) = self.common.mob_index.find(&lp.common.lv.entities.mobs, id) {
                 let rider = &mut lp.common.lv.entities.mobs[i];
                 if rider.core.join != join
@@ -1019,7 +1020,7 @@ impl ServerGame<'_> {
                 {
                     break;
                 }
-                let level = crate::game::entity_server::damage_level_of!(lp;
+                let level = crate::game::entity_server::damage_level_at!(hit_dim; lp;
                     self,
                     &sunrise_sim::health::NO_ATTACK,
                     no_push,

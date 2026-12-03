@@ -65,7 +65,7 @@ pub(crate) mod tests {
             lp.common.lv.entities.orbs.push(mk_orb(40));
             lp.common.lv.entities.orbs.push(mk_orb(41));
             let overworld = game
-                .level(lp, lp.common.lv.dim.id())
+                .level(lp, lp.common.lv.dim().id())
                 .expect("active overworld handle");
             let visit_ids = |game: &sunrise_gameplay::game::ServerGame<'_>,
                              lp: &sunrise_gameplay::game::server_side::ServerTurn,
@@ -144,9 +144,9 @@ pub(crate) mod tests {
 
             // Park the overworld by switching to the Nether: the overworld handle still visits,
             // narrows, reads and mutates its parked orbs.
-            (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+            (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Nether
                 && !game.common.options.execution_role.is_client())
-            .then_some(lp.common.lv.dim)
+            .then_some(lp.common.lv.dim())
             .filter(|_| {
                 game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                     .is_ok()
@@ -373,7 +373,7 @@ pub(crate) mod tests {
                     sunrise_gameplay::game::server_side::native_item_places::tests::open_to_lan(
                         game, lp,
                     );
-                    let here = lp.common.lv.dim.id();
+                    let here = lp.common.lv.dim().id();
                     let watch = |kind, chunk| ChunkWatch {
                         kind,
                         uuid: 127,
@@ -1098,7 +1098,7 @@ pub(crate) mod fake_action_tests {
                     Some(ItemStack::new("minecraft:emerald", 4))
                 );
                 assert!(guest.sneaking && guest.motion.as_ref().unwrap().shift_key_down);
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert_eq!(game.fake_player(lp, level, 2, "fake"), Some(player));
                 // The original cooldown is still in force, not the temporary action's timer.
                 assert!(
@@ -1423,7 +1423,7 @@ pub(crate) mod fake_action_tests {
                 sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                     game.with_turn(|game, lp| {
                         let (first, ..) = fake(game, lp, None, 0);
-                        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                         let mut players = vec![first];
                         for i in 1..count {
                             players.push(
@@ -1550,7 +1550,7 @@ pub(crate) mod player_rule_tests {
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     ) {
-        let level = lp.common.lv.dim.id().to_owned();
+        let level = lp.common.lv.dim().id().to_owned();
         game.server
             .lan
             .as_mut()

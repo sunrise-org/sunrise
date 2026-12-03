@@ -148,7 +148,7 @@ impl crate::game::ServerGame<'_> {
             respawn_point: lp
                 .pl
                 .respawn_config
-                .filter(|c| self.anchor_works(lp) && c.dim == lp.common.lv.dim)
+                .filter(|c| self.anchor_works(lp) && c.dim == lp.common.lv.dim())
                 .map(|c| BlockPos::new(c.pos[0], c.pos[1], c.pos[2])),
         }
     }
@@ -270,7 +270,7 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> Option<mod_api::LevelRef> {
-        self.level(lp, lp.common.lv.dim.id())
+        self.level(lp, lp.common.lv.dim().id())
     }
 }
 

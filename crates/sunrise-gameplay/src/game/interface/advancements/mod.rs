@@ -72,7 +72,7 @@ impl adv::World for View<'_, '_> {
         self.0.server.fns.0.store.predicates.get(id)
     }
     fn dimension(&self) -> &str {
-        self.1.common.lv.dim.id()
+        self.1.common.lv.dim().id()
     }
     /// `WeatherCheck.test`'s level queries, using dimension-aware effective levels.
     fn weather(&self) -> (bool, bool) {
@@ -598,7 +598,7 @@ impl crate::game::ServerGame<'_> {
             &own.recipe_book.recipes,
         );
         // Vehicle and sight queries below use the installed level's entities.
-        let here = boxes.server.parked_in == Some(lp.common.lv.dim);
+        let here = boxes.server.parked_in == Some(lp.common.lv.dim());
         let mut view = self.player_entity_from(
             lp,
             PlayerEntityState {
@@ -1803,7 +1803,7 @@ impl crate::game::ServerGame<'_> {
         }
         // Back in the Overworld from the Nether: measured from where it was entered.
         if let Some(start) = lp.common.pl.adv_marks.nether
-            && lp.common.lv.dim == Dim::Overworld
+            && lp.common.lv.dim() == Dim::Overworld
         {
             lp.common.pl.adv_marks.nether = None;
             self.trigger_distance(lp, "minecraft:nether_travel", start);
@@ -2539,7 +2539,7 @@ impl crate::game::ServerGame<'_> {
         let Some(state) = state.and_then(|state| registry.state(state)) else {
             log::error!(
                 "{}: {name} could not read the block at {pos:?}",
-                lp.common.lv.dim.id()
+                lp.common.lv.dim().id()
             );
             return Err(mod_api::TriggerCriterionError::BlockUnavailable);
         };

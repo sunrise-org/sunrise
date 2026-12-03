@@ -82,7 +82,7 @@ impl crate::game::ServerGame<'_> {
             .lan
             .as_ref()
             .and_then(|host| host.hub.guest(conn))
-            .is_none_or(|g| g.dimension == lp.common.lv.dim.id())
+            .is_none_or(|g| g.dimension == lp.common.lv.dim().id())
     }
     /// Discard state belonging to an already removed connectionless guest.
     pub(in crate::game) fn cleanup_fake_player(
@@ -761,7 +761,7 @@ impl crate::game::ServerGame<'_> {
                     let g = self.command_guest(conn)?;
                     Dim::from_id(&g.dimension).key()
                 }
-                None => lp.common.lv.dim.key(),
+                None => lp.common.lv.dim().key(),
             };
             return Some(dim);
         }
@@ -777,7 +777,7 @@ impl crate::game::ServerGame<'_> {
                 .map(sunrise_sim::lan::playerdata::ints_uuid)
                 == Some(player.uuid())
         {
-            return Some(lp.common.lv.dim.key());
+            return Some(lp.common.lv.dim().key());
         }
         None
     }
@@ -1081,7 +1081,7 @@ impl crate::game::ServerGame<'_> {
         if changes.is_empty() {
             return;
         }
-        let Some(level) = self.level(lp, lp.common.lv.dim.id()) else {
+        let Some(level) = self.level(lp, lp.common.lv.dim().id()) else {
             return;
         };
         let told = |level| match level {
@@ -1747,7 +1747,7 @@ impl crate::game::ServerGame<'_> {
         let id = entity.id();
         let target = super::commands::Target::Orb(id);
         if let Some(orb) = lp.common.lv.entities.orbs.iter().find(|o| o.core.id == id) {
-            return if self.resident_source_target_visible(lp, lp.common.lv.dim.key(), target) {
+            return if self.resident_source_target_visible(lp, lp.common.lv.dim().key(), target) {
                 Ok(orb)
             } else {
                 Err(LevelReadError::Stale)
@@ -1782,7 +1782,7 @@ impl crate::game::ServerGame<'_> {
         let id = entity.id();
         let target = super::commands::Target::Orb(id);
         if lp.common.lv.entities.orbs.iter().any(|o| o.core.id == id) {
-            if !self.resident_source_target_visible(lp, lp.common.lv.dim.key(), target) {
+            if !self.resident_source_target_visible(lp, lp.common.lv.dim().key(), target) {
                 return Err(ExperienceOrbWriteError::Stale);
             }
             return lp
@@ -1849,7 +1849,7 @@ impl crate::game::ServerGame<'_> {
         let (min, max) = ordered_box(min, max).ok_or(LevelReadError::Unavailable)?;
         let epoch = level.epoch();
         let dimension = level.dimension();
-        let orbs = if dimension == lp.common.lv.dim.key() {
+        let orbs = if dimension == lp.common.lv.dim().key() {
             &lp.common.lv.entities.orbs
         } else {
             &self
@@ -1959,7 +1959,7 @@ impl crate::game::ServerGame<'_> {
                 .lan
                 .as_ref()?
                 .hub
-                .holder_guest(uuid, lp.common.lv.dim.id())
+                .holder_guest(uuid, lp.common.lv.dim().id())
         })
     }
 
@@ -2238,7 +2238,7 @@ impl crate::game::ServerGame<'_> {
         level: LevelRef,
     ) -> Option<&'a [sunrise_sim::mobs::Mob]> {
         let dimension = level.dimension();
-        if dimension == lp.common.lv.dim.key() {
+        if dimension == lp.common.lv.dim().key() {
             Some(&lp.common.lv.entities.mobs)
         } else {
             self.server

@@ -28,7 +28,7 @@ mod nested_spawn_tests {
                 }
                 let journal = Journal::default();
                 let owner = Owner {
-                    dimension: lp.common.lv.dim.key(),
+                    dimension: lp.common.lv.dim().key(),
                     kind: Kind::Projectile,
                 };
                 lp.common

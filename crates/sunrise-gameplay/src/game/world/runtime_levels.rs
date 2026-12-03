@@ -926,7 +926,7 @@ impl crate::game::ServerGame<'_> {
             || !self.arrival_chunks(dim).is_empty()
             || (self.common.options.dedicated.is_none()
                 && lp.common.pl.player.is_some()
-                && lp.common.lv.dim == dim)
+                && lp.common.lv.dim() == dim)
     }
 
     /// A handle to the server level `key`, of the generation it is open with.
@@ -1007,7 +1007,7 @@ impl crate::game::ServerGame<'_> {
         }
         let mut parked = self.open_runtime_level(lp, dim)?;
         parked.lv.world.game_time = lp.common.lv.world.game_time;
-        self.server.levels.0.park(dim, *parked);
+        self.server.levels.0.park(*parked);
         self.server.levels.0.runtime.mark_open(id);
         self.native_level_opened(lp, dim);
         self.validate_mod_chunk_tickets(lp, dim);
@@ -1024,15 +1024,15 @@ impl crate::game::ServerGame<'_> {
             return Err("a player came in".into());
         }
         // The level in place is parked by leaving it; the Overworld is always there to enter.
-        let back = lp.common.lv.dim;
-        if lp.common.lv.dim == dim {
+        let back = lp.common.lv.dim();
+        if lp.common.lv.dim() == dim {
             self.enter_level(lp, Dim::Overworld)?;
         }
         if self.server.levels.0.is_parked(dim)
             && let Err(why) = self.close_parked_level(lp, dim)
         {
             // The level stays as it was, and in place if it was.
-            if lp.common.lv.dim != back {
+            if lp.common.lv.dim() != back {
                 self.enter_level(lp, back)?;
             }
             return Err(why);

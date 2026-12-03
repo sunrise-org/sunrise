@@ -34,12 +34,12 @@ impl ServerGame<'_> {
             .0
             .explosion_source);
         let mut entities = self
-            .level(lp, lp.common.lv.dim.id())
+            .level(lp, lp.common.lv.dim().id())
             .and_then(|level| self.level_entities_in(lp, level, min, max))
             .unwrap_or_default();
         entities.retain(|entity| Some(entity.id()) != source);
         self.append_blast_specials(lp, &mut entities, source, min, max);
-        let dimension = lp.common.lv.dim.id();
+        let dimension = lp.common.lv.dim().id();
         self.native_explosion_detonate(lp, dimension, center, blocks, &mut entities);
         entities.retain(|entity| self.native_entity_target(lp, *entity).is_some());
         lp.pl.combat.0.blast_hit_ids = entities.iter().map(|entity| entity.id()).collect();

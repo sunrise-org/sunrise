@@ -27,7 +27,7 @@ impl crate::game::ServerGame<'_> {
             .lan
             .iter()
             .flat_map(|host| host.hub.guests.iter())
-            .filter(|guest| guest.placed && guest.dimension == lp.common.lv.dim.id())
+            .filter(|guest| guest.placed && guest.dimension == lp.common.lv.dim().id())
             .filter_map(|guest| guest.vehicle)
             .chain(riding)
             .filter_map(|vehicle| self.riding_root(lp, vehicle))
@@ -57,7 +57,7 @@ impl crate::game::ServerGame<'_> {
             )
             .collect();
         #[cfg(feature = "state-digest")]
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         lp.common.lv.entities.boats.retain(|b| {
             let keep = !gone(b.core.position) || ridden_roots.contains(&b.core.id);
             if !keep {

@@ -51,7 +51,7 @@ pub(super) fn with_integrated_pair_at(
                     }
                     let mut saved = server.level.clone();
                     saved.position = Some(position);
-                    saved.dimension = lp2.common.lv.dim.id().to_owned();
+                    saved.dimension = lp2.common.lv.dim().id().to_owned();
                     saved.player_extra = Some(saved.player_tag(server.res.items()));
                     lp2.lv
                         .chunk_ticking

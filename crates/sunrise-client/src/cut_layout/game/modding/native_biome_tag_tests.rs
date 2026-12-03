@@ -6,7 +6,7 @@ fn biome_tag_forwarder_distinguishes_unknown_tags_from_unknown_biomes() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             game.install_live_features();
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             assert_eq!(
                 game.level_biome_in_tag(lp, level, "minecraft:plains", "carry:undefined"),
                 Some(false)

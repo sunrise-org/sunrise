@@ -15,7 +15,7 @@ pub(crate) fn dropped(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) -> [usize; 2] {
-    let here = lp.common.lv.dim;
+    let here = lp.common.lv.dim();
     let overworld = lp.common.lv.entities.dropped.len();
     game.enter_level(lp, Dim::Nether).unwrap();
     let nether = lp.common.lv.entities.dropped.len();
@@ -126,7 +126,7 @@ fn a_give_that_fits_plays_pickup_in_the_players_level() {
             let given = host.transaction(|host, _| Ok::<_, ()>(player.give_stack(host, diamond)));
             assert_eq!(given, Ok(Ok(None)));
             assert_eq!(diamonds(game, 13), 1);
-            assert_eq!(lp.common.lv.dim, Dim::Overworld);
+            assert_eq!(lp.common.lv.dim(), Dim::Overworld);
             game.lan_broadcast_effects(lp);
 
             let pickups = |rx: mpsc::Receiver<Out>| {
@@ -285,7 +285,7 @@ fn a_give_to_a_player_in_another_level_drops_overflow_there() {
                     assert_eq!(given, Ok(None), "{case}");
                     assert_eq!(diamonds(game, conn), 64, "{case}");
                     assert_eq!(
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         Dim::Overworld,
                         "{case}: hook level restored"
                     );
@@ -396,7 +396,7 @@ fn a_give_to_a_borrowed_player_drops_in_their_level() {
                     .unwrap();
                 assert_eq!(given, Ok(None));
                 assert_eq!(thrown, Ok(Some(diamond)));
-                assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                 assert_eq!(dropped(game, lp), [overworld_before, nether_before + 1]);
             });
             game.enter_level(lp, Dim::Nether).unwrap();
@@ -465,7 +465,7 @@ fn a_give_command_in_a_transaction_for_a_borrowed_player_lands_in_their_level() 
                     }),
                     "{case}"
                 );
-                assert_eq!(lp.common.lv.dim, Dim::Overworld, "{case}");
+                assert_eq!(lp.common.lv.dim(), Dim::Overworld, "{case}");
                 assert_eq!(diamonds(game, 13), 0, "{case}: the inventory is full");
                 if commit {
                     assert_eq!(dropped(game, lp), [before[0], before[1] + 1], "{case}");
@@ -707,7 +707,7 @@ fn give_to_oneself_under_execute_in_another_level_drops_in_the_players_level() {
                 told.map(|t| t.1.iter().map(|l| l.plain()).collect::<Vec<_>>())
             );
             assert_eq!(
-                lp.common.lv.dim,
+                lp.common.lv.dim(),
                 Dim::Overworld,
                 "the command's own level is back"
             );

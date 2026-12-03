@@ -174,9 +174,10 @@ impl ServerGame<'_> {
                     let invulnerable = m.invulnerable_flag;
                     let plan = self.prepare_knockback_credit(lp, mob_id as i32, attacker, &attack);
                     let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
+                    let hit_dim = lp.common.lv.dim();
                     let m = &mut lp.common.lv.entities.mobs[index];
                     m.damage(
-                        crate::game::server_side::entity_server::damage_level_of!(lp;
+                        crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                             self,
                             &attack,
                             &mut credit,

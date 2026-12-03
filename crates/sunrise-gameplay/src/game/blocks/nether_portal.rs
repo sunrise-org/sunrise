@@ -387,7 +387,7 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> BorderBounds {
-        self.border_bounds_of(lp, lp.common.lv.dim)
+        self.border_bounds_of(lp, lp.common.lv.dim())
     }
     /// The extent of `dim`'s own border (`ServerLevel.getWorldBorder`), the level in place or a
     /// parked one.
@@ -396,7 +396,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         dim: Dim,
     ) -> BorderBounds {
-        let border = if dim == lp.common.lv.dim {
+        let border = if dim == lp.common.lv.dim() {
             &lp.common.lv.border
         } else {
             self.server
@@ -413,7 +413,7 @@ impl crate::game::ServerGame<'_> {
         lp: &'a crate::game::server_side::ServerTurn,
     ) -> PortalSide<'a> {
         PortalSide {
-            dim: lp.common.lv.dim,
+            dim: lp.common.lv.dim(),
             world: &lp.common.lv.world,
             border: &lp.common.lv.border,
         }
@@ -425,7 +425,7 @@ impl crate::game::ServerGame<'_> {
         lp: &'a crate::game::server_side::ServerTurn,
         dim: Dim,
     ) -> Option<PortalSide<'a>> {
-        if dim == lp.common.lv.dim {
+        if dim == lp.common.lv.dim() {
             return Some(self.in_place_side(lp));
         }
         Some(PortalSide {
@@ -557,7 +557,7 @@ impl crate::game::ServerGame<'_> {
             })
         });
         Plan::end_portal(
-            lp.common.lv.dim,
+            lp.common.lv.dim(),
             self.world_spawn_level(),
             BlockPos::new(spawn[0], spawn[1], spawn[2]),
             width,
@@ -682,7 +682,7 @@ impl crate::game::ServerGame<'_> {
         if let Some((found, rectangle)) = self.find_exit_portal(lp, plan) {
             // NetherPortalBlock.getExitPortal: the ticket goes on the chunk
             // of the portal found.
-            if let Some(level) = LevelId::loaded(lp, self, lp.common.lv.dim) {
+            if let Some(level) = LevelId::loaded(lp, self, lp.common.lv.dim()) {
                 self.place_portal_ticket(lp, level, (found.x >> 4, found.z >> 4));
             }
             return Some(rectangle);
@@ -692,7 +692,7 @@ impl crate::game::ServerGame<'_> {
             // A portal built for the entity: the ticket goes on the chunk it
             // arrives in (`TeleportTransition.PLACE_PORTAL_TICKET`).
             let (at, _) = self.arrival(lp, plan, exit);
-            if let Some(level) = LevelId::loaded(lp, self, lp.common.lv.dim) {
+            if let Some(level) = LevelId::loaded(lp, self, lp.common.lv.dim()) {
                 self.place_portal_ticket(lp, level, Self::chunk_of(at));
             }
         }
@@ -952,7 +952,7 @@ impl crate::game::ServerGame<'_> {
                 self.server
                     .portals
                     .carrying
-                    .push((lp.common.lv.dim, id, entry));
+                    .push((lp.common.lv.dim(), id, entry));
             } else {
                 self.send_through_portal(lp, id, entry);
             }
@@ -1720,7 +1720,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 if let Some(kind) = kind {
                     crate::game::state_transcript::record_departure(
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         id,
                         kind,
                         Some("changed_dimension"),
@@ -1893,7 +1893,7 @@ impl crate::game::ServerGame<'_> {
             List::Tnt => {
                 lp.common.lv.entities.tnts.remove(i);
                 crate::game::record_departure!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     id,
                     "minecraft:tnt",
                     Some("changed_dimension")
@@ -1903,7 +1903,7 @@ impl crate::game::ServerGame<'_> {
             List::Trident => {
                 lp.common.lv.entities.tridents.remove(i);
                 crate::game::record_departure!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     id,
                     "minecraft:trident",
                     Some("changed_dimension")
@@ -1913,7 +1913,7 @@ impl crate::game::ServerGame<'_> {
             List::Rocket => {
                 lp.common.lv.entities.rockets.remove(i);
                 crate::game::record_departure!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     id,
                     "minecraft:firework_rocket",
                     Some("changed_dimension")
@@ -1923,7 +1923,7 @@ impl crate::game::ServerGame<'_> {
             List::Orb => {
                 lp.common.lv.entities.orbs.remove(i);
                 crate::game::record_departure!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     id,
                     "minecraft:experience_orb",
                     Some("changed_dimension")
@@ -1935,7 +1935,7 @@ impl crate::game::ServerGame<'_> {
                 let kind = lp.common.lv.entities.projectiles[i].entity_type();
                 lp.common.lv.entities.projectiles.remove(i);
                 crate::game::record_departure!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     id,
                     kind,
                     Some("changed_dimension")
@@ -2089,7 +2089,7 @@ impl crate::game::ServerGame<'_> {
             {
                 c.insert("PortalCooldown".into(), Tag::Int(cooldown));
             }
-            self.native_entity_portal(lp, lp.common.lv.dim.id(), id, [entry.x, entry.y, entry.z]);
+            self.native_entity_portal(lp, lp.common.lv.dim().id(), id, [entry.x, entry.y, entry.z]);
         }
     }
 
@@ -2143,7 +2143,7 @@ impl crate::game::ServerGame<'_> {
         while i < self.server.portals.arrivals.len() {
             let plan = self.server.portals.arrivals[i].plan;
             let (cx, cz) = (plan.approximate.x >> 4, plan.approximate.z >> 4);
-            let ready = plan.dim == lp.common.lv.dim
+            let ready = plan.dim == lp.common.lv.dim()
                 && (-1..=1).all(|dz| (-1..=1).all(|dx| lp.lv.streaming.is_lit(cx + dx, cz + dz)));
             if !ready {
                 i += 1;
@@ -2163,7 +2163,7 @@ impl crate::game::ServerGame<'_> {
                 // Relative.DELTA: the motion is kept.
                 let at = self.end_portal_exit(lp, &plan);
                 // EndPortalBlock.getPortalDestination: PLACE_PORTAL_TICKET.
-                if let Some(level) = LevelId::loaded(lp, self, lp.common.lv.dim) {
+                if let Some(level) = LevelId::loaded(lp, self, lp.common.lv.dim()) {
                     self.place_portal_ticket(lp, level, Self::chunk_of(at));
                 }
                 let turn = end_portal_rotation(
@@ -2189,7 +2189,7 @@ impl crate::game::ServerGame<'_> {
                 let key = Self::chunk_of(at);
                 if self.restore_vehicle_tree_state(lp, tag, state).is_some() {
                     self.native_joins_flush(lp, false, 0);
-                    self.native_entities_load(lp, lp.common.lv.dim.id(), [key.0, key.1], 1);
+                    self.native_entities_load(lp, lp.common.lv.dim().id(), [key.0, key.1], 1);
                 }
                 continue;
             }
@@ -2206,12 +2206,12 @@ impl crate::game::ServerGame<'_> {
             let key = ((at.x.floor() as i32) >> 4, (at.z.floor() as i32) >> 4);
             if let Some(TransferredArrivalState::Entity(state)) = transferred {
                 self.spawn_teleported_entity(lp, key, tag, Some(state));
-                self.native_entities_load(lp, lp.common.lv.dim.id(), [key.0, key.1], 1);
+                self.native_entities_load(lp, lp.common.lv.dim().id(), [key.0, key.1], 1);
                 continue;
             }
             if immediate {
                 self.spawn_teleported_entity(lp, key, tag, None);
-                self.native_entities_load(lp, lp.common.lv.dim.id(), [key.0, key.1], 1);
+                self.native_entities_load(lp, lp.common.lv.dim().id(), [key.0, key.1], 1);
                 continue;
             }
             match lp
@@ -2769,7 +2769,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         at: [i32; 3],
     ) -> Result<bool> {
-        if !matches!(lp.common.lv.dim, Dim::Overworld | Dim::Nether) {
+        if !matches!(lp.common.lv.dim(), Dim::Overworld | Dim::Nether) {
             return Ok(false);
         }
         for x_axis in [true, false] {

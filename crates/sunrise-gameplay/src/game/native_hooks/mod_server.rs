@@ -234,6 +234,7 @@ impl crate::game::ServerGame<'_> {
             .position(|m| m.core.id as i32 == entity);
         // The Post record exists only for a Post subscriber, and names an attacker only if the hit
         // lent one: it carries the setup's decision.
+        let hit_dim = lp.common.lv.dim();
         let lend_mob = original_lend
             .and_then(|id| {
                 lp.common
@@ -305,7 +306,7 @@ impl crate::game::ServerGame<'_> {
             });
             (victim, lend)
         };
-        let level = crate::game::server_side::entity_server::damage_level_of!(lp;
+        let level = crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
             self,
             &sunrise_sim::health::NO_ATTACK,
             no_push,
@@ -452,7 +453,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         self.fire_pending_block_entity_data_loads(lp);
         let loaded = std::mem::take(&mut lp.common.lv.world.loaded_chunks);
-        let dimension = lp.common.lv.dim.id();
+        let dimension = lp.common.lv.dim().id();
         for (x, z, new) in loaded {
             self.native_chunk_load(lp, dimension, [x, z], new);
         }
@@ -462,7 +463,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         unloaded: &[std::sync::Arc<sunrise_level::chunk::Chunk>],
     ) {
-        let dimension = lp.common.lv.dim.id();
+        let dimension = lp.common.lv.dim().id();
         for chunk in unloaded {
             self.native_chunk_and_block_entities_unload(lp, dimension, [chunk.x, chunk.z]);
         }
@@ -522,7 +523,7 @@ impl crate::game::ServerGame<'_> {
                 Pending::Landed(landed) => (landed.state, landed.position),
                 Pending::MinecartPass(pass) => (pass.state, pass.position),
             };
-            let Some(level) = self.level(lp, lp.common.lv.dim.id()) else {
+            let Some(level) = self.level(lp, lp.common.lv.dim().id()) else {
                 continue;
             };
             if self.level_block_state(lp, level, [pos.x, pos.y, pos.z]) != Some(state) {
@@ -654,14 +655,14 @@ impl crate::game::ServerGame<'_> {
             // The block revision and journal epoch cover supporting blocks and
             // block-entity shapes without tracing ordinary reads.
             let level = (
-                lp.common.lv.dim,
+                lp.common.lv.dim(),
                 lp.common.lv.world.revision,
                 self.common.transactions.writes(),
             );
             if self.placement_canceled(lp, placer, preview.pos, preview.state, against, extra)
                 || level
                     != (
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         lp.common.lv.world.revision,
                         self.common.transactions.writes(),
                     )

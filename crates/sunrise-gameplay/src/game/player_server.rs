@@ -265,7 +265,7 @@ impl crate::game::ServerGame<'_> {
         let _ = self.common.resident_entities.local_player.bind(
             &journal,
             Owner {
-                dimension: lp.common.lv.dim.key(),
+                dimension: lp.common.lv.dim().key(),
                 kind: Kind::Player,
             },
             id,
@@ -835,7 +835,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<LevelRef> {
         let epoch = self.common.native_lifecycle.epoch()?;
         let closed = self.server.levels.0.closed_shell;
-        let dim = std::iter::once(lp.common.lv.dim)
+        let dim = std::iter::once(lp.common.lv.dim())
             .chain(self.server.levels.0.parked_dims())
             .filter(|d| closed != Some(*d))
             .find(|d| d.id() == dimension)?;
@@ -848,7 +848,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<LevelRef> {
         Some(self.level_ref(
             self.common.native_lifecycle.epoch()?,
-            lp.common.lv.dim.key(),
+            lp.common.lv.dim().key(),
         ))
     }
 

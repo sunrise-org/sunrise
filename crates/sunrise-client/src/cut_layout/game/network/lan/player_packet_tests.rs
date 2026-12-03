@@ -64,7 +64,7 @@ fn join(
         START,
         2,
     );
-    guest.dimension = lp.common.lv.dim.id().to_owned();
+    guest.dimension = lp.common.lv.dim().id().to_owned();
     guest.placed = true;
     guest.loaded = loaded;
     guest.load_timeout = if loaded { 0 } else { 60 };
@@ -80,7 +80,7 @@ fn packet_tick(
     conn: u32,
     packets: impl IntoIterator<Item = S>,
 ) {
-    let back = lp.common.lv.dim;
+    let back = lp.common.lv.dim();
     let level = Dim::from_id(&guest(game, conn).dimension);
     game.enter_level(lp, level).unwrap();
     game.server
@@ -99,7 +99,8 @@ fn packet_tick(
     game.server.level_pass = Default::default();
     game.tick_lan_packets(lp);
     assert_eq!(
-        lp.common.lv.dim, level,
+        lp.common.lv.dim(),
+        level,
         "packet pass did not restore its source level"
     );
     guest(game, conn).sender.flush();
@@ -435,7 +436,7 @@ fn spectate(
         (90u128, Dim::Overworld, "overworld", 6.25),
         (10, Dim::Nether, "the_nether", 8.25),
     ] {
-        let from = lp.common.lv.dim;
+        let from = lp.common.lv.dim();
         game.enter_level(lp, dim).unwrap();
         assert!(game.as_console(lp, |g, lp| g.run_command(
             lp,
@@ -464,7 +465,7 @@ fn spectate(
             "summon item_frame 7.5 100.5 3.5 {UUID:[I;0,0,0,12],block_pos:[I;7,100,3],Facing:1b,Fixed:1b}",
         ),
     ] {
-        let from = lp.common.lv.dim;
+        let from = lp.common.lv.dim();
         game.enter_level(lp, dim).unwrap();
         assert!(game.as_console(lp, |g, lp| g.run_command(lp, command)));
         game.enter_level(lp, from).unwrap();

@@ -92,7 +92,7 @@ mod tests {
                     game.server.cat.next_tick, 4,
                     "no listener: vanilla's cat spawner ticks"
                 );
-                let builtins: Vec<_> = game.creatures.custom_spawners[&lp.common.lv.dim]
+                let builtins: Vec<_> = game.creatures.custom_spawners[&lp.common.lv.dim()]
                     .builtins()
                     .collect();
                 assert_eq!(
@@ -410,8 +410,8 @@ mod tests {
         mod_platform::testing::with_mods(mods.into(), || {
             with_game(|game| {
                 game.with_turn(|game, lp| {
-                    game.init_custom_spawners(lp, lp.common.lv.dim);
-                    let list = &game.creatures.custom_spawners[&lp.common.lv.dim];
+                    game.init_custom_spawners(lp, lp.common.lv.dim());
+                    let list = &game.creatures.custom_spawners[&lp.common.lv.dim()];
                     assert_eq!(
                         list.len(),
                         6,

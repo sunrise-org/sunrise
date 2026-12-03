@@ -258,7 +258,7 @@ fn with_joined_data_map_pair(
                                 }
                                 let mut saved = server.level.clone();
                                 saved.position = Some([0.5, 64.0, 0.5]);
-                                saved.dimension = slp.common.lv.dim.id().to_owned();
+                                saved.dimension = slp.common.lv.dim().id().to_owned();
                                 saved.player_extra = Some(saved.player_tag(server.res.items()));
                                 slp.lv
                                     .chunk_ticking

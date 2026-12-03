@@ -85,7 +85,7 @@ mod tests {
                                     .registry
                                     .default_state("minecraft:sand")
                                     .unwrap();
-                                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                                 for x in 0..6 {
                                     assert!(
                                         game.level_spawn_falling_block(

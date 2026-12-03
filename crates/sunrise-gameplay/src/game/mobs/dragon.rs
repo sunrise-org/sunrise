@@ -1182,7 +1182,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Vec<u128> {
         let near =
             |p: [f64; 3]| p[0].powi(2) + (p[1] - 128.0).powi(2) + p[2].powi(2) <= 192.0 * 192.0;
-        let host = (level == lp.common.lv.dim)
+        let host = (level == lp.common.lv.dim())
             .then_some(lp.common.pl.player.as_ref())
             .flatten()
             .filter(|p| {
@@ -1249,7 +1249,7 @@ impl crate::game::ServerGame<'_> {
         let mut canceled = false;
         if mod_api::__private::listened(mod_api::HookId::DragonFightTick) {
             let handle = self.level_ref(self.lend_epoch(), level.key());
-            if level == lp.common.lv.dim {
+            if level == lp.common.lv.dim() {
                 self.native_dragon_fight_tick(lp, handle, &mut canceled);
             } else {
                 // The hook's writes need the fight's level in place.
@@ -1273,7 +1273,7 @@ impl crate::game::ServerGame<'_> {
     /// `EnderDragonFight.tick`, before the level ticks its entities.
     pub fn tick_fight(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         self.load_fight(lp);
-        let canceled = !self.fight_tick_start(lp, lp.common.lv.dim);
+        let canceled = !self.fight_tick_start(lp, lp.common.lv.dim());
         if !self.arena_loaded(lp) {
             return;
         }
@@ -1317,7 +1317,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn fight_level(&self, lp: &crate::game::server_side::ServerTurn) -> mod_api::LevelRef {
-        self.level_ref(self.lend_epoch(), lp.common.lv.dim.key())
+        self.level_ref(self.lend_epoch(), lp.common.lv.dim().key())
     }
 
     pub fn assign_dragon_and_crystal_ids(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
@@ -1421,7 +1421,7 @@ impl crate::game::ServerGame<'_> {
             .flatten();
         for i in 0..lp.common.lv.entities.crystals.len() {
             crate::game::record_turn!(
-                lp.common.lv.dim,
+                lp.common.lv.dim(),
                 lp.common.lv.entities.crystals[i].id,
                 "minecraft:end_crystal",
                 None
@@ -1459,7 +1459,7 @@ impl crate::game::ServerGame<'_> {
         }
         let c = lp.common.lv.entities.crystals.remove(index);
         crate::game::record_departure!(
-            lp.common.lv.dim,
+            lp.common.lv.dim(),
             c.id,
             "minecraft:end_crystal",
             Some("killed")
@@ -1900,10 +1900,11 @@ impl crate::game::ServerGame<'_> {
             // Before the hook, this command treated an otherwise valid fire
             // hit as accepted while the dragon's fire immunity absorbed it.
             if is_fire(kind) && !saved {
+                let hit_dim = lp.common.lv.dim();
                 let Some(d) = lp.common.lv.entities.dragon.as_mut().filter(|d| d.id == id) else {
                     return false;
                 };
-                let level = super::entity_server::damage_level_of!(lp;
+                let level = super::entity_server::damage_level_at!(hit_dim; lp;
                     self,
                     lp.pl.combat.0.attack(),
                     no_push,
@@ -2196,7 +2197,7 @@ impl crate::game::ServerGame<'_> {
             from,
             resistance: self.dragon_knockback_resistance(lp),
         });
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         let (id, join, DragonHurt { hurt, lethal }) = {
             let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
             let Some(d) = lp.common.lv.entities.dragon.as_mut() else {
@@ -2208,7 +2209,8 @@ impl crate::game::ServerGame<'_> {
                 .as_ref()
                 .or(origin.attack)
                 .unwrap_or_else(|| lp.pl.combat.0.attack());
-            let level = super::entity_server::damage_level_of!(lp; self, attack, &mut credit, None);
+            let level =
+                super::entity_server::damage_level_at!(dim; lp; self, attack, &mut credit, None);
             let outcome = hurt_part_from_outcome(
                 d,
                 level,
@@ -2233,7 +2235,7 @@ impl crate::game::ServerGame<'_> {
             (id, join, outcome)
         };
         let same_dragon = |game: &Self, lp: &crate::game::server_side::ServerTurn| {
-            lp.common.lv.dim == dim
+            lp.common.lv.dim() == dim
                 && !game.target_removed(lp, &Target::Dragon(id))
                 && lp
                     .common
@@ -3514,7 +3516,7 @@ impl crate::game::ServerGame<'_> {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game, lp);
                 #[cfg(feature = "state-digest")]
-                let dim = lp.common.lv.dim;
+                let dim = lp.common.lv.dim();
                 clouds.retain_mut(|c| {
                     // Lingering potions' clouds tick with the potions.
                     if c.potion.is_some() {
@@ -3928,7 +3930,7 @@ impl crate::game::ServerGame<'_> {
         };
         self.native_explosion_knockback(
             lp,
-            lp.common.lv.dim.id(),
+            lp.common.lv.dim().id(),
             center,
             blocks,
             Some(id),
@@ -4138,7 +4140,7 @@ impl crate::game::ServerGame<'_> {
                 .any(|crystal| crystal.id == id)
             {
                 crate::game::record_departure!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     id,
                     "minecraft:end_crystal",
                     Some("killed")
@@ -4573,7 +4575,7 @@ impl crate::game::ServerGame<'_> {
                 self.server.fight.killed = false;
                 if !active {
                     crate::game::record_departure!(
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         id,
                         "minecraft:ender_dragon",
                         Some("discarded")
@@ -4627,7 +4629,7 @@ impl crate::game::ServerGame<'_> {
             {
                 let c = lp.common.lv.entities.crystals.remove(i);
                 crate::game::record_departure!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     c.id,
                     "minecraft:end_crystal",
                     Some("killed")

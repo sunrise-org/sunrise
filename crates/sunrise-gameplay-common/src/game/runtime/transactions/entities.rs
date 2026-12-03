@@ -208,7 +208,7 @@ impl crate::game::CommonGame<'_> {
         lp: &mut crate::game::CommonTurn,
         announcement: Announcement,
     ) -> bool {
-        let dim = lp.lv.dim;
+        let dim = lp.lv.dim();
         if let Some(level) = open_in(&mut self.transactions, dim) {
             level.lifetimes.announce(announcement);
             return true;
@@ -224,7 +224,7 @@ impl crate::game::CommonGame<'_> {
     /// The join number the joins held in the level in place reach: those entities were
     /// constructed when they were held.
     pub fn held_joins_through(&self, lp: &crate::game::CommonTurn) -> JoinSeq {
-        let dim = lp.lv.dim;
+        let dim = lp.lv.dim();
         let held = |announcement: &Announcement| match announcement {
             Announcement::Joins { through, .. } => Some(*through),
             _ => None,
@@ -243,14 +243,14 @@ impl crate::game::CommonGame<'_> {
     }
     /// A spawn wrote over `was` in `persist.anon` under `key`: an abort puts it back.
     pub fn journal_anon(&mut self, lp: &mut crate::game::CommonTurn, kept: KeptAnon) {
-        let dim = lp.lv.dim;
+        let dim = lp.lv.dim();
         if let Some(level) = open_in(&mut self.transactions, dim) {
             level.lifetimes.keep_anon(kept);
         }
     }
     /// Entity `id` arrived from another level: an abort leaves it where it is.
     pub fn journal_arrival(&mut self, lp: &mut crate::game::CommonTurn, id: u32) {
-        let dim = lp.lv.dim;
+        let dim = lp.lv.dim();
         if let Some(level) = open_in(&mut self.transactions, dim) {
             level.lifetimes.arrivals.insert(id);
         }
@@ -264,7 +264,7 @@ impl crate::game::CommonGame<'_> {
         target: Target,
         killed: bool,
     ) -> bool {
-        let dim = lp.lv.dim;
+        let dim = lp.lv.dim();
         let Some(level) = open_in(&mut self.transactions, dim) else {
             return false;
         };
@@ -282,7 +282,7 @@ impl crate::game::CommonGame<'_> {
     }
     /// Mark an admitted kill invisible now, leaving its effects to the root commit.
     pub fn journal_kill(&mut self, lp: &mut crate::game::CommonTurn, entity: EntityRef) -> bool {
-        let Some(level) = open_in(&mut self.transactions, lp.lv.dim) else {
+        let Some(level) = open_in(&mut self.transactions, lp.lv.dim()) else {
             return false;
         };
         level.lifetimes.removals.push(Removal::Kill(entity));
@@ -300,7 +300,7 @@ pub trait EntityRemovalGameExt<'g>: crate::game::SideGame<'g> {
 
     /// Whether an open transaction removes `target`, which reads as gone until it closes.
     fn removal_pending(&self, lp: &crate::game::Turn<Self::TurnSide>, target: &Target) -> bool {
-        self.removal_pending_in(lp, lp.common.lv.dim, target)
+        self.removal_pending_in(lp, lp.common.lv.dim(), target)
     }
 
     /// Transactions keep pending removals when their level is parked.

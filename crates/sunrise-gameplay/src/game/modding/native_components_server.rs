@@ -53,7 +53,7 @@ impl ServerGame<'_> {
         use super::durability::Wearer;
         use mod_api::StackWriteError::Unavailable;
         if !self.common.is_logical_server()
-            || level.dimension() != lp.common.lv.dim.key()
+            || level.dimension() != lp.common.lv.dim().key()
             || self.native_level_world(lp, level).is_none()
         {
             return Err(Unavailable);
@@ -74,7 +74,7 @@ impl ServerGame<'_> {
                         .and_then(|lan| lan.hub.guest(conn))
                         .is_some_and(|guest| {
                             sunrise_gameplay_common::game::Dim::from_id(&guest.dimension)
-                                == lp.common.lv.dim
+                                == lp.common.lv.dim()
                         }),
                     _ => false,
                 };
@@ -113,7 +113,7 @@ impl ServerGame<'_> {
         let items = server_world_items!(self);
         items.get(&stack.item)?;
         let in_place = |entity: mod_api::EntityRef| -> Option<bool> {
-            Some(self.entity_level(lp, entity)?.dimension() == lp.common.lv.dim.key())
+            Some(self.entity_level(lp, entity)?.dimension() == lp.common.lv.dim().key())
         };
         if !in_place(victim)? {
             return None;
@@ -179,7 +179,7 @@ impl ServerGame<'_> {
         power: i32,
         pool: &mod_api::Identifier,
     ) -> Result<Option<ItemStack>, mod_api::StackWriteError> {
-        if level.dimension() != lp.common.lv.dim.key()
+        if level.dimension() != lp.common.lv.dim().key()
             || self.native_level_world(lp, level).is_none()
         {
             return Ok(None);

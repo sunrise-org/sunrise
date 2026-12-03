@@ -248,7 +248,7 @@ impl crate::game::ServerGame<'_> {
             }
         };
         std::iter::once(level(
-            lp.common.lv.dim,
+            lp.common.lv.dim(),
             &lp.common.lv.world,
             self.active_perf_view(lp),
         ))

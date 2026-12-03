@@ -834,7 +834,7 @@ impl crate::game::ClientGame<'_> {
             .remote
             .as_mut()
             .and_then(|r| r.collider_shove_start.take())
-            .filter(|(level, _)| *level == lp.common.lv.dim);
+            .filter(|(level, _)| *level == lp.common.lv.dim());
         let before = last.as_ref().map_or(start, |(_, placed)| placed);
         if !before.is_empty()
             && before.placed().any(|p| {
@@ -932,7 +932,7 @@ impl crate::game::ClientGame<'_> {
         {
             let now = self.client_placed_moving_colliders(lp);
             if let Some(remote) = self.client.remote.as_mut() {
-                remote.collider_shove_start = Some((lp.common.lv.dim, now));
+                remote.collider_shove_start = Some((lp.common.lv.dim(), now));
             }
         }
     }

@@ -41,7 +41,7 @@ fn a_block_part_allows_replaces_or_denies_a_tool_action_and_a_preview_changes_no
             .guests
             .update(0, |g| g.inventory[0] = value);
         let player = game.player(lp, 12).unwrap();
-        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
         // (block, what the axe makes of it, None for nothing, and whether a part answers)
         let cases = [
             // Replaced: vanilla strips an oak log to a stripped oak log; the part says spruce.

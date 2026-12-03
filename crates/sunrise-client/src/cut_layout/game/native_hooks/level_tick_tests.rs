@@ -88,7 +88,7 @@ mod tests {
                     let nether = game.level(lp, "minecraft:the_nether").unwrap();
                     let uuids_before = lp.common.lv.persist.uuids.clone();
                     game.native_level_tick_pre(lp, nether);
-                    assert_eq!(lp.common.lv.dim, Dim::Nether);
+                    assert_eq!(lp.common.lv.dim(), Dim::Nether);
                     assert_eq!(*lp.common.lv.persist.uuids, uuids_before);
 
                     game.enter_level(lp, Dim::Overworld).unwrap();

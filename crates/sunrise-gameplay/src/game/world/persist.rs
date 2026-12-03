@@ -1589,7 +1589,7 @@ impl crate::game::ServerGame<'_> {
             .any(|b| b.core.id == root)
             && self.resident_source_target_visible(
                 lp,
-                lp.common.lv.dim.key(),
+                lp.common.lv.dim().key(),
                 sunrise_gameplay_common::game::commands_common::Target::Boat(root),
             )
         {
@@ -1617,7 +1617,7 @@ impl crate::game::ServerGame<'_> {
             .any(|c| c.core.id == root)
             && self.resident_source_target_visible(
                 lp,
-                lp.common.lv.dim.key(),
+                lp.common.lv.dim().key(),
                 sunrise_gameplay_common::game::commands_common::Target::Cart(root),
             ) {
             self.cart_object(lp, root)?.to_nbt(
@@ -1739,7 +1739,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         use crate::game::natural_spawning::NaturalAdmission;
         if let Some(NaturalAdmission::Placed { level, id, join }) = &self.server.natural_admission
-            && *level == lp.common.lv.dim
+            && *level == lp.common.lv.dim()
             && gone.contains(id)
             && let Some(index) = lp.common.lv.entities.mobs.locate(*join)
         {
@@ -1804,7 +1804,7 @@ impl crate::game::ServerGame<'_> {
                         .any(|boat| boat.core.id == id)
                         && self.resident_source_target_visible(
                             lp,
-                            lp.common.lv.dim.key(),
+                            lp.common.lv.dim().key(),
                             sunrise_gameplay_common::game::commands_common::Target::Boat(id),
                         ))
                     || (lp
@@ -1816,7 +1816,7 @@ impl crate::game::ServerGame<'_> {
                         .any(|cart| cart.core.id == id)
                         && self.resident_source_target_visible(
                             lp,
-                            lp.common.lv.dim.key(),
+                            lp.common.lv.dim().key(),
                             sunrise_gameplay_common::game::commands_common::Target::Cart(id),
                         ))
                     || self.seat(lp, id).is_some()))
@@ -2154,7 +2154,7 @@ impl crate::game::ServerGame<'_> {
         self.uuid_for(lp, id)
     }
     pub fn uuid_for(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) -> [i32; 4] {
-        if let Some(uuid) = self.known_resident_entity_uuid_at(lp, lp.common.lv.dim.key(), id) {
+        if let Some(uuid) = self.known_resident_entity_uuid_at(lp, lp.common.lv.dim().key(), id) {
             return uuid;
         }
         lp.common
@@ -3429,7 +3429,7 @@ mod departure_order_tests {
                     .mobs
                     .push(Mob::new(id, kind, Vec3::ZERO, 0.0));
                 game.server.natural_admission = Some(NaturalAdmission::Placed {
-                    level: lp.common.lv.dim,
+                    level: lp.common.lv.dim(),
                     id,
                     join: lp.common.lv.entities.mobs[0].core.join,
                 });

@@ -1212,11 +1212,11 @@ impl crate::game::ServerGame<'_> {
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Result<R, TurnRefused> {
         let (result, exit_fault) =
-            self.with_player_swap_at(lp, gi, conn, lp.common.lv.dim, |game, lp| {
+            self.with_player_swap_at(lp, gi, conn, lp.common.lv.dim(), |game, lp| {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     let dimension = (game.server.serving.is_some()
                         || game.options.dedicated.is_some())
-                    .then_some(lp.common.lv.dim.id());
+                    .then_some(lp.common.lv.dim().id());
                     let result =
                         sunrise_sim::block_contact::in_level(game.tick, dimension, || f(game, lp));
                     game.drain_entity_inside(lp);

@@ -142,7 +142,7 @@ impl ServerGame<'_> {
         // ServerLevel.sendParticles(DUST_PLUME, x + 0.5, y + 1.2, z + 0.5, 7, 0, 0, 0, 0).
         let plume_at = [center[0], f64::from(pos[1]) + 1.2, center[2]];
         self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-            dimension: lp.common.lv.dim.id(),
+            dimension: lp.common.lv.dim().id(),
             particle: sunrise_sim::lan::server_effects::ServerParticle::simple(
                 ParticleType::DustPlume,
             ),

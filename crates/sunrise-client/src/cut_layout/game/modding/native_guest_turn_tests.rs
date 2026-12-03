@@ -939,7 +939,10 @@ fn velocity_writes_send_only_the_owning_player_the_replacement_motion() {
             ));
             let b_body = game.command_guest(13).unwrap().motion.as_ref().unwrap();
             assert_eq!(b_body.velocity, Vec3::new(-1.0, 0.0, 0.0));
-            assert_eq!(lp.common.lv.dim, sunrise_gameplay_common::game::Dim::Nether);
+            assert_eq!(
+                lp.common.lv.dim(),
+                sunrise_gameplay_common::game::Dim::Nether
+            );
             // A direction too short to normalise is retried from the player's own random
             // (`Entity.random`), never the level's.
             use sunrise_core::random::RandomSource;
@@ -1837,7 +1840,7 @@ fn canonical_permissions_preserve_owner_and_fake_player_reads() {
 
             game.server.next_entity = 100;
             let level =
-                NativeEntityRefsCommonGameExt1::level(game, lp, lp.common.lv.dim.id()).unwrap();
+                NativeEntityRefsCommonGameExt1::level(game, lp, lp.common.lv.dim().id()).unwrap();
             let fake = game.fake_player(lp, level, 1234, "machine").unwrap();
             let at = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
             assert!(!mod_api::Players::server_players(&at).contains(&fake));
@@ -2013,7 +2016,7 @@ fn level_players_exclude_fake_players() {
             place_host(game, lp);
             game.server.next_entity = 100;
             let level =
-                NativeEntityRefsCommonGameExt1::level(game, lp, lp.common.lv.dim.id()).unwrap();
+                NativeEntityRefsCommonGameExt1::level(game, lp, lp.common.lv.dim().id()).unwrap();
             let fake = game.fake_player(lp, level, 1234, "machine").unwrap();
             let conn = game
                 .server

@@ -432,7 +432,7 @@ impl crate::game::ServerGame<'_> {
             let mut cancel = false;
             self.native_vanilla_game_event(
                 lp,
-                lp.common.lv.dim.id(),
+                lp.common.lv.dim().id(),
                 event,
                 pos,
                 cause,
@@ -1707,7 +1707,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         let now = lp.common.lv.world.game_time;
         let (occludes, world) = (&self.server.sculk.tables.occludes, &lp.common.lv.world);
-        let dimension = lp.common.lv.dim.id();
+        let dimension = lp.common.lv.dim().id();
         let tags = self.items().game_event_tags.clone();
         allay::listen(
             &mut lp.common.lv.entities.mobs[index],
@@ -1837,7 +1837,7 @@ impl crate::game::ServerGame<'_> {
         let mut cancel = false;
         self.native_block_receive_game(
             lp,
-            lp.common.lv.dim.id(),
+            lp.common.lv.dim().id(),
             [key.0, key.1, key.2],
             block,
             info.event,
@@ -2318,11 +2318,11 @@ impl crate::game::ServerGame<'_> {
         self.with_level(lp, |b, level, ticks| {
             b.sculk_catalyst_bloom(level, ticks, pos)
         });
-        self.native_sculk_bloom(lp, lp.common.lv.dim.id(), [key.0, key.1, key.2]);
+        self.native_sculk_bloom(lp, lp.common.lv.dim().id(), [key.0, key.1, key.2]);
         let _ = self.server_process_level_events(lp);
         let c = center(key);
         self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-            dimension: lp.common.lv.dim.id(),
+            dimension: lp.common.lv.dim().id(),
             particle: sunrise_sim::lan::server_effects::ServerParticle::simple(
                 ParticleType::SculkSoul,
             ),
@@ -2347,7 +2347,7 @@ impl crate::game::ServerGame<'_> {
         ticks: i32,
     ) {
         self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-            dimension: lp.common.lv.dim.id(),
+            dimension: lp.common.lv.dim().id(),
             particle: sunrise_sim::lan::server_effects::ServerParticle::vibration(source, ticks),
             at: from,
             spread: [0.0; 3],

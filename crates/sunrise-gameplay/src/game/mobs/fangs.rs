@@ -86,7 +86,7 @@ impl ServerGame<'_> {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game, lp);
                 #[cfg(feature = "state-digest")]
-                let dim = lp.common.lv.dim;
+                let dim = lp.common.lv.dim();
                 list.retain_mut(|f| {
                     if f.id > through || !ticking(f.pos[0].floor() as i32, f.pos[2].floor() as i32)
                     {
@@ -264,10 +264,11 @@ impl ServerGame<'_> {
             let causing = self.causer_id(lp, attacker);
             let decision = crate::game::entity_server::causer_decision!(lp; self, causing);
             let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
+            let hit_dim = lp.common.lv.dim();
             let (victim, lend) =
                 crate::game::entity_server::victim_and_causer!(lp; self, index, causing, decision);
             let hurt = victim.damage(
-                crate::game::entity_server::damage_level_of!(lp; self, &attack, &mut credit, lend),
+                crate::game::entity_server::damage_level_at!(hit_dim; lp; self, &attack, &mut credit, lend),
                 6.0,
                 sunrise_sim::mobs::Damage {
                     kind: if owner.is_some() {

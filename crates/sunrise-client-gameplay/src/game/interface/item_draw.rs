@@ -536,7 +536,7 @@ impl<'g> crate::game::ClientGame<'g> {
         &self,
         lp: &crate::game::ClientTurn,
     ) -> LevelState {
-        let dimension = lp.common.lv.dim.id();
+        let dimension = lp.common.lv.dim().id();
         let key = (
             self.client.frames,
             lp.common.lv.world.game_time,
@@ -1374,7 +1374,7 @@ impl<'g> crate::game::ClientGame<'g> {
     ) {
         // `ItemPickupParticleGroup` submits every live pickup without a distance cutoff.
         let skinning = self.skinning();
-        let lights = diffuse_lights(lp.common.lv.dim == Dim::Nether);
+        let lights = diffuse_lights(lp.common.lv.dim() == Dim::Nether);
         for ItemEntityDraw {
             item,
             at,

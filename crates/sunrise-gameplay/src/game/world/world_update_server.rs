@@ -13,7 +13,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         wait: bool,
     ) -> Result<()> {
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         self.ask_edited_light_emission(lp, dim);
         sunrise_level::spans::time("tick_pregen", || self.tick_pregen(lp));
         if self.defer_chunk_disk_save() {

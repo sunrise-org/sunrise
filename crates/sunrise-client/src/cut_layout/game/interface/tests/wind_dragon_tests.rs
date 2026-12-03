@@ -13,9 +13,9 @@ fn end_game<'a>(
         game.build_registries();
         game.set_allow_commands(true);
         assert_eq!(
-            (lp.common.lv.dim != crate::game::Dim::End
+            (lp.common.lv.dim() != crate::game::Dim::End
                 && !game.common.options.execution_role.is_client())
-            .then_some(lp.common.lv.dim)
+            .then_some(lp.common.lv.dim())
             .filter(|_| game.enter_level(lp, crate::game::Dim::End).is_ok()),
             Some(crate::game::Dim::Overworld)
         );

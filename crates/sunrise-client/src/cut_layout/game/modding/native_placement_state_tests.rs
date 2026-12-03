@@ -100,7 +100,7 @@ fn can_survive_handle_refuses_reentry_and_full_guard_without_dispatching_parts()
                 use sunrise_gameplay_common::game::TryIntoApi;
                 use sunrise_gameplay_common::game::native_hooks::enter_survival_query;
 
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let candidate = game
                     .block_state_default(game.block_key(BLOCK).unwrap())
                     .unwrap();
@@ -206,7 +206,7 @@ fn vanilla_candidates_use_the_resolved_context_without_placing() {
         |game| {
             game.with_turn(|game, lp| {
                 use sunrise_gameplay_common::game::api_values::TryIntoEngine;
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let mut context = PlacementContext::new(POS, Direction::East, None);
                 context.source = PlacementSource::Player {
                     yaw: -90.0,
@@ -284,7 +284,7 @@ fn vanilla_candidates_use_the_resolved_context_without_placing() {
 fn placement_read_leaves_queued_spill_untouched() {
     with_game("placement_read_leaves_queued_spill_untouched", |game| {
         game.with_turn(|game, lp| {
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let block = game.block_key("minecraft:oak_log").unwrap();
             let context = PlacementContext::new(POS, Direction::Up, None);
             let stack = sunrise_items::items::ItemStack::new("minecraft:stick", 3);
@@ -329,7 +329,7 @@ fn placement_read_leaves_queued_spill_untouched() {
 fn placement_refusals_are_typed() {
     with_game("placement_refusals_are_typed", |game| {
         game.with_turn(|game, lp| {
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let mut context = PlacementContext::new(POS, Direction::Up, None);
             // No surface supports a vine in this empty column.
             let vine = game.block_key("minecraft:vine").unwrap();
@@ -461,7 +461,7 @@ fn can_survive_reads_unplaced_states_and_dispatches_parts_without_writing() {
             game.with_turn(|game, lp| {
                 use sunrise_gameplay_common::game::api_values::TryIntoApi;
 
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let registry = game.pack.assets.registry;
                 let sapling = game
                     .block_state_default(game.block_key("minecraft:oak_sapling").unwrap())
@@ -623,7 +623,7 @@ fn can_survive_uses_the_parked_level_for_vanilla_and_part_reads() {
                     "the Part reads its neighbour from the parked Nether"
                 );
                 assert_eq!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     Dim::Overworld,
                     "the query does not switch levels"
                 );
@@ -671,7 +671,7 @@ fn crop_survival_uses_block_light_when_sky_light_is_zero() {
                 use sunrise_gameplay_common::game::api_values::TryIntoApi;
                 use sunrise_level::chunk::Light;
 
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let wheat = game
                     .block_state_default(game.block_key("minecraft:wheat").unwrap())
                     .unwrap()
@@ -703,7 +703,7 @@ fn crop_survival_uses_block_light_when_sky_light_is_zero() {
                     Ok(true),
                     "crop survival uses max(sky light, block light)"
                 );
-                assert_eq!(level.dimension_id(), lp.common.lv.dim.id());
+                assert_eq!(level.dimension_id(), lp.common.lv.dim().id());
             });
         },
     );
@@ -718,7 +718,7 @@ fn can_survive_refuses_invalid_reads_and_preserves_transaction_writes() {
             game.with_turn(|game, lp| {
                 use sunrise_gameplay_common::game::api_values::TryIntoApi;
 
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let registry = game.pack.assets.registry;
                 let sapling_block = game.block_key("minecraft:oak_sapling").unwrap();
                 let sapling = game
@@ -817,7 +817,7 @@ fn another_blocks_state_is_returned_only_from_the_level_in_play() {
         |game| {
             game.with_turn(|game, lp| {
                 use sunrise_gameplay_common::game::api_values::TryIntoApi;
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let registry = game.pack.assets.registry;
                 let log = game
                     .block_state_id("minecraft:oak_log[axis=z]")
@@ -910,9 +910,9 @@ fn another_blocks_state_is_returned_only_from_the_level_in_play() {
                 assert_eq!(state.properties["in_wall"], "true");
 
                 assert!(
-                    (lp.common.lv.dim != Dim::Nether
+                    (lp.common.lv.dim() != Dim::Nether
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
                     .is_some()
                 );
@@ -932,7 +932,7 @@ fn another_blocks_state_is_returned_only_from_the_level_in_play() {
                     Err(PlacementStateError::Unavailable)
                 );
                 assert_eq!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     Dim::Nether,
                     "the query never swaps the level in"
                 );
@@ -995,7 +995,7 @@ fn directional_queries_read_the_clicked_block_and_refuse_what_vanilla_throws_on(
         |game| {
             game.with_turn(|game, lp| {
                 use sunrise_gameplay_common::game::api_values::TryIntoEngine;
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let registry = game.pack.assets.registry;
                 let air = registry.default_state("minecraft:air").unwrap();
                 let stone = registry.default_state("minecraft:stone").unwrap();

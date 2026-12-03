@@ -490,7 +490,7 @@ mod tests {
         super::super::native_entity_refs::tests::with_client_game(|game| {
             game.with_here(|game, lp| {
             // Before login there is no loaded client level, so with_random declines.
-            let unlogged_level = LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim.key());
+            let unlogged_level = LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim().key());
             let mut called = false;
             {
                 let host: &mut dyn ClientHost = &mut client_at(game, lp);

@@ -129,15 +129,15 @@ fn with_operators(
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                    let back = (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                    let back = (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Nether
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| {
                         game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                             .is_ok()
                     });
                     assert_eq!(
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         sunrise_gameplay_common::game::Dim::Nether,
                         "the fixture has a Nether"
                     );
@@ -147,9 +147,9 @@ fn with_operators(
                         .chunks
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                     if let Some(back) = back {
-                        let _ = (lp.common.lv.dim != back
+                        let _ = (lp.common.lv.dim() != back
                             && !game.common.options.execution_role.is_client())
-                        .then_some(lp.common.lv.dim)
+                        .then_some(lp.common.lv.dim())
                         .filter(|_| game.enter_level(lp, back).is_ok());
                     }
                     // A dedicated server's log (`dedicated::log`), which the tests read.

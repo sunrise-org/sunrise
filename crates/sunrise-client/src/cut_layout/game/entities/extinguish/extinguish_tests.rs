@@ -59,7 +59,7 @@ pub(crate) fn burn_in(
     let events = {
         let (common, state) = sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
         let level = common.native_lifecycle.epoch().and_then(|epoch| {
-            let key = lp.common.lv.dim.key();
+            let key = lp.common.lv.dim().key();
             let id = mod_api::__private::dimension_id(key)?;
             Some(mod_api::LevelRef::with_generation(
                 epoch,

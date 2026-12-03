@@ -250,7 +250,7 @@ impl ServerGame<'_> {
             && let Some(after) = snapshot(&catalog, m)
             && let Some(changes) = before.diff(&after)
         {
-            let dim = lp.common.lv.dim;
+            let dim = lp.common.lv.dim();
             self.common
                 .transactions
                 .journal_modifier_changes(dim, id, changes);
@@ -472,7 +472,7 @@ impl ServerGame<'_> {
             if let (Some(before), Some(after)) = (before.as_ref(), after_write.as_ref())
                 && let Some(changes) = before.diff(after)
             {
-                let dim = lp.common.lv.dim;
+                let dim = lp.common.lv.dim();
                 self.common
                     .transactions
                     .journal_modifier_changes(dim, id, changes);
@@ -481,7 +481,7 @@ impl ServerGame<'_> {
                 // The explicit write persists through abort. Earlier entries
                 // for that row must not undo it; the subsequent refresh,
                 // however, is journaled against the newly written value.
-                let dim = lp.common.lv.dim;
+                let dim = lp.common.lv.dim();
                 self.common
                     .transactions
                     .keep_explicit_modifier_write(dim, id, name, &modifier);

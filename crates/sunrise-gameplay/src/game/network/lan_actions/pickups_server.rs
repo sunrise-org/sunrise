@@ -65,7 +65,7 @@ impl crate::game::ServerGame<'_> {
                     };
                     if taken {
                         crate::game::record_departure!(
-                            lp.common.lv.dim,
+                            lp.common.lv.dim(),
                             shot.core.id,
                             shot.entity_type(),
                             Some("discarded")
@@ -189,7 +189,7 @@ impl crate::game::ServerGame<'_> {
         if listened && let Some(epoch) = self.common.native_lifecycle.epoch() {
             let orb = mod_api::ExperienceOrbRef::new(mod_api::EntityRef::new(epoch, orb_id));
             let mut canceled = false;
-            let dimension = lp.common.lv.dim.id();
+            let dimension = lp.common.lv.dim().id();
             let called = self.as_player_here(lp, conn, |game, lp| {
                 let player = game.native_acting_id(lp);
                 game.native_pickup_xp(lp, player, dimension, orb, &mut canceled);
@@ -203,7 +203,7 @@ impl crate::game::ServerGame<'_> {
             !game.server.held_out.contains(&orb_id)
                 && game.resident_source_target_visible(
                     lp,
-                    lp.common.lv.dim.key(),
+                    lp.common.lv.dim().key(),
                     crate::game::commands::Target::Orb(orb_id),
                 )
         };

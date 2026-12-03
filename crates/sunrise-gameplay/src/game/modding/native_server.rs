@@ -47,7 +47,7 @@ pub mod fake_action_tests {
                 lp.common.lv.world.set(x, 63, z, stone).unwrap();
             }
         }
-        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
         let player = game.fake_player(lp, level, 2, "fake").unwrap();
         let host = game.server.lan.as_mut().unwrap();
         let conn = |uuid| {
@@ -128,7 +128,7 @@ pub mod fake_action_tests {
                     game.player_perform_action(lp, player, on_top([1, 63, 0])),
                     Ok(ActionOutcome::Consumed)
                 );
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let log = game.level_block_property(lp, level, [1, 64, 0], "axis");
                 assert_eq!(log, Some("y"), "placed on a top face, standing");
                 assert_eq!(held(game, 2), None);
@@ -157,7 +157,7 @@ pub mod fake_action_tests {
                     game.player_perform_action(lp, player, water),
                     Ok(ActionOutcome::Consumed)
                 );
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert_eq!(
                     game.level_block(lp, level, [0, 64, 0])
                         .and_then(mod_api::__private::block_key_id),
@@ -293,7 +293,7 @@ pub mod fake_action_tests {
         let level_block = |game: &mut crate::game::ServerGame<'_>,
                            lp: &mut crate::game::server_side::ServerTurn,
                            pos| {
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             game.level_block(lp, level, pos)
         };
         // Survival, bare-handed: stone breaks at once, with no digging time.
@@ -444,7 +444,7 @@ pub mod fake_action_tests {
                     game.player_perform_action(lp, player, on_top([1, 63, 0])),
                     Ok(ActionOutcome::EffectBlocked(FakeEffect::Menu))
                 );
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert_eq!(
                     game.level_block(lp, level, [1, 64, 0])
                         .and_then(mod_api::__private::block_key_id),

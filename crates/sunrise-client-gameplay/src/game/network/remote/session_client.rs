@@ -350,7 +350,7 @@ impl crate::game::ClientGame<'_> {
         r.position_sender = Default::default();
         r.predictions.clear();
         self.set_local_mode_with_previous(lp, mode, previous);
-        lp.common.lv.dim = Dim::from_id(&spawn.dimension);
+        debug_assert!(!same || lp.common.lv.dim() == Dim::from_id(&spawn.dimension));
         self.build_level_environments();
         self.sync_timeline_registries();
         // ClientPacketListener.handleLogin / handleRespawn: the server's
@@ -372,7 +372,7 @@ impl crate::game::ClientGame<'_> {
             streaming.biome_zoom = sunrise_core::biome::BiomeZoom::new(spawn.seed);
             self.client.streaming = streaming;
             level.world.day_time = lp.common.lv.world.day_time;
-            self.install_client_world(lp, level.world);
+            self.install_client_world(lp, level.world, Dim::from_id(&spawn.dimension));
             if let Some(remote) = self.client.remote.as_ref() {
                 lp.common
                     .lv
@@ -545,7 +545,7 @@ impl crate::game::ClientGame<'_> {
         streaming.remote = true;
         streaming.radius = self.client.settings.render_distance;
         self.client.streaming = streaming;
-        self.reset_client_world(lp, 0);
+        self.reset_client_world_in(lp, 0, Dim::Overworld);
         let group_count = sunrise_level::chunk_map::ConnectionGroupCount::default();
         lp.common
             .lv
@@ -585,7 +585,6 @@ impl crate::game::ClientGame<'_> {
         self.client.chat_ui.chat.clear();
         self.set_screen(lp, Screen::Playing);
         self.client.title.0 = None;
-        lp.common.lv.dim = Dim::Overworld;
         self.client.pending_uploads.0.clear();
         if let Some(r) = self.client.renderer.0.as_mut() {
             r.clear_sections(lp.common.lv.world.layout());
@@ -667,7 +666,7 @@ impl crate::game::ClientGame<'_> {
         streaming.remote = true;
         streaming.radius = self.client.settings.render_distance;
         self.client.streaming = streaming;
-        self.reset_client_world(lp, 0);
+        self.reset_client_world_in(lp, 0, Dim::Overworld);
         let group_count = sunrise_level::chunk_map::ConnectionGroupCount::default();
         lp.common
             .lv
@@ -713,7 +712,6 @@ impl crate::game::ClientGame<'_> {
         self.client.chat_ui.chat.clear();
         self.set_screen(lp, Screen::Playing);
         self.hide_title(lp);
-        lp.common.lv.dim = Dim::Overworld;
         self.client.pending_uploads.0.clear();
         if let Some(r) = self.client.renderer.0.as_mut() {
             r.clear_sections(lp.common.lv.world.layout());

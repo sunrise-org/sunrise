@@ -263,7 +263,7 @@ impl crate::game::ServerGame<'_> {
         pos: [i32; 3],
     ) {
         self.server_send_particles(ServerQueuedParticle {
-            dimension: lp.common.lv.dim.id(),
+            dimension: lp.common.lv.dim().id(),
             particle: ServerParticle::simple(ParticleType::LargeSmoke),
             at: pos.map(f64::from),
             spread: [1.0; 3],
@@ -305,7 +305,7 @@ impl crate::game::ServerGame<'_> {
         velocity: [f64; 3],
     ) {
         self.server_send_particles(ServerQueuedParticle {
-            dimension: lp.common.lv.dim.id(),
+            dimension: lp.common.lv.dim().id(),
             particle: ServerParticle::simple(ParticleType::Snowflake),
             at,
             spread: [0.0; 3],

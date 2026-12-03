@@ -25,7 +25,7 @@ pub trait GameHooks<'g>: crate::game::SideGame<'g> {
             return near;
         }
         let mut active = near;
-        self.native_spawner_active(lp, lp.common.lv.dim.id(), spawner(), &mut active);
+        self.native_spawner_active(lp, lp.common.lv.dim().id(), spawner(), &mut active);
         active
     }
 }

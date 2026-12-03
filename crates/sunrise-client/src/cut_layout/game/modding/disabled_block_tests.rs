@@ -439,7 +439,7 @@ pub(crate) mod tests {
                         level.block_state(POS)
                     })
                 };
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let at = [POS.x, POS.y, POS.z];
                 assert!(level.set_weather_levels(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, 0.0, 0.0));
 

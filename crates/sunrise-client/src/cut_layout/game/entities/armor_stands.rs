@@ -470,7 +470,7 @@ pub(crate) mod postbaseline_lodestone_controls {
         for slot in 0..6 {
             assert!(has_target(stack(&*lp,all, slot)));
         }
-        let dimension = lp.common.lv.dim;
+        let dimension = lp.common.lv.dim();
         let chunks: std::collections::HashSet<_> = lp.common.lv.world.chunks.keys().copied().collect();
         assert!(game.run_command(lp, "setblock 12 200 12 air"));
         lp.common.lv.world.game_time += 1;
@@ -526,7 +526,7 @@ pub(crate) mod postbaseline_lodestone_controls {
             "actual non-compass/untracked/other-dimension/targetless stacks preserved"
         );
         assert!(has_target(stack(&*lp,inactive, 0)));
-        assert_eq!(lp.common.lv.dim, dimension);
+        assert_eq!(lp.common.lv.dim(), dimension);
         assert_eq!(
             lp.common.lv
                 .world

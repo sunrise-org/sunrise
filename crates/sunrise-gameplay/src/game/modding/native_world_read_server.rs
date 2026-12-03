@@ -43,7 +43,7 @@ impl crate::game::ServerGame<'_> {
         Some(fluid_tick_delay(kind, lp.common.lv.world.fast_lava, || {
             let fluid = kind.mod_fluid()?;
             Some(GameLevel::answered_fluid_rules(
-                lp.common.lv.dim.level(),
+                lp.common.lv.dim().level(),
                 BlockPos::new(x, y, z),
                 fluid,
                 fluid.get().rules,

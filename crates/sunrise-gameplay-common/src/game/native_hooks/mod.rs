@@ -127,7 +127,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             } else {
                 LogicalSide::Client
             },
-            dimension: lp.common.lv.dim.level(),
+            dimension: lp.common.lv.dim().level(),
             pos: hit.pos,
             hit: hit.native(),
             hand,
@@ -186,7 +186,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.native_bonemeal(
             lp,
             crate::game::native_hooks::fire::BonemealCall {
-                dimension: lp.common.lv.dim.level(),
+                dimension: lp.common.lv.dim().level(),
                 player,
                 player_entity_id,
                 pos,

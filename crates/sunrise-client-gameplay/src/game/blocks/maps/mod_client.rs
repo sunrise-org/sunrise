@@ -84,7 +84,7 @@ impl ClientGame<'_> {
                 })
                 .collect()
         });
-        let dimension = lp.common.lv.dim.id();
+        let dimension = lp.common.lv.dim().id();
         let map = self
             .common
             .maps

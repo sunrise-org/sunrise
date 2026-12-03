@@ -975,7 +975,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
     #[inline]
     fn block_state(&self, pos: [i32; 3]) -> Option<mod_api::BlockState> {
         use sunrise_gameplay_common::game::api_values::TryIntoApi as _;
-        let level = self.game.level(&*self.lp, self.lp.common.lv.dim.id())?;
+        let level = self.game.level(&*self.lp, self.lp.common.lv.dim().id())?;
         self.game
             .level_block_state(&*self.lp, level, pos)
             .and_then(|id| id.try_into_api().ok())
@@ -1090,7 +1090,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
     #[inline]
     fn set_block(&mut self, pos: [i32; 3], state: mod_api::BlockState) -> bool {
         use sunrise_gameplay_common::game::api_values::TryIntoEngine as _;
-        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id()) else {
+        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim().id()) else {
             return false;
         };
         let Ok(id) = state.try_into_engine(&self.game.common) else {
@@ -1104,7 +1104,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
 
     #[inline]
     fn destroy_block(&mut self, pos: [i32; 3], drop: bool) -> bool {
-        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id()) else {
+        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim().id()) else {
             return false;
         };
         self.game

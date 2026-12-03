@@ -62,7 +62,7 @@ fn holder(
     x: f64,
 ) -> u32 {
     game.options.dedicated = Some(Vec::new());
-    game.native_level_opened(lp, lp.common.lv.dim);
+    game.native_level_opened(lp, lp.common.lv.dim());
     game.native_joins_skip(lp);
     let id = pig(game, lp, [x, PIG_Y, 4.5]);
     game.entity(lp, id)
@@ -81,7 +81,7 @@ fn pig(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     at: [f64; 3],
 ) -> u32 {
-    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
     level
         .summon(
             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },

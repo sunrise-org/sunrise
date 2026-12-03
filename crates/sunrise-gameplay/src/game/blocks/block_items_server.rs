@@ -82,7 +82,7 @@ impl ServerGame<'_> {
         let mut replacement = None;
         self.native_clone_item_stack(
             lp,
-            lp.common.lv.dim.level(),
+            lp.common.lv.dim().level(),
             sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
             state,
             include_data,
@@ -105,7 +105,7 @@ impl ServerGame<'_> {
     ) -> Option<ItemStack> {
         if !self.common.is_logical_server()
             || self.native_level_read_world(lp, level).is_none()
-            || level.dimension() != lp.common.lv.dim.key()
+            || level.dimension() != lp.common.lv.dim().key()
             || !lp.common.lv.world.is_loaded_at(pos[0], pos[1], pos[2])
         {
             return None;
@@ -116,7 +116,7 @@ impl ServerGame<'_> {
         let mut replacement = None;
         self.native_clone_item_stack(
             lp,
-            lp.common.lv.dim.level(),
+            lp.common.lv.dim().level(),
             sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
             state,
             include_data,

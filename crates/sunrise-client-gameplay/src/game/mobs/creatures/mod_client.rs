@@ -236,7 +236,7 @@ impl crate::game::ClientGame<'_> {
         sunrise_client::mobs::cem_anim::set_frame(sunrise_client::mobs::cem_anim::Frame {
             time: lp.common.lv.world.game_time as f64 + alpha,
             day_time: lp.common.lv.world.day_time as f64 + alpha,
-            dimension: match lp.common.lv.dim {
+            dimension: match lp.common.lv.dim() {
                 Dim::Overworld | Dim::Extra(_) => 0.0,
                 Dim::Nether => -1.0,
                 Dim::End => 1.0,

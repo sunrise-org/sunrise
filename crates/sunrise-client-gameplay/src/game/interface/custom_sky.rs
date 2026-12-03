@@ -33,7 +33,7 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         draws.clear();
-        let world = match lp.common.lv.dim {
+        let world = match lp.common.lv.dim() {
             Dim::Overworld | Dim::Extra(_) => Some(0),
             Dim::End => Some(1),
             Dim::Nether => None,
@@ -79,7 +79,7 @@ impl crate::game::ClientGame<'_> {
             // texture is for, only when the pack has some. The Nether has one too; another
             // world takes the Overworld's.
             if !title && renderer.has_custom_lightmap() {
-                let world = match lp.common.lv.dim {
+                let world = match lp.common.lv.dim() {
                     Dim::Overworld | Dim::Extra(_) => 0,
                     Dim::Nether => -1,
                     Dim::End => 1,

@@ -473,7 +473,7 @@ impl ServerGame<'_> {
                         .any(|b| b.core.id == **id)
                     && self.resident_source_target_visible(
                         lp,
-                        lp.common.lv.dim.key(),
+                        lp.common.lv.dim().key(),
                         super::commands::Target::Boat(**id),
                     )
             })

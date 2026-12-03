@@ -118,7 +118,8 @@ impl ServerGame<'_> {
             let old_cloned = old_tag.cloned();
             let generation = lp.common.lv.world.block_entities.generation(&pos);
             self.common.transactions.writes = self.common.transactions.writes.wrapping_add(1);
-            if let Some(level) = entities::open_in(&mut self.common.transactions, lp.common.lv.dim)
+            if let Some(level) =
+                entities::open_in(&mut self.common.transactions, lp.common.lv.dim())
             {
                 if !level.block_entities.contains_key(&pos) {
                     level.energy_only.entry(pos).or_insert(KeptEnergy {
@@ -611,13 +612,13 @@ mod tests {
                 // Inner commit followed by outer abort across dimensions: Overworld outer ->
                 // Nether middle -> Overworld inner commits -> Nether commits -> Overworld outer aborts.
                 lp.common.lv.world.modified.clear();
-                let overworld_dim = lp.common.lv.dim;
+                let overworld_dim = lp.common.lv.dim();
                 let nether_dim = sunrise_gameplay_common::game::Dim::Nether;
                 let outer_frame = game.open_storage_transaction(lp);
                 // Simulate a cross-dimension middle frame (Nether) between Overworld outer and inner.
-                lp.common.lv.dim = nether_dim;
+                game.adopt_level_dim(lp, nether_dim).unwrap();
                 let middle_frame = game.open_storage_transaction(lp);
-                lp.common.lv.dim = overworld_dim;
+                game.adopt_level_dim(lp, overworld_dim).unwrap();
                 {
                     let host: &mut dyn ServerHost = &mut game.at(lp);
                     let source = level.capability(host, &ENERGY, from, None).unwrap();
@@ -630,9 +631,9 @@ mod tests {
                     assert_eq!(target.amount(host), 450);
                 }
                 // Close Nether middle frame (commits), then abort Overworld outer frame.
-                lp.common.lv.dim = nether_dim;
+                game.adopt_level_dim(lp, nether_dim).unwrap();
                 assert!(game.close_storage_frame(lp, middle_frame, true).is_some());
-                lp.common.lv.dim = overworld_dim;
+                game.adopt_level_dim(lp, overworld_dim).unwrap();
                 assert!(game.close_storage_frame(lp, outer_frame, false).is_some());
                 assert_eq!(held(game, lp), [500, 300]);
                 assert!(

@@ -438,7 +438,7 @@ fn dispense_part(
     let mut answer = None;
     game.native_dispense_item(
         lp,
-        lp.common.lv.dim.id(),
+        lp.common.lv.dim().id(),
         DISPENSER,
         Direction::East,
         &ItemStack::new(input, 1),
@@ -479,8 +479,8 @@ fn dispenser_writes_follow_the_parked_level_handle() {
                 game.level_set_block(lp, level, chest_at, chest, BlockUpdateFlags::NONE),
                 Ok(true)
             );
-            (lp.common.lv.dim != Dim::Nether && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+            (lp.common.lv.dim() != Dim::Nether && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim())
                 .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
                 .expect("entered Nether");
             assert_eq!(
@@ -542,13 +542,14 @@ fn dispenser_writes_follow_the_parked_level_handle() {
                 .unwrap()
                 .unwrap();
             assert_eq!((left.item(), left.count()), (key, 1));
-            assert_eq!(lp.common.lv.dim, Dim::Nether);
+            assert_eq!(lp.common.lv.dim(), Dim::Nether);
             assert!(lp.common.lv.entities.dropped.is_empty());
 
-            (lp.common.lv.dim != Dim::Overworld && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
-                .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok())
-                .expect("entered Overworld");
+            (lp.common.lv.dim() != Dim::Overworld
+                && !game.common.options.execution_role.is_client())
+            .then_some(lp.common.lv.dim())
+            .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok())
+            .expect("entered Overworld");
             assert_eq!(lp.common.lv.entities.dropped.len(), 1);
             assert_eq!(
                 &*lp.common.lv.entities.dropped[0].stack.item,
@@ -1011,7 +1012,7 @@ fn nested_dispense_settles_in_the_command_source_level() {
             let lines = dispense_fixture::stop_recording();
             assert_eq!(lines, ["L 1000 5,64,5 0", "L 2000 5,64,5 5"]);
             assert_eq!(*notices.lock().unwrap(), [DimensionKey::NETHER]);
-            assert_eq!(lp.common.lv.dim, Dim::Overworld);
+            assert_eq!(lp.common.lv.dim(), Dim::Overworld);
             assert!(lp.common.lv.entities.dropped.is_empty());
             assert_eq!(
                 lp.common
@@ -1170,7 +1171,7 @@ fn nested_dispense_container_publishes_fluid_changes_only_in_the_source_level() 
                                 });
                                 assert_eq!(source, commit.then_some(()).ok_or(()));
                             });
-                            assert_eq!(lp.common.lv.dim, Dim::Nether);
+                            assert_eq!(lp.common.lv.dim(), Dim::Nether);
                             assert_eq!(notices.fluids.lock().unwrap().len(), usize::from(commit));
                             Err::<(), _>(())
                         });
@@ -1183,7 +1184,7 @@ fn nested_dispense_container_publishes_fluid_changes_only_in_the_source_level() 
                             assert!(heard.is_empty(), "{heard:?}");
                             assert!(lines.is_empty(), "{lines:?}");
                         }
-                        assert_eq!(lp.common.lv.dim, Dim::Nether);
+                        assert_eq!(lp.common.lv.dim(), Dim::Nether);
                         assert_eq!(front(game, lp), state(game, "minecraft:netherrack"));
                         assert!(lp.common.lv.world.block_log.as_ref().unwrap().is_empty());
                         assert!(!water_tick(game, lp));
@@ -1270,7 +1271,7 @@ fn a_transaction_in_the_fluid_pickup_listener_does_not_delay_later_attachment_re
                     Ok::<_, ()>(())
                 })
                 .unwrap();
-                assert_eq!(lp.common.lv.dim, Dim::Nether);
+                assert_eq!(lp.common.lv.dim(), Dim::Nether);
             });
             assert_eq!(
                 *notices.fluids.lock().unwrap(),
@@ -1675,7 +1676,7 @@ fn dispense_container_preserves_first_slot_caps_one_by_one_insert_and_rolls_back
             dispense_fixture::start_recording();
             let aborted_slot = game.storage_transaction(lp, |game, lp, _| {
                 let mut answer = None;
-                let dim = lp.common.lv.dim.id();
+                let dim = lp.common.lv.dim().id();
                 let stack = ItemStack::new("minecraft:bucket", 3);
                 game.native_dispense_item(lp, dim, DISPENSER, Direction::East, &stack, &mut answer);
                 assert!(answer.is_some());

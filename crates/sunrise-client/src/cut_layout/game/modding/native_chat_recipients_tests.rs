@@ -135,7 +135,7 @@ fn two_guests(
         hardcore: false,
         view_distance: 2,
         simulation_distance: 2,
-        dimension: lp.common.lv.dim.id().to_owned(),
+        dimension: lp.common.lv.dim().id().to_owned(),
         allow_flight: true,
         seed: 0,
         max_players: 3,
@@ -327,7 +327,7 @@ fn console_and_command_block_say_can_be_hidden_per_receiver() {
             game.with_turn(|game, lp| {
                 let (first, second) = two_guests(game, lp);
                 let block = place_say_block(game, lp);
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 game.fake_player(lp, level, 14, "robot").unwrap();
                 lines(&first);
                 lines(&second);

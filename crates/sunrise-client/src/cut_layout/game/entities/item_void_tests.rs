@@ -39,7 +39,7 @@ fn items_fall_to_each_dimensions_own_void_floor() {
             (Dim::Nether, -64.0),
             (Dim::End, -64.0),
         ] {
-            lp.common.lv.dim = dim;
+            game.adopt_level_dim(lp, dim).unwrap();
             lp.common.lv.world.shape = dim.shape();
             for (y, survives) in [(floor + 0.5, true), (floor - 0.5, false)] {
                 lp.common.lv.entities.dropped.clear();

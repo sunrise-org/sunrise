@@ -179,7 +179,7 @@ impl crate::game::ServerGame<'_> {
                     break 'tick;
                 }
                 crate::game::record_turn!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     items[i].core.id,
                     "minecraft:item",
                     None
@@ -346,7 +346,7 @@ impl crate::game::ServerGame<'_> {
                         &max_stack,
                         &mut |emptied_id| {
                             crate::game::record_departure!(
-                                lp.common.lv.dim,
+                                lp.common.lv.dim(),
                                 emptied_id,
                                 "minecraft:item",
                                 Some("discarded")
@@ -425,7 +425,7 @@ impl crate::game::ServerGame<'_> {
                     #[cfg(feature = "state-digest")]
                     if !pass.removed[i] {
                         crate::game::record_departure!(
-                            lp.common.lv.dim,
+                            lp.common.lv.dim(),
                             id,
                             "minecraft:item",
                             Some("discarded")
@@ -447,7 +447,7 @@ impl crate::game::ServerGame<'_> {
                     if !live {
                         let id = item.core.id;
                         crate::game::record_departure!(
-                            lp.common.lv.dim,
+                            lp.common.lv.dim(),
                             id,
                             "minecraft:item",
                             Some("discarded")
@@ -789,7 +789,7 @@ impl crate::game::ServerGame<'_> {
         from_count: u32,
         vanilla: bool,
     ) -> bool {
-        let dimension = lp.common.lv.dim.id();
+        let dimension = lp.common.lv.dim().id();
         let mut can_merge = vanilla;
         self.native_experience_orb_can_merge(
             lp,
@@ -895,7 +895,7 @@ impl crate::game::ServerGame<'_> {
             lp.common.lv.entities.orbs[i].age = lp.common.lv.entities.orbs[i].age.min(age);
             lp.common.lv.entities.orbs.remove(j);
             crate::game::record_departure!(
-                lp.common.lv.dim,
+                lp.common.lv.dim(),
                 orb_id,
                 "minecraft:experience_orb",
                 Some("discarded")
@@ -1080,7 +1080,7 @@ impl crate::game::ServerGame<'_> {
             let orb = mod_api::ExperienceOrbRef::new(mod_api::EntityRef::new(epoch, orb_id));
             let mut canceled = false;
             let player = self.native_acting_id(lp);
-            let dimension = lp.common.lv.dim.id();
+            let dimension = lp.common.lv.dim().id();
             self.native_pickup_xp(lp, player, dimension, orb, &mut canceled);
             if canceled {
                 return false;
@@ -1091,7 +1091,7 @@ impl crate::game::ServerGame<'_> {
             !game.server.held_out.contains(&orb_id)
                 && game.resident_source_target_visible(
                     lp,
-                    lp.common.lv.dim.key(),
+                    lp.common.lv.dim().key(),
                     crate::game::commands::Target::Orb(orb_id),
                 )
         };
@@ -1284,7 +1284,7 @@ impl crate::game::ServerGame<'_> {
     ) -> ItemEntity {
         let e = lp.common.lv.entities.dropped.remove(i);
         crate::game::record_departure!(
-            lp.common.lv.dim,
+            lp.common.lv.dim(),
             e.core.id,
             "minecraft:item",
             Some("discarded")
@@ -1301,7 +1301,7 @@ impl crate::game::ServerGame<'_> {
     ) -> ExperienceOrb {
         let o = lp.common.lv.entities.orbs.remove(i);
         crate::game::record_departure!(
-            lp.common.lv.dim,
+            lp.common.lv.dim(),
             o.core.id,
             "minecraft:experience_orb",
             Some("discarded")

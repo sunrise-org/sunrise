@@ -67,7 +67,7 @@ pub(crate) mod tests {
                     .mobs
                     .push(Mob::new(vehicle, pig.clone(), Vec3::ZERO, 0.0));
                 let order = game.boarding_order(lp, vehicle, 12, true);
-                let dimension = lp.common.lv.dim.id().to_owned();
+                let dimension = lp.common.lv.dim().id().to_owned();
                 game.server
                     .lan
                     .as_mut()
@@ -123,7 +123,7 @@ pub(crate) mod tests {
                     0.0,
                 ));
                 let order = game.boarding_order(lp, vehicle, 12, true);
-                let dimension = lp.common.lv.dim.id().to_owned();
+                let dimension = lp.common.lv.dim().id().to_owned();
                 game.server
                     .lan
                     .as_mut()

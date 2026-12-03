@@ -71,7 +71,7 @@ pub fn open_fixture_hub(
         hardcore: false,
         view_distance: 2,
         simulation_distance: 2,
-        dimension: lp.common.lv.dim.id().to_owned(),
+        dimension: lp.common.lv.dim().id().to_owned(),
         allow_flight: true,
         seed: 0,
         max_players: 2,
@@ -150,7 +150,9 @@ pub fn level_uuids(
     game: &crate::game::ServerGame<'_>,
     lp: &crate::game::server_side::ServerTurn,
 ) -> Vec<u128> {
-    let uuids: Vec<u128> = game.level_player_uuids(lp, lp.common.lv.dim.id()).collect();
+    let uuids: Vec<u128> = game
+        .level_player_uuids(lp, lp.common.lv.dim().id())
+        .collect();
     let players: Vec<u128> = game.level_players(lp).iter().map(|p| p.uuid).collect();
     assert_eq!(uuids, players, "both enumerations select the same players");
     uuids
@@ -199,7 +201,7 @@ pub fn summon_stand(
     else {
         unreachable!()
     };
-    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
     game.level_summon(lp, level, "minecraft:armor_stand", [1.5, 70.0, 1.5], tag)
         .unwrap()
         .unwrap()

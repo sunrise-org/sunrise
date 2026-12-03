@@ -284,7 +284,9 @@ fn spawn_row(
     x: f64,
     z: f64,
 ) -> Target {
-    let level = game.level(&*lp, lp.common.lv.dim.id()).expect("open level");
+    let level = game
+        .level(&*lp, lp.common.lv.dim().id())
+        .expect("open level");
     let row = game
         .level_spawn_entity(
             lp,
@@ -1974,7 +1976,7 @@ fn install_bench_guests(
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension: lp.common.lv.dim.id().to_owned(),
+            dimension: lp.common.lv.dim().id().to_owned(),
             allow_flight: false,
             seed: 0,
             max_players: count as usize,
@@ -1993,7 +1995,7 @@ fn install_bench_guests(
             let (tx, rx) = std::sync::mpsc::channel();
             guest.sender = PlayerSender::new(tx, Arc::default());
             guest.entity_id = 10_000 + conn as i32;
-            guest.dimension = lp.common.lv.dim.id().to_owned();
+            guest.dimension = lp.common.lv.dim().id().to_owned();
             guest.position = [f64::from(2 * conn) + 0.5, 100.0, 70.5];
             guest.previous_position = guest.position;
             guest.on_ground = true;
@@ -3152,7 +3154,7 @@ fn parked_guest_fallback_edits_match_full_turns() {
                             name: String::from("guest1"),
                             from: [0.0; 3],
                             to: [1.0; 3],
-                            dimension: lp.common.lv.dim.id().to_owned(),
+                            dimension: lp.common.lv.dim().id().to_owned(),
                         },
                     );
                 }),
@@ -3491,7 +3493,7 @@ fn parked_guest_collection_reads_later_guests_after_the_earlier_turn() {
                             name: "guest1".into(),
                             from: [2.5, 100.0, 69.5],
                             to: [2.5, 100.0, 70.5],
-                            dimension: lp.common.lv.dim.id().to_owned(),
+                            dimension: lp.common.lv.dim().id().to_owned(),
                         },
                     );
 

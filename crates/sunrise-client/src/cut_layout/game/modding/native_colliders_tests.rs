@@ -42,7 +42,7 @@ fn stand_with_id(
     ]
     .into_iter()
     .collect();
-    let level = game.level(lp, lp.common.lv.dim.id()).expect("level");
+    let level = game.level(lp, lp.common.lv.dim().id()).expect("level");
     let entity = game
         .level_summon(lp, level, "minecraft:pig", at, nbt)
         .expect("summon write")
@@ -498,7 +498,7 @@ fn tick_level_moving(
 fn a_collider_travels_with_its_entity() {
     with_world(|game| {
         game.with_turn(|game, lp| {
-            let source = lp.common.lv.dim;
+            let source = lp.common.lv.dim();
             let (id, entity) = stand_with_id(game, lp, [1.5, 70.0, 1.5]);
             entity
                 .set_collider(
@@ -522,7 +522,7 @@ fn a_collider_travels_with_its_entity() {
             let arrival = sunrise_gameplay::game::server_side::levels::LevelId::loaded(
                 lp,
                 game,
-                lp.common.lv.dim,
+                lp.common.lv.dim(),
             )
             .unwrap();
             game.arrive_vehicle(lp, departure, arrival, id, Vec3::new(1.5, 70.0, 1.5), 0.0);

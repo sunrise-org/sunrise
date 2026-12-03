@@ -49,7 +49,7 @@ impl crate::game::ServerGame<'_> {
             self.after_commit(
                 lp,
                 After::LevelWrite(Box::new(PendingWrite::BlockTick(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     at,
                     block,
                     1,
@@ -332,8 +332,8 @@ impl crate::game::ServerGame<'_> {
                 eyes: false,
                 silent: false,
                 store: None,
-                dimension: lp.common.lv.dim,
-                origin_dimension: lp.common.lv.dim,
+                dimension: lp.common.lv.dim(),
+                origin_dimension: lp.common.lv.dim(),
                 origin_player: false,
                 native_output: None,
                 level: None,

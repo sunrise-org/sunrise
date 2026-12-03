@@ -387,7 +387,7 @@ impl mod_api::InsideEntityAccess for ItemInsideAccess<'_, '_> {
     #[inline]
     fn block_state(&self, pos: [i32; 3]) -> Option<mod_api::BlockState> {
         use sunrise_gameplay_common::game::api_values::TryIntoApi as _;
-        let level = self.game.level(&*self.lp, self.lp.common.lv.dim.id())?;
+        let level = self.game.level(&*self.lp, self.lp.common.lv.dim().id())?;
         self.game
             .level_block_state(&*self.lp, level, pos)
             .and_then(|id| id.try_into_api().ok())
@@ -478,7 +478,7 @@ impl mod_api::InsideEntityAccess for ItemInsideAccess<'_, '_> {
     #[inline]
     fn set_block(&mut self, pos: [i32; 3], state: mod_api::BlockState) -> bool {
         use sunrise_gameplay_common::game::api_values::TryIntoEngine as _;
-        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id()) else {
+        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim().id()) else {
             return false;
         };
         let Ok(id) = state.try_into_engine(&*self.game) else {
@@ -492,7 +492,7 @@ impl mod_api::InsideEntityAccess for ItemInsideAccess<'_, '_> {
 
     #[inline]
     fn destroy_block(&mut self, pos: [i32; 3], drop: bool) -> bool {
-        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id()) else {
+        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim().id()) else {
             return false;
         };
         self.game
@@ -534,7 +534,7 @@ impl mod_api::InsideEntityAccess for ItemInsideAccess<'_, '_> {
                     && self
                         .game
                         .can_entity_grief(&*self.lp, Some(self.item.core.id))
-                    && let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id())
+                    && let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim().id())
                 {
                     self.game.level_destroy_block(
                         &mut *self.lp,
@@ -657,7 +657,7 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
     #[inline]
     fn block_state(&self, pos: [i32; 3]) -> Option<mod_api::BlockState> {
         use sunrise_gameplay_common::game::api_values::TryIntoApi as _;
-        let level = self.game.level(&*self.lp, self.lp.common.lv.dim.id())?;
+        let level = self.game.level(&*self.lp, self.lp.common.lv.dim().id())?;
         self.game
             .level_block_state(&*self.lp, level, pos)
             .and_then(|id| id.try_into_api().ok())
@@ -753,7 +753,7 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
     #[inline]
     fn set_block(&mut self, pos: [i32; 3], state: mod_api::BlockState) -> bool {
         use sunrise_gameplay_common::game::api_values::TryIntoEngine as _;
-        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id()) else {
+        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim().id()) else {
             return false;
         };
         let Ok(id) = state.try_into_engine(&*self.game) else {
@@ -767,7 +767,7 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
 
     #[inline]
     fn destroy_block(&mut self, pos: [i32; 3], drop: bool) -> bool {
-        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id()) else {
+        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim().id()) else {
             return false;
         };
         self.game
@@ -810,7 +810,7 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
                         self.shot,
                         BlockPos::new(x, y, z),
                     )
-                    && let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id())
+                    && let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim().id())
                 {
                     self.game.level_destroy_block(
                         &mut *self.lp,
@@ -1163,7 +1163,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
     ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
         let level = self.common.native_lifecycle.epoch().and_then(|epoch| {
-            let key = lp.common.lv.dim.key();
+            let key = lp.common.lv.dim().key();
             let id = mod_api::__private::dimension_id(key)?;
             Some(mod_api::LevelRef::with_generation(
                 epoch,
@@ -1480,7 +1480,7 @@ impl crate::game::ServerGame<'_> {
             .geometry()
             .is_within_bounds(f64::from(pos.x), f64::from(pos.z), 0.0)
             && !protection.is_some_and(|radius| {
-                self.spawn_protects(radius, lp.common.lv.dim.id(), [pos.x, pos.y, pos.z])
+                self.spawn_protects(radius, lp.common.lv.dim().id(), [pos.x, pos.y, pos.z])
             })
     }
 
@@ -1513,7 +1513,7 @@ impl crate::game::ServerGame<'_> {
                 .then_some((target, Some(pos)))
             } else {
                 self.native_entity_target(lp, handle)
-                    .filter(|&target| self.target_level(lp, target) == lp.common.lv.dim)
+                    .filter(|&target| self.target_level(lp, target) == lp.common.lv.dim())
                     .map(|target| (target, self.target_position(lp, target)))
             };
             resolved.ok_or_else(|| {
@@ -1814,6 +1814,14 @@ impl crate::game::ServerGame<'_> {
     }
 }
 
+/// `level` with `effects` attached: the effects come first so they read the level's dimension before `level` borrows its world.
+pub(in crate::game) fn effects_first<'a>(
+    effects: sunrise_sim::health::HitEffects<'a>,
+    level: sunrise_sim::health::DamageLevel<'a>,
+) -> sunrise_sim::health::DamageLevel<'a> {
+    level.with_effects(effects)
+}
+
 /// What a hit lends its listeners besides the level ([`sunrise_client::health::HitEffects`]):
 /// the level sound queue and sound-seed stream, and the entity the site lends (`$lend`: an
 /// `Option<`[`HitLend`](sunrise_client::health::HitLend)`>`, `None` where nothing is lent). Only field borrows of
@@ -1825,16 +1833,20 @@ macro_rules! hit_effects_of {
         sunrise_sim::health::HitEffects::new(
             &mut $sounds,
             $game.server.lan.as_ref().map(|lan| &lan.hub),
-            $lp.common.lv.dim.id(),
+            $lp.common.lv.dim().id(),
             $game.common.native_lifecycle.epoch(),
             $lend,
         )
     };
     ($lp:expr; $game:ident, $lend:expr) => {
+        crate::game::entity_server::hit_effects_of!($lp; $game, $lend; $lp.common.lv.dim())
+    };
+    // A site holding a field of the level mutably names the dimension it read before.
+    ($lp:expr; $game:ident, $lend:expr; $dim:expr) => {
         sunrise_sim::health::HitEffects::new(
             &mut $game.server.pending_native_sounds,
             $game.server.lan.as_ref().map(|lan| &lan.hub),
-            $lp.common.lv.dim.id(),
+            $dim.id(),
             $game.common.native_lifecycle.epoch(),
             $lend,
         )
@@ -1979,39 +1991,57 @@ pub(in crate::game) use player_victim_causer;
 /// a check that pushes nothing), and the entity whose own random its listeners may draw
 /// (`$lend`: the attacker the site holds a live borrow of, built with `HitLend`, or `None` where
 /// it cannot lend one).
-macro_rules! damage_level_of {
-    ($lp:expr; $game:ident, $attack:expr, no_push, $lend:expr $(, $equipment:expr)?) => {
-        &mut sunrise_sim::health::DamageLevel::of(
-            &mut $lp.common.lv.world,
-            $game.common.pack.assets.registry,
-            Some(server_world_items!($game)),
-            Some(&$game.common.pack.block_registries),
-            &$game.common.damage_hooks,
+macro_rules! damage_level_at {
+    ($dim:expr; $lp:expr; $game:ident, $attack:expr, no_push, $lend:expr $(, $equipment:expr)?) => {
+        &mut crate::game::entity_server::effects_first(
+            crate::game::entity_server::hit_effects_of!($lp; $game, $lend; $dim),
+            sunrise_sim::health::DamageLevel::of(
+                &mut $lp.common.lv.world,
+                $game.common.pack.assets.registry,
+                Some(server_world_items!($game)),
+                Some(&$game.common.pack.block_registries),
+                &$game.common.damage_hooks,
+            )
+            .attacked_by($attack)
+            .no_push()
+            .with_variants(world_variants!($game))
+            .with_mob_hurt_handoff(&mut $game.server.paused_mob_hurt.0),
         )
-        .attacked_by($attack)
-        .no_push()
-        .with_variants(world_variants!($game))
-        .with_mob_hurt_handoff(&mut $game.server.paused_mob_hurt.0)
-        .with_effects(crate::game::entity_server::hit_effects_of!($lp; $game, $lend))
         .with_reads(crate::game::entity_server::hit_reads_of!($lp; $game))
         $(.with_player_equipment($equipment))?
     };
-    ($lp:expr; $game:ident, $attack:expr, $credit:expr, $lend:expr) => {
-        &mut sunrise_sim::health::DamageLevel::of(
-            &mut $lp.common.lv.world,
-            $game.common.pack.assets.registry,
-            Some(server_world_items!($game)),
-            Some(&$game.common.pack.block_registries),
-            &$game.common.damage_hooks,
+    ($dim:expr; $lp:expr; $game:ident, $attack:expr, $credit:expr, $lend:expr) => {
+        &mut crate::game::entity_server::effects_first(
+            crate::game::entity_server::hit_effects_of!($lp; $game, $lend; $dim),
+            sunrise_sim::health::DamageLevel::of(
+                &mut $lp.common.lv.world,
+                $game.common.pack.assets.registry,
+                Some(server_world_items!($game)),
+                Some(&$game.common.pack.block_registries),
+                &$game.common.damage_hooks,
+            )
+            .attacked_by($attack)
+            .with_knockback_credit($credit)
+            .with_variants(world_variants!($game))
+            .with_mob_hurt_handoff(&mut $game.server.paused_mob_hurt.0),
         )
-        .attacked_by($attack)
-        .with_knockback_credit($credit)
-        .with_variants(world_variants!($game))
-        .with_mob_hurt_handoff(&mut $game.server.paused_mob_hurt.0)
-        .with_effects(crate::game::entity_server::hit_effects_of!($lp; $game, $lend))
         .with_reads(crate::game::entity_server::hit_reads_of!($lp; $game))
     };
 }
+macro_rules! damage_level_of {
+    ($lp:expr; $game:ident, $attack:expr, no_push, $lend:expr $(, $equipment:expr)?) => {
+        crate::game::entity_server::damage_level_at!(
+            $lp.common.lv.dim(); $lp; $game, $attack, no_push, $lend $(, $equipment)?
+        )
+    };
+    ($lp:expr; $game:ident, $attack:expr, $credit:expr, $lend:expr) => {
+        crate::game::entity_server::damage_level_at!(
+            $lp.common.lv.dim(); $lp; $game, $attack, $credit, $lend
+        )
+    };
+}
+#[allow(unused_imports)]
+pub(in crate::game) use damage_level_at;
 #[allow(unused_imports)]
 pub(in crate::game) use damage_level_of;
 /// `$game`'s [`PlayerResolver`](sunrise_client::health::PlayerResolver),

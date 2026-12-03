@@ -69,7 +69,7 @@ mod tests {
                         game, false,
                     );
                 place_host(game, lp);
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert_eq!(
                     collect_online_players(game, lp, level),
                     [(99, 99), (12, 12), (13, 13)]
@@ -152,7 +152,7 @@ mod tests {
                     );
                 place_host(game, lp);
                 game.server.next_entity = 100;
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let fake = game.fake_player(lp, level, 1234, "machine").unwrap();
                 assert_eq!(
                     collect_online_players(game, lp, level),
@@ -203,7 +203,7 @@ mod tests {
                 game.server.serving = Some(serving);
                 place_host(game, lp);
                 game.server.next_entity = 100;
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let fake = game.fake_player(lp, level, 1234, "machine").unwrap();
                 for cz in -1..=1 {
                     for cx in -1..=1 {
@@ -346,7 +346,7 @@ mod tests {
                     sunrise_gameplay::game::server_side::integrated::tests::install_serving(
                         game, false,
                     );
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let chunk = ChunkRef::new(level, [0, 0]);
                 assert_eq!(
                     uuids(|visit| chunk.visit_watchers(

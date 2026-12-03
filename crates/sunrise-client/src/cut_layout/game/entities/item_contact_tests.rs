@@ -376,7 +376,7 @@ fn item_restitution_uses_the_legacy_contact_on_both_simulating_sides() {
                         part.bounced.lock().unwrap().clear();
                         lp.common.lv.persist.sync_body_position.clear();
                         let mut item = make_item(game, lp, [x, y, 4.5], [0.0, vy, 0.0]);
-                        let dim = lp.common.lv.dim.id();
+                        let dim = lp.common.lv.dim().id();
                         let result =
                             sunrise_sim::block_contact::in_level(game.tick, Some(dim), || {
                                 game.tick_item_with_block_contacts(
@@ -509,7 +509,7 @@ fn tnt_cart_fall_dispatches_restitution_only_if_the_cart_survives() {
                             let mut tick_cart = None;
                             sunrise_sim::block_contact::in_level(
                                 game.tick,
-                                Some(lp.common.lv.dim.id()),
+                                Some(lp.common.lv.dim().id()),
                                 || {
                                     match mover {
                                         None => {
@@ -829,7 +829,7 @@ fn step_on_edits_grounded_bodies_before_inside_effects_and_settle() {
                     let (common, state) =
                         sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
                     let level = common.native_lifecycle.epoch().and_then(|epoch| {
-                        let key = lp.common.lv.dim.key();
+                        let key = lp.common.lv.dim().key();
                         let id = mod_api::__private::dimension_id(key)?;
                         Some(mod_api::LevelRef::with_generation(
                             epoch,
@@ -1047,7 +1047,7 @@ fn step_on_hurts_the_stepping_body_and_guards_its_block_writes() {
                     let before = item.health;
                     sunrise_sim::block_contact::in_level(
                         game.tick,
-                        Some(lp.common.lv.dim.id()),
+                        Some(lp.common.lv.dim().id()),
                         || {
                             assert_eq!(
                                 game.tick_item_with_block_contacts(
@@ -1099,7 +1099,7 @@ fn step_on_hurts_the_stepping_body_and_guards_its_block_writes() {
                         let mut item = lp.common.lv.entities.dropped.remove(0);
                         sunrise_sim::block_contact::in_level(
                             game.tick,
-                            Some(lp.common.lv.dim.id()),
+                            Some(lp.common.lv.dim().id()),
                             || {
                                 assert_eq!(
                                     game.tick_item_with_block_contacts(
@@ -1155,7 +1155,7 @@ fn step_on_hurts_the_stepping_body_and_guards_its_block_writes() {
                         let before = item.health;
                         sunrise_sim::block_contact::in_level(
                             game.tick,
-                            Some(lp.common.lv.dim.id()),
+                            Some(lp.common.lv.dim().id()),
                             || {
                                 assert_eq!(
                                     game.tick_item_with_block_contacts(
@@ -1266,7 +1266,7 @@ fn step_on_can_hurt_only_living_bodies_on_the_same_block() {
 
                         sunrise_sim::block_contact::in_level(
                             game.tick,
-                            Some(lp.common.lv.dim.id()),
+                            Some(lp.common.lv.dim().id()),
                             || {
                                 game.tick_creature_entities(lp).unwrap();
                                 assert_eq!(
@@ -1410,7 +1410,7 @@ fn step_on_refuses_only_the_invalid_part_outputs() {
                             let mut item = lp.common.lv.entities.dropped.remove(0);
                             sunrise_sim::block_contact::in_level(
                                 game.tick,
-                                Some(lp.common.lv.dim.id()),
+                                Some(lp.common.lv.dim().id()),
                                 || {
                                     assert_eq!(
                                         game.tick_item_with_block_contacts(
@@ -1676,7 +1676,7 @@ fn contact_hurt_uses_the_player_creative_and_frost_walker_bypass_tag() {
                         (None, None) => common.res.items(),
                     };
                     let level = common.native_lifecycle.epoch().and_then(|epoch| {
-                        let key = lp2.common.lv.dim.key();
+                        let key = lp2.common.lv.dim().key();
                         let id = mod_api::__private::dimension_id(key)?;
                         Some(mod_api::LevelRef::with_generation(
                             epoch,

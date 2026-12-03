@@ -97,7 +97,7 @@ pub(crate) mod tests {
                         (3, 16),
                         "a player beside it, but the mod idles it"
                     );
-                    let dimension = lp.common.lv.dim.id().to_owned();
+                    let dimension = lp.common.lv.dim().id().to_owned();
                     assert_eq!(
                         *heard.lock().unwrap(),
                         [

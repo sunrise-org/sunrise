@@ -118,7 +118,7 @@ impl ClientGame<'_> {
             map.bind_index(
                 self.common
                     .attachment_indexes
-                    .entry(lp.common.lv.dim)
+                    .entry(lp.common.lv.dim())
                     .or_default(),
                 scoped,
             );

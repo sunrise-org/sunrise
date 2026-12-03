@@ -725,7 +725,7 @@ pub(crate) mod tests {
                         hub.set_viewed_areas(12, "test:portal", vec![area(CLEARED)])
                             .unwrap();
                         lp.common.lv.world.weather.raining = true;
-                        let level = server.level(lp, lp.common.lv.dim.id()).unwrap();
+                        let level = server.level(lp, lp.common.lv.dim().id()).unwrap();
                         assert!(level.set_weather_levels(&mut sunrise_gameplay::game::server_side::ServerAt { g: server, lp }, 0.75, 0.5));
                         assert!(hub.viewed_pass(&mut server.server_ctx(lp)));
                         deliver_viewer_packets(game, lp2);

@@ -274,7 +274,7 @@ pub(crate) mod vehicle_damage_command_tests {
                 assert!(game.run_command(lp, "attribute @s minecraft:armor base set 2"));
                 let host_uuid = game.acting_uuid(lp);
                 let clock = lp.common.lv.world.game_time;
-                let dimension = lp.common.lv.dim;
+                let dimension = lp.common.lv.dim();
                 let receivers = attribute_guests(game, lp);
                 for (conn, name) in [(2, "Bob"), (3, "Carol")] {
                     let g = game.command_guest(conn).unwrap();
@@ -398,7 +398,7 @@ pub(crate) mod vehicle_damage_command_tests {
                 );
                 assert_eq!(game.acting_uuid(lp), host_uuid);
                 assert_eq!(lp.pl.lan_acting, None);
-                assert_eq!(lp.common.lv.dim, dimension);
+                assert_eq!(lp.common.lv.dim(), dimension);
                 assert_eq!(lp.common.lv.world.game_time, clock);
                 assert_eq!(lp.common.pl.player.as_ref().unwrap().health.health(), 20.0);
             });

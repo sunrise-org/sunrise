@@ -878,7 +878,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
             lp, self, id,
         ) {
             sunrise_sim::join_seq::residency::table::EntityLookup::Found { location, value }
-                if location.owner.dimension == lp.common.lv.dim.key()
+                if location.owner.dimension == lp.common.lv.dim().key()
                     && !matches!(
                         location.owner.kind,
                         sunrise_sim::join_seq::residency::Kind::Player

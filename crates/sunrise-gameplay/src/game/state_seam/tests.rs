@@ -384,7 +384,7 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
             assert!(game.server.levels.0.parked_world(Dim::End).is_none());
 
             use_on(game, lp, HIT, 7);
-            assert_eq!(lp.common.lv.dim, Dim::Overworld);
+            assert_eq!(lp.common.lv.dim(), Dim::Overworld);
             if mode == Travel::Refuse {
                 assert_eq!(*events.lock().unwrap(), ["travel"]);
                 assert!(!game.has_pending_travel(A));
@@ -962,7 +962,7 @@ fn falling_continuation_in_a_moving_level(level_closes: bool) {
                 .lv
                 .entities
                 .falling;
-            assert_eq!(lp.common.lv.dim, Dim::Nether);
+            assert_eq!(lp.common.lv.dim(), Dim::Nether);
             assert!(
                 lp.common.lv.entities.falling.is_empty(),
                 "nothing lands in the installed level"

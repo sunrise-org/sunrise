@@ -77,7 +77,7 @@ impl SideOps for crate::game::server_side::ServerState {
         lp: &crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,
     ) -> DimensionKey {
-        lp.common.lv.dim.key()
+        lp.common.lv.dim().key()
     }
     fn side_client_tracked_player_fire_immunity(
         game: &Self::Game<'_>,

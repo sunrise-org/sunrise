@@ -969,7 +969,7 @@ impl crate::game::ServerGame<'_> {
                     Some(conn) if lp.pl.lan_acting != Some(conn) => {
                         let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
                         guest
-                            .placed_in(lp.common.lv.dim.id())
+                            .placed_in(lp.common.lv.dim().id())
                             .then_some((guest.uuid, guest.entity_id))
                     }
                     conn if conn == lp.pl.lan_acting && lp.common.pl.player.is_some() => {
@@ -1144,6 +1144,7 @@ impl crate::game::ServerGame<'_> {
                     .mob_index
                     .find(&lp.common.lv.entities.mobs, id as u32)
             });
+            let hit_dim = lp.common.lv.dim();
             let (mob, lend) = if let Some(other) = lent_index.filter(|&i| i != index) {
                 let [mob, attacker] = lp
                     .common
@@ -1167,7 +1168,7 @@ impl crate::game::ServerGame<'_> {
                 )
             };
             hurt = mob.resume_hurt(
-                crate::game::server_side::entity_server::damage_level_of!(lp;
+                crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                     self,
                     &attack,
                     &mut credit,
@@ -1780,7 +1781,7 @@ impl crate::game::ServerGame<'_> {
                 .projectiles
                 .retire_extracted(arrow.core.id, arrow.core.join);
             crate::game::record_departure!(
-                lp.common.lv.dim,
+                lp.common.lv.dim(),
                 arrow.core.id,
                 arrow.entity_type(),
                 Some("discarded")
@@ -2676,11 +2677,12 @@ impl crate::game::ServerGame<'_> {
                         lp.pl.combat.0.attack(),
                     );
                     let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
+                    let hit_dim = lp.common.lv.dim();
                     if let Some(index) =
                         self.common.mob_index.find(&lp.common.lv.entities.mobs, mob)
                     {
                         lp.common.lv.entities.mobs[index].damage(
-                            crate::game::server_side::entity_server::damage_level_of!(lp;
+                            crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                                 self,
                                 lp.pl.combat.0.attack(),
                                 &mut credit,
@@ -4566,12 +4568,13 @@ impl crate::game::ServerGame<'_> {
                     sunrise_level::effects::EffectInstance::new("poison", 900, 0),
                     None,
                 );
+                let hit_dim = lp.common.lv.dim();
                 if let Some(index) = self.common.mob_index.find(&lp.common.lv.entities.mobs, id)
                     && lp.common.lv.entities.mobs[index].core.join == join
                     && !lp.common.lv.entities.mobs[index].removed
                 {
                     let hurt = lp.common.lv.entities.mobs[index].damage(
-                        crate::game::server_side::entity_server::damage_level_of!(lp;
+                        crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                             self,
                             &sunrise_sim::health::NO_ATTACK,
                             &mut credit_plan.lend(&mut self.server.last_hurt_by_player),
@@ -4765,7 +4768,7 @@ impl crate::game::ServerGame<'_> {
             // shortcut: scalar speed models DEFAULT randomization; 26.3 sends
             // ALTERNATIVE_WITH_SPEED with a per-axis maximum speed.
             self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-                dimension: lp.common.lv.dim.id(),
+                dimension: lp.common.lv.dim().id(),
                 particle: sunrise_sim::lan::server_effects::ServerParticle::simple(ty),
                 at,
                 spread,
@@ -5060,7 +5063,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(player) = player.filter(|_| m.extra.leash.is_some()) {
             self.server
                 .lead_killers
-                .insert(m.core.id, (player, lp.common.lv.dim));
+                .insert(m.core.id, (player, lp.common.lv.dim()));
         }
         self.drop_death_loot(
             lp,
@@ -5301,6 +5304,7 @@ impl crate::game::ServerGame<'_> {
                 let plan =
                     self.prepare_knockback_credit(lp, id as i32, None, lp.pl.combat.0.attack());
                 let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
+                let hit_dim = lp.common.lv.dim();
                 if let Some(m) = lp
                     .common
                     .lv
@@ -5310,7 +5314,7 @@ impl crate::game::ServerGame<'_> {
                     .find(|m| m.core.id == id)
                 {
                     m.attacker_aim = aim;
-                    let level = crate::game::entity_server::damage_level_of!(lp;
+                    let level = crate::game::entity_server::damage_level_at!(hit_dim; lp;
                         self,
                         &attack,
                         &mut credit,
@@ -5377,6 +5381,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(ti) = target_index {
             // The attacker's own random is lent through a live borrow beside the victim's: a
             // mob attacker from the same list, the attacking player from its own field.
+            let hit_dim = lp.common.lv.dim();
             let (t, lend) = match attacker_index.filter(|&ai| ai != ti) {
                 Some(ai) => {
                     let [t, a] = lp
@@ -5404,7 +5409,7 @@ impl crate::game::ServerGame<'_> {
             };
             let previous_invulnerable = t.invulnerable;
             let hit = t.damage_aimed(
-                crate::game::server_side::entity_server::damage_level_of!(lp;
+                crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                     self,
                     &attack,
                     &mut credit,
@@ -6168,11 +6173,11 @@ impl crate::game::ServerGame<'_> {
                     && let Some(from) = lp.common.pl.player.as_ref().map(|pl| pl.position)
                     && let Some(owner) = self.native_acting_player(lp).map(|player| player.entity())
                 {
-                    let dimension = lp.common.lv.dim;
+                    let dimension = lp.common.lv.dim();
                     let target;
                     (target, damage, cancel) =
                         self.native_pearl_teleport(lp, owner, p.core.id, from, to, damage, hit);
-                    cancel |= lp.common.lv.dim != dimension
+                    cancel |= lp.common.lv.dim() != dimension
                         || lp
                             .common
                             .pl
@@ -6778,7 +6783,7 @@ impl crate::game::ServerGame<'_> {
         // Its steps as spans for `sunrise-report` (nothing is read while spans are off).
         let mut laps = sunrise_level::spans::laps();
         let blocked = self.mobs_below_off_level(lp);
-        let level_id = lp.common.lv.dim.id();
+        let level_id = lp.common.lv.dim().id();
         // `EntityEvent.Size` for the sizes that changed outside the mob ticks (spawns,
         // commands, a player's interaction), before the ticks move by them.
         self.native_mob_sizes(lp);
@@ -7228,7 +7233,7 @@ impl crate::game::ServerGame<'_> {
             {
                 let host_dead = self.player_view(lp).is_some_and(|p| !p.alive);
                 #[cfg(feature = "state-digest")]
-                let dim = lp.common.lv.dim;
+                let dim = lp.common.lv.dim();
                 projectiles.update(i, |p| {
                     if vanish
                         && matches!(p.kind, ProjectileKind::EnderPearl)
@@ -7479,7 +7484,7 @@ impl crate::game::ServerGame<'_> {
             for (p, &keep) in projectiles.iter().zip(keep_flags.iter()) {
                 if !keep {
                     crate::game::state_transcript::record_departure(
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         p.core.id,
                         p.entity_type(),
                         Some("discarded"),
@@ -8010,7 +8015,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        let dimension = lp.common.lv.dim;
+        let dimension = lp.common.lv.dim();
         let failures = mod_api::runtime::isolated_failures();
         let _: std::result::Result<(), ()> = self.storage_transaction(lp, |game, lp, _| {
             let (mut target, _, cancel) = game.native_pearl_teleport(
@@ -8026,7 +8031,7 @@ impl crate::game::ServerGame<'_> {
                 return Err(());
             }
             if cancel
-                || lp.common.lv.dim != dimension
+                || lp.common.lv.dim() != dimension
                 || game.entity(lp, id) != Some(owner)
                 || !lp.common.lv.entities.mobs.iter().any(|m| {
                     m.core.id == id
@@ -8595,7 +8600,7 @@ impl crate::game::ServerGame<'_> {
         self.native_finalize_spawn(
             lp,
             mod_api::__private::FinalizeSpawnCall {
-                dimension: lp.common.lv.dim.id(),
+                dimension: lp.common.lv.dim().id(),
                 kind,
                 reason,
                 pos: at,
@@ -9325,14 +9330,14 @@ impl crate::game::ServerGame<'_> {
                     .projectiles
                     .retire_extracted(pid, join);
                 crate::game::record_departure!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     pid,
                     p.entity_type(),
                     Some("discarded")
                 );
                 continue;
             }
-            crate::game::record_turn!(lp.common.lv.dim, pid, p.entity_type(), None);
+            crate::game::record_turn!(lp.common.lv.dim(), pid, p.entity_type(), None);
             let section_from = p.core.position;
             let before = (self.native_hears_impacts() && !p.stuck).then(|| p.clone());
             let mob_shot = !matches!(p.owner, Some(Who::Player));
@@ -9491,7 +9496,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 self.shulker_bullet_hurt(at, silent);
                 crate::game::record_departure!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     pid,
                     p.entity_type(),
                     Some("killed")
@@ -9544,7 +9549,7 @@ impl crate::game::ServerGame<'_> {
                 && let Some(ceiling) = self.wind_ceiling_contact(lp, &p)
             {
                 crate::game::record_departure!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     pid,
                     p.entity_type(),
                     Some("discarded")
@@ -9562,7 +9567,7 @@ impl crate::game::ServerGame<'_> {
                 self.sweep_projectile_inside(lp, &mut p, None);
                 if p.destroyed {
                     crate::game::record_departure!(
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         pid,
                         p.entity_type(),
                         Some("discarded")
@@ -9618,7 +9623,7 @@ impl crate::game::ServerGame<'_> {
             }
             if hit == Hit::None {
                 crate::game::record_departure!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     pid,
                     p.entity_type(),
                     Some("discarded")
@@ -9639,7 +9644,7 @@ impl crate::game::ServerGame<'_> {
                 });
             } else {
                 crate::game::record_departure!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     pid,
                     p.entity_type(),
                     Some("discarded")
@@ -10093,7 +10098,7 @@ impl crate::game::ServerGame<'_> {
                 .projectiles
                 .retire_extracted(arrow.core.id, arrow.core.join);
             crate::game::record_departure!(
-                lp.common.lv.dim,
+                lp.common.lv.dim(),
                 arrow.core.id,
                 arrow.entity_type(),
                 Some("discarded")

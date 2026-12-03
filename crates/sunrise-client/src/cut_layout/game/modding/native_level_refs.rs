@@ -167,7 +167,7 @@ mod tests {
                             .update(0, |g| g.inventory[0] = value);
                     }
                     let player = game.player(lp, 12).unwrap();
-                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     let hit = BlockHit::new([0.5, 65.0, 0.5], [0, 1, 0], false);
                     let preview = level
                         .block_transform(
@@ -256,7 +256,7 @@ mod tests {
                     .default_state("minecraft:glass")
                     .unwrap();
                 lp.common.lv.world.set(1, y, 1, glass).unwrap();
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let host: &dyn Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 assert_eq!(level.signal(host, [1, y, 1], Direction::East), Some(15));
@@ -303,7 +303,7 @@ mod tests {
                     .block_ticks
                     .comparator_outputs
                     .insert(BlockPos::new(4, y, 4), 9);
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let host: &dyn Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 assert_eq!(level.signal(host, [1, y, 1], Direction::East), Some(15));
@@ -912,7 +912,7 @@ mod tests {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let bottom = lp.common.lv.world.bottom_y();
                 let top = lp.common.lv.world.top_y();
                 let registry = &game.common.pack.assets.registry;
@@ -983,7 +983,7 @@ mod tests {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let registry = &game.common.pack.assets.registry;
                 let stone = registry.default_state("minecraft:stone").unwrap();
                 let water = registry.default_state("minecraft:water").unwrap();
@@ -1091,7 +1091,7 @@ mod tests {
 
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let y = pool(
                     game,
                     lp,
@@ -1196,7 +1196,7 @@ mod tests {
 
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let y = pool(game, lp, &[]);
                 lp.common.lv.world.fast_lava = true;
                 let host: &dyn Host =
@@ -1219,7 +1219,7 @@ mod tests {
     fn an_explicit_fluid_tick_spreads_a_source_and_refuses_other_positions() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let stale =
                     LevelRef::new(WorldEpoch::new(level.epoch().get() + 1), level.dimension());
                 let nether = LevelRef::new(level.epoch(), mod_api::DimensionKey::NETHER);
@@ -1309,7 +1309,7 @@ mod tests {
     fn forced_chunks_set_clear_and_query_like_forceload() {
         with_chunk_streaming(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let far = game.level_chunk_ref(lp, level, [40, -7]).unwrap();
                 let near = game.level_chunk_ref(lp, level, [-3, 2]).unwrap();
                 assert_eq!(game.chunk_forced(lp, far), Some(false));
@@ -1434,7 +1434,7 @@ mod tests {
                 streamer.remote = false;
                 streamer.paused = true;
 
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let queued = game.level_chunk_ref(lp, level, [40, -7]).unwrap();
                 assert!(!game.chunk_loaded(lp, queued));
                 assert!(game.chunk_set_forced(lp, queued, true));
@@ -1492,10 +1492,10 @@ mod tests {
     fn forced_chunk_changes_the_ticket_sources_and_the_saved_set() {
         with_chunk_streaming(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let chunk = game.level_chunk_ref(lp, level, [5, 6]).unwrap();
                 assert!(game.chunk_set_forced(lp, chunk, true));
-                assert!(game.levels_to_tick(lp).contains(&lp.common.lv.dim));
+                assert!(game.levels_to_tick(lp).contains(&lp.common.lv.dim()));
                 for (x, z) in [(-1, -3), (4, -3)] {
                     assert!(lp.lv.streaming.set_forced(x, z, true));
                 }
@@ -1537,7 +1537,7 @@ mod tests {
         with_chunk_streaming(|game| {
             game.with_turn(|game, lp| {
                 let stale_epoch = WorldEpoch::new(game.native_lifecycle.epoch().unwrap().get() + 1);
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let stale_level = mod_api::LevelRef::new(stale_epoch, level.dimension());
                 let stale = ChunkRef::new(stale_level, [0, 0]);
                 assert_eq!(game.chunk_forced(lp, stale), None);
@@ -1551,7 +1551,7 @@ mod tests {
                 );
                 assert!(game.level_chunk_ref(lp, stale_level, [0, 0]).is_none());
                 // A level the server has not opened.
-                let other = if lp.common.lv.dim == Dim::Nether {
+                let other = if lp.common.lv.dim() == Dim::Nether {
                     Dim::End
                 } else {
                     Dim::Nether
@@ -1561,7 +1561,7 @@ mod tests {
                 assert_eq!(game.chunk_forced(lp, chunk), None);
                 assert!(!game.chunk_set_forced(lp, chunk, true));
                 // Opened, then parked.
-                let back = lp.common.lv.dim;
+                let back = lp.common.lv.dim();
                 game.enter_level(lp, other).unwrap();
                 game.enter_level(lp, back).unwrap();
                 assert_eq!(game.chunk_forced(lp, chunk), Some(false));
@@ -1572,7 +1572,8 @@ mod tests {
                     "parked level loaded before returning"
                 );
                 assert_eq!(
-                    lp.common.lv.dim, back,
+                    lp.common.lv.dim(),
+                    back,
                     "forcing must not switch the acting level"
                 );
                 assert_eq!(
@@ -1605,7 +1606,7 @@ mod tests {
 
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 // The level in place: the draws advance `World.random` itself.
                 let mut expected = lp.common.lv.world.random.clone();
                 let host: &mut dyn ServerHost =
@@ -1618,7 +1619,7 @@ mod tests {
                 assert_eq!(lp.common.lv.world.random.next_int(), expected.next_int());
 
                 // A parked level answers with its own stream, not the one in place.
-                let other = if lp.common.lv.dim == Dim::Nether {
+                let other = if lp.common.lv.dim() == Dim::Nether {
                     Dim::End
                 } else {
                     Dim::Nether
@@ -1634,7 +1635,7 @@ mod tests {
                         .is_none(),
                     "not open yet"
                 );
-                let back = lp.common.lv.dim;
+                let back = lp.common.lv.dim();
                 game.enter_level(lp, other).unwrap();
                 game.enter_level(lp, back).unwrap();
                 let mut expected = game
@@ -1665,7 +1666,7 @@ mod tests {
                 // A handle of an earlier open names nothing.
                 let stale = LevelRef::new(
                     WorldEpoch::new(level.epoch().get() + 1),
-                    lp.common.lv.dim.key(),
+                    lp.common.lv.dim().key(),
                 );
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
@@ -1691,7 +1692,7 @@ mod tests {
 
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let here = lp.common.lv.dim;
+                let here = lp.common.lv.dim();
                 let other = if here == Dim::Nether {
                     Dim::End
                 } else {
@@ -1955,7 +1956,7 @@ mod tests {
         with_machines(|game| {
             game.with_turn(|game, lp| {
                 game.install_live_features();
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let registry = game.pack.assets.registry;
                 let dry = registry.default_state("minecraft:farmland").unwrap();
                 let wheat = registry.default_state("minecraft:wheat").unwrap();
@@ -2102,7 +2103,7 @@ mod tests {
     fn water_ticket_handles_isolate_dimensions_owners_and_unload_lifetimes() {
         with_machines(|game| {
             game.with_turn(|game, lp| {
-                let overworld = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let overworld = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 // Unattributed addition is admitted without TLS caller context.
                 let anon = overworld
                     .add_water_ticket(
@@ -2182,7 +2183,7 @@ mod tests {
                     [0, 64, 0]
                 ));
                 game.enter_level(lp, Dim::Nether).unwrap();
-                let nether = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let nether = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert!(!nether.has_water_ticket(
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
                     [0, 64, 0]
@@ -2446,7 +2447,7 @@ mod tests {
 
         with_machines(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let registry = game.pack.assets.registry;
                 let dry = registry.default_state("minecraft:farmland").unwrap();
                 lp.common
@@ -2497,11 +2498,11 @@ mod tests {
                     World::new(registry.default_state("minecraft:air").unwrap(), 0);
                 lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
                 lp.lv.save.0 = Arc::new(save);
-                let active = lp.common.lv.dim;
+                let active = lp.common.lv.dim();
                 game.server.levels.0.reset_active_closed_for_test(active);
                 game.native_lifecycle
                     .begin_open(Some(mod_api::Authority::IntegratedServer));
-                let reopened = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let reopened = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert_ne!(level.epoch(), reopened.epoch());
                 assert!(!reopened.has_water_ticket(
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -2544,7 +2545,7 @@ mod tests {
         let foreign_quarry = mod_platform::testing::with_mods(mods(), quarry);
         with_machines(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let chunk = game.level_chunk_ref(lp, level, [5, 6]).unwrap();
                 let (a, b) = (Block([80, 64, 96]), Entity(7));
                 assert_ne!(foreign_quarry, quarry());
@@ -2722,7 +2723,7 @@ mod tests {
         use sunrise_level::testgen::TestTerrain;
         with_machines(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let chunk = game.level_chunk_ref(lp, level, [-9, 4]).unwrap();
                 let drill = controller("machines:drill");
                 let (block, entity) = (Block([-140, 70, 70]), Entity(u128::MAX - 3));
@@ -2748,7 +2749,7 @@ mod tests {
                         lp.lv.save.0.load_forced_chunks(),
                         lp.lv.save.0.load_mod_tickets(slot_of),
                     );
-                    game.validate_mod_chunk_tickets(lp, lp.common.lv.dim);
+                    game.validate_mod_chunk_tickets(lp, lp.common.lv.dim());
                 };
                 reopen(game, lp, known_slot);
                 // Each ticket comes back under the controller that held it.
@@ -2795,13 +2796,13 @@ mod tests {
     fn a_mod_ticket_keeps_a_parked_level_active() {
         with_machines(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
-                let other = if lp.common.lv.dim == Dim::Nether {
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
+                let other = if lp.common.lv.dim() == Dim::Nether {
                     Dim::End
                 } else {
                     Dim::Nether
                 };
-                let back = lp.common.lv.dim;
+                let back = lp.common.lv.dim();
                 game.enter_level(lp, other).unwrap();
                 game.enter_level(lp, back).unwrap();
                 let parked = mod_api::LevelRef::new(level.epoch(), other.key());
@@ -2910,7 +2911,7 @@ mod tests {
         mod_platform::testing::with_mods(mods, || {
             with_chunk_streaming(|game| {
                 game.with_turn(|game, lp| {
-                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     let far = ChunkRef::new(level, [40, -7]);
                     assert!(!game.chunk_loaded(lp, far));
                     let host: &mut dyn ServerHost =
@@ -2958,7 +2959,7 @@ mod tests {
                         Err(ChunkLoadError::Unloaded)
                     );
                     // A level the server has not opened, then the same level opened and parked.
-                    let other = if lp.common.lv.dim == Dim::Nether {
+                    let other = if lp.common.lv.dim() == Dim::Nether {
                         Dim::End
                     } else {
                         Dim::Nether
@@ -2970,7 +2971,7 @@ mod tests {
                         parked.load_chunk(host, [3, 3]),
                         Err(ChunkLoadError::Unloaded)
                     );
-                    let back = lp.common.lv.dim;
+                    let back = lp.common.lv.dim();
                     game.enter_level(lp, other).unwrap();
                     game.enter_level(lp, back).unwrap();
                     HEARD.with_borrow_mut(Vec::clear);
@@ -2978,7 +2979,8 @@ mod tests {
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                     assert_eq!(parked.load_chunk(host, [3, 3]), Ok(()));
                     assert_eq!(
-                        lp.common.lv.dim, back,
+                        lp.common.lv.dim(),
+                        back,
                         "loading must not switch the acting level"
                     );
                     let parked_chunk = &game
@@ -3024,7 +3026,7 @@ mod tests {
         mod_platform::testing::with_mods(Vec::new().into(), || {
             with_chunk_streaming(|game| {
                 game.with_turn(|game, lp| {
-                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     let host: &mut dyn ServerHost =
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                     assert_eq!(level.load_chunk(host, [40, -7]), Ok(()));
@@ -3060,7 +3062,7 @@ mod tests {
     fn forceload_query_lists_only_command_tickets() {
         with_machines(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let chunk = game.level_chunk_ref(lp, level, [3, 3]).unwrap();
                 game.ui.registries.permission = 4;
                 let owner = mod_api::TicketOwner::Block([48, 64, 48]);
@@ -3090,7 +3092,7 @@ mod tests {
         use mod_api::TicketOwner::Block;
         with_machines(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let plain = game.level_chunk_ref(lp, level, [11, 12]).unwrap();
                 let spawning = game.level_chunk_ref(lp, level, [13, 12]).unwrap();
                 let owner = Block([176, 64, 192]);
@@ -3102,7 +3104,7 @@ mod tests {
                 // Both kinds load and tick: they are forced chunks.
                 assert!(lp.lv.streaming.forced.contains(&(11, 12)));
                 assert!(lp.lv.streaming.forced.contains(&(13, 12)));
-                assert!(game.levels_to_tick(lp).contains(&lp.common.lv.dim));
+                assert!(game.levels_to_tick(lp).contains(&lp.common.lv.dim()));
                 assert_eq!(
                     collect_mod_tickets(game, lp, level, quarry()),
                     Ok(vec![(owner, [11, 12], false), (owner, [13, 12], true)])
@@ -3133,7 +3135,7 @@ mod tests {
                 game.save_chunk_tickets(lp).unwrap();
                 let saved = lp.lv.save.0.load_mod_tickets(known_slot);
                 lp.lv.streaming.load_forced(Default::default(), saved);
-                game.validate_mod_chunk_tickets(lp, lp.common.lv.dim);
+                game.validate_mod_chunk_tickets(lp, lp.common.lv.dim());
                 let tickets = lp.lv.streaming.mod_tickets();
                 assert!(!tickets.forces_natural_spawning((11, 12)));
                 assert!(tickets.forces_natural_spawning((13, 12)));
@@ -3166,7 +3168,7 @@ mod tests {
                         lp.common.lv.world.chunks.insert((cx, cz), Arc::new(chunk));
                     }
                 }
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 // Both chunks lie in the player's 8-chunk area and past 128 blocks of it.
                 let flagged = game.level_chunk_ref(lp, level, [8, 8]).unwrap();
                 let plain = game.level_chunk_ref(lp, level, [8, 7]).unwrap();
@@ -3237,7 +3239,7 @@ mod tests {
                     lp.lv.streaming.forced.is_empty(),
                     "loaded, not yet validated"
                 );
-                game.validate_mod_chunk_tickets(lp, lp.common.lv.dim);
+                game.validate_mod_chunk_tickets(lp, lp.common.lv.dim());
                 let forced = &lp.lv.streaming.forced;
                 assert!(!forced.contains(&(7, 7)), "quarry's prune");
                 assert!(forced.contains(&(8, 8)));
@@ -3331,7 +3333,7 @@ mod tests {
                     lp.lv
                         .streaming
                         .load_forced(Default::default(), tickets.to_vec());
-                    let first = lp.common.lv.dim;
+                    let first = lp.common.lv.dim();
                     game.validate_mod_chunk_tickets(lp, first);
                     assert_eq!(calls.panicking.load(Ordering::Relaxed), 1);
                     assert_eq!(calls.healthy.load(Ordering::Relaxed), 1);
@@ -3379,7 +3381,7 @@ mod tests {
         mod_platform::testing::with_mods(mods(), || {
             with_game(|game| {
                 game.with_turn(|game, lp| {
-                    let other = if lp.common.lv.dim == Dim::Nether {
+                    let other = if lp.common.lv.dim() == Dim::Nether {
                         Dim::End
                     } else {
                         Dim::Nether
@@ -3398,7 +3400,7 @@ mod tests {
                     tickets.insert(saved("machines:quarry", [9, 64, 9], (8, 8)));
                     save.save_mod_tickets(&tickets, mod_api::__private::game::ticket_controller_id)
                         .unwrap();
-                    let back = lp.common.lv.dim;
+                    let back = lp.common.lv.dim();
                     game.enter_level(lp, other).unwrap();
                     game.enter_level(lp, back).unwrap();
                     let parked = game
@@ -3428,7 +3430,7 @@ mod tests {
                 game.with_turn(|game, lp| {
                     let tickets = vec![saved("idle:quarry", [1, 64, 1], (7, 7))];
                     lp.lv.streaming.load_forced(Default::default(), tickets);
-                    game.validate_mod_chunk_tickets(lp, lp.common.lv.dim);
+                    game.validate_mod_chunk_tickets(lp, lp.common.lv.dim());
                     assert!(lp.lv.streaming.forced.contains(&(7, 7)));
                 });
             });
@@ -3441,7 +3443,7 @@ mod tests {
     fn validation_sees_the_saved_tickets_not_ones_added_after_the_load() {
         with_machines(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let owner = mod_api::TicketOwner::Block([1, 64, 1]);
                 let live = game.level_chunk_ref(lp, level, [5, 5]).unwrap();
                 assert!(game.chunk_set_mod_forced(lp, live, quarry(), owner, true, false));
@@ -3450,7 +3452,7 @@ mod tests {
                 // `level_load` runs after the load: its hold is the same owner's.
                 let fresh = game.level_chunk_ref(lp, level, [6, 6]).unwrap();
                 assert!(game.chunk_set_mod_forced(lp, fresh, quarry(), owner, true, false));
-                game.validate_mod_chunk_tickets(lp, lp.common.lv.dim);
+                game.validate_mod_chunk_tickets(lp, lp.common.lv.dim());
                 assert!(
                     !lp.lv.streaming.forced.contains(&(7, 7)),
                     "saved one pruned"
@@ -3515,7 +3517,7 @@ mod tests {
                 // Block light 5 and sky light 12 in the lowest section.
                 Arc::make_mut(&mut chunk.sections[0]).light = Light::Uniform(0xC5);
                 lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let lit = [3, -60, 5];
                 let sky = lp.common.lv.world.light(3, -60, 5) >> 4;
                 let block = lp.common.lv.world.light(3, -60, 5) & 15;
@@ -3567,7 +3569,7 @@ mod tests {
                     &lp.common.lv.world,
                 );
                 assert_eq!(LevelHost::sky_darken(&view), Some(darken));
-                let stale = LevelRef::new(WorldEpoch::new(u64::MAX), lp.common.lv.dim.key());
+                let stale = LevelRef::new(WorldEpoch::new(u64::MAX), lp.common.lv.dim().key());
                 assert_eq!(game.level_brightness(lp, stale, LightLayer::Sky, lit), None);
                 assert_eq!(
                     lp.common.lv.world.chunks.len(),
@@ -3613,11 +3615,11 @@ mod tests {
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 lp.common.lv.world.light_edits.clear();
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let state = lp.common.lv.world.block(3, 64, 5).0;
                 assert!(game.level_check_light(lp, level, [3, 64, 5]));
                 assert_eq!(lp.common.lv.world.light_edits, [((3, 64, 5), state, state)]);
-                let stale = LevelRef::new(WorldEpoch::new(u64::MAX), lp.common.lv.dim.key());
+                let stale = LevelRef::new(WorldEpoch::new(u64::MAX), lp.common.lv.dim().key());
                 assert!(!game.level_check_light(lp, stale, [3, 64, 5]));
                 assert!(
                     !game.level_check_light(lp, level, [16, 64, 0]),
@@ -4014,7 +4016,11 @@ pub(crate) mod environment_read_tests {
                     }),
                     Some(11)
                 );
-                assert_eq!(lp.common.lv.dim, Dim::Nether, "a read does not swap levels");
+                assert_eq!(
+                    lp.common.lv.dim(),
+                    Dim::Nether,
+                    "a read does not swap levels"
+                );
                 let parked = game
                     .server
                     .levels
@@ -4606,7 +4612,7 @@ pub(crate) mod environment_read_tests {
                 assert_eq!(input["name"], expected["name"]);
                 let dimension = input["dimension"].as_str().unwrap_or("minecraft:overworld");
                 let dim = Dim::from_id(dimension);
-                if lp.common.lv.dim != dim {
+                if lp.common.lv.dim() != dim {
                     game.enter_level(lp, dim).unwrap();
                 }
                 let kind = input["kind"].as_str().unwrap();

@@ -78,7 +78,7 @@ impl ServerGame<'_> {
         except: Option<u32>,
     ) {
         let at = sound.at;
-        let dimension = lp.common.lv.dim.id();
+        let dimension = lp.common.lv.dim().id();
         let Some(heard) = self.ask_level_sound(lp, dimension, sound) else {
             return;
         };

@@ -156,7 +156,7 @@ impl crate::game::ServerGame<'_> {
         self.native_projectile_impact(
             lp,
             mod_api::__private::ProjectileImpactCall {
-                dimension: lp.common.lv.dim.id(),
+                dimension: lp.common.lv.dim().id(),
                 projectile,
                 kind,
                 owner,
@@ -239,7 +239,7 @@ impl crate::game::ServerGame<'_> {
             Hit::Block { pos, face, at } => (None, String::new(), pos, face, at),
             Hit::None => return false,
         };
-        let dimension = lp.common.lv.dim.id();
+        let dimension = lp.common.lv.dim().id();
         let mut canceled = false;
         self.native_projectile_impact(
             lp,
@@ -386,7 +386,7 @@ impl crate::game::ServerGame<'_> {
         self.native_projectile_impact(
             lp,
             mod_api::__private::ProjectileImpactCall {
-                dimension: lp.common.lv.dim.id(),
+                dimension: lp.common.lv.dim().id(),
                 projectile: p.core.id,
                 kind: projectile_type(p),
                 owner: self.native_impact_owner(p),

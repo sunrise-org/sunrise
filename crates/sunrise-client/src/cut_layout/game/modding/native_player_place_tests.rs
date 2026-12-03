@@ -43,7 +43,7 @@ fn a_block_placed_as_a_player_runs_set_placed_by() {
         game.with_turn(|game, lp| {
             loaded(game, lp);
             let b = game.player(lp, 13).unwrap();
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let bed = game
                 .pack
                 .assets
@@ -94,7 +94,7 @@ fn a_plain_write_before_placement_preserves_the_staged_chest_transfer() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
             loaded(game, lp);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let player = game.player(lp, 12).unwrap();
             let source = api_state(game, "minecraft:barrel");
             assert_eq!(
@@ -429,7 +429,7 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
             use sunrise_gameplay_common::game::api_values::TryIntoApi;
             loaded(game, lp);
             let place_as = game.player(lp, 13).unwrap();
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let foot_id = game
                 .pack
                 .assets
@@ -994,7 +994,7 @@ fn set_placed_by_writes_are_part_of_player_placement() {
         with_guests(|game| {
             game.with_turn(|game, lp| {
                 loaded(game, lp);
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let player = game.player(lp, 13).unwrap();
                 let air = api_state(game, "minecraft:air");
                 let wither = case.starts_with("wither-");
@@ -1150,7 +1150,7 @@ fn each_place_block_refusal_has_its_own_name_and_writes_nothing() {
         game.with_turn(|game, lp| {
             loaded(game, lp);
             let b = game.player(lp, 13).unwrap();
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let stone = api_state(game, "minecraft:stone");
             let empty = lp.common.lv.world.block(3, 70, 3);
             let at = [2, 70, 2];
@@ -1300,7 +1300,7 @@ fn a_client_cannot_place_a_block_as_a_player() {
 
     with_game(|game| {
         game.with_turn(|game, lp| {
-            let level = mod_api::LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim.key());
+            let level = mod_api::LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim().key());
             let ghost =
                 mod_api::__private::game::player_ref(EntityRef::new(WorldEpoch::new(0), 1), 1);
             let stone = api_state(game, "minecraft:stone");
@@ -1351,7 +1351,7 @@ fn a_part_lights_itself_in_on_place_for_a_level_write_and_a_player_placement() {
                 state("minecraft:black_stained_glass"),
             );
             let air = api_state(game, "minecraft:air").block();
-            let dimension = lp.common.lv.dim.id().to_owned();
+            let dimension = lp.common.lv.dim().id().to_owned();
             for z in [2, 6, 10, 14] {
                 lp.common
                     .lv
@@ -1368,7 +1368,7 @@ fn a_part_lights_itself_in_on_place_for_a_level_write_and_a_player_placement() {
 
             // A player's placement beside the redstone block.
             let b = game.player(lp, 13).unwrap();
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let api_glass = api_state(game, "minecraft:glass");
             assert_eq!(
                 b.place_block(

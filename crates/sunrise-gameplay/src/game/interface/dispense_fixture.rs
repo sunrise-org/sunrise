@@ -213,7 +213,8 @@ impl crate::game::ServerGame<'_> {
         // Hopper cooldowns of an earlier case.
         lp.lv.hoppers.clear();
         self.common.ui.rules = Default::default();
-        lp.common.lv.dim = super::Dim::Overworld;
+        self.adopt_level_dim(lp, super::Dim::Overworld)
+            .expect("the fixture level adopts its dimension");
         lp.pl.respawn_config = None;
         // The oracle level plays on normal difficulty.
         self.common.ui.difficulty = 2;
@@ -248,13 +249,17 @@ impl crate::game::ServerGame<'_> {
             }
         }
         lp.common.lv.world.game_time = case["time"].as_i64().unwrap_or(0);
-        match case["dim"].as_str() {
-            Some("nether") => lp.common.lv.dim = super::Dim::Nether,
-            Some("end") => lp.common.lv.dim = super::Dim::End,
-            _ => {}
+        let case_dim = match case["dim"].as_str() {
+            Some("nether") => Some(super::Dim::Nether),
+            Some("end") => Some(super::Dim::End),
+            _ => None,
+        };
+        if let Some(dim) = case_dim {
+            self.adopt_level_dim(lp, dim)
+                .expect("the fixture level adopts its dimension");
         }
         // The level's build range follows its dimension, as `enter_dimension` sets it.
-        lp.common.lv.world.shape = lp.common.lv.dim.shape();
+        lp.common.lv.world.shape = lp.common.lv.dim().shape();
         // The oracle level's clock stands at day time 6000.
         lp.common.lv.world.day_time = 6000;
         if let Some(rules) = case["rules"].as_object() {
@@ -413,7 +418,7 @@ impl crate::game::ServerGame<'_> {
         } else if let Some(op) = case.get("respawn_at") {
             // ServerPlayer.findRespawnAndUseSpawnBlock for a respawn point at the origin.
             let config = super::respawn_anchor::RespawnConfig::wrapped(
-                lp.common.lv.dim,
+                lp.common.lv.dim(),
                 [origin.x, origin.y, origin.z],
                 op["yaw"].as_f64().map_or(0.0, |v| v as f32),
                 op["forced"].as_bool().unwrap_or(false),
@@ -815,7 +820,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(r) = op["respawn"].as_array() {
             let p = |i: usize| r.get(i).and_then(Value::as_i64).unwrap_or(0) as i32;
             lp.pl.respawn_config = Some(super::respawn_anchor::RespawnConfig {
-                dim: lp.common.lv.dim,
+                dim: lp.common.lv.dim(),
                 pos: [p(0), p(1), p(2)],
                 yaw: 0.0,
                 pitch: 0.0,

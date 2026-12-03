@@ -388,7 +388,7 @@ impl crate::game::ServerGame<'_> {
                 // The players a server serves are sent them too.
                 self.server_send_particles(
                     sunrise_sim::lan::server_effects::ServerQueuedParticle {
-                        dimension: lp.common.lv.dim.id(),
+                        dimension: lp.common.lv.dim().id(),
                         particle: sunrise_sim::lan::server_effects::ServerParticle::simple(
                             sunrise_level::particle_options::ParticleType::DamageIndicator,
                         ),
@@ -613,7 +613,7 @@ impl crate::game::ServerGame<'_> {
         let origin = from.unwrap_or(at);
         let spread = [at[0] - origin[0], 0.0, at[2] - origin[2]];
         self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-            dimension: lp.common.lv.dim.id(),
+            dimension: lp.common.lv.dim().id(),
             particle: sunrise_sim::lan::server_effects::ServerParticle::simple(
                 sunrise_level::particle_options::ParticleType::SweepAttack,
             ),

@@ -2,7 +2,7 @@
 //! damage level directly against `ServerGame` (`with_game`).
 use super::native_entity_refs::tests::{bind_local_player, run_fresh_cases, with_game};
 use crate::game::ServerGame;
-use crate::game::server_side::entity_server::damage_level_of;
+use crate::game::server_side::entity_server::{damage_level_at, damage_level_of};
 use mod_api::{self, Hooks, LevelRandomHost, LivingKnockbackEvent};
 use std::sync::{Arc, Mutex};
 use sunrise_core::geometry::Vec3;
@@ -229,11 +229,12 @@ fn knockback_fires_and_lends_views_when_stacks_have_unprojectable_components_or_
             let attack = game.attack_of(lp, 7);
             let plan = game.prepare_knockback_credit(lp, 42, None, &attack);
             let mut credit = plan.lend(&mut game.server.last_hurt_by_player);
+            let hit_dim = lp.common.lv.dim();
             let mob = &mut lp.common.lv.entities.mobs[0];
             mob.core.velocity = Vec3::ZERO;
             mob.ground.on_ground = false;
             mob.knockback(
-                damage_level_of!(lp; game, &attack, &mut credit, None),
+                damage_level_at!(hit_dim; lp; game, &attack, &mut credit, None),
                 0.4,
                 1.0,
                 0.0,

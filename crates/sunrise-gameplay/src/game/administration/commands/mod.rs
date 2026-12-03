@@ -470,7 +470,7 @@ impl crate::game::ServerGame<'_> {
             (self.network_entity_id(lp, t), self.target_position(lp, t))
             && let (true, Some(from)) = (self.common.options.dedicated.is_some(), from)
         {
-            self.native_entity_teleport(lp, lp.common.lv.dim.id(), entity as u32, from, to);
+            self.native_entity_teleport(lp, lp.common.lv.dim().id(), entity as u32, from, to);
         }
     }
 
@@ -587,7 +587,7 @@ impl crate::game::ServerGame<'_> {
                             name,
                             from,
                             to: pos,
-                            dimension: lp.common.lv.dim.id().to_owned(),
+                            dimension: lp.common.lv.dim().id().to_owned(),
                         });
                 }
             }
@@ -993,7 +993,7 @@ impl crate::game::ServerGame<'_> {
                 None => {
                     return Err(err(
                         "commands.time.no_default_clock",
-                        &[&lp.common.lv.dim.id()],
+                        &[&lp.common.lv.dim().id()],
                     ));
                 }
             },
@@ -1006,7 +1006,14 @@ impl crate::game::ServerGame<'_> {
                     return Err(err("commands.time.set.already_at_time", &[&clock, &t]));
                 }
                 let mut cancel = false;
-                self.native_time_skip(lp, lp.common.lv.dim.id(), total, t, "command", &mut cancel);
+                self.native_time_skip(
+                    lp,
+                    lp.common.lv.dim().id(),
+                    total,
+                    t,
+                    "command",
+                    &mut cancel,
+                );
                 if !cancel {
                     self.common
                         .set_command_clock_time(&mut lp.common, &clock, t);
@@ -1040,7 +1047,7 @@ impl crate::game::ServerGame<'_> {
                 let mut cancel = false;
                 self.native_time_skip(
                     lp,
-                    lp.common.lv.dim.id(),
+                    lp.common.lv.dim().id(),
                     total,
                     target,
                     "command",
@@ -1066,7 +1073,7 @@ impl crate::game::ServerGame<'_> {
                 let mut cancel = false;
                 self.native_time_skip(
                     lp,
-                    lp.common.lv.dim.id(),
+                    lp.common.lv.dim().id(),
                     total,
                     target,
                     "command",
@@ -1203,8 +1210,14 @@ impl crate::game::ServerGame<'_> {
                 true,
             )
         };
-        if !self.set_weather_parameters(lp, lp.common.lv.dim.id(), clear, time, raining, thundering)
-        {
+        if !self.set_weather_parameters(
+            lp,
+            lp.common.lv.dim().id(),
+            clear,
+            time,
+            raining,
+            thundering,
+        ) {
             return Err(err("command.failed", &[]));
         }
         self.feedback(lp, Text::translate(key, &[]));
@@ -1569,7 +1582,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         ctx: &Context,
     ) -> R<i32> {
-        let here = lp.common.lv.dim;
+        let here = lp.common.lv.dim();
         let result = match self.returning(lp, |g, lp| g.clone_levels(lp, ctx)) {
             Ok(result) => result,
             Err(_) => {
@@ -1595,7 +1608,7 @@ impl crate::game::ServerGame<'_> {
             Some(dim) => self.clone_enter(lp, dim)?,
             None => {
                 self.clone_enter(lp, here)?;
-                if source_level != lp.common.lv.dim {
+                if source_level != lp.common.lv.dim() {
                     return Err(err("argument.pos.unloaded", &[]));
                 }
             }
@@ -1638,13 +1651,13 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         dim: Dim,
     ) -> R<()> {
-        if lp.common.lv.dim != dim
+        if lp.common.lv.dim() != dim
             && !self.common.options.execution_role.is_client()
             && let Err(e) = self.enter_level(lp, dim)
         {
             log::error!("could not open {}: {e}", dim.id());
         }
-        if lp.common.lv.dim != dim {
+        if lp.common.lv.dim() != dim {
             return Err(err("commands.clone.failed", &[]));
         }
         Ok(())
@@ -1961,7 +1974,7 @@ impl crate::game::ServerGame<'_> {
         let yaw = ((rot[0] + 180.0).rem_euclid(360.0)) - 180.0;
         let pitch = rot[1].clamp(-90.0, 90.0);
         // SetSpawnCommand: a forced point in the source's level, for each target.
-        let level = lp.common.lv.dim;
+        let level = lp.common.lv.dim();
         for &t in &targets {
             self.for_player(lp, t, |g, lp| {
                 g.set_respawn_point(
@@ -1972,7 +1985,7 @@ impl crate::game::ServerGame<'_> {
                 );
             });
         }
-        let dim = Text::literal(lp.common.lv.dim.id());
+        let dim = Text::literal(lp.common.lv.dim().id());
         let p = pos.map(|v| Text::literal(v.to_string()));
         let mut args = vec![
             p[0].clone(),

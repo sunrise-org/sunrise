@@ -111,7 +111,7 @@ impl ServerGame<'_> {
         lp: &'a crate::game::server_side::ServerTurn,
         dim: Dim,
     ) -> Option<(&'a ChunkStreamer, &'a World)> {
-        if dim == lp.common.lv.dim {
+        if dim == lp.common.lv.dim() {
             Some((&lp.lv.streaming, &lp.common.lv.world))
         } else {
             self.server
@@ -127,7 +127,7 @@ impl ServerGame<'_> {
         lp: &'a mut crate::game::server_side::ServerTurn,
         dim: Dim,
     ) -> Option<&'a mut ChunkStreamer> {
-        if dim == lp.common.lv.dim {
+        if dim == lp.common.lv.dim() {
             Some(&mut lp.lv.streaming)
         } else {
             self.server
@@ -260,7 +260,7 @@ impl ServerGame<'_> {
                 if let Some(streaming) = self.level_streaming_mut(lp, dim) {
                     streaming.remove_async_request(pos);
                 }
-                if dim == lp.common.lv.dim {
+                if dim == lp.common.lv.dim() {
                     self.rebuild_chunk_tickets(lp, false);
                 }
             }
@@ -407,7 +407,7 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
         self.prune_disabled_async_chunk_requests(lp);
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         if !self.server.async_chunk_requests.has_pending_in(dim) {
             return;
         }
@@ -769,7 +769,7 @@ mod tests {
                 assert_eq!(remaining, vec![(10, 10)]);
 
                 // Level close drops pending requests and releases tickets.
-                let dim = lp.common.lv.dim;
+                let dim = lp.common.lv.dim();
                 game.clear_async_chunk_requests_for_dim(lp, dim);
                 assert!(!lp.lv.streaming.has_async_requests());
                 assert!(!game.has_async_chunk_requests(Dim::Overworld));
@@ -854,7 +854,7 @@ mod tests {
 
                 // 2. Open and park the Nether, then request a chunk on the parked dimension without
                 // switching active levels.
-                let back = lp.common.lv.dim;
+                let back = lp.common.lv.dim();
                 game.enter_level(lp, Dim::Nether).unwrap();
                 lp.lv.streaming.paused = false;
                 lp.lv.streaming.radius = 0;

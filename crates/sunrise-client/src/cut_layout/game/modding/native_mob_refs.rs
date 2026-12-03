@@ -268,7 +268,7 @@ pub(crate) mod tests {
                     sunrise_gameplay::game::server_side::native_item_places::tests::open_to_lan(
                         game, lp,
                     );
-                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     let fake = game.fake_player(lp, level, 1234, "fake").unwrap();
                     *redirect.lock().unwrap() = Some(LivingRef::new(fake.entity()));
                     let mob = add_mob(game, lp, 12, "minecraft:zombie");
@@ -408,7 +408,7 @@ pub(crate) mod tests {
                     hardcore: false,
                     view_distance: 2,
                     simulation_distance: 2,
-                    dimension: lp.common.lv.dim.id().to_owned(),
+                    dimension: lp.common.lv.dim().id().to_owned(),
                     allow_flight: true,
                     seed: 0,
                     max_players: 2,
@@ -562,9 +562,9 @@ pub(crate) mod tests {
                 let host: &dyn mod_api::Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 assert_eq!(stale.can_use_portal(host), None);
-                (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Nether
                     && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+                .then_some(lp.common.lv.dim())
                 .filter(|_| {
                     game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok()
@@ -573,9 +573,9 @@ pub(crate) mod tests {
                 let host: &dyn mod_api::Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 assert_eq!(cow.can_use_portal(host), None);
-                (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Overworld
+                (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Overworld
                     && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+                .then_some(lp.common.lv.dim())
                 .filter(|_| {
                     game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .is_ok()
@@ -1085,7 +1085,7 @@ pub(crate) mod tests {
                         .last_hurt_by_player,
                     42
                 );
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let fake = game.fake_player(lp, level, 9999, "fake").unwrap();
                 let fake_living = LivingRef::new(fake.entity());
                 assert!(!piglin.set_target(

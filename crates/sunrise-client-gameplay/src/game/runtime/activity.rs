@@ -44,7 +44,7 @@ impl crate::game::ClientGame<'_> {
         };
         Activity::World {
             play,
-            dimension: match lp.common.lv.dim {
+            dimension: match lp.common.lv.dim() {
                 Dim::Overworld => Dimension::Overworld,
                 Dim::Nether => Dimension::Nether,
                 Dim::End => Dimension::End,

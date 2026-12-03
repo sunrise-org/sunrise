@@ -432,7 +432,7 @@ pub(crate) fn tick_in_level(
 ) -> Result<()> {
     sunrise_sim::block_contact::in_level(
         sunrise_sim::parallel::TickThread::mint(),
-        Some(lp.common.lv.dim.id()),
+        Some(lp.common.lv.dim().id()),
         || game.tick_creature_entities(lp),
     )
 }
@@ -712,7 +712,7 @@ pub(crate) fn queue_egg(
     game.common
         .creatures
         .pending
-        .entry(lp.common.lv.dim.id())
+        .entry(lp.common.lv.dim().id())
         .or_default()
         .batches
         .push_back(MobOutputBatch {
@@ -859,7 +859,7 @@ pub(crate) fn run_conditional(test: &str, nested: bool) {
                 .common
                 .creatures
                 .pending
-                .entry(lp.common.lv.dim.id())
+                .entry(lp.common.lv.dim().id())
                 .or_default();
             batch.batches.push_back(MobOutputBatch {
                 normal: NormalMobActions::new(events),

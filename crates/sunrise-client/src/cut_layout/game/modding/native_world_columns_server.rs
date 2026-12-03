@@ -119,7 +119,7 @@ mod tests {
                     lp.common.lv.world.set(0, 64, 0, stone).unwrap();
                     lp.common.lv.world.set(4, 64, 0, stone).unwrap();
 
-                    let overworld = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let overworld = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     let mut bases = Vec::new();
                     let mut water_colors = Vec::new();
                     let mut stone_seen = Vec::new();
@@ -157,7 +157,7 @@ mod tests {
                     );
 
                     // Both height and column streaming work on parked open levels too.
-                    let here = lp.common.lv.dim;
+                    let here = lp.common.lv.dim();
                     game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .unwrap();
                     let mut parked_heights = Vec::new();

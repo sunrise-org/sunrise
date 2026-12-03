@@ -92,7 +92,7 @@ impl crate::game::ServerGame<'_> {
                 // now so subsequent falls see its placed block.
                 game.server.ordered.landed.insert(join);
                 crate::game::record_departure!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     id,
                     "minecraft:falling_block",
                     Some("discarded")
@@ -141,7 +141,7 @@ impl crate::game::ServerGame<'_> {
             FallingBlock,
         ) -> Option<(FallingBlock, R)>,
     ) -> Option<R> {
-        let level = LevelId::loaded(lp, self, lp.common.lv.dim)?;
+        let level = LevelId::loaded(lp, self, lp.common.lv.dim())?;
         let owner = EntitiesWrite::resolve(lp, self, level)?
             .entities
             .falling
@@ -428,7 +428,7 @@ impl crate::game::ServerGame<'_> {
         // either way through the End deliberately keeps the source's final
         // placement/drop branch, even though the source entity was removed.
         if let Some(target) = teleported
-            && lp.common.lv.dim != Dim::End
+            && lp.common.lv.dim() != Dim::End
             && target != Dim::End
         {
             return Ok(FallStep::Gone);

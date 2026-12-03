@@ -2066,7 +2066,7 @@ impl crate::game::ClientGame<'_> {
             ),
             view: view.to_cols_array(),
             projection: glam::Mat4::IDENTITY.to_cols_array(),
-            dimension: lp.common.lv.dim.id().to_owned(),
+            dimension: lp.common.lv.dim().id().to_owned(),
         }
     }
 
@@ -2318,7 +2318,7 @@ impl crate::game::ClientGame<'_> {
                 let origin = (corner - camera).as_vec3();
                 let light = vertex_light(lp.common.lv.world.light(pos[0], pos[1], pos[2]));
                 let key = KeptKey {
-                    dim: lp.common.lv.dim,
+                    dim: lp.common.lv.dim(),
                     state,
                     light,
                     glyphs: self.client.gui.atlas.font.epoch(),

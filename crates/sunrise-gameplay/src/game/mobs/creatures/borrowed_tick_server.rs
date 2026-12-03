@@ -395,7 +395,7 @@ impl crate::game::ServerGame<'_> {
         let laps = state.laps;
         let uuid = state.uuid;
         let level_id = state.level_id;
-        let dimension = lp.common.lv.dim.key();
+        let dimension = lp.common.lv.dim().key();
         let round = state.round;
         // Each mob's position updates in its tick, in order, filed and told before the next mob
         // is examined. The small record remains separate from `Mob` because teleports update
@@ -738,7 +738,7 @@ impl crate::game::ServerGame<'_> {
                                     lp,
                                     m,
                                     &world,
-                                    lp.common.lv.dim.id(),
+                                    lp.common.lv.dim().id(),
                                     mod_api::MobRef::new(mod_api::EntityRef::new(epoch, id)),
                                     &kind.id,
                                     at,
@@ -773,7 +773,7 @@ impl crate::game::ServerGame<'_> {
                         m.despawn = mod_api::Despawn::default();
                         if !kept {
                             crate::game::record_departure!(
-                                lp.common.lv.dim,
+                                lp.common.lv.dim(),
                                 m.core.id,
                                 crate::game::native_hooks::mob_kind(m),
                                 Some("discarded")
@@ -1172,7 +1172,7 @@ impl crate::game::ServerGame<'_> {
                             ))
                     {
                         crate::game::state_transcript::record_turn(
-                            lp.common.lv.dim,
+                            lp.common.lv.dim(),
                             turn_id,
                             turn_kind,
                             turn_mount,
@@ -1330,7 +1330,7 @@ impl crate::game::ServerGame<'_> {
                     if !kept {
                         if !was_removed {
                             crate::game::record_departure!(
-                                lp.common.lv.dim,
+                                lp.common.lv.dim(),
                                 m.core.id,
                                 crate::game::native_hooks::mob_kind(m),
                                 if !m.alive() {
@@ -2189,7 +2189,7 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
     #[inline]
     fn block_state(&self, pos: [i32; 3]) -> Option<mod_api::BlockState> {
         use sunrise_gameplay_common::game::api_values::TryIntoApi as _;
-        let level = self.game.level(&*self.lp, self.lp.common.lv.dim.id())?;
+        let level = self.game.level(&*self.lp, self.lp.common.lv.dim().id())?;
         self.game
             .level_block_state(&*self.lp, level, pos)
             .and_then(|id| id.try_into_api().ok())
@@ -2303,7 +2303,7 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
     #[inline]
     fn set_block(&mut self, pos: [i32; 3], state: mod_api::BlockState) -> bool {
         use sunrise_gameplay_common::game::api_values::TryIntoEngine as _;
-        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id()) else {
+        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim().id()) else {
             return false;
         };
         let Ok(id) = state.try_into_engine(&*self.game) else {
@@ -2317,7 +2317,7 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
 
     #[inline]
     fn destroy_block(&mut self, pos: [i32; 3], drop: bool) -> bool {
-        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id()) else {
+        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim().id()) else {
             return false;
         };
         self.game
@@ -2369,7 +2369,7 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
             mod_api::__private::BuiltinInsideAction::PowderSnowMelt(pos) => {
                 if self.mob().is_some_and(Mob::is_on_fire)
                     && self.game.can_entity_grief(&*self.lp, Some(self.mob_id))
-                    && let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id())
+                    && let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim().id())
                 {
                     let _ = self
                         .game

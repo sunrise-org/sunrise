@@ -364,7 +364,7 @@ fn real_integrated_stone_break_updates_counter_score_and_dirty_award() {
                     let (common, state) = game.common_and_state_mut();
                     lp2.common.pl.player.as_mut().unwrap().ground.on_ground = true;
                     let level = common.native_lifecycle.epoch().and_then(|epoch| {
-                        let key = lp2.common.lv.dim.key();
+                        let key = lp2.common.lv.dim().key();
                         let id = mod_api::__private::dimension_id(key)?;
                         Some(mod_api::LevelRef::with_generation(
                             epoch,

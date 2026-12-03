@@ -2083,7 +2083,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                         );
                         assert!(lp.common.lv.persist.mount_notifications.is_empty());
                         assert_eq!(
-                            lp.common.lv.dim,
+                            lp.common.lv.dim(),
                             sunrise_gameplay_common::game::Dim::Overworld
                         );
                     }

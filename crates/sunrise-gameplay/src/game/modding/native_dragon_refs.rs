@@ -76,7 +76,7 @@ impl crate::game::ServerGame<'_> {
         dragon: DragonRef,
     ) -> Option<&Fight> {
         self.native_dragon(lp, dragon.entity())?;
-        (lp.common.lv.dim == Dim::End && self.server.fight.loaded).then_some(&self.server.fight)
+        (lp.common.lv.dim() == Dim::End && self.server.fight.loaded).then_some(&self.server.fight)
     }
 
     /// `EnderDragonFight.aliveCrystals`: the crystals the last scan found
@@ -121,8 +121,8 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         self.common.is_logical_server()
             && self.level_handle_current(lp, level)
-            && lp.common.lv.dim == Dim::End
-            && lp.common.lv.dim.key() == level.dimension()
+            && lp.common.lv.dim() == Dim::End
+            && lp.common.lv.dim().key() == level.dimension()
     }
 
     /// `EnderDragonFight.tryRespawn`. True when a respawn started.

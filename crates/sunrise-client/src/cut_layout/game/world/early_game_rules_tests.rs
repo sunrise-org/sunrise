@@ -131,7 +131,7 @@ fn early_server_game_rules_saved_and_creation_values() {
                                 g: game,
                                 lp: &mut *lp,
                             });
-                            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                             assert_eq!(
                                 level.game_rule(
                                     &sunrise_gameplay::game::server_side::ServerAtRef {

@@ -229,7 +229,7 @@ impl ServerGame<'_> {
             [1.0; 3]
         };
         self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-            dimension: lp.common.lv.dim.id(),
+            dimension: lp.common.lv.dim().id(),
             particle,
             at,
             spread: velocity,

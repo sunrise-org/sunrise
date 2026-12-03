@@ -61,7 +61,7 @@ impl ServerGame<'_> {
         };
         let mut steps = StrictBlockSteps::new();
         let (out, publication) =
-            if let Some(frame) = self.common.transactions.level_frame(lp.common.lv.dim) {
+            if let Some(frame) = self.common.transactions.level_frame(lp.common.lv.dim()) {
                 let (out, publication) = lp.common.lv.world.stage_edit_runs(
                     &runs,
                     matches,
@@ -352,7 +352,7 @@ mod tests {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let state = |name| game.pack.assets.registry.default_state(name).unwrap();
                 let (chest, stone, hopper) = (
                     state("minecraft:chest"),
@@ -460,7 +460,7 @@ mod tests {
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 lp.common.lv.world.block_log = Some(Vec::new());
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let state = |name| game.pack.assets.registry.default_state(name).unwrap();
                 let (air, stone, chest, dirt) = (
                     state("minecraft:air"),
@@ -597,9 +597,9 @@ mod tests {
                     ),
                     Ok(true)
                 );
-                let back = (lp.common.lv.dim != Dim::Nether
+                let back = (lp.common.lv.dim() != Dim::Nether
                     && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+                .then_some(lp.common.lv.dim())
                 .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
                 .expect("entered Nether");
                 lp.common
@@ -621,8 +621,8 @@ mod tests {
                 lp.common.lv.world.modified.clear();
                 lp.common.lv.world.dirty_light.clear();
                 lp.common.lv.world.bulk_log.clear();
-                (lp.common.lv.dim != back && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                (lp.common.lv.dim() != back && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game.enter_level(lp, back).is_ok())
                     .expect("entered back");
                 lp.common.lv.world.modified.clear();
@@ -646,9 +646,9 @@ mod tests {
                 game.storage_scope(lp, |game, lp, _| {
                     // Only the overworld transaction is open. The parked nether commits immediately.
                     assert_eq!(nether.edit_blocks(&mut game.at(lp), &edit), Ok(1));
-                    let back = (lp.common.lv.dim != Dim::Nether
+                    let back = (lp.common.lv.dim() != Dim::Nether
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
                     .expect("entered Nether");
                     assert_eq!(lp.common.lv.world.block(1, 64, 0), cobblestone);
@@ -670,8 +670,8 @@ mod tests {
                         assert_eq!(nether.edit_blocks(&mut game.at(lp), &reset), Ok(1));
                         ((), true)
                     });
-                    (lp.common.lv.dim != back && !game.common.options.execution_role.is_client())
-                        .then_some(lp.common.lv.dim)
+                    (lp.common.lv.dim() != back && !game.common.options.execution_role.is_client())
+                        .then_some(lp.common.lv.dim())
                         .filter(|_| game.enter_level(lp, back).is_ok())
                         .expect("entered back");
                     ((), false)

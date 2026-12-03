@@ -43,8 +43,9 @@ impl ServerGame<'_> {
         lp.lv.hoppers.clear();
         lp.common.lv.level_events.clear();
         self.common.ui.rules = Default::default();
-        lp.common.lv.dim = super::super::Dim::Overworld;
-        lp.common.lv.world.shape = lp.common.lv.dim.shape();
+        self.adopt_level_dim(lp, super::super::Dim::Overworld)
+            .expect("the bench level adopts its dimension");
+        lp.common.lv.world.shape = lp.common.lv.dim().shape();
         self.common.ui.difficulty = 2;
         self.common.level.seed = seed;
         self.server.rand_sequences = Default::default();

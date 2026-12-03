@@ -185,8 +185,8 @@ fn added_issuer_actor_missing_guest_and_restoration_controls() {
     }
     let _ = chats(&receivers[0]);
     let _ = chats(&receivers[1]);
-    let _ = (lp.common.lv.dim != Dim::Nether && !game.common.options.execution_role.is_client())
-        .then_some(lp.common.lv.dim)
+    let _ = (lp.common.lv.dim() != Dim::Nether && !game.common.options.execution_role.is_client())
+        .then_some(lp.common.lv.dim())
         .filter(|_| game.enter_level(lp, Dim::Nether).is_ok());
     let outer = Source {
         dimension: Dim::Nether,
@@ -210,7 +210,7 @@ fn added_issuer_actor_missing_guest_and_restoration_controls() {
     assert_eq!(chats(&receivers[0]), [component]);
     assert!(chats(&receivers[1]).is_empty());
     assert!(game.server.chat_capture.as_ref().unwrap().is_empty());
-    assert_eq!(lp.common.lv.dim, Dim::Nether);
+    assert_eq!(lp.common.lv.dim(), Dim::Nether);
     assert_eq!(lp.pl.lan_acting, None);
     assert_eq!(
         lp.common.pl.player.as_ref().unwrap().position,
@@ -244,7 +244,7 @@ fn added_issuer_actor_missing_guest_and_restoration_controls() {
     }
     assert!(chats(&receivers[1]).is_empty());
     assert!(game.server.chat_capture.as_ref().unwrap().is_empty());
-    assert_eq!(lp.common.lv.dim, Dim::Nether);
+    assert_eq!(lp.common.lv.dim(), Dim::Nether);
     assert_eq!(lp.pl.lan_acting, None);
     assert_eq!(
         format!("{:?}", game.server.command_source.as_ref().unwrap()),

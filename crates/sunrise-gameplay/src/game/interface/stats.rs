@@ -438,7 +438,7 @@ impl crate::game::ServerGame<'_> {
                 .ui
                 .rules
                 .bool_at(sunrise_game_data::gamerules::vanilla::SPAWN_PHANTOMS)
-            || lp.common.lv.dim != Dim::Overworld
+            || lp.common.lv.dim() != Dim::Overworld
         {
             return;
         }
@@ -466,7 +466,7 @@ impl crate::game::ServerGame<'_> {
             });
         }
         if let Some(host) = self.server.lan.as_ref() {
-            let level = lp.common.lv.dim.id();
+            let level = lp.common.lv.dim().id();
             for g in host.hub.guests.iter().filter(|g| {
                 g.placed
                     && g.participates_online()
@@ -529,7 +529,7 @@ impl crate::game::ServerGame<'_> {
         let attempt = match result.unwrap_or(PhantomSpawnResult::Default) {
             PhantomSpawnResult::Allow => true,
             PhantomSpawnResult::Default => {
-                pos[1] >= lp.common.lv.dim.sea_level()
+                pos[1] >= lp.common.lv.dim().sea_level()
                     && crate::game::server_side::ServerAtRef {
                         g: &*self,
                         lp: &*lp,

@@ -519,7 +519,7 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 self.native_item_after_vertical_collision(
                     lp,
                     crate::game::native_hooks::ItemAfterVerticalCollisionCall {
-                        dimension: lp.common.lv.dim.id(),
+                        dimension: lp.common.lv.dim().id(),
                         client,
                         entity: item.core.id,
                         state,

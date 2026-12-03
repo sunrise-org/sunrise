@@ -131,10 +131,10 @@ fn load_chunk_in(
     dim: Dim,
     back: Dim,
 ) {
-    let _ = (lp.common.lv.dim != dim && !game.common.options.execution_role.is_client())
-        .then_some(lp.common.lv.dim)
+    let _ = (lp.common.lv.dim() != dim && !game.common.options.execution_role.is_client())
+        .then_some(lp.common.lv.dim())
         .filter(|_| game.enter_level(lp, dim).is_ok());
-    assert_eq!(lp.common.lv.dim, dim, "the level is in place");
+    assert_eq!(lp.common.lv.dim(), dim, "the level is in place");
     lp.common
         .lv
         .world
@@ -145,10 +145,10 @@ fn load_chunk_in(
         .lv
         .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0));
-    let _ = (lp.common.lv.dim != back && !game.common.options.execution_role.is_client())
-        .then_some(lp.common.lv.dim)
+    let _ = (lp.common.lv.dim() != back && !game.common.options.execution_role.is_client())
+        .then_some(lp.common.lv.dim())
         .filter(|_| game.enter_level(lp, back).is_ok());
-    assert_eq!(lp.common.lv.dim, back, "back in the first level");
+    assert_eq!(lp.common.lv.dim(), back, "back in the first level");
 }
 
 fn block_in(
@@ -170,7 +170,7 @@ fn a_clone_to_another_dimension_lands_in_that_world_and_comes_back() {
     let mut game_resources = None;
     let mut game = game(&mut game_resources);
     game.with_turn(|game, lp| {
-        let here = lp.common.lv.dim;
+        let here = lp.common.lv.dim();
         assert_eq!(here, Dim::Overworld);
         load_chunk_in(game, lp, Dim::Nether, here);
         assert!(game.run_command(
@@ -193,7 +193,7 @@ fn a_clone_to_another_dimension_lands_in_that_world_and_comes_back() {
             ),
             (true, Some("Successfully cloned 1 block(s)".to_owned()))
         );
-        assert_eq!(lp.common.lv.dim, here, "the command's level is back");
+        assert_eq!(lp.common.lv.dim(), here, "the command's level is back");
         assert!(block_in(
             game,
             lp,
@@ -227,7 +227,7 @@ fn a_clone_to_another_dimension_lands_in_that_world_and_comes_back() {
             )
             .0
         );
-        assert_eq!(lp.common.lv.dim, here);
+        assert_eq!(lp.common.lv.dim(), here);
         assert!(block_in(
             game,
             lp,
@@ -255,7 +255,7 @@ fn a_clone_to_another_dimension_lands_in_that_world_and_comes_back() {
                 (false, Some(said.to_owned())),
                 "{command}"
             );
-            assert_eq!(lp.common.lv.dim, here, "{command}: the level is back");
+            assert_eq!(lp.common.lv.dim(), here, "{command}: the level is back");
             assert!(block_in(
                 game,
                 lp,

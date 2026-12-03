@@ -126,7 +126,7 @@ mod tests {
                     game.with_resident_slot(lp, &DimensionKey::OVERWORLD, id(410), |_| 11),
                     SlotAccess::Done(11)
                 );
-                assert_eq!(lp.common.lv.dim, Dim::Nether);
+                assert_eq!(lp.common.lv.dim(), Dim::Nether);
                 game.enter_level(lp, Dim::Overworld).unwrap();
                 lp.common.lv.entities.mobs.remove(0);
                 assert_eq!(
@@ -257,7 +257,7 @@ mod tests {
         use sunrise_gameplay_common::game::Dim;
         with_game(|game| {
             game.with_turn(|game, lp| {
-            lp.common.lv.dim = Dim::Nether;
+            game.adopt_level_dim(lp, Dim::Nether).unwrap();
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             lp.common.lv
                 .entities
@@ -337,10 +337,10 @@ mod tests {
             assert_eq!(game.level_entity(lp, 410), None);
             assert_eq!(game.level_entity(lp, 411), Some(Target::Mob(411)));
             assert_eq!(
-                game.in_target_level(lp, Target::Mob(410), |_game, lp| lp.common.lv.dim),
+                game.in_target_level(lp, Target::Mob(410), |_game, lp| lp.common.lv.dim()),
                 Some(Dim::Overworld)
             );
-            assert_eq!(lp.common.lv.dim, Dim::Nether);
+            assert_eq!(lp.common.lv.dim(), Dim::Nether);
             game.server.levels.0.clear();
             assert_refused_visits(game, lp, EntityReadError::Stale);
             assert_eq!(game.server_resident_entity(lp, 410), EntityLookup::Missing);

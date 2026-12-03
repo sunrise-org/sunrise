@@ -58,7 +58,7 @@ pub(crate) mod tests {
     fn a_level_numbers_its_passages_and_refuses_past_its_caps() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let in_chunk = |cx: i32, i: u32| Passage {
                     origin: Vec3::new(f64::from(cx * 16) + 0.5, 65.5, f64::from(i) + 0.5),
                     ..doorway()
@@ -95,7 +95,7 @@ pub(crate) mod tests {
                     game.level_register_passage(lp, level, in_chunk(40, 0)),
                     Err(Refused::LevelFull { limit: 256 })
                 );
-                let stale = LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim.key());
+                let stale = LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim().key());
                 assert_eq!(
                     game.level_register_passage(lp, stale, doorway()),
                     Err(Refused::Stale)
@@ -126,7 +126,7 @@ pub(crate) mod tests {
     fn passages_go_with_their_level_and_world() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert_eq!(
                     game.level_register_passage(lp, level, doorway()),
                     Ok(PassageId::from_raw(1))
@@ -134,7 +134,7 @@ pub(crate) mod tests {
                 game.close_loaded_levels_for_stop(lp);
                 assert!(game.passages.index.is_empty() && game.passages.dirty.is_empty());
                 assert!(!game.level_remove_passage(lp, level, PassageId::from_raw(1)));
-                game.native_level_opened(lp, lp.common.lv.dim);
+                game.native_level_opened(lp, lp.common.lv.dim());
                 for i in 0..8 {
                     let id = game.level_register_passage(lp, level, doorway()).unwrap();
                     assert_eq!(id, PassageId::from_raw(i + 2));
@@ -155,7 +155,7 @@ pub(crate) mod tests {
     fn a_destination_level_must_be_open_and_another_level() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let to = |key| Passage {
                     destination_level: Some(key),
                     ..doorway()
@@ -190,7 +190,7 @@ pub(crate) mod tests {
                 game.enter_level(lp, Dim::Overworld).unwrap();
                 game.native_lifecycle.world_open_ready().unwrap();
                 let receivers = listen(game, ["sunrise", "vanilla"]);
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let far = Passage {
                     destination_level: Some(DimensionKey::NETHER),
                     ..doorway()
@@ -235,7 +235,7 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
             game.native_lifecycle.world_open_ready().unwrap();
             let receivers = listen(game, ["sunrise", "vanilla"]);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let id = game.level_register_passage(lp, level, doorway()).unwrap();
             game.flush_passages();
             assert!(
@@ -306,7 +306,7 @@ pub(crate) mod tests {
                     g.center = Some((0, 0));
                     g.sent_chunks.insert((0, 0));
                 });
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 for _ in 0..1000 {
                     let id = game.level_register_passage(lp, level, doorway()).unwrap();
                     assert!(game.level_remove_passage(lp, level, id));
@@ -352,7 +352,7 @@ pub(crate) mod tests {
         with_guests(|game| {
             game.with_turn(|game, lp| {
             game.native_lifecycle.world_open_ready().unwrap();
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             game.level_register_passage(lp, level, doorway()).unwrap();
             game.flush_passages();
             game.lan_disconnect(lp, false);
@@ -373,7 +373,7 @@ pub(crate) mod tests {
                 hardcore: false,
                 view_distance: 2,
                 simulation_distance: 2,
-                dimension: lp.common.lv.dim.id().to_owned(),
+                dimension: lp.common.lv.dim().id().to_owned(),
                 allow_flight: true,
                 seed: 0,
                 max_players: 2,
@@ -458,7 +458,7 @@ pub(crate) mod tests {
                     g.center = Some((0, 0));
                     g.sent_chunks.insert((0, 0));
                 });
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 game.level_register_passage(lp, level, doorway()).unwrap();
                 game.flush_passages();
                 assert_eq!(
@@ -498,7 +498,7 @@ pub(crate) mod tests {
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                    let dimension = lp.common.lv.dim.id().to_owned();
+                    let dimension = lp.common.lv.dim().id().to_owned();
                     let hub = &mut game.server.lan.as_mut().unwrap().hub;
                     hub.guests.update_all(|g| {
                         g.center = Some((0, 0));
@@ -514,7 +514,7 @@ pub(crate) mod tests {
                         dimension,
                         watches: vec![sent(12), sent(13)],
                     }]);
-                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     let id = game.level_register_passage(lp, level, doorway()).unwrap();
                     assert_eq!(id, PassageId::from_raw(1));
                     game.run_chunk_watches(lp);
@@ -679,7 +679,7 @@ mod cross_tests {
             }
             lp.common.lv.world.chunks.insert((cx, 0), Arc::new(chunk));
         }
-        let dimension = lp.common.lv.dim.id().to_owned();
+        let dimension = lp.common.lv.dim().id().to_owned();
         let mut receivers = listen(game, ["sunrise", "sunrise"]);
         game.server
             .lan
@@ -698,7 +698,7 @@ mod cross_tests {
                 g.first_good = at;
                 g.on_ground = true;
             });
-        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
         let id = game
             .level_register_passage(lp, level, near_doorway())
             .unwrap();
@@ -776,7 +776,7 @@ mod cross_tests {
                 game.with_turn(|game, lp| {
                     let rx = scene(game, lp, [0.5, 65.0, 8.25]);
                     if destination_y != 65.5 {
-                        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                         assert!(game.level_remove_passage(lp, level, PassageId::from_raw(1)));
                         let high = Passage {
                             destination: Vec3::new(24.5, destination_y, 8.5),
@@ -898,7 +898,7 @@ mod cross_tests {
         with_guests(|game| {
             game.with_turn(|game, lp| {
                 let rx = scene(game, lp, [0.5, 65.0, 8.25]);
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let away = Passage {
                     destination: Vec3::new(100.5, 65.5, 8.5),
                     ..doorway()
@@ -973,7 +973,7 @@ mod cross_tests {
         with_guests(|game| {
             game.with_turn(|game, lp| {
                 let rx = scene(game, lp, [0.5, 65.0, 8.25]);
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let portal = Passage {
                     destination: Vec3::new(4800.5, 65.5, 8.5),
                     ..near_doorway()
@@ -983,7 +983,7 @@ mod cross_tests {
                     Ok(PassageId::from_raw(2))
                 );
                 let area = ChunkArea {
-                    level: lp.common.lv.dim.id().to_owned(),
+                    level: lp.common.lv.dim().id().to_owned(),
                     center: (300, 0),
                     radius: 0,
                     mode: ChunkAreaMode::Loaded,
@@ -1075,7 +1075,7 @@ mod cross_tests {
                 game.enter_level(lp, Dim::Nether).unwrap();
                 game.enter_level(lp, Dim::Overworld).unwrap();
                 let rx = scene(game, lp, [0.5, 65.0, 8.25]);
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let far = Passage {
                     destination_level: Some(DimensionKey::NETHER),
                     ..near_doorway()

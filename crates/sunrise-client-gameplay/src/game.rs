@@ -38,6 +38,9 @@ use sunrise_gameplay_common::game::saving;
 #[cfg(feature = "client")]
 macro_rules! client_game_side {
     ($lp:expr; $s:expr, $meta:expr) => {
+        client_game_side!($lp; $s, $meta; $lp.common.lv.dim())
+    };
+    ($lp:expr; $s:expr, $meta:expr; $dim:expr) => {
         sunrise_gameplay_common::game_side!(
             $lp.common;
             $s.common,
@@ -49,7 +52,8 @@ macro_rules! client_game_side {
             $s.client
                 .remote
                 .as_ref()
-                .and_then(|remote| remote.tags.as_ref())
+                .and_then(|remote| remote.tags.as_ref());
+            $dim
         )
     };
 }

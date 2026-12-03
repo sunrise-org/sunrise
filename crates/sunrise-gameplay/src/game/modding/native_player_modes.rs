@@ -83,7 +83,7 @@ impl ServerGame<'_> {
         stack: &ItemStack,
     ) -> Option<bool> {
         if let PlayerRead::Guest(guest) = self.player_handle_read(lp, player)?
-            && guest.dimension != lp.common.lv.dim.id()
+            && guest.dimension != lp.common.lv.dim().id()
         {
             return None;
         }

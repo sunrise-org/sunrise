@@ -43,7 +43,7 @@ pub(super) fn deep_asleep(
     game: &mut ServerGame<'_>,
     lp: &mut crate::game::server_side::ServerTurn,
 ) {
-    let level = lp.common.lv.dim.id().to_owned();
+    let level = lp.common.lv.dim().id().to_owned();
     game.server
         .lan
         .as_mut()
@@ -58,7 +58,7 @@ pub(super) fn deep_asleep(
         g.bed = Some([5, 64, 5]);
     });
     assert!(player.set_sleep_timer(&mut SideGame::at(&mut *game, &mut *lp), 100));
-    let clock = game.level_clock_name(lp.common.lv.dim);
+    let clock = game.level_clock_name(lp.common.lv.dim());
     game.set_command_clock_time(&mut lp.common, &clock, 13_000);
     lp.common.lv.world.weather.raining = true;
     lp.common.lv.world.weather.rain_time = 500;
@@ -74,7 +74,7 @@ fn a_canceled_skip_keeps_the_clock_the_sleepers_and_the_rain() {
                 "players_sleeping_percentage",
                 sunrise_game_data::gamerules::Value::Int(1)
             ));
-            let clock = game.level_clock_name(lp.common.lv.dim);
+            let clock = game.level_clock_name(lp.common.lv.dim());
             deep_asleep(game, lp);
             assert!(game.enough_slept(lp));
 
@@ -86,7 +86,7 @@ fn a_canceled_skip_keeps_the_clock_the_sleepers_and_the_rain() {
             mod_platform::testing::with_mods(mods, || game.tick_sleep(lp));
             assert_eq!(
                 *heard.lock().unwrap(),
-                [(lp.common.lv.dim.id().to_owned(), 1, 1, 2)]
+                [(lp.common.lv.dim().id().to_owned(), 1, 1, 2)]
             );
             assert_eq!(game.command_clock_time(&lp.common, &clock), 13_000);
             assert!(lp.common.lv.world.weather.raining);
@@ -118,7 +118,7 @@ fn a_listener_that_unsettles_the_sleepers_keeps_the_night() {
                 "players_sleeping_percentage",
                 sunrise_game_data::gamerules::Value::Int(1)
             ));
-            let clock = game.level_clock_name(lp.common.lv.dim);
+            let clock = game.level_clock_name(lp.common.lv.dim());
             deep_asleep(game, lp);
             assert!(game.enough_slept(lp));
 

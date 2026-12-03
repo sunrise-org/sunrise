@@ -836,7 +836,10 @@ fn dimension_travel_admits_the_duplicate_child_before_the_copied_root() {
             game.server.world_root = lp.lv.save.0.root.clone();
             game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
-            assert_eq!(lp.common.lv.dim, sunrise_gameplay_common::game::Dim::Nether);
+            assert_eq!(
+                lp.common.lv.dim(),
+                sunrise_gameplay_common::game::Dim::Nether
+            );
             lp.common
                 .lv
                 .world
@@ -851,7 +854,7 @@ fn dimension_travel_admits_the_duplicate_child_before_the_copied_root() {
             game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
                 .unwrap();
             assert_eq!(
-                lp.common.lv.dim,
+                lp.common.lv.dim(),
                 sunrise_gameplay_common::game::Dim::Overworld
             );
             let baby = |tag: &str, n: i32, passengers: &str| {

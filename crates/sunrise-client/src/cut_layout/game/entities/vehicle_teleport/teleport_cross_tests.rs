@@ -90,11 +90,11 @@ fn every_entity_kind_follows_a_cross_dimension_tp() {
     let mut resources = None;
     let mut game = game(&mut resources);
     game.with_turn(|game, lp| {
-        let back = (lp.common.lv.dim != Dim::Nether
+        let back = (lp.common.lv.dim() != Dim::Nether
             && !game.common.options.execution_role.is_client())
-        .then_some(lp.common.lv.dim)
+        .then_some(lp.common.lv.dim())
         .filter(|_| game.enter_level(lp, Dim::Nether).is_ok());
-        assert_eq!(lp.common.lv.dim, Dim::Nether);
+        assert_eq!(lp.common.lv.dim(), Dim::Nether);
         lp.common
             .lv
             .world
@@ -106,8 +106,8 @@ fn every_entity_kind_follows_a_cross_dimension_tp() {
             .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0));
         if let Some(back) = back {
-            let _ = (lp.common.lv.dim != back && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+            let _ = (lp.common.lv.dim() != back && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim())
                 .filter(|_| game.enter_level(lp, back).is_ok());
         }
         for command in [
@@ -150,11 +150,11 @@ fn every_entity_kind_follows_a_cross_dimension_tp() {
             lp.common.lv.entities.tnts.is_empty(),
             "the tnt left the overworld"
         );
-        let back = (lp.common.lv.dim != Dim::Nether
+        let back = (lp.common.lv.dim() != Dim::Nether
             && !game.common.options.execution_role.is_client())
-        .then_some(lp.common.lv.dim)
+        .then_some(lp.common.lv.dim())
         .filter(|_| game.enter_level(lp, Dim::Nether).is_ok());
-        assert_eq!(lp.common.lv.dim, Dim::Nether);
+        assert_eq!(lp.common.lv.dim(), Dim::Nether);
         let stand = lp
             .common
             .lv
@@ -223,8 +223,8 @@ fn every_entity_kind_follows_a_cross_dimension_tp() {
         // `PrimedTnt.teleport`: the new entity has used a portal.
         assert!(tnt.used_portal, "the arrived tnt ignores its portal");
         if let Some(back) = back {
-            let _ = (lp.common.lv.dim != back && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+            let _ = (lp.common.lv.dim() != back && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim())
                 .filter(|_| game.enter_level(lp, back).is_ok());
         }
     })

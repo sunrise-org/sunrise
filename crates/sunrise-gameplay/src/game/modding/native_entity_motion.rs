@@ -293,7 +293,7 @@ impl crate::game::ServerGame<'_> {
                 let Some(guest) = self.command_guest(conn) else {
                     return Err(MoveWriteError::Stale);
                 };
-                let world = if guest.dimension == lp.common.lv.dim.id() {
+                let world = if guest.dimension == lp.common.lv.dim().id() {
                     &lp.common.lv.world
                 } else {
                     self.server

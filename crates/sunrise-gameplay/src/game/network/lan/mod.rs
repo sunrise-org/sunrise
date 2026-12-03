@@ -647,7 +647,7 @@ impl crate::game::ServerGame<'_> {
             .filter(|g| g.placed && g.dimension == dim && Some(g.uuid) != but)
             .filter_map(|g| g.vehicle)
             .collect();
-        if host && super::Dim::from_id(dim) == lp.common.lv.dim {
+        if host && super::Dim::from_id(dim) == lp.common.lv.dim() {
             others.extend(lp.common.pl.riding);
         }
         others
@@ -664,7 +664,7 @@ impl crate::game::ServerGame<'_> {
         remove: bool,
     ) -> Option<(sunrise_core::nbt::Tag, [i32; 4])> {
         let vehicle = vehicle?;
-        let back = lp.common.lv.dim;
+        let back = lp.common.lv.dim();
         let theirs = super::Dim::from_id(dim);
         let origin = self.origin(lp);
         let entered = self.enter_returning_to(
@@ -678,7 +678,7 @@ impl crate::game::ServerGame<'_> {
                 sunrise_game_data::Result::Ok(EntryLeg::Scoped(()))
             },
             |g, lp, ()| {
-                if lp.common.lv.dim == theirs {
+                if lp.common.lv.dim() == theirs {
                     g.snapshot_parent_vehicle(lp, vehicle, others, remove)
                 } else {
                     None
@@ -753,7 +753,7 @@ impl crate::game::ServerGame<'_> {
                 );
                 g.placed
                     && g.vehicle.is_none()
-                    && g.dimension == lp.common.lv.dim.id()
+                    && g.dimension == lp.common.lv.dim().id()
                     && g.sent_chunks.contains(&chunk)
             })
             .collect();
@@ -2904,7 +2904,7 @@ impl crate::game::ServerGame<'_> {
             let Some(host) = game.server.lan.as_mut() else {
                 return Err(());
             };
-            let back = lp.common.lv.dim;
+            let back = lp.common.lv.dim();
             let Some((level, mut elsewhere)) = host.hub.update_guest(conn, |g| {
                 let level = super::Dim::from_id(&g.dimension);
                 let elsewhere = level != back;
@@ -3224,7 +3224,7 @@ impl crate::game::ServerGame<'_> {
             let dead = !m.alive();
             let old = host
                 .mob_state
-                .get(&lp.common.lv.dim)
+                .get(&lp.common.lv.dim())
                 .and_then(|s| s.get(&m.core.id))
                 .copied();
             let at = [m.core.position.x, m.core.position.y, m.core.position.z];
@@ -3272,7 +3272,7 @@ impl crate::game::ServerGame<'_> {
             let dead = !d.alive();
             let old = host
                 .mob_state
-                .get(&lp.common.lv.dim)
+                .get(&lp.common.lv.dim())
                 .and_then(|s| s.get(&id))
                 .copied();
             let at = [d.position.x, d.position.y, d.position.z];
@@ -3283,7 +3283,7 @@ impl crate::game::ServerGame<'_> {
             }
             seen.insert(id, (d.hurt_time, dead, None));
         }
-        host.mob_state.insert(lp.common.lv.dim, seen);
+        host.mob_state.insert(lp.common.lv.dim(), seen);
         // Level.broadcastEntityEvent(player, 2) of a spear's stab.
         for attacker in kinetic_hits {
             if let Some(g) = attacker.and_then(|conn| host.hub.guest(conn)) {
@@ -3326,7 +3326,7 @@ impl crate::game::ServerGame<'_> {
             })
             .map(|chunk| (chunk, radius))
             .chain(
-                self.arrival_chunks(lp.common.lv.dim)
+                self.arrival_chunks(lp.common.lv.dim())
                     .into_iter()
                     // An arrival keeps only its landing spot lit enough to resolve (the 3x3
                     // `resolve_arrivals` checks), where it then ticks without a player.
@@ -5037,7 +5037,7 @@ pub(in crate::game) mod tests {
                         hardcore: false,
                         view_distance: 2,
                         simulation_distance: 2,
-                        dimension: lp.common.lv.dim.id().to_owned(),
+                        dimension: lp.common.lv.dim().id().to_owned(),
                         allow_flight: true,
                         seed: 0,
                         max_players: 3,
@@ -5319,7 +5319,7 @@ pub(in crate::game) mod tests {
                     hardcore: false,
                     view_distance: 2,
                     simulation_distance: 2,
-                    dimension: lp.common.lv.dim.id().to_owned(),
+                    dimension: lp.common.lv.dim().id().to_owned(),
                     allow_flight: true,
                     seed: 0,
                     max_players: 2,
@@ -5694,7 +5694,7 @@ mod late_pairing_tests {
                     hardcore: false,
                     view_distance: 2,
                     simulation_distance: 2,
-                    dimension: lp.common.lv.dim.id().to_owned(),
+                    dimension: lp.common.lv.dim().id().to_owned(),
                     allow_flight: true,
                     seed: 0,
                     max_players: 2,
@@ -5722,7 +5722,7 @@ mod late_pairing_tests {
                     10,
                 );
                 guest.placed = true;
-                guest.dimension = lp.common.lv.dim.id().to_owned();
+                guest.dimension = lp.common.lv.dim().id().to_owned();
                 guest.sent_chunks.insert((0, 0));
                 let diamond_id = game
                     .server

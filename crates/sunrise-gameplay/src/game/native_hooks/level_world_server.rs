@@ -25,7 +25,7 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() || !self.level_handle_current(lp, level) {
             return None;
         }
-        let world = if level.dimension() == lp.common.lv.dim.key() {
+        let world = if level.dimension() == lp.common.lv.dim().key() {
             &mut lp.common.lv.world
         } else {
             self.server

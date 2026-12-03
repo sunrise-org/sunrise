@@ -772,8 +772,8 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
 
                 // 2d. Lethal linked-crystal destruction carries crystal ID and type while keeping baseline last_source.
                 clear(&probe);
-                let prev_dim = lp.common.lv.dim;
-                lp.common.lv.dim = Dim::End;
+                let prev_dim = lp.common.lv.dim();
+                game.adopt_level_dim(lp, Dim::End).unwrap();
                 game.reset_entity_residency(lp);
                 spawn_one_hp(game, lp);
                 let crystal_tag = lp.common.lv.entities.dragon.as_ref().unwrap().to_nbt(
@@ -791,7 +791,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                     .unwrap()
                     .nearest_crystal = Some(0);
                 game.crystal_destroyed(lp, 0, &crystal, Some(FightWho::Host), false);
-                lp.common.lv.dim = prev_dim;
+                game.adopt_level_dim(lp, prev_dim).unwrap();
                 game.reset_entity_residency(lp);
                 {
                     let deaths = probe.deaths.lock().unwrap();

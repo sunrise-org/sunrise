@@ -1715,7 +1715,7 @@ impl crate::game::ClientGame<'_> {
                 "pause_on_lost_focus": self.client.settings.file.bool("pauseOnLostFocus"),
                 "clipboard": self.client.clipboard.0.copied(),
             },
-            "dimension": lp.common.lv.dim.id(),
+            "dimension": lp.common.lv.dim().id(),
             "creative": lp.common.pl.creative,
             "player": player,
             "yaw": lp.common.pl.yaw,

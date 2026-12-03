@@ -68,8 +68,9 @@ impl crate::game::ServerGame<'_> {
                         lp.pl.combat.0.attack(),
                     );
                     let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
+                    let hit_dim = lp.common.lv.dim();
                     lp.common.lv.entities.mobs[index].damage(
-                        crate::game::server_side::entity_server::damage_level_of!(lp;
+                        crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                             self,
                             &attack,
                             &mut credit,

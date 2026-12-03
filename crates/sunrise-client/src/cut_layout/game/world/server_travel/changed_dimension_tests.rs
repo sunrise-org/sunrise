@@ -195,7 +195,7 @@ fn finish_trip(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     dim: Dim,
 ) {
-    let home = lp.common.lv.dim;
+    let home = lp.common.lv.dim();
     for _ in 0..20 {
         let Some(trip) = game
             .server
@@ -210,7 +210,7 @@ fn finish_trip(
             .spawn_search
             .as_ref()
             .and_then(|search| search.waiting_for);
-        if lp.common.lv.dim != target_dim {
+        if lp.common.lv.dim() != target_dim {
             game.enter_level(lp, target_dim).unwrap();
         }
         light(
@@ -227,7 +227,7 @@ fn finish_trip(
     assert!(
         !game.has_pending_travel(CONN),
         "the trip into {dim:?} never ended (current {:?}, trips {:?})",
-        lp.common.lv.dim,
+        lp.common.lv.dim(),
         game.server
             .server_trips
             .iter()
@@ -566,7 +566,7 @@ fn a_cross_level_teleport_survives_cursor_overflow_removing_an_earlier_guest() {
                 assert_eq!(guests[0].dimension, Dim::Nether.id());
                 assert!(guests[0].menu.is_none());
                 assert!(guests[0].carried.is_none());
-                assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                 assert_eq!(
                     lp.common
                         .lv

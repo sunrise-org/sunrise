@@ -130,7 +130,7 @@ fn bare_level_feature_enables_host_query_and_general_spawn() {
                 .world
                 .chunks
                 .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let at = [0.5, 64.0, 0.5];
             let spawn = EntitySpawn::new(SpawnBody::General);
             assert!(
@@ -257,7 +257,7 @@ fn bare_pack_feature_enables_host_query_and_general_spawn_on_first_open() {
                 .chunks
                 .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
 
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let flags = level
                 .enabled_features(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,

@@ -126,7 +126,7 @@ impl crate::game::ServerGame<'_> {
         if lp.common.pl.player.is_none() {
             return false;
         }
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         let consumed = consumed_snapshot(consumed);
         let Ok(result) = teleport.apply(&mut Teleporter(self, consumed.as_ref(), &mut *lp), dim);
         result
@@ -274,7 +274,7 @@ impl crate::game::ServerGame<'_> {
             return true;
         };
         let id = consumer.entity().id();
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         let consumed = std::cell::OnceCell::new();
         let mut can_finish = true;
         for effect in effects {
@@ -837,7 +837,7 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
             return Ok(true);
         };
         let from = self.at(self.2);
-        let dimension = self.2.common.lv.dim;
+        let dimension = self.2.common.lv.dim();
         let mut to = [target.x, target.y, target.z];
         let mut cancel = false;
         self.0.native_item_consumption_teleport(
@@ -848,7 +848,7 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
             &mut to,
             &mut cancel,
         );
-        if self.2.common.lv.dim != dimension
+        if self.2.common.lv.dim() != dimension
             || self
                 .2
                 .common
@@ -866,7 +866,7 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
         // huge y would walk down a long way); one that is not a number keeps
         // the draw.
         if to.iter().all(|v| v.is_finite()) {
-            let shape = self.0.server.level_shapes.get(self.2.common.lv.dim.id());
+            let shape = self.0.server.level_shapes.get(self.2.common.lv.dim().id());
             let high = shape.min_y + shape.logical_height - 1;
             let y = to[1].clamp(f64::from(shape.min_y), f64::from(high));
             *target = Vec3::new(to[0], y, to[2]);
@@ -1035,7 +1035,7 @@ impl TeleportConsumeWorld for MobTeleporter<'_, '_> {
                 &mut cancel,
             );
         }
-        if self.lp.common.lv.dim != self.dim
+        if self.lp.common.lv.dim() != self.dim
             || !matches!(self.game.native_living_target(self.lp, self.consumer),
                 Some(super::commands_common::Target::Mob(id)) if id == self.id)
             || !self

@@ -53,7 +53,7 @@ mod tests {
                         let id = guest.entity_id as u32;
                         game.server.lan.as_mut().unwrap().hub.guests.push(guest);
                         let source = game.entity(lp, id).unwrap();
-                        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                         heard.lock().unwrap().clear();
                         assert!(lp.pl.lan_acting_entity.is_none());
                         assert!(game.level_game_event(
@@ -113,7 +113,7 @@ mod tests {
                 let source = game
                     .entity(lp, lp.common.lv.entities.dropped[0].core.id)
                     .unwrap();
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let at = [3.5, 64.0, 1.5];
                 assert!(game.level_game_event(
                     lp,

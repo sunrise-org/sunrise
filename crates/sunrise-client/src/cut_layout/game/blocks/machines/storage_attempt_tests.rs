@@ -556,7 +556,7 @@ fn item_capability_presence_does_not_open_loot_or_load_chunks() {
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 game.sync_tick_chunks(lp);
                 let (pot, pending, before, cases) = check_presence!(game, lp, true);
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 for (pos, side, expected) in cases {
                     assert_eq!(
                         level
@@ -727,7 +727,7 @@ fn a_committed_pot_write_in_another_level_survives_the_parent_abort() {
 
             let aborted: Result<(), ()> = game.storage_transaction(lp, |game, lp, _| {
                 game.enter_level(lp, Dim::Nether).unwrap();
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let pot = level
                     .capability(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -907,7 +907,7 @@ fn block_capabilities_contain_panics_under_the_provider_owner() {
                     game.with_turn(|game, lp| {
                         game.options.dedicated = Some(Vec::new());
                         let (outer, query, bad, healthy) = check_discovery!(game, lp);
-                        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                         for pos in [CONSTRUCTION, CONSTRUCTION, DISCOVERY] {
                             let capability = level
                                 .capability(
@@ -1021,7 +1021,7 @@ fn aborting_a_pot_insert_restores_its_named_loot_sequence() {
                 game.server.rand_sequences.get(SEQUENCE, game.level.seed);
                 let before = game.server.rand_sequences.to_nbt();
                 let level_before = lp.common.lv.world.random.state();
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let items = level
                     .capability(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },

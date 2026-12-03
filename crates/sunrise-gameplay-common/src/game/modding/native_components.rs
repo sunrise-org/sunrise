@@ -223,8 +223,8 @@ pub trait NativeComponentsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         base_damage: f32,
     ) -> Option<f32> {
         let (_, _, fall, flying) = self.item_combat_actor(lp, attacker)?;
-        if self.entity_level(lp, attacker.entity())?.dimension() != lp.common.lv.dim.key()
-            || self.entity_level(lp, target)?.dimension() != lp.common.lv.dim.key()
+        if self.entity_level(lp, attacker.entity())?.dimension() != lp.common.lv.dim().key()
+            || self.entity_level(lp, target)?.dimension() != lp.common.lv.dim().key()
         {
             return None;
         }

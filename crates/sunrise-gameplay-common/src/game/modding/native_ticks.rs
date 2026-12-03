@@ -189,7 +189,7 @@ pub trait NativeTicksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return true;
         }
         let mut canceled = false;
-        let __dim = lp.common.lv.dim.id();
+        let __dim = lp.common.lv.dim().id();
         self.native_entity_tick_pre(&mut *lp, __dim, id, kind, &mut canceled);
         if canceled {
             round.canceled.push(id);
@@ -206,7 +206,7 @@ pub trait NativeTicksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         kind: &str,
     ) {
         if round.told.post {
-            let __dim = lp.common.lv.dim.id();
+            let __dim = lp.common.lv.dim().id();
             self.native_entity_tick_post(&mut *lp, __dim, id, kind);
         }
     }

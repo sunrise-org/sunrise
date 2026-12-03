@@ -255,7 +255,7 @@ impl crate::game::ServerGame<'_> {
             .get(self.native_item_entity_index(lp, item, None)?)?
             .thrower?;
         let target = self.target_by_uuid(lp, ints_uuid(uuid))?;
-        if self.target_level(lp, target) != lp.common.lv.dim {
+        if self.target_level(lp, target) != lp.common.lv.dim() {
             return None;
         }
         let id = sunrise_gameplay_common::game::entity_ids::entity_id_bits(

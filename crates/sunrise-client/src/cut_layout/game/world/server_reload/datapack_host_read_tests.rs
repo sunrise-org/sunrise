@@ -88,7 +88,7 @@ fn native_datapack_host_reads_enforce_level_session_and_generation() {
                     game.mods.datapack_registries = Some(std::sync::Arc::new(
                         mod_api::DatapackRegistrySet::from_candidate(candidate(7)),
                     ));
-                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     assert_spell_ids(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
                         level,

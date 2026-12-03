@@ -238,9 +238,9 @@ mod completed_test_coordinate_feedback_tests {
         assert_eq!(uuid, [0, 0, 0, 77]);
         assert_eq!(game.level.health, 20.0);
         for dimension in [Dim::Overworld, Dim::Nether] {
-            let _ = (lp.common.lv.dim != dimension
+            let _ = (lp.common.lv.dim() != dimension
                 && !game.common.options.execution_role.is_client())
-            .then_some(lp.common.lv.dim)
+            .then_some(lp.common.lv.dim())
             .filter(|_| game.enter_level(lp, dimension).is_ok());
             lp.common.lv
                 .world
@@ -261,7 +261,7 @@ mod completed_test_coordinate_feedback_tests {
             game.motion,
             Vec3::new(8.5, 200.0, 8.5),
         )));
-        assert_eq!(lp.common.lv.dim, Dim::Nether);
+        assert_eq!(lp.common.lv.dim(), Dim::Nether);
         let definition = game.test_def("minecraft:always_pass").unwrap();
         assert_eq!(definition.dimension, "minecraft:overworld");
         assert!(!definition.block_based);
@@ -283,9 +283,9 @@ mod completed_test_coordinate_feedback_tests {
         let mut messages = Vec::new();
         // Real registered run, actual test ticker and completion; no injected finish.
         for _ in 0..8 {
-            let _ = (lp.common.lv.dim != Dim::Overworld
+            let _ = (lp.common.lv.dim() != Dim::Overworld
                 && !game.common.options.execution_role.is_client())
-            .then_some(lp.common.lv.dim)
+            .then_some(lp.common.lv.dim())
             .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok());
             game.tick_game_tests(lp);
             for out in &game.server.game_tests.0.outbox {
@@ -293,9 +293,9 @@ mod completed_test_coordinate_feedback_tests {
                     messages.push(text.component());
                 }
             }
-            let _ = (lp.common.lv.dim != Dim::Nether
+            let _ = (lp.common.lv.dim() != Dim::Nether
                 && !game.common.options.execution_role.is_client())
-            .then_some(lp.common.lv.dim)
+            .then_some(lp.common.lv.dim())
             .filter(|_| game.enter_level(lp, Dim::Nether).is_ok());
         }
         let runner = game.server.game_tests.0.runner.as_ref().unwrap();
@@ -325,7 +325,7 @@ mod completed_test_coordinate_feedback_tests {
             lp.common.pl.player.as_ref().unwrap().position,
             Vec3::new(8.5, 200.0, 8.5)
         );
-        assert_eq!(lp.common.lv.dim, Dim::Nether);
+        assert_eq!(lp.common.lv.dim(), Dim::Nether);
         assert!(
             debug.iter().any(|m| m.contains("test.player.coordinates"))
                 && debug.iter().any(|m| m.contains("test.run.coordinates")),

@@ -166,7 +166,7 @@ fn saved(
     let colliders = sorted(
         game.common
             .entity_attachments
-            .colliders_in(lp.common.lv.dim),
+            .colliders_in(lp.common.lv.dim()),
     );
     colliders.len().hash(h);
     for id in colliders {

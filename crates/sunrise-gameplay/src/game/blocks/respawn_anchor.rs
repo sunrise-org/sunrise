@@ -205,7 +205,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         config: Option<RespawnConfig>,
     ) -> bool {
-        let (dim, pos, forced) = config.map_or((lp.common.lv.dim, None, false), |c| {
+        let (dim, pos, forced) = config.map_or((lp.common.lv.dim(), None, false), |c| {
             (c.dim, Some(c.pos), c.forced)
         });
         if self.spawn_point_change(lp, dim, pos, forced) {
@@ -229,7 +229,7 @@ impl crate::game::ServerGame<'_> {
             return self.explode_anchor(lp, pos, state);
         }
         let config = RespawnConfig {
-            dim: lp.common.lv.dim,
+            dim: lp.common.lv.dim(),
             pos,
             yaw: 0.0,
             pitch: 0.0,
@@ -241,7 +241,7 @@ impl crate::game::ServerGame<'_> {
             .respawn_config
             .is_some_and(|c| c.dim == config.dim && c.pos == config.pos);
         if !same {
-            if self.spawn_point_change(lp, lp.common.lv.dim, Some(pos), false) {
+            if self.spawn_point_change(lp, lp.common.lv.dim(), Some(pos), false) {
                 return Ok(());
             }
             // setRespawnPosition(config, true): the message, the point; the

@@ -48,7 +48,7 @@ fn a_mods_count_decides_the_skip_and_the_announcement() {
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.sender = PlayerSender::new(tx, Arc::new(AtomicUsize::new(0)));
             });
-            let clock = game.level_clock_name(lp.common.lv.dim);
+            let clock = game.level_clock_name(lp.common.lv.dim());
             super::sleep_skip_night_tests::deep_asleep(game, lp);
             // Guests 12 and 13 count and only 12 is in bed: vanilla needs both.
             assert!(!game.enough_slept(lp));
@@ -67,7 +67,7 @@ fn a_mods_count_decides_the_skip_and_the_announcement() {
                 );
                 game.tick_sleep(lp);
             });
-            let level = lp.common.lv.dim.id().to_owned();
+            let level = lp.common.lv.dim().id().to_owned();
             assert_eq!(heard.lock().unwrap().first(), Some(&(level, 100, 2, 2)));
             assert_eq!(game.common.command_clock_time(&lp.common, &clock), 24_000);
             assert!(

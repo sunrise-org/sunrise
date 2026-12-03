@@ -1232,7 +1232,7 @@ impl crate::game::ClientGame<'_> {
             path.to_string_lossy().into_owned()
         };
         self.apply_shader_pack_pick(lp, &picked);
-        let dimension = match lp.common.lv.dim {
+        let dimension = match lp.common.lv.dim() {
             Dim::Overworld | Dim::Extra(_) => 0,
             Dim::Nether => -1,
             Dim::End => 1,
@@ -1378,7 +1378,7 @@ impl crate::game::ClientGame<'_> {
                                 .collect(),
                         );
                         let folder =
-                            dimension_folder_named(&pack, lp.common.lv.dim.id(), dimension);
+                            dimension_folder_named(&pack, lp.common.lv.dim().id(), dimension);
                         // Its terrain programs read the section arena's pages, or else the
                         // normal stream, where they still fit the vertex stage with them.
                         renderer.set_pack_terrain_bindings(

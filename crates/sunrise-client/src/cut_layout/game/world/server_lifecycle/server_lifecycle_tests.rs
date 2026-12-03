@@ -457,7 +457,7 @@ fn every_started_server_stops_and_saves_even_when_startup_or_ticks_fail() {
                                     if case == "unopened" {
                                         return Some(Err("failed init".into()));
                                     }
-                                    game.native_level_opened(lp, lp.common.lv.dim);
+                                    game.native_level_opened(lp, lp.common.lv.dim());
                                     if matches!(case, "startup-error" | "locked-unadopted") {
                                         return Some(Err("failed init".into()));
                                     }

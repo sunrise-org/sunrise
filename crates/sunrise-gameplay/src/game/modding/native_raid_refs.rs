@@ -18,7 +18,7 @@ impl crate::game::ServerGame<'_> {
         level: LevelRef,
     ) -> Result<(&'a Raids, &'a [Mob]), LevelReadError> {
         self.native_level_world_result(lp, level)?;
-        let (raids, mobs) = if level.dimension() == lp.common.lv.dim.key() {
+        let (raids, mobs) = if level.dimension() == lp.common.lv.dim().key() {
             (self.raids_in_place(lp), lp.common.lv.entities.mobs.as_ref())
         } else {
             let parked = self
@@ -40,7 +40,7 @@ impl crate::game::ServerGame<'_> {
         level: LevelRef,
     ) -> Option<&'a mut Raids> {
         self.native_level_world(lp, level)?;
-        if level.dimension() == lp.common.lv.dim.key() {
+        if level.dimension() == lp.common.lv.dim().key() {
             lp.lv.raiding.raids_mut(level.dimension_id())
         } else {
             self.server

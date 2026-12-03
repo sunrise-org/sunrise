@@ -302,7 +302,7 @@ fn an_empty_handed_guest_is_the_killer_and_a_missing_one_is_not() {
         );
         let p = lp.common.pl.player.as_ref().unwrap().position;
         assert_eq!(
-            ([p.x, p.y, p.z], lp.common.lv.dim),
+            ([p.x, p.y, p.z], lp.common.lv.dim()),
             ([4.5, 100.0, 4.5], Dim::Overworld)
         );
         let g = first.server.lan.as_ref().unwrap().hub.guest(2).unwrap();

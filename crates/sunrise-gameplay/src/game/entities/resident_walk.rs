@@ -188,7 +188,7 @@ pub fn project_membership_sources<'scratch>(
     scratch.projected.clear();
     scratch.ordered.clear();
     scratch.seen.clear();
-    let sources = if dim == lp.common.lv.dim {
+    let sources = if dim == lp.common.lv.dim() {
         MembershipSources {
             entities: &lp.common.lv.entities,
             others: &lp.lv.others.0,

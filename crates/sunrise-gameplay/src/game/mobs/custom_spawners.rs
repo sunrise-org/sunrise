@@ -52,7 +52,7 @@ impl ServerGame<'_> {
         {
             return;
         }
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         self.init_custom_spawners(lp, dim);
         let spawn_enemies = lp.lv.chunk_spawn_enemies;
         let level = self.level_ref(self.lend_epoch(), dim.key());

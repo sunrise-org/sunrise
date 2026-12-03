@@ -273,7 +273,7 @@ impl ServerGame<'_> {
         self.level_set(lp, [key.0, key.1, key.2], id)?;
         self.native_vault_change_state(
             lp,
-            lp.common.lv.dim.id(),
+            lp.common.lv.dim().id(),
             [key.0, key.1, key.2],
             state.name(),
         );

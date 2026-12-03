@@ -188,7 +188,7 @@ mod tests {
     #[ignore = "daily"]
     fn falling_parked_swap_preserves_state_and_owner_until_discard() {
         bound_falling_server(|game, lp, index| {
-            let home = lp.common.lv.dim;
+            let home = lp.common.lv.dim();
             game.tick_one_falling(lp, 0, &[]).unwrap();
             let position = lp.common.lv.entities.falling[0].core.position;
             game.enter_level(lp, super::super::Dim::Nether).unwrap();
@@ -398,7 +398,7 @@ mod tests {
                             .world
                             .chunks
                             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                         let sand = game
                             .pack
                             .assets
@@ -550,7 +550,7 @@ mod tests {
 
                         // Stale handles and non-finite coordinates or velocity leave no new entity.
                         let count = lp.common.lv.entities.falling.len();
-                        let stale = LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim.key());
+                        let stale = LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim().key());
                         assert_eq!(
                             stale.spawn_falling_block(
                                 &mut game.at(lp),
@@ -603,7 +603,7 @@ mod tests {
                     game.with_turn(|game, lp| {
                         game.server.world_root = lp.lv.save.0.root.clone();
                         game.enter_level(lp, Dim::Nether).unwrap();
-                        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                         let sand = (&game.at_ref(lp) as &dyn mod_api::Host)
                             .block_state_id("minecraft:sand")
                             .unwrap();
@@ -824,7 +824,7 @@ mod tests {
                             .save_entities(vec![(unloaded_chunk, vec![existing_tag.clone()])])
                             .unwrap();
                         assert!(lp.common.lv.world.chunks.is_empty());
-                        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                         let sand = (&game.at_ref(lp) as &dyn mod_api::Host)
                             .block_state_id("minecraft:sand")
                             .unwrap();
@@ -1017,7 +1017,7 @@ mod tests {
                                 .world
                                 .chunks
                                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                             let sand = (&game.at_ref(lp) as &dyn mod_api::Host)
                                 .block_state_id("minecraft:sand")
                                 .unwrap();
@@ -1103,7 +1103,7 @@ mod tests {
                     game.with_turn(|game, lp| {
                         mod_platform::testing::with_mods(mods, || {
                             game.server.world_root = lp.lv.save.0.root.clone();
-                            let home = lp.common.lv.dim;
+                            let home = lp.common.lv.dim();
                             let level = game.level(lp, home.id()).unwrap();
                             let sand = (&game.at_ref(lp) as &dyn mod_api::Host)
                                 .block_state_id("minecraft:sand")
@@ -1121,7 +1121,7 @@ mod tests {
                                     )
                                     .unwrap()
                                     .unwrap();
-                                assert_eq!(lp.common.lv.dim, Dim::Nether);
+                                assert_eq!(lp.common.lv.dim(), Dim::Nether);
                                 assert!(lp.common.lv.entities.falling.is_empty());
                                 assert!(heard.lock().unwrap().is_empty());
                                 game.enter_level(lp, home).unwrap();
@@ -1142,7 +1142,7 @@ mod tests {
                                     )
                                     .unwrap()
                                     .unwrap();
-                                assert_eq!(lp.common.lv.dim, Dim::Nether);
+                                assert_eq!(lp.common.lv.dim(), Dim::Nether);
                                 assert!(lp.common.lv.entities.falling.is_empty());
                                 assert_eq!(*heard.lock().unwrap(), [home.id()]);
                                 (joined, false)
@@ -1197,7 +1197,7 @@ mod tests {
                         mod_platform::testing::with_mods(mods, || {
                             game.server.world_root = lp.lv.save.0.root.clone();
                             let at = [1000.5, 70.0, 0.5];
-                            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                             let sand = (&game.at_ref(lp) as &dyn mod_api::Host)
                                 .block_state_id("minecraft:sand")
                                 .unwrap();
@@ -1232,7 +1232,7 @@ mod tests {
                     game.with_turn(|game, lp| {
                         let root = tempfile::tempdir().unwrap();
                         game.server.world_root = root.path().to_path_buf();
-                        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                         let sand = (&game.at_ref(lp) as &dyn mod_api::Host)
                             .block_state_id("minecraft:sand")
                             .unwrap();
@@ -1513,7 +1513,7 @@ mod tests {
                                 .world
                                 .chunks
                                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                             let sand = game
                                 .pack
                                 .assets

@@ -149,7 +149,7 @@ impl ServerGame<'_> {
             }
         }
         // The level the world opens in follows its own default clock; level.dat's day time goes to the table.
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         lp.common.lv.world.day_time = self.common.switch_clock_for_dim(&mut lp.common, dim);
         self.build_registries();
         self.common.sync_rules(&mut lp.common);

@@ -208,7 +208,7 @@ mod tests {
                     .unwrap();
                 let level = game.level_ref(
                     game.native_lifecycle.epoch().unwrap(),
-                    lp2.common.lv.dim.key(),
+                    lp2.common.lv.dim().key(),
                 );
                 // The player's ground travel moves 0.2 along x with input (1, 0, 0) and a walking speed
                 // of 0.1F. Travel clamps the coefficient to 0..=1 (`computeModifiedFriction`) before
@@ -412,7 +412,7 @@ mod tests {
                 let lime = registry.default_state("minecraft:lime_wool").unwrap();
                 let level = game.level_ref(
                     game.native_lifecycle.epoch().unwrap(),
-                    lp.common.lv.dim.key(),
+                    lp.common.lv.dim().key(),
                 );
                 lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
                 super::super::native_entity_refs::tests::bind_local_player(game, lp, 100, 100);
@@ -565,7 +565,7 @@ mod tests {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let level = game.level(lp2, lp2.common.lv.dim.id()).unwrap();
+                let level = game.level(lp2, lp2.common.lv.dim().id()).unwrap();
                 let registry = game.pack.assets.registry;
                 let state = registry.default_state(PANEL).unwrap();
                 assert_eq!(
@@ -678,7 +678,7 @@ mod tests {
                 // A resident block entity has the handle of this side's level; an empty position none.
                 let level = game.level_ref(
                     game.native_lifecycle.epoch().unwrap(),
-                    lp2.common.lv.dim.key(),
+                    lp2.common.lv.dim().key(),
                 );
                 let found = view.block_entity([3, 64, 3]).unwrap();
                 assert_eq!(Some(found), game.block_entity(lp2, level, [3, 64, 3]));

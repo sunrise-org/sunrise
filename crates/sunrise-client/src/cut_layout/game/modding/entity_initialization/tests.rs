@@ -323,7 +323,7 @@ fn borrowed_spawn_first_read_and_dimension_transfer_keep_one_initialization() {
                     assert!(game.entity_discard(lp, entity));
                     game.native_removals_flush(lp);
                     game.forget_entity(lp, source);
-                    let destination = if lp.common.lv.dim == Dim::Nether {
+                    let destination = if lp.common.lv.dim() == Dim::Nether {
                         Dim::Overworld
                     } else {
                         Dim::Nether

@@ -45,7 +45,7 @@ pub(crate) mod tests {
                 assert_eq!(lp.common.lv.entities.mobs[0].fall_distance, 0.0);
                 assert_eq!(lp.common.lv.entities.carts[0].fall_distance, 0.0);
                 // A player: the fake guest's own motion.
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let fake = game.fake_player(lp, level, 2, "fake").unwrap().entity();
                 *fake_fall(game) = 9.0;
                 assert_eq!(game.entity_reset_fall_distance(lp, fake), Ok(()));

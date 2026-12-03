@@ -199,7 +199,7 @@ fn summon(game: &mut Game<'_>, lp: &mut ServerTurn, kind: &str, nbt: &str) -> Op
     let (Tag::Compound(nbt), _) = parse_snbt(nbt).unwrap() else {
         panic!("not a compound");
     };
-    let dim = lp.common.lv.dim.id();
+    let dim = lp.common.lv.dim().id();
     let level = game.level(lp, dim).unwrap();
     game.level_summon(lp, level, kind, [1.5, 70.0, 1.5], nbt)
         .unwrap()
@@ -355,7 +355,7 @@ fn a_thrown_spawn_joins_at_the_call_or_the_root_commit() {
     const NAME: &str = "game::server_side::transaction_entities_tests::a_thrown_spawn_joins_at_the_call_or_the_root_commit";
     with_observer(NAME, |game, lp| {
         use mod_api::{EntitySpawn, Identifier, SpawnBody};
-        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
         let thrown = |game: &mut Game<'_>, lp: &mut ServerTurn, kind: &str| {
             let key = game.item_key(&Identifier::parse(kind).unwrap()).unwrap();
             let item = mod_api::ItemStack::new(key, 1).unwrap();
@@ -887,7 +887,7 @@ fn exhausted_ids_refuse_every_mod_spawn() {
         lp.common.pl.player = Some(Box::new(player));
         crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
         let mob = summon(game, lp, "minecraft:zombie", "{}").unwrap();
-        let dim = lp.common.lv.dim.id();
+        let dim = lp.common.lv.dim().id();
         let fixture = Fixture {
             level: game.level(lp, dim).unwrap(),
             mob: game.entity(lp, mob).unwrap(),
@@ -1258,7 +1258,7 @@ fn a_block_break_at_the_commit_never_announces_a_mob_the_transaction_removed() {
             .default_state("minecraft:poppy")
             .unwrap();
         lp.common.lv.world.set(at[0], at[1], at[2], poppy).unwrap();
-        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
         let water = mod_api::__private::fluid_key("minecraft:water").unwrap();
         let items = lp.common.lv.entities.dropped.len();
         let pig = game
@@ -1304,7 +1304,7 @@ fn an_exhausted_level_pop_draws_nothing_from_the_level_random() {
     use sunrise_core::random::RandomSource;
     const NAME: &str = "game::server_side::transaction_entities_tests::an_exhausted_level_pop_draws_nothing_from_the_level_random";
     with_observer(NAME, |game, lp| {
-        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
         game.server.next_entity = u32::MAX - ENTITY_ID_HEADROOM;
         let expected = lp.common.lv.world.random.clone().next_long();
         let stack = ItemStack::new("minecraft:stone", 1);

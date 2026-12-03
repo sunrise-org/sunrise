@@ -112,7 +112,7 @@ pub(crate) mod tests {
                 lp,
                 "execute in minecraft:the_nether run worldborder set 100"
             ));
-            assert_eq!(lp.common.lv.dim, Dim::Overworld);
+            assert_eq!(lp.common.lv.dim(), Dim::Overworld);
             assert_eq!(lp.common.lv.border.size(), 1000.0);
             let nether = game.server.levels.0.parked_border(Dim::Nether).unwrap();
             assert_eq!(nether.size(), 100.0);
@@ -449,7 +449,7 @@ pub(crate) mod tests {
                     saw_end.load(Ordering::Relaxed),
                     "Nether validator sees the End"
                 );
-                assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                 let nether_level = game.server.levels.0.parked(nether).unwrap();
                 assert_eq!(
                     nether_level
@@ -472,7 +472,7 @@ pub(crate) mod tests {
                                lp: &sunrise_gameplay::game::server_side::ServerTurn,
                                dim,
                                (x, z)| {
-                    let world = if dim == lp.common.lv.dim {
+                    let world = if dim == lp.common.lv.dim() {
                         &lp.common.lv.world
                     } else {
                         &game.server.levels.0.parked(dim).unwrap().lv.world
@@ -536,7 +536,7 @@ pub(crate) mod tests {
             let mut resources = None;
             let mut game = open_game(&mut resources, &root, home.path(), &world);
             game.with_turn(|_game, lp| {
-                assert_eq!(lp.common.lv.dim, Dim::Nether);
+                assert_eq!(lp.common.lv.dim(), Dim::Nether);
             });
         });
         let seen = seen.lock().unwrap();
@@ -901,7 +901,7 @@ pub(crate) mod tests {
             game.tick_world(lp, true).unwrap();
             assert!(game.run_command(lp, "execute in minecraft:the_nether run worldborder get"));
             assert!(game.run_command(lp, "execute in minecraft:the_end run worldborder get"));
-            assert_eq!(lp.common.lv.dim, Dim::Overworld);
+            assert_eq!(lp.common.lv.dim(), Dim::Overworld);
             let sizes = (
                 lp.common.lv.border.size(),
                 game.server
@@ -939,7 +939,7 @@ pub(crate) mod tests {
             assert!(game.run_command(lp, "execute in minecraft:the_end run worldborder get"));
             let parked = |d| game.server.levels.0.parked_border(d).map(|b| b.size());
             let size = |d: Dim| {
-                if lp.common.lv.dim == d {
+                if lp.common.lv.dim() == d {
                     Some(lp.common.lv.border.size())
                 } else {
                     parked(d)
@@ -1217,7 +1217,7 @@ pub(crate) mod tests {
                 }
             }
             assert!(loaded, "the new chunk (13, 0) was not generated");
-            assert_eq!(lp.common.lv.dim, Dim::Overworld);
+            assert_eq!(lp.common.lv.dim(), Dim::Overworld);
             let mut want = vec![f32::MAX.to_bits(); 12];
             want.extend([70.0f32, 70.0, 69.0, 68.0].map(f32::to_bits));
             let edge = lp

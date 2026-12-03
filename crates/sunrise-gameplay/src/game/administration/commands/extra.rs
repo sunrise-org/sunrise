@@ -220,7 +220,7 @@ impl crate::game::ServerGame<'_> {
         ctx: &Context,
     ) -> R<i32> {
         if id == "waypoint.list" {
-            let dimension = lp.common.lv.dim.id();
+            let dimension = lp.common.lv.dim().id();
             let waypoints = self.waypoint_transmitters(lp);
             if waypoints.is_empty() {
                 self.feedback(

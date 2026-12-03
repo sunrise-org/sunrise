@@ -137,7 +137,7 @@ fn declared_vegetation_places_and_breaks_independently_of_its_template() {
                                 .unwrap()
                                 .try_into_api()
                                 .unwrap();
-                            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                             let before = heard.load(Ordering::Relaxed);
                             assert_eq!(
                                 level.can_survive(

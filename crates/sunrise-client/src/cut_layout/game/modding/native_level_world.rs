@@ -131,7 +131,7 @@ mod tests {
                     .default_state("minecraft:stone")
                     .unwrap();
                 lp2.common.lv.world.set(3, 100, 3, stone).unwrap();
-                let level = game.level(lp2, lp2.common.lv.dim.id()).unwrap();
+                let level = game.level(lp2, lp2.common.lv.dim().id()).unwrap();
                 let chunks = lp2.common.lv.world.chunks.len();
                 let plains = [1, 70, 1];
                 let roofed = [3, 70, 3];
@@ -245,7 +245,7 @@ mod tests {
     fn enabled_features_default_to_vanilla_and_follow_the_world() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let flags = game.level_enabled_features(lp, level).unwrap();
                 assert!(flags.contains("minecraft:vanilla"));
                 assert!(flags.contains("vanilla"));
@@ -469,7 +469,7 @@ mod tests {
         use mod_api::WorldEpoch;
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert!(level.set_game_rule(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     "keep_inventory",
@@ -559,7 +559,7 @@ mod tests {
             sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
             with_game(|game| {
                 game.with_turn(|game, lp| {
-                    let back = lp.common.lv.dim;
+                    let back = lp.common.lv.dim();
                     game.enter_level(lp, super::Dim::End).unwrap();
                     game.enter_level(lp, back).unwrap();
                     let overworld = game.level(lp, super::Dim::Overworld.id()).unwrap();
@@ -648,7 +648,7 @@ mod tests {
         with_mods(mods, || {
             with_game(|game| {
                 game.with_turn(|game, lp| {
-                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     assert!(level.set_game_rule(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         "keep_inventory",
@@ -682,7 +682,7 @@ mod tests {
         with_mods(mods, || {
             with_game(|game| {
                 game.with_turn(|game, lp| {
-                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     let start = game.level_clock_time(lp, level).unwrap();
                     assert_ne!(start, 13_000);
                     assert!(!game.level_set_clock_time(lp, level, 13_000));
@@ -690,7 +690,7 @@ mod tests {
                     assert_eq!(
                         *told.skips.lock().unwrap(),
                         [(
-                            lp.common.lv.dim.id().to_owned(),
+                            lp.common.lv.dim().id().to_owned(),
                             start,
                             13_000,
                             "mod".to_owned()
@@ -708,7 +708,7 @@ mod tests {
         use sunrise_gameplay_common::game::execution_role::ExecutionRole;
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert!(
                     game.ui
                         .rules
@@ -847,7 +847,7 @@ mod tests {
 
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 lp.common.lv.world.weather.rain_level = (0.0, 0.5);
                 lp.common.lv.world.weather.thunder_level = (0.0, 0.75);
                 assert_eq!(

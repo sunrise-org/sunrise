@@ -33,7 +33,7 @@ impl crate::game::ServerGame<'_> {
             Target::Guest(conn) => conn,
             _ => return None,
         };
-        let back = lp.common.lv.dim;
+        let back = lp.common.lv.dim();
         let theirs =
             super::super::Dim::from_id(&self.server.lan.as_ref()?.hub.guest(conn)?.dimension);
         // One return scope around entry, swap and messages so the caller's level restores if still open.
@@ -81,7 +81,7 @@ impl crate::game::ServerGame<'_> {
         let limited = s.distance.is_some()
             || s.pos.iter().any(Option::is_some)
             || s.delta.iter().any(Option::is_some);
-        let here = lp.common.lv.dim.id();
+        let here = lp.common.lv.dim().id();
         let in_place = lp.pl.lan_acting.filter(|_| lp.common.pl.player.is_some());
         self.server
             .lan

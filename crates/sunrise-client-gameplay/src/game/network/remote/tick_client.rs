@@ -77,7 +77,7 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
     ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
         let level = self.common.native_lifecycle.epoch().and_then(|epoch| {
-            let key = lp.common.lv.dim.key();
+            let key = lp.common.lv.dim().key();
             mod_api::__private::dimension_id(key)?;
             Some(mod_api::LevelRef::with_generation(epoch, key, 0))
         });
@@ -1397,6 +1397,7 @@ impl crate::game::ClientGame<'_> {
         };
         if running {
             let side_server = self.game_side_client(lp);
+            let dim = lp.common.lv.dim();
             let sections = self.client.client_pick.sections.get_mut();
             lp.common.lv.entities.orbs.retain_mut(|o| {
                 let distance = |feet: &[f64; 3]| -> f64 {
@@ -1431,7 +1432,7 @@ impl crate::game::ClientGame<'_> {
                     sections.move_id(o.core.id, o.core.position.components());
                 }
                 let before = o.core.position;
-                let side = client_game_side!(lp; self, side_server);
+                let side = client_game_side!(lp; self, side_server; dim);
                 let kept = o.tick(
                     world,
                     facts,

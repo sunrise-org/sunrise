@@ -639,7 +639,7 @@ impl crate::game::ClientGame<'_> {
                 Some(server) => server.world_name.clone(),
                 None => self.level.name.clone(),
             }),
-            "dimension": lp.common.lv.dim.id(),
+            "dimension": lp.common.lv.dim().id(),
             "gamemode": format!("{:?}", lp.common.pl.mode).to_lowercase(),
             // The bed (its head) the player sleeps in.
             "sleeping": lp.common.pl.sleeping,

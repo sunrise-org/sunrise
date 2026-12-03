@@ -107,6 +107,7 @@ impl ServerGame<'_> {
         id: u32,
         edit: impl FnOnce(&mut [Option<ItemStack>], [f64; 3]) -> R,
     ) -> Option<R> {
+        let level_dim = lp.common.lv.dim();
         let key = (i32::MAX - 15, super::minecarts::CART_KEY_Y, id as i32);
         let at = |p: &sunrise_core::geometry::Vec3| [p.x, p.y, p.z];
         let container = |c: &super::minecarts::Minecart| c.core.id == id && c.kind.slots() > 0;
@@ -131,9 +132,8 @@ impl ServerGame<'_> {
                 .find(|m| m.core.id == id && m.extra.chested)?;
             let size = sunrise_gameplay_common::mount_rules::mount_columns(m) * 3;
             if m.extra.items.len() < size {
-                let dim = lp.common.lv.dim;
-                if let Some(level) = self.common.transactions.level_frame(dim) {
-                    level.keep_mob_length(dim, id, m.extra.items.len());
+                if let Some(level) = self.common.transactions.level_frame(level_dim) {
+                    level.keep_mob_length(level_dim, id, m.extra.items.len());
                 }
                 m.extra.items.resize(size, None);
             }
@@ -501,6 +501,7 @@ impl ServerGame<'_> {
         }
         match *place {
             ItemPlace::Equipment { entity, slot } => {
+                let level_dim = lp.common.lv.dim();
                 let items = server_world_items!(self);
                 let prepare = |read: Option<EquipmentRead<'_>>| {
                     let read = read
@@ -540,9 +541,8 @@ impl ServerGame<'_> {
                 let Some((patch, edits)) = prepared else {
                     return Ok(());
                 };
-                let dim = lp.common.lv.dim;
-                if let Some(level) = self.common.transactions.level_frame(dim) {
-                    level.keep_equipment(dim, entity, equipment, mob_gear.as_deref());
+                if let Some(level) = self.common.transactions.level_frame(level_dim) {
+                    level.keep_equipment(level_dim, entity, equipment, mob_gear.as_deref());
                 }
                 let held = equipment[index].as_mut().expect("prepared equipment slot");
                 apply(held, patch);

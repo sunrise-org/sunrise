@@ -158,7 +158,7 @@ impl ServerGame<'_> {
             lp.lv.save.0.flush()?;
         }
         if mod_api::__private::listened(mod_api::HookId::LevelSave) {
-            self.native_level_save(lp, lp.common.lv.dim.id());
+            self.native_level_save(lp, lp.common.lv.dim().id());
         }
         Ok(())
     }

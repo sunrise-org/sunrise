@@ -97,7 +97,7 @@ fn a_block_part_answers_fire_odds_for_one_face() {
                 assert!(!stands(game, lp, 2), "the east face keeps vanilla's never");
 
                 use sunrise_gameplay_common::game::api_values::TryIntoApi;
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let fire = fire.try_into_api().unwrap();
                 assert_eq!(
                     level.can_survive(
@@ -319,7 +319,7 @@ fn the_fire_odds_read_takes_the_parts_answer_then_vanillas_table() {
                         .try_into_api()
                         .unwrap()
                 };
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let glass = state("minecraft:glass");
                 let odds = |game: &sunrise_gameplay::game::ServerGame<'_>,
                             lp: &sunrise_gameplay::game::server_side::ServerTurn,

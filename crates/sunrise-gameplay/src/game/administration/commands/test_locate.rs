@@ -65,7 +65,7 @@ impl crate::game::ServerGame<'_> {
         let Some(player) = lp.common.pl.player.as_ref() else {
             return;
         };
-        let dimension = lp.common.lv.dim.id().to_owned();
+        let dimension = lp.common.lv.dim().id().to_owned();
         // isPlayerInCurrentTestDimension
         if test_dimensions.len() <= 1
             && test_dimensions.contains(&dimension)

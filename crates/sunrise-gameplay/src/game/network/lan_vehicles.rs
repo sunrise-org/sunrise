@@ -90,7 +90,7 @@ impl crate::game::ServerGame<'_> {
         if riders.is_empty() && self.server.watched_vehicles.is_empty() {
             return;
         }
-        let dim = lp.common.lv.dim;
+        let dim = lp.common.lv.dim();
         for &(id, _, uuid) in &riders {
             let Some(at) = self.watched_vehicle_position(lp, id) else {
                 continue;

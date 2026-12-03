@@ -987,7 +987,7 @@ fn a_lone_mob_or_general_row_moves_under_a_new_id_and_a_ridden_pig_keeps_its_han
             let arrival = sunrise_gameplay::game::server_side::levels::LevelId::loaded(
                 lp,
                 game,
-                lp.common.lv.dim,
+                lp.common.lv.dim(),
             )
             .unwrap();
             game.arrive_vehicle(

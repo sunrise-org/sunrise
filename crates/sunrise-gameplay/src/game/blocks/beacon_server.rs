@@ -34,7 +34,7 @@ impl ServerGame<'_> {
         if (previous == 0) != (current == 0) {
             self.native_beacon_state_change(
                 lp,
-                lp.common.lv.dim.id(),
+                lp.common.lv.dim().id(),
                 [key.0, key.1, key.2],
                 current > 0,
             );

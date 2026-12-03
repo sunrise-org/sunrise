@@ -71,7 +71,7 @@ mod tests {
             with_game(|game| {
                 game.with_turn(|game, lp| {
                     game.options.dedicated = Some(Vec::new());
-                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     assert!(
                         game.create_or_extend_raid(lp, [10, 70, 10], Some(2))
                             .is_some()
@@ -83,16 +83,16 @@ mod tests {
                         )
                         .unwrap();
                     assert!(
-                        (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                        (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Nether
                             && !game.common.options.execution_role.is_client())
-                        .then_some(lp.common.lv.dim)
+                        .then_some(lp.common.lv.dim())
                         .filter(|_| game
                             .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                             .is_ok())
                         .is_some()
                     );
                     game.read_raids(lp);
-                    let current = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let current = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     let (id, _) = lp
                         .lv
                         .raiding
@@ -214,7 +214,7 @@ mod tests {
                 game.read_raids(lp);
                 use sunrise_core::random::RandomSource;
                 let before = lp.common.lv.world.random.clone().next_long();
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let raid = game.level_raid_at(lp, level, [10, 70, 10]).unwrap();
                 assert_eq!(game.raid_center(lp, raid), Some([10, 70, 10]));
                 assert_eq!(game.raid_omen_level(lp, raid), Some(2));
@@ -232,7 +232,7 @@ mod tests {
             game.with_turn(|game, lp| {
                 game.server.world_root = lp.lv.save.0.root.clone();
                 game.options.dedicated = Some(Vec::new());
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 game.read_raids(lp);
                 assert_eq!(
                     collect_visit(|visit| level.visit_raids(
@@ -365,7 +365,7 @@ mod tests {
             game.with_turn(|game, lp| {
                 game.server.world_root = lp.lv.save.0.root.clone();
                 game.options.dedicated = Some(Vec::new());
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert!(game.raid_command_create(lp, [10, 70, 10], 3));
                 let raid = level
                     .raid_at(
@@ -397,16 +397,16 @@ mod tests {
                 });
 
                 assert!(
-                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                    (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Nether
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game
                         .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok())
                     .is_some()
                 );
                 game.read_raids(lp);
-                let current = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let current = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let (other_id, _) = lp
                     .lv
                     .raiding
@@ -607,7 +607,10 @@ mod tests {
                         lp: &*lp
                     })
                 );
-                assert_eq!(lp.common.lv.dim, sunrise_gameplay_common::game::Dim::Nether);
+                assert_eq!(
+                    lp.common.lv.dim(),
+                    sunrise_gameplay_common::game::Dim::Nether
+                );
                 assert_eq!(
                     level.raid_at(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -636,9 +639,9 @@ mod tests {
                 );
 
                 assert!(
-                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Overworld
+                    (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Overworld
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game
                         .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .is_ok())
@@ -666,9 +669,9 @@ mod tests {
                     Ok(vec![member])
                 );
                 assert!(
-                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                    (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Nether
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game
                         .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok())
@@ -707,7 +710,7 @@ mod tests {
             game.with_turn(|game, lp| {
                 game.server.world_root = lp.lv.save.0.root.clone();
                 game.options.dedicated = Some(Vec::new());
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert!(game.raid_command_create(lp, [10, 70, 10], 1));
                 let raid = game.level_raid_at(lp, level, [10, 70, 10]).unwrap();
                 let later =

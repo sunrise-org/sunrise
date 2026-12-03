@@ -21,7 +21,7 @@ fn respawn_target(
         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
     let answer = player.respawn_target(host);
     assert_eq!(
-        lp.common.lv.dim,
+        lp.common.lv.dim(),
         Dim::Overworld,
         "the caller's level is back in place"
     );

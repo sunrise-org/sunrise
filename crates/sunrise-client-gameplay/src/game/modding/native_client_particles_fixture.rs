@@ -582,7 +582,7 @@ mod tests {
                             }),
                         )
                         .unwrap();
-                        assert_eq!(lp.common.lv.dim.id(), "minecraft:the_nether");
+                        assert_eq!(lp.common.lv.dim().id(), "minecraft:the_nether");
                         game.client.particles.0.camera = at;
                         game.client.particles.0.particle_level = 0;
                         game.particle_fixture_tick(lp);

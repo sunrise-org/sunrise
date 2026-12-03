@@ -130,7 +130,7 @@ pub trait LightEmissionGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         lp: &crate::game::Turn<Self::TurnSide>,
     ) -> LevelDimension {
         self.native_current_level(lp)
-            .map_or_else(|| lp.common.lv.dim.level(), light_emission_dimension)
+            .map_or_else(|| lp.common.lv.dim().level(), light_emission_dimension)
     }
 
     /// Query one cell's dynamic light emission, clamped to 15.

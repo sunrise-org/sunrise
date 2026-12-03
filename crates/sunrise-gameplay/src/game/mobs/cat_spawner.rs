@@ -7,7 +7,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        if lp.common.lv.dim != Dim::Overworld || !self.server.cat.due() {
+        if lp.common.lv.dim() != Dim::Overworld || !self.server.cat.due() {
             return;
         }
         sunrise_gameplay::cat_spawner::spawn_near_player(&mut crate::game::server_side::ServerAt {

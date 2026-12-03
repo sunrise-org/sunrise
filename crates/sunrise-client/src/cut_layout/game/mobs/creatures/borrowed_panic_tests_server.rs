@@ -205,7 +205,7 @@ fn retained_stale_push_target() {
             game.common
                 .creatures
                 .pending
-                .entry(lp.common.lv.dim.id())
+                .entry(lp.common.lv.dim().id())
                 .or_default()
                 .pushes
                 .push(999, Vec3::new(0.25, 0.0, 0.0));
@@ -313,7 +313,7 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
             }
             let journal = Journal::default();
             let owner = Owner {
-                dimension: lp.common.lv.dim.key(),
+                dimension: lp.common.lv.dim().key(),
                 kind: Kind::Mob,
             };
             lp.common.lv
@@ -334,7 +334,7 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                 game.common
                     .creatures
                     .pending
-                    .entry(lp.common.lv.dim.id())
+                    .entry(lp.common.lv.dim().id())
                     .or_default()
                     .batches
                     .push_back(MobOutputBatch {

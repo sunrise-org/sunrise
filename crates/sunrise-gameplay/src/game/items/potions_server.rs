@@ -543,7 +543,7 @@ impl crate::game::ServerGame<'_> {
                 });
                 mod_api::__private::ApplyEffectTickCall {
                     effect,
-                    dimension: lp.common.lv.dim.id(),
+                    dimension: lp.common.lv.dim().id(),
                     entity,
                     amplifier,
                     holder,
@@ -624,7 +624,7 @@ impl crate::game::ServerGame<'_> {
                     continue;
                 }
                 crate::game::record_turn!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     t.id,
                     crate::game::state_transcript::thrown_potion_type(&t.stack.item),
                     None
@@ -798,7 +798,7 @@ impl crate::game::ServerGame<'_> {
                         game.native_potion_splash(lp, &item, [hit_at.x, hit_at.y, hit_at.z]);
                     }
                     crate::game::record_departure!(
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         t.id,
                         crate::game::state_transcript::thrown_potion_type(&item),
                         Some("discarded")
@@ -809,7 +809,7 @@ impl crate::game::ServerGame<'_> {
                     kept.push(t);
                 } else {
                     crate::game::record_departure!(
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         t.id,
                         crate::game::state_transcript::thrown_potion_type(&t.stack.item),
                         Some("discarded")
@@ -1083,6 +1083,7 @@ impl crate::game::ServerGame<'_> {
                     else {
                         return;
                     };
+                    let hit_dim = lp.common.lv.dim();
                     let m = &mut lp.common.lv.entities.mobs[index];
                     match effect {
                         "instant_damage" | "instant_health" => {
@@ -1090,7 +1091,7 @@ impl crate::game::ServerGame<'_> {
                             // tick hurts with magic (6 << amp) or heals (4 << amp).
                             if (effect == "instant_damage") != inverted {
                                 m.damage(
-                                    crate::game::server_side::entity_server::damage_level_of!(lp;
+                                    crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                                         self,
                                         lp.pl.combat.0.attack(),
                                         no_push,
@@ -1294,8 +1295,9 @@ impl crate::game::ServerGame<'_> {
                                 else {
                                     return;
                                 };
+                                let hit_dim = lp.common.lv.dim();
                                 lp.common.lv.entities.mobs[index].damage_by(
-                                    crate::game::server_side::entity_server::damage_level_of!(lp;
+                                    crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                                         self,
                                         &attack,
                                         &mut credit,
@@ -1893,8 +1895,9 @@ impl crate::game::ServerGame<'_> {
                     attack.enchantment_direct = lp.pl.combat.0.attack().enchantment_direct.clone();
                     let plan = self.prepare_knockback_credit(lp, mob as i32, owner.who(), &attack);
                     let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
+                    let hit_dim = lp.common.lv.dim();
                     lp.common.lv.entities.mobs[i].damage_by(
-                        crate::game::server_side::entity_server::damage_level_of!(lp;
+                        crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                             self,
                             &attack,
                             &mut credit,
@@ -2156,7 +2159,7 @@ impl crate::game::ServerGame<'_> {
                 let ticking = game.entity_ticking_area(lp);
                 let mut expired: Vec<u32> = Vec::new();
                 #[cfg(feature = "state-digest")]
-                let dim = lp.common.lv.dim;
+                let dim = lp.common.lv.dim();
                 clouds.retain_mut(|c| {
                     let keep = c.potion.is_none()
                         || !ticking(c.at[0].floor() as i32, c.at[2].floor() as i32)
@@ -2350,7 +2353,7 @@ impl crate::game::ServerGame<'_> {
                 f64::from(pos[2]) + r.next_double(),
             ];
             self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-                dimension: lp.common.lv.dim.id(),
+                dimension: lp.common.lv.dim().id(),
                 particle: sunrise_sim::lan::server_effects::ServerParticle::simple(
                     ParticleType::Splash,
                 ),

@@ -568,9 +568,10 @@ impl crate::game::ServerGame<'_> {
             if let Some(index) = self.common.mob_index.find(&lp.common.lv.entities.mobs, id) {
                 let before = lp.common.lv.entities.mobs[index].health;
                 let join = lp.common.lv.entities.mobs[index].core.join;
+                let hit_dim = lp.common.lv.dim();
                 let (victim, lend) = crate::game::entity_server::victim_and_causer!(lp; self, index, causing, decision);
                 let hurt = victim.damage(
-                    crate::game::entity_server::damage_level_of!(lp; self, &attack, &mut credit, lend),
+                    crate::game::entity_server::damage_level_at!(hit_dim; lp; self, &attack, &mut credit, lend),
                     amount,
                     Damage::fireworks(attacker, at),
                 );
@@ -944,7 +945,7 @@ impl crate::game::ServerGame<'_> {
             }
             lp.common.lv.entities.rockets.retire_extracted(id, join);
             crate::game::record_departure!(
-                lp.common.lv.dim,
+                lp.common.lv.dim(),
                 id,
                 "minecraft:firework_rocket",
                 Some("discarded")
@@ -974,7 +975,7 @@ impl crate::game::ServerGame<'_> {
             // list tail twice per entity, which is O(n^2) for a crowd of rockets.
             let id = lp.common.lv.entities.rockets[i].core.id;
             let rocket = lp.common.lv.entities.rockets[i].clone();
-            crate::game::record_turn!(lp.common.lv.dim, id, "minecraft:firework_rocket", None);
+            crate::game::record_turn!(lp.common.lv.dim(), id, "minecraft:firework_rocket", None);
             let kept = self.tick_rocket(lp, i, rocket);
             // A hook may have added or removed rockets: resume right after this one
             // where it stands, or at `i` when it is gone.

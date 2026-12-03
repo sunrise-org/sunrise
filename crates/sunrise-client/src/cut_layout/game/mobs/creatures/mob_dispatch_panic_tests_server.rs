@@ -101,7 +101,7 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
                 }
                 let journal = Journal::default();
                 let owner = Owner {
-                    dimension: lp.common.lv.dim.key(),
+                    dimension: lp.common.lv.dim().key(),
                     kind: Kind::Mob,
                 };
                 lp.common

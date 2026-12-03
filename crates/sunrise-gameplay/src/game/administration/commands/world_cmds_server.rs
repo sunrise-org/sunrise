@@ -262,7 +262,7 @@ impl crate::game::ServerGame<'_> {
                 (Target::Player, None) if self.server.lan.is_none() => {
                     if let Some(p) = &particle {
                         self.server.pending_particles.push(ServerQueuedParticle {
-                            dimension: lp.common.lv.dim.id(),
+                            dimension: lp.common.lv.dim().id(),
                             particle: p.clone(),
                             at: pos,
                             spread: delta,
@@ -546,7 +546,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 self.native_spread_players_teleport(
                     lp,
-                    lp.common.lv.dim.id(),
+                    lp.common.lv.dim().id(),
                     entity as u32,
                     uuid,
                     from,
@@ -664,10 +664,11 @@ impl crate::game::ServerGame<'_> {
             self.prepare_knockback_credit(lp, id as i32, damage.attacker, lp.pl.combat.0.attack());
         let attack = lp.pl.combat.0.attack();
         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
+        let hit_dim = lp.common.lv.dim();
         let mob = &mut lp.common.lv.entities.mobs[index];
         let (queued, old_health) = (mob.outbox.len(), mob.health);
         let hurt = mob.damage(
-            crate::game::server_side::entity_server::damage_level_of!(lp;
+            crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                 self,
                 attack,
                 &mut credit,

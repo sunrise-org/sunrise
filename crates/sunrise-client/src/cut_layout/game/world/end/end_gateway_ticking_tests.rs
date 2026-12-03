@@ -54,7 +54,7 @@ fn items_past_the_simulation_distance_enter_no_end_gateway() {
     let mut fixture = server_game(&mut resources);
     let game = fixture.game_mut();
     game.with_turn(|game, lp| {
-        lp.common.lv.dim = Dim::End;
+        game.adopt_level_dim(lp, Dim::End).unwrap();
         game.server.settings.simulation_distance = 4;
         game.server.settings.render_distance = 12;
         let gateway = game
@@ -119,7 +119,7 @@ fn a_ticking_gateway_counts_its_age_in_its_block_entity() {
     game.with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
-        lp.common.lv.dim = Dim::End;
+        game.adopt_level_dim(lp, Dim::End).unwrap();
         lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             Vec3::new(8.5, 65.0, 8.5),

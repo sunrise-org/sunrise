@@ -255,7 +255,7 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .position(|p| p.id == id)?;
         let p = lp.common.lv.entities.paintings.remove(index);
-        crate::game::record_departure!(lp.common.lv.dim, p.id, "minecraft:painting", None);
+        crate::game::record_departure!(lp.common.lv.dim(), p.id, "minecraft:painting", None);
         let (lo, hi) = p.bounds();
         let at = [
             (lo[0] + hi[0]) / 2.0,
@@ -343,7 +343,7 @@ impl crate::game::ServerGame<'_> {
                 i = now;
             }
             told = Some(id);
-            crate::game::record_turn!(lp.common.lv.dim, id, "minecraft:painting", None);
+            crate::game::record_turn!(lp.common.lv.dim(), id, "minecraft:painting", None);
             // `Entity.tickCount` is raised before the rest of the tick, and is not saved.
             lp.common.lv.entities.paintings[i].ticks =
                 lp.common.lv.entities.paintings[i].ticks.saturating_add(1);

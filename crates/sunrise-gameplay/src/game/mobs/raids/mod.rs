@@ -302,7 +302,7 @@ impl crate::game::ServerGame<'_> {
         x: i32,
         z: i32,
     ) -> i32 {
-        let top = if lp.common.lv.dim == Dim::Nether {
+        let top = if lp.common.lv.dim() == Dim::Nether {
             127
         } else {
             319
@@ -377,16 +377,16 @@ impl crate::game::ServerGame<'_> {
     /// constructor). Their own randoms are seeded by `load_raids` on the first
     /// raid tick without drawing from the level's stream.
     pub fn read_raids(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        if lp.lv.raiding.loaded == Some(lp.common.lv.dim) {
+        if lp.lv.raiding.loaded == Some(lp.common.lv.dim()) {
             return;
         }
         if lp.lv.raiding.loaded.is_some() {
             self.save_raids(lp);
         }
-        lp.lv.raiding.loaded = Some(lp.common.lv.dim);
+        lp.lv.raiding.loaded = Some(lp.common.lv.dim());
         lp.lv.raiding.bar_hurts.clear();
         lp.lv.raiding.homes.clear();
-        let (raids, order) = match sunrise_sim::save::read_dat(&self.raids_path(lp.common.lv.dim))
+        let (raids, order) = match sunrise_sim::save::read_dat(&self.raids_path(lp.common.lv.dim()))
             .and_then(|tag| tag.get("data").cloned())
         {
             Some(data) => Raids::from_nbt_unseeded(&data),
@@ -573,7 +573,7 @@ impl crate::game::ServerGame<'_> {
         if triggered {
             self.award_custom_stat(lp, "raid_trigger", 1);
             self.trigger_player(lp, "minecraft:voluntary_exile");
-            if let Some(level) = self.level(lp, lp.common.lv.dim.id()) {
+            if let Some(level) = self.level(lp, lp.common.lv.dim().id()) {
                 self.native_raid_state_change(
                     lp,
                     mod_api::RaidRef::new(level, id),
@@ -589,7 +589,7 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &'a crate::game::server_side::ServerTurn,
     ) -> Option<&'a Raids> {
-        lp.lv.raiding.raids(lp.common.lv.dim.id())
+        lp.lv.raiding.raids(lp.common.lv.dim().id())
     }
     /// `ServerLevel.getRaidAt`.
     pub(in crate::game::server_side) fn raiding_nearby(
@@ -618,7 +618,7 @@ impl crate::game::ServerGame<'_> {
     }
     pub fn raid_command_stop(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: i32) {
         if let Some(center) = lp.lv.raiding.raids.stop(id)
-            && let Some(level) = self.level(lp, lp.common.lv.dim.id())
+            && let Some(level) = self.level(lp, lp.common.lv.dim().id())
         {
             self.native_raid_state_change(lp, mod_api::RaidRef::new(level, id), center, "stopped");
         }
@@ -843,7 +843,7 @@ impl crate::game::ServerGame<'_> {
         for (id, (old, _)) in old_states {
             if let Some(r) = lp.lv.raiding.raids.get(id)
                 && r.status != old
-                && let Some(level) = self.level(lp, lp.common.lv.dim.id())
+                && let Some(level) = self.level(lp, lp.common.lv.dim().id())
             {
                 self.native_raid_state_change(
                     lp,
@@ -1551,7 +1551,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         uuid: u128,
     ) -> Vec<(i32, Tag, f32)> {
-        if lp.common.lv.dim != Dim::Overworld {
+        if lp.common.lv.dim() != Dim::Overworld {
             return Vec::new();
         }
         lp.lv
@@ -1647,7 +1647,8 @@ impl crate::game::ServerGame<'_> {
     /// the pillagers it accepts are created after the pass, finalized for a
     /// patrol.
     pub fn tick_patrol_spawner(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        if lp.common.lv.dim != Dim::Overworld {
+        let here = lp.common.lv.dim();
+        if here != Dim::Overworld {
             return;
         }
         let attributes = self.gameplay_attributes();
@@ -1668,7 +1669,7 @@ impl crate::game::ServerGame<'_> {
                 .unwrap_or_default();
             attributes.value(
                 sunrise_sim::patrol::CAN_PILLAGER_PATROL_SPAWN,
-                lp.common.lv.dim.id(),
+                here.id(),
                 &biome,
                 lp.common.lv.world.day_time,
             )
@@ -1748,7 +1749,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<bool, mod_api::LevelReadError> {
         let world = self.native_level_world_result(lp, level)?;
         let [x, y, z] = pos;
-        if level.dimension() != lp.common.lv.dim.key()
+        if level.dimension() != lp.common.lv.dim().key()
             || !world.loaded(x, z)
             || !world.shape.contains_y(y)
         {
@@ -1798,7 +1799,7 @@ impl SiegeLevel for crate::game::server_side::ServerAt<'_, '_> {
     }
     fn village_siege_cancelled(&mut self, player: u128, attempted: [f64; 3]) -> bool {
         let mut canceled = false;
-        let dimension = self.lp.common.lv.dim.id();
+        let dimension = self.lp.common.lv.dim().id();
         self.g
             .native_village_siege(&mut *self.lp, dimension, player, attempted, &mut canceled);
         canceled

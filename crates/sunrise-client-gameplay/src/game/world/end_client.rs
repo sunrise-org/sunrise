@@ -103,7 +103,7 @@ impl crate::game::ClientGame<'_> {
         }) {
             return own;
         }
-        match (&self.client.client_pack.environments, lp.common.lv.dim) {
+        match (&self.client.client_pack.environments, lp.common.lv.dim()) {
             (Some(e), Dim::Overworld) => &e[0],
             (Some(e), Dim::Nether) => &e[1],
             (Some(e), Dim::End) => &e[2],

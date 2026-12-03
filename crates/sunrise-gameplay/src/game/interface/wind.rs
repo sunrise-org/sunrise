@@ -316,7 +316,7 @@ impl ServerGame<'_> {
         }
         self.native_explosion_knockback(
             lp,
-            lp.common.lv.dim.id(),
+            lp.common.lv.dim().id(),
             center,
             blocks,
             Some(id),
@@ -552,11 +552,12 @@ impl ServerGame<'_> {
                 let decision =
                     crate::game::server_side::entity_server::causer_decision!(lp; self, causing);
                 let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
+                let hit_dim = lp.common.lv.dim();
                 let (victim, lend) = crate::game::server_side::entity_server::victim_and_causer!(lp;
                     self, index, causing, decision
                 );
                 let hurt = victim.damage(
-                    crate::game::server_side::entity_server::damage_level_of!(lp;
+                    crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                         self,
                         lp.pl.combat.0.attack(),
                         &mut credit,
@@ -801,7 +802,7 @@ impl ServerGame<'_> {
             let mut push = [dir[0] * power, dir[1] * power, dir[2] * power];
             self.native_explosion_knockback(
                 lp,
-                lp.common.lv.dim.id(),
+                lp.common.lv.dim().id(),
                 center,
                 blocks,
                 Some(entity),
@@ -894,7 +895,14 @@ impl ServerGame<'_> {
         } else {
             eye.map(|d| d / l * power)
         };
-        self.native_explosion_knockback(lp, lp.common.lv.dim.id(), center, blocks, None, &mut push);
+        self.native_explosion_knockback(
+            lp,
+            lp.common.lv.dim().id(),
+            center,
+            blocks,
+            None,
+            &mut push,
+        );
         let p = lp.common.pl.player.as_mut()?;
         p.velocity = Vec3::new(
             p.velocity.x + push[0],
@@ -952,7 +960,7 @@ impl ServerGame<'_> {
                 ))
             };
             let start = mod_api::ExplosionStart::from(mod_api::__private::built::ExplosionStart {
-                dimension: lp.common.lv.dim.key(),
+                dimension: lp.common.lv.dim().key(),
                 center,
                 radius,
                 fire: false,
@@ -1020,7 +1028,7 @@ impl ServerGame<'_> {
                     .unwrap_or(0) as usize;
                 targets.swap(i - 1, swap);
             }
-            let dimension = lp.common.lv.dim.id();
+            let dimension = lp.common.lv.dim().id();
             self.native_wind_burst(lp, dimension, center, &mut targets);
             for pos in targets {
                 self.wind_trigger_block(lp, pos)?;

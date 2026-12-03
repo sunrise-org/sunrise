@@ -377,7 +377,7 @@ mod tests {
                     }),
                     None
                 );
-                lp.common.lv.dim = Dim::End;
+                game.adopt_level_dim(lp, Dim::End).unwrap();
                 // This fixture relocates the level in place rather than loading
                 // another one. Rebind its owners to the new dimension as well.
                 game.reset_entity_residency(lp);

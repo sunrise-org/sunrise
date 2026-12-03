@@ -201,7 +201,7 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if !self.level_handle_current(lp, level) {
             return Err(mod_api::LevelReadError::Stale);
         }
-        if level.dimension() == lp.common.lv.dim.key() {
+        if level.dimension() == lp.common.lv.dim().key() {
             return Ok(&lp.common.lv.world);
         }
         <Self::State as crate::game::side_ops::world::SideOps>::side_parked_world(
@@ -323,7 +323,7 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if !self.level_handle_current(lp, level) {
             return Err(mod_api::LevelReadError::Stale);
         }
-        if level.dimension() == lp.common.lv.dim.key() {
+        if level.dimension() == lp.common.lv.dim().key() {
             return Ok(crate::game::Side::streaming_state(self.side_state(), lp));
         }
         <Self::State as crate::game::side_ops::world::SideOps>::side_parked_chunk_state(
@@ -414,7 +414,7 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn level_in_place(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> bool {
         self.is_logical_server()
             && self.level_handle_current(lp, level)
-            && lp.common.lv.dim.key() == level.dimension()
+            && lp.common.lv.dim().key() == level.dimension()
     }
 
     /// Whether `pos` is inside the world's height and its chunk is loaded

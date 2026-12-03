@@ -50,7 +50,7 @@ impl crate::game::ServerGame<'_> {
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::SPECTATORS_GENERATE_CHUNKS);
         let loads = |spectator| sunrise_gameplay_common::game_modes::loads_chunks(rule, spectator);
-        let forced = if level == lp.common.lv.dim {
+        let forced = if level == lp.common.lv.dim() {
             !lp.lv.streaming.forced.is_empty()
         } else {
             self.server
@@ -59,7 +59,7 @@ impl crate::game::ServerGame<'_> {
                 .parked(level)
                 .is_some_and(|p| !p.server.streaming.forced.is_empty())
         };
-        let host = level == lp.common.lv.dim
+        let host = level == lp.common.lv.dim()
             && lp.common.pl.player.is_some()
             && loads(self.common.spectator(&lp.common));
         let guests = self.server.lan.as_ref().is_some_and(|h| {
@@ -97,7 +97,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         level: Dim,
     ) {
-        if self.owns_fight(level) && level == lp.common.lv.dim {
+        if self.owns_fight(level) && level == lp.common.lv.dim() {
             self.load_fight(lp);
         }
     }

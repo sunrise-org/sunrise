@@ -140,7 +140,7 @@ mod tests {
                 let built = game
                     .level_find_or_create_portal_exit(lp, overworld, ENTRY, SIZE)
                     .expect("the exit is built");
-                assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                 assert!(nether_portal_blocks(game, lp) > 0);
                 assert_eq!(built.level, game.level(lp, "minecraft:the_nether").unwrap());
                 assert!(built.exit_portal.is_some());

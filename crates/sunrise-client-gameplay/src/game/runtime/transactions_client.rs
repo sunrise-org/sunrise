@@ -32,7 +32,7 @@ impl ClientGame<'_> {
         };
         let outer = self.common.transactions.closing.replace(closing);
         let retire = !self.has_level_transaction(lp)
-            && !entities::is_committing(&self.common.transactions.committing, lp.common.lv.dim);
+            && !entities::is_committing(&self.common.transactions.committing, lp.common.lv.dim());
         let guard = ClosingPhase::new(self, outer);
         #[cfg(any(test, feature = "test-support"))]
         guard
@@ -223,7 +223,8 @@ impl ClientGame<'_> {
         pos: Pos,
     ) {
         self.common.transactions.writes = self.common.transactions.writes.wrapping_add(1);
-        let Some(level) = entities::open_in(&mut self.common.transactions, lp.common.lv.dim) else {
+        let Some(level) = entities::open_in(&mut self.common.transactions, lp.common.lv.dim())
+        else {
             return;
         };
         level

@@ -58,7 +58,7 @@ impl SideOps for crate::game::client_side::ClientState {
         game.client
             .remote
             .as_ref()
-            .map_or_else(|| lp.common.lv.dim.key(), |remote| remote.level_key)
+            .map_or_else(|| lp.common.lv.dim().key(), |remote| remote.level_key)
     }
     fn side_client_tracked_player_fire_immunity(
         game: &Self::Game<'_>,

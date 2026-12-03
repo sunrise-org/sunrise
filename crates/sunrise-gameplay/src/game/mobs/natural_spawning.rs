@@ -666,7 +666,7 @@ impl<'g> GameLevel<'g, '_> {
                     .resident_entities
                     .table
                     .borrow_mut()
-                    .level_uuid_candidate(lp.common.lv.dim.key(), uuid, after);
+                    .level_uuid_candidate(lp.common.lv.dim().key(), uuid, after);
                 let Some(id) = next else { return false };
                 if !matches!(
                     game.server_resident_entity(&*self.lp, id.get()),
@@ -719,7 +719,7 @@ impl<'g> GameLevel<'g, '_> {
     /// The handle of this pass's level, which the spawn checks are told.
     fn level_ref(&self, lp: &crate::game::server_side::ServerTurn) -> mod_api::LevelRef {
         self.game
-            .level_ref(self.game.lend_epoch(), lp.common.lv.dim.key())
+            .level_ref(self.game.lend_epoch(), lp.common.lv.dim().key())
     }
     /// The mob the position check of this spawn created, when one did and it
     /// is the one asked for (`entity` at `position`, facing `yaw`): the spawn
@@ -947,7 +947,7 @@ impl SpawnLevel for GameLevel<'_, '_> {
         self.game.native_mob_spawn_placement_check(
             self.lp,
             mod_api::__private::MobSpawnPlacementCheckCall {
-                dimension: self.lp.common.lv.dim.id(),
+                dimension: self.lp.common.lv.dim().id(),
                 kind: entity,
                 reason,
                 pos: BlockPos::new(at[0], at[1], at[2]),
@@ -1117,7 +1117,7 @@ impl NaturalLevel for GameLevel<'_, '_> {
         self.game.native_mob_spawn_position_check(
             self.lp,
             mod_api::__private::MobSpawnPositionCheckCall {
-                dimension: self.lp.common.lv.dim.id(),
+                dimension: self.lp.common.lv.dim().id(),
                 kind: entity,
                 reason,
                 pos: at,
@@ -1141,7 +1141,7 @@ impl NaturalLevel for GameLevel<'_, '_> {
         let mut canceled = false;
         self.game.native_potential_spawns(
             self.lp,
-            self.lp.common.lv.dim.id(),
+            self.lp.common.lv.dim().id(),
             category.name(),
             pos,
             entries,
@@ -1235,7 +1235,7 @@ impl NaturalLevel for GameLevel<'_, '_> {
     #[inline]
     fn respawn(&self) -> Option<[i32; 3]> {
         // The world spawn point lives in the overworld.
-        if self.lp.common.lv.dim != Dim::Overworld {
+        if self.lp.common.lv.dim() != Dim::Overworld {
             return None;
         }
         self.game.level.spawn.map(|s| {
@@ -1745,7 +1745,7 @@ impl<'a> crate::game::ServerGame<'a> {
         lp: &'s crate::game::server_side::ServerTurn,
         dimension: &'s str,
     ) -> impl Iterator<Item = u128> + 's {
-        let local = (dimension == lp.common.lv.dim.id() && self.local_player_in_level(lp))
+        let local = (dimension == lp.common.lv.dim().id() && self.local_player_in_level(lp))
             .then(|| sunrise_sim::lan::playerdata::ints_uuid(self.acting_uuid(lp)));
         local
             .into_iter()
@@ -1843,7 +1843,7 @@ impl<'a> crate::game::ServerGame<'a> {
         SpawnState::new_in(level, spawnable, players, buffers, counted, |cx, cz| {
             lp.common.lv.world.chunks.contains_key(&(cx, cz))
         })
-        .with_limits(self.spawn_policy(lp.common.lv.dim.key()).limits)
+        .with_limits(self.spawn_policy(lp.common.lv.dim().key()).limits)
     }
     /// The categories a pass over the level in place tries: none with the
     /// `spawn_mobs` rule off, else `getFilteredSpawningCategories` with the
@@ -1859,7 +1859,7 @@ impl<'a> crate::game::ServerGame<'a> {
             return Vec::new();
         }
         state.policy_categories(
-            self.spawn_policy(lp.common.lv.dim.key()).flags,
+            self.spawn_policy(lp.common.lv.dim().key()).flags,
             rules.bool_at(sunrise_game_data::gamerules::vanilla::SPAWN_MONSTERS),
             lp.common.lv.world.game_time % 400 == 0,
         )
@@ -2027,7 +2027,7 @@ impl<'a> crate::game::ServerGame<'a> {
         lp.common.lv.world.random = random;
         self.server
             .spawn_counts
-            .insert(lp.common.lv.dim, last_state);
+            .insert(lp.common.lv.dim(), last_state);
         scratch.spawn_buffers = state.into_parts().1;
         lp.lv.spawn_scratch = scratch;
         if let Err(payload) = pass {
@@ -2148,7 +2148,7 @@ impl<'a> crate::game::ServerGame<'a> {
             Some(NaturalAdmission::Detached(DetachedNaturalCandidate::new(
                 mob,
                 lp.common.lv.persist.membership_journal(),
-                lp.common.lv.dim,
+                lp.common.lv.dim(),
                 join,
                 lp.common.lv.persist.uuids.get(&id).copied(),
             )));
@@ -2205,7 +2205,7 @@ impl<'a> crate::game::ServerGame<'a> {
                         Some(NaturalAdmission::Detached(DetachedNaturalCandidate::new(
                             body,
                             lp.common.lv.persist.membership_journal(),
-                            lp.common.lv.dim,
+                            lp.common.lv.dim(),
                             join,
                             Some(uuid),
                         )));
@@ -2217,7 +2217,7 @@ impl<'a> crate::game::ServerGame<'a> {
                 let join = lp.common.lv.entities.mobs[index].core.join;
                 if body_id == id {
                     self.server.natural_admission = Some(NaturalAdmission::Placed {
-                        level: lp.common.lv.dim,
+                        level: lp.common.lv.dim(),
                         id,
                         join,
                     });
@@ -2250,7 +2250,7 @@ impl<'a> crate::game::ServerGame<'a> {
                 .take()
                 .expect("primary was offered");
             let view = match &outcome {
-                NaturalAdmission::Placed { level, id, join } if *level == lp.common.lv.dim => {
+                NaturalAdmission::Placed { level, id, join } if *level == lp.common.lv.dim() => {
                     let mob = if join.is_joined() {
                         lp.common
                             .lv
@@ -2320,7 +2320,7 @@ impl<'a> crate::game::ServerGame<'a> {
         cx: i32,
         cz: i32,
     ) {
-        if !lp.common.lv.world.chunks.contains_key(&(cx, cz)) || lp.common.lv.dim == Dim::End {
+        if !lp.common.lv.world.chunks.contains_key(&(cx, cz)) || lp.common.lv.dim() == Dim::End {
             return;
         }
         let Some(terrain) = lp.common.lv.end.locator() else {
@@ -3248,7 +3248,7 @@ mod tests {
         game: &crate::game::ServerGame<'_>,
         lp: &crate::game::server_side::ServerTurn,
     ) -> mod_api::LevelRef {
-        game.level(lp, lp.common.lv.dim.id()).unwrap()
+        game.level(lp, lp.common.lv.dim().id()).unwrap()
     }
 
     /// Natural spawning (`spawnCategoryForPosition`): a listener hears both checks with the
@@ -4543,7 +4543,7 @@ mod tests {
                             lp.common.lv.persist.uuids.get(rider),
                             (!veto).then_some(&rider_uuid)
                         );
-                        let level = game.level_ref(game.lend_epoch(), lp.common.lv.dim.key());
+                        let level = game.level_ref(game.lend_epoch(), lp.common.lv.dim().key());
                         assert_eq!(
                             level
                                 .entity_by_uuid(&game.at(lp), mod_api::EntityUuid(RIDER_UUID))

@@ -87,7 +87,7 @@ impl ServerGame<'_> {
             // order with multiplicity intact for `interactWithBlocks` and `createFire`.
             self.native_explosion_detonate(
                 lp,
-                lp.common.lv.dim.id(),
+                lp.common.lv.dim().id(),
                 center,
                 &mut targets,
                 &mut Vec::new(),

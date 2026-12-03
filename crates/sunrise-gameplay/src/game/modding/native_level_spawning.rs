@@ -339,7 +339,7 @@ impl crate::game::ServerGame<'_> {
         if !self.level_handle_current(lp, level) {
             return Err(LevelReadError::Stale);
         }
-        if lp.common.lv.dim.key() != level.dimension() {
+        if lp.common.lv.dim().key() != level.dimension() {
             return Err(LevelReadError::Unavailable);
         }
         let lights: Vec<Option<i32>> = match light {

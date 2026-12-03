@@ -113,7 +113,7 @@ impl ServerGame<'_> {
         lp: &'a crate::game::server_side::ServerTurn,
         dim: Dim,
     ) -> Option<&'a Arc<SaveDir>> {
-        let save = if dim == lp.common.lv.dim {
+        let save = if dim == lp.common.lv.dim() {
             &lp.lv.save.0
         } else {
             self.server.levels.0.parked_save_dir(dim)?
@@ -329,7 +329,7 @@ mod tests {
                 assert_eq!(live_11.block_state(0, 0, 0).unwrap().block(), dirt_key);
 
                 // Closing the level immediately invalidates the reader without retaining SaveDir.
-                let dim = lp.common.lv.dim;
+                let dim = lp.common.lv.dim();
                 game.close_saved_chunk_readers_for_dim(dim);
                 assert_eq!(
                     reader.read([4, -2]).err(),
@@ -482,7 +482,7 @@ mod tests {
                 .join()
                 .expect("concurrent writer/reader thread succeeded");
 
-            let dim = lp.common.lv.dim;
+            let dim = lp.common.lv.dim();
             game.close_saved_chunk_readers_for_dim(dim);
             drop(save);
             let _ = std::fs::remove_dir_all(&world_root);
@@ -503,7 +503,7 @@ mod tests {
                 LevelShape::NETHER,
                 Some(game.common.res.shared_items()),
             ));
-            let back = lp.common.lv.dim;
+            let back = lp.common.lv.dim();
             game.enter_level(lp, Dim::Nether).unwrap();
             lp.lv.save.0 = save.clone();
 

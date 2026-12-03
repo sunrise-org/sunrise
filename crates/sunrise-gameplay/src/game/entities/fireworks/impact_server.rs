@@ -42,7 +42,7 @@ impl crate::game::ServerGame<'_> {
             drop(lp.common.lv.entities.rockets.extract(join)?);
             lp.common.lv.entities.rockets.retire_extracted(id, join);
             crate::game::record_departure!(
-                lp.common.lv.dim,
+                lp.common.lv.dim(),
                 id,
                 "minecraft:firework_rocket",
                 Some("discarded")

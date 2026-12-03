@@ -156,7 +156,7 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
             return None;
         }
         if let Some(id) = behaviours.destroy_particle_event(old) {
-            let level = self.at.lp.common.lv.dim;
+            let level = self.at.lp.common.lv.dim();
             self.queue(PendingWrite::Event {
                 level,
                 id,

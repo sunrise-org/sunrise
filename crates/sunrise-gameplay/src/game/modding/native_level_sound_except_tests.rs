@@ -62,7 +62,7 @@ fn a_level_sound_leaves_out_the_player_asked() {
         game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
             let player = game.player(lp, 13).unwrap();
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let at = [0.0, 64.0, 0.0];
             let sound = "minecraft:block.bell.use";
             let play = |game: &mut crate::game::ServerGame<'_>,
@@ -118,7 +118,7 @@ fn a_level_sound_inside_a_transaction_waits_for_commit_and_discards_on_rollback(
                         g.sender = PlayerSender::new(tx13, Arc::default());
                     });
                     let player13 = game.player(lp, 13).unwrap();
-                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     let at = [3.0, 64.0, 5.0];
                     let bell = "minecraft:block.bell.use";
                     let anvil = "minecraft:block.anvil.use";
@@ -325,7 +325,7 @@ fn committed_effects_leave_unrelated_queues_intact_prevent_sound_recursion_and_k
                     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                         g.sender = PlayerSender::new(tx12, Arc::default());
                     });
-                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     let player13 = game.player(lp, 13).unwrap();
                     let entity13 = player13.entity();
                     let entity13_id = i32::try_from(entity13.id()).unwrap();
@@ -611,7 +611,7 @@ fn sound_listener_transaction_preserves_mixed_play_and_stop_packet_order() {
                     });
                     let player12 = game.player(lp, 12).unwrap();
                     *target.lock().unwrap() = Some(player12);
-                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     let at = [3.0, 64.0, 5.0];
                     let bell = "minecraft:block.bell.use";
                     let anvil = "minecraft:block.anvil.use";
@@ -963,7 +963,7 @@ fn always_producing_sound_listener_stops_at_one_nested_sound_in_and_out_of_trans
                         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                             g.sender = PlayerSender::new(tx12, Arc::default());
                         });
-                        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                         let entity13 = game.player(lp, 13).unwrap().entity();
                         let at = [3.0, 64.0, 5.0];
                         let bell = "minecraft:block.bell.use";
@@ -1322,14 +1322,14 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                                 1.0,
                                 None,
                             ));
-                            assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
+                            assert_eq!(lp.common.lv.dim(), super::Dim::Overworld);
                             assert_eq!(block_in(game, lp, super::Dim::Overworld), diamond);
                             assert_eq!(block_in(game, lp, super::Dim::Nether), emerald);
                             Err::<(), ()>(())
                         });
                         assert!(aborted.is_err());
                         assert_eq!(calls.load(Ordering::SeqCst), 1);
-                        assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
+                        assert_eq!(lp.common.lv.dim(), super::Dim::Overworld);
                         assert_eq!(block_in(game, lp, super::Dim::Overworld), diamond);
                         assert_eq!(block_in(game, lp, super::Dim::Nether), emerald);
 
@@ -1429,7 +1429,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                             });
                         assert!(nether_abort_overworld_commit.is_ok());
                         assert_eq!(calls.load(Ordering::SeqCst), 3);
-                        assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
+                        assert_eq!(lp.common.lv.dim(), super::Dim::Overworld);
                         assert_eq!(block_in(game, lp, super::Dim::Overworld), gold);
                         assert_eq!(block_in(game, lp, super::Dim::Nether), netherrack);
 
@@ -1599,7 +1599,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                                 .ran()
                             })
                             .unwrap();
-                            assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
+                            assert_eq!(lp.common.lv.dim(), super::Dim::Overworld);
                             assert_eq!(game.transactions.len(), 2);
                             assert_eq!(block_in(game, lp, super::Dim::Overworld), gold);
                             assert_eq!(block_in(game, lp, super::Dim::Nether), emerald);
@@ -1624,7 +1624,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                             item.with_stack(&game.at_ref(lp), |stack| stack.count()),
                             Some(1)
                         );
-                        assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
+                        assert_eq!(lp.common.lv.dim(), super::Dim::Overworld);
                         assert!(game.transactions.is_empty());
                         assert!(!defers_retirement_in(game, lp, super::Dim::Overworld));
                         assert!(!defers_retirement_in(game, lp, super::Dim::Nether));
@@ -1667,14 +1667,14 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                                 .ran()
                             })
                             .unwrap();
-                            assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
+                            assert_eq!(lp.common.lv.dim(), super::Dim::Overworld);
                             assert_eq!(game.transactions.len(), 2);
                             assert_eq!(block_in(game, lp, super::Dim::Overworld), gold);
                             assert_eq!(block_in(game, lp, super::Dim::Nether), emerald);
                             Ok::<(), ()>(())
                         });
                         assert!(abandoned_commit.is_ok());
-                        assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
+                        assert_eq!(lp.common.lv.dim(), super::Dim::Overworld);
                         assert!(game.transactions.is_empty());
                         assert!(!defers_retirement_in(game, lp, super::Dim::Overworld));
                         assert!(!defers_retirement_in(game, lp, super::Dim::Nether));
@@ -1733,14 +1733,14 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                                 .ran()
                             })
                             .unwrap();
-                            assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
+                            assert_eq!(lp.common.lv.dim(), super::Dim::Overworld);
                             assert_eq!(game.transactions.len(), 3);
                             assert_eq!(block_in(game, lp, super::Dim::Overworld), gold);
                             assert_eq!(block_in(game, lp, super::Dim::Nether), iron);
                             Err::<(), ()>(())
                         });
                         assert!(two_deep_abort.is_err());
-                        assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
+                        assert_eq!(lp.common.lv.dim(), super::Dim::Overworld);
                         assert!(game.transactions.is_empty());
                         assert!(!defers_retirement_in(game, lp, super::Dim::Overworld));
                         assert!(!defers_retirement_in(game, lp, super::Dim::Nether));
@@ -1794,14 +1794,14 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                                 .ran()
                             })
                             .unwrap();
-                            assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
+                            assert_eq!(lp.common.lv.dim(), super::Dim::Overworld);
                             assert_eq!(game.transactions.len(), 3);
                             assert_eq!(block_in(game, lp, super::Dim::Overworld), gold);
                             assert_eq!(block_in(game, lp, super::Dim::Nether), iron);
                             Ok::<(), ()>(())
                         });
                         assert!(two_deep_commit.is_ok());
-                        assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
+                        assert_eq!(lp.common.lv.dim(), super::Dim::Overworld);
                         assert!(game.transactions.is_empty());
                         assert!(!defers_retirement_in(game, lp, super::Dim::Overworld));
                         assert!(!defers_retirement_in(game, lp, super::Dim::Nether));
@@ -1838,12 +1838,12 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                             .ran()
                         })
                         .unwrap();
-                        assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
+                        assert_eq!(lp.common.lv.dim(), super::Dim::Overworld);
                         assert_eq!(game.transactions.len(), 1);
                         assert_eq!(block_in(game, lp, super::Dim::Overworld), diamond);
                         assert_eq!(block_in(game, lp, super::Dim::Nether), emerald);
                         game.abort_open_transactions(lp);
-                        assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
+                        assert_eq!(lp.common.lv.dim(), super::Dim::Overworld);
                         assert!(game.transactions.is_empty());
                         assert!(!defers_retirement_in(game, lp, super::Dim::Overworld));
                         assert!(!defers_retirement_in(game, lp, super::Dim::Nether));
@@ -1875,10 +1875,10 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                             .ran()
                         })
                         .unwrap();
-                        assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
+                        assert_eq!(lp.common.lv.dim(), super::Dim::Overworld);
                         assert_eq!(game.transactions.len(), 1);
                         game.close_storage_frame(lp, nether_frame, true);
-                        assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
+                        assert_eq!(lp.common.lv.dim(), super::Dim::Overworld);
                         assert!(game.transactions.is_empty());
                         assert!(!defers_retirement_in(game, lp, super::Dim::Overworld));
                         assert!(!defers_retirement_in(game, lp, super::Dim::Nether));
@@ -2045,7 +2045,7 @@ fn cross_level_sound_listener_player_attachment_writes_rollback_to_original_and_
                                     1.0,
                                     None,
                                 ));
-                                assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
+                                assert_eq!(lp.common.lv.dim(), super::Dim::Overworld);
                                 {
                                     let mut host_at = game.at(lp);
                                     let host: &mut dyn ServerHost = &mut host_at;
@@ -2381,9 +2381,9 @@ fn same_uuid_fake_players_across_levels_rollback_attachment_health_and_inventory
 
                         // Enter Nether and create a second fake with the EXACT same UUID.
                         assert!(
-                            (lp.common.lv.dim != super::Dim::Nether
+                            (lp.common.lv.dim() != super::Dim::Nether
                                 && !game.common.options.execution_role.is_client())
-                            .then_some(lp.common.lv.dim)
+                            .then_some(lp.common.lv.dim())
                             .filter(|_| game.enter_level(lp, super::Dim::Nether).is_ok())
                             .is_some()
                         );
@@ -2614,7 +2614,7 @@ fn same_uuid_fake_players_across_levels_rollback_attachment_health_and_inventory
                         });
                         assert!(cross_direct.is_err());
                         assert_eq!(calls.load(Ordering::SeqCst), 1);
-                        assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
+                        assert_eq!(lp.common.lv.dim(), super::Dim::Overworld);
                         assert_fake_state(
                             game,
                             lp,
@@ -2682,7 +2682,7 @@ fn same_uuid_fake_players_across_levels_rollback_attachment_health_and_inventory
                         });
                         assert!(cross_nested.is_err());
                         assert_eq!(calls.load(Ordering::SeqCst), 3);
-                        assert_eq!(lp.common.lv.dim, super::Dim::Overworld);
+                        assert_eq!(lp.common.lv.dim(), super::Dim::Overworld);
                         assert_fake_state(
                             game,
                             lp,

@@ -245,7 +245,7 @@ impl crate::game::ServerGame<'_> {
                     let at = dragon.position;
                     if entity_ticking(at.x.floor() as i32, at.z.floor() as i32) {
                         crate::game::record_turn!(
-                            lp.common.lv.dim,
+                            lp.common.lv.dim(),
                             dragon.id,
                             "minecraft:ender_dragon",
                             None
@@ -279,7 +279,7 @@ impl crate::game::ServerGame<'_> {
                     {
                         let t = &lp.common.lv.entities.tnts[i];
                         crate::game::record_turn!(
-                            lp.common.lv.dim,
+                            lp.common.lv.dim(),
                             t.core.id,
                             "minecraft:tnt",
                             None
@@ -312,7 +312,7 @@ impl crate::game::ServerGame<'_> {
                         events = true;
                         let f = &lp.common.lv.entities.falling[i];
                         crate::game::record_turn!(
-                            lp.common.lv.dim,
+                            lp.common.lv.dim(),
                             f.core.id,
                             "minecraft:falling_block",
                             None
@@ -352,7 +352,7 @@ impl crate::game::ServerGame<'_> {
                         continue;
                     }
                     crate::game::record_turn!(
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         lp.common.lv.entities.orbs[i].core.id,
                         "minecraft:experience_orb",
                         None
@@ -476,7 +476,7 @@ impl crate::game::ServerGame<'_> {
                                     if !invulnerable && lp.common.lv.entities.orbs[i].hurt(amount) {
                                         lp.common.lv.entities.orbs.remove(i);
                                         crate::game::record_departure!(
-                                            lp.common.lv.dim,
+                                            lp.common.lv.dim(),
                                             orb_id,
                                             "minecraft:experience_orb",
                                             Some("killed")
@@ -582,7 +582,7 @@ impl crate::game::ServerGame<'_> {
                     if !stays {
                         lp.common.lv.entities.orbs.remove(i);
                         crate::game::record_departure!(
-                            lp.common.lv.dim,
+                            lp.common.lv.dim(),
                             orb_id,
                             "minecraft:experience_orb",
                             Some("discarded")

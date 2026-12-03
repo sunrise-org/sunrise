@@ -97,7 +97,7 @@ fn opening_a_level_that_is_neither_in_place_nor_parked_announces_nothing() {
                 game.options.dedicated = Some(Vec::new());
                 game.native_level_opened(lp, Dim::Overworld);
                 assert!(game.native_lifecycle.epoch().is_some());
-                assert_ne!(lp.common.lv.dim, Dim::End);
+                assert_ne!(lp.common.lv.dim(), Dim::End);
                 assert!(game.server.levels.0.parked_mut(Dim::End).is_none());
                 loads.lock().unwrap().clear();
                 let announced = game.server.levels.0.order.clone();
@@ -108,6 +108,39 @@ fn opening_a_level_that_is_neither_in_place_nor_parked_announces_nothing() {
                 assert_eq!(game.server.levels.0.order, announced);
                 assert!(!game.attachment_indexes.contains_key(&Dim::End));
             });
+        });
+    });
+}
+
+#[test]
+#[ignore = "daily"]
+fn every_adopted_world_lifetime_gets_a_fresh_identity_even_in_the_same_dimension() {
+    with_game(|game| {
+        game.with_turn(|game, lp| {
+            let (dim, before) = (lp.common.lv.dim(), lp.common.lv.instance_id());
+
+            game.adopt_level_dim(lp, dim).unwrap();
+
+            assert_eq!(lp.common.lv.dim(), dim);
+            assert_ne!(lp.common.lv.instance_id(), before);
+        });
+    });
+}
+
+#[test]
+#[ignore = "daily"]
+fn adopting_a_dimension_that_is_already_open_is_refused_before_anything_changes() {
+    with_game(|game| {
+        game.with_turn(|game, lp| {
+            game.enter_level(lp, Dim::Nether).unwrap();
+            game.enter_level(lp, Dim::Overworld).unwrap();
+            let (dim, before) = (lp.common.lv.dim(), lp.common.lv.instance_id());
+
+            assert!(game.adopt_level_dim(lp, Dim::Nether).is_err());
+
+            assert_eq!(lp.common.lv.dim(), dim);
+            assert_eq!(lp.common.lv.instance_id(), before);
+            assert!(game.server.levels.0.parked_mut(Dim::Nether).is_some());
         });
     });
 }

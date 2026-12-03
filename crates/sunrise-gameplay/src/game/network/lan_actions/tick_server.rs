@@ -593,7 +593,7 @@ impl crate::game::ServerGame<'_> {
             else {
                 continue;
             };
-            if !across_levels && dim != lp.common.lv.dim {
+            if !across_levels && dim != lp.common.lv.dim() {
                 continue;
             }
             if active_level != Some(dim) {
@@ -604,7 +604,7 @@ impl crate::game::ServerGame<'_> {
                         spans.sync.add_wall_sample(sample);
                         drop(collision.take());
                     }
-                    if lp.common.lv.dim != dim {
+                    if lp.common.lv.dim() != dim {
                         self.enter_level(lp, dim)?;
                     }
                     collision = Some((
@@ -768,7 +768,7 @@ impl crate::game::ServerGame<'_> {
                     continue;
                 }
                 crate::game::record_turn!(
-                    lp.common.lv.dim,
+                    lp.common.lv.dim(),
                     entity_id,
                     sunrise_gameplay_common::game::native_ticks::PLAYER,
                     self.server

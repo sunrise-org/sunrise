@@ -1411,6 +1411,7 @@ impl crate::game::ClientGame<'_> {
         self.client.streaming.paused = true;
         lp.common.lv.world =
             sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, 0);
+        lp.common.lv.begin_lifetime(lp.common.lv.dim());
         lp.common.pl.player = None;
         // The last world's camera goes with it: frames without a level extract none.
         self.client.native_camera_frame = None;
@@ -4546,7 +4547,7 @@ impl crate::game::ClientGame<'_> {
                 downfall,
             } = &mut frame;
             dimension.clear();
-            dimension.push_str(lp.common.lv.dim.id());
+            dimension.push_str(lp.common.lv.dim().id());
             biome_name.clone_from(&info.name);
             (*temperature, *downfall) = (info.temperature, info.downfall);
             (*frame_rain, *frame_thunder) = (rain, thunder);
@@ -4755,7 +4756,7 @@ impl crate::game::ClientGame<'_> {
             let mut dimension =
                 previous_camera.map_or_else(String::new, |snapshot| snapshot.dimension);
             dimension.clear();
-            dimension.push_str(lp.common.lv.dim.id());
+            dimension.push_str(lp.common.lv.dim().id());
             let partial = camera_alpha as f32;
             mod_api::Camera {
                 position: camera.to_array(),
@@ -5131,7 +5132,7 @@ impl crate::game::ClientGame<'_> {
                 .get("environment/end_sky")
                 .map(|r| [r.u0, r.v0, r.u1, r.v1]),
             boss_world_fog,
-            environment_fog: (lp.common.lv.dim == Dim::Nether)
+            environment_fog: (lp.common.lv.dim() == Dim::Nether)
                 .then_some((sky.fog_start, sky.fog_end)),
             cave_culling,
             water_fog,

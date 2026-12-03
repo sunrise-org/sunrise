@@ -708,7 +708,7 @@ impl crate::game::ServerGame<'_> {
                 .position(|b| b.core.id == id)
                 .map(|i| {
                     crate::game::record_departure!(
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         id,
                         lp.common.lv.entities.boats[i].entity_type_name(),
                         None
@@ -724,7 +724,7 @@ impl crate::game::ServerGame<'_> {
                 .position(|c| c.core.id == id)
                 .map(|i| {
                     crate::game::record_departure!(
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         id,
                         lp.common.lv.entities.carts[i].kind.id(),
                         None

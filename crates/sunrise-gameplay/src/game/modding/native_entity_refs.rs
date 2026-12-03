@@ -85,7 +85,7 @@ impl crate::game::ServerGame<'_> {
             // a parked level's sections are not read here.
             if let Ok((target, _)) = self.resolve_server_entity_in(lp, entity, dimension)
                 && self.resident_source_target_visible(lp, dimension, target)
-                && (dimension != lp.common.lv.dim.key()
+                && (dimension != lp.common.lv.dim().key()
                     || self.entity_target_accessible(lp, target))
             {
                 return Some(entity);
@@ -136,7 +136,7 @@ impl crate::game::ServerGame<'_> {
         if !self.level_handle_current(lp, level) {
             return Err(LevelReadError::Stale);
         }
-        if level.dimension() != lp.common.lv.dim.key() {
+        if level.dimension() != lp.common.lv.dim().key() {
             return Err(LevelReadError::Unavailable);
         }
 
@@ -181,7 +181,7 @@ impl crate::game::ServerGame<'_> {
         }
         match self.server_resident_entity(lp, entity.id()) {
             EntityLookup::Found { location, .. } => {
-                if location.owner.dimension == lp.common.lv.dim.key() {
+                if location.owner.dimension == lp.common.lv.dim().key() {
                     EntityResidency::InPlace
                 } else {
                     EntityResidency::OtherLevel
@@ -234,7 +234,7 @@ impl crate::game::ServerGame<'_> {
             return Err(LevelReadError::Stale);
         }
         if !min.iter().chain(&max).all(|v| v.is_finite())
-            || level.dimension() != lp.common.lv.dim.key()
+            || level.dimension() != lp.common.lv.dim().key()
         {
             return Err(LevelReadError::Unavailable);
         }
@@ -431,7 +431,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         if !self.native_level_write_allowed(lp, level, pos)
-            || lp.common.lv.dim.key() != level.dimension()
+            || lp.common.lv.dim().key() != level.dimension()
         {
             return None;
         }
@@ -461,7 +461,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<Vec<ItemStack>> {
         if !self.common.is_logical_server()
             || !self.level_handle_current(lp, level)
-            || lp.common.lv.dim.key() != level.dimension()
+            || lp.common.lv.dim().key() != level.dimension()
             || !world_items!(self).has_loot_table(table)
         {
             return None;
@@ -600,7 +600,7 @@ impl crate::game::ServerGame<'_> {
         moved: bool,
     ) -> bool {
         if !self.native_level_write_allowed(lp, level, pos)
-            || lp.common.lv.dim.key() != level.dimension()
+            || lp.common.lv.dim().key() != level.dimension()
         {
             return false;
         }
@@ -822,7 +822,7 @@ impl crate::game::ServerGame<'_> {
         progress: i32,
     ) -> bool {
         if !self.native_level_write_allowed(lp, level, pos)
-            || lp.common.lv.dim.key() != level.dimension()
+            || lp.common.lv.dim().key() != level.dimension()
         {
             return false;
         }
@@ -837,7 +837,7 @@ impl crate::game::ServerGame<'_> {
         pos: [i32; 3],
     ) -> bool {
         if !self.native_level_write_allowed(lp, level, pos)
-            || lp.common.lv.dim.key() != level.dimension()
+            || lp.common.lv.dim().key() != level.dimension()
         {
             return false;
         }
@@ -856,7 +856,7 @@ impl crate::game::ServerGame<'_> {
         pos: [i32; 3],
     ) -> bool {
         if !self.native_level_write_allowed(lp, level, pos)
-            || lp.common.lv.dim.key() != level.dimension()
+            || lp.common.lv.dim().key() != level.dimension()
         {
             return false;
         }
@@ -892,7 +892,7 @@ impl crate::game::ServerGame<'_> {
         biome: &str,
     ) -> bool {
         if !self.native_level_write_allowed(lp, level, pos)
-            || lp.common.lv.dim.key() != level.dimension()
+            || lp.common.lv.dim().key() != level.dimension()
         {
             return false;
         }
@@ -906,7 +906,7 @@ impl crate::game::ServerGame<'_> {
         pos: [i32; 3],
     ) -> Result<bool, mod_api::LevelWriteError> {
         let world = self.native_level_world_result(lp, level)?;
-        if lp.common.lv.dim.key() != level.dimension() {
+        if lp.common.lv.dim().key() != level.dimension() {
             return Err(mod_api::LevelWriteError::Unavailable);
         }
         Ok(!lp.common.lv.world.carrier_fences.locks_cell(&pos)

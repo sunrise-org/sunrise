@@ -263,10 +263,10 @@ pub(crate) mod tests {
             assert!(game.as_console(lp, |game, lp| game.run_command(lp,
                 "execute in minecraft:the_nether run summon cow 8.5 70 8.5 {UUID:[I;7,0,0,3],NoAI:1b}"
             )));
-            let original = lp.common.lv.dim;
-            (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+            let original = lp.common.lv.dim();
+            (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Nether
                 && !game.common.options.execution_role.is_client())
-            .then_some(lp.common.lv.dim)
+            .then_some(lp.common.lv.dim())
             .filter(|_| game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether).is_ok())
             .expect("entered Nether");
             lp.common.lv.world.chunks.insert(
@@ -288,23 +288,23 @@ pub(crate) mod tests {
                 Some(&sunrise_core::nbt::Tag::Byte(1))
             );
             assert!(!nbt.contains_key(&"id".into()));
-            (lp.common.lv.dim != original && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+            (lp.common.lv.dim() != original && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim())
                 .filter(|_| game.enter_level(lp, original).is_ok())
                 .expect("entered original");
             assert_eq!(game.entity_nbt(lp, entity), None);
-            (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+            (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Nether
                 && !game.common.options.execution_role.is_client())
-            .then_some(lp.common.lv.dim)
+            .then_some(lp.common.lv.dim())
             .filter(|_| game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether).is_ok())
             .expect("entered Nether");
             assert_eq!(game.entity_uuid(lp, entity), Some(uuid));
             assert_eq!(game.entity_nbt(lp, entity), Some(nbt));
-            (lp.common.lv.dim != original && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+            (lp.common.lv.dim() != original && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim())
                 .filter(|_| game.enter_level(lp, original).is_ok())
                 .expect("entered original");
-            assert_eq!(lp.common.lv.dim, original);
+            assert_eq!(lp.common.lv.dim(), original);
         });
         });
     }
@@ -548,7 +548,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 lever_on(game, lp, "minecraft:stone");
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let (stone, lever, beside, far) = ([5, 64, 5], [6, 64, 5], [4, 64, 5], [5, 64, 9]);
                 // A powered lever: weak 15 every way, strong 15 only into the block it hangs on,
                 // which lies the way it faces from that block (LeverBlock.getDirectSignal).
@@ -628,7 +628,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 lever_on(game, lp, "minecraft:glass");
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert_eq!(
                     level.best_neighbor_signal(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -669,7 +669,7 @@ pub(crate) mod tests {
                 lp.common.lv.world.set(0, 63, 0, farmland).unwrap();
                 lp.common.lv.world.set(0, 64, 0, wheat).unwrap();
                 lp.common.lv.world.set(5, 64, 5, stone).unwrap();
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert!(game.level_bone_meal(lp, level, [0, 64, 0]));
                 assert_ne!(lp.common.lv.world.block(0, 64, 0), wheat, "the crop grew");
                 assert!(!game.level_bone_meal(lp, level, [5, 64, 5]), "stone");
@@ -729,7 +729,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 lever_on(game, lp, "minecraft:stone");
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let state = lp.common.lv.world.block(6, 64, 5);
                 set(game, lp, east, "minecraft:redstone_lamp");
                 set(game, lp, above, "minecraft:redstone_lamp");
@@ -761,7 +761,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 lever_on(game, lp, "minecraft:stone");
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let state = lp.common.lv.world.block(6, 64, 5);
                 set(game, lp, east, "minecraft:redstone_lamp");
                 set(game, lp, above, "minecraft:redstone_lamp");
@@ -789,7 +789,7 @@ pub(crate) mod tests {
                     .block_ticks
                     .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
                     .unwrap();
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 set(game, lp, [7, 63, 5], "minecraft:stone");
                 let repeater = game
                     .pack
@@ -850,7 +850,7 @@ pub(crate) mod tests {
                     .block_ticks
                     .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
                     .unwrap();
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 // Both stand on stone, as they must to survive a neighbour update.
                 set(game, lp, [10, 63, 5], "minecraft:stone");
                 set(game, lp, [11, 63, 5], "minecraft:stone");
@@ -977,7 +977,7 @@ pub(crate) mod tests {
                 lp.common.lv.world.set(5, 64, 5, stone).unwrap();
                 lp.common.lv.world.set(6, 64, 4, glass).unwrap();
                 lp.common.lv.world.set(6, 64, 5, lever("false")).unwrap();
-                let dimension = lp.common.lv.dim.id().to_owned();
+                let dimension = lp.common.lv.dim().id().to_owned();
                 let start = lp.common.lv.world.game_time;
                 assert!(signal_reads().is_empty());
 
@@ -1062,7 +1062,7 @@ pub(crate) mod tests {
                 for [x, y, z] in [a, b, c] {
                     lp.common.lv.world.set(x, y, z, glass).unwrap();
                 }
-                let dimension = lp.common.lv.dim.id().to_owned();
+                let dimension = lp.common.lv.dim().id().to_owned();
                 let key = |state: sunrise_world::registry::BlockStateId| {
                     use sunrise_gameplay_common::game::api_values::TryIntoApi;
                     let state: mod_api::BlockState = state.try_into_api().unwrap();
@@ -1238,7 +1238,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 lever_on(game, lp, "minecraft:glass");
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert_eq!(
                     level.signal(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -1643,7 +1643,7 @@ pub(crate) mod tests {
                     .world
                     .chunks
                     .insert((-2, 3), Arc::new(Chunk::empty(-2, 3)));
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 server_level = Some(level);
                 // Server-only write guards do not exist on ClientGame.
                 for (role, dedicated) in [
@@ -1653,7 +1653,7 @@ pub(crate) mod tests {
                     game.options.execution_role = role;
                     game.options.dedicated = dedicated.then(Vec::new);
                     assert!(game.native_simulates());
-                    assert!(game.level(lp, lp.common.lv.dim.id()).is_some());
+                    assert!(game.level(lp, lp.common.lv.dim().id()).is_some());
                     assert!(game.level_in_place(lp, level));
                     assert!(game.native_level_write_allowed(lp, level, [-32, 64, 48]));
                 }
@@ -1668,7 +1668,7 @@ pub(crate) mod tests {
                     .chunks
                     .insert((-2, 3), Arc::new(Chunk::empty(-2, 3)));
                 assert!(!client.is_logical_server());
-                assert!(client.level(lp, lp.common.lv.dim.id()).is_none());
+                assert!(client.level(lp, lp.common.lv.dim().id()).is_none());
                 assert!(!client.level_in_place(lp, level));
                 assert!(client.native_current_level(lp).is_none());
             });
@@ -1683,7 +1683,7 @@ pub(crate) mod tests {
         use sunrise_level::chunk::Chunk;
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 lp.common
                     .lv
                     .world
@@ -1707,9 +1707,9 @@ pub(crate) mod tests {
                 );
                 assert!(game.chunk(lp, level, [99, 99]).is_none());
                 assert!(
-                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                    (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Nether
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game
                         .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok())
@@ -1724,9 +1724,9 @@ pub(crate) mod tests {
                 );
                 assert_eq!(game.chunk(lp, level, [-2, 3]), Some(chunk));
                 assert!(
-                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Overworld
+                    (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Overworld
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game
                         .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .is_ok())
@@ -1785,7 +1785,7 @@ pub(crate) mod tests {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let stone = game
                     .pack
                     .assets
@@ -2015,7 +2015,7 @@ pub(crate) mod tests {
                     hardcore: false,
                     view_distance: 2,
                     simulation_distance: 2,
-                    dimension: lp.common.lv.dim.id().to_owned(),
+                    dimension: lp.common.lv.dim().id().to_owned(),
                     allow_flight: true,
                     seed: 0,
                     max_players: 2,
@@ -2291,7 +2291,7 @@ pub(crate) mod tests {
                     .unwrap()
                     .abilities;
                 assert!(stored.may_fly && stored.walking_speed == 0.3);
-                game.with_player_swap(lp, 12, lp.common.lv.dim, |game, lp| {
+                game.with_player_swap(lp, 12, lp.common.lv.dim(), |game, lp| {
                     assert!(game.entity(lp, 12).is_some());
                     let other = game.entity(lp, 13).unwrap();
                     assert_eq!(
@@ -2354,9 +2354,9 @@ pub(crate) mod tests {
                     let acting = game.player(lp, 12).unwrap();
                     assert!(game.player_set_game_mode(lp, acting, GameMode::Adventure));
                     assert_eq!(game.player_game_mode(lp, acting), Some(GameMode::Adventure));
-                    game.with_player_swap(lp, 13, lp.common.lv.dim, |game, lp| {
+                    game.with_player_swap(lp, 13, lp.common.lv.dim(), |game, lp| {
                         assert!(
-                            game.with_player_swap(lp, 12, lp.common.lv.dim, |_, _lp| panic!(
+                            game.with_player_swap(lp, 12, lp.common.lv.dim(), |_, _lp| panic!(
                                 "active guest re-entered"
                             ))
                             .is_none()
@@ -2457,7 +2457,7 @@ pub(crate) mod tests {
         use sunrise_sim::entities::ArmorStand;
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 lp.common.lv.entities.armor_stands.push(ArmorStand::new(
                     0,
                     Vec3::new(0.5, 0.0, 0.0),
@@ -2491,7 +2491,7 @@ pub(crate) mod tests {
                     collect_game_entities_in(
                         game,
                         lp,
-                        LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim.key()),
+                        LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim().key()),
                         [0.0; 3],
                         [2.0; 3]
                     ),
@@ -2540,7 +2540,7 @@ pub(crate) mod tests {
                 )
                 .unwrap();
                 game.server.next_entity = 0x7FFF_FFFF;
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let made = game.fake_player(lp, level, 4321, "boundary").unwrap();
                 assert_eq!(made.entity().id(), 0x8000_0000);
                 assert_eq!(made.uuid(), 4321);
@@ -2710,7 +2710,7 @@ pub(crate) mod tests {
                 game.server.next_entity = 100;
                 game.server.lan.as_ref().unwrap().hub.lan.shared.next_id();
                 game.server.lan.as_ref().unwrap().hub.lan.shared.next_id();
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let role = game.options.execution_role;
                 game.options.execution_role =
                     sunrise_gameplay_common::game::execution_role::ExecutionRole::Client;
@@ -2811,9 +2811,9 @@ pub(crate) mod tests {
                     )
                     .unwrap();
                 assert!(
-                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                    (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Nether
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game
                         .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok())
@@ -2932,9 +2932,9 @@ pub(crate) mod tests {
                     3
                 );
                 assert!(
-                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Overworld
+                    (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Overworld
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game
                         .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .is_ok())
@@ -2969,9 +2969,9 @@ pub(crate) mod tests {
                         .unwrap(),
                     17
                 );
-                (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Nether
                     && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+                .then_some(lp.common.lv.dim())
                 .filter(|_| {
                     game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok()
@@ -2992,9 +2992,9 @@ pub(crate) mod tests {
                     8
                 );
                 assert!(game.player_remove_fake(nether_actor));
-                (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Overworld
+                (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Overworld
                     && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+                .then_some(lp.common.lv.dim())
                 .filter(|_| {
                     game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .is_ok()
@@ -3135,7 +3135,7 @@ pub(crate) mod tests {
                     0
                 );
                 assert!(rx.try_recv().is_err());
-                game.with_player_swap(lp, real_id, lp.common.lv.dim, |game, lp| {
+                game.with_player_swap(lp, real_id, lp.common.lv.dim(), |game, lp| {
                     assert!(!lp.pl.lan_acting_fake);
                     lp.pl.guest_cooldowns.push(("minecraft:real".into(), 7));
                     lp.pl
@@ -3168,7 +3168,7 @@ pub(crate) mod tests {
                 assert!(rx.try_recv().is_err());
 
                 // A real turn nested in a fake must not receive the fake's cooldown.
-                game.with_player_swap(lp, fake_id, lp.common.lv.dim, |game, lp| {
+                game.with_player_swap(lp, fake_id, lp.common.lv.dim(), |game, lp| {
                     assert!(lp.pl.lan_acting_fake);
                     lp.pl
                         .guest_cooldowns
@@ -3231,7 +3231,7 @@ pub(crate) mod tests {
                 );
                 second.placed = true;
                 game.server.lan.as_mut().unwrap().hub.guests.push(second);
-                game.with_player_swap(lp, real_id, lp.common.lv.dim, |game, lp| {
+                game.with_player_swap(lp, real_id, lp.common.lv.dim(), |game, lp| {
                     lp.pl
                         .guest_cooldowns
                         .push(("minecraft:real_outer".into(), 10));
@@ -3276,9 +3276,9 @@ pub(crate) mod tests {
                     assert!(receiver.try_recv().is_err());
                 }
                 let fake = game.fake_player(lp, level, 5678, "joiner").unwrap();
-                (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Nether
                     && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+                .then_some(lp.common.lv.dim())
                 .filter(|_| {
                     game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok()
@@ -3286,9 +3286,9 @@ pub(crate) mod tests {
                 .expect("entered Nether");
                 let nether = game.level(lp, "minecraft:the_nether").unwrap();
                 let other_fake = game.fake_player(lp, nether, 5678, "joiner").unwrap();
-                (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Overworld
+                (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Overworld
                     && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+                .then_some(lp.common.lv.dim())
                 .filter(|_| {
                     game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .is_ok()
@@ -3402,7 +3402,7 @@ pub(crate) mod tests {
                 let old = game.fake_player(lp, level, 6789, "reopen").unwrap();
                 game.native_lifecycle_world_closed(lp);
                 game.native_lifecycle_open_started(lp);
-                let reopened = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let reopened = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert_ne!(level.epoch(), reopened.epoch());
                 assert_eq!(game.player_is_fake(lp, old), None);
                 let fresh = game.fake_player(lp, reopened, 6789, "reopen").unwrap();
@@ -3423,7 +3423,7 @@ pub(crate) mod tests {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 for (name, conducts) in [
                     ("minecraft:stone", true),
                     ("minecraft:glass", false),
@@ -3468,7 +3468,7 @@ pub(crate) mod tests {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let [stone, glass, shulker] = [
                     "minecraft:stone",
                     "minecraft:glass",
@@ -3576,9 +3576,9 @@ pub(crate) mod tests {
                     },
                 );
                 assert!(
-                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                    (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Nether
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game
                         .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok())
@@ -3593,9 +3593,9 @@ pub(crate) mod tests {
                     Some(false)
                 );
                 assert!(
-                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Overworld
+                    (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Overworld
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game
                         .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .is_ok())
@@ -3664,7 +3664,7 @@ pub(crate) mod tests {
                             .unwrap()
                         });
                         // The game's own tables: stone suffocates and is a pickaxe's, dirt a shovel's.
-                        let level = game.level(lp3, lp3.common.lv.dim.id()).unwrap();
+                        let level = game.level(lp3, lp3.common.lv.dim().id()).unwrap();
                         assert_eq!(
                             sunrise_gameplay::game::server_side::ServerAt { g: game, lp: lp3 }
                                 .block_states()
@@ -3766,7 +3766,7 @@ pub(crate) mod tests {
                             .tables;
                         assert!(game.server.world_tables.0.is_some());
                         // The world's tables: dirt is the only member of both tags.
-                        let level = game.level(lp3, lp3.common.lv.dim.id()).unwrap();
+                        let level = game.level(lp3, lp3.common.lv.dim().id()).unwrap();
                         assert_eq!(
                             sunrise_gameplay::game::server_side::ServerAt { g: game, lp: lp3 }
                                 .block_states()
@@ -3859,7 +3859,7 @@ pub(crate) mod tests {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let slab = game
                     .pack
                     .assets
@@ -3920,9 +3920,9 @@ pub(crate) mod tests {
                     None
                 );
                 assert!(
-                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                    (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Nether
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game
                         .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok())
@@ -3938,9 +3938,9 @@ pub(crate) mod tests {
                     Some(true)
                 );
                 assert!(
-                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Overworld
+                    (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Overworld
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game
                         .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .is_ok())
@@ -3989,9 +3989,9 @@ pub(crate) mod tests {
                     for parked in [false, true] {
                         if parked {
                             assert!(
-                                (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                                (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Nether
                                     && !game.common.options.execution_role.is_client())
-                                .then_some(lp.common.lv.dim)
+                                .then_some(lp.common.lv.dim())
                                 .filter(|_| game
                                     .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                                     .is_ok())
@@ -4026,9 +4026,9 @@ pub(crate) mod tests {
                         }
                     }
                     assert!(
-                        (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Overworld
+                        (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Overworld
                             && !game.common.options.execution_role.is_client())
-                        .then_some(lp.common.lv.dim)
+                        .then_some(lp.common.lv.dim())
                         .filter(|_| game
                             .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
                             .is_ok())
@@ -4096,9 +4096,9 @@ pub(crate) mod tests {
                     }
                 }
                 assert!(
-                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                    (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Nether
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game
                         .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok())
@@ -4114,9 +4114,9 @@ pub(crate) mod tests {
                     Some(false),
                 );
                 assert!(
-                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Overworld
+                    (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Overworld
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game
                         .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .is_ok())
@@ -4252,8 +4252,8 @@ pub(crate) mod tests {
                 );
 
                 let nether = sunrise_gameplay_common::game::Dim::Nether;
-                (lp.common.lv.dim != nether && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                (lp.common.lv.dim() != nether && !game.common.options.execution_role.is_client())
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game.enter_level(lp, nether).is_ok())
                     .expect("entered nether");
                 lp.common
@@ -4291,7 +4291,7 @@ pub(crate) mod tests {
                     ),
                     Ok(true)
                 );
-                assert_eq!(lp.common.lv.dim, nether);
+                assert_eq!(lp.common.lv.dim(), nether);
                 assert_eq!(lp.common.lv.world.block(x, y, z), unlit);
                 assert_eq!(
                     game.native_level_world(lp, level).unwrap().block(x, y, z),
@@ -4307,7 +4307,7 @@ pub(crate) mod tests {
                     ),
                     Ok(false)
                 );
-                assert_eq!(lp.common.lv.dim, nether);
+                assert_eq!(lp.common.lv.dim(), nether);
             });
         });
     }
@@ -4463,7 +4463,7 @@ pub(crate) mod tests {
                             lp.lv
                                 .streaming
                                 .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
-                            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                             let reg = game.pack.assets.registry;
                             let [chorus_flower, sensor, air] = [
                                 "minecraft:chorus_flower",
@@ -4645,7 +4645,7 @@ pub(crate) mod tests {
                     .world
                     .chunks
                     .insert((0, -1), Arc::new(Chunk::empty(0, -1)));
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let stone = game.block_state_id("minecraft:stone").unwrap();
                 let water_src = game.block_state_id("minecraft:water[level=0]").unwrap();
                 let water_flow3 = game.block_state_id("minecraft:water[level=5]").unwrap();
@@ -4792,7 +4792,7 @@ pub(crate) mod tests {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let scaffolding = game
                     .pack
                     .assets
@@ -4868,7 +4868,7 @@ pub(crate) mod tests {
         use sunrise_level::chunk::Chunk;
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let place = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                              lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                              block: &str| {
@@ -4970,7 +4970,7 @@ pub(crate) mod tests {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let stone = game
                     .pack
                     .assets
@@ -5280,9 +5280,9 @@ pub(crate) mod tests {
                 assert_eq!(bowl.block, [0, 64, 2]);
                 assert_eq!(bowl.face, Face::Up);
                 assert!(
-                    (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                    (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Nether
                         && !game.common.options.execution_role.is_client())
-                    .then_some(lp.common.lv.dim)
+                    .then_some(lp.common.lv.dim())
                     .filter(|_| game
                         .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok())
@@ -5440,9 +5440,9 @@ pub(crate) mod tests {
 
             let level = game.level(lp, "minecraft:overworld").unwrap();
             assert!(
-                (lp.common.lv.dim != Dim::Nether
+                (lp.common.lv.dim() != Dim::Nether
                     && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+                .then_some(lp.common.lv.dim())
                 .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
                 .is_some()
             );
@@ -5484,9 +5484,9 @@ pub(crate) mod tests {
             );
             assert_eq!(visited, [level]);
             assert!(
-                (lp.common.lv.dim != Dim::Overworld
+                (lp.common.lv.dim() != Dim::Overworld
                     && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+                .then_some(lp.common.lv.dim())
                 .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok())
                 .is_some()
             );
@@ -6244,9 +6244,9 @@ pub(crate) mod tests {
                 Some(sunrise_level::containers::BlockEntity::Chest(_))
             ));
             assert!(
-                (lp.common.lv.dim != sunrise_gameplay_common::game::Dim::Nether
+                (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Nether
                     && !game.common.options.execution_role.is_client())
-                .then_some(lp.common.lv.dim)
+                .then_some(lp.common.lv.dim())
                 .filter(|_| game
                     .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                     .is_ok())

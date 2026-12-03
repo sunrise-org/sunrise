@@ -424,7 +424,7 @@ impl crate::game::ClientGame<'_> {
         include_data: bool,
     ) -> Option<ItemStack> {
         let world = self.client_level_view_world(lp, level)?;
-        if level.dimension() != lp.common.lv.dim.key()
+        if level.dimension() != lp.common.lv.dim().key()
             || !world.is_loaded_at(pos[0], pos[1], pos[2])
             || self.local_player() != Some(player)
         {

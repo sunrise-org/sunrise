@@ -52,7 +52,7 @@ fn a_tree_is_placed_as_the_command_places_it() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             ground(game, lp, false);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             assert_eq!(
                 level.place_feature(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -75,7 +75,7 @@ fn a_feature_with_no_room_places_nothing() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             ground(game, lp, true);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let before = lp.common.lv.world.block(AT[0], AT[1], AT[2]);
             assert_eq!(
                 level.place_feature(
@@ -97,7 +97,7 @@ fn an_unknown_feature_is_refused_by_name() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             ground(game, lp, false);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             for id in ["mymod:no_such_tree", "oak", "minecraft:oak_log"] {
                 assert_eq!(
                     level.place_feature(
@@ -128,7 +128,7 @@ fn unloaded_chunks_are_refused_by_name() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             ground(game, lp, false);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             // Chunk (101, 100) is loaded, but (102, 100) of its ring is not.
             assert_eq!(
                 level.place_feature(
@@ -188,7 +188,7 @@ fn a_placed_feature_runs_its_modifiers_before_the_feature() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             ground(game, lp, false);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             assert_eq!(
                 level.place_placed_feature(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -204,7 +204,7 @@ fn a_placed_feature_runs_its_modifiers_before_the_feature() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             ground(game, lp, true);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let before = lp.common.lv.world.block(AT[0], AT[1], AT[2]);
             assert_eq!(
                 level.place_placed_feature(
@@ -229,7 +229,7 @@ fn a_biome_filter_refuses_only_when_reached() {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 ground(game, lp, false);
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 *lp.common.lv.world.random = LegacyRandom::new(seed);
                 let before = lp.common.lv.world.chunks.clone();
                 assert_eq!(
@@ -281,7 +281,7 @@ fn a_placed_feature_id_is_checked_in_its_own_registry() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             ground(game, lp, false);
-            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             for id in ["mymod:no_such_tree", "oak_checked", "minecraft:azalea_tree"] {
                 assert_eq!(
                     level.place_placed_feature(

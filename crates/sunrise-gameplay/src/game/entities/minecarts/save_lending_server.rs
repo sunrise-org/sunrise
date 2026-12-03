@@ -70,7 +70,7 @@ impl crate::game::ServerGame<'_> {
                 {
                     let removed = lp.common.lv.entities.carts.remove(i);
                     crate::game::record_departure!(
-                        lp.common.lv.dim,
+                        lp.common.lv.dim(),
                         removed.core.id,
                         removed.kind.id(),
                         Some("killed")

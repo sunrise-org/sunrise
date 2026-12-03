@@ -95,7 +95,7 @@ impl ServerGame<'_> {
             }
             Environment::Timelines => Saved::Unit,
             Environment::Weather(kind) => {
-                let world = if dim == lp.common.lv.dim {
+                let world = if dim == lp.common.lv.dim() {
                     &lp.common.lv.world
                 } else if let Some(world) = self.server.levels.0.parked_world(dim) {
                     world

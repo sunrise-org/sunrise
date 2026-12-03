@@ -56,9 +56,9 @@ impl crate::game::ServerGame<'_> {
                 .server
                 .command_source
                 .as_ref()
-                .map_or(lp.common.lv.dim, |s| s.dimension);
+                .map_or(lp.common.lv.dim(), |s| s.dimension);
             return Ok(flag(
-                dimension == lp.common.lv.dim
+                dimension == lp.common.lv.dim()
                     && p.is_some_and(|p| self.command_chunk_loaded(lp, p[0] >> 4, p[2] >> 4)),
             ));
         }
@@ -67,7 +67,7 @@ impl crate::game::ServerGame<'_> {
                 .server
                 .command_source
                 .as_ref()
-                .map_or(lp.common.lv.dim, |s| s.dimension);
+                .map_or(lp.common.lv.dim(), |s| s.dimension);
             return Ok(flag(matches!(c.get("dimension"), Some(Arg::Resource(d))
                 if d.as_str() == dimension.id())));
         }

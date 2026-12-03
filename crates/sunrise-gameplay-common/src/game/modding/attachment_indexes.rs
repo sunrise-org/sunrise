@@ -16,7 +16,7 @@ impl crate::game::CommonGame<'_> {
     ) -> Result<(), mod_api::AttachmentRowError> {
         mod_api::__private::game::validate_attachment_write(
             &token,
-            self.attachment_indexes.get(&lp.lv.dim).map(Arc::as_ref),
+            self.attachment_indexes.get(&lp.lv.dim()).map(Arc::as_ref),
         )
     }
 
@@ -29,7 +29,7 @@ impl crate::game::CommonGame<'_> {
         let (namespace, name) = key.id();
         let batch = self
             .attachment_indexes
-            .get(&lp.lv.dim)
+            .get(&lp.lv.dim())
             .map_or_else(AttachmentBatch::empty, |index| {
                 AttachmentBatch::new(index.lock().unwrap().snapshot_named(namespace, name))
             });

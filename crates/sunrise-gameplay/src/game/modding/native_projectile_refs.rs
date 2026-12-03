@@ -87,7 +87,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         target: Target,
     ) -> Option<EntityRef> {
-        if self.target_level(lp, target) != lp.common.lv.dim {
+        if self.target_level(lp, target) != lp.common.lv.dim() {
             return None;
         }
         let id = sunrise_gameplay_common::game::entity_ids::entity_id_bits(

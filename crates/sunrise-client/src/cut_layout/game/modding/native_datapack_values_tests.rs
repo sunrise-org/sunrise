@@ -186,7 +186,7 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
             with_game(|game| {
                 game.with_turn(|game, lp| {
                 game.load_world(lp, request(root)).unwrap();
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let stone = game
                     .common
                     .pack
@@ -642,7 +642,7 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                     .hub
                     .guests
                     .update(0, |guest| {
-                        guest.dimension = lp.common.lv.dim.id().to_owned();
+                        guest.dimension = lp.common.lv.dim().id().to_owned();
                         guest.loaded = true;
                         guest.dead = false;
                         guest.position = [14.5, 65.0, 14.5];
@@ -661,7 +661,7 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                 assert_eq!(unobstructed.test(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, level, [14, 65, 14]), Ok(true));
                 lp.common.pl.player = saved_player;
                 // Parked server dimension entities are checked lazily too.
-                let back = lp.common.lv.dim;
+                let back = lp.common.lv.dim();
                 game.enter_level(lp, Dim::Nether).unwrap();
                 lp.common.lv
                     .entities

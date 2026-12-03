@@ -111,7 +111,7 @@ impl ServerGame<'_> {
     /// first: what the Prometheus text reports by dimension.
     fn status_levels(&self, lp: &crate::game::server_side::ServerTurn) -> Value {
         let mut levels = vec![json!({
-            "dimension": lp.common.lv.dim.id(),
+            "dimension": lp.common.lv.dim().id(),
             "chunks": lp.common.lv.world.chunks.len(),
             "entities": self.entity_count(lp),
         })];

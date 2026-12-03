@@ -27,7 +27,7 @@ fn set(
     block: &str,
     pos: [i32; 3],
 ) {
-    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+    let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
     let state = game.pack.assets.registry.default_state(block).unwrap();
     assert!(
         game.level_set_block(lp, level, pos, state, BlockUpdateFlags::NONE)

@@ -51,11 +51,11 @@ impl crate::game::ServerGame<'_> {
         entities: &[sunrise_sim::lan::entity::EntityState],
         spawn: [f64; 3],
     ) -> Option<LanHost> {
-        let source = lp.common.lv.dim;
+        let source = lp.common.lv.dim();
         let mut other_entities = States::default();
         let mut active_spawn = spawn;
         loop {
-            let active_entities = if lp.common.lv.dim == source {
+            let active_entities = if lp.common.lv.dim() == source {
                 entities
             } else {
                 other_entities.as_slice()
@@ -64,7 +64,7 @@ impl crate::game::ServerGame<'_> {
                 self.lan_process_events(lp, host, events, active_entities, active_spawn)
             });
             let Some(back) = back else {
-                if lp.common.lv.dim != source
+                if lp.common.lv.dim() != source
                     && let Err(error) = self.enter_level(lp, source)
                 {
                     log::error!("could not reopen {}: {error}", source.id());
@@ -77,8 +77,8 @@ impl crate::game::ServerGame<'_> {
                 .hub
                 .packet_resume_dimension()
                 .map_or(source, Dim::from_id);
-            if next != lp.common.lv.dim {
-                if lp.common.lv.dim != source {
+            if next != lp.common.lv.dim() {
+                if lp.common.lv.dim() != source {
                     host.states = std::mem::take(&mut other_entities);
                 }
                 // The teleport has already opened its destination. Resume only the
@@ -102,7 +102,7 @@ impl crate::game::ServerGame<'_> {
             if !host.hub.packets_paused() {
                 return Some(host);
             }
-            let active_entities = if lp.common.lv.dim == source {
+            let active_entities = if lp.common.lv.dim() == source {
                 entities
             } else {
                 other_entities.as_slice()

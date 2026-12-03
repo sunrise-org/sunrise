@@ -15,7 +15,7 @@ impl ServerGame<'_> {
         state: BlockStateId,
     ) -> Option<f32> {
         if self.native_level_world(lp, level).is_none()
-            || level.dimension() != lp.common.lv.dim.key()
+            || level.dimension() != lp.common.lv.dim().key()
         {
             return None;
         }
@@ -35,7 +35,7 @@ impl ServerGame<'_> {
         state: BlockStateId,
     ) -> Option<bool> {
         if self.native_level_world(lp, level).is_none()
-            || level.dimension() != lp.common.lv.dim.key()
+            || level.dimension() != lp.common.lv.dim().key()
         {
             return None;
         }

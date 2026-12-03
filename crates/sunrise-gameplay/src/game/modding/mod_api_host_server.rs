@@ -39,7 +39,7 @@ impl ServerGame<'_> {
         use sunrise_sim::join_seq::residency::table::EntityLookup;
         matches!(
             self.resident_entities.table.borrow_mut().entity_lookup(
-                &lp.common.lv.dim.key(),
+                &lp.common.lv.dim().key(),
                 id,
                 |at| {
                     use sunrise_sim::join_seq::residency::Kind;
@@ -166,7 +166,7 @@ impl ServerGame<'_> {
         use mod_api::AttachmentError;
         let id = std::num::NonZeroU32::new(id).ok_or(AttachmentError::MissingHolder)?;
         if matches!(
-            self.with_resident_slot(lp, &lp.common.lv.dim.key(), id, |slot| slot.is_bound()),
+            self.with_resident_slot(lp, &lp.common.lv.dim().key(), id, |slot| slot.is_bound()),
             super::entity_residency::SlotAccess::Done(true)
         ) {
             return Ok(());
@@ -190,18 +190,18 @@ impl ServerGame<'_> {
             lp.common.lv.persist.uuids.insert(id.get(), uuid);
         }
         let level = self
-            .level(lp, lp.common.lv.dim.id())
+            .level(lp, lp.common.lv.dim().id())
             .ok_or(AttachmentError::MissingHolder)?;
         let holder =
             mod_api::AttachmentHolder::Entity(mod_api::EntityRef::new(level.epoch(), id.get()));
         let index = self
             .common
             .attachment_indexes
-            .entry(lp.common.lv.dim)
+            .entry(lp.common.lv.dim())
             .or_default()
             .clone();
         let mut map = self.common.entity_attachments.remove(&id.get()).unwrap();
-        self.with_resident_slot(lp, &lp.common.lv.dim.key(), id, |slot| {
+        self.with_resident_slot(lp, &lp.common.lv.dim().key(), id, |slot| {
             if !slot.is_bound() {
                 slot.bind(&mut map, &index, holder);
             }
@@ -224,7 +224,7 @@ impl ServerGame<'_> {
             .or_else(|| self.cloning_guest(uuid).map(|guest| guest.conn))
             .or_else(|| {
                 let host = self.server.lan.as_ref()?;
-                Some(host.hub.holder_guest(uuid, lp.common.lv.dim.id())?.conn)
+                Some(host.hub.holder_guest(uuid, lp.common.lv.dim().id())?.conn)
             })?;
         (!self.server.lan_guest_swaps.contains(&conn)).then_some(conn)
     }
@@ -300,7 +300,7 @@ impl crate::game::ServerGame<'_> {
                 use super::entity_residency::SlotAccess;
                 use sunrise_sim::join_seq::residency::Kind;
                 let id = std::num::NonZeroU32::new(id).ok_or(AttachmentError::MissingHolder)?;
-                match self.with_resident_slot(lp, &lp.common.lv.dim.key(), id, |_| ()) {
+                match self.with_resident_slot(lp, &lp.common.lv.dim().key(), id, |_| ()) {
                     SlotAccess::Done(()) => {}
                     SlotAccess::Taken => return Err(AttachmentError::HolderBusy),
                     SlotAccess::Missing => return Err(AttachmentError::MissingHolder),

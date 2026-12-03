@@ -434,7 +434,7 @@ fn a_foreign_listener_is_quarantined_before_returning_to_the_outer_guest() {
                     .hub
                     .update_guest(13, |guest| guest.dimension = Dim::Nether.id().into())
                     .unwrap();
-                let outer_dim = lp.common.lv.dim;
+                let outer_dim = lp.common.lv.dim();
                 game.as_player(lp, 12, |game, lp| {
                     use sunrise_game_data::text::Text;
                     game.server.chat_capture = Some(vec![Text::literal("outer guest")]);
@@ -452,7 +452,7 @@ fn a_foreign_listener_is_quarantined_before_returning_to_the_outer_guest() {
                     lp.common.pl.inventory[lp.common.pl.selected] = Some(stack.clone());
                     game.finish_consuming(lp, &info, &consumable, &stack);
                     assert_eq!(lp.pl.lan_acting, Some(12));
-                    assert_eq!(lp.common.lv.dim, outer_dim);
+                    assert_eq!(lp.common.lv.dim(), outer_dim);
                     assert_eq!(
                         game.server.chat_capture.as_ref().unwrap()[0].plain(),
                         "outer guest"
@@ -470,7 +470,7 @@ fn a_foreign_listener_is_quarantined_before_returning_to_the_outer_guest() {
                     assert!(other.effects.get("speed").is_some());
                     assert!(other.effects.get("water_breathing").is_none());
                     assert_eq!(other.dimension, Dim::Nether.id());
-                    assert_eq!(lp.common.lv.dim, outer_dim);
+                    assert_eq!(lp.common.lv.dim(), outer_dim);
                     game.server.chat_capture = None;
                 })
                 .unwrap();
@@ -838,7 +838,7 @@ fn a_panicking_guest_turn_restores_cross_level_state_and_quarantines_its_join_li
                     .hub
                     .update_guest(13, |guest| guest.dimension = Dim::Nether.id().into())
                     .unwrap();
-                let outer_dim = lp.common.lv.dim;
+                let outer_dim = lp.common.lv.dim();
                 game.as_player(lp, 12, |game, lp| {
                     use sunrise_game_data::text::Text;
                     use sunrise_sim::{
@@ -882,7 +882,7 @@ fn a_panicking_guest_turn_restores_cross_level_state_and_quarantines_its_join_li
                     );
                     assert_eq!(lp.pl.lan_acting, Some(12));
                     assert_eq!(game.server.lan_guest_swaps, [12]);
-                    assert_eq!(lp.common.lv.dim, outer_dim);
+                    assert_eq!(lp.common.lv.dim(), outer_dim);
                     assert_eq!(game.server.chat_capture.as_ref().unwrap().len(), 1);
                     assert_eq!(
                         game.server.chat_capture.as_ref().unwrap()[0].plain(),
@@ -903,7 +903,7 @@ fn a_panicking_guest_turn_restores_cross_level_state_and_quarantines_its_join_li
                         ),
                         Some(true)
                     );
-                    assert_eq!(lp.common.lv.dim, outer_dim);
+                    assert_eq!(lp.common.lv.dim(), outer_dim);
                     assert_eq!(lp.pl.lan_acting, Some(12));
                     assert_eq!(game.server.lan_guest_swaps, [12]);
                     game.server.chat_capture = None;

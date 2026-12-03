@@ -30,7 +30,7 @@ mod tests {
                 with_game(|game| {
                     game.with_turn(|game, lp| {
                         game.server.world_root = game.options.game_dir.clone().unwrap();
-                        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                         let stale = LevelRef::new(
                             WorldEpoch::new(level.epoch().get() + 1),
                             level.dimension(),
@@ -88,7 +88,7 @@ mod tests {
                             (1200, 0, 0, false, false)
                         );
                         assert_eq!(
-                            lp.common.lv.dim,
+                            lp.common.lv.dim(),
                             Dim::Overworld,
                             "a parked origin does not switch levels"
                         );
@@ -160,7 +160,7 @@ mod tests {
                             0.75,
                             0.25
                         ));
-                        assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                        assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                         assert_eq!(
                             wet.weather(&sunrise_gameplay::game::server_side::ServerAtRef {
                                 g: game,
@@ -226,7 +226,7 @@ mod tests {
         }
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let stale =
                     LevelRef::new(WorldEpoch::new(level.epoch().get() + 1), level.dimension());
                 let here = game.local_difficulty(&lp.common, [3.0, 64.0, -7.0]);
@@ -348,7 +348,7 @@ mod tests {
     fn local_difficulty_matches_vanilla_values_for_an_unloaded_chunk() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let far = (100_000, -100_000);
                 assert!(!lp.common.lv.world.chunks.contains_key(&far));
                 let at = [far.0 * 16 + 8, 64, far.1 * 16 + 8];
