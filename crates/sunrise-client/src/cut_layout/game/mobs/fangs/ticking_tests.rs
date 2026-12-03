@@ -314,7 +314,7 @@ pub(crate) fn run_fangs_and_an_ominous_item_spawner_pause_on_scheduled_ticket_re
             }
 
             for _ in 0..stage.ticks {
-                lp.common.lv.world.game_time += 1;
+                game.level_data.game_time += 1;
                 game.tick_world(lp, true).unwrap();
             }
 

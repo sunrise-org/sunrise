@@ -61,7 +61,7 @@ pub struct Level {
     pub xp_total: i32,
     /// `Player.getScore`, stored as `Score` independently of the experience fields.
     pub player_score: i32,
-    pub weather: crate::world::Weather,
+    pub weather: crate::world::WeatherParams,
     /// Player.Dimension (minecraft:overworld / minecraft:the_nether).
     pub dimension: String,
     /// World spawn (`level.dat` `spawn`), distinct from a bed respawn point.
@@ -432,14 +432,12 @@ impl Level {
         };
         let raining = w("raining", "raining") != 0;
         let thundering = w("thundering", "thundering") != 0;
-        level.weather = crate::world::Weather {
+        level.weather = crate::world::WeatherParams {
             clear_time: w("clear_weather_time", "clearWeatherTime") as i32,
             rain_time: w("rain_time", "rainTime") as i32,
             thunder_time: w("thunder_time", "thunderTime") as i32,
             raining,
             thundering,
-            rain_level: if raining { (1.0, 1.0) } else { (0.0, 0.0) },
-            thunder_level: if thundering { (1.0, 1.0) } else { (0.0, 0.0) },
         };
         // The player: players/data/<singleplayer_uuid>.dat, or the legacy Data.Player. With no
         // `singleplayer_uuid` (a world from a server, a Realms download) the owner loads their

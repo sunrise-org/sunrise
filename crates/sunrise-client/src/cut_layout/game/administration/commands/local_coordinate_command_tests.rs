@@ -33,7 +33,7 @@ fn h149_actual_registered_local_commands_preserve_exact_saved_positions() {
         assert!(game.run_command(lp, "forceload add 0 0"));
         assert!(game.run_command(lp, "fill 0 199 0 15 199 15 stone"));
         assert!(game.run_command(lp, "scoreboard objectives add h149 dummy"));
-        let clock = lp.common.lv.world.game_time;
+        let clock = game.level_data.game_time;
         let mut failures = Vec::new();
         let cases = [
             (
@@ -203,7 +203,7 @@ fn h149_actual_registered_local_commands_preserve_exact_saved_positions() {
             } else if got != want {
                 failures.push((name, got, want));
             }
-            assert_eq!(lp.common.lv.world.game_time, clock, "zero observation ticks");
+            assert_eq!(game.level_data.game_time, clock, "zero observation ticks");
         }
         assert!(
             failures.is_empty(),

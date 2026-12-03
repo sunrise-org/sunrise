@@ -1136,6 +1136,7 @@ impl crate::game::ServerGame<'_> {
         let movement = sunrise_sim::block_contact::bounce(
             &mut sunrise_sim::health::DamageLevel::of(
                 &mut lp.common.lv.world,
+                self.common.level_data.game_time,
                 self.common.pack.assets.registry,
                 Some(server_world_items!(self)),
                 Some(&self.common.pack.block_registries),
@@ -1203,6 +1204,7 @@ impl crate::game::ServerGame<'_> {
         }
         let mut level = sunrise_sim::health::DamageLevel::of(
             &mut lp.common.lv.world,
+            self.common.level_data.game_time,
             self.common.pack.assets.registry,
             Some(server_world_items!(self)),
             Some(&self.common.pack.block_registries),
@@ -1591,6 +1593,7 @@ impl crate::game::ServerGame<'_> {
         let mut lent = sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world);
         let mut level = sunrise_sim::health::DamageLevel::lent(
             &lp.common.lv.world,
+            self.common.level_data.game_time,
             self.common.pack.assets.registry,
             &mut lent,
             Some(server_world_items!(self)),
@@ -2152,6 +2155,7 @@ macro_rules! damage_level_at {
             crate::game::entity_server::hit_effects_of!($lp; $game, $lend; $dim),
             sunrise_sim::health::DamageLevel::of(
                 &mut $lp.common.lv.world,
+                $game.common.level_data.game_time,
                 $game.common.pack.assets.registry,
                 Some(server_world_items!($game)),
                 Some(&$game.common.pack.block_registries),
@@ -2170,6 +2174,7 @@ macro_rules! damage_level_at {
             crate::game::entity_server::hit_effects_of!($lp; $game, $lend; $dim),
             sunrise_sim::health::DamageLevel::of(
                 &mut $lp.common.lv.world,
+                $game.common.level_data.game_time,
                 $game.common.pack.assets.registry,
                 Some(server_world_items!($game)),
                 Some(&$game.common.pack.block_registries),

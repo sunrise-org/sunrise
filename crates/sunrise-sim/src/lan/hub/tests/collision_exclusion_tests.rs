@@ -46,6 +46,8 @@ fn walk(
     (0..20)
         .map(|_| {
             MotionWorld {
+                game_time: 0,
+                health_rules: crate::world::HealthRules::default(),
                 side: crate::motion::dry_side(),
                 entities: &[],
                 player: &mut client,
@@ -88,6 +90,7 @@ fn the_server_checks_a_guests_moves_through_the_same_exclusions_as_its_client() 
     let mut next_entity = 2;
     let border = crate::worldborder::WorldBorder::default();
     let ctx = TickCtx {
+        game_time: 0,
         sea_level: 63,
         world: &mut walled,
         entities: &[],
@@ -144,6 +147,7 @@ fn a_change_of_level_and_a_respawn_clear_a_guests_exclusions() {
     let mut next_entity = 2;
     let border = crate::worldborder::WorldBorder::default();
     let ctx = TickCtx {
+        game_time: 0,
         sea_level: 63,
         world: &mut world,
         entities: &[],

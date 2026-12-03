@@ -574,7 +574,7 @@ mod tests {
                     // `register_behaviors` dispatch through production `tick_mobs`.
                     villager.extra.age = -2;
                     lp.common.lv.entities.mobs.push(villager);
-                    lp.common.lv.world.game_time = 100;
+                    game.level_data.game_time = 100;
                     lp.common.lv.world.day_time = 3000;
 
                     // Tick 1: lazy first-tick brain init pauses and dispatches `register_behaviors`.
@@ -607,7 +607,7 @@ mod tests {
 
                     // Tick 2: baby reaches adult boundary (`breeding_age` -1 -> 0) and rebuilds
                     // the brain, pausing and firing `register_behaviors` a second time.
-                    lp.common.lv.world.game_time = 101;
+                    game.level_data.game_time = 101;
                     game.tick_mobs(lp).unwrap();
                     assert_eq!(
                         calls.load(Ordering::Relaxed),

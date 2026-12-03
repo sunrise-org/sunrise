@@ -48,6 +48,10 @@ pub struct PreparedTerrain {
     pub shapes: sunrise_level::chunk::LevelShapes,
     pub configured_levels: Vec<Dim>,
     pub world: World,
+    /// `level.dat` `Time`, which the opened game keeps in its `LevelData`.
+    pub game_time: i64,
+    /// The weather timers and flags, with a `/weather` option applied.
+    pub weather: sunrise_level::world::WeatherParams,
     pub streaming: ChunkStreamer,
     pub save: Arc<SaveDir>,
     pub locator: Option<Arc<VanillaTerrain>>,
@@ -409,23 +413,20 @@ impl PreparedWorld {
             sunrise_core::LevelKey::parse(dim.id()).unwrap_or(sunrise_core::LevelKey::OVERWORLD),
         )
         .fast_lava;
-        world.game_time = level.time;
         world.day_time = options.time.unwrap_or(level.day_time);
         world.end_clock = level.end_clock.unwrap_or(level.time);
-        world.weather = level.weather;
+        let mut weather = level.weather;
         if let Some(w) = options.weather.as_deref() {
             // /weather: clear, rain or thunder for a long duration.
-            let (rain, thunder) = (w != "clear", w == "thunder");
-            world.weather = sunrise_level::world::Weather {
+            weather = sunrise_level::world::WeatherParams {
                 clear_time: if w == "clear" { 6000 } else { 0 },
                 rain_time: 6000,
                 thunder_time: 6000,
-                raining: rain,
-                thundering: thunder,
-                rain_level: if rain { (1.0, 1.0) } else { (0.0, 0.0) },
-                thunder_level: if thunder { (1.0, 1.0) } else { (0.0, 0.0) },
+                raining: w != "clear",
+                thundering: w == "thunder",
             };
         }
+        world.weather.settle_levels(&weather);
 
         // IntegratedServer.initServer writes the first level.dat after preparing the levels.
         // The worker must not write an initialized world or the unplaced owner's player file.
@@ -438,6 +439,8 @@ impl PreparedWorld {
             shapes,
             configured_levels,
             world,
+            game_time: level.time,
+            weather,
             streaming,
             save,
             locator,

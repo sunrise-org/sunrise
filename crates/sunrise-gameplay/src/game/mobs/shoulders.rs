@@ -70,7 +70,7 @@ impl ServerGame<'_> {
         if let Some(Tag::Compound(map)) = self.common.level.player_extra.as_mut() {
             map.insert(key.into(), tag);
         }
-        let (uuid, now) = (self.acting_uuid(lp), lp.common.lv.world.game_time);
+        let (uuid, now) = (self.acting_uuid(lp), self.level_data.game_time);
         self.common.creatures.shoulder_time.insert(uuid, now);
         self.remove_mob_now(lp, lp.common.lv.entities.mobs[i].core.id, false);
     }
@@ -177,7 +177,7 @@ impl ServerGame<'_> {
     /// landing) and `respawnEntityOnShoulder`: the parrots come back at the
     /// player, still owned by them.
     pub fn remove_entities_on_shoulder(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let (uuid, now) = (self.acting_uuid(lp), lp.common.lv.world.game_time);
+        let (uuid, now) = (self.acting_uuid(lp), self.level_data.game_time);
         if self
             .common
             .creatures

@@ -296,7 +296,7 @@ fn client_piston_move_by_shares_tick_budget_and_resets_next_tick() {
     with_client_game(|game| {
         game.with_here(|game, lp| {
             loaded_client(game, lp);
-            lp.common.lv.world.game_time = 10;
+            game.level_data.game_time = 10;
             let local = game.local_player().unwrap().entity();
 
             game.spawn_entity(lp, 51, "minecraft:pig", [4.5, 64.0, 4.5], [0.0; 3]);
@@ -374,7 +374,7 @@ fn client_piston_move_by_shares_tick_budget_and_resets_next_tick() {
                 assert_x_bits(third, 0.0);
             }
 
-            lp.common.lv.world.game_time = 11;
+            game.level_data.game_time = 11;
             for (target, _, _, expected_next) in cases {
                 let host: &mut dyn ClientHost =
                     &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp };

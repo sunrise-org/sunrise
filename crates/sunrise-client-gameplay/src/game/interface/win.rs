@@ -104,7 +104,7 @@ impl crate::game::ClientGame<'_> {
                 sprite("environment/end_sky"),
                 sprite("entity/end_portal/end_portal"),
             ],
-            game_time: (lp.common.lv.world.game_time % 24000) as f32 / 24000.0,
+            game_time: (self.level_data.game_time % 24000) as f32 / 24000.0,
         };
         win.screen
             .draw_background(batch, &self.client.gui.atlas, fill);

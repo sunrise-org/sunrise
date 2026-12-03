@@ -333,7 +333,7 @@ impl ServerGame<'_> {
         }
         // Only lingering cooldowns are dropped; a hopper that ticks checks
         // its own block. Once a second is soon enough for the rest.
-        if lp.common.lv.world.game_time % 20 == 0 {
+        if this.common.level_data.game_time % 20 == 0 {
             this.forget_gone_hoppers(lp);
         }
         // Items and vehicles have settled for this tick, mobs included: a
@@ -561,7 +561,7 @@ impl ServerGame<'_> {
         pos: Pos,
     ) {
         // It updates every 20 game ticks (the behaviour checks this too).
-        if lp.common.lv.world.game_time % 20 != 0 {
+        if self.level_data.game_time % 20 != 0 {
             return;
         }
         let at = BlockPos::new(pos.0, pos.1, pos.2);

@@ -69,7 +69,7 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
         let owner_uuid = game.level.ensure_player_uuid();
         assert!(game.run_command(lp, "tick freeze"));
         assert!(game.clock.frozen());
-        let clock = lp.common.lv.world.game_time;
+        let clock = game.level_data.game_time;
         let tracker = (game.server.sculk.tracker, game.server.sculk.tracker_loaded);
         let mut failures = Vec::new();
         let initial = game.player_nbt(lp).expect("actual owner getter");
@@ -267,7 +267,7 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
             "guest store reads its live body",
             &mut failures,
         );
-        assert_eq!(lp.common.lv.world.game_time, clock);
+        assert_eq!(game.level_data.game_time, clock);
         assert_eq!(
             (game.server.sculk.tracker, game.server.sculk.tracker_loaded),
             tracker,

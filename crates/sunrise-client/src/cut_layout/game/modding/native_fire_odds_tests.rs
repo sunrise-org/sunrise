@@ -248,8 +248,8 @@ fn a_block_part_answers_fire_odds_for_one_face() {
                 &game.options,
                 &Default::default(),
             );
-            lp.common.lv.world.weather.raining = true;
-            lp.common.lv.world.weather.settle_levels();
+            game.level_data.weather.raining = true;
+            lp.common.lv.world.weather.settle_levels(&game.level_data.weather);
             let rain = [12, 65, 10];
             let plains = game.res.biomes().id("minecraft:plains");
             let [qx, qy, qz] = game

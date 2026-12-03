@@ -49,7 +49,7 @@ impl ServerGame<'_> {
         self.common.ui.difficulty = 2;
         self.common.level.seed = seed;
         self.server.rand_sequences = Default::default();
-        lp.common.lv.world.game_time = 0;
+        self.level_data.game_time = 0;
         lp.common.lv.world.day_time = 6000;
         for cx in -radius..=radius {
             for cz in -radius..=radius {

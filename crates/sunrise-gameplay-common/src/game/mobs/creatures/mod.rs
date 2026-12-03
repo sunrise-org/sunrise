@@ -492,7 +492,7 @@ impl crate::game::CommonGame<'_> {
         lp: &crate::game::CommonTurn,
         at: [f64; 3],
     ) -> spawning::LocalDifficulty {
-        local_difficulty_in(&lp.lv.world, at)
+        local_difficulty_in(&lp.lv.world, self.level_data.health_rules, at)
     }
 
     /// `Entity.igniteForSeconds`: `seconds * 20` ticks of fire, scaled by the
@@ -608,11 +608,11 @@ impl crate::game::CommonGame<'_> {
     /// Whether `contact` is the attacker's latest affected spear contact applied this tick.
     pub fn latest_stab_contact(
         &mut self,
-        lp: &mut crate::game::CommonTurn,
+        _lp: &mut crate::game::CommonTurn,
         attacker: u32,
         contact: usize,
     ) -> bool {
-        let now = lp.lv.world.game_time;
+        let now = self.level_data.game_time;
         let (at, latest) = &mut self.creatures.stab_memory;
         if *at != now {
             *at = now;
@@ -978,10 +978,11 @@ pub mod rabbit_colour_tests;
 /// the inhabited time and moon of the chunk at `at` (both 0 when it isn't loaded).
 pub fn local_difficulty_in(
     world: &sunrise_level::world::World,
+    rules: sunrise_level::world::HealthRules,
     at: [f64; 3],
 ) -> spawning::LocalDifficulty {
     use sunrise_world::food::Difficulty;
-    let base = match world.health_rules.difficulty {
+    let base = match rules.difficulty {
         Difficulty::Peaceful => 0,
         Difficulty::Easy => 1,
         Difficulty::Normal => 2,

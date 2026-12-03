@@ -143,6 +143,7 @@ impl ServerGame<'_> {
                 let answer = {
                     let mut level = sunrise_sim::health::DamageLevel::lent(
                         &lp.common.lv.world,
+                        game.common.level_data.game_time,
                         game.common.pack.assets.registry,
                         &mut lent,
                         Some(world_items!(game)),
@@ -202,7 +203,7 @@ mod tests {
                 // (`ServerPlayer.isInvulnerableTo`'s `hasClientLoaded`).
                 let host = game.server.lan.as_mut().unwrap();
                 host.hub.update_guest(conn, |g| g.load_timeout = 0);
-                lp.common.lv.world.health_rules.difficulty = Difficulty::Normal;
+                game.level_data.health_rules.difficulty = Difficulty::Normal;
                 let epoch = game.common.native_lifecycle.epoch().unwrap();
                 let spawn =
                     |game: &ServerGame<'_>, lp: &mut ServerTurn, kind: &str, id: u32, x: f64| {

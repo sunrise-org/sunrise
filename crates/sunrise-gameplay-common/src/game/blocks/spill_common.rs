@@ -916,7 +916,7 @@ impl GameLevel<'_> {
             storage: Some(self.loot_storage.clone()),
             level: Some(sunrise_world::loot::LootLevel {
                 dimension: self.location.dimension.to_owned(),
-                game_time: self.world.game_time,
+                game_time: self.game_time,
                 day_time: self.world.day_time,
                 raining: self.raining,
                 thundering: self.thundering,

@@ -24,6 +24,8 @@ pub struct GameSide<'a> {
     pub dim: super::Dim,
     /// The level handle of the open world, absent before a world has an epoch.
     pub level: Option<LevelRef>,
+    /// `Level.getGameTime`, which a rain read's random-free view needs.
+    pub game_time: i64,
     pub facts: &'a sunrise_items::blocks::BlockFacts,
     pub tables: super::native_block_tables::BlockTables<'a>,
     pub biomes: &'a sunrise_level::biome::Biomes,
@@ -58,6 +60,7 @@ impl sunrise_sim::motion::SideLevel for GameSide<'_> {
                 self.biomes,
                 self.behaviours,
                 self.dim,
+                self.game_time,
                 pos,
             )
     }

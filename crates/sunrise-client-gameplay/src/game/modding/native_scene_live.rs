@@ -517,6 +517,7 @@ impl crate::game::ClientGame<'_> {
             gateway_particles: &|_, _| 0,
             thundering: false,
             ultrawarm: false,
+            game_time: self.level_data.game_time,
             block_parts: None,
         };
         let level = ParticleLevel::new(world, facts, self.common.collision);

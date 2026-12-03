@@ -89,7 +89,7 @@ mod tests {
         ticks: u32,
     ) {
         for _ in 0..ticks {
-            lp.common.lv.world.game_time += 1;
+            game.level_data.game_time += 1;
             game.tick_mobs(lp).unwrap();
         }
     }

@@ -264,6 +264,8 @@ impl crate::game::ClientGame<'_> {
             environment,
             raining: rain > 0.2,
             thundering: thunder > 0.9,
+            game_time: self.common.level_data.game_time,
+            sculk_watched: &self.common.level_data.sculk_watched,
             enabled_features,
             player_box,
             guest_boxes: Vec::new(),

@@ -706,7 +706,7 @@ pub(crate) mod modern_literal_tests {
             ),
             ("plain", "plain", r#""plain""#, Tag::String("plain".into())),
         ];
-        let clock = lp.common.lv.world.game_time;
+        let clock = game.level_data.game_time;
         let mut differences = Vec::new();
         for (name, modern, plain, expected) in &cases {
             for route in ["merge", "modify"] {
@@ -757,7 +757,7 @@ pub(crate) mod modern_literal_tests {
                 assert_eq!(game.score.storage.get(&target).get("v"), Some(expected));
             }
         }
-        assert_eq!(lp.common.lv.world.game_time, clock);
+        assert_eq!(game.level_data.game_time, clock);
         assert!(differences.is_empty(), "{}", differences.join("\n"));});
     }
 }
@@ -799,7 +799,7 @@ pub(crate) mod falling_live_adoption_tests {
             assert!(before.core.join.is_joined());
             assert_eq!((before.age, before.drop_item), (5, true));
             let next_id = game.server.next_entity;
-            let clock = lp.common.lv.world.game_time;
+            let clock = game.level_data.game_time;
             assert!(!game.run_command(lp, &format!("data merge entity {uuid} {{Time:5}}")));
             assert!(
                 game.run_command(lp, &format!("data merge entity {uuid} {{Time:12}}")),
@@ -859,7 +859,7 @@ pub(crate) mod falling_live_adoption_tests {
             assert_eq!(saved.get("Silent"), Some(&Tag::Byte(1)));
             assert_eq!(lp.common.lv.entities.falling.len(), 1);
             assert_eq!(game.server.next_entity, next_id);
-            assert_eq!(lp.common.lv.world.game_time, clock);
+            assert_eq!(game.level_data.game_time, clock);
         });
         });
     }

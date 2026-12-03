@@ -60,8 +60,8 @@ pub(super) fn deep_asleep(
     assert!(player.set_sleep_timer(&mut SideGame::at(&mut *game, &mut *lp), 100));
     let clock = game.level_clock_name(lp.common.lv.dim());
     game.set_command_clock_time(&mut lp.common, &clock, 13_000);
-    lp.common.lv.world.weather.raining = true;
-    lp.common.lv.world.weather.rain_time = 500;
+    game.level_data.weather.raining = true;
+    game.level_data.weather.rain_time = 500;
     lp.common.lv.world.weather.rain_level = (1.0, 1.0);
 }
 
@@ -89,7 +89,7 @@ fn a_canceled_skip_keeps_the_clock_the_sleepers_and_the_rain() {
                 [(lp.common.lv.dim().id().to_owned(), 1, 1, 2)]
             );
             assert_eq!(game.command_clock_time(&lp.common, &clock), 13_000);
-            assert!(lp.common.lv.world.weather.raining);
+            assert!(game.level_data.weather.raining);
             assert!(
                 game.server.lan.as_ref().unwrap().hub.guests[0]
                     .bed
@@ -99,7 +99,7 @@ fn a_canceled_skip_keeps_the_clock_the_sleepers_and_the_rain() {
             // With no mod canceling, the same tick skips the night as vanilla does.
             game.tick_sleep(lp);
             assert_eq!(game.command_clock_time(&lp.common, &clock), 24_000);
-            assert!(!lp.common.lv.world.weather.raining);
+            assert!(!game.level_data.weather.raining);
             assert!(
                 game.server.lan.as_ref().unwrap().hub.guests[0]
                     .bed
@@ -127,7 +127,7 @@ fn a_listener_that_unsettles_the_sleepers_keeps_the_night() {
                 vec![ModEntry::new("unsettle", Box::new(Unsettle(guest)))].into();
             mod_platform::testing::with_mods(mods, || game.tick_sleep(lp));
             assert_eq!(game.command_clock_time(&lp.common, &clock), 13_000);
-            assert!(lp.common.lv.world.weather.raining);
+            assert!(game.level_data.weather.raining);
             assert!(
                 game.server.lan.as_ref().unwrap().hub.guests[0]
                     .bed

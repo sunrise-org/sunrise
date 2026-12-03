@@ -51,6 +51,7 @@ pub(crate) mod tests {
                                 let view = host.mob_world_base(&[]);
                                 let mut level = DamageLevel::lent(
                                     &lp2.common.lv.world,
+                                    game.level_data.game_time,
                                     registry,
                                     &mut lent,
                                     Some(sunrise_gameplay_common::game::tables::GameItems::items(
@@ -126,6 +127,8 @@ pub(crate) mod tests {
                                 assets: &game.common.pack.assets,
                                 collision_binding: game.common.collision,
                                 resources: game.common.motion,
+                                game_time: game.common.level_data.game_time,
+                                health_rules: game.common.level_data.health_rules,
                                 health: &game.common.health_resources,
                                 tag_items: Some(items),
                                 loop_context: &game.common.loop_context,

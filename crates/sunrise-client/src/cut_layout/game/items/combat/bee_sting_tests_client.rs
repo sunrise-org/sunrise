@@ -17,7 +17,7 @@ fn a_landed_sting_sets_the_stinger_and_poisons_on_normal_and_hard() {
     game.with_turn(|game, lp| {
         for (difficulty, poison_ticks) in [(Difficulty::Normal, 200), (Difficulty::Hard, 360)] {
             lp.common.lv.entities.mobs.clear();
-            lp.common.lv.world.health_rules.difficulty = difficulty;
+            game.level_data.health_rules.difficulty = difficulty;
             game.start_audio_capture();
             let bee = spawn(game, lp, 41, "minecraft:bee", Vec3::new(1.5, 64.0, 0.5));
             let pig = spawn(game, lp, 42, "minecraft:pig", Vec3::new(0.5, 64.0, 0.5));
@@ -80,7 +80,7 @@ fn a_refused_sting_leaves_the_bee_alone() {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
     let game = fixture.game_mut();
     game.with_turn(|game, lp| {
-        lp.common.lv.world.health_rules.difficulty = Difficulty::Normal;
+        game.level_data.health_rules.difficulty = Difficulty::Normal;
         // `Invulnerable:1b`: `hurtServer` reports no hurt.
         game.start_audio_capture();
         let bee = spawn(game, lp, 41, "minecraft:bee", Vec3::new(1.5, 64.0, 0.5));

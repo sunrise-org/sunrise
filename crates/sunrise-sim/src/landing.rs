@@ -303,6 +303,7 @@ impl MotionWorld<'_, '_, '_> {
         crate::block_contact::fall(
             &mut crate::health::DamageLevel::of(
                 &mut *self.scene,
+                self.game_time,
                 self.assets.registry,
                 self.tag_items,
                 self.block_registries,
@@ -802,10 +803,11 @@ impl LivingFallWorld for FallCall<'_, '_, '_, '_> {
             amount,
         });
         let resources = self.world.health;
-        let rules = self.world.scene.health_rules;
+        let rules = self.world.health_rules;
         self.world.player.hurt(
             &mut crate::health::DamageLevel::of(
                 self.world.scene,
+                self.world.game_time,
                 self.world.assets.registry,
                 self.world.tag_items,
                 self.world.block_registries,

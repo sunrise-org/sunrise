@@ -90,11 +90,12 @@ impl crate::game::ClientGame<'_> {
         &mut self,
         lp: &mut crate::game::ClientTurn,
     ) {
+        let game_time = self.common.level_data.game_time;
         let Some(r) = self.client.remote.as_mut() else {
             return;
         };
-        let delta = lp.common.lv.world.game_time - r.clock_game_time;
-        r.clock_game_time = lp.common.lv.world.game_time;
+        let delta = game_time - r.clock_game_time;
+        r.clock_game_time = game_time;
         for clock in r.clocks.values_mut() {
             let _ = client_level_tick::advance_clock(clock, delta);
         }
@@ -334,6 +335,8 @@ impl crate::game::ClientGame<'_> {
                     assets: &self.common.pack.assets,
                     collision_binding: self.common.collision,
                     resources: self.common.motion,
+                    game_time: self.common.level_data.game_time,
+                    health_rules: self.common.level_data.health_rules,
                     health: &self.common.health_resources,
                     loop_context: &self.common.loop_context,
                     damage_hooks: &self.common.damage_hooks,
@@ -898,7 +901,7 @@ impl crate::game::ClientGame<'_> {
                 &mut water_fx,
             );
         }
-        let game_time = lp.common.lv.world.game_time;
+        let game_time = self.level_data.game_time;
         // `AbstractPiglin.isConverting`: the dimension is not piglin safe.
         let nether = !self.dimension_type(lp).piglins_zombify;
         // What a wither's side heads can look at, by network entity id: the

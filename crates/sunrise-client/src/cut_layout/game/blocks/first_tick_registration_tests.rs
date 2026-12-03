@@ -87,13 +87,13 @@ fn water_placed_before_the_first_world_tick_keeps_its_flow_tick() {
             .chunks
             .insert(key, Arc::new(Chunk::empty(key.0, key.1)));
         assert_eq!(fluid_ticks(game, lp, key), None, "not registered yet");
-        let time = lp.common.lv.world.game_time;
+        let time = game.level_data.game_time;
         game.server_update_world(lp);
         assert!(
             lp.common.lv.world.chunks.contains_key(&key),
             "the chunk stays loaded"
         );
-        assert_eq!(lp.common.lv.world.game_time, time, "no world tick ran");
+        assert_eq!(game.level_data.game_time, time, "no world tick ran");
         assert!(game.run_command(lp, "setblock 1283 100 1283 stone"));
         assert!(game.run_command(lp, "setblock 1283 101 1283 water"));
         assert_eq!(
@@ -140,11 +140,11 @@ fn early_registration_keeps_saved_ticks_and_ticks_nothing() {
             ..Default::default()
         }));
         lp.common.lv.world.chunks.insert(key, Arc::new(chunk));
-        let time = lp.common.lv.world.game_time;
+        let time = game.level_data.game_time;
         let random = lp.common.lv.world.random.clone().next_long();
         game.server_update_world(lp);
         game.server_update_world(lp);
-        assert_eq!(lp.common.lv.world.game_time, time, "no world tick ran");
+        assert_eq!(game.level_data.game_time, time, "no world tick ran");
         assert_eq!(
             lp.common.lv.world.random.clone().next_long(),
             random,
@@ -220,7 +220,7 @@ fn saved_block_and_fluid_ticks_unpack_when_the_chunk_starts_ticking() {
             }
         }
         lp.common.lv.world.chunks.insert(key, Arc::new(chunk));
-        lp.common.lv.world.game_time = 500;
+        game.level_data.game_time = 500;
         game.server_update_world(lp);
         game.update_chunk_tickets(lp);
         assert!(
@@ -326,7 +326,7 @@ fn an_unloaded_chunk_saves_its_ticks_and_a_reloaded_one_gets_them_back() {
                 .fluids
                 .chunk(pos)
                 .unwrap()
-                .pack(lp.common.lv.world.game_time),
+                .pack(game.level_data.game_time),
             ticks
         );
     });

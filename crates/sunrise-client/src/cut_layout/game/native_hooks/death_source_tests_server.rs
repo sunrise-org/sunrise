@@ -107,7 +107,7 @@ fn zombie_ai_melee_armor_hurt_retains_the_real_source() {
                     lp.common.lv.entities.mobs[0].ai.target = Some(Who::Player);
                     for _ in 0..40 {
                         // MeleeAttackGoal.canUse admits a new attempt once game time reaches 20.
-                        lp.common.lv.world.game_time += 1;
+                        game.level_data.game_time += 1;
                         game.tick_creature_entities(lp).unwrap();
                         if !seen.lock().unwrap().armor.is_empty() {
                             break;

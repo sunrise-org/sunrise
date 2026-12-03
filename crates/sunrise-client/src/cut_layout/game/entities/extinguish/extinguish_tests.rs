@@ -98,6 +98,8 @@ pub(crate) fn burn_in(
             assets: &common.pack.assets,
             collision_binding: common.collision,
             resources: common.motion,
+            game_time: common.level_data.game_time,
+            health_rules: common.level_data.health_rules,
             health: &common.health_resources,
             tag_items: Some(common.res.items()),
             loop_context: &common.loop_context,

@@ -240,7 +240,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> Vec<serde_json::Value> {
-        lp.common.lv.world.weather.raining = false;
+        self.level_data.weather.raining = false;
         let mut rows = Vec::new();
         for seed in [0_i64, 1, 42, 123456789, -1] {
             for phase in 0..5 {
@@ -355,7 +355,7 @@ impl crate::game::ServerGame<'_> {
             extra: None,
         });
         let old_hook = lp.common.pl.hook.extract();
-        lp.common.lv.world.weather.raining = false;
+        self.level_data.weather.raining = false;
         let mut rows = Vec::new();
         for seed in [0_i64, 1, 42, 123456789, -1] {
             let Some(id) = self.server.next_entity.checked_add(1) else {
@@ -1024,7 +1024,7 @@ impl crate::game::ServerGame<'_> {
                 for kind in [ParticleType::Bubble, ParticleType::Fishing] {
                     self.send_particles(lp, kind, at, spread, f64::from(0.2f32), count);
                 }
-                trigger_bite(h, lp.common.lv.world.game_time);
+                trigger_bite(h, self.level_data.game_time);
             }
         } else if h.time_until_lured > 0 {
             h.time_until_lured -= speed;
@@ -1547,7 +1547,7 @@ impl crate::game::ServerGame<'_> {
                     h.out_of_water = (h.out_of_water - 1).max(0);
                     if h.nibble > 0 {
                         let mut sync_random =
-                            synchronized_random(h.uuid, lp.common.lv.world.game_time);
+                            synchronized_random(h.uuid, self.level_data.game_time);
                         let dip = -0.1
                             * f64::from(sync_random.next_float())
                             * f64::from(sync_random.next_float());

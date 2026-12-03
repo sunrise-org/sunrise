@@ -501,6 +501,7 @@ impl crate::game::ServerGame<'_> {
                         }
                     }
                     let registry = self.common.pack.assets.registry;
+                    let game_time = self.common.level_data.game_time;
                     let tags = server_world_items!(self);
                     let block_registries = &self.common.pack.block_registries;
                     let hooks = &self.common.damage_hooks;
@@ -550,6 +551,7 @@ impl crate::game::ServerGame<'_> {
                                 };
                                 sunrise_sim::health::DamageLevel::of(
                                     world,
+                                    game_time,
                                     registry,
                                     Some(tags),
                                     Some(block_registries),

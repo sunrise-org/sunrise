@@ -82,7 +82,7 @@ impl crate::game::ClientGame<'_> {
         self.tick_remote_player(lp, running, hold)?;
         // ClientLevel.tick advances time and sweeps only after input, entity ticks and player sync.
         if running && self.client.remote.as_ref().is_some_and(Remote::has_level) {
-            lp.common.lv.world.game_time += 1;
+            self.level_data.game_time += 1;
             self.remote_clock_tick(lp);
             tick_client_weather_effects(lp, self);
             self.expire_client_cracks(lp);

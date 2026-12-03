@@ -137,7 +137,7 @@ pub(crate) mod saved_song_clock_tests {
             assert!(lp.common.lv.world.loaded(4, 4));
             assert!(game.run_command(lp, "setblock 4 199 4 stone"));
             assert!(game.run_command(lp, "setblock 4 200 4 jukebox"));
-            let clock = lp.common.lv.world.game_time;
+            let clock = game.level_data.game_time;
             let mut failures = Vec::new();
             let mut check = |label: &str, tag: &sunrise_core::nbt::Tag, want: Option<i64>| {
                 let got = tag.get("ticks_since_song_started").cloned();
@@ -196,7 +196,7 @@ pub(crate) mod saved_song_clock_tests {
             );
             check("actual loaded record without clock", &saved, None);
             assert_eq!(
-                lp.common.lv.world.game_time, clock,
+                game.level_data.game_time, clock,
                 "no scene ticks in this caller test; registered runtime progress is separately paired"
             );
             assert!(

@@ -1107,7 +1107,7 @@ impl<'g> ServerGame<'g> {
         {
             return Ok(host.schedule_block_tick_with_priority(pos, block, delay, priority));
         }
-        let time = lp.common.lv.world.game_time;
+        let time = self.level_data.game_time;
         Ok(
             sunrise_gameplay_common::game::api_values::schedule_block_tick(
                 &mut lp.common.lv.block_ticks,
@@ -1143,7 +1143,7 @@ impl<'g> ServerGame<'g> {
         {
             return Ok(host.schedule_fluid_kind_tick(pos, kind, delay, priority));
         }
-        let time = lp.common.lv.world.game_time;
+        let time = self.level_data.game_time;
         Ok(
             sunrise_gameplay_common::game::api_values::schedule_fluid_tick(
                 &mut lp.common.lv.block_ticks,

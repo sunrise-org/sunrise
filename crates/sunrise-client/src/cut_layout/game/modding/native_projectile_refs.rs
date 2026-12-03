@@ -98,7 +98,7 @@ mod tests {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 game.options.dedicated = Some(Vec::new());
                 lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-                lp.common.lv.world.health_rules.difficulty = sunrise_world::food::Difficulty::Easy;
+                game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Easy;
                 let boat_id = game.take_entity_id();
                 lp.common.lv.entities.boats.push(
                     sunrise_gameplay_common::game::boats_common::Boat::new(

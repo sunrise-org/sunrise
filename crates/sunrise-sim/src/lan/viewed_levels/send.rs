@@ -244,7 +244,7 @@ impl Hub {
             }
             if self.open_view(i, ctx) && self.update_viewed(i) {
                 self.send_view_batch(i, ctx.world, ctx.streaming);
-                self.send_view_state(i, ctx.world, ctx.clock_rate);
+                self.send_view_state(i, ctx.game_time, ctx.world, ctx.clock_rate);
             }
             self.guests.update(i, |g| g.viewed.recount(&active));
         }
@@ -301,7 +301,11 @@ impl Hub {
         };
         let spawn = self.spawn_info(i, 0, ctx.sea_level);
         let mut runs = Runs::new(level);
-        runs.push(&self.time_packet(ctx.world, ctx.clock_rate).encode());
+        runs.push(
+            &self
+                .time_packet(ctx.game_time, ctx.world, ctx.clock_rate)
+                .encode(),
+        );
         let state = weather::state(ctx.world, dimension);
         weather::send_updates(None, state, |packet| {
             runs.push(&packet.encode());
@@ -423,14 +427,14 @@ impl Hub {
     /// The level's game time every 20 ticks (`MinecraftServer.forceGameTimeSynchronization`, as
     /// `sync_world`), every clock when one jumped or changed rate (`time set`, `time add`, a
     /// clock paused or sped up: `ServerClockManager.modifyClock`), and its weather as it changes.
-    fn send_view_state(&mut self, i: usize, world: &World, clock_rate: f32) {
+    fn send_view_state(&mut self, i: usize, game_time: i64, world: &World, clock_rate: f32) {
         let dimension = self.config.dimension.clone();
         let sync_time = self.ticks.is_multiple_of(20);
         let clock = Clock::now(self, world, clock_rate);
         let state = weather::state(world, &dimension);
         let clocks = (self.guests[i].viewed.view(&dimension))
             .filter(|view| view.clock.changed(&clock))
-            .map(|_| self.time_packet(world, clock_rate).encode());
+            .map(|_| self.time_packet(game_time, world, clock_rate).encode());
         self.guests.update(i, |g| {
             let Some(view) = g.viewed.views.get_mut(&dimension) else {
                 return;
@@ -442,7 +446,7 @@ impl Hub {
             } else if sync_time {
                 runs.push(
                     &C::SetTime(play::SetTime {
-                        game_time: world.game_time,
+                        game_time,
                         clocks: Vec::new(),
                     })
                     .encode(),

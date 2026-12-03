@@ -243,7 +243,7 @@ pub(crate) mod tests {
                             .unwrap();
                     }
                     invalid.store(true, Ordering::Relaxed);
-                    lp.common.lv.world.game_time = 0;
+                    game.level_data.game_time = 0;
                     game.destroy_block_progress(lp, 10, pos, 5);
                     let drawn = game.crack_stages();
                     assert_eq!(drawn.len(), 65, "base plus at most 64 display extras");
@@ -283,18 +283,18 @@ pub(crate) mod tests {
                     assert_eq!(rendered.len(), 5);
                     assert!(rendered.iter().any(|(p, _)| *p == [24, 64, 4]));
                     assert!(!rendered.iter().any(|(p, _)| *p == [44, 64, 4]));
-                    lp.common.lv.world.game_time += 100;
+                    game.level_data.game_time += 100;
                     let calls_before = calls.lock().unwrap().len();
                     game.destroy_block_progress(lp, 10, pos, 5);
                     game.destroy_block_progress(lp, 11, [9, 64, 4], 1);
                     assert_eq!(calls.lock().unwrap().len(), calls_before);
 
-                    lp.common.lv.world.game_time = 499;
+                    game.level_data.game_time = 499;
                     game.tick_remote_level(lp).unwrap();
-                    assert_eq!(lp.common.lv.world.game_time, 500);
+                    assert_eq!(game.level_data.game_time, 500);
                     assert_eq!(game.client.destroying.len(), 2, "400 ticks is still live");
                     game.tick_remote_level(lp).unwrap();
-                    assert_eq!(lp.common.lv.world.game_time, 501);
+                    assert_eq!(game.level_data.game_time, 501);
                     assert_eq!(game.crack_stage_map().get(&pos), Some(&5));
                     assert!(game.cracks(lp, camera).iter().any(|(p, _)| *p == pos));
 
@@ -306,7 +306,7 @@ pub(crate) mod tests {
                         sunrise_core::geometry::Vec3::new(4.5, 65.0, 4.5),
                     )));
                     game.set_local_mode(lp, sunrise_command::args::GameMode::Survival);
-                    lp.common.lv.world.game_time = 519;
+                    game.level_data.game_time = 519;
                     game.vanilla_key_mapping("key.attack")
                         .unwrap()
                         .click(&mut sunrise_client_gameplay::game::client_side::ClientAt {
@@ -315,13 +315,13 @@ pub(crate) mod tests {
                         })
                         .unwrap();
                     game.tick_remote_level(lp).unwrap();
-                    assert_eq!(lp.common.lv.world.game_time, 520);
+                    assert_eq!(game.level_data.game_time, 520);
                     assert!(!game.client.destroying.contains_key(&11));
                     assert_eq!(game.client.destroying[&10].updated_at, 519);
                     assert_eq!(game.crack_stage_map().get(&pos), Some(&5));
                     assert_eq!(calls.lock().unwrap().len(), calls_before);
 
-                    lp.common.lv.world.game_time = 919;
+                    game.level_data.game_time = 919;
                     game.tick_remote_level(lp).unwrap();
                     assert!(
                         game.client.destroying.is_empty(),
@@ -338,11 +338,11 @@ pub(crate) mod tests {
                         }
                     }
                     game.client.particles.0.seed_randoms(0, 0, 0);
-                    lp.common.lv.world.game_time = 1000;
+                    game.level_data.game_time = 1000;
                     game.destroy_block_progress(lp, 10, pos, 5);
                     let calls_before = calls.lock().unwrap().len();
                     refresh_on_animate.store(true, Ordering::Relaxed);
-                    lp.common.lv.world.game_time = 1419;
+                    game.level_data.game_time = 1419;
                     game.tick_remote_level(lp).unwrap();
                     assert!(!refresh_on_animate.load(Ordering::Relaxed));
                     assert_eq!(game.client.destroying[&10].updated_at, 1420);
@@ -415,7 +415,7 @@ pub(crate) mod tests {
                 game.destroy_block_progress(lp, -10, [1, 64, 1], -1);
                 assert!(!game.client.destroying.contains_key(&-10));
                 assert!(game.client.destroying.contains_key(&-11));
-                lp.common.lv.world.game_time += 420;
+                game.level_data.game_time += 420;
                 game.tick(lp).unwrap();
                 assert_eq!(
                     game.ticks, 0,

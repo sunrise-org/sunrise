@@ -220,7 +220,7 @@ impl crate::game::ClientGame<'_> {
             // A new ClientPacketListener owns a fresh clock manager.
             r.clocks.clear();
             r.clock_game_time = 0;
-            lp.common.lv.world.game_time = 0;
+            self.level_data.game_time = 0;
         }
         // handleLogin makes a new MultiPlayerGameMode (carried index 0) and a
         // new LocalPlayer (slot 0, no effects, riding nothing: the server

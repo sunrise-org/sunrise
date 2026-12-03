@@ -73,8 +73,7 @@ mod tests {
                     .default_state("minecraft:dirt")
                     .unwrap();
                 lp.common.lv.world.set(8, 63, 8, dirt).unwrap();
-                lp.common.lv.world.health_rules.difficulty =
-                    sunrise_world::food::Difficulty::Normal;
+                game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let host: &dyn Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
@@ -255,7 +254,7 @@ mod tests {
                             .world
                             .chunks
                             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                        lp.common.lv.world.health_rules.difficulty =
+                        game.level_data.health_rules.difficulty =
                             sunrise_world::food::Difficulty::Normal;
                         let at = [8, 64, 8];
                         let real = {
@@ -346,7 +345,7 @@ mod tests {
                         // `SpawnPlacements.checkSpawnRules` refuses a type not allowed in
                         // Peaceful before its predicate: neither the registered rule nor the hook
                         // runs, whatever the light.
-                        lp.common.lv.world.health_rules.difficulty =
+                        game.level_data.health_rules.difficulty =
                             sunrise_world::food::Difficulty::Peaceful;
                         rules.lock().unwrap().clear();
                         hooks.lock().unwrap().clear();
@@ -424,7 +423,7 @@ mod tests {
                                 .world
                                 .chunks
                                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                            lp.common.lv.world.health_rules.difficulty =
+                            game.level_data.health_rules.difficulty =
                                 sunrise_world::food::Difficulty::Normal;
                             lp.common.pl.player =
                                 Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
@@ -820,7 +819,7 @@ mod tests {
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 // The persistent categories' pass, under vanilla's default rules.
-                lp.common.lv.world.game_time = 400;
+                game.level_data.game_time = 400;
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert_eq!(
                     game.level_spawn_limits(lp, level),

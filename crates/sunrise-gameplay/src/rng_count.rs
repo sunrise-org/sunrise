@@ -215,8 +215,15 @@ mod tests {
         in_consumer(Consumer::MobBatch, || {
             let mut lent = LentLevel::take(&mut world);
             {
-                let mut damage_level =
-                    DamageLevel::lent(&world, &blocks, &mut lent, None, None, &DamageHooks::NONE);
+                let mut damage_level = DamageLevel::lent(
+                    &world,
+                    0,
+                    &blocks,
+                    &mut lent,
+                    None,
+                    None,
+                    &DamageHooks::NONE,
+                );
                 let _ = damage_level.random().next_int();
                 let _ = damage_level.random().next_double();
             }

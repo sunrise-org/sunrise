@@ -403,6 +403,7 @@ impl crate::game::ServerGame<'_> {
         let vanilla = mob.refuses_damage(&source);
         sunrise_sim::health::query_invulnerability(
             &lp.common.lv.world,
+            self.common.level_data.game_time,
             self.common.pack.assets.registry,
             Some(world_items!(self)),
             Some(&self.common.pack.block_registries),

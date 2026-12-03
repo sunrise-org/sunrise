@@ -1235,7 +1235,7 @@ fn a_mod_schedules_block_and_fluid_ticks_in_the_level_queue() {
                 .block_ticks
                 .add_chunk(ChunkPos::new(0, 0), Default::default(), Default::default())
                 .unwrap();
-            let start = lp.common.lv.world.game_time;
+            let start = game.level_data.game_time;
             let at = |[x, y, z]: [i32; 3]| BlockPos::new(x, y, z);
             let pos = at(AT);
             let ice = state(game, "minecraft:frosted_ice");
@@ -1416,7 +1416,7 @@ fn a_mod_schedules_block_and_fluid_ticks_in_the_level_queue() {
                     ((), commit)
                 });
                 let expected = if commit {
-                    vec![(lp.common.lv.world.game_time + 20, Engine::VeryHigh)]
+                    vec![(game.level_data.game_time + 20, Engine::VeryHigh)]
                 } else {
                     Vec::new()
                 };

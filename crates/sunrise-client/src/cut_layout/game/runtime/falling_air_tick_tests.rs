@@ -52,9 +52,9 @@ fn loaded_air_is_discarded_on_first_actual_game_tick() {
             assert_eq!(saved.get("Time"), Some(&Tag::Int(0)));
         }
         assert!(!game.res.facts().is_air(lp.common.lv.world.block(4, 199, 4)));
-        let clock = lp.common.lv.world.game_time;
+        let clock = game.level_data.game_time;
         game.tick(lp).unwrap();
-        assert_eq!(lp.common.lv.world.game_time, clock + 1);
+        assert_eq!(game.level_data.game_time, clock + 1);
         let sand = lp.common.lv
             .entities
             .falling

@@ -100,7 +100,11 @@ impl crate::game::ClientGame<'_> {
             // DEMO_EVENT: a parentless popup or a client-system hint.
             5 => self.apply_demo_event(lp, p.param),
             // START_RAINING, STOP_RAINING, RAIN_LEVEL_CHANGE and THUNDER_LEVEL_CHANGE.
-            event @ (1 | 2 | 7 | 8) => lp.common.lv.world.weather.game_event(event, p.param),
+            event @ (1 | 2 | 7 | 8) => lp.common.lv.world.weather.game_event(
+                &mut self.common.level_data.weather,
+                event,
+                p.param,
+            ),
             3 => {
                 self.set_local_mode(
                     lp,
@@ -238,7 +242,7 @@ impl crate::game::ClientGame<'_> {
         // ClientPacketListener.handleSetTime / ClientClockManager.handleUpdates:
         // advance all clocks to the packet's game time before applying its
         // (possibly partial) updates. The sky still uses only the default clock.
-        lp.common.lv.world.game_time = p.game_time;
+        self.level_data.game_time = p.game_time;
         self.remote_clock_tick(lp);
         if let Some(r) = self.client.remote.as_mut() {
             for clock in p.clocks {

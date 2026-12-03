@@ -459,7 +459,7 @@ impl ServerGame<'_> {
             return false;
         }
         let current = self.map_banner_at(lp, hit.pos);
-        let game_time = lp.common.lv.world.game_time;
+        let game_time = self.level_data.game_time;
         let failed = self
             .map(id)
             .is_some_and(|m| !m.toggle_banner(hit.pos, current, game_time));
@@ -562,7 +562,7 @@ impl ServerGame<'_> {
             .filter_map(|s| Some((map_id(s)?, static_decorations(s))))
             .collect();
         let (yaw, dim) = (lp.common.pl.yaw, self.dimension_id(lp));
-        let game_time = lp.common.lv.world.game_time;
+        let game_time = self.level_data.game_time;
         let invisible = self.map_invisibility_worn(&lp.common.pl.armor);
         // The guest whose turn it is, else the host.
         let me = lp.pl.lan_acting.unwrap_or(HOST);
@@ -615,7 +615,7 @@ impl ServerGame<'_> {
             .flatten()
             .filter_map(map_id)
             .collect();
-        let now = lp.common.lv.world.game_time;
+        let now = self.level_data.game_time;
         if now % 10 == 0 && host.hub.here(g) {
             let framed: Vec<(i32, Framed, bool)> = lp
                 .common

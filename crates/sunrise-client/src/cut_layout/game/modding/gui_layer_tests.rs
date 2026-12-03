@@ -363,6 +363,8 @@ fn health_extraction_runs_only_in_the_vanilla_layer_body() {
                         assets: &game.common.pack.assets,
                         collision_binding: game.common.collision,
                         resources: game.common.motion,
+                        game_time: game.common.level_data.game_time,
+                        health_rules: game.common.level_data.health_rules,
                         health: &game.common.health_resources,
                         tag_items: None,
                         loop_context: &game.common.loop_context,

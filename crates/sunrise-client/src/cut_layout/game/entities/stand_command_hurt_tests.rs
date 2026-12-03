@@ -427,7 +427,7 @@ fn a_player_attack_from_damage_wobbles_then_breaks_the_stand() {
         assert_eq!(items(game, lp), "Test failed");
         assert_eq!(
             lp.common.lv.entities.armor_stands[0].last_hit,
-            lp.common.lv.world.game_time
+            game.level_data.game_time
         );
         // A second hit within five ticks breaks it (brokenByPlayer): the stand
         // item and its helmet drop.

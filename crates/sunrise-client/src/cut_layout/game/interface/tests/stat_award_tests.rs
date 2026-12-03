@@ -386,6 +386,8 @@ fn real_integrated_stone_break_updates_counter_score_and_dirty_award() {
                         assets: &common.pack.assets,
                         collision_binding: common.collision,
                         resources: common.motion,
+                        game_time: common.level_data.game_time,
+                        health_rules: common.level_data.health_rules,
                         health: &common.health_resources,
                         tag_items: None,
                         loop_context: &common.loop_context,

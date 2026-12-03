@@ -186,7 +186,7 @@ fn spawners_check_registered_placements_for_types_outside_the_mob_table() {
                         .is_none()
                     );
                     game.set_difficulty_forced(lp, 2);
-                    lp.common.lv.world.game_time = 1;
+                    game.level_data.game_time = 1;
                     lp.common.pl.player = Some(Box::new(PlayerMotion::new(
                         game.motion,
                         Vec3::new(0.5, 70.0, 0.5),

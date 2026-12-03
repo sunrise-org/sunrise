@@ -191,7 +191,7 @@ pub(crate) mod tests {
                         .into_iter()
                         .collect(),
                     );
-                    let start = lp.common.lv.world.game_time;
+                    let start = game.level_data.game_time;
                     for conn in [12, 13] {
                         game.server.lan.as_mut().unwrap().hub.open_container(
                             &lp.common.lv.world,
@@ -224,10 +224,10 @@ pub(crate) mod tests {
                                 g.menu = None;
                             }
                         });
-                    lp.common.lv.world.game_time = start + 4;
+                    game.level_data.game_time = start + 4;
                     game.tick_mod_container_viewers(lp);
                     assert_eq!(notices.lock().unwrap().len(), 3);
-                    lp.common.lv.world.game_time = start + 5;
+                    game.level_data.game_time = start + 5;
                     game.tick_mod_container_viewers(lp);
                     assert_eq!(notices.lock().unwrap().last(), Some(&(1, 0)));
                     assert_eq!(
@@ -251,7 +251,7 @@ pub(crate) mod tests {
                         );
                         game.player_menu_opening(lp, conn);
                     }
-                    lp.common.lv.world.game_time = start + 10;
+                    game.level_data.game_time = start + 10;
                     game.tick_mod_container_viewers(lp);
                     game.guest_close_all(lp, 12);
                     assert_eq!(&notices.lock().unwrap()[before..], [(0, 1), (1, 1)]);
@@ -266,7 +266,7 @@ pub(crate) mod tests {
                         .block_entities
                         .replace(pos, entity)
                         .unwrap();
-                    lp.common.lv.world.game_time = start + 15;
+                    game.level_data.game_time = start + 15;
                     game.tick_mod_container_viewers(lp);
                     game.guest_close_all(lp, 13);
                     assert_eq!(notices.lock().unwrap().len(), before_notices);
@@ -305,7 +305,7 @@ pub(crate) mod tests {
                         let replacement =
                             game.block_entity(lp, level, [pos.0, pos.1, pos.2]).unwrap();
                         if recheck_first {
-                            lp.common.lv.world.game_time += 5;
+                            game.level_data.game_time += 5;
                             game.tick_mod_container_viewers(lp);
                             assert_eq!(notices.lock().unwrap().last(), Some(&(1, 1)));
                             assert_eq!(

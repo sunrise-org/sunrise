@@ -7,6 +7,7 @@ pub(super) fn with_input_context<T>(run: impl FnOnce(&mut TickCtx<'_>) -> T) -> 
     let mut next_entity = 2;
     let border = crate::worldborder::WorldBorder::default();
     run(&mut TickCtx {
+        game_time: 0,
         sea_level: 63,
         world: &mut world,
         entities: &[],

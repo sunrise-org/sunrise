@@ -10,7 +10,7 @@ mod tests {
     fn scoped_cart_commands_keep_tick_and_self_removal_rules() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.lv.world.game_time = 10;
+                game.level_data.game_time = 10;
                 lp.common.lv.entities.carts.push(Minecart::new(
                     41,
                     CartKind::CommandBlock,
@@ -39,7 +39,7 @@ mod tests {
                 assert!(!game.perform_cart_command(lp, 41));
                 assert!(!game.perform_cart_command(lp, 42));
                 assert!(!game.perform_cart_command(lp, 99));
-                lp.common.lv.world.game_time = 11;
+                game.level_data.game_time = 11;
                 lp.common
                     .lv
                     .entities

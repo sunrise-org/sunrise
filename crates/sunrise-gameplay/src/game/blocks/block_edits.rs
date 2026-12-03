@@ -6,6 +6,7 @@ use crate::game::ServerGame;
 use mod_api::Heightmap;
 use mod_api::{BlockEdit, BlockEditError};
 use std::sync::Arc;
+use sunrise_gameplay_common::game::LevelData;
 use sunrise_gameplay_common::game::block_edits_common::Tracked;
 #[allow(unused_imports)]
 pub(in crate::game) use sunrise_gameplay_common::game::block_edits_common::column_height;
@@ -48,11 +49,11 @@ impl ServerGame<'_> {
         };
         let tags = [&self.common.res.items().block_tags, &world_items.block_tags];
         let facts = self.common.res.facts();
-        let watched = std::mem::take(&mut lp.common.lv.world.watched);
+        let level_data = &self.common.level_data;
         let matches = |f: usize, s| filters[f].matches(registry, tags, BlockStateId(s));
         let track = |s| {
             let f = facts.get(BlockStateId(s));
-            watched.get(s as usize).copied().unwrap_or(false)
+            level_data.sculk_watches(s)
                 || f.block_entity
                 || stateful.get(s as usize).copied().unwrap_or(false)
                 || BlockEntity::for_block(&f.name).is_some()
@@ -87,7 +88,6 @@ impl ServerGame<'_> {
         } else {
             (lp.common.lv.world.edit_runs(&runs, matches, track), None)
         };
-        lp.common.lv.world.watched = watched;
         // The block entities the new blocks bring, as `native_set_block` makes them (a mod block's own,
         // included), in the order `replace_block_entities` takes them: the positions needing a fresh entity.
         let resources = Arc::clone(&self.common.res);
@@ -132,6 +132,7 @@ impl ServerGame<'_> {
         }
         let removed = replace_block_entities(
             &mut lp.common.lv.world,
+            &self.common.level_data,
             &out.tracked,
             |s| facts.get(BlockStateId(s)).name.clone(),
             |_| made.next().flatten(),
@@ -164,7 +165,13 @@ impl ServerGame<'_> {
     ) {
         lp.common.lv.world.publish_bulk(publication);
         for (pos, old, new) in tracked {
-            publish_tracked(&mut lp.common.lv.world, pos, old, new);
+            publish_tracked(
+                &mut lp.common.lv.world,
+                &self.common.level_data,
+                pos,
+                old,
+                new,
+            );
         }
         for pos in removed {
             self.jukebox_removed(lp, pos);
@@ -248,9 +255,14 @@ fn make_block_entities<S: Eq + std::hash::Hash>(
         .collect()
 }
 
-fn publish_tracked(world: &mut World, pos: (i32, i32, i32), old: u32, new: u32) {
-    let watches = |id: u32| world.watched.get(id as usize).copied().unwrap_or(false);
-    if watches(old) || watches(new) {
+fn publish_tracked(
+    world: &mut World,
+    level_data: &LevelData,
+    pos: (i32, i32, i32),
+    old: u32,
+    new: u32,
+) {
+    if level_data.sculk_watches(old) || level_data.sculk_watches(new) {
         world.watched_writes.push((pos, old, new));
     }
     world.block_entities.state_changed(pos, old, new);
@@ -258,6 +270,7 @@ fn publish_tracked(world: &mut World, pos: (i32, i32, i32), old: u32, new: u32) 
 
 fn replace_block_entities(
     world: &mut World,
+    level_data: &LevelData,
     tracked: &[Tracked],
     name: impl Fn(u32) -> Arc<str>,
     mut new_entity: impl FnMut(&str) -> Option<BlockEntity>,
@@ -266,7 +279,7 @@ fn replace_block_entities(
     let mut replaced = Vec::new();
     for &((x, y, z), old, new) in tracked {
         if staged.is_none() {
-            publish_tracked(world, (x, y, z), old, new);
+            publish_tracked(world, level_data, (x, y, z), old, new);
         }
         let (was, now) = (name(old), name(new));
         if was != now {
@@ -765,8 +778,14 @@ mod tests {
             |s| s == 2,
         );
         assert_eq!(out.tracked, [((1, 5, 1), 2, 1)]);
-        let replaced =
-            replace_block_entities(&mut w, &out.tracked, names, BlockEntity::for_block, None);
+        let replaced = replace_block_entities(
+            &mut w,
+            &LevelData::default(),
+            &out.tracked,
+            names,
+            BlockEntity::for_block,
+            None,
+        );
         assert_eq!(replaced, [[1, 5, 1]]);
         assert!(w.block_entities.get(&(1, 5, 1)).is_none());
         assert_eq!(w.block(1, 5, 1).0, 1);
@@ -810,7 +829,14 @@ mod tests {
                 )))
             })
         };
-        replace_block_entities(&mut w, &out.tracked, names, made, None);
+        replace_block_entities(
+            &mut w,
+            &LevelData::default(),
+            &out.tracked,
+            names,
+            made,
+            None,
+        );
         assert!(w.block_entities.get(&(1, 5, 1)).is_none());
     }
 
@@ -838,7 +864,14 @@ mod tests {
                 )))
             })
         };
-        replace_block_entities(&mut w, &out.tracked, names, made, None);
+        replace_block_entities(
+            &mut w,
+            &LevelData::default(),
+            &out.tracked,
+            names,
+            made,
+            None,
+        );
         assert!(matches!(
             w.block_entities.get(&(3, 10, 3)),
             Some(BlockEntity::Mod(e)) if e.id() == "machines:press"
@@ -874,7 +907,14 @@ mod tests {
             |_| true,
         );
         assert_eq!(out.tracked, [((1, 5, 1), 2, 4)]);
-        replace_block_entities(&mut w, &out.tracked, names, BlockEntity::for_block, None);
+        replace_block_entities(
+            &mut w,
+            &LevelData::default(),
+            &out.tracked,
+            names,
+            BlockEntity::for_block,
+            None,
+        );
         assert!(
             matches!(
                 w.block_entities.get(&(1, 5, 1)),
@@ -898,7 +938,14 @@ mod tests {
             |_| true,
         );
         assert_eq!(out.tracked, [((2, 5, 1), 2, 4)]);
-        replace_block_entities(&mut w, &out.tracked, names, BlockEntity::for_block, None);
+        replace_block_entities(
+            &mut w,
+            &LevelData::default(),
+            &out.tracked,
+            names,
+            BlockEntity::for_block,
+            None,
+        );
         assert!(matches!(
             w.block_entities.get(&(2, 5, 1)),
             Some(BlockEntity::Chest(_))

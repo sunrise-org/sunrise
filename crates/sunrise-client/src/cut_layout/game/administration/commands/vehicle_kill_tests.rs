@@ -41,7 +41,7 @@ fn kill_spills_explicit_vehicle_contents_after_menu_writeback() {
     .unwrap();
     game.with_turn(|game, lp| {game.build_registries();
     game.set_allow_commands(true);
-    let clock = lp.common.lv.world.game_time;
+    let clock = game.level_data.game_time;
     let mut differences = Vec::new();
     for (index, kind) in [
         "oak_chest_boat",
@@ -118,7 +118,7 @@ fn kill_spills_explicit_vehicle_contents_after_menu_writeback() {
             ));
         }
     }
-    assert_eq!(lp.common.lv.world.game_time, clock);
+    assert_eq!(game.level_data.game_time, clock);
     assert!(
         differences.is_empty(),
         "kill must spill authoritative explicit contents: {differences:#?}"

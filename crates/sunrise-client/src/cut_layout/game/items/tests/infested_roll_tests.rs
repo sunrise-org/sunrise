@@ -196,7 +196,7 @@ fn a_starving_infested_player_rolls_the_infested_effect() {
             .mobs
             .retain(|m| m.kind.id != "minecraft:silverfish");
         g.world.random.set_seed(seed);
-        let rules = g.world.health_rules;
+        let rules = g.level_data.health_rules;
         let resources = &g.health_resources;
         let p = g.player.as_mut().unwrap();
         let _ = p.set_health(20.0, false);

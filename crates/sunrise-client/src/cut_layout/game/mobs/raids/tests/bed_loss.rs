@@ -127,7 +127,7 @@ fn admitted_raid_loses_removed_loaded_bed_without_erasing_memory() {
         assert!(game.raid_command_create(lp, [8, 200, 8], 1));
         let id = lp.lv.raiding.raids.ids()[0];
         for _ in 0..400 {
-            lp.common.lv.world.game_time += 1;
+            game.level_data.game_time += 1;
             game.tick_raids(lp);
             if lp.lv.raiding.raids.get(id).unwrap().groups_spawned == 1 {
                 break;

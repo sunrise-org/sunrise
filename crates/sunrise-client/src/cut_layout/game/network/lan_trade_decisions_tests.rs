@@ -328,7 +328,7 @@ pub(crate) fn prepare_work(
         .world
         .set(site[0], site[1], site[2], composter)
         .unwrap();
-    lp.common.lv.world.game_time = WORK_TICK;
+    game.level_data.game_time = WORK_TICK;
     lp.common.lv.world.day_time = WORK_TICK;
     *lp.common.lv.world.random = LegacyRandom::new(4096);
     let mob = &mut lp.common.lv.entities.mobs[0];

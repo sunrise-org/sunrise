@@ -1034,7 +1034,7 @@ impl crate::game::ServerGame<'_> {
 
     // ---- setup and the block entity index ----
 
-    pub fn sculk_prepare(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub fn sculk_prepare(&mut self, _lp: &mut crate::game::server_side::ServerTurn) {
         if self.server.sculk.tables.built {
             return;
         }
@@ -1083,7 +1083,7 @@ impl crate::game::ServerGame<'_> {
                 "minecraft:redstone_ore" | "minecraft:deepslate_redstone_ore"
             );
         }
-        lp.common.lv.world.watched = t.kinds.iter().map(|k| *k != 0).collect();
+        self.common.level_data.sculk_watched = t.kinds.iter().map(|k| *k != 0).collect();
         self.server.sculk.tables = t;
     }
     pub(in crate::game::server_side) fn kind_of_state(&self, state: u32) -> u8 {
@@ -1618,7 +1618,7 @@ impl crate::game::ServerGame<'_> {
             let d = [pos[0] - dest[0], pos[1] - dest[1], pos[2] - dest[2]];
             (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() as f32
         };
-        let time = lp.common.lv.world.game_time;
+        let time = self.common.level_data.game_time;
         if let Some(entity) = self.sculk_entity(lp, key) {
             entity.vibration.schedule(
                 Info {
@@ -1668,7 +1668,7 @@ impl crate::game::ServerGame<'_> {
         pos: [f64; 3],
         ctx: &Context,
     ) {
-        let now = lp.common.lv.world.game_time;
+        let now = self.common.level_data.game_time;
         let ctx = warden::heard_by(
             *ctx,
             &self.mob_teams(lp),
@@ -1705,7 +1705,7 @@ impl crate::game::ServerGame<'_> {
         pos: [f64; 3],
         ctx: &Context,
     ) {
-        let now = lp.common.lv.world.game_time;
+        let now = self.common.level_data.game_time;
         let (occludes, world) = (&self.server.sculk.tables.occludes, &lp.common.lv.world);
         let dimension = lp.common.lv.dim().id();
         let tags = self.items().game_event_tags.clone();
@@ -1755,7 +1755,7 @@ impl crate::game::ServerGame<'_> {
         key: (i32, i32, i32),
         adjacent: bool,
     ) -> Result<()> {
-        let time = lp.common.lv.world.game_time;
+        let time = self.common.level_data.game_time;
         let Some(entity) = self.sculk_entity(lp, key) else {
             lp.lv.sculk.index.remove(&key);
             return Ok(());
@@ -1996,7 +1996,7 @@ impl crate::game::ServerGame<'_> {
                     let dest = center(key);
                     let d = [at[0] - dest[0], at[1] - dest[1], at[2] - dest[2]];
                     let distance = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() as f32;
-                    let time = lp.common.lv.world.game_time;
+                    let time = self.common.level_data.game_time;
                     let source_uuid = self.vibration_uuid(lp, Some(who));
                     if let Some(e) = self.sculk_entity(lp, key) {
                         e.vibration.schedule(
@@ -2028,12 +2028,12 @@ impl crate::game::ServerGame<'_> {
 
     pub(in crate::game::server_side) fn can_respond(
         &self,
-        lp: &crate::game::server_side::ServerTurn,
+        _lp: &crate::game::server_side::ServerTurn,
         state: BlockStateId,
     ) -> bool {
         use sunrise_world::food::Difficulty;
         self.state_property(state, "can_summon") == Some("true")
-            && lp.common.lv.world.health_rules.difficulty != Difficulty::Peaceful
+            && self.common.level_data.health_rules.difficulty != Difficulty::Peaceful
             && self
                 .common
                 .ui

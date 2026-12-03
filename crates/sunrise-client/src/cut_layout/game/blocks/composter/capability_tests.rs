@@ -610,11 +610,11 @@ fn sided_composter_transactions_preserve_literal_chance_and_defer_all_effects() 
                         ),
                         0
                     );
-                    let start = lp.common.lv.world.game_time;
-                    lp.common.lv.world.game_time = start + 19;
+                    let start = game.level_data.game_time;
+                    game.level_data.game_time = start + 19;
                     game.tick_scheduled(lp).unwrap();
                     assert_eq!(game.composter_level(lp, POS), Some(7));
-                    lp.common.lv.world.game_time = start + 20;
+                    game.level_data.game_time = start + 20;
                     game.tick_scheduled(lp).unwrap();
                     assert_eq!(game.composter_level(lp, POS), Some(8));
                     assert!(

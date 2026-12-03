@@ -624,7 +624,7 @@ pub(crate) mod tests {
             )
             .unwrap();
         }
-        let clock = lp.common.lv.world.game_time;
+        let clock = game.level_data.game_time;
         // This is the actual pack loader. Admission must not run any line.
         game.reload_datapacks(lp, false, &game.level.enabled_features.clone())
             .unwrap();
@@ -709,7 +709,7 @@ pub(crate) mod tests {
             game.score.board.score("forbidden", "h144").unwrap().value,
             -99
         );
-        assert_eq!(lp.common.lv.world.game_time, clock);
+        assert_eq!(game.level_data.game_time, clock);
         std::fs::remove_dir_all(dir).unwrap();});
     }
     /// `StringTemplate.fromString` fails a `$` line with no variable, so the
@@ -870,7 +870,7 @@ pub(crate) mod tests {
             game.execute_line(lp, line, source).unwrap();
         };
         run(game, lp, "scoreboard objectives add h154 dummy");
-        let clock = lp.common.lv.world.game_time;
+        let clock = game.level_data.game_time;
         for (name, tail) in [
             ("counter", None),
             ("zero", Some("return 0")),
@@ -914,7 +914,7 @@ pub(crate) mod tests {
                 );
             }
         }
-        assert_eq!(lp.common.lv.world.game_time, clock);});
+        assert_eq!(game.level_data.game_time, clock);});
     }
 }
 
@@ -1007,7 +1007,7 @@ mod entity_score_tests {
                 );
                 actors.push((id, holder));
             }
-            let time = lp.common.lv.world.game_time;
+            let time = game.level_data.game_time;
             let matches = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                            lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                            id| {
@@ -1035,7 +1035,7 @@ mod entity_score_tests {
             }
             assert!(!matches(game, lp, actors[2].0));
             assert!(game.score.board.score(&actors[2].1, "pts").is_none());
-            assert_eq!(lp.common.lv.world.game_time, time);
+            assert_eq!(game.level_data.game_time, time);
         });
     }
     #[test]
@@ -1120,7 +1120,7 @@ mod entity_score_tests {
             game.execute_line(lp, line, source)
         };
         run(game, lp, "scoreboard objectives add h146 dummy").unwrap();
-        let clock = lp.common.lv.world.game_time;
+        let clock = game.level_data.game_time;
         for reload in [false, true] {
             for (name, _, _) in cases {
                 run(
@@ -1167,7 +1167,7 @@ mod entity_score_tests {
                 );
             }
         }
-        assert_eq!(lp.common.lv.world.game_time, clock);
+        assert_eq!(game.level_data.game_time, clock);
         std::fs::remove_dir_all(dir).unwrap();});
     }
 }
@@ -1276,7 +1276,7 @@ mod required_tag_tests {
         run(game, lp, "scoreboard objectives add h145 dummy");
         run(game, lp, "scoreboard players set ten h145 10");
         run(game, lp, "scoreboard players set sentinel h145 73");
-        let clock = lp.common.lv.world.game_time;
+        let clock = game.level_data.game_time;
         run(game, lp, "reload");
         assert_eq!(
             game.score.board.score("sentinel", "h145").unwrap().value,
@@ -1394,7 +1394,7 @@ mod required_tag_tests {
                 ));
             }
         }
-        assert_eq!(lp.common.lv.world.game_time, clock);
+        assert_eq!(game.level_data.game_time, clock);
         let _ = game;
         std::fs::remove_dir_all(dir).unwrap();
         assert!(
@@ -1516,7 +1516,7 @@ mod required_tag_tests {
                 );
                 actors.push((id, sunrise_sim::save::uuid_text(uuid), kind));
             }
-            let clock = lp.common.lv.world.game_time;
+            let clock = game.level_data.game_time;
             for (_, uuid, kind) in &actors {
                 let pig = *kind == "pig";
                 for (name, expected) in [
@@ -1642,7 +1642,7 @@ mod required_tag_tests {
             assert!(!game.check_predicate(lp, "minecraft:h121_canonical").unwrap());
             assert!(game.check_predicate(lp, "h121:reference").unwrap());
             game.server.command_source = previous;
-            assert_eq!(lp.common.lv.world.game_time, clock);
+            assert_eq!(game.level_data.game_time, clock);
             std::fs::remove_dir_all(dir).unwrap();
         });
         });

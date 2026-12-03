@@ -94,7 +94,7 @@ fn a_mod_takes_the_weather_effects_over() {
                         .filter(|(options, ..)| options.ty == ParticleType::Rain)
                         .count()
                 };
-                lp.common.lv.world.game_time = 700;
+                game.level_data.game_time = 700;
                 assert!(rain(game, lp) > 0, "vanilla's rain splashes");
                 *weather.cancel.lock().unwrap() = true;
                 let sound_time = game.client.test_rain_sound_time();

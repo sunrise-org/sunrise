@@ -51,7 +51,7 @@ impl<'a, 'g> GameWorldStageDriver<'a, 'g> {
             camera,
             game.world_camera_entity_eye(lp),
             alpha as f32,
-            lp.common.lv.world.game_time,
+            game.level_data.game_time,
             game.animation_time(),
             oit_on,
             sections,
@@ -333,13 +333,13 @@ impl ClientGame<'_> {
         draw.set_model_cut(entities.len() as u32);
         // Seconds of game time, wrapping every hour (72,000 ticks) so f32 keeps sub-tick steps.
         draw.set_time(
-            ((lp.common.lv.world.game_time.rem_euclid(72_000) as f64 + alpha) / 20.0) as f32,
+            ((self.level_data.game_time.rem_euclid(72_000) as f64 + alpha) / 20.0) as f32,
         );
         let view = mod_api::WorldRenderView::new(
             frame_camera,
             self.world_camera_entity_eye(lp),
             alpha as f32,
-            lp.common.lv.world.game_time,
+            self.level_data.game_time,
             self.animation_time(),
             oit_on,
             sections,
@@ -4409,7 +4409,7 @@ mod tests {
             let model = grass(game);
             sunrise_client::gfx::cap_prepared_instance_slots(16);
             game.client.view_frustum = None;
-            lp.common.lv.world.game_time = 12_345;
+            game.level_data.game_time = 12_345;
             *PREPARE_MODEL.lock().unwrap() = Some(model);
             *PREPARE_GROUP.lock().unwrap() = None;
             PREPARE_EVENTS.lock().unwrap().clear();

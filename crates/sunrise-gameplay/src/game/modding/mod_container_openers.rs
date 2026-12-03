@@ -78,6 +78,7 @@ impl ServerGame<'_> {
             self.server.mod_container_viewers.remove(&key);
         }
         let counter = if open {
+            let recheck = self.common.level_data.game_time + 5;
             let counter =
                 self.server
                     .mod_container_viewers
@@ -85,7 +86,7 @@ impl ServerGame<'_> {
                     .or_insert(ModContainerOpeners {
                         count: 0,
                         generation,
-                        recheck: lp.common.lv.world.game_time + 5,
+                        recheck,
                         range,
                     });
             counter.range = counter.range.max(range);
@@ -134,7 +135,7 @@ impl ServerGame<'_> {
     /// Scheduled rechecks only: no player or mob walk without an open container.
     pub fn tick_mod_container_viewers(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let dim = lp.common.lv.dim().id();
-        let time = lp.common.lv.world.game_time;
+        let time = self.level_data.game_time;
         let due: Vec<_> = self
             .server
             .mod_container_viewers

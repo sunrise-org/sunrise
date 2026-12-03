@@ -736,7 +736,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.server.exec.0 = ExecState::default();
         let source = self.server_source(lp);
-        let now = lp.common.lv.world.game_time;
+        let now = self.level_data.game_time;
         loop {
             let due = self
                 .server
@@ -1238,7 +1238,7 @@ impl crate::game::ServerGame<'_> {
             return Err(err("commands.schedule.same_tick", &[]));
         }
         let replace = !ctx.has("append");
-        let tick_time = lp.common.lv.world.game_time + i64::from(time);
+        let tick_time = self.level_data.game_time + i64::from(time);
         let schedule_id = match name.strip_prefix('#') {
             // An unknown tag is empty, and scheduling it is allowed.
             Some(_) => name.clone(),
@@ -1827,7 +1827,7 @@ mod tests {
                         let world = game.server.levels.0.parked_world(Dim::Overworld).unwrap();
                         assert!(world.chunks.is_empty());
                         assert_eq!(world.weather.rain_level, (0.0, 0.01));
-                        assert_eq!(lp.common.lv.world.weather.rain_time, 39);
+                        assert_eq!(game.level_data.weather.rain_time, 39);
                     });
                 });
             },
@@ -2195,7 +2195,7 @@ mod tests {
                     let start = "commands.function.scheduled.single".to_owned();
                     let result = "commands.function.result".to_owned();
                     let prefix = "execute store result score #r h155c store success score #s h155c as @e[type=pig,tag=h155c,sort=nearest,limit=2] run ";
-                    let clock = lp.common.lv.world.game_time;
+                    let clock = game.level_data.game_time;
                     let chunks = lp.common.lv.world.chunks.len();
                     for (name, value, success) in [
                         ("zero", Some(0), true),
@@ -2369,7 +2369,7 @@ mod tests {
                         assert_eq!(callbacks, vec![(true, 5); 2]);
                         assert_eq!(score(game, "#seen_b"), 5);
                     }
-                    assert_eq!(lp.common.lv.world.game_time, clock);
+                    assert_eq!(game.level_data.game_time, clock);
                     assert_eq!(lp.common.lv.world.chunks.len(), chunks);
                 })
             });
@@ -2469,7 +2469,7 @@ mod tests {
                     assert!(game.run_command(lp, "scoreboard players set #pack h155 0"));
                     assert!(game.run_command(lp, "function h155:admit"));
                     assert_eq!(game.score.board.score("#pack", "h155").unwrap().value, 1);
-                    let clock = lp.common.lv.world.game_time;
+                    let clock = game.level_data.game_time;
                     let chunks = lp.common.lv.world.chunks.len();
                     let mut mismatches = Vec::new();
                     for (name, value, success) in [
@@ -2556,7 +2556,7 @@ mod tests {
                         vec![(true, 1), (true, 2)]
                     );
                     assert_eq!(game.score.board.score("#plain", "h155").unwrap().value, 2);
-                    assert_eq!(lp.common.lv.world.game_time, clock);
+                    assert_eq!(game.level_data.game_time, clock);
                     assert_eq!(lp.common.lv.world.chunks.len(), chunks);
                     assert!(
                         mismatches.is_empty(),

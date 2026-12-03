@@ -552,7 +552,7 @@ pub(crate) mod tests {
                             let remote = game.client.remote.as_mut().unwrap();
                             remote.joined = true;
                             remote.entity_id = 42;
-                            lp.common.lv.world.game_time = 1_000;
+                            game.level_data.game_time = 1_000;
                             let at = Vec3::new(4.5, 80.0, 4.5);
                             let mut player = PlayerMotion::new(game.motion, at);
                             player.entity_id = 42;
@@ -565,7 +565,7 @@ pub(crate) mod tests {
                             let kind = std::sync::Arc::new(types.types["minecraft:camel"].clone());
                             let mut mount = Mob::new(7, kind, at, 0.0);
                             mount.set_saddle(Some(ItemStack::new("minecraft:saddle", 1)));
-                            camel::finish_load(&mut mount, lp.common.lv.world.game_time);
+                            camel::finish_load(&mut mount, game.level_data.game_time);
                             assert!(!camel::refuse_to_move(&mount));
                             assert_eq!(mount.extra.anim_ticks, 0);
                             let expected = mount.movement_speed() as f32 + 0.1_f32;

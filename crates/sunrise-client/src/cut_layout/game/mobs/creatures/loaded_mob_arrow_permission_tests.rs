@@ -60,7 +60,7 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
                 .health,
             10.0
         );
-        let clock = lp.common.lv.world.game_time;
+        let clock = game.level_data.game_time;
         let expected = parse("{blocks:\"minecraft:chorus_flower\"}");
         let stale = parse("{can_break:{blocks:\"minecraft:stone\"},marker:37}");
         let mut missing = Vec::new();
@@ -194,7 +194,7 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
         assert_eq!(&*direct[0].stack.item, "minecraft:dirt");
         assert_eq!(direct[0].stack.count, 1);
         assert_eq!(
-            lp.common.lv.world.game_time, clock,
+            game.level_data.game_time, clock,
             "one projectile step per scene; no fabricated world ticks"
         );
         assert!(

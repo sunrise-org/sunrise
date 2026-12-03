@@ -349,7 +349,7 @@ impl crate::game::ServerGame<'_> {
     /// Saved ticks and the save time for a chunk about to be written.
     pub fn attach_save_data(&self, lp: &crate::game::server_side::ServerTurn, chunk: &mut Chunk) {
         let pos = ChunkPos::new(chunk.x, chunk.z);
-        let time = lp.common.lv.world.game_time;
+        let time = self.level_data.game_time;
         let mut extras: ChunkExtras = chunk.saved.as_deref().cloned().unwrap_or_default();
         extras.block_entity_attachments = lp
             .common

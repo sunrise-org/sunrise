@@ -92,7 +92,7 @@ pub(crate) mod loot_mine_component_tests {
                 .pot_decorations
                 .is_some()
         );
-        let start = lp.common.lv.world.game_time;
+        let start = game.level_data.game_time;
         let right = "minecraft:angler_pottery_sherd";
         let mut failures = Vec::new();
         for (x, nbt, decorated) in [
@@ -193,14 +193,14 @@ pub(crate) mod loot_mine_component_tests {
                 ("minecraft:diamond", 7)
             );
             assert_eq!(decorations(&slot(game, lp, 2)), Some(empty.clone()));
-            assert_eq!(lp.common.lv.world.game_time, start);
+            assert_eq!(game.level_data.game_time, start);
         }
         assert!(game.run_command(lp, "setblock 10 200 4 dirt strict"));
         assert!(game.run_command(lp, "loot replace block 12 200 4 container.0 1 mine 10 200 4"));
         let plain = slot(game, lp, 0);
         assert_eq!((&*plain.item, plain.count), ("minecraft:dirt", 1));
         assert!(decorations(&plain).is_none());
-        assert_eq!(lp.common.lv.world.game_time, start);
+        assert_eq!(game.level_data.game_time, start);
         assert!(
             failures.is_empty(),
             "actual loot-mine component-copy failures: {failures:#?}"
@@ -309,7 +309,7 @@ pub(crate) mod loot_position_tests {
         })).collect::<Vec<_>>()})
                 .to_string()
             };
-            let time = lp.common.lv.world.game_time;
+            let time = game.level_data.game_time;
             reset(game, lp);
             assert!(game.run_command(
                 lp,
@@ -350,7 +350,7 @@ pub(crate) mod loot_position_tests {
             assert!(slot(game, lp, 0).is_none());
             assert!(slot(game, lp, 1).is_none());
             assert_eq!(slot(game, lp, 2).unwrap().count, 5);
-            assert_eq!(lp.common.lv.world.game_time, time);
+            assert_eq!(game.level_data.game_time, time);
         });
     }
 }
@@ -411,7 +411,7 @@ pub(crate) mod loot_kill_target_tests {
             .unwrap();
         assert!(game.run_command(lp, "forceload add 0 0"));
         assert!(game.run_command(lp, "fill 0 199 0 15 199 15 stone"));
-        let clock = lp.common.lv.world.game_time;
+        let clock = game.level_data.game_time;
         let mut differences = Vec::new();
         for (n, color, sheared, wool) in [
             (1, 0, true, "minecraft:white_wool"),
@@ -487,7 +487,7 @@ pub(crate) mod loot_kill_target_tests {
             assert_eq!(lp.common.lv.persist.uuid_of(mob.core.id), Some([36, 0, 0, n]));
             assert_eq!((mob.extra.color, mob.extra.sheared), (color, sheared));
         }
-        assert_eq!(lp.common.lv.world.game_time, clock);
+        assert_eq!(game.level_data.game_time, clock);
         assert!(
             differences.is_empty(),
             "actual command wool-state differences: {differences:?}"

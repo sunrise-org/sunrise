@@ -267,7 +267,7 @@ impl ServerGame<'_> {
                 // this session does not pass for an old one.
                 Store::first_use_with_capacity(
                     &self.server.world_root,
-                    lp.common.lv.world.carrier_data_existed_at_open,
+                    self.common.level_data.carrier_data_existed_at_open,
                     capacity,
                 )
                 .map_err(|e| TransferError::Store(e.to_string()))?
@@ -940,7 +940,7 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> sunrise_game_data::Result<()> {
-        lp.common.lv.world.carrier_data_existed_at_open =
+        self.common.level_data.carrier_data_existed_at_open =
             self.server.world_root.join("data").is_dir();
         self.server.carrier_retention_snapshot = match Store::open(&self.server.world_root) {
             Ok(sunrise_sim::save::carrier::Opened::Live(store)) => store.retention_snapshot(),

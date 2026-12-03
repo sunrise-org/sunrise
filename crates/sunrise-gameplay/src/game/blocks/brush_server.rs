@@ -13,7 +13,7 @@ impl crate::game::ServerGame<'_> {
         face: [i32; 3],
         slot: usize,
     ) -> bool {
-        let time = lp.common.lv.world.game_time;
+        let time = self.level_data.game_time;
         let mut brush = self.server.brushing.remove(&pos).unwrap_or_default();
         brush.hit_face.get_or_insert(face);
         let direction = match brush.hit_face.unwrap() {
@@ -84,7 +84,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
     ) {
-        let time = lp.common.lv.world.game_time;
+        let time = self.level_data.game_time;
         let Some(mut brush) = self.server.brushing.remove(&pos) else {
             return;
         };

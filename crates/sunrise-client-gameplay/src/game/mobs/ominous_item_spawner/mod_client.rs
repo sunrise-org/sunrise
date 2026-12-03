@@ -101,7 +101,7 @@ impl ClientGame<'_> {
             .entities
             .ominous_spawners
             .for_each_mut(|s| s.tick_count += 1);
-        if lp.common.lv.world.game_time % 5 == 0 {
+        if self.level_data.game_time % 5 == 0 {
             for position in at {
                 self.ominous_spawner_particles(position);
             }

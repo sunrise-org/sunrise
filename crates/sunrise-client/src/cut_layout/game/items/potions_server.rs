@@ -1732,10 +1732,10 @@ pub(crate) mod depleted_absorption_tests {
 
             // One level tick (`tick_world` runs after `tick` has advanced the
             // clock): the kept effect counting 2000 -> 1999 shows the mobs ticked once.
-            let time = lp.common.lv.world.game_time;
+            let time = game.level_data.game_time;
             game.tick_world(lp, true).unwrap();
             assert_eq!(
-                lp.common.lv.world.game_time, time,
+                game.level_data.game_time, time,
                 "the level tick leaves the clock to `tick`"
             );
             assert_eq!(

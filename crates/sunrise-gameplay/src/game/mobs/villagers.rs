@@ -99,7 +99,7 @@ impl ServerGame<'_> {
             }
         }
         if grown {
-            villager_brain::bonemeal_grown(m, lp.common.lv.world.game_time);
+            villager_brain::bonemeal_grown(m, self.level_data.game_time);
             lp.common
                 .lv
                 .level_events
@@ -181,7 +181,7 @@ impl ServerGame<'_> {
         let (Some(ia), Some(ib)) = (self.villager_index(lp, a), self.villager_index(lp, b)) else {
             return;
         };
-        let now = lp.common.lv.world.game_time;
+        let now = self.level_data.game_time;
         let items = server_world_items!(self);
         let professions = self.stations().professions.clone();
         let meeting = villager::meet(
@@ -211,7 +211,7 @@ impl ServerGame<'_> {
         let Some(i) = self.villager_index(lp, id) else {
             return;
         };
-        let now = lp.common.lv.world.game_time;
+        let now = self.level_data.game_time;
         let Some(near) = villager::golem_summoners(&lp.common.lv.entities.mobs, i, now, needed)
         else {
             return;
@@ -865,7 +865,7 @@ impl ServerGame<'_> {
         };
         let woke = villager::wake(
             &mut lp.common.lv.entities.mobs[i],
-            lp.common.lv.world.game_time,
+            self.level_data.game_time,
             Some(&level),
             None,
         );

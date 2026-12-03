@@ -122,6 +122,8 @@ pub fn main() -> Result<()> {
                 assets: &assets,
                 collision_binding: &binding,
                 resources: &resources,
+                game_time: 0,
+                health_rules: Default::default(),
                 health: &resources.health,
                 tag_items: None,
                 block_registries: None,

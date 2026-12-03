@@ -698,6 +698,7 @@ impl ClientGame<'_> {
         with_default_scene(
             &self.client.gui,
             &lp.common.lv.world,
+            self.level_data.game_time,
             self.nether_lighting(lp),
             |scene| {
                 self.client_res()
@@ -797,13 +798,14 @@ impl ClientGame<'_> {
     }
 }
 
-/// Calls `render` with the scene of a block drawn with no block entity data: `world` at its own
-/// game time, no sign, banner or skull data and every chest lid shut. Shared by
+/// Calls `render` with the scene of a block drawn with no block entity data: `world` at
+/// `game_time`, no sign, banner or skull data and every chest lid shut. Shared by
 /// [`ClientGame::special_block_model`] and `StandaloneGeometry`, which sizes the special part in
 /// an empty world before any level is loaded.
 pub(in crate::game) fn with_default_scene(
     gui: &crate::game::UiResources,
     world: &sunrise_level::world::World,
+    game_time: i64,
     nether: bool,
     render: impl FnOnce(&sunrise_client::block_entity_render::Scene<'_>),
 ) {
@@ -815,7 +817,7 @@ pub(in crate::game) fn with_default_scene(
         anim: &|_| sunrise_client::block_entity_render::BlockAnim::default(),
         texts: None,
         partial: 0.0,
-        game_time: world.game_time,
+        game_time,
         max_y: world.shape.max_y() - 1,
         world,
         sprites: &gui.atlas.sprites,

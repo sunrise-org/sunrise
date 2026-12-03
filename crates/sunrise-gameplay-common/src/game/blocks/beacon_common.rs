@@ -187,7 +187,7 @@ pub trait BeaconCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
         let previous = b.levels;
         let mut ambient_ready = false;
-        if lp.common.lv.world.game_time % 80 == 0 {
+        if self.level_data.game_time % 80 == 0 {
             if !b.sections.is_empty() {
                 b.levels = self.beacon_base(&lp.common, x, y, z);
             }

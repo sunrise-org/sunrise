@@ -21,10 +21,11 @@ impl MotionWorld<'_, '_, '_> {
         id: sunrise_world::damage_source::DamageTypeId,
         damage: f32,
     ) -> Result<()> {
-        let rules = self.scene.health_rules;
+        let rules = self.health_rules;
         self.player.hurt(
             &mut crate::health::DamageLevel::of(
                 self.scene,
+                self.game_time,
                 self.assets.registry,
                 self.tag_items,
                 self.block_registries,
@@ -170,10 +171,11 @@ impl MotionWorld<'_, '_, '_> {
                 .damage
                 .id("minecraft:out_of_world")
                 .ok_or("missing environment damage type")?;
-            let rules = self.scene.health_rules;
+            let rules = self.health_rules;
             self.player.hurt(
                 &mut crate::health::DamageLevel::of(
                     self.scene,
+                    self.game_time,
                     self.assets.registry,
                     self.tag_items,
                     self.block_registries,
@@ -468,6 +470,8 @@ mod below_world_tests {
             entities: &[],
             player: &mut player,
             scene: &mut scene,
+            game_time: 0,
+            health_rules: crate::world::HealthRules::default(),
             assets: &assets,
             collision_binding: &binding,
             resources: &resources,

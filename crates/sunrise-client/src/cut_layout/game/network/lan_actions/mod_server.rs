@@ -1193,7 +1193,7 @@ pub(crate) mod guest_close_listener_tests {
             assert_eq!(guest.health, 20.0);
             game.server.lan.as_mut().unwrap().hub.guests.push(guest);
         }
-        let clock = game.world.game_time;
+        let clock = game.level_data.game_time;
         let mut missing = Vec::new();
         let window = open(&mut game, 1, 1);
         assert_eq!(game.server.lid_openers.get(&(6, 100, 4)), Some(&1));
@@ -1336,7 +1336,7 @@ pub(crate) mod guest_close_listener_tests {
             assert_eq!(guest.health, 20.0);
             assert_eq!(guest.position, [4.5, 100.0, 4.5]);
         }
-        assert_eq!(game.world.game_time, clock);
+        assert_eq!(game.level_data.game_time, clock);
         assert!(
             missing.is_empty(),
             "actual ordinary guest final close must be heard: {missing:?}"

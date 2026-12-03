@@ -978,7 +978,7 @@ pub(crate) mod tests {
                 lp.common.lv.world.set(6, 64, 4, glass).unwrap();
                 lp.common.lv.world.set(6, 64, 5, lever("false")).unwrap();
                 let dimension = lp.common.lv.dim().id().to_owned();
-                let start = lp.common.lv.world.game_time;
+                let start = game.level_data.game_time;
                 assert!(signal_reads().is_empty());
 
                 // Pulling the lever updates its neighbours (`Block.UPDATE_ALL`), the glass among them.
@@ -991,7 +991,7 @@ pub(crate) mod tests {
                 // reads the lever south of it from `tick_block` (`LevelWriteHost: LevelTicksHost`).
                 for (elapsed, reads) in [(1, vec![]), (2, vec![SignalRead::Ticked([6, 64, 4], 15)])]
                 {
-                    lp.common.lv.world.game_time = start + elapsed;
+                    game.level_data.game_time = start + elapsed;
                     game.tick_scheduled(lp).unwrap();
                     assert_eq!(signal_reads(), reads, "after {elapsed} ticks");
                 }
@@ -1169,7 +1169,7 @@ pub(crate) mod tests {
                 for [x, y, z] in [a, b] {
                     lp.common.lv.world.set(x, y, z, glass).unwrap();
                 }
-                let start = lp.common.lv.world.game_time;
+                let start = game.level_data.game_time;
                 let glass_block = game.res.behaviours().block(glass);
                 let repeater_block = game.res.behaviours().block(repeater("false"));
                 // `b`'s NORMAL tick, due next tick, is queued first; then the repeater's, due now.
@@ -1218,7 +1218,7 @@ pub(crate) mod tests {
                 assert_eq!(fluid_ticks, [(start + 5, TickPriority::VeryHigh)]);
 
                 // Both due now: `a`'s HIGH tick runs before `b`'s NORMAL one, queued before it.
-                lp.common.lv.world.game_time = start + 1;
+                game.level_data.game_time = start + 1;
                 game.tick_scheduled(lp).unwrap();
                 assert_eq!(
                     priority_ticks(),

@@ -3593,7 +3593,7 @@ impl crate::game::ServerGame<'_> {
         push: Vec3,
         sitting: bool,
     ) {
-        let now = lp.common.lv.world.game_time;
+        let now = self.level_data.game_time;
         let hurt_lately = self.player_hurt_by(lp).is_some_and(|(_, at)| at >= now - 2);
         let hurts = !sitting && !hurt_lately && !lp.common.pl.creative;
         if hurts {

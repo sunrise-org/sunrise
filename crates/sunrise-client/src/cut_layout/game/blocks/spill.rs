@@ -1054,7 +1054,7 @@ mod crafter_drop_name_tests {
                     .rules
                     .bool_at(sunrise_game_data::gamerules::vanilla::BLOCK_DROPS)
             );
-            let clock = lp.common.lv.world.game_time;
+            let clock = game.level_data.game_time;
             let mut unexpected = Vec::new();
             // Positive name-copy and unnamed controls precede the assigned case.
             for (x, z, kind, name) in [
@@ -1167,7 +1167,7 @@ mod crafter_drop_name_tests {
                     );
                     assert_eq!(emitted.len(), 2);
                 }
-                assert_eq!(lp.common.lv.world.game_time, clock, "zero observation ticks");
+                assert_eq!(game.level_data.game_time, clock, "zero observation ticks");
             }
             assert!(
                 unexpected.is_empty(),

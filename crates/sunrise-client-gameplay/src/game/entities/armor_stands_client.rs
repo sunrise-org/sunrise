@@ -395,7 +395,7 @@ impl ClientGame<'_> {
                 )
             });
             // setupRotations: 180 - body yaw, plus the wobble for 5 ticks after a hit.
-            let wiggle = (lp.common.lv.world.game_time - a.last_hit) as f32 + alpha as f32;
+            let wiggle = (self.level_data.game_time - a.last_hit) as f32 + alpha as f32;
             let wobble = if wiggle < 5.0 {
                 (wiggle / 1.5 * std::f32::consts::PI).sin() * 3.0
             } else {
@@ -848,7 +848,7 @@ impl ClientGame<'_> {
                 at,
                 body_rot,
                 partial,
-                lp.common.lv.world.game_time,
+                self.level_data.game_time,
                 camera,
             );
             self.apply_render_state_modifiers(
@@ -1048,7 +1048,7 @@ impl ClientGame<'_> {
         let state = anim::State {
             pos: 0.0,
             speed: 0.0,
-            age: lp.common.lv.world.game_time as f32 + partial,
+            age: self.level_data.game_time as f32 + partial,
             y_rot: 0.0,
             x_rot: a.pitch,
             swing: 0.0,

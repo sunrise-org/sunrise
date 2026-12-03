@@ -292,7 +292,7 @@ impl TranscriptWriter {
         self.write_row(&format!(
             "P\tstep={}\tphase={phase}\tord={ord}\top={op}\tgame_time={}\tdim={}",
             self.step,
-            lp.common.lv.world.game_time,
+            game.level_data.game_time,
             lp.common.lv.dim().id(),
         ))?;
         self.write_row(&format!(

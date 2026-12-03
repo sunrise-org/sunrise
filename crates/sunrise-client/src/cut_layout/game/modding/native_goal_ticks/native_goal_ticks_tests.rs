@@ -957,14 +957,14 @@ fn set_target_refuses_what_the_write_handle_refuses() {
                 "a survival player on a fighting difficulty stores"
             );
             assert_eq!(lp.common.lv.entities.mobs[0].ai.target, Some(Who::Player));
-            lp.common.lv.world.health_rules.difficulty = sunrise_world::food::Difficulty::Peaceful;
+            game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Peaceful;
             tick_goals_as(game, lp, 0, Some(view.clone()), Some(([1, 2, 3, 4], 5000)));
             assert_eq!(
                 ANSWERS.lock().unwrap().last().copied(),
                 Some(false),
                 "Peaceful refuses a player target"
             );
-            lp.common.lv.world.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
+            game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
             lp.common.lv.entities.mobs[0].extra.player_created = true;
             tick_goals_as(game, lp, 0, Some(view), Some(([1, 2, 3, 4], 5000)));
             assert_eq!(
@@ -1458,7 +1458,7 @@ fn leap_trace(mod_goal: bool) -> Vec<[u64; 7]> {
                     .add(4, mobs::goals::LeapAtTarget::new(0.4));
             }
             for _ in 0..40 {
-                lp.common.lv.world.game_time += 1;
+                game.level_data.game_time += 1;
                 game.tick_mobs(lp).unwrap();
                 let wolf = lp
                     .common

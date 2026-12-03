@@ -316,6 +316,7 @@ mod tests {
                 items: &self.items,
                 facts: &self.facts,
                 world: &mut self.world,
+                game_time: 0,
             }
         }
         fn mob_griefing(&self) -> bool {

@@ -71,7 +71,7 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         }
-        let difficulty = lp.common.lv.world.health_rules.difficulty;
+        let difficulty = self.level_data.health_rules.difficulty;
         let random = &mut lp.common.lv.entities.mobs[k].random;
         if !infects(difficulty, || random.next_boolean()) {
             return;

@@ -1021,7 +1021,7 @@ impl crate::game::CommonGame<'_> {
     /// on the title screen.
     pub fn clock(&self, lp: &crate::game::CommonTurn) -> Option<mod_api::Clock> {
         lp.pl.player.is_some().then_some(mod_api::Clock {
-            game_time: lp.lv.world.game_time,
+            game_time: self.level_data.game_time,
             day_time: lp.lv.world.day_time,
         })
     }

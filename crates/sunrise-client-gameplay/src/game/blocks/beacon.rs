@@ -656,7 +656,7 @@ impl crate::game::ClientGame<'_> {
         else {
             return;
         };
-        let time = (lp.common.lv.world.game_time.rem_euclid(40)) as f32 + alpha as f32;
+        let time = (self.level_data.game_time.rem_euclid(40)) as f32 + alpha as f32;
         let scoping = self.scoping(lp);
         // `BeaconRenderer.shouldRender` and `TestInstanceRenderer.shouldRender` cull at the
         // effective render distance.

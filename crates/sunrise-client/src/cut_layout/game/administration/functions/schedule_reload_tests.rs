@@ -85,8 +85,8 @@ fn a_fired_or_cleared_event_stays_gone_across_a_reload() {
     game.with_turn(|game, lp| {
         run(game, lp, "schedule function hs:hello 5t");
         game.save_schedule();
-        let due = lp.common.lv.world.game_time + 5;
-        lp.common.lv.world.game_time = due;
+        let due = game.level_data.game_time + 5;
+        game.level_data.game_time = due;
         game.run_scheduled_functions(lp);
         assert_eq!(fired(&*game), 1);
         assert!(game.server.fns.0.schedule.is_empty());
@@ -99,7 +99,7 @@ fn a_fired_or_cleared_event_stays_gone_across_a_reload() {
         run(game, lp, "schedule clear hs:hello");
         assert!(game.server.fns.0.schedule.is_empty());
         run(game, lp, "reload");
-        lp.common.lv.world.game_time = due + 100;
+        game.level_data.game_time = due + 100;
         game.run_scheduled_functions(lp);
         assert_eq!(fired(&*game), 1, "a cleared event must not come back");
         std::fs::remove_dir_all(dir).unwrap();
@@ -115,18 +115,18 @@ fn a_pending_event_survives_a_save_and_a_reload() {
     game.with_turn(|game, lp| {
         run(game, lp, "schedule function hs:hello 40t");
         game.save_schedule();
-        let due = lp.common.lv.world.game_time + 40;
+        let due = game.level_data.game_time + 40;
         // A reload keeps the live queue: the event still fires at its time.
         run(game, lp, "reload");
         assert_eq!(game.server.fns.0.schedule.len(), 1);
-        lp.common.lv.world.game_time = due;
+        game.level_data.game_time = due;
         game.run_scheduled_functions(lp);
         assert_eq!(fired(&*game), 1);
         assert!(game.server.fns.0.schedule.is_empty());
         // A pending event of a saved world is read back when a session opens it.
         run(game, lp, "schedule function hs:hello 60t");
         game.save_schedule();
-        let due = lp.common.lv.world.game_time + 60;
+        let due = game.level_data.game_time + 60;
         game.server.fns.0 = Default::default();
         game.ensure_datapacks(lp);
         let loaded: Vec<_> = game
@@ -138,7 +138,7 @@ fn a_pending_event_survives_a_save_and_a_reload() {
             .map(|e| (e.id.clone(), e.time))
             .collect();
         assert_eq!(loaded, vec![("hs:hello".to_owned(), due)]);
-        lp.common.lv.world.game_time = due;
+        game.level_data.game_time = due;
         game.run_scheduled_functions(lp);
         assert_eq!(fired(&*game), 2);
         std::fs::remove_dir_all(dir).unwrap();

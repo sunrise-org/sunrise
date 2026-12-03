@@ -184,6 +184,8 @@ pub struct TickCtx<'a> {
     /// The active level's generator sea level (`CommonPlayerSpawnInfo`).
     pub sea_level: i32,
     pub world: &'a mut World,
+    /// The server's game time this tick.
+    pub game_time: i64,
     pub entities: &'a [EntityState],
     pub next_entity: &'a mut u32,
     /// Where new players appear.
@@ -2462,7 +2464,7 @@ impl Hub {
             );
         }
         g.send(&C::InitializeBorder(super::border::initialize(ctx.border)));
-        g.send(&self.time_packet(ctx.world, ctx.clock_rate));
+        g.send(&self.time_packet(ctx.game_time, ctx.world, ctx.clock_rate));
         g.send(&self.default_spawn(spawn, ctx.spawn_angle, ctx.spawn_dimension));
         let weather = weather::state(ctx.world, &g.dimension);
         if let Some(previous) = viewed_weather {
@@ -2489,7 +2491,7 @@ impl Hub {
     /// ServerClockManager.createFullSyncPacket: every clock, each with its own total and rate
     /// (the Overworld's, the one the level in place follows, the others' from
     /// `set_clock_state`). Clocks do not advance without the advance_time rule.
-    pub(in crate::lan) fn time_packet(&self, world: &World, rate: f32) -> C {
+    pub(in crate::lan) fn time_packet(&self, game_time: i64, world: &World, rate: f32) -> C {
         let overworld = self
             .sync
             .id("minecraft:world_clock", "minecraft:overworld")
@@ -2499,7 +2501,7 @@ impl Hub {
             .as_ref()
             .and_then(|(name, rate)| Some((self.sync.id("minecraft:world_clock", name)?, *rate)));
         C::SetTime(play::SetTime {
-            game_time: world.game_time,
+            game_time,
             clocks: self
                 .clock_ids
                 .iter()
@@ -4181,6 +4183,7 @@ pub(super) mod tests {
         let mut next_entity = 100;
         let border = crate::worldborder::WorldBorder::default();
         let ctx = TickCtx {
+            game_time: 0,
             sea_level: 63,
             world: &mut world,
             entities: &[],
@@ -4438,6 +4441,7 @@ pub(super) mod tests {
         let mut next_entity = 2;
         let border = crate::worldborder::WorldBorder::default();
         let ctx = TickCtx {
+            game_time: 0,
             sea_level: 63,
             world: &mut world,
             entities: &[],
@@ -4909,7 +4913,7 @@ pub(super) mod tests {
         let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
         world.day_time = 1_000;
         world.end_clock = 9_999;
-        let C::SetTime(time) = hub.time_packet(&world, 2.0) else {
+        let C::SetTime(time) = hub.time_packet(0, &world, 2.0) else {
             panic!("not a time packet");
         };
         let states: Vec<_> = time
@@ -5029,6 +5033,7 @@ pub(super) mod tests {
         let mut next_entity = 39;
         let entities = [near, untracked];
         let mut ctx = TickCtx {
+            game_time: 0,
             sea_level: 63,
             world: &mut world,
             entities: &entities,
@@ -5114,6 +5119,7 @@ pub(super) mod tests {
         let mut next_entity = 2;
         let border = crate::worldborder::WorldBorder::default();
         let mut ctx = TickCtx {
+            game_time: 0,
             sea_level: 63,
             world,
             entities: &[],
@@ -5186,6 +5192,7 @@ pub(super) mod tests {
         let mut next_entity = 2;
         let border = crate::worldborder::WorldBorder::default();
         let ctx = TickCtx {
+            game_time: 0,
             sea_level: 63,
             world: &mut world,
             entities: &[],
@@ -5241,6 +5248,7 @@ pub(super) mod tests {
         let mut next_entity = 2;
         let border = crate::worldborder::WorldBorder::default();
         let ctx = TickCtx {
+            game_time: 0,
             sea_level: 63,
             world: &mut world,
             entities: &[],
@@ -5323,6 +5331,7 @@ pub(super) mod tests {
         let mut next_entity = 2;
         let border = crate::worldborder::WorldBorder::default();
         let ctx = TickCtx {
+            game_time: 0,
             sea_level: 63,
             world: &mut world,
             entities: &[],
@@ -5517,6 +5526,7 @@ pub(super) mod tests {
         let mut next_entity = 100;
         let border = crate::worldborder::WorldBorder::default();
         let mut ctx = TickCtx {
+            game_time: 0,
             sea_level: 63,
             world: &mut world,
             entities: &[],
@@ -5682,6 +5692,7 @@ pub(super) mod tests {
         let mut next_entity = 100;
         let border = crate::worldborder::WorldBorder::default();
         let mut ctx = TickCtx {
+            game_time: 0,
             sea_level: 63,
             world: &mut world,
             entities: &[],
@@ -5814,6 +5825,7 @@ pub(super) mod tests {
             let entities = [state];
             hub.track_entities(
                 &mut TickCtx {
+                    game_time: 0,
                     sea_level: 63,
                     world: &mut world,
                     entities: &entities,
@@ -6078,6 +6090,7 @@ pub(super) mod tests {
         let mut next_entity = 100;
         let border = crate::worldborder::WorldBorder::default();
         let mut ctx = TickCtx {
+            game_time: 0,
             sea_level: 63,
             world: &mut world,
             entities: &[],
@@ -6359,6 +6372,7 @@ pub(super) mod tests {
         let mut next_entity = 2;
         let border = crate::worldborder::WorldBorder::default();
         let mut ctx = TickCtx {
+            game_time: 0,
             sea_level: 63,
             world: &mut world,
             entities: &[],
@@ -6437,6 +6451,7 @@ pub(super) mod tests {
         let mut next_entity = 2;
         let border = crate::worldborder::WorldBorder::default();
         let mut ctx = TickCtx {
+            game_time: 0,
             sea_level: 63,
             world: &mut world,
             entities: &[],
@@ -6713,6 +6728,7 @@ pub(super) mod tests {
         let mut next_entity = 100;
         let border = crate::worldborder::WorldBorder::default();
         let ctx = TickCtx {
+            game_time: 0,
             sea_level: 63,
             world,
             entities: &[],
@@ -6860,6 +6876,7 @@ pub(super) mod tests {
         let mut next_entity = 100;
         let border = crate::worldborder::WorldBorder::default();
         let ctx = TickCtx {
+            game_time: 0,
             sea_level: 63,
             world,
             entities: &[],
@@ -7263,6 +7280,7 @@ pub(super) mod tests {
             let mut next_entity = 100;
             let border = crate::worldborder::WorldBorder::default();
             let ctx = TickCtx {
+                game_time: 0,
                 sea_level: 63,
                 world: &mut world,
                 entities: &[],
@@ -7805,6 +7823,7 @@ pub(super) mod tests {
         let border = crate::worldborder::WorldBorder::default();
         let mut next_entity = 10;
         let mut ctx = TickCtx {
+            game_time: 0,
             sea_level: 63,
             world: &mut world,
             entities: &[],
@@ -7953,6 +7972,7 @@ pub(super) mod tests {
         let mut next_entity = 2;
         let border = crate::worldborder::WorldBorder::default();
         let ctx = TickCtx {
+            game_time: 0,
             sea_level: 63,
             world: &mut world,
             entities: &[],

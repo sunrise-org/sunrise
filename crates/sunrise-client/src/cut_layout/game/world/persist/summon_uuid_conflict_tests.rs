@@ -538,7 +538,7 @@ fn summon_refuses_a_tree_holding_a_live_uuid() {
                 .unwrap()
                 .core
                 .position;
-            let time = lp.common.lv.world.game_time;
+            let time = game.level_data.game_time;
 
             // A unique tree is admitted whole, each member riding its parent.
             let leaf = pig("h160_unique_leaf", 122, "");
@@ -655,7 +655,7 @@ fn summon_refuses_a_tree_holding_a_live_uuid() {
                 .core
                 .position;
             assert_eq!(after, existing_at);
-            assert_eq!(lp.common.lv.world.game_time, time);
+            assert_eq!(game.level_data.game_time, time);
             assert!(
                 failures.is_empty(),
                 "summon live UUID admission: {failures:#?}"

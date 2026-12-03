@@ -92,6 +92,8 @@ fn updated_pose(
     body.shift_key_down = flags.shift_key_down;
     body.flying = flags.flying;
     let mut w = MotionWorld {
+        game_time: 0,
+        health_rules: crate::world::HealthRules::default(),
         side: crate::motion::dry_side(),
         tag_items: None,
         block_registries: None,

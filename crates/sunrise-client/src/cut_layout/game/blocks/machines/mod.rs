@@ -944,10 +944,10 @@ pub(crate) mod pot_hopper_insertion_tests {
             }
         }
         assert_eq!(count(&*game, lp, (5, 200, 12), 0), 3);
-        let start = lp.common.lv.world.game_time;
+        let start = game.level_data.game_time;
         let mut failures = Vec::new();
         for elapsed in 1..=217 {
-            lp.common.lv.world.game_time = start + elapsed;
+            game.level_data.game_time = start + elapsed;
             for z in [4, 8, 12] {
                 game.tick_hopper(lp, (4, 200, z));
             }
@@ -980,7 +980,7 @@ pub(crate) mod pot_hopper_insertion_tests {
                 }
             }
         }
-        assert_eq!(lp.common.lv.world.game_time - start, 217);
+        assert_eq!(game.level_data.game_time - start, 217);
         assert!(
             failures.is_empty(),
             "actual hopper/pot transfer missing: {failures:?}"
@@ -1009,9 +1009,9 @@ pub(crate) mod pot_hopper_insertion_tests {
                 lp,
                 "setblock 5 200 4 hopper[facing=down,enabled=true]{TransferCooldown:0}"
             ));
-            let start = lp.common.lv.world.game_time;
+            let start = game.level_data.game_time;
             for elapsed in 1..=9 {
-                lp.common.lv.world.game_time = start + elapsed;
+                game.level_data.game_time = start + elapsed;
                 game.tick_hopper(lp, (5, 200, 4));
             }
             let Some(BlockEntity::Chest(slots)) =
@@ -1131,7 +1131,7 @@ pub(crate) mod tests {
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
         time: i64,
     ) {
-        lp.common.lv.world.game_time = time;
+        game.level_data.game_time = time;
         game.tick_block_entities(lp).unwrap();
     }
 
@@ -1156,7 +1156,7 @@ pub(crate) mod tests {
                     )));
                     game.update_chunk_tickets(lp);
                     assert!(game.block_ticking_area(lp)(1, 1));
-                    let start = lp.common.lv.world.game_time;
+                    let start = game.level_data.game_time;
                     let stone = || Some(ItemStack::new("minecraft:stone", 1));
 
                     // The receiver ticks first and goes idle; the side feeder is

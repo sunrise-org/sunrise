@@ -112,6 +112,7 @@ impl Host {
             world: &mut self.world,
             entities: &[],
             next_entity: &mut self.next_entity,
+            game_time: 0,
             spawn: [8.5, f64::from(MIN_Y + 5), 8.5],
             spawn_angle: [0.0; 2],
             spawn_dimension: "minecraft:overworld",

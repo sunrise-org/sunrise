@@ -629,7 +629,7 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                 assert!(matches!(&carried.entity, BlockEntity::Chest(during) if during == &slots));
             }
             for _ in 0..4 {
-                lp.common.lv.world.game_time += 1;
+                game.level_data.game_time += 1;
                 game.with_level(lp, |b, level, ticks| b.client_tick_block_entities(level, ticks));
             }
             assert!(lp.common.lv.block_ticks.moving_pistons.is_empty());
@@ -690,7 +690,7 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                     );
                 });
                 for _ in 0..4 {
-                    lp.common.lv.world.game_time += 1;
+                    game.level_data.game_time += 1;
                     game.with_level(lp, |b, level, ticks| b.client_tick_block_entities(level, ticks));
                 }
                 assert_eq!(

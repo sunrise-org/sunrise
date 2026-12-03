@@ -126,7 +126,7 @@ impl ServerGame<'_> {
         let mut sequences = std::mem::take(&mut self.server.rand_sequences);
         let loot = self.server.server_loot.0.get();
         let players = Players {
-            time: lp.common.lv.world.game_time,
+            time: self.level_data.game_time,
             game: self,
             lp: &*lp,
             players: std::cell::OnceCell::new(),

@@ -19,6 +19,7 @@ pub fn rain_at(
     biomes: &sunrise_level::biome::Biomes,
     behaviours: &sunrise_world::level::Behaviours,
     dim: Dim,
+    game_time: i64,
     pos: BlockPos,
 ) -> bool {
     let view = RainView {
@@ -27,6 +28,7 @@ pub fn rain_at(
         biomes,
         dimension: dim.level(),
         raining: weather_flags(weather_for_world(world, dim == Dim::End)).0,
+        game_time,
         random: LegacyRandom::new(0),
     };
     behaviours.is_raining_at(&view, pos)
@@ -40,6 +42,7 @@ struct RainView<'a> {
     biomes: &'a sunrise_level::biome::Biomes,
     dimension: LevelDimension,
     raining: bool,
+    game_time: i64,
     /// `LevelAccess::random` asks for a generator; the read draws none.
     random: LegacyRandom,
 }
@@ -60,7 +63,7 @@ impl LevelAccess for RainView<'_> {
         &mut self.random
     }
     fn game_time(&self) -> i64 {
-        self.world.game_time
+        self.game_time
     }
     fn min_y(&self) -> i32 {
         self.world.shape.min_y

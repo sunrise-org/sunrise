@@ -652,7 +652,7 @@ impl ServerGame<'_> {
     /// `HopperBlockEntity.pushItemsTick` of the hopper at `pos`, if its block
     /// is still a hopper (`BlockEntityType.isValid`).
     pub fn tick_hopper(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) {
-        let time = lp.common.lv.world.game_time;
+        let time = self.level_data.game_time;
         // Every hopper keeps its cooldown and the tick it last ticked
         // (`HopperBlockEntity.tickedGameTime`), idle ones too: a hopper that
         // receives an item reads it for its cooldown (8, or 7 once it ticked).
@@ -703,7 +703,7 @@ impl ServerGame<'_> {
     ) {
         let state = lp.lv.hoppers.entry(pos).or_default();
         state.cooldown = state.cooldown.wrapping_sub(1).max(0);
-        state.ticked = lp.common.lv.world.game_time;
+        state.ticked = self.level_data.game_time;
     }
     /// Drops the cooldowns of hoppers whose block entity is gone.
     pub(in crate::game) fn forget_gone_hoppers(

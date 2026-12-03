@@ -966,6 +966,7 @@ impl crate::game::ServerGame<'_> {
                 .map(|damage| self.saved_refuses_damage(lp, id, damage, false));
             let tags = world_items!(self);
             let registry = self.common.pack.assets.registry;
+            let game_time = self.common.level_data.game_time;
             let block_registries = &self.common.pack.block_registries;
             let hooks = &self.common.damage_hooks;
             if let Some(damage_type) = lp.common.lv.entities.armor_stands[i]
@@ -988,6 +989,7 @@ impl crate::game::ServerGame<'_> {
                         };
                         sunrise_sim::health::DamageLevel::of(
                             world,
+                            game_time,
                             registry,
                             Some(tags),
                             Some(block_registries),
@@ -1640,7 +1642,7 @@ impl crate::game::ServerGame<'_> {
         damage_type: &str,
         causing_id: u32,
     ) -> bool {
-        let time = lp.common.lv.world.game_time;
+        let time = self.level_data.game_time;
         let at = lp.common.lv.entities.armor_stands[i].core.position;
         let at = [at.x, at.y, at.z];
         if creative {

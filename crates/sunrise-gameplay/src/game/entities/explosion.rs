@@ -916,7 +916,7 @@ impl crate::game::ServerGame<'_> {
         {
             self.note_direct_entity(lp, damage_type, direct);
         }
-        let rules = lp.common.lv.world.health_rules;
+        let rules = self.level_data.health_rules;
         // The blast's causing entity, lent to the hit's listeners: decided once, before the
         // player is borrowed for the hit.
         let causing = attacker.map_or(0, |(id, _)| *id as i32);

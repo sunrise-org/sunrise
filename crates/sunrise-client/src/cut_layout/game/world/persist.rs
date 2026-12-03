@@ -84,7 +84,7 @@ mod interaction_saved_defaults_tests {
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command(lp, "forceload add 0 0"));
-        let time = lp.common.lv.world.game_time;
+        let time = game.level_data.game_time;
         assert!(game.run_command(lp, "summon marker 10.5 200 7.5 {UUID:[I;109,0,0,4],data:{audit:7}}"));
         assert!(game.run_command(lp, "summon pig 10.5 200 8.5 {UUID:[I;109,0,0,5],NoAI:1b,NoGravity:1b,PersistenceRequired:1b,Health:10f}"));
         let marker_id = lp.lv
@@ -186,7 +186,7 @@ mod interaction_saved_defaults_tests {
         assert_eq!(fresh.get("width"), Some(&Tag::Float(1.0f32.to_bits())));
         assert_eq!(fresh.get("height"), Some(&Tag::Float(1.0f32.to_bits())));
         assert_eq!(fresh.get("response"), Some(&Tag::Byte(0)));
-        assert_eq!(lp.common.lv.world.game_time, time);});
+        assert_eq!(game.level_data.game_time, time);});
     }
 }
 
@@ -307,7 +307,7 @@ mod loaded_tag_tests {
                 .default_state("minecraft:stone")
                 .unwrap()
         );
-        let start = lp.common.lv.world.game_time;
+        let start = game.level_data.game_time;
         let unique: Vec<String> = (0..1025).map(|i| format!("h252_{i:04}")).collect();
         let mut duplicates = vec!["h252_repeat".to_string(); 1024];
         duplicates.push("h252_late".into());
@@ -456,7 +456,7 @@ mod loaded_tag_tests {
                 Vec3::new(x, 200.0, 4.5)
             );
             assert_eq!(game.uuid_for(lp, id), [252, 0, 0, n as i32]);
-            assert_eq!(lp.common.lv.world.game_time, start);
+            assert_eq!(game.level_data.game_time, start);
         }
         assert!(
             failures.is_empty(),
@@ -617,7 +617,7 @@ mod item_display_saved_transform_tests {
     fn omitted_item_display_transformation_is_saved_as_typed_identity() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let clock = lp.common.lv.world.game_time;
+                let clock = game.level_data.game_time;
                 let id = summon(game, lp, 1, None);
                 let identity = expected([0.0; 3], [0.0, 0.0, 0.0, 1.0], [1.0; 3]);
                 let tag = game.command_target_nbt(lp, Target::Other(id)).unwrap();
@@ -631,7 +631,7 @@ mod item_display_saved_transform_tests {
                 assert_eq!(fresh.get("teleport_duration"), Some(&Tag::Int(0)));
                 assert!(fresh.get("start_interpolation").is_none());
                 lp.common.lv.persist.raw.insert(id, raw);
-                assert_eq!(lp.common.lv.world.game_time, clock);
+                assert_eq!(game.level_data.game_time, clock);
             });
         });
     }
@@ -640,7 +640,7 @@ mod item_display_saved_transform_tests {
     fn admitted_compound_item_transforms_are_actual_saved_state() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let clock = lp.common.lv.world.game_time;
+                let clock = game.level_data.game_time;
                 for (n, text, want) in [
                     (
                         2,
@@ -665,7 +665,7 @@ mod item_display_saved_transform_tests {
                     );
                     lp.common.lv.persist.raw.insert(id, raw);
                 }
-                assert_eq!(lp.common.lv.world.game_time, clock);
+                assert_eq!(game.level_data.game_time, clock);
             });
         });
     }
@@ -679,7 +679,7 @@ mod item_display_saved_transform_tests {
                 game.options.dedicated = Some(Vec::new());
                 let id = summon(game, lp, 4, None);
                 let uuid = lp.common.lv.persist.uuid_of(id);
-                let clock = lp.common.lv.world.game_time;
+                let clock = game.level_data.game_time;
                 let update = Transformation {
                     translation: [9.0, 8.0, 7.0],
                     left_rotation: [0.0; 4],
@@ -763,7 +763,7 @@ mod item_display_saved_transform_tests {
                 assert_eq!(fresh.get("teleport_duration"), Some(&Tag::Int(5)));
                 assert!(fresh.get("start_interpolation").is_none());
                 assert_eq!(lp.common.lv.persist.uuid_of(id), uuid);
-                assert_eq!(lp.common.lv.world.game_time, clock);
+                assert_eq!(game.level_data.game_time, clock);
             });
         });
     }
@@ -1694,11 +1694,11 @@ mod invalid_passenger_tests {
                 )));
                 lp.common.load_ticking_neighbourhood(0, 0);
                 lp.common.pl.creative = true;
-                lp.common.lv.world.game_time
+                game.level_data.game_time
             });
             test(game);
-            game.with_turn(|_, lp| {
-                assert_eq!(lp.common.lv.world.game_time, time);
+            game.with_turn(|game, _lp| {
+                assert_eq!(game.level_data.game_time, time);
             });
         });
     }
@@ -2004,21 +2004,21 @@ mod h262_enderman_absolute_anger_tests {
     fn h262_loaded_noai_enderman_actual_ticks_and_model_projection() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.lv.world.game_time = 100;
+                game.level_data.game_time = 100;
                 assert!(game.run_command(lp, "gamerule spawn_mobs false"));
                 let (id, i) = load(game, lp, 1, Some(999999));
                 let age = lp.common.lv.entities.mobs[i].age;
                 let mut failures = Vec::new();
                 for tick in 0..=2 {
                     if tick > 0 {
-                        lp.common.lv.world.game_time += 1;
+                        game.level_data.game_time += 1;
                         game.update_chunk_tickets(lp);
                         assert!(game.entity_ticking_area(lp)(6, 4));
                         game.tick_creature_entities(lp).unwrap();
                     }
                     assert_eq!(lp.common.lv.entities.mobs[i].core.id, id);
                     assert_eq!(lp.common.lv.entities.mobs[i].age, age + tick);
-                    assert_eq!(lp.common.lv.world.game_time, 100 + i64::from(tick));
+                    assert_eq!(game.level_data.game_time, 100 + i64::from(tick));
                     assert_eq!(
                         lp.common.lv.entities.mobs[i].core.position,
                         Vec3::new(6.5, 200.0, 4.5)
@@ -2059,7 +2059,7 @@ mod h262_enderman_absolute_anger_tests {
     fn h262_noai_enderman_absent_zero_past_and_future_are_actual_longs() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.lv.world.game_time = 100;
+                game.level_data.game_time = 100;
                 let mut failures = Vec::new();
                 for (n, end) in [None, Some(0), Some(-5), Some(1), Some(999999)]
                     .into_iter()
@@ -2084,7 +2084,7 @@ mod h262_enderman_absolute_anger_tests {
     fn h262_live_enderman_write_uses_actual_decoded_timestamp() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-            lp.common.lv.world.game_time = 100;
+            game.level_data.game_time = 100;
             let (id, i) = load(game, lp, 9, Some(999999));
             let age = lp.common.lv.entities.mobs[i].age;
             assert!(game.run_command(lp, "data modify entity 00000106-0000-0001-0000-000000000009 anger_end_time set value 777777L"));
@@ -2094,7 +2094,7 @@ mod h262_enderman_absolute_anger_tests {
             );
             assert_eq!(lp.common.lv.entities.mobs[i].core.id, id);
             assert_eq!(lp.common.lv.entities.mobs[i].age, age);
-            assert_eq!(lp.common.lv.world.game_time, 100);
+            assert_eq!(game.level_data.game_time, 100);
             assert!(lp.common.lv.entities.mobs[i].ai.target.is_none());
             let mut failures = Vec::new();
             check(game, lp, i, 777777, "live write", &mut failures);
@@ -2107,7 +2107,7 @@ mod h262_enderman_absolute_anger_tests {
     fn h262_existing_ai_and_other_neutral_counter_projection_is_unchanged() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.lv.world.game_time = 100;
+                game.level_data.game_time = 100;
                 let (_, i) = load(game, lp, 20, Some(999999));
                 lp.common.lv.entities.mobs[i].no_ai = false;
                 lp.common.lv.entities.mobs[i].extra.anger = 50;
@@ -2132,7 +2132,7 @@ mod h262_enderman_absolute_anger_tests {
                     game.mob_tree_nbt(lp, i).get("anger_end_time"),
                     Some(&Tag::Long(150))
                 );
-                lp.common.lv.world.game_time += 1;
+                game.level_data.game_time += 1;
                 assert_eq!(
                     game.mob_tree_nbt(lp, i).get("anger_end_time"),
                     Some(&Tag::Long(150)) // an absolute end (#13076)
@@ -2574,7 +2574,7 @@ mod summoned_knot_tests {
     fn summoned_knots_adopt_normalized_position_and_save_common_defaults() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let clock = lp.common.lv.world.game_time;
+                let clock = game.level_data.game_time;
                 let ids = summon_knots(game, lp);
                 for (i, id) in ids.into_iter().enumerate() {
                     let o = lp.lv.others.0.iter().find(|o| o.id == id).unwrap();
@@ -2618,7 +2618,7 @@ mod summoned_knot_tests {
                     assert_eq!(fresh.get("Pos"), tag.get("Pos"));
                     lp.common.lv.persist.raw.insert(id, raw);
                 }
-                assert_eq!(lp.common.lv.world.game_time, clock);
+                assert_eq!(game.level_data.game_time, clock);
             });
         });
     }
@@ -2627,7 +2627,7 @@ mod summoned_knot_tests {
     fn summoned_knots_check_actual_fence_support_on_tick_101() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let clock = lp.common.lv.world.game_time;
+                let clock = game.level_data.game_time;
                 let ids = summon_knots(game, lp);
                 assert!(game.run_command(
                     lp,
@@ -2644,7 +2644,7 @@ mod summoned_knot_tests {
                 let marker_before = game.command_target_nbt(lp, Target::Other(marker)).unwrap();
                 for tick in 1..=101 {
                     game.tick(lp).unwrap();
-                    assert_eq!(lp.common.lv.world.game_time, clock + tick);
+                    assert_eq!(game.level_data.game_time, clock + tick);
                     if tick == 1 {
                         assert!(game.run_command(lp, "setblock 14 200 6 air strict"));
                     }
@@ -2721,7 +2721,7 @@ mod summoned_knot_tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let ids = summon_knots(game, lp);
-                let clock = lp.common.lv.world.game_time;
+                let clock = game.level_data.game_time;
                 for _ in 0..100 {
                     game.tick(lp).unwrap();
                 }
@@ -2733,7 +2733,7 @@ mod summoned_knot_tests {
                 for _ in 0..3 {
                     game.tick(lp).unwrap();
                 }
-                assert_eq!(lp.common.lv.world.game_time, clock + 100);
+                assert_eq!(game.level_data.game_time, clock + 100);
                 assert!(
                     ids.iter()
                         .all(|id| lp.lv.others.0.iter().any(|o| o.id == *id))
@@ -2746,7 +2746,7 @@ mod summoned_knot_tests {
                     game.tick(lp).unwrap();
                     assert!(!game.entity_ticking_area(lp)(10, 6));
                 }
-                assert_eq!(lp.common.lv.world.game_time, clock + 103);
+                assert_eq!(game.level_data.game_time, clock + 103);
                 assert!(
                     ids.iter()
                         .all(|id| lp.lv.others.0.iter().any(|o| o.id == *id))
@@ -2885,12 +2885,12 @@ mod camel_pose_saved_tests {
         }
         assert!(game.run_command(lp, "forceload add -32 -32 32 32"));
         assert!(game.run_command(lp, "tick freeze"));
-        let initial = lp.common.lv.world.game_time;
+        let initial = game.level_data.game_time;
         assert!(game.run_command(lp, "tick step 128"));
         for _ in 0..128 {
             game.tick_server(lp, false).unwrap();
         }
-        let now = lp.common.lv.world.game_time;
+        let now = game.level_data.game_time;
         assert_eq!(now, initial + 128);
         let cases = [
             None,
@@ -2917,7 +2917,7 @@ mod camel_pose_saved_tests {
             actors.push((mob.core.id, value.unwrap_or(0)));
         }
         for elapsed in 0..=1 {
-            assert_eq!(lp.common.lv.world.game_time, now + elapsed);
+            assert_eq!(game.level_data.game_time, now + elapsed);
             for &(id, value) in &actors {
                 let index = lp.common.lv
                     .entities

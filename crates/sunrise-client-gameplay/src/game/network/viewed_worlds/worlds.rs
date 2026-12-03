@@ -48,6 +48,10 @@ pub struct ViewedWorld {
     /// That clock as the server last told it, moved on with the game time since
     /// (`ClientClockManager`).
     clock: Option<ClockState>,
+    /// The level's game time as the server last sent it; a viewed level has no `LevelData`.
+    pub game_time: i64,
+    /// Its weather timers and flags as the server last sent them; `world.weather` keeps the fade.
+    pub weather: sunrise_level::world::WeatherParams,
     pub world: World,
     pub entities: ViewedEntities,
     /// The block entities of each column as its chunk packet carried them, with the data sent
@@ -78,6 +82,8 @@ impl ViewedWorld {
             format,
             default_clock,
             clock: None,
+            game_time: 0,
+            weather: Default::default(),
             world,
             entities: ViewedEntities::default(),
             block_entities: FxHashMap::default(),
@@ -168,8 +174,8 @@ impl ViewedWorld {
             // A time whose distance from the last, or whose clock's total, passes the range of a
             // long is refused before anything changes.
             C::SetTime(p) => {
-                let delta = (p.game_time.checked_sub(self.world.game_time))
-                    .ok_or(RouteError::ClockOverflow)?;
+                let delta =
+                    (p.game_time.checked_sub(self.game_time)).ok_or(RouteError::ClockOverflow)?;
                 if let Some(clock) = &mut self.clock {
                     let mut moved = clock.clone();
                     sunrise_gameplay_common::game::remote::client_level_tick::advance_clock(
@@ -178,7 +184,7 @@ impl ViewedWorld {
                     .ok_or(RouteError::ClockOverflow)?;
                     *clock = moved;
                 }
-                self.world.game_time = p.game_time;
+                self.game_time = p.game_time;
                 if let Some(update) = p
                     .clocks
                     .into_iter()
@@ -190,7 +196,10 @@ impl ViewedWorld {
                     self.world.day_time = clock.total_ticks;
                 }
             }
-            C::GameEvent(p) => self.world.weather.game_event(p.event, p.param),
+            C::GameEvent(p) => self
+                .world
+                .weather
+                .game_event(&mut self.weather, p.event, p.param),
             other => self.entities.apply(other)?,
         }
         Ok(())
@@ -596,7 +605,7 @@ mod tests {
             .apply(time(120, Vec::new()), Default::default(), &[], 0)
             .unwrap();
         assert_eq!(viewed.world.day_time, 1020);
-        assert_eq!(viewed.world.game_time, 120);
+        assert_eq!(viewed.game_time, 120);
         viewed
             .apply(
                 time(120, vec![clock(3, 2000, 0.5)]),
@@ -640,7 +649,7 @@ mod tests {
             viewed.apply(time(i64::MAX, Vec::new()), Default::default(), &[], 0),
             Err(RouteError::ClockOverflow)
         );
-        assert_eq!(viewed.world.game_time, i64::MIN);
+        assert_eq!(viewed.game_time, i64::MIN);
         assert_eq!(
             RouteError::ClockOverflow.to_string(),
             "sunrise:levels: a viewed level's time past its range"
@@ -660,9 +669,6 @@ mod tests {
             viewed.apply(time(101, Vec::new()), Default::default(), &[], 0),
             Err(RouteError::ClockOverflow)
         );
-        assert_eq!(
-            (viewed.world.game_time, viewed.world.day_time),
-            (100, i64::MAX)
-        );
+        assert_eq!((viewed.game_time, viewed.world.day_time), (100, i64::MAX));
     }
 }

@@ -304,6 +304,7 @@ mod unused_feature_startup_tests {
                 &options,
                 &settings.sim_settings(),
                 &biomes,
+                |_| Ok(()),
             );
             if height == 0 {
                 assert!(result.is_ok(), "valid unused registry entry must load");

@@ -417,7 +417,7 @@ impl crate::game::ServerGame<'_> {
         self.lan_update_tag_sources(&mut encoder);
         let lan = super::lan_configuration_tasks::start(sync.clone(), net)?;
         #[cfg(feature = "net-trace")]
-        lan.shared.set_capture_tick(lp.common.lv.world.game_time);
+        lan.shared.set_capture_tick(self.level_data.game_time);
         let mut hub = Hub::new(lan, sync, encoder, config, self.common.loop_context.clone());
         hub.allow_commands = self.allow_commands();
         hub.dispatch_move_effects = true;
@@ -2048,6 +2048,7 @@ impl crate::game::ServerGame<'_> {
                 world: &mut lp.common.lv.world,
                 entities: entities.as_slice(),
                 next_entity: &mut self.server.next_entity,
+                game_time: self.common.level_data.game_time,
                 spawn,
                 spawn_angle: self.common.level.world_spawn_angle,
                 spawn_dimension: sunrise_gameplay_common::game::Dim::of_world_spawn(
@@ -2583,6 +2584,7 @@ impl crate::game::ServerGame<'_> {
                     world: &mut lp.common.lv.world,
                     entities,
                     next_entity: &mut self.server.next_entity,
+                    game_time: self.common.level_data.game_time,
                     spawn,
                     spawn_angle: self.common.level.world_spawn_angle,
                     spawn_dimension: sunrise_gameplay_common::game::Dim::of_world_spawn(
@@ -2968,6 +2970,7 @@ impl crate::game::ServerGame<'_> {
                             world: &mut lp.common.lv.world,
                             entities,
                             next_entity: &mut game.server.next_entity,
+                            game_time: game.common.level_data.game_time,
                             spawn,
                             spawn_angle: game.common.level.world_spawn_angle,
                             spawn_dimension: sunrise_gameplay_common::game::Dim::of_world_spawn(
@@ -4211,6 +4214,8 @@ pub(in crate::game) mod tests {
                     assets: &game.pack.assets,
                     collision_binding: game.collision,
                     resources: game.motion,
+                    game_time: game.level_data.game_time,
+                    health_rules: game.level_data.health_rules,
                     health: &game.health_resources,
                     tag_items: Some(world_items!(game)),
                     loop_context: &game.loop_context,

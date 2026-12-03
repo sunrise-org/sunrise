@@ -98,7 +98,7 @@ pub(crate) mod wolf_live_anger_tests {
         .unwrap();
         game.with_turn(|game, lp| {
             game.build_registries();
-            lp.common.lv.world.game_time = 12_345;
+            game.level_data.game_time = 12_345;
             // Bee's independently modeled end is the first control, before the Wolf regression.
             for (kind, health, number) in [("bee", 10.0_f32, 1), ("wolf", 8.0, 2)] {
                 lp.common.lv.entities.mobs.clear();
@@ -153,7 +153,7 @@ pub(crate) mod wolf_live_anger_tests {
                         Some(&Tag::Long(end)),
                         "{kind} end={end}"
                     );
-                    assert_eq!(lp.common.lv.world.game_time, 12_345);
+                    assert_eq!(game.level_data.game_time, 12_345);
                     assert_eq!(
                         lp.common.lv.persist.uuids.get(&id),
                         Some(&[316, 1, 0, number])
@@ -232,7 +232,7 @@ pub(crate) mod boat_passenger_tree_tests {
             game.ride_mount(lp, Target::Mob(child), Target::Boat(bid))
                 .unwrap();
             assert_eq!(lp.common.lv.entities.mobs[ci].extra.mount, Some(bid));
-            let clock = lp.common.lv.world.game_time;
+            let clock = game.level_data.game_time;
             let chunks = lp.common.lv.world.chunks.len();
             let raw = lp.common.lv.persist.raw.get(&bid).cloned();
             assert!(raw.as_ref().unwrap().get("Passengers").is_none());
@@ -356,7 +356,7 @@ pub(crate) mod boat_passenger_tree_tests {
                 "getter must not replay/mutate raw passenger input"
             );
             assert_eq!(lp.common.lv.world.chunks.len(), chunks, "no chunk loading");
-            assert_eq!(lp.common.lv.world.game_time, clock, "no scene ticks");
+            assert_eq!(game.level_data.game_time, clock, "no scene ticks");
             assert!(
                 failures.is_empty(),
                 "actual boat passenger getter mismatches: {failures:?}"
@@ -609,7 +609,7 @@ pub(crate) mod arrow_owner_tests {
             ]);
             game.load_mob(lp, mob, None).unwrap();
             assert!(game.mob_by_uuid(lp, mob_uuid).is_some());
-            let time = lp.common.lv.world.game_time;
+            let time = game.level_data.game_time;
             for (index, owner) in [Some(mob_uuid), Some([213, 91, 92, 93]), None]
                 .into_iter()
                 .enumerate()
@@ -662,7 +662,7 @@ pub(crate) mod arrow_owner_tests {
                         owner
                     );
                     assert_eq!(lp.common.lv.persist.raw.get(&id), raw.as_ref());
-                    assert_eq!(lp.common.lv.world.game_time, time);
+                    assert_eq!(game.level_data.game_time, time);
                 }
             }
         })
@@ -816,7 +816,7 @@ pub(crate) mod bell_command_identity_tests {
     fn placed_bell_is_a_real_stored_entity_with_command_metadata() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let clock = lp.common.lv.world.game_time;
+                let clock = game.level_data.game_time;
                 assert!(game.run_command(lp, "setblock 8 200 4 chest[facing=north] strict"));
                 assert!(lp.common.lv.world.block_entities.contains_key(&(8, 200, 4)));
                 assert!(game.run_command(lp, "setblock 10 200 4 stone strict"));
@@ -901,7 +901,7 @@ pub(crate) mod bell_command_identity_tests {
                         .id(),
                     "minecraft:bell"
                 );
-                assert_eq!(lp.common.lv.world.game_time, clock);
+                assert_eq!(game.level_data.game_time, clock);
             });
         });
     }
@@ -1075,7 +1075,7 @@ pub(crate) mod vehicle_container_tests {
                     "",
                 ),
             ];
-            let clock = lp.common.lv.world.game_time;
+            let clock = game.level_data.game_time;
             let mut differences = Vec::new();
             for (i, (name, kind, fields, expected_items, pending, table_text)) in
                 cases.iter().enumerate()
@@ -1212,7 +1212,7 @@ pub(crate) mod vehicle_container_tests {
                     "separate loader diagnostic {kind}: supplied table+Items retains modeled count {count}"
                 );
             }
-            assert_eq!(lp.common.lv.world.game_time, clock);
+            assert_eq!(game.level_data.game_time, clock);
             assert!(
                 differences.is_empty(),
                 "class-owned save differences:\n{}",

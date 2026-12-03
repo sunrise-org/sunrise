@@ -344,8 +344,7 @@ mod tests {
                 game.with_turn(|game, lp| {
                     fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                     ready_victim(game, lp, true);
-                    lp.common.lv.world.health_rules.difficulty =
-                        sunrise_world::food::Difficulty::Hard;
+                    game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Hard;
                     let mut mace = ItemStack::new("minecraft:mace", 1);
                     mace.enchant("minecraft:breach", 4);
                     game.server

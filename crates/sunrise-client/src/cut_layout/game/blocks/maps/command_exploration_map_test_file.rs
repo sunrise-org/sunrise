@@ -53,7 +53,7 @@ mod command_exploration_map_tests {
             .locate_for_map(&names, [0, 64, 0], 50, false)
             .unwrap();
         assert_eq!([target.1[0], target.1[2]], [784, -176]);
-        assert_eq!(lp.common.lv.world.game_time, 0);
+        assert_eq!(game.level_data.game_time, 0);
         assert!(game.run_command(
             lp, "item replace entity @s hotbar.0 with map[custom_data={map_command_sentinel:2109}]"
         ));
@@ -107,7 +107,7 @@ mod command_exploration_map_tests {
                 d.get("scale").cloned(),
             )
         });
-        assert_eq!(lp.common.lv.world.game_time, 0);
+        assert_eq!(game.level_data.game_time, 0);
         assert_eq!(
             (
                 item_id,
@@ -230,7 +230,7 @@ mod added_preservation_tests {
         assert_eq!(slots[1].as_ref(), Some(&original));
         assert!(game.maps.data.is_empty());
         assert!(game.maps.last_id.is_none());
-        assert_eq!(lp.common.lv.world.game_time, 0);});
+        assert_eq!(game.level_data.game_time, 0);});
     }
 
     #[test]
@@ -301,7 +301,7 @@ mod added_preservation_tests {
         assert!(lp.common.pl.inventory[0].is_none());
         assert!(game.maps.data.is_empty());
         assert!(game.maps.last_id.is_none());
-        assert_eq!(lp.common.lv.world.game_time, 0);
+        assert_eq!(game.level_data.game_time, 0);
         let _ = std::fs::remove_dir_all(&game.server.world_root);});
     }
 }

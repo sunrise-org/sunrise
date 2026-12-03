@@ -285,7 +285,7 @@ impl ClientGame<'_> {
                             .state(world.block(p[0], p[1], p[2]))
                             .is_some_and(|s| frames.contains(&s.name))
                     };
-                    let time = world.game_time;
+                    let time = self.level_data.game_time;
                     let anims = &mut self.client.be_anims;
                     let particles = anims.conduits.entry(pos).or_default().client_tick(
                         pos,

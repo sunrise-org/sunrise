@@ -123,6 +123,7 @@ impl crate::game::ServerGame<'_> {
         }
         if self.common.options.execution_role.is_logical_server() {
             let encode_context = self.attachment_codec_context(lp);
+            let game_time = self.common.level_data.game_time;
             let owner = if let Some(host) = self.server.lan.as_mut() {
                 let owner = host.owner.as_ref().map(|owner| owner.uuid);
 
@@ -138,7 +139,7 @@ impl crate::game::ServerGame<'_> {
                                 "advancement selector model raw: {}",
                                 serde_json::json!({"conn":g.conn,"name":g.name,
                                     "uuid":sunrise_protocol::crypto::uuid_string(g.uuid),
-                                    "game_time":lp.common.lv.world.game_time,
+                                    "game_time":game_time,
                                     "progress":g.advancements.to_json(&self.common.adv.tree, sunrise_world::DATA_VERSION)})
                             );
                         }

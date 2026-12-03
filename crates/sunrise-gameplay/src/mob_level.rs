@@ -12,6 +12,8 @@ pub struct MobParts<'a> {
     pub items: &'a Items,
     pub facts: &'a sunrise_items::blocks::BlockFacts,
     pub world: &'a mut sunrise_level::world::World,
+    /// `Level.getGameTime`, from the game's `LevelData`.
+    pub game_time: i64,
 }
 
 /// What mob code calls on `ServerLevel`, statically dispatched because it runs per mob per tick.

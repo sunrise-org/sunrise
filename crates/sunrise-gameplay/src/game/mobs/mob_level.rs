@@ -31,6 +31,7 @@ impl MobLevel for crate::game::server_side::ServerAt<'_, '_> {
             items: server_world_items!(self.g),
             facts: self.g.common.res.facts(),
             world: &mut self.lp.common.lv.world,
+            game_time: self.g.common.level_data.game_time,
         }
     }
     fn mob_griefing(&self) -> bool {

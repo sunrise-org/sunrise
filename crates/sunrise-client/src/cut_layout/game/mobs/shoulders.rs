@@ -54,7 +54,7 @@ mod mod_parrot_tests {
                         "{id} is saved on the shoulder as itself"
                     );
                     assert_eq!(shoulder_variants(extra), [variant, None], "{id}");
-                    lp.common.lv.world.game_time += 40;
+                    game.level_data.game_time += 40;
                     game.remove_entities_on_shoulder(lp);
                     if variant.is_some() {
                         let back = lp

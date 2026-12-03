@@ -581,6 +581,7 @@ impl<'a> DamageLevel<'a> {
     /// The level of `world`, whose blocks `registry` names.
     pub fn of(
         world: &'a mut crate::world::World,
+        game_time: i64,
         registry: &'a sunrise_world::registry::BlockRegistry,
         tags: Option<&'a crate::items::Items>,
         block_registries: Option<&'a crate::command::args::Registries>,
@@ -590,7 +591,6 @@ impl<'a> DamageLevel<'a> {
             chunks,
             shape,
             air,
-            game_time,
             random,
             attachments,
             attachment_syncs,
@@ -600,7 +600,7 @@ impl<'a> DamageLevel<'a> {
             shape: *shape,
             chunks,
             air: *air,
-            game_time: *game_time,
+            game_time,
             paused_mob_hurt: None,
             registry,
             tags,
@@ -625,6 +625,7 @@ impl<'a> DamageLevel<'a> {
     /// The level of `world`, with the random and attachments `lent` took out of it.
     pub fn lent(
         world: &'a crate::world::World,
+        game_time: i64,
         registry: &'a sunrise_world::registry::BlockRegistry,
         lent: &'a mut LentLevel,
         tags: Option<&'a crate::items::Items>,
@@ -635,7 +636,7 @@ impl<'a> DamageLevel<'a> {
             shape: world.shape,
             chunks: &world.chunks,
             air: world.air,
-            game_time: world.game_time,
+            game_time,
             paused_mob_hurt: None,
             registry,
             tags,

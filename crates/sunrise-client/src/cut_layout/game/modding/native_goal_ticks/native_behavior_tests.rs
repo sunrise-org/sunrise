@@ -443,7 +443,7 @@ fn with_villager_tick(
     f: impl FnOnce(&mut Mob, &MobWorld<'_>, &mut DamageLevel<'_>, &mut Vec<mobs::MobEvent>),
 ) {
     game.options.dedicated = Some(Vec::new());
-    lp.common.lv.world.game_time = game_time;
+    game.level_data.game_time = game_time;
     lp.common.lv.world.day_time = day_time;
     let mut mobs = lp.common.lv.entities.mobs.lift();
     let snapshot: Vec<_> = mobs

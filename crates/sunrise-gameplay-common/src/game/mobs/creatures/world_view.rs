@@ -76,7 +76,7 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
             // day.json: false from tick 12542, true from 23460 (a step track).
             monsters_burn: self.dimension_type(lp).has_timeline("minecraft:day")
                 && !(12542..23460).contains(&lp.common.lv.world.day_time.rem_euclid(24000)),
-            game_time: lp.common.lv.world.game_time,
+            game_time: self.level_data.game_time,
             day_time: lp.common.lv.world.day_time,
             raining: weather && rain > 0.2,
             thundering: weather && thunder > 0.9,

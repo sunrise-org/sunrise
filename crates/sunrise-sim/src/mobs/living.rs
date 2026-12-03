@@ -3778,6 +3778,7 @@ mod tests {
                     &w,
                     &mut DamageLevel::lent(
                         &world,
+                        1000,
                         registry,
                         &mut lent,
                         Some(&items),

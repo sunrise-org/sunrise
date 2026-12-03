@@ -225,7 +225,7 @@ impl crate::game::ClientGame<'_> {
                     .title
                     .0
                     .is_none()
-                    .then_some(lp.common.lv.world.game_time),
+                    .then_some(self.level_data.game_time),
                 parts: poses,
             },
         );

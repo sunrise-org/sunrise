@@ -75,7 +75,7 @@ fn poke(
         )
     ));
     for _ in 0..4 {
-        lp.common.lv.world.game_time += 1;
+        game.level_data.game_time += 1;
         game.update_chunk_tickets(lp);
         game.tick_blocks(lp).unwrap();
     }

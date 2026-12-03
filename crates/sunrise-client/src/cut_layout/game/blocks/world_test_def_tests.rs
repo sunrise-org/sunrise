@@ -277,8 +277,8 @@ fn a_pack_test_instance_runs_and_applies_its_pack_test_environment() {
             game.motion,
             Vec3::new(24.5, 100.0, 8.5),
         )));
-        lp.common.lv.world.weather.raining = false;
-        lp.common.lv.world.weather.thundering = false;
+        game.level_data.weather.raining = false;
+        game.level_data.weather.thundering = false;
         game.ui.rules.set(
             "minecraft:advance_time",
             sunrise_game_data::gamerules::Value::Bool(true),
@@ -304,7 +304,7 @@ fn a_pack_test_instance_runs_and_applies_its_pack_test_environment() {
             "{said:?}"
         );
         assert!(
-            lp.common.lv.world.weather.raining && lp.common.lv.world.weather.thundering,
+            game.level_data.weather.raining && game.level_data.weather.thundering,
             "pack test environment weather must be applied"
         );
         assert_eq!(

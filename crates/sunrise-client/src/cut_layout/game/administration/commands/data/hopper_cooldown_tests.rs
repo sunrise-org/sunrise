@@ -51,7 +51,7 @@ fn data_reads_a_hoppers_live_transfer_cooldown() {
     assert!(!game.run_command(lp, "data merge block 4 200 4 {TransferCooldown:-1}"));
 
     // HopperBlockEntity.pushItemsTick: a move sets the cooldown to 8.
-    lp.common.lv.world.game_time += 1;
+    game.level_data.game_time += 1;
     game.tick_hopper(lp, (4, 200, 4));
     let BlockEntity::Chest(chest) = &lp.common.lv.world.block_entities[&(5, 200, 4)] else {
         panic!("chest")
@@ -61,7 +61,7 @@ fn data_reads_a_hoppers_live_transfer_cooldown() {
     // The saved tag is an Int, as `putInt` writes it.
     let moved = game.data_of(lp, &DataRef::Block([4, 200, 4])).unwrap();
     assert_eq!(moved.get("TransferCooldown"), Some(&Tag::Int(8)));
-    lp.common.lv.world.game_time += 1;
+    game.level_data.game_time += 1;
     game.tick_hopper(lp, (4, 200, 4));
     assert_eq!(cooldown_shown(game, lp), Some(7));
     // BlockDataAccessor.setData loads the merged tag: the cooldown it read

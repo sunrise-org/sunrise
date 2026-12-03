@@ -360,7 +360,7 @@ pub(crate) mod add_blocks_tests {
                         .iter()
                         .any(|slot| slot.0 == (1, 64, 1))
                 );
-                lp.common.lv.world.game_time = 100;
+                game.level_data.game_time = 100;
                 game.tick_vault(lp, (1, 64, 1)).unwrap();
                 let entity = lp.common.lv.world.block_entities.get(&(1, 64, 1)).unwrap();
                 let BlockEntity::Vault(vault) = entity else {

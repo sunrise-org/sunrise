@@ -43,6 +43,7 @@ fn a_reported_move_through_a_shulker_is_moved_wrongly_and_one_that_stops_at_its_
     let mut next_entity = 2;
     let border = crate::worldborder::WorldBorder::default();
     let ctx = TickCtx {
+        game_time: 0,
         sea_level: 63,
         world: &mut world,
         entities: &[],
@@ -105,6 +106,7 @@ fn with_rig(test: impl FnOnce(&mut Hub, &mut TickCtx)) {
     let mut next_entity = 2;
     let border = crate::worldborder::WorldBorder::default();
     let mut ctx = TickCtx {
+        game_time: 0,
         sea_level: 63,
         world: &mut world,
         entities: &[],

@@ -425,6 +425,7 @@ impl StandaloneGeometry {
                 crate::game::client_side::minecarts_client::with_default_scene(
                     gui,
                     world,
+                    0,
                     false,
                     |scene| {
                         renderer.render_state(scene, id.0, Mat4::IDENTITY, 0, &mut special_scratch);
@@ -2097,7 +2098,7 @@ impl crate::game::ClientGame<'_> {
                 frame_cam,
                 eye,
                 partial,
-                lp.common.lv.world.game_time,
+                self.level_data.game_time,
                 anim,
                 oit,
                 &[],
@@ -2108,7 +2109,7 @@ impl crate::game::ClientGame<'_> {
             &owned,
             eye,
             partial,
-            lp.common.lv.world.game_time,
+            self.level_data.game_time,
             anim,
             oit,
             &[],
@@ -2252,7 +2253,7 @@ impl crate::game::ClientGame<'_> {
         if blocks.peek().is_none() {
             let mut kept = self.client.kept_block_entities.borrow_mut();
             if !kept.entries.is_empty() {
-                let now = explicit_view.map_or(lp.common.lv.world.game_time, |view| view.game_time);
+                let now = explicit_view.map_or(self.level_data.game_time, |view| view.game_time);
                 kept.sweep(now);
             }
             return Vec::new();
@@ -5176,7 +5177,7 @@ pub mod tests {
                 game.clock.set_frozen(true);
                 frame(game, lp, 25, 50.0, false);
                 assert_eq!(game.animation_time(), 1.5);
-                lp.common.lv.world.game_time = 40;
+                game.level_data.game_time = 40;
                 game.handle_packet(
                     lp,
                     play::Clientbound::SetTime(play::SetTime {
@@ -5185,7 +5186,7 @@ pub mod tests {
                     }),
                 )
                 .unwrap();
-                assert_eq!(lp.common.lv.world.game_time, 0);
+                assert_eq!(game.level_data.game_time, 0);
                 assert_eq!(game.animation_time(), 1.5);
 
                 assert!(game.clock.start_step(1));

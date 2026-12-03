@@ -19,7 +19,7 @@ impl crate::game::ServerGame<'_> {
         attack: &sunrise_sim::health::Attack,
         armor_weapon: Option<sunrise_sim::health::ArmorWeapon>,
     ) -> sunrise_game_data::Result<sunrise_sim::health::BlockOutcome> {
-        let rules = lp.common.lv.world.health_rules;
+        let rules = self.level_data.health_rules;
         // One decision about the hit's causing entity for its three levels.
         let decision =
             crate::game::server_side::entity_server::causer_decision!(lp; self, attack.attacker);

@@ -268,7 +268,7 @@ pub(crate) mod effective_presence_tests {
             assert!(game.run_command(lp, "setblock 4 199 4 stone"));
             assert!(game.run_command(lp, "setblock 4 200 4 chest{Items:[{Slot:0b,id:\"minecraft:music_disc_cat\",count:1},{Slot:1b,id:\"minecraft:stone\",count:1},{Slot:2b,id:\"minecraft:stone\",count:1,components:{\"minecraft:jukebox_playable\":\"minecraft:cat\",\"minecraft:custom_data\":{h193:1}}},{Slot:3b,id:\"minecraft:music_disc_cat\",count:1,components:{\"!minecraft:jukebox_playable\":{},\"minecraft:custom_data\":{h193:1}}}]}"));
             assert!(game.run_command(lp, "scoreboard objectives add h193 dummy"));
-            let clock = lp.common.lv.world.game_time;
+            let clock = game.level_data.game_time;
             let sunrise_level::containers::BlockEntity::Chest(stacks) =
                 lp.common.lv.world.block_entities.get(&(4, 200, 4)).unwrap()
             else {
@@ -352,7 +352,7 @@ pub(crate) mod effective_presence_tests {
                 saved,
                 "read-only saved inventory"
             );
-            assert_eq!(lp.common.lv.world.game_time, clock, "zero actor ticks");
+            assert_eq!(game.level_data.game_time, clock, "zero actor ticks");
             assert!(lp.common.lv.world.loaded(4, 4));
             assert!(
                 failures.is_empty(),
@@ -454,7 +454,7 @@ pub(crate) mod fill_note_instrument_tests {
     fn ordinary_fill_normalizes_a_note_block_against_real_stone() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let clock = lp.common.lv.world.game_time;
+                let clock = game.level_data.game_time;
                 assert!(
                     lp.common.lv.world.chunks.contains_key(&(0, 0)),
                     "actual fill chunk is resident"
@@ -477,7 +477,7 @@ pub(crate) mod fill_note_instrument_tests {
                     lp,
                     "execute if block 4 200 4 note_block[note=0,powered=false]"
                 ));
-                assert_eq!(lp.common.lv.world.game_time, clock);
+                assert_eq!(game.level_data.game_time, clock);
             });
         });
     }
@@ -487,7 +487,7 @@ pub(crate) mod fill_note_instrument_tests {
     fn an_existing_default_state_does_not_skip_note_normalization() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let clock = lp.common.lv.world.game_time;
+                let clock = game.level_data.game_time;
                 assert!(game.run_command(lp, "setblock 4 200 4 note_block strict"));
                 assert_eq!(instrument(game, lp, 4, 4), "harp");
                 assert!(
@@ -495,7 +495,7 @@ pub(crate) mod fill_note_instrument_tests {
                     "valid fill changes existing harp to basedrum"
                 );
                 assert_eq!(instrument(game, lp, 4, 4), "basedrum");
-                assert_eq!(lp.common.lv.world.game_time, clock);
+                assert_eq!(game.level_data.game_time, clock);
             });
         });
     }
@@ -505,7 +505,7 @@ pub(crate) mod fill_note_instrument_tests {
     fn strict_explicit_and_filtered_out_inputs_keep_their_existing_contracts() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let clock = lp.common.lv.world.game_time;
+                let clock = game.level_data.game_time;
                 assert!(game.run_command(lp, "fill 4 200 4 4 200 4 note_block strict"));
                 assert_eq!(instrument(game, lp, 4, 4), "harp");
                 assert!(game.run_command(
@@ -530,7 +530,7 @@ pub(crate) mod fill_note_instrument_tests {
                     "fill 4 200 4 4 200 4 note_block[instrument=banjo] replace glass"
                 ));
                 assert_eq!(instrument(game, lp, 4, 4), "harp");
-                assert_eq!(lp.common.lv.world.game_time, clock);
+                assert_eq!(game.level_data.game_time, clock);
             });
         });
     }
@@ -565,7 +565,7 @@ pub(crate) mod item_damage_range_tests {
             assert!(game.run_command(lp, "scoreboard objectives add h195 dummy"));
             assert!(lp.common.lv.world.loaded(4, 4));
             assert!(game.run_command(lp, "execute if block 4 199 4 stone"));
-            let clock = lp.common.lv.world.game_time;
+            let clock = game.level_data.game_time;
             let stacks = match lp.common.lv.world.block_entities.get(&(4, 200, 4)).unwrap() {
                 sunrise_level::containers::BlockEntity::Chest(slots) => slots.clone(),
                 _ => panic!("actual loaded chest missing"),
@@ -700,7 +700,7 @@ pub(crate) mod item_damage_range_tests {
                 stacks.as_slice(),
                 "queries must leave the authoritative loaded stacks unchanged"
             );
-            assert_eq!(lp.common.lv.world.game_time, clock);
+            assert_eq!(game.level_data.game_time, clock);
             assert!(
                 mismatches.is_empty(),
                 "damage-only command predicate mismatches: {mismatches:#?}"
@@ -750,7 +750,7 @@ pub(crate) mod global_selector_order_tests {
             }
             assert!(game.run_command(lp, "fill 0 199 0 31 199 31 stone"));
             assert!(game.run_command(lp, "scoreboard objectives add h268 dummy"));
-            let clock = lp.common.lv.world.game_time;
+            let clock = game.level_data.game_time;
             let actors = [
                 ("pig", 41, [17.5, 200.0, 16.25]),
                 ("armor_stand", 7, [15.75, 200.0, 15.5]),
@@ -874,7 +874,7 @@ pub(crate) mod global_selector_order_tests {
                 old_spatial,
                 "unchanged spatial path within the scene"
             );
-            assert_eq!(lp.common.lv.world.game_time, clock);
+            assert_eq!(game.level_data.game_time, clock);
             for (target, (_, _, pos)) in targets.iter().zip(actors.iter()) {
                 assert_eq!(game.target_position(lp, *target), Some(*pos));
             }

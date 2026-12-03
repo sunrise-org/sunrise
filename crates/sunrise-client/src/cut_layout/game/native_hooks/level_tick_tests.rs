@@ -179,9 +179,9 @@ mod tests {
                     // Login alone is no tick, and neither is a level with no tick.
                     assert!(heard.lock().unwrap().is_empty());
 
-                    let before = lp.common.lv.world.game_time;
+                    let before = game.level_data.game_time;
                     game.tick_remote_level(lp).unwrap();
-                    let after = lp.common.lv.world.game_time;
+                    let after = game.level_data.game_time;
                     assert_eq!(after, before + 1, "the tick advanced the world's time");
                     assert_eq!(
                         *heard.lock().unwrap(),

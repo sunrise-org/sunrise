@@ -63,7 +63,14 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<mod_api::Difficulty> {
         let world = self.native_level_world(lp, level)?;
         let at = pos.map(f64::from);
-        Some(sunrise_gameplay_common::game::creatures::local_difficulty_in(world, at).into())
+        Some(
+            sunrise_gameplay_common::game::creatures::local_difficulty_in(
+                world,
+                self.common.level_data.health_rules,
+                at,
+            )
+            .into(),
+        )
     }
     /// Read a registered boolean game rule.
     pub(in crate::game) fn level_game_rule_bool(
@@ -271,6 +278,7 @@ impl crate::game::ServerGame<'_> {
             world_biomes!(self),
             self.common.res.behaviours(),
             Dim::from_id(level.dimension_id()),
+            self.common.level_data.game_time,
             BlockPos::new(pos[0], pos[1], pos[2]),
         ))
     }

@@ -65,7 +65,7 @@ fn actual_holder_detach_does_not_reaward_the_held_lead_criterion() {
     assert!(!lp.common.pl.adv_progress.has(ADV, CRITERION));
     // Actual modeled frog and player are authoritative; no replayed source tag.
     lp.common.lv.persist.raw.remove(&id);
-    let clock = lp.common.lv.world.game_time;
+    let clock = game.level_data.game_time;
     let target = || {
         Some(InteractTarget {
             id: id as i32,
@@ -93,7 +93,7 @@ fn actual_holder_detach_does_not_reaward_the_held_lead_criterion() {
     assert_eq!(game.held(&lp.common).unwrap().item.as_ref(), "minecraft:lead");
     assert_eq!(game.held(&lp.common).unwrap().count, 3);
     assert_eq!(game.level.player_uuid, Some([413, 0, 0, 1]));
-    assert_eq!(lp.common.lv.world.game_time, clock);
+    assert_eq!(game.level_data.game_time, clock);
     assert!(!lp.common.lv.persist.raw.contains_key(&id));
     assert!(
         !lp.common.pl.adv_progress.has(ADV, CRITERION),

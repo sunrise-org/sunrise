@@ -68,6 +68,8 @@ macro_rules! motion_world {
             assets: &$game.common.pack.assets,
             collision_binding: $game.common.collision,
             resources: $game.common.motion,
+            game_time: $game.common.level_data.game_time,
+            health_rules: $game.common.level_data.health_rules,
             health: &$game.common.health_resources,
             tag_items: Some(server_world_items!($game)),
             loop_context: &$game.common.loop_context,
@@ -415,7 +417,7 @@ impl crate::game::ServerGame<'_> {
                     sound,
                     particles,
                 } => {
-                    if lp.common.lv.world.game_time % 20 == 0 {
+                    if self.level_data.game_time % 20 == 0 {
                         self.as_player(lp, conn, |game, lp| {
                             game.trigger_honey_slide(lp, [pos.x, pos.y, pos.z])
                         });
@@ -490,7 +492,7 @@ impl crate::game::ServerGame<'_> {
             self.as_player(lp, conn, |game, lp| game.tick_mob_effects(lp));
             self.as_player(lp, conn, |game, lp| {
                 game.handle_shoulder_entities(lp);
-                let rules = lp.common.lv.world.health_rules;
+                let rules = game.level_data.health_rules;
                 let blocking = game.player_blocking_component(lp).is_some();
                 let Some(player) = lp.common.pl.player.as_mut() else {
                     return;
@@ -548,7 +550,7 @@ impl crate::game::ServerGame<'_> {
         }
         let in_wall = !sleeping && self.in_wall(lp, conn, at, dimensions);
         let events = self.as_player(lp, conn, |game, lp| {
-            let (rules, motion) = (lp.common.lv.world.health_rules, game.motion);
+            let (rules, motion) = (game.level_data.health_rules, game.motion);
             let health = &motion.health;
             let leather_boots = super::super::worn_boots::leather_boots(&lp.common.pl.armor);
             let freeze_immune = game.wears_freeze_immune(&lp.common);

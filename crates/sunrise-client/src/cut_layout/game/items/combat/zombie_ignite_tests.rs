@@ -39,7 +39,7 @@ fn blows(cases: &[Case]) -> Vec<(i32, f32)> {
     with_game(|g| {
         g.with_turn(|g, lp| {
             for &(kind, hand, burning, seed, landed, difficulty) in cases {
-                lp.common.lv.world.health_rules.difficulty = difficulty;
+                g.level_data.health_rules.difficulty = difficulty;
                 lp.common.lv.entities.mobs.clear();
                 // A whole player each blow: the earlier ones took health away.
                 lp.common.pl.player = Some(Box::new(PlayerMotion::new(

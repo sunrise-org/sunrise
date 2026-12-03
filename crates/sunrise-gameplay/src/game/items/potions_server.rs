@@ -893,7 +893,7 @@ impl crate::game::ServerGame<'_> {
             }
             action => action,
         };
-        let rules = lp.common.lv.world.health_rules;
+        let rules = self.level_data.health_rules;
         // An instant effect can land in a lent attack (a cloud's or a splash
         // potion's indirectMagic): its attacker is the source's causing entity.
         let causing = lp.pl.combat.0.attack().attacker;

@@ -116,7 +116,7 @@ fn a_hopper_inserted_item_updates_the_comparator_beside_the_pot() {
     tick(game, lp);
     assert_eq!(output(&*game, lp), 14, "63 items: lerpDiscrete(63/64, 0, 15)");
     for _ in 0..8 {
-        lp.common.lv.world.game_time += 1;
+        game.level_data.game_time += 1;
         game.tick_hopper(lp, hopper);
     }
     assert_eq!(saved_count(&*game, lp, pot), 64, "the hopper filled the pot");

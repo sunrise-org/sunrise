@@ -1305,7 +1305,7 @@ fn check_parked_guest_view(
         .unwrap()
         .last_hurt_by = Some((
         (1235, sunrise_game_data::text::Text::literal("zombie")),
-        lp.common.lv.world.game_time,
+        game.level_data.game_time,
     ));
     let n = GUEST_VIEW_LOANS.get();
     let parked = game.resume_guest_views(lp);
@@ -3365,7 +3365,7 @@ fn parked_guest_view_fields_match_full_turns() {
                         g.inventory[5] = Some(stack);
                     });
                 }),
-                ("expired attacker", |game, lp| {
+                ("expired attacker", |game, _lp| {
                     game.server
                         .lan
                         .as_mut()
@@ -3380,7 +3380,7 @@ fn parked_guest_view_fields_match_full_turns() {
                         .unwrap()
                         .last_hurt_by = Some((
                         (1234, sunrise_game_data::text::Text::literal("zombie")),
-                        lp.common.lv.world.game_time - 101,
+                        game.level_data.game_time - 101,
                     ));
                 }),
                 ("zero health", |game, _| {

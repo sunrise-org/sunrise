@@ -539,7 +539,7 @@ impl<'g> crate::game::ClientGame<'g> {
         let dimension = lp.common.lv.dim().id();
         let key = (
             self.client.frames,
-            lp.common.lv.world.game_time,
+            self.level_data.game_time,
             lp.common.lv.world.day_time,
             dimension,
         );
@@ -566,7 +566,7 @@ impl<'g> crate::game::ClientGame<'g> {
             });
         LevelState {
             dimension: dimension.to_owned(),
-            game_time: lp.common.lv.world.game_time,
+            game_time: self.level_data.game_time,
             sun_angle: sky.sun_angle,
             moon_phase: (lp.common.lv.world.day_time.div_euclid(24_000)).rem_euclid(8) as i32,
             respawn: lp.common.pl.spawn.map(|s| GlobalPos {

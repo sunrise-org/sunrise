@@ -383,6 +383,7 @@ pub(crate) fn enchant_particles(
         gateway_particles: &|_, _| 0,
         thundering: false,
         ultrawarm: false,
+        game_time: 0,
         block_parts: None,
     };
     for _ in 0..4096 {

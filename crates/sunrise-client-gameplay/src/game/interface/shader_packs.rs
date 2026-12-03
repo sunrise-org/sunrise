@@ -1544,7 +1544,7 @@ impl crate::game::ClientGame<'_> {
             cloud_height: sunrise_client::gfx::pack_uniforms::cloud_height(sky.cloud_height),
             // Vanilla's drift in float, times its 0.030000001F blocks a tick.
             cloud_time: sunrise_client::clouds::drift(
-                lp.common.lv.world.game_time,
+                self.level_data.game_time,
                 f64::from(partial),
                 self.client.client_pack.clouds.0,
             ) as f32

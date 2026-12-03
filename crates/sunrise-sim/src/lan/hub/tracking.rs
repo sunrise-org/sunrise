@@ -498,7 +498,7 @@ impl Hub {
         // (forceGameTimeSynchronization, no clocks).
         if self.ticks.is_multiple_of(20) {
             self.broadcast_level(&C::SetTime(play::SetTime {
-                game_time: world.game_time,
+                game_time: ctx.game_time,
                 clocks: Vec::new(),
             }));
         }
@@ -514,7 +514,7 @@ impl Hub {
                 .id("minecraft:world_clock", "minecraft:overworld")
                 .unwrap_or(0);
             self.broadcast_level(&C::SetTime(play::SetTime {
-                game_time: world.game_time,
+                game_time: ctx.game_time,
                 clocks: vec![play::ClockState {
                     clock: overworld,
                     total_ticks: day,
@@ -537,7 +537,7 @@ impl Hub {
                     && let Some(clock) = self.sync.id("minecraft:world_clock", &name)
                 {
                     self.broadcast_level(&C::SetTime(play::SetTime {
-                        game_time: world.game_time,
+                        game_time: ctx.game_time,
                         clocks: vec![play::ClockState {
                             clock,
                             total_ticks: total,

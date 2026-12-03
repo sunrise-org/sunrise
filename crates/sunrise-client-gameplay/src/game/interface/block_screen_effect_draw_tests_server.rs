@@ -27,6 +27,8 @@ pub(in crate::game) fn sample_eye_in_water(
         assets: &game.common.pack.assets,
         collision_binding: game.common.collision,
         resources: game.common.motion,
+        game_time: game.common.level_data.game_time,
+        health_rules: game.common.level_data.health_rules,
         health: &game.common.health_resources,
         loop_context: &game.common.loop_context,
         damage_hooks: &game.common.damage_hooks,

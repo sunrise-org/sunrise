@@ -90,7 +90,7 @@ pub(crate) mod live_dungeon_spawner_tests {
     fn a_registered_live_dungeon_keeps_its_real_selected_spawner() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-            let clock = lp.common.lv.world.game_time;
+            let clock = game.level_data.game_time;
             assert!(
                 game.res
                     .behaviours()
@@ -164,7 +164,7 @@ pub(crate) mod live_dungeon_spawner_tests {
             );
             assert!(game.run_command(lp, "execute if data block 8 200 8 SpawnData.entity.id"));
             assert!(game.run_command(lp, "execute if data block 24 200 24 {Delay:20s,SpawnData:{entity:{id:\"minecraft:zombie\"}}}"));
-            assert_eq!(lp.common.lv.world.game_time, clock);
+            assert_eq!(game.level_data.game_time, clock);
         });
         });
     }

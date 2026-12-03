@@ -118,7 +118,7 @@ impl crate::game::ServerGame<'_> {
             }
             ControlRequest::Simulation(reply) => {
                 let _ = reply.send(self.in_owner_level(lp, |g, lp| {
-                    json!({ "game_time": lp.common.lv.world.game_time, "projectiles": g.projectiles_status(&lp.common) })
+                    json!({ "game_time": g.level_data.game_time, "projectiles": g.projectiles_status(&lp.common) })
                 }));
             }
             ControlRequest::HoldServer { held, done } => {

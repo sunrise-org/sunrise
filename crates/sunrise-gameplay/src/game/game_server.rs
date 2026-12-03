@@ -533,10 +533,14 @@ impl crate::game::ServerGame<'_> {
             shapes,
             configured_levels,
             world,
+            game_time,
+            weather,
             streaming,
             save,
             locator,
         } = terrain.expect("opening a world prepares its terrain");
+        self.common.level_data.game_time = game_time;
+        self.common.level_data.weather = weather;
         let world_loading::PreparedWorld {
             save_root,
             level,
@@ -721,6 +725,7 @@ impl crate::game::ServerGame<'_> {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut level = sunrise_sim::health::DamageLevel::lent(
                 &lp.common.lv.world,
+                self.common.level_data.game_time,
                 self.common.pack.assets.registry,
                 &mut lent,
                 Some(server_world_items!(self)),
@@ -1449,7 +1454,7 @@ impl crate::game::ServerGame<'_> {
             .lv
             .tick_chunks
             .start_ticking(|(x, z)| levels.loaded_ticking(x, z) && ticking_chunk(world, x, z));
-        let time = lp.common.lv.world.game_time - 1;
+        let time = self.common.level_data.game_time - 1;
         for (x, z) in started {
             let pos = sunrise_core::position::ChunkPos::new(x, z);
             lp.common.lv.block_ticks.blocks.unpack_chunk(pos, time);
@@ -1467,8 +1472,8 @@ impl crate::game::ServerGame<'_> {
         self.common.level.difficulty = sunrise_sim::world_options::DIFFICULTIES
             [usize::from(self.common.ui.difficulty) & 3]
             .into();
-        self.common.level.time = lp.common.lv.world.game_time;
-        self.common.level.weather = lp.common.lv.world.weather;
+        self.common.level.time = self.common.level_data.game_time;
+        self.common.level.weather = self.common.level_data.weather;
         // level.dat holds the Overworld clock's total, whichever level is in place.
         self.common.level.day_time = self
             .common
@@ -1783,10 +1788,11 @@ impl crate::game::ServerGame<'_> {
                 .bool_at(sunrise_game_data::gamerules::vanilla::ADVANCE_WEATHER)
                 && self.weather_levels(lp, 1.0).0 > 0.2
             {
-                lp.common.lv.world.weather.raining = false;
-                lp.common.lv.world.weather.thundering = false;
-                lp.common.lv.world.weather.rain_time = 0;
-                lp.common.lv.world.weather.thunder_time = 0;
+                let weather = &mut self.common.level_data.weather;
+                weather.raining = false;
+                weather.thundering = false;
+                weather.rain_time = 0;
+                weather.thunder_time = 0;
             }
             if lp.common.pl.sleeping.is_some() {
                 self.wake_up(lp, false, false);
@@ -2743,6 +2749,8 @@ impl crate::game::ServerGame<'_> {
             environment,
             raining: rain > 0.2,
             thundering: thunder > 0.9,
+            game_time: self.common.level_data.game_time,
+            sculk_watched: &self.common.level_data.sculk_watched,
             enabled_features: self.common.level.enabled_features.as_arc(),
             player_box,
             guest_boxes,

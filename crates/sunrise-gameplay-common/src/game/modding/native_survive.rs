@@ -239,7 +239,7 @@ impl<'g, G: crate::game::SideGame<'g>> LevelAccess for SurvivalReadLevel<'_, 'g,
         &mut self.random
     }
     fn game_time(&self) -> i64 {
-        self.read.world().game_time
+        self.read.game.level_data.game_time
     }
     fn min_y(&self) -> i32 {
         self.read.world().shape.min_y

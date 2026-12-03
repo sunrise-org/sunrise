@@ -136,6 +136,8 @@ fn player_motion_values(game: &mut ServerGame<'_>, lp: &mut ServerTurn) -> (f32,
         assets: &game.common.pack.assets,
         collision_binding: game.common.collision,
         resources: game.common.motion,
+        game_time: game.common.level_data.game_time,
+        health_rules: game.common.level_data.health_rules,
         health: &game.common.health_resources,
         tag_items: Some(server_world_items!(game)),
         loop_context: &game.common.loop_context,
@@ -268,7 +270,7 @@ fn heals() {
         );
 
         // Peaceful regeneration (`Player.aiStep`): one health every 20 ticks.
-        let mut rules = lp.common.lv.world.health_rules;
+        let mut rules = game.level_data.health_rules;
         rules.difficulty = sunrise_world::food::Difficulty::Peaceful;
         rules.natural_regeneration = true;
         add(game, lp, 7, "minecraft:speed", 300, 0);

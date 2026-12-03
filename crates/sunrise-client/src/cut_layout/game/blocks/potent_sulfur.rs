@@ -95,7 +95,7 @@ pub(crate) mod pass_tests {
                 for x in [1, 33] {
                     lp.common.lv.world.set(x, 64, 1, water).unwrap();
                 }
-                lp.common.lv.world.game_time = 10;
+                game.level_data.game_time = 10;
                 let kind = game
                     .res
                     .mob_types()

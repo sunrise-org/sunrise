@@ -89,7 +89,7 @@ pub(in crate::game) mod connected_advancement_save_tests {
 
             assert!(host.owner.is_none());
             assert_ne!(game.level.player_uuid, Some([0, 0, 0, 1]));
-            let start_clock = lp.common.lv.world.game_time;
+            let start_clock = game.level_data.game_time;
             let reload = command(game, lp, "reload");
             assert!(
                 reload
@@ -166,7 +166,7 @@ pub(in crate::game) mod connected_advancement_save_tests {
                     "actual save-success receipt"
                 );
                 assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].uuid, 1);
-                assert_eq!(lp.common.lv.world.game_time, start_clock);
+                assert_eq!(game.level_data.game_time, start_clock);
                 let raw = fs::read_to_string(&path).unwrap();
                 println!("phase={phase} connected_uuid=1 command={save} file={raw}");
                 let saved: serde_json::Value = serde_json::from_str(&raw).unwrap();

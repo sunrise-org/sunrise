@@ -974,6 +974,7 @@ impl crate::game::ClientGame<'_> {
                 gateway_particles: &gateway_particles,
                 thundering,
                 ultrawarm,
+                game_time: self.level_data.game_time,
                 block_parts: parts
                     .then_some(&Self::animate_part_listens as &dyn Fn(BlockStateId) -> bool),
             };
@@ -1159,9 +1160,9 @@ impl crate::game::ClientGame<'_> {
     /// The ticks the frame shows (animated textures, the HUD, a shader pack's clock): the
     /// client's, or under `SUNRISE_STILL` (`FixedStep::still`) the world's game time, which
     /// moves only while the world runs.
-    pub(in crate::game) fn visual_ticks(&self, lp: &crate::game::ClientTurn) -> u64 {
+    pub(in crate::game) fn visual_ticks(&self, _lp: &crate::game::ClientTurn) -> u64 {
         if self.common.clock.still() {
-            lp.common.lv.world.game_time.max(0) as u64
+            self.level_data.game_time.max(0) as u64
         } else {
             self.common.ticks
         }
@@ -1204,7 +1205,7 @@ impl crate::game::ClientGame<'_> {
             .unwrap_or_else(|| sunrise_level::environment::Frame {
                 rain,
                 thunder,
-                game_time: lp.common.lv.world.game_time,
+                game_time: self.level_data.game_time,
                 day_time,
                 ..Default::default()
             });
@@ -1236,7 +1237,7 @@ pub(in crate::game::client_side) fn tick_client_weather_effects(
         game.native_tick_weather_effects(
             lp,
             lp.common.lv.dim().id(),
-            lp.common.lv.world.game_time,
+            game.level_data.game_time,
             cam_pos,
             rain,
             &mut canceled,
@@ -1258,7 +1259,7 @@ pub(in crate::game::client_side) fn tick_client_weather_effects(
     let biome_zoom = game.client.streaming.biome_zoom;
     let weather_block = cam_pos.map(|v| v.floor() as i32);
     // ClientLevel.tickWeatherEffects: rain splashes around the camera, and the rain sound.
-    let mut random = LegacyRandom::new(lp.common.lv.world.game_time.wrapping_mul(312_987_231));
+    let mut random = LegacyRandom::new(game.level_data.game_time.wrapping_mul(312_987_231));
     let radius = game.client.settings.weather_radius;
     let diameter = 2 * radius + 1;
     let count = (0.225 * (diameter * diameter) as f32 * rain * rain) as i32

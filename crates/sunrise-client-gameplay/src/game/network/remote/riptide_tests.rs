@@ -38,8 +38,12 @@ pub fn arena<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
         lp.common.lv.world.set(4, 64, 4, water).unwrap();
         lp.common.lv.world.set(4, 66, 4, stone).unwrap();
     }
-    lp.common.lv.world.weather.raining = true;
-    lp.common.lv.world.weather.settle_levels();
+    game.level_data.weather.raining = true;
+    lp.common
+        .lv
+        .world
+        .weather
+        .settle_levels(&game.level_data.weather);
 }
 
 pub fn server_to_client(

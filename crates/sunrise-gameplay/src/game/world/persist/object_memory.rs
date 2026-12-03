@@ -675,14 +675,13 @@ impl crate::game::ServerGame<'_> {
         self.resolve_loaded_profession(&mut m);
         entity_nbt::read_mob_variants(&mut m, &tag, self.world_variants());
         if sunrise_sim::mobs::camel::is_camel(m.species()) {
-            sunrise_sim::mobs::camel::finish_load(&mut m, lp.common.lv.world.game_time);
+            sunrise_sim::mobs::camel::finish_load(&mut m, self.level_data.game_time);
         }
         // `NeutralMob.readPersistentAngerSaveData`: the anger runs until its
         // end time, and the mob is angry at the target again, through
         // `Mob.setTarget` -> `asValidTarget`: a player the golem cannot attack
         // (`IronGolem.canAttack`) comes back as no target.
-        m.extra.anger =
-            sunrise_sim::mobs::anger_left(m.extra.anger_end, lp.common.lv.world.game_time);
+        m.extra.anger = sunrise_sim::mobs::anger_left(m.extra.anger_end, self.level_data.game_time);
         let anger_uuid = match tag.get("angry_at") {
             Some(Tag::IntArray(words)) if words.len() == 4 => {
                 Some([words[0], words[1], words[2], words[3]])
@@ -1116,11 +1115,11 @@ impl crate::game::ServerGame<'_> {
         // the target is the entity the mob is angry at (`settle_anger_end`).
         let anger = self.mob_at(lp, object).extra.anger;
         if sunrise_sim::mobs::persistent_anger(self.mob_at(lp, object).species()) {
-            let game_time = lp.common.lv.world.game_time;
+            let game_time = self.level_data.game_time;
             sunrise_sim::mobs::settle_anger_end(self.mob_at_mut(lp, object), game_time);
         } else {
             self.mob_at_mut(lp, object).extra.anger_end = if anger > 0 {
-                lp.common.lv.world.game_time + i64::from(anger)
+                self.level_data.game_time + i64::from(anger)
             } else {
                 -1
             };
@@ -1205,7 +1204,7 @@ impl crate::game::ServerGame<'_> {
             self.common.res.items(),
             entity_nbt::MobSave {
                 include_id,
-                game_time: lp.common.lv.world.game_time,
+                game_time: self.level_data.game_time,
                 variants: Some(self.world_variants()),
             },
         );

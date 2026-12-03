@@ -981,7 +981,7 @@ impl crate::game::ServerGame<'_> {
         ctx: &Context,
     ) -> R<i32> {
         if id == "time.query.gametime" {
-            let t = lp.common.lv.world.game_time;
+            let t = self.level_data.game_time;
             self.feedback_unbroadcast(lp, Text::tr("commands.time.query.gametime", &[&t]));
             return Ok((t % i64::from(i32::MAX)) as i32);
         }

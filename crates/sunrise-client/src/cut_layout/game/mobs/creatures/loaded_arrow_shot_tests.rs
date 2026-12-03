@@ -258,7 +258,7 @@ pub(crate) fn natural(kind: &str) {
             "crossbow"=>assert!(game.run_command(lp, "item replace entity @s weapon.mainhand with crossbow[charged_projectiles=[{id:\"minecraft:arrow\",count:1}]]")),
             _=>{}
         }
-        let clock = lp.common.lv.world.game_time;
+        let clock = game.level_data.game_time;
         start_events();
         match kind {
             "bow" => {
@@ -307,7 +307,7 @@ pub(crate) fn natural(kind: &str) {
         let second = take_shots();
         stop_events();
         assert_eq!(
-            lp.common.lv.world.game_time, clock,
+            game.level_data.game_time, clock,
             "fixture directly invokes actual projectile ticks; runtime clocks independently admitted"
         );
         println!("H114_RNG {kind} {}", lp.common.lv.world.random.next_long());

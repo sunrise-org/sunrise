@@ -80,7 +80,7 @@ pub(crate) mod pumpkin_equippable_use_tests {
             guest.selected = 0;
             guest.permission = 2;
             game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-            let clock = lp.common.lv.world.game_time;
+            let clock = game.level_data.game_time;
             let eq = "minecraft:equippable={slot:\"head\"}";
             let marker = "minecraft:custom_data={h207:207}";
             let helmet = "minecraft:diamond_helmet[minecraft:custom_data={old:1}]";
@@ -120,7 +120,7 @@ pub(crate) mod pumpkin_equippable_use_tests {
             let sequence = 207 + i as i32;
             game.lan_guest_packet(lp, 2, Serverbound::UseItem(UseItem { hand: 0, yaw: 0.0, pitch: 0.0, sequence }));
             assert!(game.server.lan.as_ref().unwrap().hub.guest(2).unwrap().ack_up_to.get() >= sequence);
-            game.as_player(lp, 2, |_g, lp| {
+            game.as_player(lp, 2, |g, lp| {
                 let mut expected_inventory = before.0.clone();
                 let mut expected_armor = before.1.clone();
                 if changed {
@@ -133,7 +133,7 @@ pub(crate) mod pumpkin_equippable_use_tests {
                 if lp.common.pl.inventory != expected_inventory || lp.common.pl.armor != expected_armor {
                     failures.push((label, lp.common.pl.inventory.clone(), lp.common.pl.armor.clone()));
                 }
-                assert_eq!(lp.common.lv.world.game_time, clock);
+                assert_eq!(g.level_data.game_time, clock);
             }).unwrap();
         }
             assert!(
@@ -236,7 +236,7 @@ pub(crate) mod stand_lodestone_inventory_tick_tests {
             &*game.res.facts().get(lp.common.lv.world.block(12, 200, 12)).name,
             "minecraft:air"
         );
-        lp.common.lv.world.game_time += 1;
+        game.level_data.game_time += 1;
         game.tick_lodestone_compasses(lp);
         for slot in [0, sunrise_gameplay::game::shield::OFFHAND_SLOT] {
             assert!(
@@ -473,7 +473,7 @@ pub(crate) mod postbaseline_lodestone_controls {
         let dimension = lp.common.lv.dim();
         let chunks: std::collections::HashSet<_> = lp.common.lv.world.chunks.keys().copied().collect();
         assert!(game.run_command(lp, "setblock 12 200 12 air"));
-        lp.common.lv.world.game_time += 1;
+        game.level_data.game_time += 1;
         game.tick_armor_stands(lp).unwrap();
         assert!(
             !lp.common.lv

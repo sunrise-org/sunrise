@@ -256,7 +256,7 @@ impl crate::game::ServerGame<'_> {
                 Arc::make_mut(section).light = sunrise_level::chunk::Light::Uniform(packed);
             }
         }
-        lp.common.lv.world.game_time = case["time"].as_i64().unwrap_or(0);
+        self.level_data.game_time = case["time"].as_i64().unwrap_or(0);
         // The level's build range follows its dimension, as `enter_dimension` sets it.
         lp.common.lv.world.shape = lp.common.lv.dim().shape();
         // The oracle level's clock stands at day time 6000.
@@ -583,7 +583,7 @@ impl crate::game::ServerGame<'_> {
         // (`VanillaBlockUpdateOracle.build`) and `fixture_reset` loads -2..=2, so this window
         // lists every tick either side can hold.
         if case["pending"].as_bool().unwrap_or(false) {
-            let time = lp.common.lv.world.game_time;
+            let time = self.level_data.game_time;
             let table = &self.common.res.behaviours().table;
             let mut rows = Vec::new();
             for x in -3..=3 {

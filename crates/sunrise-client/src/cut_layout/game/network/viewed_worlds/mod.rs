@@ -483,7 +483,7 @@ pub(crate) mod tests {
         let mut game = client(&mut resources);
         game.with_here(|game, lp| {
             game.handle_packet(lp, column(0, 0)).unwrap();
-            let (game_time, day_time) = (lp.common.lv.world.game_time, lp.common.lv.world.day_time);
+            let (game_time, day_time) = (game.level_data.game_time, lp.common.lv.world.day_time);
             game.handle_packet(lp, open(1, "minecraft:the_nether"))
                 .unwrap();
             let time = C::SetTime(play::SetTime {
@@ -497,14 +497,15 @@ pub(crate) mod tests {
             game.handle_packet(lp, run(1, &[column(1, 0), time, rain]))
                 .unwrap();
             let nether = viewed(game, 1).unwrap();
-            assert_eq!(nether.game_time, 24_000);
-            assert!(nether.weather.raining);
+            let level = game.client.remote.as_ref().unwrap().viewed.get(1).unwrap();
+            assert_eq!(level.game_time, 24_000);
+            assert!(level.weather.raining);
             assert!(nether.chunks.contains_key(&(1, 0)));
             assert_eq!(lp.common.lv.world.chunks.len(), 1);
             assert!(!lp.common.lv.world.chunks.contains_key(&(1, 0)));
-            assert_eq!(lp.common.lv.world.game_time, game_time);
+            assert_eq!(game.level_data.game_time, game_time);
             assert_eq!(lp.common.lv.world.day_time, day_time);
-            assert!(!lp.common.lv.world.weather.raining);
+            assert!(!game.level_data.weather.raining);
             assert_eq!(
                 game.client.remote.as_ref().unwrap().level,
                 "minecraft:overworld"
@@ -700,7 +701,7 @@ pub(crate) mod tests {
                             ((false, 0.0, 0.5), &[]),
                         ];
                         for ((shared_rain, rain, thunder), expected) in ticks {
-                            lp.common.lv.world.weather.raining = shared_rain;
+                            server.level_data.weather.raining = shared_rain;
                             lp.common.lv.world.weather.set_levels(rain, thunder);
                             let _ = hub.tick_level(&mut server.server_ctx(lp), None);
                             deliver_viewer_packets(game, lp2);
@@ -724,7 +725,7 @@ pub(crate) mod tests {
                         assert!(hub.guests.iter().all(|guest| guest.dimension != CLEARED));
                         hub.set_viewed_areas(12, "test:portal", vec![area(CLEARED)])
                             .unwrap();
-                        lp.common.lv.world.weather.raining = true;
+                        server.level_data.weather.raining = true;
                         let level = server.level(lp, lp.common.lv.dim().id()).unwrap();
                         assert!(level.set_weather_levels(&mut sunrise_gameplay::game::server_side::ServerAt { g: server, lp }, 0.75, 0.5));
                         assert!(hub.viewed_pass(&mut server.server_ctx(lp)));
@@ -744,7 +745,7 @@ pub(crate) mod tests {
                         // Clear the destination with the shared flag still set, then travel
                         // without another viewed pass or an ordinary level sync.
                         assert!(level.set_weather_levels(&mut sunrise_gameplay::game::server_side::ServerAt { g: server, lp }, 0.0, 0.0));
-                        assert!(lp.common.lv.world.weather.raining);
+                        assert!(server.level_data.weather.raining);
                         let ctx = server.server_ctx(lp);
                         let change =
                             hub.begin_level_change(0, [0.5, 64.0, 0.5], 0.0, None, 0, &ctx);
@@ -753,8 +754,8 @@ pub(crate) mod tests {
                         let remote = game.client.remote.as_ref().unwrap();
                         assert_eq!(remote.level, CLEARED);
                         assert_eq!(remote.viewed.slot_of(VIEWED), Some(slot));
+                        assert!(!game.level_data.weather.raining);
                         let dry = &lp2.common.lv.world.weather;
-                        assert!(!dry.raining);
                         assert_eq!(dry.rain_level, (0.0, 0.0));
                         assert_eq!(dry.thunder_level, (0.0, 0.0));
                     });});

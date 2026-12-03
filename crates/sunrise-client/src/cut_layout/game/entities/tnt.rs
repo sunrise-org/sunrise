@@ -381,7 +381,7 @@ pub(crate) mod tests {
         lp.common.lv.entities.tnts[0].owner = Some(Who::Mob(pig));
         let before = lp.common.lv.entities.tnts[0].clone();
         let next_id = game.server.next_entity;
-        let clock = lp.common.lv.world.game_time;
+        let clock = game.level_data.game_time;
         assert!(before.core.join.is_joined());
         let reference = Target::Tnt(id);
         let saved_before = game.command_target_nbt(lp, reference).unwrap();
@@ -415,7 +415,7 @@ pub(crate) mod tests {
         assert_eq!(live.guest, before.guest);
         assert_eq!(live.power, before.power);
         assert_eq!(live.no_gravity, before.no_gravity);
-        assert_eq!(lp.common.lv.world.game_time, clock);
+        assert_eq!(game.level_data.game_time, clock);
         assert_eq!(lp.common.lv.persist.uuid_of(id), Some([89, 0, 0, 1]));
         let saved = game.command_target_nbt(lp, reference).unwrap();
         assert_eq!(saved.get("fuse"), Some(&Tag::Short(60)));

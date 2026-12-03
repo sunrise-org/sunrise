@@ -508,7 +508,7 @@ pub(crate) mod random_chance_command_tests {
         let id = game.load_mob(lp, tag, None).unwrap();
         assert_eq!(lp.common.lv.persist.uuids.get(&id), Some(&[122, 0, 0, 1]));
         assert_eq!(game.entity_view_of(lp, Target::Mob(id)).kind, "minecraft:pig");
-        let clock = lp.common.lv.world.game_time;
+        let clock = game.level_data.game_time;
         assert!(game.run_command(lp, "execute as 0000007a-0000-0000-0000-000000000001 if predicate h122:pig run scoreboard players set identity h122 1"));
         assert_eq!(game.score.board.score("identity", "h122").unwrap().value, 1);
         for row in &rows {
@@ -538,7 +538,7 @@ pub(crate) mod random_chance_command_tests {
                 .collect();
             assert_eq!(continuation, expected, "actual world RNG {row}");
         }
-        assert_eq!(lp.common.lv.world.game_time, clock);
+        assert_eq!(game.level_data.game_time, clock);
         std::fs::remove_dir_all(dir).unwrap();});
     }
 }
@@ -577,7 +577,7 @@ pub(crate) mod custom_data_equipment_tests {
                 .unwrap();
             assert!(game.run_command(lp, "forceload add 0 0"));
             assert!(game.run_command(lp, "fill 0 199 0 15 199 15 stone"));
-            let clock = lp.common.lv.world.game_time;
+            let clock = game.level_data.game_time;
             let rich = r#"{h289:1b,nested:{k:7,extra:9},entries:[{k:1b,extra:2b},{k:2b}],wide:9007199254740993L,spare:"keep"}"#;
             let mut failures = Vec::new();
             for (i, data) in [(1, Some(rich)), (2, None)] {
@@ -687,7 +687,7 @@ pub(crate) mod custom_data_equipment_tests {
                 }
                 // Existing non-equipment views are unprojected and retain unsupported legacy behavior.
                 assert!(game.loot_item_filter(lp, &item_predicate("{h289:99b}"), &stack));
-                assert_eq!(lp.common.lv.world.game_time, clock, "zero observation ticks");
+                assert_eq!(game.level_data.game_time, clock, "zero observation ticks");
             }
             assert!(
                 failures.is_empty(),
@@ -765,7 +765,7 @@ pub(crate) mod movement_predicate_tests {
         game.reload_datapacks(lp, false, &[]).unwrap();
         assert!(game.run_command(lp, "scoreboard objectives add motion dummy"));
         assert!(game.run_command(lp, "execute if predicate motion:always"));
-        let clock = lp.common.lv.world.game_time;
+        let clock = game.level_data.game_time;
         let actor = "000002a1-0000-0000-0000-000000000001";
         assert!(game.run_command(lp, "summon pig 4.5 200 4.5 {UUID:[I;673,0,0,1],NoAI:1b,NoGravity:1b,Health:10f,Motion:[0d,0d,0d]}"));
         assert!(game.run_command(lp, &format!("execute as {actor} if entity @s[type=pig,nbt={{UUID:[I;673,0,0,1],Health:10f,Pos:[4.5d,200d,4.5d],Motion:[0d,0d,0d],NoAI:1b,NoGravity:1b}}]")));
@@ -815,7 +815,7 @@ pub(crate) mod movement_predicate_tests {
                 }
             }
         }
-        assert_eq!(lp.common.lv.world.game_time, clock, "zero observation ticks");
+        assert_eq!(game.level_data.game_time, clock, "zero observation ticks");
         assert!(
             failures.is_empty(),
             "actual movement predicate mismatches: {failures:?}"

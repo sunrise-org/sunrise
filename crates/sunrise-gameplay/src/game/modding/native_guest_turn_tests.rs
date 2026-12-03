@@ -331,7 +331,7 @@ fn a_guests_first_and_respawned_turns_start_from_fresh_values() {
 fn a_guests_combat_record_lives_in_its_boxes() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            let at = lp.common.lv.world.game_time;
+            let at = game.level_data.game_time;
             assert!(game.guest_combat_record(lp, 12).is_none());
             game.as_player(lp, 12, |game, lp| {
                 assert!(game.guest_combat_record(lp, 12).is_some());

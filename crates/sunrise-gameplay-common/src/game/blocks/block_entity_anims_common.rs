@@ -43,7 +43,7 @@ impl crate::game::CommonGame<'_> {
         lp: &mut crate::game::CommonTurn,
         pos: Pos,
     ) -> bool {
-        let time = lp.lv.world.game_time;
+        let time = self.level_data.game_time;
         match lp.lv.world.block_entities.get_mut(&pos) {
             Some(BlockEntity::PotentSulfur(sulfur)) => {
                 sulfur.eruption_tick = time;

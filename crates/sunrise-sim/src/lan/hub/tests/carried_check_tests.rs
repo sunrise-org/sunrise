@@ -164,6 +164,7 @@ impl<'a> Guestside<'a> {
         }
         let mut next = 2;
         let mut ctx = TickCtx {
+            game_time: 0,
             sea_level: 63,
             world: &mut self.world,
             entities: &[],
@@ -1291,6 +1292,7 @@ fn a_carried_guests_settle_asks_a_part_about_the_guest() {
     let id = side.hub.guests[0].entity_id;
     let mut next = 2;
     let ctx = TickCtx {
+        game_time: 0,
         sea_level: 63,
         world: &mut side.world,
         entities: &[],

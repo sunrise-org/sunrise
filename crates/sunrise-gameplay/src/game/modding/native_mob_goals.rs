@@ -289,6 +289,7 @@ impl crate::game::ServerGame<'_> {
                 let removed = {
                     let mut level = sunrise_sim::health::DamageLevel::lent(
                         &lp.common.lv.world,
+                        game.common.level_data.game_time,
                         game.common.pack.assets.registry,
                         &mut lent,
                         Some(world_items!(game)),

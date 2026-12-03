@@ -339,7 +339,7 @@ fn sting(
         .unwrap()
         .extra
         .size = 2;
-    lp.common.lv.world.game_time += 1;
+    game.level_data.game_time += 1;
     game.tick_mobs(lp).unwrap();
     assert_caused(seen, cow, fish, 3.0, None);
 }

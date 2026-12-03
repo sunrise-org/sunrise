@@ -125,7 +125,7 @@ impl crate::game::ClientGame<'_> {
             (
                 (
                     lp.common.lv.dim().id(),
-                    lp.common.lv.world.game_time,
+                    self.level_data.game_time,
                     lp.common.lv.world.day_time
                 ),
                 (lp.common.lv.world.revision, lp.common.lv.world.chunks.len()),

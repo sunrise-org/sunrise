@@ -501,6 +501,7 @@ mod tests {
                     let hit = sunrise_gameplay_common::game::native_hooks::HitLevel(
                         sunrise_sim::health::DamageLevel::of(
                             &mut lp.common.lv.world,
+                            common.level_data.game_time,
                             common.pack.assets.registry,
                             Some(items),
                             Some(&common.pack.block_registries),
@@ -531,6 +532,7 @@ mod tests {
                     let hit = sunrise_gameplay_common::game::native_hooks::HitLevel(
                         sunrise_sim::health::DamageLevel::of(
                             &mut lp.common.lv.world,
+                            game.common.level_data.game_time,
                             game.common.pack.assets.registry,
                             None,
                             None,

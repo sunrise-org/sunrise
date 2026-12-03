@@ -818,7 +818,7 @@ pub(crate) mod builtin_component_delivery_tests {
             guest.selected = 1;
             guest.permission = 2;
             game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-            let clock = lp.common.lv.world.game_time;
+            let clock = game.level_data.game_time;
             let root =
                 std::path::PathBuf::from(std::env::var_os("SUNRISE_TEST_RESOURCES").unwrap());
             let registries: serde_json::Value =
@@ -974,7 +974,7 @@ pub(crate) mod builtin_component_delivery_tests {
                         .position,
                     [8.5, 200.0, 8.5]
                 );
-                assert_eq!(lp.common.lv.world.game_time, clock);
+                assert_eq!(game.level_data.game_time, clock);
             }
             assert!(
                 failures.is_empty(),
@@ -1041,7 +1041,7 @@ pub(crate) mod registered_slot_source_preservation_tests {
         );
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {let before = game.block_entity_nbt(lp, [0, 100, 0]).unwrap();
-        let clock = lp.common.lv.world.game_time;
+        let clock = game.level_data.game_time;
         count(game, lp, 3); // Higher-priority pack overrides the same id.
         std::fs::write(&file, r#"{"type":"minecraft:limit_slots","limit":2,"slot_source":{"type":"minecraft:slot_range","slots":"container.*"}}"#).unwrap();
         count(game, lp, 3); // Disk edits do not change the loaded snapshot.
@@ -1056,7 +1056,7 @@ pub(crate) mod registered_slot_source_preservation_tests {
         count(game, lp, 2); // A refused reload keeps the loaded data (ReloadableServerRegistries).
         assert!(!game.run_command(lp, "execute if slots block 0 100 0 first_three"));
         assert_eq!(game.block_entity_nbt(lp, [0, 100, 0]).as_ref(), Some(&before));
-        assert_eq!(lp.common.lv.world.game_time, clock);});
+        assert_eq!(game.level_data.game_time, clock);});
     }
     /// SlotSources.CODEC is a holder codec: a quoted id is the same reference
     /// as an unquoted one, and so is a group's single quoted term.
@@ -1073,7 +1073,7 @@ pub(crate) mod registered_slot_source_preservation_tests {
         );
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {let before = game.block_entity_nbt(lp, [0, 100, 0]).unwrap();
-        let clock = lp.common.lv.world.game_time;
+        let clock = game.level_data.game_time;
         count(game, lp, 3);
         for source in [
             r#""parity:first_three""#,
@@ -1102,7 +1102,7 @@ pub(crate) mod registered_slot_source_preservation_tests {
             );
         }
         assert_eq!(game.block_entity_nbt(lp, [0, 100, 0]).as_ref(), Some(&before));
-        assert_eq!(lp.common.lv.world.game_time, clock);});
+        assert_eq!(game.level_data.game_time, clock);});
     }
     /// `Codec.INT` gives `limit:1b` and `limit:2.5d` their `Number.intValue()`:
     /// a read counts that many slots and a write changes that many.

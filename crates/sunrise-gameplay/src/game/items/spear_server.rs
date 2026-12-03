@@ -181,7 +181,7 @@ impl crate::game::ServerGame<'_> {
         let look = Vec3::new(look[0], look[1], look[2]);
         let movement = self.known_player_movement(lp);
         let attacker_speed = look.dot(movement.scale(20.0));
-        let now = lp.common.lv.world.game_time;
+        let now = self.level_data.game_time;
         let actor = lp.pl.lan_acting;
         let mut affected = false;
         let mut last_mob = None;

@@ -100,7 +100,7 @@ pub(crate) fn run_discarded_mob_leaves_selectors_and_saves_while_frozen() {
     assert_eq!(saved.values().map(Vec::len).sum::<usize>(), 2);
     let before_save = saved.values().any(|tags| !tags.is_empty());
     let health = lp.common.lv.entities.mobs[0].health;
-    let world_time = lp.common.lv.world.game_time;
+    let world_time = game.level_data.game_time;
     assert!(!game.entity_discard(lp, mod_api::EntityRef::new(
         mod_api::WorldEpoch::new(u64::MAX),
         42
@@ -113,7 +113,7 @@ pub(crate) fn run_discarded_mob_leaves_selectors_and_saves_while_frozen() {
         game.native_lifecycle.epoch().unwrap(),
         42
     )));
-    assert_eq!(lp.common.lv.world.game_time, world_time);
+    assert_eq!(game.level_data.game_time, world_time);
     assert_eq!(
         lp.common.lv.entities.mobs[0].health, health,
         "discard is not lethal damage"

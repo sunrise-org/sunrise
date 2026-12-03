@@ -37,8 +37,10 @@ pub(crate) mod player_status_tests {
                 }
             }
         }
-        lp.lv.world.weather.raining = raining;
-        lp.lv.world.weather.settle_levels();
+        game.level_data.weather.raining = raining;
+        let target = |on: bool| if on { 1.0 } else { 0.0 };
+        let thunder = target(game.level_data.weather.thundering);
+        lp.lv.world.weather.set_levels(target(raining), thunder);
     }
 
     use sunrise_level::{chunk::Chunk, effects::EffectInstance};

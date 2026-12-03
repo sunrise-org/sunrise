@@ -17,6 +17,7 @@ fn players_receive_another_players_initial_main_hand_and_changes() {
     let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
     let mut next_entity = 3;
     let mut ctx = TickCtx {
+        game_time: 0,
         sea_level: 63,
         world: &mut world,
         entities: &[],

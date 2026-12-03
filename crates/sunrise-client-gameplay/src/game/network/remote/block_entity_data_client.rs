@@ -168,7 +168,7 @@ impl crate::game::ClientGame<'_> {
                 // PotentSulfurBlockEntity.setLevel: the eruption clock starts as it joins the
                 // level, not at its first tick.
                 if let BlockEntity::PotentSulfur(sulfur) = &mut entity {
-                    sulfur.eruption_tick = lp.common.lv.world.game_time;
+                    sulfur.eruption_tick = self.level_data.game_time;
                 }
                 let same = lp
                     .common

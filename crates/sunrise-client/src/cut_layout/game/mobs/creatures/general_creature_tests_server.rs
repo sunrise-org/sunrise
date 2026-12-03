@@ -131,6 +131,8 @@ fn ender_pearl_clears_impulse_before_next_fall() {
             assets: &common.pack.assets,
             collision_binding: common.collision,
             resources: common.motion,
+            game_time: common.level_data.game_time,
+            health_rules: common.level_data.health_rules,
             health: &common.health_resources,
             tag_items: Some(common.res.items()),
             loop_context: &common.loop_context,

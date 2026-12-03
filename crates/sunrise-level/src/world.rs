@@ -136,7 +136,6 @@ pub struct World {
     pub(crate) proto_light_support: crate::fast_hash::FxHashMap<(i32, i32), SectionMask>,
     pub random: LevelRandom,
     pub revision: u64,
-    pub health_rules: HealthRules,
     pub air: BlockStateId,
     /// Sections whose geometry changed and need remeshing.
     pub dirty_sections: DirtySections,
@@ -167,25 +166,16 @@ pub struct World {
     /// (the game's carrier transfers). Empty, one load, when no
     /// operation is in flight.
     pub carrier_fences: crate::carrier_fences::Fences,
-    /// Whether the world's `data/` folder already existed when the
-    /// world opened — the carrier store's first-use gate. Captured at
-    /// open, not at transfer time, so a folder created this session
-    /// (by the first save, say) cannot pass for an old one.
-    pub carrier_data_existed_at_open: bool,
     /// Each chest's `ContainerOpenersCounter`: opener count and largest
     /// interaction range.
     pub chest_openers: FxHashMap<(i32, i32, i32), (i32, f64)>,
     /// `BaseContainerBlockEntity.name`: custom names of container block entities.
     pub block_names: FxHashMap<(i32, i32, i32), sunrise_core::nbt::Tag>,
-    /// States (by id) whose writes are recorded in `watched_writes` (sculk
-    /// blocks, which need a block entity).
-    pub watched: Vec<bool>,
-    /// Writes of watched states: position, previous and new state.
+    /// Writes of watched states (`set_watching`): position, previous and new state.
     pub watched_writes: Vec<((i32, i32, i32), u32, u32)>,
     /// `ChunkAccess.inhabitedTime` of resident chunks: ticks a player spent
     /// within spawning range (local difficulty).
     pub inhabited: FxHashMap<(i32, i32), i64>,
-    pub game_time: i64,
     pub day_time: i64,
     /// The End's world clock (`WorldClocks.THE_END`, the End sky flash's), saved apart from
     /// the game time and, like every clock, still while `advance_time` is off.
@@ -236,26 +226,16 @@ pub fn weather_flags((rain, thunder): (f32, f32)) -> (bool, bool) {
     (f64::from(rain) > 0.2, f64::from(thunder) > 0.9)
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Weather {
+/// The server-global weather timers and flags (`ServerLevelData`'s `WeatherData`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WeatherParams {
     pub clear_time: i32,
     pub rain_time: i32,
     pub thunder_time: i32,
     pub raining: bool,
     pub thundering: bool,
-    pub rain_level: (f32, f32),
-    pub thunder_level: (f32, f32),
 }
-impl Weather {
-    /// `MinecraftServer.getWeatherData` is shared; the Level interpolants are not.
-    pub fn copy_parameters_from(&mut self, weather: Self) {
-        self.clear_time = weather.clear_time;
-        self.rain_time = weather.rain_time;
-        self.thunder_time = weather.thunder_time;
-        self.raining = weather.raining;
-        self.thundering = weather.thundering;
-    }
-
+impl WeatherParams {
     /// The timers of `advanceWeatherCycle`, which run only while
     /// `advance_weather` is on.
     pub fn tick_timers(&mut self, random: &mut sunrise_core::random::LegacyRandom) {
@@ -291,15 +271,24 @@ impl Weather {
             }
         }
     }
+}
+
+/// One level's rain and thunder interpolants; the timers and flags are the server's `WeatherParams`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Weather {
+    pub rain_level: (f32, f32),
+    pub thunder_level: (f32, f32),
+}
+impl Weather {
     /// The rain and thunder level fade at the end of `advanceWeatherCycle`,
     /// which runs whatever `advance_weather` says, so `/weather` still shows.
-    pub fn tick_levels(&mut self) {
+    pub fn tick_levels(&mut self, params: &WeatherParams) {
         self.thunder_level.0 = self.thunder_level.1;
         self.thunder_level.1 =
-            (self.thunder_level.1 + if self.thundering { 0.01 } else { -0.01 }).clamp(0.0, 1.0);
+            (self.thunder_level.1 + if params.thundering { 0.01 } else { -0.01 }).clamp(0.0, 1.0);
         self.rain_level.0 = self.rain_level.1;
         self.rain_level.1 =
-            (self.rain_level.1 + if self.raining { 0.01 } else { -0.01 }).clamp(0.0, 1.0);
+            (self.rain_level.1 + if params.raining { 0.01 } else { -0.01 }).clamp(0.0, 1.0);
     }
     /// `Level.setRainLevel` and `Level.setThunderLevel`: clamp both strengths to
     /// `[0, 1]` and set both the previous and current interpolants.
@@ -313,9 +302,9 @@ impl Weather {
     /// The levels at their targets at once (rain 1 while it rains, else 0, and thunder the
     /// same), both halves, so the frame shows them at any partial tick: a frozen world under
     /// `SUNRISE_STILL`, which would otherwise have to run about a hundred ticks to fade them.
-    pub fn settle_levels(&mut self) {
+    pub fn settle_levels(&mut self, params: &WeatherParams) {
         let target = |on: bool| if on { 1.0 } else { 0.0 };
-        self.set_levels(target(self.raining), target(self.thundering));
+        self.set_levels(target(params.raining), target(params.thundering));
     }
     /// Level.getRainLevel / getThunderLevel (thunder scales with rain).
     pub fn levels(&self, partial: f32) -> (f32, f32) {
@@ -327,23 +316,23 @@ impl Weather {
     /// `ClientPacketListener.handleGameEvent`'s weather events, the player's level's or a viewed
     /// level's: START_RAINING (1), STOP_RAINING (2), RAIN_LEVEL_CHANGE (7) and
     /// THUNDER_LEVEL_CHANGE (8), with the event's `param`. Any other event is not the weather's.
-    pub fn game_event(&mut self, event: u8, param: f32) {
+    pub fn game_event(&mut self, params: &mut WeatherParams, event: u8, param: f32) {
         match event {
             1 => {
-                self.raining = true;
+                params.raining = true;
                 self.rain_level = (0.0, 0.0);
             }
             2 => {
-                self.raining = false;
+                params.raining = false;
                 self.rain_level = (1.0, 1.0);
             }
             7 => {
                 self.rain_level = (param, param);
-                self.raining = param > 0.0;
+                params.raining = param > 0.0;
             }
             8 => {
                 self.thunder_level = (param, param);
-                self.thundering = param > 0.0;
+                params.thundering = param > 0.0;
             }
             _ => {}
         }
@@ -398,7 +387,6 @@ impl World {
             proto_light_support: Default::default(),
             random: LevelRandom::for_level(LegacyRandom::new(seed)),
             revision: 0,
-            health_rules: HealthRules::default(),
             air,
             fast_lava: false,
             generator_type: None,
@@ -417,13 +405,10 @@ impl World {
             capability_generations: Default::default(),
             block_entities: Default::default(),
             carrier_fences: Default::default(),
-            carrier_data_existed_at_open: false,
             chest_openers: FxHashMap::default(),
             block_names: FxHashMap::default(),
-            watched: Vec::new(),
             watched_writes: Vec::new(),
             inhabited: FxHashMap::default(),
-            game_time: 0,
             day_time: 1000,
             end_clock: 0,
             weather: Weather::default(),
@@ -816,6 +801,19 @@ impl World {
         state: BlockStateId,
         notify: bool,
     ) -> crate::Result<()> {
+        self.set_watching(x, y, z, state, notify, &[])
+    }
+    /// `set_with_notification` that also records a write to a state `sculk_watched` marks (by id)
+    /// in `watched_writes`.
+    pub fn set_watching(
+        &mut self,
+        x: i32,
+        y: i32,
+        z: i32,
+        state: BlockStateId,
+        notify: bool,
+        sculk_watched: &[bool],
+    ) -> crate::Result<()> {
         let Some(chunk) = self.chunks.get_mut(&(x >> 4, z >> 4)) else {
             return Err("write outside resident chunks".into());
         };
@@ -833,7 +831,7 @@ impl World {
             }
             self.block_entities
                 .state_changed((x, y, z), previous, state.0);
-            let watches = |id: u32| self.watched.get(id as usize).copied().unwrap_or(false);
+            let watches = |id: u32| sculk_watched.get(id as usize).copied().unwrap_or(false);
             if watches(previous) || watches(state.0) {
                 self.watched_writes.push(((x, y, z), previous, state.0));
             }
@@ -1315,7 +1313,7 @@ pub enum ChunkResend {
 }
 
 /// The game rules and difficulty a player's health reads (`Player.isInvulnerableTo`,
-/// natural regeneration), kept with the world they belong to.
+/// natural regeneration), carried by `LevelData`.
 #[derive(Clone, Copy, Debug)]
 pub struct HealthRules {
     pub difficulty: sunrise_world::food::Difficulty,
@@ -1342,7 +1340,7 @@ impl Default for HealthRules {
 
 #[cfg(test)]
 mod tests {
-    use super::{DirtySections, Weather, World};
+    use super::{DirtySections, Weather, WeatherParams, World};
     use crate::chunk::{Chunk, MIN_Y, SECTIONS};
     use std::sync::Arc;
     use sunrise_world::registry::BlockStateId;
@@ -1455,19 +1453,22 @@ mod tests {
     /// targets at every partial tick, where a tick of fading would have moved them 0.01.
     #[test]
     fn settled_weather_shows_its_targets_at_any_partial_tick() {
-        let mut weather = Weather {
+        let mut params = WeatherParams {
             raining: true,
             thundering: true,
+            ..WeatherParams::default()
+        };
+        let mut weather = Weather {
             rain_level: (0.25, 0.26),
             ..Weather::default()
         };
-        weather.settle_levels();
+        weather.settle_levels(&params);
         for partial in [0.0, 0.37, 1.0] {
             assert_eq!(weather.levels(partial), (1.0, 1.0), "{partial}");
         }
-        weather.raining = false;
-        weather.thundering = false;
-        weather.settle_levels();
+        params.raining = false;
+        params.thundering = false;
+        weather.settle_levels(&params);
         assert_eq!(weather.levels(0.5), (0.0, 0.0));
     }
 

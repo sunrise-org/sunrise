@@ -171,10 +171,10 @@ fn step(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
-    let before = lp.common.lv.world.game_time;
+    let before = game.level_data.game_time;
     assert!(game.run_command(lp, "tick step 1"));
     game.tick_server(lp, false).unwrap();
-    assert_eq!(lp.common.lv.world.game_time, before + 1, "one tick");
+    assert_eq!(game.level_data.game_time, before + 1, "one tick");
 }
 
 /// `(Motion, yaw)` as saved: the velocity and the yaw.

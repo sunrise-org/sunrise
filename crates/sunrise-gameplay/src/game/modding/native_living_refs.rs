@@ -211,6 +211,7 @@ impl ServerGame<'_> {
         };
         let mut level = DamageLevel::of(
             world,
+            self.common.level_data.game_time,
             self.common.pack.assets.registry,
             Some(server_world_items!(self)),
             Some(&self.common.pack.block_registries),
@@ -804,7 +805,7 @@ impl ServerGame<'_> {
         living: LivingRef,
     ) -> Option<EntityRef> {
         let credit = match self.native_living_target(lp, living)? {
-            Target::Player => lp.pl.combat.0.player_credit(lp.common.lv.world.game_time),
+            Target::Player => lp.pl.combat.0.player_credit(self.level_data.game_time),
             Target::Guest(conn) => self
                 .server
                 .lan
@@ -812,7 +813,7 @@ impl ServerGame<'_> {
                 .filter(|_| self.outer_depth(conn).is_none())
                 .and_then(|host| host.play.get(&conn))
                 .and_then(|p| p.server.combat.0.record())
-                .and_then(|combat| combat.player_credit(lp.common.lv.world.game_time)),
+                .and_then(|combat| combat.player_credit(self.level_data.game_time)),
             Target::Mob(id) => self.server.last_hurt_by_player.get(&id).copied(),
             _ => None,
         };
@@ -843,7 +844,7 @@ impl ServerGame<'_> {
                 .pl
                 .combat
                 .0
-                .kill_credit(lp.common.lv.world.game_time)
+                .kill_credit(self.level_data.game_time)
                 .and_then(|id| self.credited_entity(lp, id)),
             Target::Guest(conn) => self
                 .resting_boxes(conn)?
@@ -851,7 +852,7 @@ impl ServerGame<'_> {
                 .combat
                 .0
                 .record()?
-                .kill_credit(lp.common.lv.world.game_time)
+                .kill_credit(self.level_data.game_time)
                 .and_then(|id| self.credited_entity(lp, id)),
             Target::Mob(id) => {
                 let m = lp

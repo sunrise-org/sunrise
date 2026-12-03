@@ -207,7 +207,8 @@ fn a_dimension_change_uses_the_destination_weather_strengths() {
                     });
                     // Both levels use the Overworld dimension type and the same clear WeatherData.
                     let dry = lp.common.lv.world.weather;
-                    assert!(!dry.raining && !dry.thundering);
+                    let flags = server.level_data.weather;
+                    assert!(!flags.raining && !flags.thundering);
                     with_client_game(|client| {
                         client.with_here(|client, lp2| {
                             let _transport = logged_client(client, lp2);

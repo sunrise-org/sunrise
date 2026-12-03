@@ -38,7 +38,7 @@ fn tracked_executor_failure_survives_saved_depth_boundary() {
                                 .entities
                                 .carts
                                 .update(0, |cart| cart.command.set_command(command));
-                            lp.common.lv.world.game_time += 1;
+                            game.level_data.game_time += 1;
                             game.command_block_tick(lp, BlockPos::new(pos.0, pos.1, pos.2));
                             assert!(game.perform_cart_command(lp, 99));
 
@@ -73,10 +73,7 @@ fn tracked_executor_failure_survives_saved_depth_boundary() {
                                 .unwrap();
                             for command_block in [&**block, &cart.command] {
                                 assert_eq!(command_block.command, command);
-                                assert_eq!(
-                                    command_block.last_execution,
-                                    lp.common.lv.world.game_time
-                                );
+                                assert_eq!(command_block.last_execution, game.level_data.game_time);
                                 assert_eq!(command_block.success_count, 0);
                                 assert_eq!(&command_block.last_output_string()[11..], expected);
                             }

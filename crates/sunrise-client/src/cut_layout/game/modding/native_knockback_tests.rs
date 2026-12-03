@@ -857,7 +857,7 @@ pub(crate) fn credit_pig(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
-    lp.common.lv.world.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
+    game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
     lp.common
         .lv
         .world

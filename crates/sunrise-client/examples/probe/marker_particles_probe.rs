@@ -181,6 +181,7 @@ pub fn main() -> Result<()> {
                 gateway_particles: &|_, _| 0,
                 thundering: false,
                 ultrawarm: false,
+                game_time: 0,
                 block_parts: None,
             };
             engine.clear();
@@ -233,6 +234,7 @@ pub fn main() -> Result<()> {
                 gateway_particles: &|_, _| 0,
                 thundering: false,
                 ultrawarm: false,
+                game_time: 0,
                 block_parts: None,
             };
             let pos = [0, 64, 0];
@@ -309,6 +311,7 @@ pub fn main() -> Result<()> {
             gateway_particles: &|_, _| 0,
             thundering: false,
             ultrawarm: false,
+            game_time: 0,
             block_parts: None,
         };
         engine.seed_randoms(1057, 0, 0);

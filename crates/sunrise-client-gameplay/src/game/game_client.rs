@@ -2402,7 +2402,7 @@ impl crate::game::ClientGame<'_> {
         self.client.subtitles.deferred.set(false);
         let mut batch = HudBatch::new(size, self.client.settings.gui_scale_inputs());
         // GlobalSettingsUniform's GameTime, for a resource pack's text shader.
-        batch.game_time = ((lp.common.lv.world.game_time.rem_euclid(24000)) as f32
+        batch.game_time = ((self.level_data.game_time.rem_euclid(24000)) as f32
             + self.common.clock.fraction() as f32)
             / 24000.0;
         let (w, h) = (batch.width, batch.height);
@@ -4556,7 +4556,7 @@ impl crate::game::ClientGame<'_> {
             biome_name.clone_from(&info.name);
             (*temperature, *downfall) = (info.temperature, info.downfall);
             (*frame_rain, *frame_thunder) = (rain, thunder);
-            (*game_time, *day_time) = (lp.common.lv.world.game_time, lp.common.lv.world.day_time);
+            (*game_time, *day_time) = (self.level_data.game_time, lp.common.lv.world.day_time);
             *render_distance = effective_render_distance;
             *sky_type = match self.dimension_type(lp).skybox {
                 sunrise_world::dimension_type::Skybox::Overworld => 1,
@@ -4807,7 +4807,7 @@ impl crate::game::ClientGame<'_> {
         self.resolve_inline_profiles(&hud.inline_profiles);
         pr.lap("pr_hud");
         // The packs' Polytone post chains, after vanilla's (#11486).
-        let game_ticks = lp.common.lv.world.game_time as f64 + alpha;
+        let game_ticks = self.level_data.game_time as f64 + alpha;
         let delta_ticks = (game_ticks - self.client.polytone_post_ticks).clamp(0.0, 20.0) as f32;
         self.client.polytone_post_ticks = game_ticks;
         self.evaluate_pack_expressions(lp, polytone_frame);
@@ -5058,7 +5058,7 @@ impl crate::game::ClientGame<'_> {
         );
         world_geometry.set_model_cut(entities.len() as u32);
         world_geometry.set_time(
-            ((lp.common.lv.world.game_time.rem_euclid(72_000) as f64 + alpha) / 20.0) as f32,
+            ((self.level_data.game_time.rem_euclid(72_000) as f64 + alpha) / 20.0) as f32,
         );
         if let Some((skin, slim)) = vanilla_skin
             && let Some(avatar) = self.client.player_model.as_mut()
@@ -5089,12 +5089,10 @@ impl crate::game::ClientGame<'_> {
         let camera_fog = self.camera_fog_type(lp, camera.to_array());
         let boss_world_fog = self.client.boss_overlay.should_create_world_fog();
         let fast_clouds = self.effective_clouds() == "fast";
+        let game_time = self.common.level_data.game_time;
         let frame = Frame {
             weather: &weather,
-            weather_time: sunrise_client::weather::Time::new(
-                lp.common.lv.world.game_time,
-                alpha as f32,
-            ),
+            weather_time: sunrise_client::weather::Time::new(game_time, alpha as f32),
             nether_lighting: self.nether_lighting(lp),
             camera,
             yaw,
@@ -5158,7 +5156,7 @@ impl crate::game::ClientGame<'_> {
                     texture: &self.client.client_pack.clouds,
                     uv,
                     camera,
-                    time: lp.common.lv.world.game_time,
+                    time: game_time,
                     partial_tick: alpha,
                     range: self.client.settings.cloud_range,
                     fast: fast_clouds,
@@ -5204,9 +5202,8 @@ impl crate::game::ClientGame<'_> {
             screen: &screen,
             pack: pack_inputs,
             border,
-            game_time: lp.common.lv.world.game_time as f32,
-            shader_game_time: ((lp.common.lv.world.game_time % 24000) as f32 + alpha as f32)
-                / 24000.0,
+            game_time: self.level_data.game_time as f32,
+            shader_game_time: ((self.level_data.game_time % 24000) as f32 + alpha as f32) / 24000.0,
             crumbling_sprite: frame_geometry::crumbling_sprite(
                 &self.client.gui.atlas.sprites,
                 self.client.settings.improved_transparency,
@@ -5246,7 +5243,7 @@ impl crate::game::ClientGame<'_> {
                         (camera.y.floor() - camera.y) as f32,
                         (camera.z.floor() - camera.z) as f32,
                     ],
-                    game_time: ((lp.common.lv.world.game_time % 24000) as f32 + alpha as f32)
+                    game_time: ((self.level_data.game_time % 24000) as f32 + alpha as f32)
                         / 24000.0,
                     ..Default::default()
                 },
@@ -5916,7 +5913,7 @@ impl crate::game::ClientGame<'_> {
             anim: &anim,
             texts: None,
             partial,
-            game_time: lp.common.lv.world.game_time,
+            game_time: self.level_data.game_time,
             max_y: lp.common.lv.world.shape.max_y() - 1,
             world: &lp.common.lv.world,
             sprites: &self.client.gui.atlas.sprites,

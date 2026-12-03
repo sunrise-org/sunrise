@@ -199,7 +199,7 @@ impl crate::game::CommonGame<'_> {
         handle: EntityHandle,
         movement: Vec3,
     ) -> Option<Vec3> {
-        let time = lp.lv.world.game_time;
+        let time = self.level_data.game_time;
         let limit = |state: &mut PistonMovement| state.limit(movement, || Ok::<i64, ()>(time)).ok();
         match handle {
             EntityHandle::Mob(i) => limit(&mut lp.lv.entities.mobs[i].piston),

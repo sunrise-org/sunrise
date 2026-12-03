@@ -240,7 +240,7 @@ impl crate::game::ServerGame<'_> {
                     // Wolf.readAdditionalSaveData initializes persistent anger at
                     // the live level clock, just as load_mob does on admission.
                     if slot.species() == sunrise_sim::mobs::Species::Wolf {
-                        sunrise_sim::mobs::adopt_anger_end(slot, lp.common.lv.world.game_time);
+                        sunrise_sim::mobs::adopt_anger_end(slot, self.level_data.game_time);
                     } else {
                         // `readPersistentAngerSaveData` set the end time as written.
                         slot.extra.anger_stamp = Some((slot.extra.anger, slot.age));

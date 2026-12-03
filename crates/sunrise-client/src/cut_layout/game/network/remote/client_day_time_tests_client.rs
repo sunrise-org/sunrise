@@ -181,7 +181,7 @@ fn client_day_time_reads_overworld_clock_across_packets_and_levels() {
             )
             .unwrap();
             game.tick_remote_level(lp).unwrap();
-            assert_eq!(lp.common.lv.world.game_time, 111);
+            assert_eq!(game.level_data.game_time, 111);
             assert_eq!(
                 end.day_time(&sunrise_client_gameplay::game::client_side::ClientAtRef {
                     g: game,

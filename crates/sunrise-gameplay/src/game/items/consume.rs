@@ -491,6 +491,8 @@ impl crate::game::ServerGame<'_> {
             assets: &self.common.pack.assets,
             collision_binding: self.common.collision,
             resources: self.common.motion,
+            game_time: self.common.level_data.game_time,
+            health_rules: self.common.level_data.health_rules,
             health: &self.common.health_resources,
             loop_context: &self.common.loop_context,
             damage_hooks: &self.common.damage_hooks,

@@ -228,7 +228,7 @@ impl ClientGame<'_> {
             return;
         };
         let pos = [key.0, key.1, key.2];
-        let time = lp.common.lv.world.game_time;
+        let time = self.level_data.game_time;
         let c = center(pos);
         let random = self.client.particles.0.level_random();
         // TrialSpawnerState.ParticleEmission.
@@ -303,7 +303,7 @@ impl ClientGame<'_> {
         vault.update_display_item_spin();
         let shows = vault.display_item.is_some();
         let pos = [key.0, key.1, key.2];
-        if lp.common.lv.world.game_time % 20 == 0 {
+        if self.level_data.game_time % 20 == 0 {
             self.vault_connection_particles(lp, pos);
         }
         // emitIdleParticles.

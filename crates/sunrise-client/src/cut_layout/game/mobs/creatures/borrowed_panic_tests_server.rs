@@ -284,7 +284,7 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
             }
             let guests = matches!(output, Output::Guest | Output::Mixed);
             if guests {
-                lp.common.lv.world.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
+                game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
                 let host = game.server.lan.as_mut().unwrap();
                 for i in 0..host.hub.guests.len() {
                     host.hub.guests.update(i, |g| {

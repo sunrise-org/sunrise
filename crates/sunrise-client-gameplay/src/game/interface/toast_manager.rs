@@ -135,7 +135,7 @@ mod still_tests {
                             match i {
                                 300 => game.reset_client_world_in(lp, 9, lp.common.lv.dim()),
                                 600 => {
-                                    lp.common.lv.world.game_time = 90_000;
+                                    game.level_data.game_time = 90_000;
                                     lp.common.lv.world.day_time = 90_000;
                                 }
                                 900 => {

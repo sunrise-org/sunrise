@@ -15,7 +15,7 @@ pub(crate) use crate::game::server_side::creatures_server::h169_glide_travel_tes
 fn h169_registered_eligible_husk_actually_travels_as_a_glider() {
     with_game(|game| {
         game.with_turn(|game, lp| {
-        lp.common.lv.world.game_time = 0;
+        game.level_data.game_time = 0;
         for (n, no_ai, glide, x) in [(1, 0, 1, 4.5), (2, 1, 1, 8.5), (3, 0, 0, 12.5)] {
             assert!(game.run_command(lp, &format!(
                 "summon husk {x} 300 8.5 {{UUID:[I;169,0,0,{n}],NoAI:{no_ai}b,PersistenceRequired:1b,FallFlying:{glide}b,Rotation:[0f,0f],Motion:[0d,0d,0d],equipment:{{chest:{{id:\"minecraft:elytra\",count:1}}}}}}"
@@ -53,7 +53,7 @@ fn h169_registered_eligible_husk_actually_travels_as_a_glider() {
             "chest",
             game.items()
         ));
-        lp.common.lv.world.game_time += 1;
+        game.level_data.game_time += 1;
         game.update_chunk_tickets(lp);
         assert!(game.entity_ticking_area(lp)(4, 8));
         game.tick_creature_entities(lp).unwrap();
@@ -69,7 +69,7 @@ fn h169_registered_eligible_husk_actually_travels_as_a_glider() {
             "NoAI is a stationary control"
         );
         assert!(!lp.common.lv.entities.mobs[indexes[2]].extra.fall_flying);
-        assert_eq!(lp.common.lv.world.game_time, 1);
+        assert_eq!(game.level_data.game_time, 1);
         // Independent fresh Java first-tick values, not native helper output.
         assert_eq!(
             lp.common.lv.entities.mobs[main].core.position,
@@ -108,7 +108,7 @@ fn h169_added_actual_wall_collision_uses_mob_damage_source() {
             "real Husk armor is the bypass control"
         );
         assert_eq!(lp.common.lv.entities.mobs[index].health, 20.0);
-        lp.common.lv.world.game_time += 1;
+        game.level_data.game_time += 1;
         game.update_chunk_tickets(lp);
         game.tick_creature_entities(lp).unwrap();
         let m = &lp.common.lv.entities.mobs[index];

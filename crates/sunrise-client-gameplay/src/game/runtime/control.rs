@@ -795,7 +795,7 @@ impl crate::game::ClientGame<'_> {
                         .ask(|reply| OwnerRequest::Control(ControlRequest::Simulation(reply)))
                         .ok_or(NO_ANSWER)?
                 } else {
-                    json!({ "game_time": lp.common.lv.world.game_time, "projectiles": self.client_projectiles_status(lp) })
+                    json!({ "game_time": self.level_data.game_time, "projectiles": self.client_projectiles_status(lp) })
                 };
                 Ok(Some(value))
             }

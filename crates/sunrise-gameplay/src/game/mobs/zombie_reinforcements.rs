@@ -45,7 +45,7 @@ impl ServerGame<'_> {
         else {
             return;
         };
-        if lp.common.lv.world.health_rules.difficulty != Difficulty::Hard {
+        if self.level_data.health_rules.difficulty != Difficulty::Hard {
             return;
         }
         let zombie = &mut lp.common.lv.entities.mobs[index];

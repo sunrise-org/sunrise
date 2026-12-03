@@ -129,7 +129,7 @@ impl ClientGame<'_> {
                     items,
                     MobSave {
                         include_id: true,
-                        game_time: lp.common.lv.world.game_time,
+                        game_time: self.level_data.game_time,
                         variants: Some(self.world_variants()),
                     },
                 );

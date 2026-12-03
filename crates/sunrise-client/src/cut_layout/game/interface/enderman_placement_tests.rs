@@ -32,6 +32,7 @@ fn tick_registered_goals(
         let world = view.mob_world_base(&snapshot);
         let mut level = sunrise_sim::health::DamageLevel::lent(
             &lp.common.lv.world,
+            game.level_data.game_time,
             game.pack.assets.registry,
             &mut lent,
             Some(game.items()),

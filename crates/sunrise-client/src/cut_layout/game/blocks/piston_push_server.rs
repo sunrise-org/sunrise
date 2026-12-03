@@ -607,7 +607,7 @@ pub(crate) mod h255_mob_piston_ground_tests {
     fn h255_real_honey_piston_lifecycle_clears_mob_ground_before_second_drag() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-            lp.common.lv.world.game_time = 0;
+            game.level_data.game_time = 0;
             for cmd in [
                 "gamerule spawn_mobs false",
                 "gamerule random_tick_speed 0",
@@ -647,7 +647,7 @@ pub(crate) mod h255_mob_piston_ground_tests {
             assert!(game.run_command(lp, "setblock 13 200 12 redstone_block"));
             let mut failures = Vec::new();
             for tick in 1..=2 {
-                lp.common.lv.world.game_time += 1;
+                game.level_data.game_time += 1;
                 game.update_chunk_tickets(lp);
                 assert!(game.entity_ticking_area(lp)(4, 4));
                 game.tick_blocks(lp).unwrap();

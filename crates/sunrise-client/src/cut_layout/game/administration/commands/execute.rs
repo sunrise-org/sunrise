@@ -86,7 +86,7 @@ pub(crate) use sunrise_gameplay::game::server_side::commands_server::execute::te
                     )
             );
         }
-        let time = lp.common.lv.world.game_time;
+        let time = game.level_data.game_time;
         let a = "00000093-0000-0000-0000-000000000001";
         let positive = capture(
             game,
@@ -135,7 +135,7 @@ pub(crate) use sunrise_gameplay::game::server_side::commands_server::execute::te
             lp, "execute as @e[tag=h147_none] if score zero h147 matches 1",
         );
         assert!(empty.0.is_empty() && empty.1.is_empty());
-        assert_eq!(lp.common.lv.world.game_time, time);});
+        assert_eq!(game.level_data.game_time, time);});
     }
 }
 

@@ -1036,7 +1036,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<Vec3> {
         match target {
             MoveWho::Guest(conn) => {
-                let time = lp.common.lv.world.game_time;
+                let time = self.level_data.game_time;
                 let host = self.server.lan.as_mut()?;
                 host.hub
                     .guests
@@ -1182,6 +1182,7 @@ impl crate::game::ServerGame<'_> {
                             let world = mob_at.mob_world_base(&[]);
                             let mut level = sunrise_sim::health::DamageLevel::lent(
                                 &lp.common.lv.world,
+                                game.common.level_data.game_time,
                                 game.common.pack.assets.registry,
                                 &mut lent,
                                 Some(world_items!(game)),
@@ -1462,6 +1463,8 @@ impl crate::game::ServerGame<'_> {
                     assets: &self.common.pack.assets,
                     collision_binding: self.common.collision,
                     resources: self.common.motion,
+                    game_time: self.common.level_data.game_time,
+                    health_rules: self.common.level_data.health_rules,
                     health: &self.common.health_resources,
                     loop_context: &self.common.loop_context,
                     damage_hooks: &self.common.damage_hooks,

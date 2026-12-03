@@ -172,7 +172,7 @@ impl ServerGame<'_> {
             let key = sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv);
             self.common.journal_travel(source, id, key);
         }
-        let now = lp.common.lv.world.game_time;
+        let now = self.level_data.game_time;
         self.server.levels.0.note_travel(state.source, id, now);
         if state.died {
             self.server.died.insert(id);

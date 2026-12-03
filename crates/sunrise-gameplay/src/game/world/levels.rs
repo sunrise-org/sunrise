@@ -2030,12 +2030,10 @@ impl crate::game::ServerGame<'_> {
             sunrise_gameplay_common::game::authoritative_world_for_mods(&self.common.res, seed);
         world.attachments = save.load_attachments();
         world.shape = self.server.level_shapes.get(dim.id());
-        world
-            .weather
-            .copy_parameters_from(lp.common.lv.world.weather);
-        if world.shape.can_have_weather(dim == Dim::End) && world.weather.raining {
+        let parameters = self.common.level_data.weather;
+        if world.shape.can_have_weather(dim == Dim::End) && parameters.raining {
             world.weather.rain_level.1 = 1.0;
-            if world.weather.thundering {
+            if parameters.thundering {
                 world.weather.thunder_level.1 = 1.0;
             }
         }
@@ -2274,9 +2272,6 @@ impl crate::game::ServerGame<'_> {
             .capability_generations
             .invalidate_all_listeners();
         std::mem::swap(&mut lp.common.lv, &mut p.lv);
-        // The carrier first-use gate belongs to the world, not the
-        // level: a level swap keeps it.
-        lp.common.lv.world.carrier_data_existed_at_open = p.lv.world.carrier_data_existed_at_open;
         self.share_spawn_conditions(lp);
         std::mem::swap(&mut lp.lv, &mut p.server);
         lp.lv.owner_scope = Some(self.server.levels.0.scope);
@@ -2290,18 +2285,9 @@ impl crate::game::ServerGame<'_> {
         target: Dim,
         p: &mut Parked,
     ) -> Dim {
-        p.lv.world.game_time = lp.common.lv.world.game_time;
         // The level's day time follows its default clock, or the Overworld's when unset.
         p.lv.world.day_time = self.common.switch_clock_for_dim(&mut lp.common, target);
         p.lv.world.end_clock = lp.common.lv.world.end_clock;
-        p.lv.world
-            .weather
-            .copy_parameters_from(lp.common.lv.world.weather);
-        // The game rules and the difficulty are the server's, not a
-        // level's: natural regeneration holds in every dimension.
-        p.lv.world.health_rules = lp.common.lv.world.health_rules;
-        // The sculk tables' watched blocks are built once per game.
-        p.lv.world.watched = std::mem::take(&mut lp.common.lv.world.watched);
         debug_assert_eq!(p.lv.dim(), target);
         self.swap_level(lp, p);
         // The tracked entities go with their level: a level's moves, read before its tick
@@ -2729,7 +2715,7 @@ impl crate::game::ServerGame<'_> {
             host.hub
                 .lan
                 .shared
-                .set_capture_tick(lp.common.lv.world.game_time);
+                .set_capture_tick(self.common.level_data.game_time);
         }
         // A panic something caught left a game that carried on: its record ends with the tick.
         self.server.interrupted_turns.clear();
@@ -3811,19 +3797,23 @@ impl crate::game::ServerGame<'_> {
         span("mods_inventory_ticks", || self.native_inventory_ticks(lp));
         if running {
             self.tick_level_environment(lp, lp.common.lv.dim());
-            lp.common.lv.world.game_time += 1;
+            self.common.level_data.game_time += 1;
             #[cfg(feature = "net-trace")]
             if let Some(host) = self.server.lan.as_ref() {
                 host.hub
                     .lan
                     .shared
-                    .set_capture_tick(lp.common.lv.world.game_time);
+                    .set_capture_tick(self.common.level_data.game_time);
             }
         } else if self.common.clock.still() {
             // Under `SUNRISE_STILL` a frozen world's rain and thunder sit at their levels, as a
             // shader pack's smoothed values do, so `/weather rain` shows full rain without
             // stepping the world (and its mobs) through the fade.
-            lp.common.lv.world.weather.settle_levels();
+            lp.common
+                .lv
+                .world
+                .weather
+                .settle_levels(&self.common.level_data.weather);
         }
         // ClientLevel.tick: the sky flash fades in a frozen level too.
         self.tick_weather_effects();

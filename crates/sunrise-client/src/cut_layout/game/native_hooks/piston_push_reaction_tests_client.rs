@@ -113,7 +113,7 @@ pub(crate) fn run_client_piston_case(root: std::path::PathBuf) {
             extras.block_entities.push(saved);
             game.restore_moving_piston(&mut lp.common, at, moving, Some(&extras));
             for _ in 0..10 {
-                lp.common.lv.world.game_time += 1;
+                game.level_data.game_time += 1;
                 game.with_level(lp, |b, level, ticks| b.client_tick_block_entities(level, ticks));
             }
             assert_eq!(lp.common.lv.world.block_entities.iter_mut().count(), 1);

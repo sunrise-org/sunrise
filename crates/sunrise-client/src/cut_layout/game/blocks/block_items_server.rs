@@ -315,7 +315,7 @@ pub(crate) mod plain_name_overlay_tests {
                 .unwrap();
             assert!(game.run_command(lp, "forceload add 0 0"));
             assert!(game.run_command(lp, "fill 0 199 0 15 199 15 stone"));
-            let clock = lp.common.lv.world.game_time;
+            let clock = game.level_data.game_time;
             let mut failures = Vec::new();
             for (x, kind, lock) in [(2, "chest", ""), (5, "barrel", ",lock:{items:diamond}")] {
                 assert!(game.run_command(lp, &format!("setblock {x} 200 4 {kind}{{CustomName:Original,Items:[{{Slot:0b,id:diamond,count:3}}]{lock}}}")));
@@ -410,7 +410,7 @@ pub(crate) mod plain_name_overlay_tests {
                     "save is read-only for the name model"
                 );
             }
-            assert_eq!(lp.common.lv.world.game_time, clock);
+            assert_eq!(game.level_data.game_time, clock);
             assert!(
                 failures.is_empty(),
                 "removed actual plain name reappeared from source: {failures:?}"
@@ -514,7 +514,7 @@ pub(crate) mod styled_name_model_tests {
             assert!(game.run_command(lp, "forceload add 0 0"));
             assert!(game.run_command(lp, "fill 0 199 0 15 199 15 stone"));
             assert!(lp.common.lv.world.loaded(4, 4));
-            let clock = lp.common.lv.world.game_time;
+            let clock = game.level_data.game_time;
             let contents = "Items:[{Slot:0b,id:\"minecraft:diamond\",count:3,components:{\"minecraft:custom_data\":{h210:1}}},{Slot:26b,id:\"minecraft:apple\",count:5}]";
             let styled =
                 "{text:\"Styled\",color:\"aqua\",bold:0b,extra:[{text:\"Box\",italic:1b}]}";
@@ -611,7 +611,7 @@ pub(crate) mod styled_name_model_tests {
             assert_eq!(stack.count, 1, "placement-helper source is unchanged");
             assert!(game.run_command(lp, "clone 8 200 4 8 200 4 11 200 8 replace"));
             views(game, lp, (11, 200, 8), Some(&parse(translated)), &mut missing);
-            assert_eq!(lp.common.lv.world.game_time, clock);
+            assert_eq!(game.level_data.game_time, clock);
             assert!(
                 missing.is_empty(),
                 "actual styled-name model/save mismatches: {missing:?}"

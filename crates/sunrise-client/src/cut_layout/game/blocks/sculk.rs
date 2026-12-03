@@ -78,7 +78,7 @@ pub(crate) mod shriek_capture_tests {
                 game.state_property(lp.common.lv.world.block(7, 200, 4), "waterlogged"),
                 Some("true")
             );
-            let clock = lp.common.lv.world.game_time;
+            let clock = game.level_data.game_time;
             let world_random = lp.common.lv.world.random.clone();
             let dry_state = lp.common.lv.world.block(4, 200, 4);
             let wet_state = lp.common.lv.world.block(7, 200, 4);
@@ -105,7 +105,7 @@ pub(crate) mod shriek_capture_tests {
             });
             game.server_process_level_events(lp).unwrap();
             game.server_play_sound_on(4, after, [2.5, 200.0, 4.5], 0.5, 1.25);
-            assert_eq!(lp.common.lv.world.game_time, clock);
+            assert_eq!(game.level_data.game_time, clock);
             assert_eq!(
                 lp.common.lv.world.random.next_long(),
                 world_random.next_long(),

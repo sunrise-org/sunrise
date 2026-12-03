@@ -199,6 +199,7 @@ impl crate::game::ClientGame<'_> {
         });
         sunrise_gameplay_common::game::native_surface::GameSide {
             dim: lp.common.lv.dim(),
+            game_time: self.level_data.game_time,
             level,
             facts: self.common.res.facts(),
             tables: BlockTables::new(&self.common.res, &self.common.pack),

@@ -58,7 +58,7 @@ fn saved_orb_uuid_comes_from_registered_identity_without_or_despite_raw() {
         assert_eq!(lp.common.lv.entities.orbs.len(), 1);
         let id = lp.common.lv.entities.orbs[0].core.id;
         assert_eq!(lp.common.lv.persist.uuids.get(&id), Some(&uuid));
-        let time = lp.common.lv.world.game_time;
+        let time = game.level_data.game_time;
         for raw in [
             None,
             Some(Tag::compound([("UUID", Tag::IntArray(vec![9, 9, 9, 9]))])),
@@ -73,7 +73,7 @@ fn saved_orb_uuid_comes_from_registered_identity_without_or_despite_raw() {
                 assert_eq!(saved.get("UUID"), Some(&Tag::IntArray(uuid.to_vec())));
                 assert_eq!(lp.common.lv.persist.uuids.get(&id), Some(&uuid));
                 assert_eq!(lp.common.lv.persist.raw.get(&id), raw.as_ref());
-                assert_eq!(lp.common.lv.world.game_time, time);
+                assert_eq!(game.level_data.game_time, time);
             }
         }
     })

@@ -91,7 +91,7 @@ pub(crate) mod loot_mine_component_tests {
             before_stand.get("UUID"),
             Some(&Tag::IntArray(vec![60, 0, 0, 1]))
         );
-        let clock = lp.common.lv.world.game_time;
+        let clock = game.level_data.game_time;
         // Unconditional dirt proves both sources really execute the same path.
         for (as_stand, x, expected) in [
             (false, 4, "minecraft:dirt"),
@@ -131,7 +131,7 @@ pub(crate) mod loot_mine_component_tests {
                 game.command_target_nbt(lp, Target::Stand(id)).unwrap(),
                 before_stand
             );
-            assert_eq!(lp.common.lv.world.game_time, clock);
+            assert_eq!(game.level_data.game_time, clock);
         }})
     }
 }
@@ -228,7 +228,7 @@ pub(crate) mod loot_mine_location_tests {
                 );
                 assert!(game.run_command(lp, "forceload add -16 -16 15 15"));
                 assert!(game.run_command(lp, "fill -16 199 -16 15 199 15 stone"));
-                let clock = lp.common.lv.world.game_time;
+                let clock = game.level_data.game_time;
                 let mut differences = Vec::new();
                 for (label, x, z, counterpart, expected) in [
                     ("correct", 4, 4, Some("oak_log[axis=x]"), 1),
@@ -300,7 +300,7 @@ pub(crate) mod loot_mine_location_tests {
                         before
                     );
                 }
-                assert_eq!(lp.common.lv.world.game_time, clock);
+                assert_eq!(game.level_data.game_time, clock);
                 assert!(
                     differences.is_empty(),
                     "actual offset block predicate differences: {differences:?}"

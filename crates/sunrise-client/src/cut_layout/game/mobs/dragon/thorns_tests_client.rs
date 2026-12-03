@@ -115,7 +115,7 @@ fn dragon_takes_player_thorns_through_its_body() {
             // inside the ten-tick damage cooldown so this is an actual refused hurt.
             for _ in 0..3 {
                 lp.common.pl.player.as_mut().unwrap().health.advance_clock();
-                lp.common.lv.world.game_time += 1;
+                g.level_data.game_time += 1;
             }
             // A refused wing still retaliates, but neither wears ordinary armor
             // nor retains its nonzero push or a new velocity-sync marker.

@@ -936,7 +936,7 @@ pub(crate) fn run_comparator_and_hopper_live_state_survives_chunk_reload() {
         game.set_allow_commands(true);
         assert!(game.run_command_quietly(lp, "data merge block 3 64 3 {TransferCooldown:0}"));
         for _ in 0..5 {
-            lp.common.lv.world.game_time += 1;
+            game.level_data.game_time += 1;
             game.tick_hopper(lp, hopper);
         }
         assert_eq!(cooldown(game, lp), 4);
@@ -1028,7 +1028,7 @@ pub(crate) fn run_comparator_and_hopper_live_state_survives_chunk_reload() {
         println!("persistence state 15 {} 0", cooldown(game, lp));
         trace.push("state 15 4 0".to_owned());
         for tick in 1..=6 {
-            lp.common.lv.world.game_time += 1;
+            game.level_data.game_time += 1;
             game.tick_hopper(lp, hopper);
             let BlockEntity::Chest(items) = lp.common.lv.world.block_entities.get(&barrel).unwrap()
             else {

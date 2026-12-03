@@ -339,9 +339,9 @@ impl crate::game::ServerGame<'_> {
         }
         out
     }
-    pub fn difficulty_id(&self, lp: &crate::game::server_side::ServerTurn) -> i32 {
+    pub fn difficulty_id(&self, _lp: &crate::game::server_side::ServerTurn) -> i32 {
         use sunrise_world::food::Difficulty;
-        match lp.common.lv.world.health_rules.difficulty {
+        match self.level_data.health_rules.difficulty {
             Difficulty::Peaceful => 0,
             Difficulty::Easy => 1,
             Difficulty::Normal => 2,
@@ -1112,7 +1112,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         centers: &HashSet<(i32, i32, i32)>,
     ) {
-        let now = lp.common.lv.world.game_time;
+        let now = self.level_data.game_time;
         let golems: HashSet<u32> = lp
             .common
             .lv
@@ -1360,7 +1360,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> HashMap<i32, std::sync::Arc<Vec<[i32; 3]>>> {
-        let now = lp.common.lv.world.game_time;
+        let now = self.level_data.game_time;
         let ids: Vec<(i32, [i32; 3])> = lp
             .lv
             .raiding

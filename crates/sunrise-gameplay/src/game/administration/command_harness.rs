@@ -497,24 +497,29 @@ impl ServerGame<'_> {
                     )?;
                     let index = op["index"].as_u64().ok_or("anger state: missing index")? as u8;
                     let state = self.harness_owner(lp, |g, lp| {
-                        let Some(super::commands::Target::Mob(id)) = g.target_by_uuid(lp, uuid) else {
+                        let Some(super::commands::Target::Mob(id)) = g.target_by_uuid(lp, uuid)
+                        else {
                             return Err("anger state: UUID is not a loaded mob".into());
                         };
-                        let actual =
-                            lp.common.lv.persist
-                                .uuids
-                                .get(&id)
-                                .copied()
-                                .ok_or("anger state: no saved UUID")?;
+                        let actual = lp
+                            .common
+                            .lv
+                            .persist
+                            .uuids
+                            .get(&id)
+                            .copied()
+                            .ok_or("anger state: no saved UUID")?;
                         if sunrise_sim::lan::playerdata::ints_uuid(actual) != uuid {
                             return Err("anger state: UUID mismatch".into());
                         }
-                        let m =
-                            lp.common.lv.entities
-                                .mobs
-                                .iter()
-                                .find(|m| m.core.id == id && m.alive() && !m.removed)
-                                .ok_or("anger state: missing live actor")?;
+                        let m = lp
+                            .common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter()
+                            .find(|m| m.core.id == id && m.alive() && !m.removed)
+                            .ok_or("anger state: missing live actor")?;
                         if Some(m.kind.id.as_str()) != op["kind"].as_str() {
                             return Err("anger state: wrong actor type".into());
                         }
@@ -529,7 +534,7 @@ impl ServerGame<'_> {
                             m,
                             hub,
                             None,
-                            lp.common.lv.world.game_time,
+                            g.level_data.game_time,
                             &mut meta,
                             &mut defaults,
                         );
@@ -545,7 +550,7 @@ impl ServerGame<'_> {
                             return Err("anger state: metadata value is not long".into());
                         };
                         Ok(json!({"uuid":actual,"kind":m.kind.id,"index":index,
-                            "serializer":entry.1,"value":value,"game_time":lp.common.lv.world.game_time}))
+                            "serializer":entry.1,"value":value,"game_time":g.level_data.game_time}))
                     })?;
                     out.push_str(
                         &json!({"cmd":format!("#mob_anger {}",op["label"].as_str().unwrap_or("")),
@@ -660,8 +665,8 @@ impl ServerGame<'_> {
                 }
                 "weather_state" => {
                     // Saved state guards, separate from effective-weather predicates.
-                    let state = self.harness_owner(lp, |_g, lp| {
-                        let w = lp.common.lv.world.weather;
+                    let state = self.harness_owner(lp, |g, _lp| {
+                        let w = g.common.level_data.weather;
                         Ok([
                             i32::from(w.raining),
                             i32::from(w.thundering),
@@ -754,7 +759,7 @@ impl ServerGame<'_> {
                         .as_i64()
                         .ok_or("align_game_time: missing target")?;
                     let current =
-                        self.harness_owner(lp, |_g, lp| Ok(lp.common.lv.world.game_time))?;
+                        self.harness_owner(lp, |g, _lp| Ok(g.common.level_data.game_time))?;
                     if current > target {
                         return Err("align_game_time: target is in the past".into());
                     }
@@ -764,7 +769,7 @@ impl ServerGame<'_> {
                         }
                         self.tick_server(lp, false)?;
                     }
-                    if self.harness_owner(lp, |_g, lp| Ok(lp.common.lv.world.game_time))? != target
+                    if self.harness_owner(lp, |g, _lp| Ok(g.common.level_data.game_time))? != target
                     {
                         return Err("align_game_time: ticks did not reach the target".into());
                     }
@@ -1346,7 +1351,7 @@ impl ServerGame<'_> {
                             _ => return Err("merchant oracle: unknown action".into()),
                         };
                         eprintln!("merchant action receipt: action={} owner={owner:032x} conn={conn} menu={:?} clock={}",
-                            op["action"], g.harness_merchant(lp, host, conn).map(|(w, r, _)| (w, r)), lp.common.lv.world.game_time);
+                            op["action"], g.harness_merchant(lp, host, conn).map(|(w, r, _)| (w, r)), g.level_data.game_time);
                         g.lan_guest_packet(lp, conn, packet);
                         Ok(Value::Null)
                     })?;

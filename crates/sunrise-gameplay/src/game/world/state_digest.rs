@@ -264,7 +264,7 @@ impl crate::game::ServerGame<'_> {
             "tick={} dim={} run={} entities={count}:{:016x} randoms={with_random}:{:016x} {extra} entity_identity={:016x} entity_shared={:016x} \
              block_entities={be_count}:{:016x} level_random={:012x}/{:?}/{} counters={}/{} \
              scheduled={}/{}:{:016x}{}\n",
-            lp.common.lv.world.game_time,
+            self.level_data.game_time,
             dim.id(),
             match running {
                 Some(true) => "1",

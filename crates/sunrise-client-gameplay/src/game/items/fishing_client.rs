@@ -116,7 +116,7 @@ impl crate::game::ClientGame<'_> {
     ) {
         // DATA_HOOKED_ENTITY (the hooked id plus one, 0 for none): a hook on a
         // client follows what it hooked (`FishingHook.onSyncedDataUpdated`).
-        let time = lp.common.lv.world.game_time;
+        let time = self.level_data.game_time;
         let hooked = |value: &Value| match value {
             Value::Int(v) if *v > 0 => State::Hooked(*v as u32 - 1),
             _ => State::Flying,
@@ -420,6 +420,7 @@ impl crate::game::ClientGame<'_> {
         let level = self.native_client_level();
         let side = sunrise_gameplay_common::game::native_surface::GameSide {
             dim: lp.common.lv.dim(),
+            game_time: self.level_data.game_time,
             level,
             facts: self.common.res.facts(),
             biomes: self.common.res.biomes(),

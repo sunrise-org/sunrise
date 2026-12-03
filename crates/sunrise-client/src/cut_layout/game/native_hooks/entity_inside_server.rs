@@ -795,7 +795,7 @@ pub(crate) mod sweep_tests {
                 game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
                 game.ui.difficulty = 0; // Peaceful
-                lp.common.lv.world.health_rules.difficulty = sunrise_world::food::Difficulty::Peaceful;
+                game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Peaceful;
                 open_to_lan(game, lp);
                 let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
                 let stone = game
@@ -938,7 +938,7 @@ pub(crate) mod sweep_tests {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                 game.with_turn(|game, lp| {
                     game.options.dedicated = Some(Vec::new());
-                    lp.common.lv.world.health_rules.difficulty =
+                    game.level_data.health_rules.difficulty =
                         sunrise_world::food::Difficulty::Normal;
                     lp.common
                         .lv
@@ -1045,7 +1045,7 @@ pub(crate) mod sweep_tests {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                 game.with_turn(|game, lp| {
                     game.options.dedicated = Some(Vec::new());
-                    lp.common.lv.world.health_rules.difficulty =
+                    game.level_data.health_rules.difficulty =
                         sunrise_world::food::Difficulty::Normal;
                     lp.common
                         .lv

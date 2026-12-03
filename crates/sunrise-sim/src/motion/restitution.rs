@@ -62,6 +62,7 @@ impl MotionWorld<'_, '_, '_> {
             if self.loop_context.side() == sunrise_world::native_load_context::LoopSide::Server {
                 damage = crate::health::DamageLevel::of(
                     self.scene,
+                    self.game_time,
                     self.assets.registry,
                     self.tag_items,
                     self.block_registries,

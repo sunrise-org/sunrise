@@ -320,7 +320,7 @@ fn hit_attempts_reach_the_listener_once_including_refusals() {
                 .damage
                 .id("minecraft:mob_attack")
                 .unwrap();
-            let rules = game.world.health_rules;
+            let rules = game.level_data.health_rules;
             let outcome = player
                 .hurt_blocking(
                     damage_level_of!(game, &sunrise_sim::health::NO_ATTACK, no_push, None),
@@ -341,7 +341,7 @@ fn hit_attempts_reach_the_listener_once_including_refusals() {
             player.health.food.food = 0;
             player.health.food.saturation = 0.0;
             player.health.food.timer = 79;
-            let rules = game.world.health_rules;
+            let rules = game.level_data.health_rules;
             player
                 .food_tick(
                     &game.loop_context,

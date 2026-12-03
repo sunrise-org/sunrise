@@ -248,6 +248,8 @@ fn a_landing_posts_the_block_game_event_its_rule_posts() {
                 assets: &game.common.pack.assets,
                 collision_binding: game.common.collision,
                 resources: game.common.motion,
+                game_time: game.common.level_data.game_time,
+                health_rules: game.common.level_data.health_rules,
                 health: &game.common.health_resources,
                 tag_items: Some(game.common.res.items()),
                 loop_context: &game.common.loop_context,

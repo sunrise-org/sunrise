@@ -208,7 +208,7 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        if lp.common.lv.world.game_time % RECHECK_TICKS != 0 {
+        if self.level_data.game_time % RECHECK_TICKS != 0 {
             return;
         }
         let open: Vec<(i32, i32, i32)> = lp.common.lv.world.chest_openers.keys().copied().collect();

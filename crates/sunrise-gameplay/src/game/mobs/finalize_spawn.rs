@@ -128,7 +128,7 @@ impl finalize::FinalizeLevel for FinalizeGame<'_, '_> {
     }
     fn create(&mut self, kind: &str, _: Reason) -> Option<Mob> {
         let t = self.game.res.mob_types().get(kind)?;
-        if self.lp.common.lv.world.health_rules.difficulty == Difficulty::Peaceful
+        if self.game.level_data.health_rules.difficulty == Difficulty::Peaceful
             && !t.allowed_in_peaceful()
         {
             return None;

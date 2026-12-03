@@ -36,8 +36,8 @@ impl crate::game::CommonGame<'_> {
             .collect()
     }
     /// Record `LivingEntity.onKineticHit` if the feedback cooldown has elapsed.
-    pub fn kinetic_hit_feedback(&mut self, lp: &mut crate::game::CommonTurn, entity: i32) -> bool {
-        let now = lp.lv.world.game_time;
+    pub fn kinetic_hit_feedback(&mut self, _lp: &mut crate::game::CommonTurn, entity: i32) -> bool {
+        let now = self.level_data.game_time;
         if self
             .kinetic_feedback
             .get(&entity)

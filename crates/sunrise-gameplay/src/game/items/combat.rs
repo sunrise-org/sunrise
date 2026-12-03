@@ -370,8 +370,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
     ) -> Option<(sunrise_sim::mobs::Who, i64)> {
         let ((id, _), at) = lp.pl.combat.0.last_hurt_by.as_ref()?;
-        (lp.common.lv.world.game_time - at <= 100)
-            .then_some((sunrise_sim::mobs::Who::Mob(*id), *at))
+        (self.level_data.game_time - at <= 100).then_some((sunrise_sim::mobs::Who::Mob(*id), *at))
     }
     /// Remember who deals the next `damage_type` damage to the player.
     pub fn note_attacker(
@@ -460,7 +459,7 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         captured_player: Option<[i32; 4]>,
     ) {
-        let now = lp.common.lv.world.game_time;
+        let now = self.level_data.game_time;
         match lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) {
             None => {
                 let uuid = captured_player
@@ -505,7 +504,7 @@ impl crate::game::ServerGame<'_> {
         let id = pending.attacker.0;
         lp.pl.combat.0.last_hurt_by = pending
             .credit
-            .then(|| (pending.attacker.clone(), lp.common.lv.world.game_time));
+            .then(|| (pending.attacker.clone(), self.level_data.game_time));
         self.resolve_player_responsible_for_player(
             lp,
             id,
@@ -604,7 +603,7 @@ impl crate::game::ServerGame<'_> {
                     .map(|i| lp.pl.combat.0.pending_direct.remove(i).1),
             };
             let (fall_location, fall_distance) = self.fall_location(lp);
-            let now = lp.common.lv.world.game_time;
+            let now = self.level_data.game_time;
             if let Some(a) = &attacker {
                 if living {
                     lp.pl.combat.0.last_hurt_by = credit.then(|| (a.clone(), now));
@@ -678,7 +677,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         let reset = if lp.pl.combat.0.in_combat { 300 } else { 100 };
         if !lp.pl.combat.0.entries.is_empty()
-            && lp.common.lv.world.game_time - lp.pl.combat.0.last_damage > reset
+            && self.level_data.game_time - lp.pl.combat.0.last_damage > reset
         {
             lp.pl.combat.0.entries.clear();
             lp.pl.combat.0.in_combat = false;
@@ -866,7 +865,7 @@ impl crate::game::ServerGame<'_> {
         }
         // getKillCredit: the last mob that hurt the player in the past 100 ticks.
         if let Some(((_, name), at)) = &lp.pl.combat.0.last_hurt_by
-            && lp.common.lv.world.game_time - at <= 100
+            && self.level_data.game_time - at <= 100
         {
             return Text::translate(&format!("{key}.player"), &[me, name.clone()]);
         }
@@ -1016,7 +1015,7 @@ impl crate::game::ServerGame<'_> {
                 .filter(|_| m.age as i32 - m.ai.last_hurt_by_time <= 100)
                 .and_then(|w| name(self, w))
         };
-        let now = lp.common.lv.world.game_time;
+        let now = self.level_data.game_time;
         let mut tracker = CombatTracker {
             entries,
             last_damage: now,

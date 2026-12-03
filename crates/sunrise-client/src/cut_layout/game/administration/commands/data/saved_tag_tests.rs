@@ -17,7 +17,7 @@ pub(crate) fn tag_commands_and_explicit_empty(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
-    let start = lp.common.lv.world.game_time;
+    let start = game.level_data.game_time;
     let uuid = "00000148-0000-0000-0000-000000000001";
     assert!(game.run_command(lp, "summon pig 4.5 200 4.5 {UUID:[I;328,0,0,1],Health:10f,NoAI:1b,NoGravity:1b,PortalCooldown:17}"));
     let target = game.target_with_uuid(lp, [328, 0, 0, 1]).unwrap();
@@ -72,7 +72,7 @@ pub(crate) fn tag_commands_and_explicit_empty(
             .get("Tags"),
         Some(&Tag::List(vec![Tag::String("keep".into())]))
     );
-    assert_eq!(lp.common.lv.world.game_time, start);
+    assert_eq!(game.level_data.game_time, start);
 }
 
 /// `/data get` on a cloud that was never saved shows `Entity.saveWithoutId`'s

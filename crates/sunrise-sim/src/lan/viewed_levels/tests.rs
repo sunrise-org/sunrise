@@ -156,6 +156,7 @@ fn in_ctx<R>(world: &mut World, f: impl FnOnce(&mut TickCtx) -> R) -> R {
     let mut next_entity = 100;
     let border = crate::worldborder::WorldBorder::default();
     let mut ctx = TickCtx {
+        game_time: 0,
         sea_level: 63,
         world,
         entities: &[],

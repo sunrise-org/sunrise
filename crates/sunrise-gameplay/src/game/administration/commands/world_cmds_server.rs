@@ -879,7 +879,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 .and_then(|conn| self.command_guest(conn))
                 .map(|g| sunrise_gameplay_common::game::combat_common::PlayerCredit(g.uuid));
-                let now = lp.common.lv.world.game_time;
+                let now = self.level_data.game_time;
                 let attack = self.current_attack(lp);
                 self.for_player(lp, target, |g, lp| {
                     g.with_attack(lp, attack, |g, lp| {

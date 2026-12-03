@@ -66,7 +66,7 @@ impl crate::game::ServerGame<'_> {
                 );
             }
             lp.pl.attack_ticks = op["ticks"].as_i64().unwrap_or(20) as i32;
-            lp.common.lv.world.game_time = 100;
+            game.level_data.game_time = 100;
             let at = Vec3::new(0.5, 1.0, 0.5);
             // The fixture targets and the live drops from breaking them share one allocator.
             let center = match kind {

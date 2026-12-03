@@ -46,7 +46,7 @@ fn wing_contacts_restore_motion_and_sync_only_when_hurt_is_refused() {
             // Outside the cooldown an accepted contact carries another push.
             for _ in 0..10 {
                 lp.common.pl.player.as_mut().unwrap().health.advance_clock();
-                lp.common.lv.world.game_time += 1;
+                g.level_data.game_time += 1;
             }
             lp.common.pl.player.as_mut().unwrap().health.sync_velocity = false;
             g.dragon_wing_knock_back(lp, push, false);
@@ -59,7 +59,7 @@ fn wing_contacts_restore_motion_and_sync_only_when_hurt_is_refused() {
             // Creative refusal must stand alone, not be masked by hit cooldown.
             for _ in 0..10 {
                 lp.common.pl.player.as_mut().unwrap().health.advance_clock();
-                lp.common.lv.world.game_time += 1;
+                g.level_data.game_time += 1;
             }
             lp.common.pl.creative = true;
             lp.common.pl.player.as_mut().unwrap().health.sync_velocity = false;

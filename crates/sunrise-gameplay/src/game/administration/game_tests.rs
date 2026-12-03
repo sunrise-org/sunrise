@@ -1966,8 +1966,8 @@ pub mod tests {
                                         RunnerOptions::new(false, None, false),
                                     );
                                 };
-                            let parameters = |lp: &crate::game::server_side::ServerTurn| {
-                                let w = &lp.common.lv.world.weather;
+                            let parameters = |game: &crate::game::ServerGame<'_>| {
+                                let w = &game.common.level_data.weather;
                                 (
                                     w.clear_time,
                                     w.rain_time,
@@ -1976,8 +1976,8 @@ pub mod tests {
                                     w.thundering,
                                 )
                             };
-                            lp.common.lv.world.weather.raining = true;
-                            lp.common.lv.world.weather.thundering = true;
+                            game.level_data.weather.raining = true;
+                            game.level_data.weather.thundering = true;
                             lp.common.lv.world.weather.set_levels(1.0, 1.0);
                             game.server
                                 .levels
@@ -1989,26 +1989,26 @@ pub mod tests {
                                 .weather
                                 .set_levels(1.0, 1.0);
                             run_batch(game, lp, Dim::Nether, "rain");
-                            assert_eq!(parameters(lp), (0, 100_000, 100_000, true, false));
+                            assert_eq!(parameters(game), (0, 100_000, 100_000, true, false));
                             game.clear_game_tests(lp);
                             // Neither the shared flags nor the Nether's raw strengths make it wet.
-                            assert_eq!(parameters(lp), (100_000, 0, 0, false, false));
+                            assert_eq!(parameters(game), (100_000, 0, 0, false, false));
 
                             game.enter_level(lp, Dim::Nether).unwrap();
                             // The Overworld is still locally thundering despite the now-clear flags.
                             run_batch(game, lp, Dim::Overworld, "rain");
-                            assert_eq!(parameters(lp), (0, 100_000, 100_000, true, false));
-                            lp.common.lv.world.weather.clear_time = 73;
+                            assert_eq!(parameters(game), (0, 100_000, 100_000, true, false));
+                            game.level_data.weather.clear_time = 73;
                             game.clear_game_tests(lp);
                             // resetWeatherCycle still runs, but the saved thunder write is vetoed.
-                            assert_eq!(parameters(lp), (73, 0, 0, false, false));
+                            assert_eq!(parameters(game), (73, 0, 0, false, false));
 
-                            lp.common.lv.world.weather.rain_time = 9;
+                            game.level_data.weather.rain_time = 9;
                             run_batch(game, lp, Dim::Nether, "thunder");
-                            assert_eq!(parameters(lp), (73, 9, 0, false, false));
+                            assert_eq!(parameters(game), (73, 9, 0, false, false));
                             game.clear_game_tests(lp);
                             // The vetoed setup must not arrange a teardown that changes the weather.
-                            assert_eq!(parameters(lp), (73, 9, 0, false, false));
+                            assert_eq!(parameters(game), (73, 9, 0, false, false));
                             let nether = || String::from("minecraft:the_nether");
                             let overworld = || String::from("minecraft:overworld");
                             assert_eq!(

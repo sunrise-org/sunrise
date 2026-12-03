@@ -329,7 +329,7 @@ fn cart_failure_metadata_keeps_timestamp_and_literal_fragments() {
                             .entities
                             .carts
                             .update(0, |cart| cart.command.set_command(command));
-                        lp.common.lv.world.game_time += 1;
+                        game.level_data.game_time += 1;
                         assert!(game.perform_cart_command(lp, 99));
                         let mut states = States::default();
                         game.lan_object_states(lp, &mut states, false, 0);

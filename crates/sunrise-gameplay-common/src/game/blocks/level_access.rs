@@ -1288,7 +1288,7 @@ impl LevelAccess for GameLevel<'_> {
         }
         let previous = self.world.block(pos.x, pos.y, pos.z);
         self.world
-            .set_with_notification(pos.x, pos.y, pos.z, state, false)
+            .set_watching(pos.x, pos.y, pos.z, state, false, self.sculk_watched)
             .ok()?;
         Some(previous)
     }
@@ -1324,7 +1324,7 @@ impl LevelAccess for GameLevel<'_> {
     }
     #[inline]
     fn game_time(&self) -> i64 {
-        self.world.game_time
+        self.game_time
     }
     #[inline]
     fn block_light(&self, pos: BlockPos) -> i32 {

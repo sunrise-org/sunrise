@@ -633,7 +633,7 @@ fn scene_frame(
     lp: &mut crate::game::ClientTurn,
 ) -> ([Vec<Vertex>; 2], Vec<u32>) {
     face_south(game, lp);
-    lp.common.lv.world.game_time = scene::SCENE_TIME;
+    game.level_data.game_time = scene::SCENE_TIME;
     game.client.see_through_vertices.clear();
     let mut draw = WorldGeometry::default();
     let mut entities = Vec::new();

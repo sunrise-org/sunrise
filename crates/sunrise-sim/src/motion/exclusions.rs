@@ -66,6 +66,8 @@ mod tests {
                 entities: &[],
                 player: &mut player,
                 scene,
+                game_time: 0,
+                health_rules: crate::world::HealthRules::default(),
                 assets,
                 collision_binding: &fixture.collision,
                 resources,

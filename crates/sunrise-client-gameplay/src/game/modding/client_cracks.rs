@@ -12,8 +12,8 @@ pub struct ClientCrack {
 
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
-    pub fn expire_client_cracks(&mut self, lp: &mut crate::game::ClientTurn) {
-        let now = lp.common.lv.world.game_time;
+    pub fn expire_client_cracks(&mut self, _lp: &mut crate::game::ClientTurn) {
+        let now = self.level_data.game_time;
         if now % 20 != 0 {
             return;
         }
@@ -101,7 +101,7 @@ impl crate::game::ClientGame<'_> {
         self.client.mining_crack = Some(ClientCrack {
             pos,
             stage,
-            updated_at: lp.common.lv.world.game_time,
+            updated_at: self.level_data.game_time,
             positions: Vec::new(),
         });
         self.with_break_progress_positions(lp, pos, stage, |game, lp, positions| {

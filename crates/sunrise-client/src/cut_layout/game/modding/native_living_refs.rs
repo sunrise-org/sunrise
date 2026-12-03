@@ -1503,7 +1503,7 @@ pub(crate) mod tests {
                 game.player = Some(player);
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
                 game.note_attacker("minecraft:mob_attack", 15);
-                let rules = game.world.health_rules;
+                let rules = game.level_data.health_rules;
                 let level = sunrise_gameplay::game::server_side::entity_server::damage_level_of!(
                     game,
                     &sunrise_sim::health::NO_ATTACK,

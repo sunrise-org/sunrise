@@ -23,7 +23,7 @@ type Pos = (i32, i32, i32);
 
 impl TrialSpawnerLevel for GameLevel<'_, '_> {
     fn game_time(&self) -> i64 {
-        self.lp.common.lv.world.game_time
+        self.game.level_data.game_time
     }
     fn mob_spawning(&self) -> bool {
         self.game
@@ -513,7 +513,7 @@ mod omen_tests {
                 .insert((-1, 0), Arc::new(Chunk::empty(-1, 0)));
             game.load_server_loot();
             game.level.seed = 0;
-            game.world.game_time = 1;
+            game.level_data.game_time = 1;
             let (mut left, _left_rx) = guest(16, 16, [-1.5, 0.0, 0.5]);
             let (mut right, _right_rx) = guest(1, 1, [2.5, 0.0, 0.5]);
             for player in [&mut left, &mut right] {

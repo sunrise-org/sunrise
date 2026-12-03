@@ -65,7 +65,7 @@ impl ClientGame<'_> {
                 .collect();
             Some((state.name.clone(), properties))
         };
-        let weather = &lp.common.lv.world.weather;
+        let weather = &self.common.level_data.weather;
         Seen {
             biome: self.biome_name_at(lp, at),
             y,

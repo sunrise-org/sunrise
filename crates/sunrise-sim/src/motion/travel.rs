@@ -168,10 +168,11 @@ impl MotionWorld<'_, '_, '_> {
                         .damage
                         .id("minecraft:fly_into_wall")
                         .ok_or("missing fly_into_wall damage type")?;
-                    let rules = self.scene.health_rules;
+                    let rules = self.health_rules;
                     self.player.hurt(
                         &mut crate::health::DamageLevel::of(
                             self.scene,
+                            self.game_time,
                             self.assets.registry,
                             self.tag_items,
                             self.block_registries,
@@ -240,6 +241,8 @@ mod tests {
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
+                game_time: 0,
+                health_rules: crate::world::HealthRules::default(),
                 assets,
                 collision_binding: binding,
                 resources,
@@ -327,6 +330,8 @@ mod tests {
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
+                game_time: 0,
+                health_rules: crate::world::HealthRules::default(),
                 assets,
                 collision_binding: binding,
                 resources,

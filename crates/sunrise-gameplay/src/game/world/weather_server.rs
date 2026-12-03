@@ -7,7 +7,6 @@ impl crate::game::ServerGame<'_> {
         dim: Dim,
     ) {
         let _rng = crate::rng_count::guard_consumer(crate::rng_count::Consumer::WeatherCycle);
-        let parameters = lp.common.lv.world.weather;
         let here = lp.common.lv.dim();
         let advance = self
             .common
@@ -24,17 +23,11 @@ impl crate::game::ServerGame<'_> {
         if !world.shape.can_have_weather(dim == Dim::End) {
             return;
         }
-        if dim != here {
-            world.weather.copy_parameters_from(parameters);
-        }
+        let parameters = &mut self.common.level_data.weather;
         if advance {
-            world.weather.tick_timers(&mut world.random);
+            parameters.tick_timers(&mut world.random);
         }
-        world.weather.tick_levels();
-        if dim != here {
-            let parameters = world.weather;
-            lp.common.lv.world.weather.copy_parameters_from(parameters);
-        }
+        world.weather.tick_levels(parameters);
     }
 
     pub(in crate::game) fn set_weather_parameters(
@@ -60,7 +53,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
 
-        let weather = &mut lp.common.lv.world.weather;
+        let weather = &mut self.common.level_data.weather;
         weather.clear_time = clear_ticks;
         weather.rain_time = weather_ticks;
         weather.thunder_time = weather_ticks;

@@ -132,6 +132,7 @@ fn grouped_world() -> World {
 
 fn in_tick(world: &mut World, f: impl FnOnce(&mut TickCtx<'_>)) {
     f(&mut TickCtx {
+        game_time: 0,
         sea_level: 63,
         world,
         entities: &[],

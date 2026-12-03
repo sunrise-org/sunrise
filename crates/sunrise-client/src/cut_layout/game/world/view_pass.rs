@@ -198,7 +198,6 @@ pub(crate) mod tests {
                     .all(|c| world.chunks[c].postprocess.is_empty()),
                 "postprocessed by the view pass"
             );
-            assert_eq!(world.game_time, lp.common.lv.world.game_time);
             let times = all.times;
             assert!(times.len() >= 2, "a game time every 20 ticks: {times:?}");
             assert!(

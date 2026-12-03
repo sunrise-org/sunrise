@@ -20,7 +20,7 @@ fn count_equality_uses_live_stack_bounds_and_command_flow() {
     assert!(game.run_command(lp, "setblock 4 199 4 stone"));
     assert!(game.run_command(lp, "setblock 4 200 4 chest{Items:[{Slot:0b,id:\"minecraft:diamond\",count:1},{Slot:1b,id:\"minecraft:diamond\",count:3},{Slot:2b,id:\"minecraft:diamond\",count:4},{Slot:3b,id:\"minecraft:dirt\",count:3},{Slot:5b,id:\"minecraft:stone\",count:2,components:{\"minecraft:custom_data\":{h194:1}}}]}"));
     assert!(game.run_command(lp, "scoreboard objectives add h194 dummy"));
-    let clock = lp.common.lv.world.game_time;
+    let clock = game.level_data.game_time;
     let counts = |_g: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
         let sunrise_level::containers::BlockEntity::Chest(slots) =
             lp.common.lv.world.block_entities.get(&(4, 200, 4)).unwrap()
@@ -93,7 +93,7 @@ fn count_equality_uses_live_stack_bounds_and_command_flow() {
         game.run_command(lp, "execute if items block 4 200 4 container.5 stone[custom_data={h194:1}]")
     );
     assert_eq!(counts(&*game, lp), [1, 3, 4], "no inventory mutation");
-    assert_eq!(lp.common.lv.world.game_time, clock, "zero actor ticks");
+    assert_eq!(game.level_data.game_time, clock, "zero actor ticks");
     assert!(
         failed.is_empty(),
         "actual count predicate mismatches: {failed:?}"

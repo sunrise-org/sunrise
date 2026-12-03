@@ -39,7 +39,7 @@ pub(crate) mod tests {
                             [0.5, 100.5, 0.5],
                             Context::default(),
                         );
-                        let later = lp.common.lv.world.game_time + 1;
+                        let later = game.level_data.game_time + 1;
                         let heard = |m: &mut Mob| {
                             let warden = m.extra.warden.as_mut()?;
                             let heard = warden.vibration.selector.chosen_candidate(later);
@@ -209,7 +209,7 @@ pub(crate) mod command_damage_listener_tests {
             game.tick_mob_sculk_events(lp);
             assert!(selected(game, lp, origin).is_none());
             assert!(selected(game, lp, destination).is_none());
-            let before = lp.common.lv.world.game_time;
+            let before = game.level_data.game_time;
             let mob = lp.common.lv
                 .entities
                 .mobs
@@ -250,7 +250,7 @@ pub(crate) mod command_damage_listener_tests {
                 assert!(!game.server.sculk.damaged.contains_key(&id));
             }
             assert!(game.run_command(lp, &format!("tp {uuid} 36.5 200 4.5")));
-            assert_eq!(lp.common.lv.world.game_time, before);
+            assert_eq!(game.level_data.game_time, before);
             assert_eq!(
                 lp.common.lv
                     .entities
@@ -266,7 +266,7 @@ pub(crate) mod command_damage_listener_tests {
             if accepted {
                 assert_eq!(selected(game, lp, origin).unwrap().0.pos, [4.5, 200.0, 4.5]);
             }
-            lp.common.lv.world.game_time += 1;
+            game.level_data.game_time += 1;
             game.tick_mob_sculk_events(lp);
             assert!(
                 selected(game, lp, destination).is_none(),

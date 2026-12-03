@@ -366,6 +366,7 @@ impl crate::game::ClientGame<'_> {
                 .unwrap_or_else(|| self.common.res.biomes()),
             self.common.res.behaviours(),
             Dim::from_id(level.dimension_id()),
+            self.common.level_data.game_time,
             BlockPos::new(pos[0], pos[1], pos[2]),
         ))
     }

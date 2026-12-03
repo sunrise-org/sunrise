@@ -495,6 +495,7 @@ impl<'g, G: crate::game::SideGame<'g>> LevelHost for ReadLevel<'_, 'g, G> {
             crate::world_biomes!(self.game),
             self.game.res.behaviours(),
             self.dim,
+            self.game.level_data.game_time,
             BlockPos::new(pos[0], pos[1], pos[2]),
         )
     }

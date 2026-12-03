@@ -213,7 +213,7 @@ pub(crate) mod vehicle_damage_command_tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
             lp.common.pl.creative = true; // issuer creative is not an attacker
-            let clock = lp.common.lv.world.game_time;
+            let clock = game.level_data.game_time;
             for (kind, n) in [("oak_boat", 1), ("minecart", 2)] {
                 let uuid = format!("000001f4-0000-0000-0000-{n:012x}");
                 assert!(game.run_command(lp, &format!(
@@ -327,7 +327,7 @@ pub(crate) mod vehicle_damage_command_tests {
                 };
                 assert_eq!(damage, 0.0);
             }
-            assert_eq!(lp.common.lv.world.game_time, clock);
+            assert_eq!(game.level_data.game_time, clock);
         });
         });
     }

@@ -462,6 +462,7 @@ struct ReadOnlyLevel<'a> {
     biomes: &'a Biomes,
     dimension: LevelDimension,
     sea_level: i32,
+    game_time: i64,
     /// Only `LevelAccess::random` asks for it. `WouldSurvivePredicate.test` calls
     /// `BlockState.canSurvive(LevelReader, BlockPos)`, which takes no random and draws none, and
     /// `can_survive` never reads this stream, so its seed is not observable.
@@ -488,7 +489,7 @@ impl LevelAccess for ReadOnlyLevel<'_> {
     }
 
     fn game_time(&self) -> i64 {
-        self.world.game_time
+        self.game_time
     }
 
     fn min_y(&self) -> i32 {
@@ -682,6 +683,7 @@ impl<'g, G: DatapackValuesSide<'g>> PlacementContext for DatapackReadWorld<'_, '
             biomes: self.biomes,
             dimension: self.dimension,
             sea_level: self.sea_level,
+            game_time: self.game.common().level_data.game_time,
             random: LegacyRandom::new(0),
         };
         let mut ticks = Ticks::default();

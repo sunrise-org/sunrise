@@ -650,7 +650,7 @@ impl crate::game::ClientGame<'_> {
             // The arm swings started (LivingEntity.swing).
             "swings": lp.common.pl.swings_started,
             "time": { "day_time": lp.common.lv.world.day_time, "day": lp.common.lv.world.day_time.div_euclid(24000), "time_of_day": lp.common.lv.world.day_time.rem_euclid(24000) },
-            "weather": { "raining": lp.common.lv.world.weather.raining, "thundering": lp.common.lv.world.weather.thundering },
+            "weather": { "raining": self.level_data.weather.raining, "thundering": self.level_data.weather.thundering },
             "paused": self.pause,
             // Mouse movement turns the camera (`apply_mouse_look`): the real
             // pointer is grabbed, or an agent's `mouse-move` stands in for it.

@@ -122,6 +122,7 @@ macro_rules! game_side {
         let dim = $lp.lv.dim();
         $crate::game::native_surface::GameSide {
             dim,
+            game_time: $s.level_data.game_time,
             level: $s.native_lifecycle.epoch().and_then(|epoch| {
                 let key = dim.key();
                 let id = mod_api::__private::dimension_id(key)?;
@@ -202,6 +203,7 @@ macro_rules! game_side {
             $meta;
         $crate::game::native_surface::GameSide {
             dim: $dim,
+            game_time: $s.level_data.game_time,
             level,
             facts: $s.res.facts(),
             tables: $crate::game::native_block_tables::BlockTables::new(&$s.res, &$s.pack),
@@ -326,6 +328,8 @@ pub mod execution_role;
 pub mod integrated_common;
 #[path = "game/modding/item_snapshot.rs"]
 pub mod item_snapshot;
+#[path = "game/world/level_data.rs"]
+pub mod level_data;
 #[path = "game/runtime/memory_common.rs"]
 pub mod memory_common;
 #[path = "game/modding/native_chunk_snapshot.rs"]
@@ -974,6 +978,10 @@ pub struct GameLevel<'w> {
     pub environment: &'w Environment,
     pub raining: bool,
     pub thundering: bool,
+    /// `Level.getGameTime`, from this game's `LevelData`.
+    pub game_time: i64,
+    /// Block states a sculk listener watches (`LevelData.sculk_watched`); every block write records against it.
+    pub sculk_watched: &'w [bool],
     /// The world's enabled feature flags as this side knows them (`LevelReader.enabledFeatures`).
     pub enabled_features: &'w std::sync::Arc<[String]>,
     pub player_box: Option<([f64; 3], [f64; 3])>,
@@ -1624,6 +1632,8 @@ pub struct CommonGame<'a> {
     /// What ends the game with an error; kept as it is, so main can tell a debug crash.
     pub error: Option<Box<dyn std::error::Error>>,
     pub level: Level,
+    /// The time, weather, health rules and sculk table every level of this game shares.
+    pub level_data: LevelData,
     /// The side, registries and mod settings of this game's resource generation, which
     /// its menus lend to the hooks they fire inside a loop; rebuilt by `refresh_loop_context`.
     pub loop_context: Arc<sunrise_world::native_load_context::LoopContext>,
@@ -2482,7 +2492,7 @@ impl crate::game::CommonGame<'_> {
             storage: Some(self.score.storage.snapshot()),
             level: Some(sunrise_world::loot::LootLevel {
                 dimension: lp.lv.dim().id().to_owned(),
-                game_time: lp.lv.world.game_time,
+                game_time: self.level_data.game_time,
                 day_time: lp.lv.world.day_time,
                 raining,
                 thundering,
@@ -3890,6 +3900,7 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             ticks: 0,
             error: None,
             level,
+            level_data: LevelData::default(),
             loop_context,
             tick,
             native_settings,
@@ -4489,6 +4500,7 @@ pub trait GameGameExt3<'__sg>: crate::game::SideGame<'__sg> {
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> GameGameExt3<'__sg> for G {}
 
+pub use level_data::LevelData;
 pub use side_ops::blocks::BlocksSideGameExt as _;
 pub use side_ops::events::EventsSideGameExt as _;
 pub use side_ops::items::ItemsSideGameExt as _;

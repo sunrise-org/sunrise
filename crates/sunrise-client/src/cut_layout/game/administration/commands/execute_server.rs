@@ -34,7 +34,7 @@ pub(crate) mod passenger_relation_tests {
             for objective in ["h150u", "h150ur", "h150us"] {
                 assert!(game.run_command(lp, &format!("scoreboard objectives add {objective} dummy")));
             }
-            let clock = lp.common.lv.world.game_time;
+            let clock = game.level_data.game_time;
             // 1->2->3 is a nested mob tree; 4->5 a boat; 6->7,8 two direct children.
             let kinds = [
                 "cow", "pig", "chicken", "oak_boat", "cow", "cow", "pig", "chicken", "pig", "cow",
@@ -211,7 +211,7 @@ pub(crate) mod passenger_relation_tests {
                 }
             }
             assert_eq!(
-                lp.common.lv.world.game_time, clock,
+                game.level_data.game_time, clock,
                 "zero actual observation ticks"
             );
             assert!(

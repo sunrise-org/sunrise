@@ -149,7 +149,7 @@ impl ServerGame<'_> {
             (_, Saved::GameRules(original)) => self.set_environment_rules(lp, &original),
             (_, Saved::Weather(previous)) => {
                 // resetWeatherCycle, then the saved type.
-                let w = &mut lp.common.lv.world.weather;
+                let w = &mut self.common.level_data.weather;
                 w.rain_time = 0;
                 w.raining = false;
                 w.thunder_time = 0;

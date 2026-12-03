@@ -122,12 +122,12 @@ mod tests {
         use crate::game::client_side::native_client_session::tests::logged_client;
         use crate::game::native_entity_refs::tests::with_game;
         with_client_game(|game| {
-            let time_before = game.world.game_time;
+            let time_before = game.level_data.game_time;
             game.destroy_block_progress(-1, [0, 64, 0], 5);
-            game.world.game_time = time_before + 401;
+            game.level_data.game_time = time_before + 401;
             game.tick().unwrap();
             assert_eq!(game.ticks, 0, "client without remote must not tick a level");
-            assert_eq!(game.world.game_time, time_before + 401);
+            assert_eq!(game.level_data.game_time, time_before + 401);
             assert!(
                 game.client.destroying.is_empty(),
                 "client-only crack expiry still runs without a remote"
@@ -139,10 +139,10 @@ mod tests {
         });
 
         with_game(|game| {
-            let time_before = game.world.game_time;
+            let time_before = game.level_data.game_time;
             game.tick().unwrap();
             assert_eq!(game.ticks, 1);
-            assert_eq!(game.world.game_time, time_before + 1);
+            assert_eq!(game.level_data.game_time, time_before + 1);
         });
     }
 

@@ -39,11 +39,11 @@ fn idle_tick_does_no_index_work_with_ten_thousand_bound_holders() {
             assert_eq!(before.len(), 10_000);
             let work = index.lock().unwrap().work_count();
             let tick = game.ticks;
-            let time = lp.common.lv.world.game_time;
+            let time = game.level_data.game_time;
             game.tick(lp).unwrap();
             assert_eq!(game.ticks, tick + 1);
             assert_eq!(
-                lp.common.lv.world.game_time,
+                game.level_data.game_time,
                 time + 1,
                 "the world was not frozen"
             );

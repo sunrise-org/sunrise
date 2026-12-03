@@ -63,6 +63,7 @@ pub mod sweep_tests {
                 damage_hooks,
                 loop_context,
                 collision,
+                level_data,
                 ..
             } = &mut game.common;
             let lv = &mut lp.common.lv;
@@ -84,6 +85,8 @@ pub mod sweep_tests {
                         assets: &pack.assets,
                         collision_binding: collision,
                         resources: motion,
+                        game_time: level_data.game_time,
+                        health_rules: level_data.health_rules,
                         health: health_resources,
                     };
                     if with_stuck_pass {
@@ -102,6 +105,7 @@ pub mod sweep_tests {
                 damage_hooks,
                 loop_context,
                 collision,
+                level_data,
                 ..
             } = &mut game.common;
             let lv = &mut lp.common.lv;
@@ -119,6 +123,8 @@ pub mod sweep_tests {
                 assets: &pack.assets,
                 collision_binding: collision,
                 resources: motion,
+                game_time: level_data.game_time,
+                health_rules: level_data.health_rules,
                 health: health_resources,
             };
             let _ = w.finish_server_block_damage_freezing();

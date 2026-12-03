@@ -56,7 +56,7 @@ pub(crate) fn with_game<R>(
         game.server.audio_capture_active = true;
         game.build_registries();
         game.set_allow_commands(true);
-        lp.common.lv.world.health_rules.difficulty = Difficulty::Normal;
+        game.level_data.health_rules.difficulty = Difficulty::Normal;
         lp.common
             .lv
             .world
@@ -153,7 +153,7 @@ fn a_mobs_burst_leaves_vehicles_alone_with_mob_griefing_off() {
         );
         // The rule change re-derives the difficulty from the game's
         // (`Game::sync_rules`), which no level.dat set here.
-        lp.common.lv.world.health_rules.difficulty = Difficulty::Normal;
+        game.level_data.health_rules.difficulty = Difficulty::Normal;
         // The block the burst's centre sits in is always one of the exploded
         // positions, so this door is one the blast reaches.
         assert!(game.run_command(

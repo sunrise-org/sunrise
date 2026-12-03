@@ -1072,6 +1072,7 @@ pub fn main() -> sunrise_client::Result<()> {
     for s in parse(&fs::read_to_string(&args[1])?) {
         let _ = writeln!(out, "== {}", s.name);
         let mut world = World::new(air, 0);
+        let mut game_time: i64;
         let (ocx, ocz) = (s.origin[0] >> 4, s.origin[1] >> 4);
         const R: i32 = 4;
         for cz in ocz - R..=ocz + R {
@@ -1162,7 +1163,7 @@ pub fn main() -> sunrise_client::Result<()> {
             world.chunks.insert(k, Arc::new(c));
         }
         world.day_time = s.time;
-        world.game_time = 1000;
+        game_time = 1000;
         let mut mobs = JoinList::<Mob>::default();
         for (i, spec) in s.mobs.iter().enumerate() {
             let kind = types
@@ -1253,12 +1254,7 @@ pub fn main() -> sunrise_client::Result<()> {
             if m.species() == Species::Villager {
                 // The oracle seeds the random after the brain is built, then
                 // delays the sensors again and seeds the gates' shuffles.
-                sunrise_client::mobs::villager_brain::init(
-                    &mut m,
-                    world.game_time,
-                    s.time,
-                    spec.seed,
-                );
+                sunrise_client::mobs::villager_brain::init(&mut m, game_time, s.time, spec.seed);
             }
             if m.species() == Species::Warden {
                 // As for villagers: the sensors delayed again, the RunOne seeded.
@@ -1328,7 +1324,7 @@ pub fn main() -> sunrise_client::Result<()> {
         // from it, and the scenarios feed neither.
         let mut level_random = LegacyRandom::new(0);
         for (i, m) in mobs.iter().enumerate() {
-            print(&mut out, 0, i, m, s.creative, world.game_time);
+            print(&mut out, 0, i, m, s.creative, game_time);
         }
         // No player has a chest open in the scenarios.
         let lid_openers = std::collections::HashMap::new();
@@ -1374,7 +1370,7 @@ pub fn main() -> sunrise_client::Result<()> {
                     others_solid: None,
                     daylight: (world.day_time.rem_euclid(24000)) < 12000,
                     monsters_burn: !(12542..23460).contains(&world.day_time.rem_euclid(24000)),
-                    game_time: world.game_time,
+                    game_time,
                     day_time: world.day_time,
                     raining: s.rain,
                     thundering: s.thunder,
@@ -1408,7 +1404,7 @@ pub fn main() -> sunrise_client::Result<()> {
         }
         let mut dropped_leads = 0;
         for t in 1..=s.ticks {
-            world.game_time += 1;
+            game_time += 1;
             if s.daycycle {
                 world.day_time = s.time + i64::from(t);
             }
@@ -1915,14 +1911,7 @@ pub fn main() -> sunrise_client::Result<()> {
                 .iter()
                 .any(|e| player_hurt(player.as_ref(), e) && player_damage(e) >= 20.0);
             for (i, m) in mobs.iter().enumerate() {
-                print(
-                    &mut out,
-                    t,
-                    i,
-                    m,
-                    s.creative || player_killed,
-                    world.game_time,
-                );
+                print(&mut out, t, i, m, s.creative || player_killed, game_time);
             }
             if s.name.starts_with("leash_death_") {
                 let _ = writeln!(out, "{t} leads {dropped_leads}");

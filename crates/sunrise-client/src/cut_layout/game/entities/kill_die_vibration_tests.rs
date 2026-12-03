@@ -126,7 +126,7 @@ fn a_killed_mob_posts_its_death_before_the_command_returns() {
                 .unwrap()
                 .core
                 .id;
-            let time = lp.common.lv.world.game_time;
+            let time = game.level_data.game_time;
             let (_, said) = run(game, lp, "data get block 8 100 8 listener");
             assert!(
                 said.concat().contains("{tick: -1L}"),
@@ -143,7 +143,7 @@ fn a_killed_mob_posts_its_death_before_the_command_returns() {
                     (true, vec!["Killed Pig".to_owned()])
                 );
             });
-            assert_eq!(lp.common.lv.world.game_time, time, "no world tick ran");
+            assert_eq!(game.level_data.game_time, time, "no world tick ran");
             assert_eq!(
                 posted,
                 [([5.5, 100.0, 8.5], Some(Who::Mob(pig)))],

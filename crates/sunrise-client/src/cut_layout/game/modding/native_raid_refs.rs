@@ -151,7 +151,7 @@ mod tests {
                             tick_id,
                         )
                         .unwrap();
-                    lp.common.lv.world.health_rules.difficulty =
+                    game.level_data.health_rules.difficulty =
                         sunrise_world::food::Difficulty::Peaceful;
                     game.tick_raids(lp);
                     let records = seen.lock().unwrap();

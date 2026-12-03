@@ -1131,7 +1131,7 @@ fn hopper_respects_a_mod_container_only_when_empty_rule() {
                     .collect(),
                 );
 
-                lp.common.lv.world.game_time = 1;
+                game.level_data.game_time = 1;
                 game.tick_hopper(lp, HOPPER);
                 assert_eq!(count(game, lp, BELOW, 0), 1);
                 assert_eq!(count(game, lp, BELOW, 1), 1);
@@ -1170,7 +1170,7 @@ fn hopper_respects_a_mod_container_only_when_empty_rule() {
                     .unwrap()
                     .slots_mut()[0] = None;
                 lp.lv.hoppers.get_mut(&HOPPER).unwrap().cooldown = 0;
-                lp.common.lv.world.game_time = 2;
+                game.level_data.game_time = 2;
                 game.tick_hopper(lp, HOPPER);
                 assert_eq!(count(game, lp, BELOW, 0), 1);
                 assert_eq!(
@@ -1269,7 +1269,7 @@ fn blocked_pull_ticks_extract_abort_restore_without_hopper_mark_or_cooldown() {
                 );
                 probe.rules.lock().unwrap().notify = true;
                 for time in [1, 2] {
-                    lp.common.lv.world.game_time = time;
+                    game.level_data.game_time = time;
                     game.tick_hopper(lp, HOPPER);
                     assert_eq!(
                         trace(&probe),
@@ -1325,7 +1325,7 @@ fn blocked_push_ticks_share_one_abort_and_restore_refused_source_slots() {
                 place(game, lp, ABOVE, "minecraft:bedrock");
                 probe.rules.lock().unwrap().notify = true;
                 for time in [1, 2] {
-                    lp.common.lv.world.game_time = time;
+                    game.level_data.game_time = time;
                     game.tick_hopper(lp, HOPPER);
                     let mut seen = trace(&probe);
                     let mut restored = seen.split_off(11);
@@ -1439,7 +1439,7 @@ fn push_then_pull_commit_in_one_tick_with_only_the_ordered_hopper_marks() {
                     (64, 1, 0)
                 );
                 for time in 1..8 {
-                    lp.common.lv.world.game_time = time;
+                    game.level_data.game_time = time;
                     game.tick_hopper(lp, HOPPER);
                 }
                 assert!(trace(&probe).is_empty());
@@ -1886,7 +1886,7 @@ fn extract_notifications_cross_signal_each_tick_and_comparator_ticks_every_secon
                 trace(&probe);
                 let mut comparator_ticks = Vec::new();
                 for time in 1..=6 {
-                    lp.common.lv.world.game_time = time;
+                    game.level_data.game_time = time;
                     game.with_level(lp, |b, level, ticks| b.tick_scheduled(level, ticks));
                     let before = trace(&probe);
                     if before.iter().any(|event| event == "comparator") {

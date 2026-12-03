@@ -294,7 +294,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
     ) -> bool {
-        let game_time = lp.common.lv.world.game_time;
+        let game_time = self.level_data.game_time;
         let Some(c) = command_block_mut(&mut lp.common.lv.world, pos) else {
             return false;
         };

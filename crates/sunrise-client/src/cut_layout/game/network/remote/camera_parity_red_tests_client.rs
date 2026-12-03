@@ -1537,9 +1537,9 @@ pub(in crate::game) fn run_particle_camera_before_first_frame_and_after_reset_26
                 lp.common.lv.world.set(x, -1, z, stone).unwrap();
             }
         }
-        lp.common.lv.world.weather.raining = true;
+        game.level_data.weather.raining = true;
         lp.common.lv.world.weather.rain_level = (1.0, 1.0);
-        lp.common.lv.world.game_time = 1;
+        game.level_data.game_time = 1;
         game.client.settings.particles = 0;
         game.client.settings.weather_radius = 10;
         game.client.settings.sunrise.weather = true;
@@ -1606,7 +1606,7 @@ pub(in crate::game) fn run_particle_camera_before_first_frame_and_after_reset_26
         game.camera_view(lp, 1.0);
         game.client.fog.rain_fog_multiplier = 0.0;
         game.client.particles.0.clear();
-        lp.common.lv.world.game_time = 1;
+        game.level_data.game_time = 1;
         game.tick_particles(lp);
 
         assert_eq!(

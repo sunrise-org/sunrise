@@ -563,7 +563,7 @@ impl ClientGame<'_> {
                 r.entity_id,
                 &professions,
             );
-            apply_registry_data(m, values, lp.common.lv.world.game_time);
+            apply_registry_data(m, values, self.level_data.game_time);
             if let Some(pos) = sleeping_pos {
                 m.extra.sleeping_pos = pos;
                 if pos.is_some()

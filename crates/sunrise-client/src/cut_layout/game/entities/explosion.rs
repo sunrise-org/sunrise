@@ -134,7 +134,7 @@ mod shulker_lock_drop_tests {
         lp.common.pl.creative = false;
         lp.common.pl.selected = 0;
         lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:diamond_pickaxe", 1));
-        let clock = lp.common.lv.world.game_time;
+        let clock = game.level_data.game_time;
         let mut missing = Vec::new();
         for (x, z, kind, locked, route) in [
             (3, 3, "shulker_box", true, "command"),
@@ -261,7 +261,7 @@ mod shulker_lock_drop_tests {
                     "non-shulker/unlocked policy unchanged"
                 );
             }
-            assert_eq!(lp.common.lv.world.game_time, clock, "zero observation ticks");
+            assert_eq!(game.level_data.game_time, clock, "zero observation ticks");
         }
         assert!(
             missing.is_empty(),
@@ -392,7 +392,7 @@ mod explicit_source_tests {
                         ))
                     );
                     assert_eq!(
-                        lp.pl.combat.0.kill_credit(lp.common.lv.world.game_time),
+                        lp.pl.combat.0.kill_credit(game.level_data.game_time),
                         (mode == 2).then_some(43)
                     );
                     if mode == 1 || mode == 3 || nested {

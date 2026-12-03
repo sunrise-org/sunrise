@@ -663,30 +663,25 @@ impl ServerGame<'_> {
         write: PendingWrite,
         deliver_now: bool,
     ) {
+        let game_time = self.common.level_data.game_time;
         match write {
             PendingWrite::BlockTick(level, pos, block, delay, priority) => {
                 if let Some(level_id) = LevelId::loaded(lp, self, level) {
                     let _ = self.in_level(lp, level_id, |_game, lp| {
-                        lp.common.lv.block_ticks.schedule_block(
-                            lp.common.lv.world.game_time,
-                            pos,
-                            block,
-                            delay,
-                            priority,
-                        );
+                        lp.common
+                            .lv
+                            .block_ticks
+                            .schedule_block(game_time, pos, block, delay, priority);
                     });
                 }
             }
             PendingWrite::FluidTick(level, pos, fluid, delay, priority) => {
                 if let Some(level_id) = LevelId::loaded(lp, self, level) {
                     let _ = self.in_level(lp, level_id, |_game, lp| {
-                        lp.common.lv.block_ticks.schedule_fluid_with_priority(
-                            lp.common.lv.world.game_time,
-                            pos,
-                            fluid,
-                            delay,
-                            priority,
-                        );
+                        lp.common
+                            .lv
+                            .block_ticks
+                            .schedule_fluid_with_priority(game_time, pos, fluid, delay, priority);
                     });
                 }
             }

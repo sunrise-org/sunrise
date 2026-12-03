@@ -152,7 +152,7 @@ fn rain_precedes_animation_and_the_part_runs_before_its_fluid() {
             // Thundering, and late enough in the 200-tick cycle that every topmost rod sparks.
             lp.common.lv.world.weather.rain_level = (1.0, 1.0);
             lp.common.lv.world.weather.thunder_level = (1.0, 1.0);
-            lp.common.lv.world.game_time = 199;
+            game.level_data.game_time = 199;
             // The empty chunks' biome, made a rainy one.
             let mut biomes = sunrise_level::biome::Biomes::clone(game.res.biomes());
             biomes.list[0].precipitation = true;

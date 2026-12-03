@@ -521,7 +521,7 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         level: LevelRef,
     ) -> Option<i64> {
         self.native_level_read_world(lp, level)?;
-        Some(lp.common.lv.world.game_time)
+        Some(self.level_data.game_time)
     }
 
     /// The time of day in ticks (`Level.getOverworldClockTime`), shared by

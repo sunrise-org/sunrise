@@ -780,14 +780,14 @@ fn later_cancelled_player_revival_is_transactional_and_a_second_kill_drops_inven
                     // Inventory drops in die; the cursor belongs to tickDeath at the
                     // ordinary twentieth tick, not to the earlier cancelled attempt.
                     for tick in 1..20 {
-                        lp.common.lv.world.game_time += 1;
+                        game.level_data.game_time += 1;
                         game.tick_guests(lp);
                         let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
                         assert_eq!(guest.death_time, tick);
                         assert!(guest.body_present());
                         assert_eq!(guest.carried, Some(ItemStack::new("minecraft:diamond", 2)));
                     }
-                    lp.common.lv.world.game_time += 1;
+                    game.level_data.game_time += 1;
                     game.tick_guests(lp);
                     let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
                     assert_eq!(guest.death_time, 20);

@@ -73,7 +73,7 @@ fn holder_detach_still_dispatches_the_actual_interaction_criterion() {
             location: [0.0; 3],
         })
     };
-    let clock = lp.common.lv.world.game_time;
+    let clock = game.level_data.game_time;
     assert!(game.interact_mob(lp, target()).unwrap());
     assert!(
         lp.common.pl
@@ -106,7 +106,7 @@ fn holder_detach_still_dispatches_the_actual_interaction_criterion() {
     assert!(lp.common.lv.entities.mobs[index].extra.leash.is_none());
     assert_eq!(game.held(&lp.common).unwrap().count, 3);
     assert_eq!(game.level.player_uuid, Some([413, 0, 0, 2]));
-    assert_eq!(lp.common.lv.world.game_time, clock);
+    assert_eq!(game.level_data.game_time, clock);
     let _ = std::fs::remove_dir_all(&game.server.world_root);});
 }
 

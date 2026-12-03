@@ -138,7 +138,7 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
             guest.yaw = 0.0;
             guest.pitch = 0.0;
             game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-            let clock = lp.common.lv.world.game_time;
+            let clock = game.level_data.game_time;
             command(game, lp, "spawnpoint Alice 12 100 12 45 10");
             let host = game.server.lan.as_ref().unwrap();
             assert!(host.owner.is_none());
@@ -185,7 +185,7 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
             assert_eq!(guest.position, [12.5, 100.1, 12.5]);
             assert_eq!(game.level.world_spawn, Some([4, 100, 4]));
             assert_eq!(game.level.world_spawn_angle, [-30.0, -5.0]);
-            assert_eq!(lp.common.lv.world.game_time, clock);
+            assert_eq!(game.level_data.game_time, clock);
             let physical = [guest.yaw.to_bits(), guest.pitch.to_bits()];
             let awaiting_id = guest
                 .awaiting_teleport

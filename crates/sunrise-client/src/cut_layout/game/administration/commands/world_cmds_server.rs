@@ -43,7 +43,7 @@ pub(crate) mod allay_owner_damage_tests {
                 game.level.player_uuid = Some(actual);
                 lp.pl.lan_acting = None;
                 let kind = game.res.mob_types().get("minecraft:allay").unwrap().clone();
-                let before = lp.common.lv.world.game_time;
+                let before = game.level_data.game_time;
                 for melee in [true, false] {
                     for liked in [Some(actual), None, Some(other)] {
                         lp.common.lv.entities.mobs.clear();
@@ -70,7 +70,7 @@ pub(crate) mod allay_owner_damage_tests {
                             if expected { 18.0 } else { 20.0 }
                         );
                         assert_eq!(lp.common.lv.entities.mobs[0].extra.owner, liked);
-                        assert_eq!(lp.common.lv.world.game_time, before);
+                        assert_eq!(game.level_data.game_time, before);
                     }
                 }
             })
@@ -273,7 +273,7 @@ pub(crate) mod vehicle_damage_command_tests {
                 assert!(game.run_command(lp, "fill 0 99 0 15 99 15 stone"));
                 assert!(game.run_command(lp, "attribute @s minecraft:armor base set 2"));
                 let host_uuid = game.acting_uuid(lp);
-                let clock = lp.common.lv.world.game_time;
+                let clock = game.level_data.game_time;
                 let dimension = lp.common.lv.dim();
                 let receivers = attribute_guests(game, lp);
                 for (conn, name) in [(2, "Bob"), (3, "Carol")] {
@@ -399,7 +399,7 @@ pub(crate) mod vehicle_damage_command_tests {
                 assert_eq!(game.acting_uuid(lp), host_uuid);
                 assert_eq!(lp.pl.lan_acting, None);
                 assert_eq!(lp.common.lv.dim(), dimension);
-                assert_eq!(lp.common.lv.world.game_time, clock);
+                assert_eq!(game.level_data.game_time, clock);
                 assert_eq!(lp.common.pl.player.as_ref().unwrap().health.health(), 20.0);
             });
         });

@@ -184,6 +184,7 @@ macro_rules! server_ctx {
             world: &mut $lp.common.lv.world,
             entities: &[],
             next_entity: &mut $s.server.next_entity,
+            game_time: $s.common.level_data.game_time,
             spawn,
             spawn_angle: $s.common.level.world_spawn_angle,
             spawn_dimension: sunrise_gameplay_common::game::Dim::of_world_spawn(&$s.common.level)
@@ -2026,6 +2027,7 @@ impl crate::game::ServerGame<'_> {
             world: &mut lp.common.lv.world,
             entities: &[],
             next_entity: &mut self.server.next_entity,
+            game_time: self.common.level_data.game_time,
             spawn,
             spawn_angle: self.common.level.world_spawn_angle,
             spawn_dimension: sunrise_gameplay_common::game::Dim::of_world_spawn(&self.common.level)

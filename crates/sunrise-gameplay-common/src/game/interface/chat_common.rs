@@ -355,25 +355,25 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// Apply rules mirrored in other state (natural regeneration, difficulty).
-    pub fn sync_rules(&mut self, lp: &mut crate::game::CommonTurn) {
-        lp.lv.world.health_rules.natural_regeneration = self
+    pub fn sync_rules(&mut self, _lp: &mut crate::game::CommonTurn) {
+        self.level_data.health_rules.natural_regeneration = self
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::NATURAL_HEALTH_REGENERATION);
         // Player.isInvulnerableTo: the damage-type rules.
-        lp.lv.world.health_rules.drowning_damage = self
+        self.level_data.health_rules.drowning_damage = self
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::DROWNING_DAMAGE);
-        lp.lv.world.health_rules.fall_damage = self
+        self.level_data.health_rules.fall_damage = self
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::FALL_DAMAGE);
-        lp.lv.world.health_rules.fire_damage = self
+        self.level_data.health_rules.fire_damage = self
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::FIRE_DAMAGE);
-        lp.lv.world.health_rules.freeze_damage = self
+        self.level_data.health_rules.freeze_damage = self
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::FREEZE_DAMAGE);
@@ -383,7 +383,7 @@ impl crate::game::CommonGame<'_> {
                 .bool_at(sunrise_game_data::gamerules::vanilla::TNT_EXPLODES),
         );
         use sunrise_world::food::Difficulty;
-        lp.lv.world.health_rules.difficulty = match self.ui.difficulty {
+        self.level_data.health_rules.difficulty = match self.ui.difficulty {
             0 => Difficulty::Peaceful,
             1 => Difficulty::Easy,
             3 => Difficulty::Hard,

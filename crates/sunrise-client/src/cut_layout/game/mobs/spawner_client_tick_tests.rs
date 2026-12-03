@@ -451,7 +451,7 @@ fn start_case(
     // `EnchantingTableBlockEntity.RANDOM`, shared by every table: one stream per case.
     game.client.be_anims.book_random =
         sunrise_core::random::LegacyRandom::new(case["seed"].as_i64().unwrap());
-    lp.common.lv.world.game_time = case["gameTime"].as_i64().unwrap();
+    game.level_data.game_time = case["gameTime"].as_i64().unwrap();
     // The columns arrive in the order their first block entity is listed, each listing its
     // block entities in the case's order.
     let mut columns: Vec<((i32, i32), Vec<usize>)> = Vec::new();
@@ -650,7 +650,7 @@ fn client_tick_case(
             "states": states,
             "spins": spins.into_iter().map(|(_, s)| s).collect::<Vec<_>>(),
         }));
-        lp.common.lv.world.game_time += 1;
+        game.level_data.game_time += 1;
     }
     game.client.particles.0.requested = None;
     game.client.audio.0.capture = None;
@@ -700,7 +700,7 @@ fn tick_phase(
     game.tick_remote_block_entities(lp);
     game.tick_particle_engine(lp);
     let events = event_stream(game, start);
-    lp.common.lv.world.game_time += 1;
+    game.level_data.game_time += 1;
     events
 }
 
@@ -769,7 +769,7 @@ fn a_geyser_counts_its_eruption_from_the_tick_it_joined_the_level() {
             "block": "minecraft:water" }]);
             let case = case_of(1000, [6.5, 64.0, 2.5], serde_json::json!([sulfur]), water);
             start_case(game, lp, &case, &mut false);
-            lp.common.lv.world.game_time = 1005;
+            game.level_data.game_time = 1005;
             let mut plumes = Vec::new();
             for time in 1005..1030 {
                 if tick_phase(game, lp)

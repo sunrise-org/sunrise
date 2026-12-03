@@ -52,8 +52,8 @@ fn same_mob_guest_attack_survives_movement_panic() {
                     .join("same-mob-guest-attack");
                 game.options.dedicated = Some(Vec::new());
                 game.load_server_loot();
-                lp.common.lv.world.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
-                lp.common.lv.world.game_time = 1000;
+                game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
+                game.level_data.game_time = 1000;
                 lp.common.lv
                     .world
                     .chunks

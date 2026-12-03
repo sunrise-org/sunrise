@@ -9,9 +9,9 @@ mod tests {
         Dim, native_entity_refs_common::NativeEntityRefsCommonGameExt1,
         weather::WeatherGameExt as _,
     };
-    use sunrise_level::world::Weather;
+    use sunrise_level::world::WeatherParams;
 
-    fn parameters(w: &Weather) -> (i32, i32, i32, bool, bool) {
+    fn parameters(w: &WeatherParams) -> (i32, i32, i32, bool, bool) {
         (
             w.clear_time,
             w.rain_time,
@@ -55,7 +55,7 @@ mod tests {
                             true
                         ));
                         assert_eq!(
-                            parameters(&lp.common.lv.world.weather),
+                            parameters(&game.level_data.weather),
                             (-9, -37, -37, true, true)
                         );
                         assert!(!stale.set_weather(
@@ -66,14 +66,14 @@ mod tests {
                             false
                         ));
                         assert_eq!(
-                            parameters(&lp.common.lv.world.weather),
+                            parameters(&game.level_data.weather),
                             (-9, -37, -37, true, true)
                         );
 
                         game.enter_level(lp, Dim::Nether).unwrap();
                         game.enter_level(lp, Dim::Overworld).unwrap();
                         assert_eq!(
-                            parameters(&lp.common.lv.world.weather),
+                            parameters(&game.level_data.weather),
                             (-9, -37, -37, true, true)
                         );
                         assert!(nether.set_weather(
@@ -84,7 +84,7 @@ mod tests {
                             false
                         ));
                         assert_eq!(
-                            parameters(&lp.common.lv.world.weather),
+                            parameters(&game.level_data.weather),
                             (1200, 0, 0, false, false)
                         );
                         assert_eq!(
@@ -184,7 +184,10 @@ mod tests {
                             (w.rain_level, w.thunder_level),
                             ((0.75, 0.75), (0.25, 0.25))
                         );
-                        assert_eq!(parameters(w), (1200, 0, 0, false, false));
+                        assert_eq!(
+                            parameters(&game.level_data.weather),
+                            (1200, 0, 0, false, false)
+                        );
                         assert!(level.set_weather_levels(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                             0.25,
@@ -288,7 +291,7 @@ mod tests {
                     game.enter_level(lp, Dim::Nether).unwrap();
                     game.enter_level(lp, Dim::Overworld).unwrap();
                     let nether = game.level(lp, "minecraft:the_nether").unwrap();
-                    let weather = &mut lp.common.lv.world.weather;
+                    let weather = &mut game.level_data.weather;
                     weather.clear_time = 7;
                     weather.rain_time = 11;
                     weather.thunder_time = 13;
@@ -302,7 +305,10 @@ mod tests {
                         false
                     ));
                     let weather = &lp.common.lv.world.weather;
-                    assert_eq!(parameters(weather), (7, 11, 13, false, true));
+                    assert_eq!(
+                        parameters(&game.level_data.weather),
+                        (7, 11, 13, false, true)
+                    );
                     assert_eq!(
                         (weather.rain_level, weather.thunder_level),
                         ((0.25, 0.25), (0.75, 0.75)),
@@ -322,7 +328,7 @@ mod tests {
                     assert_eq!(failure.message.translation_key(), Some("command.failed"));
                     let weather = &lp.common.lv.world.weather;
                     assert_eq!(
-                        parameters(weather),
+                        parameters(&game.level_data.weather),
                         (31, 37, 37, true, false),
                         "the accepted nested write is not rolled back",
                     );
@@ -352,7 +358,7 @@ mod tests {
                 let far = (100_000, -100_000);
                 assert!(!lp.common.lv.world.chunks.contains_key(&far));
                 let at = [far.0 * 16 + 8, 64, far.1 * 16 + 8];
-                lp.common.lv.world.health_rules.difficulty = sunrise_world::food::Difficulty::Hard;
+                game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Hard;
                 for (day_time, effective, special) in [(0, 2.25, 0.125), (1_512_000, 3.0, 0.5)] {
                     lp.common.lv.world.day_time = day_time;
                     let read = level

@@ -39,7 +39,7 @@ fn pending(
             (
                 (t.pos.x, t.pos.y, t.pos.z),
                 table.info(block).name.to_string(),
-                t.trigger_tick - lp.common.lv.world.game_time,
+                t.trigger_tick - game.level_data.game_time,
             )
         })
         .collect();
@@ -286,7 +286,7 @@ fn a_placed_command_block_ticks_as_its_loaded_data_asks() {
                 due.sort();
                 assert_eq!(pending(game, lp), due, "the first ticks placing scheduled");
 
-                lp.common.lv.world.game_time += 1;
+                game.level_data.game_time += 1;
                 game.tick_scheduled(lp).unwrap();
                 assert_eq!(name_at(game, lp, (14, Y + 1, 8)), "minecraft:gold_block");
                 let mut again = vec![source];

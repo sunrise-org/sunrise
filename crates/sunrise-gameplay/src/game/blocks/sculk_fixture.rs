@@ -427,7 +427,7 @@ impl crate::game::ServerGame<'_> {
             "hard" => Difficulty::Hard,
             _ => Difficulty::Normal,
         };
-        lp.common.lv.world.health_rules.difficulty = difficulty;
+        self.level_data.health_rules.difficulty = difficulty;
         self.common.ui.difficulty = match difficulty {
             Difficulty::Peaceful => 0,
             Difficulty::Easy => 1,
@@ -477,7 +477,7 @@ impl crate::game::ServerGame<'_> {
         }
         // The blocks, in order (sculk block entities tick in the order they
         // were placed), with `Level.setBlock(pos, state, 2 | 16)` at game time 1000.
-        lp.common.lv.world.game_time = 1000;
+        self.level_data.game_time = 1000;
         let mut cells = Vec::new();
         for b in &s.blocks {
             let n = |i: usize| b[i].parse::<i32>().unwrap_or(0);
@@ -737,7 +737,7 @@ impl crate::game::ServerGame<'_> {
         named: usize,
         seeded: &mut HashSet<u32>,
     ) -> Result<()> {
-        lp.common.lv.world.game_time += 1;
+        self.level_data.game_time += 1;
         // Scheduled block and fluid ticks, then block events.
         self.tick_scheduled(lp)?;
         self.with_level(lp, |b, level, ticks| b.run_block_events(level, ticks));

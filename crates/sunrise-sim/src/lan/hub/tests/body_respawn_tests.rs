@@ -9,6 +9,7 @@ fn respawn_ctx<'a>(
     border: &'a crate::worldborder::WorldBorder,
 ) -> TickCtx<'a> {
     TickCtx {
+        game_time: 0,
         sea_level: 63,
         world,
         entities: &[],

@@ -722,6 +722,7 @@ impl crate::game::ServerGame<'_> {
                     let w = mob_at.mob_world_base(&[]);
                     let mut level = sunrise_sim::health::DamageLevel::lent(
                         &lp.common.lv.world,
+                        self.common.level_data.game_time,
                         self.common.pack.assets.registry,
                         &mut lent,
                         Some(self.items()),

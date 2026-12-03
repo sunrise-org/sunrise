@@ -43,7 +43,7 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        let now = lp.common.lv.world.game_time;
+        let now = self.level_data.game_time;
         let combat = self.guest_combat_record(lp, conn);
         let player_credit = combat.and_then(|c| c.player_credit(now));
         let who = if let Some(credit) = player_credit {
@@ -444,7 +444,7 @@ impl crate::game::ServerGame<'_> {
             // combat entry (`/kill`), and the last-hurt-by-player memory.
             let recently_hit = self
                 .guest_combat_record(lp, conn)
-                .is_some_and(|c| c.recently_hit_by_player(lp.common.lv.world.game_time));
+                .is_some_and(|c| c.recently_hit_by_player(self.level_data.game_time));
             let dropping = sunrise_gameplay_common::game::creatures::DyingDrops {
                 entity: id as u32,
                 kind: "minecraft:player",
@@ -474,7 +474,7 @@ impl crate::game::ServerGame<'_> {
             // the orbs still join the level after the items.
             let orbs = drops.is_some().then(|| {
                 // LivingEntity.dropExperience: Player.isAlwaysExperienceDropper.
-                let now = lp.common.lv.world.game_time;
+                let now = self.level_data.game_time;
                 let suspended = self.outer_depth(conn).is_some();
                 let attacker = if mod_api::__private::mods().is_empty() {
                     None
@@ -589,7 +589,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<String> {
         let id = self
             .guest_combat_record(lp, conn)?
-            .kill_credit(lp.common.lv.world.game_time)?;
+            .kill_credit(self.level_data.game_time)?;
         if self.combat_player(lp, id).is_some() {
             return Some("minecraft:player".into());
         }
@@ -771,6 +771,7 @@ impl crate::game::ServerGame<'_> {
             world: &mut lp.common.lv.world,
             entities: &[],
             next_entity: &mut self.server.next_entity,
+            game_time: self.common.level_data.game_time,
             spawn: world_spawn,
             spawn_angle: self.common.level.world_spawn_angle,
             spawn_dimension: sunrise_gameplay_common::game::Dim::of_world_spawn(&self.common.level)

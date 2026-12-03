@@ -340,7 +340,7 @@ impl ServerGame<'_> {
             spectator: g.spectator(),
             gold_armor: self.piglin_safe_armor(&g.armor, |_, tagged| tagged),
             hurt_by: combat.last_hurt_by.as_ref().and_then(|((id, _), at)| {
-                (lp.common.lv.world.game_time - at <= 100).then_some((Who::Mob(*id), *at))
+                (self.level_data.game_time - at <= 100).then_some((Who::Mob(*id), *at))
             }),
             last_hurt: p.health.last_hurt_mob,
             velocity: Vec3::new(moved[0], moved[1], moved[2]),

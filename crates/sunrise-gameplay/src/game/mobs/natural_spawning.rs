@@ -911,7 +911,7 @@ impl sunrise_sim::mobs::finalize::FinalizeLevel for PassLevel<'_, '_, '_> {
     fn create(&mut self, kind: &str, _: sunrise_sim::mobs::spawn_rules::Reason) -> Option<Mob> {
         use sunrise_world::food::Difficulty;
         let t = self.l.game.res.mob_types().get(kind)?;
-        if self.lp.common.lv.world.health_rules.difficulty == Difficulty::Peaceful
+        if self.l.game.level_data.health_rules.difficulty == Difficulty::Peaceful
             && !t.allowed_in_peaceful()
         {
             return None;
@@ -1861,7 +1861,7 @@ impl<'a> crate::game::ServerGame<'a> {
         state.policy_categories(
             self.spawn_policy(lp.common.lv.dim().key()).flags,
             rules.bool_at(sunrise_game_data::gamerules::vanilla::SPAWN_MONSTERS),
-            lp.common.lv.world.game_time % 400 == 0,
+            self.level_data.game_time % 400 == 0,
         )
     }
     /// The tick's spawning phases in `ServerLevel.tick`'s order: the raids
@@ -3044,8 +3044,7 @@ mod tests {
                     .default_state("minecraft:dirt")
                     .unwrap();
                 lp.common.lv.world.set(8, 63, 8, dirt).unwrap();
-                lp.common.lv.world.health_rules.difficulty =
-                    sunrise_world::food::Difficulty::Normal;
+                game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
                 let before = <(u64, Option<f64>)>::from(&*lp.common.lv.world.random);
                 let ask = |game: &crate::game::ServerGame<'_>,
                            lp: &crate::game::server_side::ServerTurn,

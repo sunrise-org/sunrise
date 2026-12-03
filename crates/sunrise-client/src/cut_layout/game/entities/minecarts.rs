@@ -260,7 +260,7 @@ pub(crate) mod tnt_impact_tests {
             let mut edges = 0;
             let mut last = false;
             for _ in 0..200 {
-                lp.common.lv.world.game_time += 1;
+                game.level_data.game_time += 1;
                 game.tick_carts_now(lp);
                 game.tick_blocks(lp).unwrap();
                 let on = registry
@@ -1110,7 +1110,7 @@ pub(crate) mod cart_cost_bench {
             let (warm, ticks) = (5, n("TICKS", 40));
             let mut spent = std::time::Duration::ZERO;
             for t in 0..warm + ticks {
-                lp.common.lv.world.game_time += 1;
+                game.level_data.game_time += 1;
                 // Mobs move every tick on a live server: the list is written.
                 if !lp.common.lv.entities.mobs.is_empty() {
                     let _ = &mut lp.common.lv.entities.mobs[0];

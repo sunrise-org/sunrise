@@ -87,7 +87,7 @@ mod typed_state_range_read_tests {
         let chest = game.block_entity_nbt(lp, [0, 200, 0]).unwrap();
         let (expected_chest, _) = sunrise_core::nbt::parse_snbt(r#"{components:{},x:0,y:200,z:0,id:"minecraft:chest",Items:[{count:3,Slot:0b,id:"minecraft:stone"}]}"#).unwrap();
         assert_eq!(chest, expected_chest);
-        let clock = lp.common.lv.world.game_time;
+        let clock = game.level_data.game_time;
         let mut failures = Vec::new();
         let mut callback = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                             x: i32,
@@ -108,7 +108,7 @@ mod typed_state_range_read_tests {
                     }
                 }
                 assert_eq!(game.block_entity_nbt(lp, [0, 200, 0]).as_ref(), Some(&chest));
-                assert_eq!(lp.common.lv.world.game_time, clock);
+                assert_eq!(game.level_data.game_time, clock);
             }
         };
         callback(game, lp, 0, "always", true);
@@ -160,7 +160,7 @@ mod typed_state_range_read_tests {
             }
         }
         assert_eq!(game.block_entity_nbt(lp, [0, 200, 0]).as_ref(), Some(&chest));
-        assert_eq!(lp.common.lv.world.game_time, clock);
+        assert_eq!(game.level_data.game_time, clock);
         assert!(
             failures.is_empty(),
             "typed state range failures:\n{}",
@@ -286,7 +286,7 @@ mod typed_state_range_read_tests {
         assert!(game.run_command(lp, "setblock 0 200 0 minecraft:chest"));
         assert!(game.run_command(lp, "item replace block 0 200 0 container.0 with minecraft:stone 3"));
         let chest = game.block_entity_nbt(lp, [0, 200, 0]).unwrap();
-        let clock = lp.common.lv.world.game_time;
+        let clock = game.level_data.game_time;
         let callback = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                         x: i32,
                         name: &str,
@@ -304,7 +304,7 @@ mod typed_state_range_read_tests {
                     );
                 }
                 assert_eq!(game.block_entity_nbt(lp, [0, 200, 0]).as_ref(), Some(&chest));
-                assert_eq!(lp.common.lv.world.game_time, clock);
+                assert_eq!(game.level_data.game_time, clock);
             }
         };
         for facing in ["down", "up", "north", "south", "west", "east"] {

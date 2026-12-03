@@ -52,7 +52,7 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             assert!(game.entity_ticking_area(lp)(1, 0));
-            lp.common.lv.world.game_time = 6000;
+            game.level_data.game_time = 6000;
             lp.common.pl.player = Some(Box::new(PlayerMotion::new(
                 game.motion,
                 Vec3::new(0.5, 80.0, 0.5),

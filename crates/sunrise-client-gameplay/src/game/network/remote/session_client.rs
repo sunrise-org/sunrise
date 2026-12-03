@@ -284,7 +284,6 @@ impl crate::game::ClientGame<'_> {
                     spawn.seed,
                 );
             world.shape = format.shape;
-            world.game_time = lp.common.lv.world.game_time;
             r.constructing_level = Some(ConstructingClientLevel {
                 handle,
                 world,

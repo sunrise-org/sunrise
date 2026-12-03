@@ -490,6 +490,8 @@ fn the_off_walk_movers_fire_too() {
                         assets: &game.pack.assets,
                         collision_binding: game.collision,
                         resources: game.motion,
+                        game_time: game.level_data.game_time,
+                        health_rules: game.level_data.health_rules,
                         health: &game.health_resources,
                         loop_context: &game.loop_context,
                         damage_hooks: &game.damage_hooks,

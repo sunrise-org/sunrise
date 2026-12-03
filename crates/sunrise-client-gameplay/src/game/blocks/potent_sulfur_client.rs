@@ -24,7 +24,7 @@ impl ClientGame<'_> {
         let Some((_, geyser)) = self.common.potent_sulfur_state(&lp.common, pos) else {
             return;
         };
-        let time = lp.common.lv.world.game_time;
+        let time = self.level_data.game_time;
         // PotentSulfurBlockEntity.setLevel.
         let eruption_tick = match lp.common.lv.world.block_entities.get_mut(&pos) {
             Some(BlockEntity::PotentSulfur(sulfur)) => {

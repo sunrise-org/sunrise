@@ -50,7 +50,7 @@ impl ClientGame<'_> {
         };
         self.client
             .be_anims
-            .block_anim(pos, lp.common.lv.world.game_time, partial, sherds)
+            .block_anim(pos, self.level_data.game_time, partial, sherds)
     }
     /// `ChestLidController.getOpenness(partial)` at `pos`.
     pub(in crate::game) fn chest_lid(&self, pos: [i32; 3], partial: f32) -> f32 {
@@ -76,7 +76,7 @@ impl ClientGame<'_> {
         b: i32,
     ) {
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]).0;
-        let time = lp.common.lv.world.game_time;
+        let time = self.level_data.game_time;
         // PotentSulfurBlock.triggerEvent.
         if self
             .common

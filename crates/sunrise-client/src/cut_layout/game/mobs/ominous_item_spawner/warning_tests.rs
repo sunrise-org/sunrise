@@ -325,7 +325,7 @@ fn residency_command_positions_and_client_spawner_clock() {
 
 #[cfg(feature = "client")]
 fn with_spawner_client(
-    _server: &mut sunrise_gameplay::game::ServerGame<'_>,
+    server: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     test: impl FnOnce(
         &mut sunrise_client_gameplay::game::ClientGame<'_>,
@@ -334,7 +334,7 @@ fn with_spawner_client(
 ) {
     crate::game::server_side::native_entity_refs::tests::with_client_game(|client| {
         client.with_here(|client, lp2| {
-            lp2.common.lv.world.game_time = lp.common.lv.world.game_time;
+            client.level_data.game_time = server.level_data.game_time;
             lp2.common
                 .lv
                 .entities

@@ -253,7 +253,7 @@ fn allay_deliver(level: &mut impl AllayLevel, i: usize) {
         thrown.thrower = Some(allay);
     }
     let p = level.parts();
-    if p.world.game_time % 7 == 0 && p.world.random.next_double() < 0.9 {
+    if p.game_time % 7 == 0 && p.world.random.next_double() < 0.9 {
         const PITCHES: [f32; 16] = [
             0.5625, 0.625, 0.75, 0.9375, 1.0, 1.0, 1.125, 1.25, 1.5, 1.875, 2.0, 2.25, 2.5, 3.0,
             3.75, 4.0,

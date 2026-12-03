@@ -819,7 +819,7 @@ impl crate::game::ServerGame<'_> {
             (from, guest.spectator())
         };
         let delta = if !spectator && mover == MoverType::Piston {
-            let time = lp.common.lv.world.game_time;
+            let time = self.level_data.game_time;
             let (_, motion) = self
                 .player_motion_mut(lp, t)
                 .ok_or(MoveWriteError::Unavailable)?;

@@ -101,13 +101,13 @@ fn brainless_villager_wakes_before_damage_listeners() {
                 mob.extra.meeting = Some(meeting);
                 let epoch = game.native_lifecycle.epoch().unwrap();
                 let living = mod_api::LivingRef::new(mod_api::EntityRef::new(epoch, id));
-                lp.common.lv.world.game_time = 37;
+                game.level_data.game_time = 37;
                 assert!(game.living_start_sleeping(lp, living, SLEEPING_BED));
                 let ext = villager::ext(game.mob_object(&lp.common, id).unwrap()).unwrap();
                 assert!(ext.brain.is_none() && ext.saved_memories.is_none());
                 assert_eq!(ext.last_slept, Some(37));
 
-                lp.common.lv.world.game_time = 89;
+                game.level_data.game_time = 89;
                 assert!(game.run_command(
                     lp,
                     "damage @e[type=villager,limit=1] 2 minecraft:generic at 2.5 100 4.5"
@@ -1548,7 +1548,7 @@ fn borrowed_bee_posts_at_both_server_ai_hurts() {
                     bee.time_since_sting = 1199;
                     let departed = Some(Who::Mob(id + 1));
                     bee.angry_at = departed;
-                    bee.anger_end = lp.common.lv.world.game_time + 100;
+                    bee.anger_end = game.level_data.game_time + 100;
                     body.set_target(departed);
                 }
                 lp.common.lv.entities.mobs.push(body);

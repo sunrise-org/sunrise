@@ -13,11 +13,12 @@ impl crate::game::ClientGame<'_> {
     ) {
         if (0..10).contains(&progress) {
             let stage = progress as u8;
+            let game_time = self.common.level_data.game_time;
             if let Some(crack) = self.client.destroying.get_mut(&breaker)
                 && crack.pos == pos
                 && crack.stage == stage
             {
-                crack.updated_at = lp.common.lv.world.game_time;
+                crack.updated_at = game_time;
                 return;
             }
             // Publish the stage before dispatch: a same-stage client setter
@@ -27,7 +28,7 @@ impl crate::game::ClientGame<'_> {
                 crate::game::client_cracks::ClientCrack {
                     pos,
                     stage,
-                    updated_at: lp.common.lv.world.game_time,
+                    updated_at: self.level_data.game_time,
                     positions: Vec::new(),
                 },
             );

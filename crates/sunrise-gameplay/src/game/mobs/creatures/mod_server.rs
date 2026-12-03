@@ -2014,7 +2014,7 @@ impl crate::game::ServerGame<'_> {
                     } else {
                         // The client's own level random: nothing drawn from the server's.
                         let mut r = sunrise_core::random::LegacyRandom::new(
-                            lp.common.lv.world.game_time.wrapping_mul(341_873_128_712),
+                            self.level_data.game_time.wrapping_mul(341_873_128_712),
                         );
                         let pitch = (r.next_float() - r.next_float()) * spread + 1.0;
                         self.server_play_sound(&full_id(sound), at, volume, pitch)

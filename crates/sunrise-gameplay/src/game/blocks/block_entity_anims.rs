@@ -371,7 +371,7 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        if lp.common.lv.world.game_time % 40 == 0 {
+        if self.level_data.game_time % 40 == 0 {
             self.find_conduits(lp);
         }
         let ticking = self.block_ticking_area(lp);
@@ -451,7 +451,7 @@ impl ServerGame<'_> {
         {
             return;
         }
-        let time = lp.common.lv.world.game_time;
+        let time = self.level_data.game_time;
         let mut conduit = lp.lv.anims.conduit_servers.remove(&pos).unwrap_or_default();
         let check = {
             let world = &lp.common.lv.world;
@@ -794,7 +794,7 @@ impl ServerGame<'_> {
         b: i32,
     ) {
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]).0;
-        let time = lp.common.lv.world.game_time;
+        let time = self.level_data.game_time;
         // PotentSulfurBlock.triggerEvent.
         if self
             .common

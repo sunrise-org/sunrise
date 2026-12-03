@@ -80,6 +80,7 @@ impl LentLevel {
 /// and the hook's level host reads no random or attachments, so the level lends empty ones.
 pub fn query_invulnerability(
     world: &crate::world::World,
+    game_time: i64,
     registry: &sunrise_world::registry::BlockRegistry,
     tags: Option<&crate::items::Items>,
     block_registries: Option<&crate::command::args::Registries>,
@@ -96,7 +97,15 @@ pub fn query_invulnerability(
         attachment_syncs: Default::default(),
     };
     hook(
-        DamageLevel::lent(world, registry, &mut unread, tags, block_registries, hooks),
+        DamageLevel::lent(
+            world,
+            game_time,
+            registry,
+            &mut unread,
+            tags,
+            block_registries,
+            hooks,
+        ),
         hurting,
         vanilla,
     )
@@ -123,7 +132,7 @@ impl TestLevel {
         }
     }
     pub fn level(&mut self) -> DamageLevel<'_> {
-        DamageLevel::of(&mut self.world, &self.registry, None, None, &self.hooks)
+        DamageLevel::of(&mut self.world, 0, &self.registry, None, None, &self.hooks)
     }
     /// The level's random, for a probe that draws from it outside a hit.
     pub fn random(&mut self) -> &mut sunrise_core::random::LegacyRandom {

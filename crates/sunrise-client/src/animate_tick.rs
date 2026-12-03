@@ -519,6 +519,8 @@ pub struct AnimateContext<'a> {
     pub gateway_particles: &'a dyn Fn(BlockStateId, [i32; 3]) -> usize,
     /// `Level.isThundering`.
     pub thundering: bool,
+    /// `Level.getGameTime`.
+    pub game_time: i64,
     /// The dimension has `water_evaporates` and drips lava from dripstone (the Nether).
     pub ultrawarm: bool,
     /// Whether a picked state's block has a mod part answering `animate_tick`, asked after the
@@ -1788,7 +1790,7 @@ fn block_animate_tick(
             // LightningRodBlock.animateTick: in a thunderstorm, sparks along the
             // topmost rod, more often as the game time within 200 ticks grows.
             if ctx.thundering
-                && i64::from(next_int(engine.level_random(), 200)) <= ctx.world.game_time % 200
+                && i64::from(next_int(engine.level_random(), 200)) <= ctx.game_time % 200
                 && pos[1]
                     == ctx
                         .world
@@ -2695,6 +2697,7 @@ mod tests {
                 model_offset: &no_offset,
                 gateway_particles: &no_gateway,
                 thundering: false,
+                game_time: 0,
                 ultrawarm: false,
                 enchant_power: &EnchantPower::default(),
                 block_parts: None,

@@ -268,7 +268,7 @@ pub fn main() -> Result<()> {
         std::io::BufReader::new(fs::File::open(dir.join(format!("inputs-{side}.txt")))?).lines()
     {
         let f: Value = serde_json::from_str(&line?)?;
-        scene.health_rules = sunrise_client::health::HealthRules::default();
+        let mut health_rules = sunrise_client::health::HealthRules::default();
         let hashes: Vec<_> = resources
             .attributes()
             .attributes()
@@ -328,6 +328,8 @@ pub fn main() -> Result<()> {
                 assets: &assets,
                 collision_binding: &binding,
                 resources: &resources,
+                game_time: 0,
+                health_rules,
                 health: &resources.health,
                 tag_items: None,
                 block_registries: None,
@@ -371,7 +373,7 @@ pub fn main() -> Result<()> {
                     world.player.health.tick_count = op["value"].as_i64().unwrap() as i32
                 }
                 "rules" => {
-                    world.scene.health_rules = sunrise_client::health::HealthRules {
+                    health_rules = sunrise_client::health::HealthRules {
                         difficulty: [
                             sunrise_world::food::Difficulty::Peaceful,
                             sunrise_world::food::Difficulty::Easy,
@@ -403,12 +405,12 @@ pub fn main() -> Result<()> {
                     world.loop_context,
                     &mut sunrise_client::health::TestLevel::new(0).level(),
                     &resources.health,
-                    world.scene.health_rules,
+                    health_rules,
                 )?,
                 "peaceful" => world.player.peaceful_regeneration(
                     world.loop_context,
                     &|| None,
-                    world.scene.health_rules,
+                    health_rules,
                 )?,
                 "simulation_tick" => {
                     let v = vector(&op["value"]);
@@ -444,7 +446,7 @@ pub fn main() -> Result<()> {
                     world.player.hurt(
                         &mut sunrise_client::health::TestLevel::new(0).level(),
                         &resources.health,
-                        world.scene.health_rules,
+                        health_rules,
                         source,
                         amount,
                     )?;
@@ -729,8 +731,8 @@ pub fn main() -> Result<()> {
                 canonical(h.food.saturation),
                 h.food.timer,
                 h.tick_count,
-                scene.health_rules.difficulty as u8,
-                scene.health_rules.natural_regeneration
+                health_rules.difficulty as u8,
+                health_rules.natural_regeneration
             )?;
             player.events.clear();
             writeln!(

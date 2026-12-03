@@ -17,7 +17,7 @@ fn h13076_loaded_anger_end_time_is_kept() {
             game,
             lp, sunrise_core::position::ChunkPos::new(0, 0),
         );
-        lp.common.lv.world.game_time = 100;
+        game.level_data.game_time = 100;
         assert!(game.run_command(lp, "gamerule spawn_mobs false"));
         let mut summon = |n: i32, kind: &str, end: i64, no_ai: bool| {
             let cmd = format!(
@@ -49,7 +49,7 @@ fn h13076_loaded_anger_end_time_is_kept() {
             assert_eq!(saved(game, lp, id), Some(Tag::Long(end)), "as loaded");
         }
         // Five ticks of the clock in which the mobs do not tick.
-        lp.common.lv.world.game_time += 5;
+        game.level_data.game_time += 5;
         for (id, end) in [(past, 1), (zero, 0), (future, 999_999)] {
             assert_eq!(saved(game, lp, id), Some(Tag::Long(end)), "unticked");
         }
@@ -57,9 +57,9 @@ fn h13076_loaded_anger_end_time_is_kept() {
         // to stamp the completed tick before the next resume.
         for step in 0..2 {
             if step == 1 {
-                lp.common.lv.world.game_time += 5;
+                game.level_data.game_time += 5;
             }
-            lp.common.lv.world.game_time += 1;
+            game.level_data.game_time += 1;
             game.update_chunk_tickets(lp);
             assert!(game.entity_ticking_area(lp)(6, 4));
             game.tick_creature_entities(lp).unwrap();
@@ -76,7 +76,7 @@ fn h13076_loaded_anger_end_time_is_kept() {
         // The countdown counted the missed ticks too.
         assert_eq!(
             i64::from(lp.common.lv.entities.mobs[i].extra.anger),
-            999_999 - lp.common.lv.world.game_time
+            999_999 - game.level_data.game_time
         );
     });
     });

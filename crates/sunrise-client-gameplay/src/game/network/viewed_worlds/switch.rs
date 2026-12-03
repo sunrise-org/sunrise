@@ -109,6 +109,8 @@ impl ClientGame<'_> {
         let clock = default_clock(r, &r.dimension);
         let mut kept = ViewedWorld::new(r.level.clone(), r.chunk_format.clone(), clock, world, cap);
         kept.nether_shading = self.client.streaming.nether_shading;
+        kept.game_time = self.common.level_data.game_time;
+        kept.weather = self.common.level_data.weather;
         r.viewed.hold_left(slot, kept);
     }
 
@@ -121,8 +123,12 @@ impl ClientGame<'_> {
         let ViewedWorld {
             mut world,
             block_entities: mut sent,
+            game_time,
+            weather,
             ..
         } = entered;
+        self.common.level_data.game_time = game_time;
+        self.common.level_data.weather = weather;
         lp.common.lv.world.weather = world.weather;
         let mut columns: Vec<(i32, i32)> = world.chunks.keys().copied().collect();
         columns.sort_unstable();

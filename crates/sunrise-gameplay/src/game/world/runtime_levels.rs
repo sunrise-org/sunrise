@@ -1042,8 +1042,7 @@ impl crate::game::ServerGame<'_> {
         if self.server.levels.0.runtime.fail_open_after_publication {
             return Err("injected level construction failure".into());
         }
-        let mut parked = self.open_runtime_level(lp, dim)?;
-        parked.lv.world.game_time = lp.common.lv.world.game_time;
+        let parked = self.open_runtime_level(lp, dim)?;
         self.server.levels.0.park(*parked);
         self.server.levels.0.runtime.mark_open(id);
         self.native_level_opened(lp, dim);

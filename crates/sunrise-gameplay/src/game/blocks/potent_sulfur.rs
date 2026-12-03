@@ -58,7 +58,7 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
     ) {
-        if lp.common.lv.world.game_time % EFFECT_APPLICATION_FREQUENCY_TICKS != 0 {
+        if self.level_data.game_time % EFFECT_APPLICATION_FREQUENCY_TICKS != 0 {
             return;
         }
         let Some(source) = self.common.potent_sulfur_source(&lp.common, pos) else {
@@ -176,7 +176,7 @@ impl ServerGame<'_> {
         state: BlockStateId,
         geyser: Geyser,
     ) -> Result<()> {
-        if lp.common.lv.world.game_time % 20 != 0 {
+        if self.level_data.game_time % 20 != 0 {
             return Ok(());
         }
         let Some(source) = self.common.potent_sulfur_source(&lp.common, pos) else {

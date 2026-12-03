@@ -22,7 +22,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
     ) -> bool {
-        let game_time = lp.common.lv.world.game_time;
+        let game_time = self.level_data.game_time;
         let rules_work = self
             .common
             .ui

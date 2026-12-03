@@ -999,6 +999,7 @@ mod hub_tests {
         let border = crate::worldborder::WorldBorder::default();
         let mut next = 100;
         let ctx = TickCtx {
+            game_time: 0,
             sea_level: 63,
             world: &mut world,
             entities: &[],
@@ -1029,6 +1030,7 @@ mod hub_tests {
         next: &'a mut u32,
     ) -> TickCtx<'a> {
         TickCtx {
+            game_time: 0,
             sea_level: 63,
             world,
             entities: &[],

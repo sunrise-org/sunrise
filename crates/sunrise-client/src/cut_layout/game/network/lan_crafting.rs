@@ -84,7 +84,7 @@ mod machine_recipe_placement_tests {
             guest.selected = 1;
             guest.permission = 2;
             game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-            let clock = lp.common.lv.world.game_time;
+            let clock = game.level_data.game_time;
             let planks = game
                 .stations()
                 .recipe_index
@@ -343,7 +343,7 @@ mod machine_recipe_placement_tests {
                         .position,
                     [8.5, 200.0, 8.5]
                 );
-                assert_eq!(lp.common.lv.world.game_time, clock);
+                assert_eq!(game.level_data.game_time, clock);
                 game.guest_close_all(lp, 2);
             }
             assert!(

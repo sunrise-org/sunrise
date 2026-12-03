@@ -406,7 +406,7 @@ impl ClientGame<'_> {
             &camera,
             None,
             1.0,
-            lp.common.lv.world.game_time,
+            self.level_data.game_time,
             self.animation_time(),
             false,
             &[],

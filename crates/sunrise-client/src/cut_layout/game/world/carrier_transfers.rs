@@ -56,7 +56,7 @@ pub(crate) mod tests {
                 game.server.world_root = root.clone();
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 lp.common
                     .lv
                     .world
@@ -166,7 +166,7 @@ pub(crate) mod tests {
                 game.server.world_root = root.clone();
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                     root.join("dimensions/minecraft/overworld"),
                     sunrise_sim::save::LevelShape::OVERWORLD,
@@ -209,7 +209,7 @@ pub(crate) mod tests {
                 game.server.world_root = root.clone();
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                     root.join("dimensions/minecraft/overworld"),
                     sunrise_sim::save::LevelShape::OVERWORLD,
@@ -267,7 +267,7 @@ pub(crate) mod tests {
                 game.server.world_root = root.clone();
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                     root.join("dimensions/minecraft/overworld"),
                     sunrise_sim::save::LevelShape::OVERWORLD,
@@ -325,7 +325,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 game.server.world_root = root.clone();
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                     root.join("dimensions/minecraft/overworld"),
                     sunrise_sim::save::LevelShape::OVERWORLD,
@@ -365,7 +365,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 game.server.world_root = root.clone();
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                     root.join("dimensions/minecraft/overworld"),
                     sunrise_sim::save::LevelShape::OVERWORLD,
@@ -449,7 +449,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 game.server.world_root = root.clone();
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                     root.join("dimensions/minecraft/overworld"),
                     sunrise_sim::save::LevelShape::OVERWORLD,
@@ -519,7 +519,7 @@ pub(crate) mod tests {
                 game.server.world_root = root.clone();
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                     root.join("dimensions/minecraft/overworld"),
                     sunrise_sim::save::LevelShape::OVERWORLD,
@@ -577,7 +577,7 @@ pub(crate) mod tests {
                 game.server.world_root = root.clone();
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                     root.join("dimensions/minecraft/overworld"),
                     sunrise_sim::save::LevelShape::OVERWORLD,
@@ -647,7 +647,7 @@ pub(crate) mod tests {
                 game.server.world_root = root.clone();
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                     root.join("dimensions/minecraft/overworld"),
                     sunrise_sim::save::LevelShape::OVERWORLD,
@@ -727,7 +727,7 @@ pub(crate) mod tests {
                 game.server.world_root = root.clone();
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                     root.join("dimensions/minecraft/overworld"),
                     sunrise_sim::save::LevelShape::OVERWORLD,
@@ -834,7 +834,7 @@ pub(crate) mod tests {
                 game.server.world_root = root.clone();
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                     root.join("dimensions/minecraft/overworld"),
                     sunrise_sim::save::LevelShape::OVERWORLD,
@@ -913,7 +913,7 @@ pub(crate) mod tests {
                 game.server.world_root = root.clone();
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                     root.join("dimensions/minecraft/overworld"),
                     sunrise_sim::save::LevelShape::OVERWORLD,
@@ -985,7 +985,7 @@ pub(crate) mod tests {
                 game.server.world_root = root.clone();
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 lp.common
                     .lv
                     .world
@@ -1028,7 +1028,7 @@ pub(crate) mod tests {
                 game.server.world_root = root.clone();
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 lp.common
                     .lv
                     .world
@@ -1068,7 +1068,7 @@ pub(crate) mod tests {
                 game.server.world_root = root.clone();
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 lp.common
                     .lv
                     .world
@@ -1164,7 +1164,7 @@ pub(crate) mod tests {
                 game.server.world_root = root.clone();
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 let registry = game.pack.assets.registry;
                 let chest = registry.default_state("minecraft:chest").unwrap();
 
@@ -1254,7 +1254,7 @@ pub(crate) mod tests {
                 game.server.world_root = root.clone();
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 // A prepared operation whose journal names minecraft:nope.
                 let mut store = sunrise_sim::save::carrier::Store::first_use(&root, true).unwrap();
                 store
@@ -1303,11 +1303,11 @@ pub(crate) mod tests {
     fn an_older_snapshot_completing_late_cannot_overwrite_the_post_state() {
         let root = transfer_root("writer");
         with_game(|game| {
-            game.with_turn(|game, lp| {
+            game.with_turn(|game, _lp| {
                 game.server.world_root = root.clone();
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 let save = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                     root.join("dimensions/minecraft/overworld"),
                     sunrise_sim::save::LevelShape::OVERWORLD,
@@ -1365,7 +1365,7 @@ pub(crate) mod tests {
                 game.server.world_root = root.clone();
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 lp.common
                     .lv
                     .world
@@ -1408,7 +1408,7 @@ pub(crate) mod tests {
                 game.server.world_root = root.clone();
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                     root.join("dimensions/minecraft/overworld"),
                     sunrise_sim::save::LevelShape::OVERWORLD,
@@ -1485,7 +1485,7 @@ pub(crate) mod tests {
                 game.server.world_root = root.clone();
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
-                lp.common.lv.world.carrier_data_existed_at_open = true;
+                game.level_data.carrier_data_existed_at_open = true;
                 lp.common
                     .lv
                     .world

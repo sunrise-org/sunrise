@@ -1166,6 +1166,7 @@ impl crate::game::ClientGame<'_> {
     ) -> sunrise_sim::health::DamageLevel<'a> {
         sunrise_sim::health::DamageLevel::lent(
             &lp.common.lv.world,
+            self.common.level_data.game_time,
             self.common.pack.assets.registry,
             lent,
             self.client.remote.as_ref().and_then(|r| r.tags.as_ref()),
