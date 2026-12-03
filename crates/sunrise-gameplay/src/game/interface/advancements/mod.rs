@@ -592,13 +592,17 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<EntityView> {
         let boxes = self.outer_boxes(depth)?;
         let body = self.outer_body(depth)?;
-        let (inventory, off_hand, armor, effects, progress, recipes) = (
+        let recipes = if depth == 0 {
+            &lp.pl.data.recipe_book.recipes
+        } else {
+            &boxes.server.data.recipe_book.recipes
+        };
+        let (inventory, off_hand, armor, effects, progress) = (
             &boxes.common.inventory,
             boxes.common.offhand.as_ref(),
             &boxes.common.armor,
             &boxes.common.potion_effects,
             &boxes.common.adv_progress,
-            &boxes.server.data.recipe_book.recipes,
         );
         // Vehicle and sight queries below use the installed level's entities.
         let here = boxes.server.parked_in == Some(lp.common.lv.dim());

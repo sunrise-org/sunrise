@@ -18,7 +18,7 @@ impl crate::game::ServerGame<'_> {
         let Some(uuid) = self.records_uuid(host, guest.uuid) else {
             return;
         };
-        let Some(play) = self.server.players.by_conn(host, guest.conn) else {
+        let Some(play) = self.server.players.get(guest.player) else {
             return;
         };
         let path = sunrise_gameplay_common::stats::player_json(
@@ -50,7 +50,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         self.save_guest_advancements(host, guest);
-        if let Some(play) = self.server.players.by_conn(host, guest.conn) {
+        if let Some(play) = self.server.players.get(guest.player) {
             play.common
                 .stats
                 .write(&sunrise_gameplay_common::stats::player_json(

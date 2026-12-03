@@ -2114,7 +2114,10 @@ impl Hub {
 
     /// `ServerPlayer.sendPostEffects`: the player's `/posteffect` chains.
     pub fn send_post_effects(&mut self, i: usize, players: &impl PlayerProgress) {
-        let effects = self.progress_of(i, players).data.post_effects.clone();
+        let Some(progress) = players.progress_view(self.guests[i].player) else {
+            return;
+        };
+        let effects = progress.data.post_effects.clone();
         self.guests.update(i, |g| {
             g.post_effects_dirty = false;
             g.send(&C::PostEffects(play::PostEffects { effects }));
@@ -2166,7 +2169,10 @@ impl Hub {
     /// PlayerList.sendActivePlayerEffects: every effect, unblended, when the
     /// player is placed (or respawns).
     pub fn send_active_effects(&mut self, i: usize, players: &impl PlayerProgress) {
-        let held = self.progress_of(i, players).effects;
+        let Some(progress) = players.progress_view(self.guests[i].player) else {
+            return;
+        };
+        let held = progress.effects;
         let tick_count = held.tick_count;
         let effects = held.list.clone();
         let sent = effects

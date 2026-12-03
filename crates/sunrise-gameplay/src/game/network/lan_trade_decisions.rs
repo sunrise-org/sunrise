@@ -68,11 +68,16 @@ impl crate::game::ServerGame<'_> {
         let (progress, changed, unlocked, book) = {
             let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
             let kept = players.progress_view(g.player).expect(NO_RECORD);
+            let book = if lp.pl.lan_acting == Some(conn) {
+                self.common.level.recipe_book.clone()
+            } else {
+                kept.data.recipe_book.clone()
+            };
             (
                 kept.advancements.clone(),
                 kept.advancements_changed.clone(),
                 kept.recipes_unlocked.clone(),
-                kept.data.recipe_book.clone(),
+                book,
             )
         };
         self.journal_guest_click(lp, conn);
