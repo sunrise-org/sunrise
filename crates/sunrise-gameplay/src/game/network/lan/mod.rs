@@ -1834,11 +1834,9 @@ impl crate::game::ServerGame<'_> {
                                 Some(guest)
                             },
                         );
-                        let Some(guest_back) = (match removed {
+                        let guest_back = match removed {
                             Ok(g) | Err(LevelGone { value: g, .. }) => g,
-                        }) else {
-                            return None;
-                        };
+                        }?;
                         guest = guest_back;
                     } else if tell_logout {
                         guest = self.native_departing_guest_logout(lp, guest);
@@ -3021,12 +3019,7 @@ impl crate::game::ServerGame<'_> {
                 game.lan_register_player_waypoint(lp, conn);
                 game.lan_update_waypoints(lp);
             };
-        if self
-            .enter_returning_to(lp, origin, Return::Always, enter, body)
-            .is_err()
-        {
-            return;
-        }
+        let _ = self.enter_returning_to(lp, origin, Return::Always, enter, body);
     }
 
     /// Level events the game queued, for the guests (`process_level_events`).
