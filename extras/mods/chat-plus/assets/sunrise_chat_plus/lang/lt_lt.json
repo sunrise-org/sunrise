@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Pokalbis",
+  "sunrise_chat_plus.copied": "Pranešimas nukopijuotas",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Ieškoti pokalbyje:",
+  "sunrise_chat_plus.setting.compact": "Kompaktiškas pokalbis",
+  "sunrise_chat_plus.setting.compact.tooltip": "Iš eilės kartojamas pranešimas rodomas kartą, nurodant, kiek kartų atėjo: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kopijuoti spustelėjus",
+  "sunrise_chat_plus.setting.copy.tooltip": "Spustelėjus pranešimą atidarytame pokalbyje nukopijuojamas jo tekstas, nebent spustelėjimas daro ką kita.",
+  "sunrise_chat_plus.setting.search": "Pokalbio paieška",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F atidarytame pokalbyje: tai, ką rašote, rodo tik pranešimus, kuriuose tai yra. Enter arba dar kartą Ctrl+F sustabdo.",
+  "sunrise_chat_plus.setting.slide_in": "Sklandus pokalbis",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Nauja pokalbio linija slenka iš kairės, kol ji išnyksta, o ne atrodo visa.",
+  "sunrise_chat_plus.setting.timestamps": "Laiko žymos",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Laikas, kada kiekvienas pranešimas atėjo, prieš jį.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

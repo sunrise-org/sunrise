@@ -213,10 +213,7 @@ impl crate::game::ClientGame<'_> {
         self.bind_mod_mappings();
         // LocalPlayer.refreshChatAbilities: the chat shows what the Chat option allows.
         let abilities = self.chat_abilities();
-        self.client
-            .chat_ui
-            .chat
-            .set_abilities(&self.client.gui.atlas.font, abilities);
+        self.set_chat_abilities(abilities);
         self.apply_streaming_settings();
         self.client.audio.0.master = self.client.settings.master_volume as f32;
         if self.client.settings.sound_device != self.client.audio.0.device() {

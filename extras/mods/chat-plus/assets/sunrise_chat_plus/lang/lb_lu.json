@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Chat",
+  "sunrise_chat_plus.copied": "Noriicht kopéiert",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Chat sichen:",
+  "sunrise_chat_plus.setting.compact": "Kompakten Chat",
+  "sunrise_chat_plus.setting.compact.tooltip": "Eng Noriicht, déi hannereneen widderholl gëtt, weist sech eng Kéier, mat wéi oft se koum: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kopéieren beim Klicken",
+  "sunrise_chat_plus.setting.copy.tooltip": "Wann Dir eng Noriicht am opgemaache Chat klickt, gëtt hire Text kopéiert, ausser de Klick mécht eppes anescht.",
+  "sunrise_chat_plus.setting.search": "Chatsich",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F am opgemaache Chat: wat Dir tippt, weist nëmmen d'Noriichten, déi et enthalen. Enter oder nach eng Kéier Ctrl+F hält et un.",
+  "sunrise_chat_plus.setting.slide_in": "Glat Chat",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Eng nei Chat-Linn rutscht vu lénks eran, während se verschwënnt, amplaz ganz ze erschéngen.",
+  "sunrise_chat_plus.setting.timestamps": "Zäitstempel",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "D'Zäit, zu där all Noriicht erakoum, virun hir.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

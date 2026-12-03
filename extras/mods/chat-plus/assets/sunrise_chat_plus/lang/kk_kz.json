@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Чат",
+  "sunrise_chat_plus.copied": "Хабарлама көшірілді",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Чаттан іздеу:",
+  "sunrise_chat_plus.setting.compact": "Ықшам чат",
+  "sunrise_chat_plus.setting.compact.tooltip": "Қатарынан қайталанған хабарлама бір рет көрінеді, қанша рет келгенімен: (x3).",
+  "sunrise_chat_plus.setting.copy": "Басу арқылы көшіру",
+  "sunrise_chat_plus.setting.copy.tooltip": "Ашық чатта хабарламаны басу оның мәтінін көшіреді, егер басу басқа әрекет жасамаса.",
+  "sunrise_chat_plus.setting.search": "Чаттан іздеу",
+  "sunrise_chat_plus.setting.search.tooltip": "Ашық чатта Ctrl+F: тергеніңіз оны қамтитын хабарламаларды ғана көрсетеді. Enter немесе қайта Ctrl+F тоқтатады.",
+  "sunrise_chat_plus.setting.slide_in": "Тегіс чат",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Жаңа сөйлесу сызығы тұтас болып көрінудің орнына, өшіп жатқанда, сол жақтан сырғытады.",
+  "sunrise_chat_plus.setting.timestamps": "Уақыт белгілері",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Әр хабарламаның келген уақыты, оның алдында.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

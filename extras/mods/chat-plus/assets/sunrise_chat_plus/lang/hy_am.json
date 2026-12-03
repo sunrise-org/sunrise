@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Զրույց",
+  "sunrise_chat_plus.copied": "Հաղորդագրությունը պատճենվեց",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Փնտրել զրույցում՝",
+  "sunrise_chat_plus.setting.compact": "Կոմպակտ զրույց",
+  "sunrise_chat_plus.setting.compact.tooltip": "Անընդմեջ կրկնված հաղորդագրությունը ցուցադրվում է մեկ անգամ՝ նշելով, թե քանի անգամ է եկել՝ (x3)։",
+  "sunrise_chat_plus.setting.copy": "Պատճենել սեղմելիս",
+  "sunrise_chat_plus.setting.copy.tooltip": "Բաց զրույցում հաղորդագրությանը սեղմելը պատճենում է դրա տեքստը, եթե սեղմումն այլ բան չի անում։",
+  "sunrise_chat_plus.setting.search": "Զրույցի որոնում",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F բաց զրույցում. այն, ինչ մուտքագրեք, ցույց է տալիս միայն այն պարունակող հաղորդագրությունները։ Enter-ը կամ կրկին Ctrl+F-ը դադարեցնում է։",
+  "sunrise_chat_plus.setting.slide_in": "Հարթ զրույց",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Նոր զրույցի գիծը սահում է ձախից, մինչդեռ այն խամրում է, այլ ոչ թե ամբողջությամբ երևալու:",
+  "sunrise_chat_plus.setting.timestamps": "Ժամադրոշմներ",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Յուրաքանչյուր հաղորդագրության ստացման ժամը՝ դրա առաջ։",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

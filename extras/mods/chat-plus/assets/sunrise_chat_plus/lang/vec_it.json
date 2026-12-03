@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Ciàołada",
+  "sunrise_chat_plus.copied": "Mesajo copià",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Serca inte ła ciàołada:",
+  "sunrise_chat_plus.setting.compact": "Ciàołada conpata",
+  "sunrise_chat_plus.setting.compact.tooltip": "Un mesajo ripetù de seguito el se vede na volta, co quante volte che l'è rivà: (x3).",
+  "sunrise_chat_plus.setting.copy": "Copia col clic",
+  "sunrise_chat_plus.setting.copy.tooltip": "El clic su un mesajo inte ła ciàołada verta el copia el so testo, a manco che el clic el fasa n'altra roba.",
+  "sunrise_chat_plus.setting.search": "Serca inte ła ciàołada",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F inte ła ciàołada verta: queło che te scrivi el mostra soło i mesaji che i ło ga drento. Enter o Ctrl+F da novo i ferma.",
+  "sunrise_chat_plus.setting.slide_in": "Na ciacołada sensa problemi",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Na nova riga de ciacołada ła vien da sinistra fin che ła se sbasa, invese de aparir intiera.",
+  "sunrise_chat_plus.setting.timestamps": "Marcatempi",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "L'ora che ogni mesajo el xe rivà, prima de eło.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

@@ -24,6 +24,7 @@ mod-api = { package = "sunrise-mod-api", path = "../sunrise-mod-api" }
 jei = { path = "../../extras/mods/jei" }
 sunrise-controllers = { path = "../../extras/mods/controllers" }
 sunrise-inventory = { path = "../../extras/mods/inventory" }
+sunrise-chat-plus = { path = "../../extras/mods/chat-plus" }
 sunrise-video-plus = { path = "../../extras/mods/video-plus" }
 sunrise-game = { path = "../sunrise-game", default-features = false, features = ["audio"] }
 sunrise-platform = { path = "../sunrise-platform" }
@@ -42,7 +43,9 @@ winresource = "0.1"
 
 [dev-dependencies]
 sunrise-client-gameplay = { path = "../sunrise-client-gameplay", features = ["test-support"] }
+sunrise-client-render = { path = "../sunrise-client-render" }
 sunrise-core = { path = "../sunrise-core" }
+sunrise-game-data = { path = "../sunrise-game-data" }
 sunrise-gameplay-common = { path = "../sunrise-gameplay-common", features = ["test-support"] }
 sunrise-items = { path = "../sunrise-items" }
 sunrise-level = { path = "../sunrise-level" }

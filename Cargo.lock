@@ -4632,6 +4632,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sunrise-chat-plus"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "sunrise-mod-api",
+]
+
+[[package]]
 name = "sunrise-client"
 version = "0.1.0"
 dependencies = [
@@ -5504,12 +5512,15 @@ dependencies = [
  "jei",
  "log",
  "sunrise-addresses",
+ "sunrise-chat-plus",
  "sunrise-client-gameplay",
+ "sunrise-client-render",
  "sunrise-controllers",
  "sunrise-core",
  "sunrise-discord",
  "sunrise-friends",
  "sunrise-game",
+ "sunrise-game-data",
  "sunrise-gameplay-common",
  "sunrise-heartbeat",
  "sunrise-inventory",

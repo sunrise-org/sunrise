@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Чат",
+  "sunrise_chat_plus.copied": "Съобщението е копирано",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Търсене в чата:",
+  "sunrise_chat_plus.setting.compact": "Компактен чат",
+  "sunrise_chat_plus.setting.compact.tooltip": "Съобщение, повторено последователно, се показва веднъж, с броя на повторенията: (x3).",
+  "sunrise_chat_plus.setting.copy": "Копиране при щракване",
+  "sunrise_chat_plus.setting.copy.tooltip": "Щракването върху съобщение в отворения чат копира текста му, освен ако щракването не прави друго.",
+  "sunrise_chat_plus.setting.search": "Търсене в чата",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F в отворения чат: написаното показва само съобщенията, които го съдържат. Enter или Ctrl+F отново спира.",
+  "sunrise_chat_plus.setting.slide_in": "Плавен чат",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Нова линия за чат се плъзга отляво, докато избледнява, вместо да се показва цяла.",
+  "sunrise_chat_plus.setting.timestamps": "Времеви маркери",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Времето, в което е пристигнало всяко съобщение, пред него.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

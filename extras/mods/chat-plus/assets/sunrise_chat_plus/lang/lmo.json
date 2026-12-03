@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Chat",
+  "sunrise_chat_plus.copied": "Messagg copià",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Cerca in de la chat:",
+  "sunrise_chat_plus.setting.compact": "Chat cumpata",
+  "sunrise_chat_plus.setting.compact.tooltip": "Un messagg ripetü de fila el se ved una volta, cunt quant volte che l'è rivà: (x3).",
+  "sunrise_chat_plus.setting.copy": "Copia cunt un clic",
+  "sunrise_chat_plus.setting.copy.tooltip": "El clic sü un messagg in de la chat averta el copia el sò test, a men che 'l clic el faga quajcoss'olter.",
+  "sunrise_chat_plus.setting.search": "Cerca in de la chat",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F in de la chat averta: quel che te scrivet el mustra sultant i messagg che 'l tegnen. Enter o Ctrl+F ancamò el ferma.",
+  "sunrise_chat_plus.setting.slide_in": "Chat liscia",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Una nœuva linea de chat scivola denter de sinistra menter la sbiadiss, inveci de cumparir intera.",
+  "sunrise_chat_plus.setting.timestamps": "Temp",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "L'ura che ogni messagg l'è rivà, prima de lü.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "چیٹ",
+  "sunrise_chat_plus.copied": "پیغام کاپی ہو گیا",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "چیٹ تلاش کریں:",
+  "sunrise_chat_plus.setting.compact": "کومپیکٹ چیٹ",
+  "sunrise_chat_plus.setting.compact.tooltip": "لگاتار دہرایا گیا پیغام ایک بار دکھتا ہے، کتنی بار آیا کے ساتھ: (x3)۔",
+  "sunrise_chat_plus.setting.copy": "کلک پر کاپی",
+  "sunrise_chat_plus.setting.copy.tooltip": "کھلی چیٹ میں کسی پیغام پر کلک اس کا متن کاپی کرتا ہے، جب تک کلک کچھ اور نہ کرے۔",
+  "sunrise_chat_plus.setting.search": "چیٹ تلاش",
+  "sunrise_chat_plus.setting.search.tooltip": "کھلی چیٹ میں Ctrl+F: آپ جو لکھتے ہیں وہ صرف وہی پیغام دکھاتا ہے جن میں وہ موجود ہو۔ Enter یا دوبارہ Ctrl+F روک دیتا ہے۔",
+  "sunrise_chat_plus.setting.slide_in": "ہموار چیٹ",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "ایک نئی چیٹ لائن پوری طرح ظاہر ہونے کے بجائے مدہم ہوتے ہوئے بائیں طرف سے سلائیڈ کرتی ہے۔",
+  "sunrise_chat_plus.setting.timestamps": "ٹائم اسٹیمپس",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "ہر پیغام کا آنے کا وقت، اس سے پہلے۔",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

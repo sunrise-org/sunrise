@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Chat",
+  "sunrise_chat_plus.copied": "Bericht gekopieerd",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Chat zoeken:",
+  "sunrise_chat_plus.setting.compact": "Compacte chat",
+  "sunrise_chat_plus.setting.compact.tooltip": "Een bericht dat achter elkaar wordt herhaald, verschijnt één keer, met hoe vaak het kwam: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kopiëren bij klikken",
+  "sunrise_chat_plus.setting.copy.tooltip": "Als je op een bericht in de geopende chat klikt, wordt de tekst gekopieerd, tenzij de klik iets anders doet.",
+  "sunrise_chat_plus.setting.search": "Chat zoeken",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F in de geopende chat: wat je typt toont alleen de berichten die het bevatten. Enter of nogmaals Ctrl+F stopt.",
+  "sunrise_chat_plus.setting.slide_in": "Vlotte babbel",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Een nieuwe chatlijn schuift van links naar binnen terwijl deze invaagt, in plaats van geheel te lijken.",
+  "sunrise_chat_plus.setting.timestamps": "Tijdstempels",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "De tijd waarop elk bericht binnenkwam, ervoor.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

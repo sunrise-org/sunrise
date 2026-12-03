@@ -1,0 +1,16 @@
+id = "sunrise_chat_plus"
+name = "Chat+"
+version = "0.1.0"
+description = "Chat timestamps, grouped repeats, copy on click, chat search, and smooth slide-in."
+authors = ["The Sunrise contributors"]
+license = "PolyForm Shield 1.0.0"
+side = "client"
+builtin = true
+default_enabled = false
+legacy_enabled_from = [
+    { file = "sunrise-extras.txt", key = "chatTimestamps" },
+    { file = "sunrise-extras.txt", key = "chatCompact" },
+    { file = "sunrise-extras.txt", key = "chatCopy" },
+    { file = "sunrise-extras.txt", key = "chatSearch" },
+    { file = "sunrise-extras.txt", key = "chatAnimation" },
+]

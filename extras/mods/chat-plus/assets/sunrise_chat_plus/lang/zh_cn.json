@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "聊天",
+  "sunrise_chat_plus.copied": "消息已复制",
+  "sunrise_chat_plus.repeats": " （x%s）",
+  "sunrise_chat_plus.search": "搜索聊天：",
+  "sunrise_chat_plus.setting.compact": "紧凑聊天",
+  "sunrise_chat_plus.setting.compact.tooltip": "连续重复的消息只显示一次，并附上其出现的次数：（x3）。",
+  "sunrise_chat_plus.setting.copy": "点击复制",
+  "sunrise_chat_plus.setting.copy.tooltip": "点击已打开聊天中的消息会复制其文本，除非该点击另有作用。",
+  "sunrise_chat_plus.setting.search": "聊天搜索",
+  "sunrise_chat_plus.setting.search.tooltip": "在打开的聊天中按 Ctrl+F：输入的内容只会显示包含它的消息。按 Enter 或再次按 Ctrl+F 停止。",
+  "sunrise_chat_plus.setting.slide_in": "平滑聊天",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "新聊天行从左侧滑入并淡入，而不是整行直接出现。",
+  "sunrise_chat_plus.setting.timestamps": "时间戳",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "每条消息到达的时间，显示在消息前。",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

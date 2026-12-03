@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "ჩატი",
+  "sunrise_chat_plus.copied": "შეტყობინება დაკოპირდა",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "ჩატში ძიება:",
+  "sunrise_chat_plus.setting.compact": "კომპაქტური ჩატი",
+  "sunrise_chat_plus.setting.compact.tooltip": "ზედიზედ გამეორებული შეტყობინება ერთხელ ჩანს, თან რამდენჯერ მოვიდა: (x3).",
+  "sunrise_chat_plus.setting.copy": "დაწკაპუნებით კოპირება",
+  "sunrise_chat_plus.setting.copy.tooltip": "ღია ჩატში შეტყობინებაზე დაწკაპუნება აკოპირებს მის ტექსტს, თუ დაწკაპუნება სხვა რამეს არ აკეთებს.",
+  "sunrise_chat_plus.setting.search": "ჩატში ძიება",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F ღია ჩატში: რასაც აკრიფებთ, აჩვენებს მხოლოდ იმ შეტყობინებებს, რომლებიც მას შეიცავს. Enter ან კვლავ Ctrl+F აჩერებს.",
+  "sunrise_chat_plus.setting.slide_in": "მშვიდი ჩატი",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "ჩეთის ახალი ხაზი შემოდის მარცხნიდან, სანამ ის ქრება, ნაცვლად იმისა, რომ მთლიანად გამოჩნდეს.",
+  "sunrise_chat_plus.setting.timestamps": "დროის ნიშნები",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "დრო, როცა თითოეული შეტყობინება მოვიდა, მის წინ.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

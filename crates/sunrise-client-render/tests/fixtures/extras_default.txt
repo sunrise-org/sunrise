@@ -6,7 +6,6 @@ skipModdedSplashesIfVanillaModified:true
 hideBlockParticles:false
 shaderPackKey:key.keyboard.k
 lastShaderPack:
-chatAnimation:false
 chatIndicator:true
 noAi:false
 agentControl:false
@@ -14,7 +13,3 @@ reproKeys:false
 wheelCyclesListSettings:false
 musicOff:
 musicPage:false
-chatTimestamps:false
-chatCompact:false
-chatCopy:false
-chatSearch:false

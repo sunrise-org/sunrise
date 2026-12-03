@@ -111,7 +111,6 @@ fn validation_error_acks_on_accept_and_checks_the_current_block_list() {
             let chat = &mut game.client.chat_ui.chat;
             let font = &game.client.gui.atlas.font;
             chat.options = ChatOptions::default();
-            chat.smooth = false;
             chat.hide_indicator = false;
             let (tag, _) = chat.focused_tags(font, 100, 1.0, 59.0);
             assert_eq!(tag.unwrap().translation_key(), Some("chat.tag.error"));

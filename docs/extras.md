@@ -172,25 +172,27 @@ and screens behave identically to vanilla 26.3.
   pressed again. The menu's second click on the picked pack does the same through the same pick.
 - A pack whose owning mod is off can't run: the key reports that instead of claiming it turned on.
 
-### Chat options (default off)
+### Chat+ (built-in mod `sunrise_chat_plus`, `extras/mods/chat-plus/`, off by default)
 
-| Option | Key | What it does |
+Chat timestamps, grouped repeats, copy on click, chat search, and smooth chat
+slide-in live in the built-in `sunrise_chat_plus` client mod (off by default,
+toggled from the launcher's Sunrise Extras menu without rebuilding, with
+per-feature toggles on the in-game Mods -> Chat+ -> Config screen). Players
+who had enabled `chatTimestamps`, `chatCompact`, `chatCopy`, `chatSearch`, or
+`chatAnimation` in `sunrise-extras.txt` have the mod auto-enabled and their
+exact per-feature choices carried over once.
+
+| Setting | Legacy key | What it does |
 |---|---|---|
-| Timestamps | `chatTimestamps` | The local time a message came in, before it, in grey (`sunrise.chat.timestamp`). |
-| Compact chat | `chatCompact` | A message equal to the one before it (same text, kind and tag, neither signed) raises that one's count, "(x3)", instead of adding lines. |
-| Copy on click | `chatCopy` | In the open chat, a click on a message where the click has no action of its own copies the message's text (without time or count). |
-| Chat search | `chatSearch` | Ctrl+F in the open chat: the box takes a query and only the messages holding it (any case) show. Enter, Esc or Ctrl+F again stops. |
+| Timestamps | `chatTimestamps` | Prepends the local time (`[HH:MM] `) before each message in grey. |
+| Compact chat | `chatCompact` | Groups consecutive identical unsigned messages in place with a repeat counter (`(x3)`). |
+| Copy on click | `chatCopy` | Clicking a message in the open chat (without a click event or Shift) copies its clean text. |
+| Chat search | `chatSearch` | `Ctrl+F` in the open chat mounts a search field that filters messages case-insensitively without disturbing your unsent message or draft; `Esc`, `Enter` (while focused), or `Ctrl+F` stops. |
+| Smooth chat | `chatAnimation` | Unfocused chat lines slide in from the left while fading in over 5 ticks (`INTRO_TICKS` / `INTRO_WIDTH`). |
 
-### Smooth chat (`chatAnimation`, default off; `chatIndicator`, default on)
-- A new chat line slides in from the left while it fades in over a quarter of
-  a second (5 ticks, `INTRO_TICKS`/`INTRO_WIDTH` in `Chat::layout`), instead of
-  appearing whole on the tick it arrives. Its background and its indicator bar
-  move with it, and the fractional tick from `Game::clock` drives the motion, so
-  it moves every frame and not 20 times a second.
-- Only the unfocused chat (the HUD's) animates: with the chat screen open the
-  history is drawn as vanilla draws it, so clicking a line lands on its text.
-- `chatIndicator` off removes the coloured bar at the left of a line. It hides
-  the bar only, never the message.
+### Message indicator (`chatIndicator`, default on)
+- `chatIndicator` off removes the coloured bar at the left of a chat line. It
+  hides the bar only, never the message.
 
 ### Scroll wheel changes settings (`wheelCyclesListSettings`, default off)
 - Off, as in vanilla, the wheel scrolls the list under the cursor, on every settings page, Video's

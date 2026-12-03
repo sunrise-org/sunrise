@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Czat",
+  "sunrise_chat_plus.copied": "Skopiowano wiadomość",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Szukaj w czacie:",
+  "sunrise_chat_plus.setting.compact": "Kompaktowy czat",
+  "sunrise_chat_plus.setting.compact.tooltip": "Wiadomość powtórzona z rzędu pokazuje się raz, z liczbą powtórzeń: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kopiuj kliknięciem",
+  "sunrise_chat_plus.setting.copy.tooltip": "Kliknięcie wiadomości w otwartym czacie kopiuje jej tekst, chyba że kliknięcie robi coś innego.",
+  "sunrise_chat_plus.setting.search": "Wyszukiwanie w czacie",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F w otwartym czacie: wpisany tekst pokazuje tylko wiadomości, które go zawierają. Enter lub ponowne Ctrl+F kończy.",
+  "sunrise_chat_plus.setting.slide_in": "Płynny czat",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Nowa linia czatu wsuwa się z lewej i pojawia stopniowo, zamiast wyświetlać się od razu w całości.",
+  "sunrise_chat_plus.setting.timestamps": "Znaczniki czasu",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Czas nadejścia każdej wiadomości, przed nią.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

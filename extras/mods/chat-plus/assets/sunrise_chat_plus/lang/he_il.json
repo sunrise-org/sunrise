@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "צ׳אט",
+  "sunrise_chat_plus.copied": "ההודעה הועתקה",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "חפש בצ׳אט:",
+  "sunrise_chat_plus.setting.compact": "צ׳אט קומפקטי",
+  "sunrise_chat_plus.setting.compact.tooltip": "הודעה שחוזרת ברצף מוצגת פעם אחת, עם מספר הפעמים שהגיעה: (x3).",
+  "sunrise_chat_plus.setting.copy": "העתקה בלחיצה",
+  "sunrise_chat_plus.setting.copy.tooltip": "לחיצה על הודעה בצ׳אט הפתוח מעתיקה את הטקסט שלה, אלא אם הלחיצה עושה משהו אחר.",
+  "sunrise_chat_plus.setting.search": "חיפוש בצ׳אט",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F בצ׳אט הפתוח: מה שתקליד מציג רק את ההודעות שמכילות אותו. Enter או Ctrl+F שוב מפסיקים.",
+  "sunrise_chat_plus.setting.slide_in": "צ'אט חלק",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "קו צ'אט חדש גולש פנימה משמאל בזמן שהוא נמוג פנימה, במקום להיראות שלם.",
+  "sunrise_chat_plus.setting.timestamps": "חותמות זמן",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "השעה שבה כל הודעה הגיעה, לפניה.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

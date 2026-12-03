@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "அரட்டை",
+  "sunrise_chat_plus.copied": "செய்தி நகலெடுக்கப்பட்டது",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "அரட்டையைத் தேடு:",
+  "sunrise_chat_plus.setting.compact": "சுருக்க அரட்டை",
+  "sunrise_chat_plus.setting.compact.tooltip": "தொடர்ந்து மீண்டும் வரும் செய்தி எத்தனை முறை வந்தது என்பதுடன் ஒரு முறை தெரியும்: (x3).",
+  "sunrise_chat_plus.setting.copy": "கிளிக்கில் நகல்",
+  "sunrise_chat_plus.setting.copy.tooltip": "திறந்த அரட்டையில் ஒரு செய்தியைக் கிளிக் செய்வது அதன் உரையை நகலெடுக்கும், கிளிக் வேறு ஏதாவது செய்யாவிட்டால்.",
+  "sunrise_chat_plus.setting.search": "அரட்டைத் தேடல்",
+  "sunrise_chat_plus.setting.search.tooltip": "திறந்த அரட்டையில் Ctrl+F: நீங்கள் தட்டச்சு செய்வது அதைக் கொண்ட செய்திகளை மட்டும் காட்டும். Enter அல்லது மீண்டும் Ctrl+F நிறுத்தும்.",
+  "sunrise_chat_plus.setting.slide_in": "மென்மையான அரட்டை",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "ஒரு புதிய அரட்டை வரி முழுவதுமாகத் தோன்றுவதற்குப் பதிலாக, மங்கும்போது இடதுபுறத்தில் இருந்து ஸ்லைடு செய்கிறது.",
+  "sunrise_chat_plus.setting.timestamps": "நேர முத்திரைகள்",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "ஒவ்வொரு செய்தியும் வந்த நேரம், அதற்கு முன்.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

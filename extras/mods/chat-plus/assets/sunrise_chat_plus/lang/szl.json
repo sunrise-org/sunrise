@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Czat",
+  "sunrise_chat_plus.copied": "Kōmunikat skopiowany",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Szukoj w czacie:",
+  "sunrise_chat_plus.setting.compact": "Kōmpaktowy czat",
+  "sunrise_chat_plus.setting.compact.tooltip": "Kōmunikat powtōrzōny po kolei pokazuje sie roz, z tym, ile razy przisel: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kopiuj po klikniyńciu",
+  "sunrise_chat_plus.setting.copy.tooltip": "Klikniyńcie kōmunikatu w ôtworzōnym czacie kopiuje jego tekst, chyba że klikniyńcie robi co inkszego.",
+  "sunrise_chat_plus.setting.search": "Szukanie w czacie",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F w ôtworzōnym czacie: to, co wpiszesz, pokazuje ino kōmunikaty, kere to majōm. Enter abo drugi Ctrl+F strzimuje.",
+  "sunrise_chat_plus.setting.slide_in": "Gładki czat",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Nowo linijo czatu wsudzo sie z lewyj zajty, w czasie kej ôna blanknie, zamiast wydować sie cołko.",
+  "sunrise_chat_plus.setting.timestamps": "Znaczki czasu",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Czas, kej kożdy kōmunikat przisel, przed nim.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

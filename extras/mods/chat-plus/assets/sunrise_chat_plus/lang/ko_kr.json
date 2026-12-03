@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "채팅",
+  "sunrise_chat_plus.copied": "메시지를 복사했습니다",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "채팅 검색:",
+  "sunrise_chat_plus.setting.compact": "간단한 채팅",
+  "sunrise_chat_plus.setting.compact.tooltip": "연속으로 반복된 메시지는 한 번만 표시하며 몇 번 왔는지 (x3)처럼 보여줍니다.",
+  "sunrise_chat_plus.setting.copy": "클릭하여 복사",
+  "sunrise_chat_plus.setting.copy.tooltip": "열린 채팅에서 메시지를 클릭하면 해당 텍스트가 복사됩니다. 단, 클릭에 다른 기능이 있으면 제외됩니다.",
+  "sunrise_chat_plus.setting.search": "채팅 검색",
+  "sunrise_chat_plus.setting.search.tooltip": "열린 채팅에서 Ctrl+F: 입력한 내용이 포함된 메시지만 표시합니다. Enter 또는 Ctrl+F를 다시 누르면 종료됩니다.",
+  "sunrise_chat_plus.setting.slide_in": "부드러운 채팅",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "새 채팅 줄이 통째로 나타나는 대신 왼쪽에서 미끄러지듯 나타나며 서서히 페이드 인됩니다.",
+  "sunrise_chat_plus.setting.timestamps": "타임스탬프",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "각 메시지가 도착한 시간을 메시지 앞에 표시합니다.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

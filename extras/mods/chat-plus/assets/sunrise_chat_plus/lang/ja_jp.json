@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "チャット",
+  "sunrise_chat_plus.copied": "メッセージをコピーしました",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "チャットを検索:",
+  "sunrise_chat_plus.setting.compact": "コンパクトチャット",
+  "sunrise_chat_plus.setting.compact.tooltip": "連続して繰り返されたメッセージは 1 回だけ表示し、回数 (x3) を付けます。",
+  "sunrise_chat_plus.setting.copy": "クリックでコピー",
+  "sunrise_chat_plus.setting.copy.tooltip": "開いているチャットでメッセージをクリックすると、そのテキストをコピーします (クリックに別の動作がない場合)。",
+  "sunrise_chat_plus.setting.search": "チャット検索",
+  "sunrise_chat_plus.setting.search.tooltip": "開いているチャットで Ctrl+F: 入力すると、その文字列を含むメッセージだけを表示します。Enter か Ctrl+F をもう一度押すと終了。",
+  "sunrise_chat_plus.setting.slide_in": "スムーズなチャット",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "新しいチャット ラインは全体として表示されるのではなく、フェードインしながら左側からスライドして表示されます。",
+  "sunrise_chat_plus.setting.timestamps": "タイムスタンプ",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "各メッセージの前に、受信した時刻を表示します。",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

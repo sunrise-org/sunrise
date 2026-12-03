@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Kamaʻilio",
+  "sunrise_chat_plus.copied": "Ua kope ʻia ka memo",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Huli i ke kamaʻilio:",
+  "sunrise_chat_plus.setting.compact": "Kamaʻilio pōkole",
+  "sunrise_chat_plus.setting.compact.tooltip": "Hōʻike ʻia hoʻokahi manawa ka memo i hana hou ʻia, me ka nui o kona hiki ʻana mai: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kope ke kaomi",
+  "sunrise_chat_plus.setting.copy.tooltip": "Kope ke kikokikona ke kaomi ʻoe i kahi memo i loko o ke kamaʻilio hāmama, ke ʻole he hana ʻē aʻe ka kaomi.",
+  "sunrise_chat_plus.setting.search": "Huli kamaʻilio",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F i loko o ke kamaʻilio hāmama: hōʻike wale nā memo i loko o ka mea āu e kākau ai. Hoʻopau ʻo Enter a i ʻole Ctrl+F hou.",
+  "sunrise_chat_plus.setting.slide_in": "Kamaʻilio maʻalahi",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "He laina kamaʻilio hou e paheʻe mai ka hema i ka nalo ʻana, ma kahi o ka ʻike ʻia ʻana.",
+  "sunrise_chat_plus.setting.timestamps": "Nā manawa",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Ka manawa i hiki mai ai kēlā me kēia memo, ma mua ona.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

@@ -1,0 +1,13 @@
+ids = [
+    "hook:client_local_chat_line_pre",
+    "hook:chat_message_visible",
+    "hook:customize_chat_line",
+    "method:prelude::NetworkClientHost::chat_message_at",
+    "method:prelude::NetworkClientHost::chat_replace_message",
+    "method:prelude::NetworkClientHost::refresh_chat",
+    "type:ChatLineSource",
+    "type:ChatMessageId",
+    "type:ChatMessageInfo",
+]
+why = "Add general client chat hooks and ChatComponent host primitives: pre-insertion hook for client-local chat lines (#3595), message visibility filter and refresh_chat (ChatComponent.visibleMessageFilter / refreshTrimmedMessages), per-line render customization (ChatComponent.forEachLine), hit-testing (ChatComponent.captureClickableText), and in-place message replacement (ChatComponent.deleteMessageOrDelay)."
+migrate = "Additive client mod API surface; no migration needed."

@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Chat",
+  "sunrise_chat_plus.copied": "Besked kopieret",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Søg i chat:",
+  "sunrise_chat_plus.setting.compact": "Kompakt chat",
+  "sunrise_chat_plus.setting.compact.tooltip": "En besked, der gentages i træk, vises én gang med hvor mange gange, den kom: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kopier ved klik",
+  "sunrise_chat_plus.setting.copy.tooltip": "Et klik på en besked i den åbne chat kopierer dens tekst, medmindre klikket gør noget andet.",
+  "sunrise_chat_plus.setting.search": "Chatsøgning",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F i den åbne chat: det, du skriver, viser kun de beskeder, der indeholder det. Enter eller Ctrl+F igen stopper.",
+  "sunrise_chat_plus.setting.slide_in": "Glat chat",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "En ny chatlinje glider ind fra venstre, mens den toner ind, i stedet for at virke hel.",
+  "sunrise_chat_plus.setting.timestamps": "Tidsstempler",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Tidspunktet, hver besked kom ind, foran den.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

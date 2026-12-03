@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "แชท",
+  "sunrise_chat_plus.copied": "คัดลอกข้อความแล้ว",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "ค้นหาแชท:",
+  "sunrise_chat_plus.setting.compact": "แชทกะทัดรัด",
+  "sunrise_chat_plus.setting.compact.tooltip": "ข้อความที่ซ้ำติดกันแสดงครั้งเดียว พร้อมจำนวนครั้งที่มา: (x3)",
+  "sunrise_chat_plus.setting.copy": "คลิกเพื่อคัดลอก",
+  "sunrise_chat_plus.setting.copy.tooltip": "การคลิกข้อความในแชทที่เปิดอยู่จะคัดลอกข้อความ เว้นแต่การคลิกจะทำอย่างอื่น",
+  "sunrise_chat_plus.setting.search": "ค้นหาแชท",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F ในแชทที่เปิดอยู่: สิ่งที่พิมพ์จะแสดงเฉพาะข้อความที่มีคำนั้น Enter หรือ Ctrl+F อีกครั้งเพื่อหยุด",
+  "sunrise_chat_plus.setting.slide_in": "แชทได้อย่างราบรื่น",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "บรรทัดแชทใหม่เลื่อนเข้ามาจากด้านซ้ายในขณะที่ค่อยๆ จางหายไป แทนที่จะปรากฏทั้งหมด",
+  "sunrise_chat_plus.setting.timestamps": "การประทับเวลา",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "เวลาที่แต่ละข้อความเข้ามา ก่อนข้อความ",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

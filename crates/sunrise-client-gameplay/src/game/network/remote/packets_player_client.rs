@@ -860,7 +860,9 @@ impl crate::game::ClientGame<'_> {
         if p.overlay {
             self.say_system_queued(&text);
             self.client.titles.set_overlay(text, false);
-        } else if self.add_chat_line(text.clone(), sunrise_client::chat::ChatSource::Server) {
+        } else if self
+            .add_received_system_chat_line(text.clone(), sunrise_client::chat::ChatSource::Server)
+        {
             // handleSystemMessage: said once the chat takes it.
             self.say_system_chat_queued(&text);
         }

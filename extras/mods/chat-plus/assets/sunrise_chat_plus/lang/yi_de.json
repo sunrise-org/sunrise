@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "שמועס",
+  "sunrise_chat_plus.copied": "מעלדונג קאָפּירט",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "זוך אין שמועס:",
+  "sunrise_chat_plus.setting.compact": "קאָמפּאַקטער שמועס",
+  "sunrise_chat_plus.setting.compact.tooltip": "אַ מעלדונג וואָס חזרט זיך איבער אין אַ ריי ווייַזט זיך אַמאָל, מיט ווי פֿיל מאָל זי איז געקומען: (x3).",
+  "sunrise_chat_plus.setting.copy": "קאָפּירן ביים קליקן",
+  "sunrise_chat_plus.setting.copy.tooltip": "קליקן אויף אַ מעלדונג אין דעם אָפֿענעם שמועס קאָפּירט איר טעקסט, אויסער אויב דער קליק טוט עפּעס אַנדערש.",
+  "sunrise_chat_plus.setting.search": "שמועס־זוכן",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F אין דעם אָפֿענעם שמועס: וואָס דו טיפּסט ווייַזט בלויז די מעלדונגען וואָס האַלטן עס. Enter אָדער נאָך אַ מאָל Ctrl+F שטעלט אָפּ.",
+  "sunrise_chat_plus.setting.slide_in": "גלאַט שמועסן",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "א נייַע שמועס שורה סליידז אין פון די לינקס בשעת עס פיידז אין, אַנשטאָט פון אנטפלעקונג.",
+  "sunrise_chat_plus.setting.timestamps": "צײַטשטעמפּלען",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "די צײַט ווען יעדע מעלדונג איז אָנגעקומען, פֿאַר איר.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

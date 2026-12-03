@@ -28,8 +28,12 @@ level hosts. Block and fluid scheduling uses `LevelTicksHost`;
 
 On a client, `host.chat_line(Text::literal("Local notice"))?` adds a line only to
 the local chat HUD and history. It sends no packet and does not fire
-`client_chat_received`. Handle its `Result<(), mod_api::TextFormError>`: text
-exceeding the boundary's size or nesting limits is refused before reaching the HUD.
+`client_chat_received` (which is for server-sent messages from `ChatListener`);
+instead, local insertions — including `host.chat_line`, game notices, and offline
+player chat — fire `Hooks::client_local_chat_line_pre` so client mods can
+decorate, observe, or suppress them before display. Handle `chat_line`'s
+`Result<(), mod_api::TextFormError>`: text exceeding the boundary's size or
+nesting limits is refused before reaching the HUD.
 
 ## Running a command as an entity
 

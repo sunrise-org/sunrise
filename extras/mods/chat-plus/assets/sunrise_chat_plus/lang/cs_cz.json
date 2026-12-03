@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Chat",
+  "sunrise_chat_plus.copied": "Zpráva zkopírována",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Hledat v chatu:",
+  "sunrise_chat_plus.setting.compact": "Kompaktní chat",
+  "sunrise_chat_plus.setting.compact.tooltip": "Zpráva opakovaná v řadě se zobrazí jednou, s počtem příchodů: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kopírovat kliknutím",
+  "sunrise_chat_plus.setting.copy.tooltip": "Kliknutí na zprávu v otevřeném chatu zkopíruje její text, pokud kliknutí nedělá něco jiného.",
+  "sunrise_chat_plus.setting.search": "Hledání v chatu",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F v otevřeném chatu: co napíšete, zobrazí jen zprávy, které to obsahují. Enter nebo znovu Ctrl+F to zastaví.",
+  "sunrise_chat_plus.setting.slide_in": "Hladký chat",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Nová čára chatu se vsune zleva, zatímco se mizí, místo aby vypadala celá.",
+  "sunrise_chat_plus.setting.timestamps": "Časové značky",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Čas, kdy každá zpráva přišla, před ní.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

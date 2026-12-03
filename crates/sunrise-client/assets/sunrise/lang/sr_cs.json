@@ -90,8 +90,6 @@
   "sunrise.developer_offline.single_player": "Offline developer session: single-player only.",
   "sunrise.extras.agent_control": "Agent Control",
   "sunrise.extras.agent_control.tooltip": "Vaš sopstveni AI agent može da igra ovu igru preko sunrise-ctl ili MCP klijenta, samo na ovom računaru.",
-  "sunrise.extras.chat_animation": "Glatko ćaskanje",
-  "sunrise.extras.chat_animation.tooltip": "Nova linija za ćaskanje klizi sa leve strane dok bledi, umesto da izgleda cela.",
   "sunrise.extras.chat_indicator": "Indikator poruke",
   "sunrise.extras.chat_indicator.tooltip": "Traka u boji levo od linije za ćaskanje.",
   "sunrise.extras.dynamic_lights": "Dinamička svetla",

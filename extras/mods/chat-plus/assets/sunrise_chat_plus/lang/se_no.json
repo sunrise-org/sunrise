@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Ságastallan",
+  "sunrise_chat_plus.copied": "Diehtu kopierejuvvui",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Ohcat ságastallamis:",
+  "sunrise_chat_plus.setting.compact": "Kompakta ságastallan",
+  "sunrise_chat_plus.setting.compact.tooltip": "Diehtu mii geardduhuvvo maŋŋálagaid oidno oktii, dan ollu geardde go dat bođii: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kopiere coahkkalemiin",
+  "sunrise_chat_plus.setting.copy.tooltip": "Diehtu coahkkaleapmi rabas ságastallamis kopiera dan teavstta, jus coahkkaleapmi ii daga maid eará.",
+  "sunrise_chat_plus.setting.search": "Ságastallanohcan",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F rabas ságastallamis: dat maid čálát čájeha dušše daid diehtuid main dat lea. Enter dahje Ctrl+F ođđasit bisseha.",
+  "sunrise_chat_plus.setting.slide_in": "Čuovga ságastallan",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Ođđa ságastallanlinjá čuožžila olgešbealde dan botta go dat jávká sisa, dan sadjái go čájehuvvo olles.",
+  "sunrise_chat_plus.setting.timestamps": "Áigimerkkat",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Áigi goas juohke diehtu bođii, dan ovddabealde.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

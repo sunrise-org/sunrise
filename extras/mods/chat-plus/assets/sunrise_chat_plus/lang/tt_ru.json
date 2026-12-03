@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Чат",
+  "sunrise_chat_plus.copied": "Хәбәр күчерелде",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Чатта эзләү:",
+  "sunrise_chat_plus.setting.compact": "Тыгыз чат",
+  "sunrise_chat_plus.setting.compact.tooltip": "Рәттән кабатланган хәбәр бер тапкыр гына күренә, күпме тапкыр килгәне белән: (x3).",
+  "sunrise_chat_plus.setting.copy": "Баскач күчерү",
+  "sunrise_chat_plus.setting.copy.tooltip": "Ачык чатта хәбәргә басу аның текстын күчерә, әгәр басу башка эш башкармаса.",
+  "sunrise_chat_plus.setting.search": "Чатта эзләү",
+  "sunrise_chat_plus.setting.search.tooltip": "Ачык чатта Ctrl+F: язылганы булган хәбәрләрне генә күрсәтә. Enter яки тагын Ctrl+F туктата.",
+  "sunrise_chat_plus.setting.slide_in": "Ямьле чат",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Яңа чат сызыгы сулдан кереп китә, ул бөтенләй күренми.",
+  "sunrise_chat_plus.setting.timestamps": "Вакыт тамгалары",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Һәр хәбәр килгән вакыт, аның алдында.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

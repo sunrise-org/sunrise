@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "ಚಾಟ್",
+  "sunrise_chat_plus.copied": "ಸಂದೇಶ ನಕಲಿಸಲಾಗಿದೆ",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "ಚಾಟ್ ಹುಡುಕಿ:",
+  "sunrise_chat_plus.setting.compact": "ಸಂಕ್ಷಿಪ್ತ ಚಾಟ್",
+  "sunrise_chat_plus.setting.compact.tooltip": "ಸತತವಾಗಿ ಪುನರಾವರ್ತನೆಯಾದ ಸಂದೇಶ ಒಮ್ಮೆ ಕಾಣಿಸುತ್ತದೆ, ಎಷ್ಟು ಬಾರಿ ಬಂತು ಎಂದು: (x3).",
+  "sunrise_chat_plus.setting.copy": "ಕ್ಲಿಕ್‌ನಲ್ಲಿ ನಕಲಿಸಿ",
+  "sunrise_chat_plus.setting.copy.tooltip": "ತೆರೆದ ಚಾಟ್‌ನಲ್ಲಿ ಸಂದೇಶವನ್ನು ಕ್ಲಿಕ್ ಮಾಡಿದರೆ ಅದರ ಪಠ್ಯ ನಕಲಾಗುತ್ತದೆ, ಕ್ಲಿಕ್ ಬೇರೆ ಏನನ್ನೂ ಮಾಡದಿದ್ದರೆ.",
+  "sunrise_chat_plus.setting.search": "ಚಾಟ್ ಹುಡುಕಾಟ",
+  "sunrise_chat_plus.setting.search.tooltip": "ತೆರೆದ ಚಾಟ್‌ನಲ್ಲಿ Ctrl+F: ನೀವು ಟೈಪ್ ಮಾಡಿದ್ದನ್ನು ಹೊಂದಿರುವ ಸಂದೇಶಗಳನ್ನು ಮಾತ್ರ ತೋರಿಸುತ್ತದೆ. Enter ಅಥವಾ ಮತ್ತೆ Ctrl+F ನಿಲ್ಲಿಸುತ್ತದೆ.",
+  "sunrise_chat_plus.setting.slide_in": "ಸ್ಮೂತ್ ಚಾಟ್",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "ಹೊಸ ಚಾಟ್ ಲೈನ್ ಸಂಪೂರ್ಣವಾಗಿ ಕಾಣಿಸಿಕೊಳ್ಳುವ ಬದಲು ಮಸುಕಾಗುವಾಗ ಎಡದಿಂದ ಸ್ಲೈಡ್ ಆಗುತ್ತದೆ.",
+  "sunrise_chat_plus.setting.timestamps": "ಟೈಮ್‌ಸ್ಟ್ಯಾಂಪ್‌ಗಳು",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "ಪ್ರತಿ ಸಂದೇಶ ಬಂದ ಸಮಯ, ಅದರ ಮೊದಲು.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

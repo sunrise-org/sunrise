@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Babilo",
+  "sunrise_chat_plus.copied": "Mesaĝo kopiita",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Serĉi en babilo:",
+  "sunrise_chat_plus.setting.compact": "Kompakta babilo",
+  "sunrise_chat_plus.setting.compact.tooltip": "Mesaĝo ripetita sinsekve montriĝas unufoje, kun kiom da fojoj ĝi alvenis: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kopii per klako",
+  "sunrise_chat_plus.setting.copy.tooltip": "Klaki mesaĝon en la malfermita babilo kopias ĝian tekston, krom se la klako faras ion alian.",
+  "sunrise_chat_plus.setting.search": "Serĉo en babilo",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F en la malfermita babilo: tio, kion vi tajpas, montras nur la mesaĝojn, kiuj enhavas ĝin. Reprema Enter aŭ Ctrl+F por ĉesi.",
+  "sunrise_chat_plus.setting.slide_in": "Glata babilado",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Nova babillinio glitas enen de maldekstre dum ĝi fadas, anstataŭ aperi tute.",
+  "sunrise_chat_plus.setting.timestamps": "Tempomarkoj",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "La tempo, kiam ĉiu mesaĝo alvenis, antaŭ ĝi.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

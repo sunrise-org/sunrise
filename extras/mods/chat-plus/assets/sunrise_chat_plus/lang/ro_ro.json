@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Chat",
+  "sunrise_chat_plus.copied": "Mesaj copiat",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Caută în chat:",
+  "sunrise_chat_plus.setting.compact": "Chat compact",
+  "sunrise_chat_plus.setting.compact.tooltip": "Un mesaj repetat la rând apare o singură dată, cu de câte ori a venit: (x3).",
+  "sunrise_chat_plus.setting.copy": "Copiază la clic",
+  "sunrise_chat_plus.setting.copy.tooltip": "Clicul pe un mesaj din chatul deschis îi copiază textul, dacă clicul nu face altceva.",
+  "sunrise_chat_plus.setting.search": "Căutare în chat",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F în chatul deschis: ce tastezi arată doar mesajele care îl conțin. Enter sau din nou Ctrl+F oprește.",
+  "sunrise_chat_plus.setting.slide_in": "Chat lin",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "O nouă linie de chat glisează din stânga în timp ce dispare, în loc să pară întreg.",
+  "sunrise_chat_plus.setting.timestamps": "Marcaje de timp",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Ora la care a venit fiecare mesaj, înaintea lui.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

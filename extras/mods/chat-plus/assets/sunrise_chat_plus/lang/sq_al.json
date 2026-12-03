@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Biseda",
+  "sunrise_chat_plus.copied": "Mesazhi u kopjua",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Kërko në bisedë:",
+  "sunrise_chat_plus.setting.compact": "Bisedë kompakte",
+  "sunrise_chat_plus.setting.compact.tooltip": "Një mesazh i përsëritur radhazi shfaqet një herë, me sa herë erdhi: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kopjo me klikim",
+  "sunrise_chat_plus.setting.copy.tooltip": "Klikimi i një mesazhi në bisedën e hapur kopjon tekstin e tij, përveç kur klikimi bën diçka tjetër.",
+  "sunrise_chat_plus.setting.search": "Kërkimi në bisedë",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F në bisedën e hapur: ajo që shkruan shfaq vetëm mesazhet që e përmbajnë. Enter ose Ctrl+F përsëri e ndal.",
+  "sunrise_chat_plus.setting.slide_in": "Bisedë e qetë",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Një linjë e re bisede rrëshqet nga e majta ndërsa zbehet, në vend që të shfaqet e plotë.",
+  "sunrise_chat_plus.setting.timestamps": "Oret e mesazheve",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Ora kur erdhi secili mesazh, përpara tij.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Συνομιλία",
+  "sunrise_chat_plus.copied": "Το μήνυμα αντιγράφηκε",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Αναζήτηση συνομιλίας:",
+  "sunrise_chat_plus.setting.compact": "Συμπαγής συνομιλία",
+  "sunrise_chat_plus.setting.compact.tooltip": "Ένα μήνυμα που επαναλαμβάνεται στη σειρά εμφανίζεται μία φορά, με πόσες φορές ήρθε: (x3).",
+  "sunrise_chat_plus.setting.copy": "Αντιγραφή με κλικ",
+  "sunrise_chat_plus.setting.copy.tooltip": "Το κλικ σε ένα μήνυμα στην ανοιχτή συνομιλία αντιγράφει το κείμενό του, εκτός αν το κλικ κάνει κάτι άλλο.",
+  "sunrise_chat_plus.setting.search": "Αναζήτηση συνομιλίας",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F στην ανοιχτή συνομιλία: ό,τι πληκτρολογείτε εμφανίζει μόνο τα μηνύματα που το περιέχουν. Το Enter ή ξανά Ctrl+F σταματά.",
+  "sunrise_chat_plus.setting.slide_in": "Ομαλή συνομιλία",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Μια νέα γραμμή συνομιλίας ολισθαίνει από τα αριστερά ενώ σβήνει, αντί να εμφανίζεται ολόκληρη.",
+  "sunrise_chat_plus.setting.timestamps": "Χρονικές σημάνσεις",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Η ώρα που ήρθε κάθε μήνυμα, πριν από αυτό.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

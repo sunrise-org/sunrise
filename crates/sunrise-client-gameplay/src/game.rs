@@ -239,6 +239,15 @@ impl ClientGame<'_> {
             })
     }
 
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_test_framebuffer(&mut self, width: u32, height: u32) {
+        self.client.render_snapshot.set(Some(RenderSnapshot {
+            framebuffer: [width, height],
+            prepared_generation: None,
+            staged_prepared_draws: 0,
+        }));
+    }
+
     pub(in crate::game) fn renderer_prepared_generation(&self) -> Option<u64> {
         self.client.renderer.0.as_ref().map_or_else(
             || {

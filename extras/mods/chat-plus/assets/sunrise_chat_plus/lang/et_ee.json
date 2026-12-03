@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Vestlus",
+  "sunrise_chat_plus.copied": "Sõnum kopeeritud",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Otsi vestlusest:",
+  "sunrise_chat_plus.setting.compact": "Kompaktne vestlus",
+  "sunrise_chat_plus.setting.compact.tooltip": "Järjest korduv sõnum kuvatakse üks kord, koos korduste arvuga: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kopeeri klõpsates",
+  "sunrise_chat_plus.setting.copy.tooltip": "Avatud vestluses sõnumile klõpsamine kopeerib selle teksti, kui klõps ei tee midagi muud.",
+  "sunrise_chat_plus.setting.search": "Vestluse otsing",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F avatud vestluses: see, mida kirjutad, jätab alles ainult sõnumid, mis seda sisaldavad. Enter või veel kord Ctrl+F lõpetab.",
+  "sunrise_chat_plus.setting.slide_in": "Sujuv vestlus",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Uus vestlusliin libiseb vasakult sisse, kui see sumbub, selle asemel, et paista tervena.",
+  "sunrise_chat_plus.setting.timestamps": "Ajatemplid",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Aeg, millal iga sõnum saabus, selle ees.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Còmhradh",
+  "sunrise_chat_plus.copied": "Teachdaireachd air a lethbhreacadh",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Rannsaich còmhradh:",
+  "sunrise_chat_plus.setting.compact": "Còmhradh dlùth",
+  "sunrise_chat_plus.setting.compact.tooltip": "Tha teachdaireachd a thèid a-rithist an dèidh a chèile a' nochdadh aon turas, leis an uiread de thursan a thàinig i: (x3).",
+  "sunrise_chat_plus.setting.copy": "Dèan lethbhreac le cliog",
+  "sunrise_chat_plus.setting.copy.tooltip": "Bidh cliog air teachdaireachd sa chòmhradh fhosgailte a' dèanamh lethbhreac den teacsa aice, mura dèan an cliog rudeigin eile.",
+  "sunrise_chat_plus.setting.search": "Rannsachadh còmhraidh",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F sa chòmhradh fosgailte: chan eil na sgrìobhas tu a' sealltainn ach na teachdaireachdan a tha ga chumail. Stadaidh Enter no Ctrl+F a-rithist.",
+  "sunrise_chat_plus.setting.slide_in": "Còmhradh rèidh",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Bidh loidhne cabadaich ùr a’ sleamhnachadh a-steach bhon taobh chlì fhad ‘s a tha e a’ seargadh a-steach, an àite a bhith a ’nochdadh slàn.",
+  "sunrise_chat_plus.setting.timestamps": "Comharran-ùine",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "An ùine a thàinig gach teachdaireachd, roimhpe.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

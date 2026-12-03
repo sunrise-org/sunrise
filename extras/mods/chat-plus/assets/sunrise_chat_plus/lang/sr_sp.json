@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Ћаскање",
+  "sunrise_chat_plus.copied": "Порука је копирана",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Претражи ћаскање:",
+  "sunrise_chat_plus.setting.compact": "Збијено ћаскање",
+  "sunrise_chat_plus.setting.compact.tooltip": "Порука поновљена узастопно приказује се једном, са бројем понављања: (x3).",
+  "sunrise_chat_plus.setting.copy": "Копирај кликом",
+  "sunrise_chat_plus.setting.copy.tooltip": "Клик на поруку у отвореном ћаскању копира њен текст, осим ако клик ради нешто друго.",
+  "sunrise_chat_plus.setting.search": "Претрага ћаскања",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F у отвореном ћаскању: оно што откуцате приказује само поруке које га садрже. Enter или поново Ctrl+F зауставља.",
+  "sunrise_chat_plus.setting.slide_in": "Глатко ћаскање",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Нова линија за ћаскање клизи са леве стране док бледи, уместо да изгледа цела.",
+  "sunrise_chat_plus.setting.timestamps": "Временске ознаке",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Време када је свака порука стигла, пре ње.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

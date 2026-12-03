@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Flapañ",
+  "sunrise_chat_plus.copied": "Eilet eo ar gemennadenn",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Klask er flapañ :",
+  "sunrise_chat_plus.setting.compact": "Flapañ berr",
+  "sunrise_chat_plus.setting.compact.tooltip": "Ur gemennadenn adlavaret heuliet hepken a ziskouez ur wech, gant ped gwech e teuas : (x3).",
+  "sunrise_chat_plus.setting.copy": "Eilañ gant ur c'hlik",
+  "sunrise_chat_plus.setting.copy.tooltip": "Klikañ war ur gemennadenn er flapañ digor a eil he zestenn, nemet ma ra ar c'hlik un dra all.",
+  "sunrise_chat_plus.setting.search": "Klask er flapañ",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F er flapañ digor : ar pezh a skrivit ne ziskouez nemet ar c'hemennadennoù a zo enno anezhañ. Enter pe Ctrl+F en-dro a baouez.",
+  "sunrise_chat_plus.setting.slide_in": "Flapañ eeun",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Ur linenn flapañ nevez a zeu eus an tu kleiz e-keit ma vez o vont da get, e-lec'h dont war wel a-bezh.",
+  "sunrise_chat_plus.setting.timestamps": "Sinedoù-amzer",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "An eur ma teuas pep kemennadenn, a-raok anezhi.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

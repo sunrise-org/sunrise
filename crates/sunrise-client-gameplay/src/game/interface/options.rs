@@ -673,7 +673,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn load_language(&mut self, code: &str) {
         lang::set(lang::Language::load(&[&self.common.pack.source], code));
         self.refresh_remote_language();
-        self.client.chat_ui.chat.rescale(&self.client.gui.atlas);
+        self.rescale_chat();
         self.client.creative_screen.0.forget_items();
         // Text meshes keep the old language's translations and direction: they go stale, as on
         // the resource reload vanilla's language switch is.
@@ -773,20 +773,21 @@ impl crate::game::ClientGame<'_> {
         sunrise_client::settings::set_source_volumes(volumes);
         super::narrator::sync(s);
         let chat = s.chat_options();
+        let (force_unicode, japanese_glyphs) = (s.force_unicode, s.japanese_glyphs);
         let rescale = {
             let o = &self.client.chat_ui.chat.options;
             o.width != chat.width || o.scale != chat.scale || o.line_spacing != chat.line_spacing
         };
         self.client.chat_ui.chat.options = chat;
         if rescale {
-            self.client.chat_ui.chat.rescale(&self.client.gui.atlas);
+            self.rescale_chat();
         }
         let font = &mut self.client.gui.atlas.font;
-        if font.uniform != s.force_unicode || font.japanese != s.japanese_glyphs {
-            font.uniform = s.force_unicode;
-            font.japanese = s.japanese_glyphs;
+        if font.uniform != force_unicode || font.japanese != japanese_glyphs {
+            font.uniform = force_unicode;
+            font.japanese = japanese_glyphs;
             font.reset_cache();
-            self.client.chat_ui.chat.rescale(&self.client.gui.atlas);
+            self.rescale_chat();
         }
         self.notify_window_resize();
         // GUI-scale changes rebuild mounted children before the next input.

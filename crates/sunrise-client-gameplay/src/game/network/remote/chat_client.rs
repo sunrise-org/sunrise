@@ -20,10 +20,22 @@ impl ChatTrustClientExt for ChatTrust {
 
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
-    /// A line in the connection's chat, with its styles, click and hover
+    /// A local line in the connection's chat, with its styles, click and hover
     /// events (ChatComponent.addMessage). The lines the Chat option hides
-    /// are dropped there (its `visibleMessageFilter`).
-    pub fn add_chat_line(&mut self, content: Text, source: ChatSource) -> bool {
+    /// are dropped there (its `visibleMessageFilter`), then `client_local_chat_line_pre`
+    /// may decorate or cancel it.
+    pub fn add_chat_line(&mut self, mut content: Text, source: ChatSource) -> bool {
+        if !self.client.chat_ui.chat.shows(source) {
+            return false;
+        }
+        if !self.local_chat_line_pre(source, &mut content) {
+            return false;
+        }
+        self.push_chat_line(content, source, None, None);
+        true
+    }
+    /// A received server system chat line that already passed through `client_chat_received`.
+    pub fn add_received_system_chat_line(&mut self, content: Text, source: ChatSource) -> bool {
         if !self.client.chat_ui.chat.shows(source) {
             return false;
         }
@@ -129,10 +141,7 @@ impl crate::game::ClientGame<'_> {
         r.secure_chat.ignore_pending(&signature);
         if !r.remove_queued_chat(&signature) {
             let ticks = self.visual_ticks();
-            self.client
-                .chat_ui
-                .chat
-                .delete_message(&self.client.gui.atlas, &signature, ticks);
+            self.delete_chat_message(&signature, ticks);
         }
         Ok(())
     }
@@ -146,27 +155,43 @@ impl crate::game::ClientGame<'_> {
     ) {
         let text = content.plain();
         let focused = self.client.screen == Screen::Chat;
+        let ticks = self.visual_ticks();
         if source == ChatSource::Player {
-            self.client.chat_ui.chat.add_signed(
-                &self.client.gui.atlas,
-                content,
-                signature,
-                tag,
-                self.visual_ticks(),
-                focused,
-            );
+            if mod_api::__private::listened(mod_api::HookId::ChatMessageVisible) {
+                if self
+                    .client
+                    .chat_ui
+                    .chat
+                    .push_signed_unwrapped(content, signature, tag, ticks)
+                {
+                    let show = self
+                        .client
+                        .chat_ui
+                        .chat
+                        .stored_message_if_shown(0)
+                        .is_none_or(|stored| self.chat_message_visible_hook(&stored));
+                    if show {
+                        self.client
+                            .chat_ui
+                            .chat
+                            .wrap_newest(&self.client.gui.atlas, focused);
+                    }
+                }
+            } else {
+                self.client.chat_ui.chat.add_signed(
+                    &self.client.gui.atlas,
+                    content,
+                    signature,
+                    tag,
+                    ticks,
+                    focused,
+                );
+            }
         } else {
             // addServerSystemMessage and addClientSystemMessage both carry
             // GuiMessageTag.systemSinglePlayer: the grey bar at the line's left.
             let indicator = Some(sunrise_client::chat::SYSTEM_INDICATOR);
-            self.client.chat_ui.chat.add(
-                &self.client.gui.atlas,
-                content,
-                indicator,
-                source,
-                self.visual_ticks(),
-                focused,
-            );
+            self.chat_add_line(content, indicator, source, ticks, focused);
         }
         self.record_received_chat(text);
     }
@@ -303,7 +328,10 @@ impl crate::game::ClientGame<'_> {
                     "color": "red",
                     "italic": true,
                 });
-                let line = self.decorate_chat(&chat_type, &error, Decoration::Chat);
+                let mut line = self.decorate_chat(&chat_type, &error, Decoration::Chat);
+                if !self.local_chat_line_pre(source, &mut line) {
+                    return false;
+                }
                 self.push_chat_line(line, source, None, Some(ChatTag::chat_error()));
                 self.say_system_chat_queued(&self.decorate_chat(
                     &chat_type,

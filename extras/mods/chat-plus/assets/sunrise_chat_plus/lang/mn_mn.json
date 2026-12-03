@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Чат",
+  "sunrise_chat_plus.copied": "Мессеж хуулагдлаа",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Чатаас хайх:",
+  "sunrise_chat_plus.setting.compact": "Нягт чат",
+  "sunrise_chat_plus.setting.compact.tooltip": "Дараалан давтагдсан мессеж нэг удаа, хэдэн удаа ирсэнтэй нь хамт харагдана: (x3).",
+  "sunrise_chat_plus.setting.copy": "Дарахад хуулах",
+  "sunrise_chat_plus.setting.copy.tooltip": "Нээлттэй чат дахь мессежийг дарахад текстийг хуулна, хэрэв товшилт өөр зүйл хийхгүй бол.",
+  "sunrise_chat_plus.setting.search": "Чатын хайлт",
+  "sunrise_chat_plus.setting.search.tooltip": "Нээлттэй чатад Ctrl+F: бичсэн зүйл агуулсан мессежүүд л харагдана. Enter эсвэл дахин Ctrl+F хийвэл зогсоно.",
+  "sunrise_chat_plus.setting.slide_in": "Зөөлөн чат",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Шинэ чатын шугам нь бүхэлдээ харагдахын оронд бүдгэрч байх хооронд зүүн талаас гулсуулна.",
+  "sunrise_chat_plus.setting.timestamps": "Цагийн тэмдэг",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Мессеж бүрийн ирсэн цаг, мессежийн өмнө.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Nkata",
+  "sunrise_chat_plus.copied": "Edeturu ozi",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Chọọ na nkata:",
+  "sunrise_chat_plus.setting.compact": "Nkata dị nkenke",
+  "sunrise_chat_plus.setting.compact.tooltip": "Ozi megharịrị n'usoro na-apụta otu ugboro, yana otú ugboro o bịara: (x3).",
+  "sunrise_chat_plus.setting.copy": "Detuo na pịa",
+  "sunrise_chat_plus.setting.copy.tooltip": "Ịpịa ozi na nkata mepere emepe na-edetuo ederede ya, belụsọ ma pịa ahụ mere ihe ọzọ.",
+  "sunrise_chat_plus.setting.search": "Ịchọ na nkata",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F na nkata mepere emepe: ihe i dere na-egosi naanị ozi nwere ya. Enter ma ọ bụ Ctrl+F ọzọ na-akwụsị.",
+  "sunrise_chat_plus.setting.slide_in": "Mkparịta ụka dị nro",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Ahịrị nkata ọhụrụ na-esi n'aka ekpe bata ka ọ na-adaba, kama ịpụta zuru oke.",
+  "sunrise_chat_plus.setting.timestamps": "Akara oge",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Oge ozi ọ bụla batara, n'ihu ya.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

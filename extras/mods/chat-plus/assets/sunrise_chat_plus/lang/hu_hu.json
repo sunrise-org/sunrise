@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Chat",
+  "sunrise_chat_plus.copied": "Üzenet másolva",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Chat keresése:",
+  "sunrise_chat_plus.setting.compact": "Tömör chat",
+  "sunrise_chat_plus.setting.compact.tooltip": "Az egymás után ismétlődő üzenet egyszer jelenik meg, mellé írva, hányszor jött: (x3).",
+  "sunrise_chat_plus.setting.copy": "Másolás kattintásra",
+  "sunrise_chat_plus.setting.copy.tooltip": "A nyitott chatben egy üzenetre kattintva a szövege a vágólapra kerül, kivéve, ha a kattintás mást tesz.",
+  "sunrise_chat_plus.setting.search": "Chatkeresés",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F a nyitott chatben: amit beír, csak az azt tartalmazó üzeneteket mutatja. Az Enter vagy ismét a Ctrl+F leállítja.",
+  "sunrise_chat_plus.setting.slide_in": "Sima chat",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Egy új csevegősor balról csúszik be, miközben elhalványul, ahelyett, hogy egészben jelenne meg.",
+  "sunrise_chat_plus.setting.timestamps": "Időbélyegek",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Minden üzenet beérkezési ideje, az üzenet előtt.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

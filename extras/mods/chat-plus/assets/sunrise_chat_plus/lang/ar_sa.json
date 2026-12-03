@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "الدردشة",
+  "sunrise_chat_plus.copied": "تم نسخ الرسالة",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "بحث في الدردشة:",
+  "sunrise_chat_plus.setting.compact": "دردشة مدمجة",
+  "sunrise_chat_plus.setting.compact.tooltip": "الرسالة المتكررة على التوالي تظهر مرة واحدة، مع عدد مرات وصولها: (x3).",
+  "sunrise_chat_plus.setting.copy": "نسخ بالنقر",
+  "sunrise_chat_plus.setting.copy.tooltip": "النقر على رسالة في الدردشة المفتوحة ينسخ نصها، ما لم يفعل النقر شيئًا آخر.",
+  "sunrise_chat_plus.setting.search": "بحث الدردشة",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F في الدردشة المفتوحة: ما تكتبه يُظهر فقط الرسائل التي تحتويه. Enter أو Ctrl+F مجددًا يوقفه.",
+  "sunrise_chat_plus.setting.slide_in": "دردشة سلسة",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "ينزلق خط الدردشة الجديد من اليسار بينما يتلاشى للداخل، بدلاً من أن يظهر كاملاً.",
+  "sunrise_chat_plus.setting.timestamps": "الطوابع الزمنية",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "وقت وصول كل رسالة، قبلها.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

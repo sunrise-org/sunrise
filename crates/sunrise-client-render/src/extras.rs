@@ -61,8 +61,6 @@ pub struct Extras {
     /// The last non-empty shader pack pick, for the toggle key to resume. It follows every
     /// non-empty pick, whether by menu or by key, and turning shaders off keeps it.
     pub last_shader_pack: String,
-    /// A new chat line slides in from the left while it fades in (`Chat::layout`).
-    pub chat_animation: bool,
     /// The indicator bar at the left of a chat line (on by default, as vanilla).
     pub chat_indicator: bool,
     /// No AI: every AI feature hidden and off (`sunrise_core::no_ai`; the launcher writes it too).
@@ -89,8 +87,6 @@ pub struct Extras {
     /// The file is there but couldn't be read whole (an I/O error, or bytes that aren't UTF-8):
     /// it is never written over, so nothing in it is lost.
     keep_file: bool,
-    /// Options for chat messages.
-    pub chat: crate::chat_options::ChatOptions,
 }
 impl Default for Extras {
     fn default() -> Self {
@@ -103,7 +99,6 @@ impl Default for Extras {
             hide_block_particles: false,
             shader_pack_key: "key.keyboard.k".into(),
             last_shader_pack: String::new(),
-            chat_animation: false,
             chat_indicator: true,
             no_ai: false,
             agent_control: false,
@@ -113,7 +108,6 @@ impl Default for Extras {
             music_page: false,
             unknown: Vec::new(),
             keep_file: false,
-            chat: Default::default(),
         }
     }
 }
@@ -156,7 +150,6 @@ impl Extras {
                     }
                 }
                 "lastShaderPack" => e.last_shader_pack = value.to_owned(),
-                "chatAnimation" => e.chat_animation = flag(e.chat_animation),
                 "chatIndicator" => e.chat_indicator = flag(e.chat_indicator),
                 sunrise_core::no_ai::KEY => e.no_ai = flag(e.no_ai),
                 "agentControl" => e.agent_control = flag(e.agent_control),
@@ -176,9 +169,7 @@ impl Extras {
                 }
                 "musicPage" => e.music_page = flag(e.music_page),
                 key => {
-                    if !e.chat.parse_line(key, value) {
-                        e.unknown.push((key.to_owned(), raw.to_owned()));
-                    }
+                    e.unknown.push((key.to_owned(), raw.to_owned()));
                 }
             }
         }
@@ -205,7 +196,6 @@ impl Extras {
         push("hideBlockParticles", &bool_text(self.hide_block_particles));
         push("shaderPackKey", &self.shader_pack_key);
         push("lastShaderPack", &self.last_shader_pack);
-        push("chatAnimation", &bool_text(self.chat_animation));
         push("chatIndicator", &bool_text(self.chat_indicator));
         push(sunrise_core::no_ai::KEY, &bool_text(self.no_ai));
         push("agentControl", &bool_text(self.agent_control));
@@ -216,7 +206,6 @@ impl Extras {
         );
         push("musicOff", &self.music_off.join(","));
         push("musicPage", &bool_text(self.music_page));
-        self.chat.serialize(&mut text);
         // As written: only the file's last record can lack a line end, and nothing follows it here.
         for (key, raw) in &self.unknown {
             if !owned(key) {
@@ -314,8 +303,6 @@ pub enum Item {
     MusicPage,
     /// Turns the picked shader pack off and on: its key is on Sunrise Settings' Shaders page.
     ShaderPackKey,
-    /// A new chat line slides in and fades in (`Chat::layout`).
-    ChatAnimation,
     /// The coloured bar at the left of a chat line.
     ChatIndicator,
     /// Not on the Gameplay page: the AI Agent page shows No AI and Agent Control.
@@ -325,8 +312,6 @@ pub enum Item {
     ReproKeys,
     WheelCyclesSettings,
     Pregen,
-    /// Chat options.
-    Chat(crate::chat_options::Opt),
 }
 /// Sunrise Settings' Gameplay page: headers (language keys) and items.
 pub fn rows() -> Vec<Result<Item, &'static str>> {
@@ -334,20 +319,11 @@ pub fn rows() -> Vec<Result<Item, &'static str>> {
     // Dynamic lights and Hide block-break particles change the picture: they
     // live in the built-in Video+ mod until their own built-ins take them over, not here. A
     // section a crate adds joins the group its title names (`sunrise_hooks::pages::Place::Extras`).
-    let mut rows = vec![
+    vec![
         Err("sunrise.extras.header.third_person"),
         Ok(OwnNameTag),
         Err("sunrise.extras.header.chat"),
-        Ok(ChatAnimation),
         Ok(ChatIndicator),
-    ];
-    rows.extend(
-        crate::chat_options::Opt::ALL
-            .iter()
-            .copied()
-            .map(|opt| Ok(Chat(opt))),
-    );
-    rows.extend([
         Err("sunrise.extras.header.world"),
         Ok(Pregen),
         Err("sunrise.extras.header.multiplayer"),
@@ -356,8 +332,7 @@ pub fn rows() -> Vec<Result<Item, &'static str>> {
         Ok(MusicPage),
         Err("sunrise.extras.header.menus"),
         Ok(WheelCyclesSettings),
-    ]);
-    rows
+    ]
 }
 impl Item {
     /// The language key of the caption (`sunrise.*`, assets/sunrise/lang).
@@ -372,11 +347,9 @@ impl Item {
             Item::NoAi => "sunrise.extras.no_ai",
             Item::AgentControl => "sunrise.extras.agent_control",
             Item::ReproKeys => "sunrise.extras.repro_keys",
-            Item::ChatAnimation => "sunrise.extras.chat_animation",
             Item::ChatIndicator => "sunrise.extras.chat_indicator",
             Item::WheelCyclesSettings => "sunrise.extras.wheel_cycles_settings",
             Item::Pregen => "sunrise.extras.pregen",
-            Item::Chat(o) => o.caption_key(),
         }
     }
     /// The language key of the description shown as the row's tooltip.
@@ -391,11 +364,9 @@ impl Item {
             Item::NoAi => "sunrise.extras.no_ai.tooltip",
             Item::AgentControl => "sunrise.extras.agent_control.tooltip",
             Item::ReproKeys => "sunrise.extras.repro_keys.tooltip",
-            Item::ChatAnimation => "sunrise.extras.chat_animation.tooltip",
             Item::ChatIndicator => "sunrise.extras.chat_indicator.tooltip",
             Item::WheelCyclesSettings => "sunrise.extras.wheel_cycles_list_settings.tooltip",
             Item::Pregen => "sunrise.extras.pregen.tooltip",
-            Item::Chat(o) => o.description_key(),
         }
     }
     /// The caption in the current language (English when the key is missing).
@@ -416,14 +387,12 @@ impl Item {
             Item::UiSoundReserve => "Keep channels for UI sounds",
             Item::MusicPage => "Music page",
             Item::ShaderPackKey => "Shader pack key",
-            Item::ChatAnimation => "Smooth chat",
             Item::ChatIndicator => "Message indicator",
             Item::NoAi => "No AI",
             Item::AgentControl => "Agent Control",
             Item::ReproKeys => "Recording shortcuts",
             Item::WheelCyclesSettings => "Scroll wheel changes settings",
             Item::Pregen => "Chunk pregeneration",
-            Item::Chat(o) => o.caption(),
         }
     }
     /// The switch this setting belongs to: it does nothing while that is off.
@@ -455,9 +424,6 @@ impl Item {
             Item::ShaderPackKey => {
                 "Turns the picked shader pack off and on. Click, then press a key; Escape unbinds it. The pick is remembered across restarts."
             }
-            Item::ChatAnimation => {
-                "A new chat line slides in from the left while it fades in, instead of appearing whole."
-            }
             Item::ChatIndicator => "The coloured bar at the left of a chat line.",
             Item::NoAi => {
                 "Hides and turns off every AI feature: agent control, sunrise-ctl and the MCP servers. The launcher's switch too."
@@ -468,7 +434,6 @@ impl Item {
             Item::ReproKeys => {
                 "F3+R starts or stops a repro recording and F3+E writes its bundle. Off by default: a recording copies the world."
             }
-            Item::Chat(o) => o.description(),
             Item::WheelCyclesSettings => {
                 "The scroll wheel over a button in the settings changes its value, as in vanilla. Off, the wheel only scrolls the list."
             }
@@ -481,7 +446,6 @@ impl Item {
             Item::UiSoundReserve => Some(Cost::None),
             Item::MusicPage => Some(Cost::None),
             Item::DynamicLights => Some(Cost::Low),
-            Item::ChatAnimation => Some(Cost::None),
             Item::OwnNameTag | Item::HideBlockParticles | Item::WheelCyclesSettings => {
                 Some(Cost::None)
             }
@@ -496,14 +460,12 @@ impl Item {
             Item::HideBlockParticles => e.hide_block_particles,
             Item::UiSoundReserve => e.ui_sound_reserve,
             Item::MusicPage => e.music_page,
-            Item::ChatAnimation => e.chat_animation,
             Item::ChatIndicator => e.chat_indicator,
             Item::NoAi => e.no_ai,
             Item::AgentControl => e.agent_control,
             Item::ReproKeys => e.repro_keys,
             Item::WheelCyclesSettings => e.wheel_cycles_settings,
             Item::Pregen => e.pregen,
-            Item::Chat(o) => o.switch(&e.chat),
             _ => return None,
         })
     }
@@ -525,14 +487,12 @@ impl Item {
             Item::HideBlockParticles => e.hide_block_particles = !e.hide_block_particles,
             Item::UiSoundReserve => e.ui_sound_reserve = !e.ui_sound_reserve,
             Item::MusicPage => e.music_page = !e.music_page,
-            Item::ChatAnimation => e.chat_animation = !e.chat_animation,
             Item::ChatIndicator => e.chat_indicator = !e.chat_indicator,
             Item::NoAi => e.no_ai = !e.no_ai,
             Item::AgentControl => e.agent_control = !e.agent_control,
             Item::ReproKeys => e.repro_keys = !e.repro_keys,
             Item::WheelCyclesSettings => e.wheel_cycles_settings = !e.wheel_cycles_settings,
             Item::Pregen => e.pregen = !e.pregen,
-            Item::Chat(o) => o.cycle(&mut e.chat),
             Item::ShaderPackKey => {}
         }
     }
@@ -705,7 +665,6 @@ mod tests {
         assert_eq!(Item::HideBlockParticles.switch(&e), Some(true));
         let only = Extras::parse("hideBlockParticles:true\n");
         assert!(only.hide_block_particles && !only.own_name_tag);
-        e.chat_animation = true;
         e.chat_indicator = false;
         Item::WheelCyclesSettings.cycle(&mut e);
         assert_eq!(Item::WheelCyclesSettings.switch(&e), Some(true));
@@ -737,8 +696,7 @@ mod tests {
     }
 
     #[test]
-    fn chat_options_join_the_existing_gameplay_chat_section() {
-        use crate::chat_options::Opt::*;
+    fn chat_section_keeps_message_indicator_until_qol_mod() {
         use Item::*;
 
         let rows = rows();
@@ -751,17 +709,7 @@ mod tests {
             .copied()
             .map_while(Result::ok)
             .collect();
-        assert_eq!(
-            chat,
-            [
-                ChatAnimation,
-                ChatIndicator,
-                Chat(ChatTimestamps),
-                Chat(ChatCompact),
-                Chat(ChatCopy),
-                Chat(ChatSearch),
-            ]
-        );
+        assert_eq!(chat, [ChatIndicator]);
     }
 
     /// The shader pack key is bound to K out of the box, rebinds through the generic extra-key

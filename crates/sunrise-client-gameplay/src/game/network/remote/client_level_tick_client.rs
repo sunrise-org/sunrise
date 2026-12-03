@@ -31,10 +31,7 @@ impl crate::game::ClientGame<'_> {
         self.repro_tick();
         // Hud.tick ends with ChatComponent.tick.
         let chat_ticks = self.visual_ticks();
-        self.client
-            .chat_ui
-            .chat
-            .tick(&self.client.gui.atlas, chat_ticks);
+        self.tick_chat(chat_ticks);
         self.tick_sign_editor();
         self.track_experience_display();
         self.tick_enchanting_book();

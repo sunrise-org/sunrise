@@ -34,7 +34,6 @@ mod tests {
         let extras = sunrise_client_render::extras::Extras::default();
         let look = Look::default();
         assert_eq!(look.camera_name_tag, extras.own_name_tag);
-        assert_eq!(look.chat.slide_in, extras.chat_animation);
         assert_eq!(look.chat.hide_indicator, !extras.chat_indicator);
     }
 }

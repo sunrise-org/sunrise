@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Rozhovor",
+  "sunrise_chat_plus.copied": "Správa skopírovaná",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Hľadať v rozhovore:",
+  "sunrise_chat_plus.setting.compact": "Kompaktný rozhovor",
+  "sunrise_chat_plus.setting.compact.tooltip": "Správa zopakovaná za sebou sa zobrazí raz, s počtom, koľkokrát prišla: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kopírovať kliknutím",
+  "sunrise_chat_plus.setting.copy.tooltip": "Kliknutie na správu v otvorenom rozhovore skopíruje jej text, pokiaľ kliknutie nerobí niečo iné.",
+  "sunrise_chat_plus.setting.search": "Hľadanie v rozhovore",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F v otvorenom rozhovore: to, čo napíšeš, zobrazí iba správy, ktoré to obsahujú. Enter alebo znova Ctrl+F to zastaví.",
+  "sunrise_chat_plus.setting.slide_in": "Hladký rozhovor",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Nový riadok rozhovoru sa posúva zľava, zatiaľ čo mizne, namiesto toho, aby sa javil celý.",
+  "sunrise_chat_plus.setting.timestamps": "Časové značky",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Čas, kedy každá správa prišla, pred ňou.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

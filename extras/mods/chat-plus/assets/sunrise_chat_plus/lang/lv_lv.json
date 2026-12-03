@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Tērzēšana",
+  "sunrise_chat_plus.copied": "Ziņojums nokopēts",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Meklēt tērzēšanā:",
+  "sunrise_chat_plus.setting.compact": "Kompakta tērzēšana",
+  "sunrise_chat_plus.setting.compact.tooltip": "Pēc kārtas atkārtots ziņojums rādās vienreiz, ar to, cik reizes tas pienāca: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kopēt ar klikšķi",
+  "sunrise_chat_plus.setting.copy.tooltip": "Noklikšķinot uz ziņojumu atvērtajā tērzēšanā, tā teksts tiek nokopēts, ja vien klikšķis nedara ko citu.",
+  "sunrise_chat_plus.setting.search": "Tērzēšanas meklēšana",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F atvērtajā tērzēšanā: tas, ko ierakstāt, rāda tikai ziņojumus, kas to satur. Enter vai vēlreiz Ctrl+F apstādina.",
+  "sunrise_chat_plus.setting.slide_in": "Vienmērīga tērzēšana",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Jauna tērzēšanas līnija ieslīd no kreisās puses, kamēr tā pazūd, nevis tiek rādīta vesela.",
+  "sunrise_chat_plus.setting.timestamps": "Laika zīmes",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Laiks, kad katrs ziņojums pienāca, pirms tā.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

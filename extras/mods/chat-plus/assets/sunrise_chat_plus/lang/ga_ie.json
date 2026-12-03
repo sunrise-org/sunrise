@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Comhrá",
+  "sunrise_chat_plus.copied": "Cóipeáladh an teachtaireacht",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Cuardaigh comhrá:",
+  "sunrise_chat_plus.setting.compact": "Comhrá dlúth",
+  "sunrise_chat_plus.setting.compact.tooltip": "Taispeántar teachtaireacht a athraítear as a chéile uair amháin, le líon na n-uaireanta a tháinig sí: (x3).",
+  "sunrise_chat_plus.setting.copy": "Cóipeáil le cliceáil",
+  "sunrise_chat_plus.setting.copy.tooltip": "Cóipeálann cliceáil ar theachtaireacht sa chomhrá oscailte a téacs, mura ndéanann an chliceáil rud eile.",
+  "sunrise_chat_plus.setting.search": "Cuardach comhrá",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F sa chomhrá oscailte: ní thaispeánann an méid a chlóscríobhann tú ach na teachtaireachtaí a bhfuil sé iontu. Stopann Enter nó Ctrl+F arís.",
+  "sunrise_chat_plus.setting.slide_in": "Comhrá réidh",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Sleamhnaíonn líne comhrá nua isteach ón taobh clé agus í ag dul i léig, in ionad a bheith ina hiomláine.",
+  "sunrise_chat_plus.setting.timestamps": "Stampaí ama",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "An t-am ar tháinig gach teachtaireacht, roimpi.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

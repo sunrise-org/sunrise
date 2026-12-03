@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Chat",
+  "sunrise_chat_plus.copied": "Berich gekopieerd",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Zeuk in chat:",
+  "sunrise_chat_plus.setting.compact": "Compacte chat",
+  "sunrise_chat_plus.setting.compact.tooltip": "Un berich dat op ‘n rie herhaold weurt, weurt ein kier getoend, mit wie dèks ‘t kaom: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kopieer bij klik",
+  "sunrise_chat_plus.setting.copy.tooltip": "Es se in de geopende chat op un berich kliks, weurt de teks gekopieerd, behalve es de klik get aanders deit.",
+  "sunrise_chat_plus.setting.search": "Chatzeuke",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F in de geopende chat: wat se tiks toent allein de berichte die ‘t bevatte. Enter of weer Ctrl+F stopt.",
+  "sunrise_chat_plus.setting.slide_in": "Vloeiende gesprek",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "‘n Nuie chatlijn glijdt vaanaaf links in onderwieles dat ‘t in vervaag, in plaats vaan gans te versjiene.",
+  "sunrise_chat_plus.setting.timestamps": "Tiedstempels",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "De tied boe-op eder berich binnekaom, deveur.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

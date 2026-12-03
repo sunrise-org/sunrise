@@ -18,8 +18,10 @@ pub trait NetworkClientHost {
     /// doesn't hide it (`GuiMessageSource.SYSTEM_CLIENT`), and
     /// `client_chat_received` is not told: vanilla fires that event from
     /// `ChatListener` for lines the server sent, not for lines the client adds
-    /// itself. Returns an error if the text exceeds the boundary's size or
-    /// nesting limits; rejected text is not added.
+    /// itself. Instead, eligible local insertions fire
+    /// `Hooks::client_local_chat_line_pre` before logging or display. Returns
+    /// an error if the text exceeds the boundary's size or nesting limits;
+    /// rejected text is not added.
     fn chat_line(&mut self, line: Text) -> Result<(), TextFormError>;
     /// Side: client.
     /// `chat_line` for a status line the calling mod keeps current: lines are named by `tag`,
@@ -50,6 +52,36 @@ pub trait NetworkClientHost {
     /// messages, wrapped lines and sent lines now; a higher one lets later ones gather up to it.
     /// The saved command history (`command_history.txt`, 50 commands) keeps its own cap.
     fn set_chat_history_limit(&mut self, limit: u32);
+    /// Side: client.
+    /// The stored chat message under GUI-pixel position `at` while the chat screen is
+    /// focused, anchored on vanilla's `ChatComponent.captureClickableText`
+    /// (`extractRenderState` with `ClickableTextOnlyGraphicsAccess`). Returns `None`
+    /// when outside the chat's displayed lines or when no message sits under `at`.
+    fn chat_message_at(&self, at: [f32; 2]) -> Option<ChatMessageInfo>;
+    /// Side: client.
+    /// Replaces the stored display text of message `id` in `ChatComponent.allMessages`
+    /// in place and rewraps displayed lines while preserving the reader's scroll position.
+    /// Anchored on vanilla's `ChatComponent.deleteMessage` -> `deleteMessageOrDelay`
+    /// (`iterator.set` on `allMessages`, then `refreshTrimmedMessages()`).
+    ///
+    /// With `refresh_fade = false`, the message keeps its position, `added_tick`,
+    /// source, tag, and signature (matching `deleteMessageOrDelay`'s in-place replacement).
+    /// With `refresh_fade = true`, the replacement also applies what vanilla does for a
+    /// repeat arriving as a new line: a fresh fade tick (`added_tick = gui_ticks`), a
+    /// `[CHAT]` log entry, and a received-message count increment. Returns `Ok(true)` if
+    /// `id` was found and updated, `Ok(false)` if it is no longer in history, or
+    /// `Err(TextFormError)` if `content` fails boundary validation (leaving history unchanged).
+    fn chat_replace_message(
+        &mut self,
+        id: ChatMessageId,
+        content: Text,
+        refresh_fade: bool,
+    ) -> Result<bool, TextFormError>;
+    /// Side: client.
+    /// Re-evaluates `Hooks::chat_message_visible` over `ChatComponent.allMessages` and
+    /// rebuilds `trimmedMessages` (vanilla's `ChatComponent.setVisibleMessageFilter` /
+    /// `refreshTrimmedMessages`). Does not reset scroll; only `rescaleChat` resets scroll.
+    fn refresh_chat(&mut self);
     /// Side: client.
     /// Sends directly through `ClientPacketListener.sendChat` or `sendCommand`
     /// (a leading `/` selects the command path). Chat passes through `client_chat`

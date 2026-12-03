@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Suhbat",
+  "sunrise_chat_plus.copied": "Xabar nusxalandi",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Suhbatdan qidirish:",
+  "sunrise_chat_plus.setting.compact": "Ixcham suhbat",
+  "sunrise_chat_plus.setting.compact.tooltip": "Ketma-ket takrorlangan xabar bir marta ko'rsatiladi, necha marta kelgani bilan: (x3).",
+  "sunrise_chat_plus.setting.copy": "Bosganda nusxalash",
+  "sunrise_chat_plus.setting.copy.tooltip": "Ochiq suhbatdagi xabarni bossangiz matni nusxalanadi, agar bosish boshqa ish qilmasa.",
+  "sunrise_chat_plus.setting.search": "Suhbatda qidirish",
+  "sunrise_chat_plus.setting.search.tooltip": "Ochiq suhbatda Ctrl+F: yozganingiz faqat shuni o'z ichiga olgan xabarlarni ko'rsatadi. Enter yoki yana Ctrl+F to'xtatadi.",
+  "sunrise_chat_plus.setting.slide_in": "Silliq suhbat",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Chapdan yangi chat chizig‘i to‘liq ko‘rinish o‘rniga o‘chib, chap tomondan siljiydi.",
+  "sunrise_chat_plus.setting.timestamps": "Vaqt belgilari",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Har bir xabar kelgan vaqt, uning oldida.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Spjall",
+  "sunrise_chat_plus.copied": "Skilaboð afrituð",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Leita í spjalli:",
+  "sunrise_chat_plus.setting.compact": "Þétt spjall",
+  "sunrise_chat_plus.setting.compact.tooltip": "Skilaboð sem endurtekin eru í röð birtast einu sinni, með því hversu oft þau bárust: (x3).",
+  "sunrise_chat_plus.setting.copy": "Afrita á smell",
+  "sunrise_chat_plus.setting.copy.tooltip": "Að smella á skilaboð í opnu spjalli afritar texta þeirra, nema smellurinn geri eitthvað annað.",
+  "sunrise_chat_plus.setting.search": "Spjallaleit",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F í opnu spjalli: það sem þú skrifar sýnir aðeins skilaboðin sem innihalda það. Enter eða Ctrl+F aftur stöðvar.",
+  "sunrise_chat_plus.setting.slide_in": "Létt spjall",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Ný spjalllína rennur inn frá vinstri á meðan hún dofnar inn, í stað þess að virðast heil.",
+  "sunrise_chat_plus.setting.timestamps": "Tímastimplar",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Tíminn sem hver skilaboð bárust, fyrir framan þau.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

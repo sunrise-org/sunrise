@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Чат",
+  "sunrise_chat_plus.copied": "Биллэрии көһөрүлүннэ",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Чаты көрдөө:",
+  "sunrise_chat_plus.setting.compact": "Кылгас чат",
+  "sunrise_chat_plus.setting.compact.tooltip": "Тиһилигинэн хатыламмыт биллэрии биирдэ көстөр, хаста кэлбитин кытта: (x3).",
+  "sunrise_chat_plus.setting.copy": "Баттаатахха көһөрүү",
+  "sunrise_chat_plus.setting.copy.tooltip": "Аһаҕас чатка биллэриини баттаатахха тиэксэ көһөрүллэр, баттааһын атыннык үлэлээбэтэҕинэ.",
+  "sunrise_chat_plus.setting.search": "Чат көрдөөһүнэ",
+  "sunrise_chat_plus.setting.search.tooltip": "Аһаҕас чатка Ctrl+F: суруйбутуҥ киниэхэ баар биллэриилэри эрэ көрдөрөр. Enter эбэтэр эмиэ Ctrl+F тохтотор.",
+  "sunrise_chat_plus.setting.slide_in": "Сымнаҕас кэпсэтии",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Саҥа чат строката бүтүннүү көстүбэккэ, умуллан турдаҕына, хаҥас өттүттэн киирэр.",
+  "sunrise_chat_plus.setting.timestamps": "Кэм бэлиэлэрэ",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Хас биирдии биллэрии киирбит кэмэ, кини иннигэр.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

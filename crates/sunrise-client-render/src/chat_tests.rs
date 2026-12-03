@@ -110,28 +110,25 @@ fn add(chat: &mut Chat, font: &Font, content: Text) {
         chat.lines.insert(
             0,
             Line {
+                id: 0,
                 added: 0,
                 content,
                 tag: None,
-                message: "".into(),
             },
         );
     }
 }
 
 #[test]
-fn smooth_chat_slides_a_line_in_and_can_hide_the_indicator() {
-    let mut chat = Chat {
-        smooth: true,
-        ..Chat::default()
-    };
+fn layout_with_applies_per_line_offsets_alpha_and_indicator_flag() {
+    let mut chat = Chat::default();
     chat.lines.push(Line {
+        id: 7,
         added: 0,
         content: Text::literal("hi"),
         tag: Some(std::sync::Arc::new(Tag::system_single_player(
             SYSTEM_INDICATOR,
         ))),
-        message: "hi".into(),
     });
     let text_alpha = |draws: &[GuiDraw]| {
         draws.iter().find_map(|d| match d {
@@ -139,7 +136,6 @@ fn smooth_chat_slides_a_line_in_and_can_hide_the_indicator() {
             _ => None,
         })
     };
-    // The slide is the negative translate the line carries while it moves.
     let slide = |draws: &[GuiDraw]| {
         draws.iter().find_map(|d| match d {
             GuiDraw::Push(ops) => ops.iter().find_map(|op| match op {
@@ -149,28 +145,33 @@ fn smooth_chat_slides_a_line_in_and_can_hide_the_indicator() {
             _ => None,
         })
     };
-    // The tick it arrives: fully faded out, so nothing is drawn.
-    assert_eq!(text_alpha(&chat.layout(361, 0.0, false)), None);
-    // Halfway through the intro: left of its place and still faint.
-    let halfway = chat.layout(361, INTRO_TICKS / 2.0, false);
-    assert!(slide(&halfway).is_some_and(|x| (-INTRO_WIDTH..0.0).contains(&x)));
-    let faded = text_alpha(&halfway).expect("the line shows halfway through");
-    // Settled: in place and as opaque as vanilla's line.
-    let settled = chat.layout(361, INTRO_TICKS, false);
-    assert_eq!(slide(&settled), None);
-    assert!(text_alpha(&settled).expect("settled") > faded);
-    // The extra off draws the line whole on the tick it arrives, as vanilla.
-    chat.smooth = false;
-    let plain = chat.layout(361, 0.0, false);
-    assert_eq!(slide(&plain), None);
-    assert_eq!(text_alpha(&plain), text_alpha(&settled));
-    // The indicator bar is the -4 to -2 fill at the left of the line.
     let bar = |draws: &[GuiDraw]| {
         draws
             .iter()
             .any(|d| matches!(d, GuiDraw::Fill { x0: -4, x1: -2, .. }))
     };
+    // Vanilla layout has no per-line slide and draws the indicator bar.
+    let plain = chat.layout(361, 0.0, false);
+    assert_eq!(slide(&plain), None);
     assert!(bar(&plain));
+    // Customizer scales alpha, offsets both passes, and can hide the indicator.
+    let mut seen = None;
+    let custom = chat.layout_with(
+        361,
+        2.5,
+        false,
+        Some(&mut |id, line_index, age, style| {
+            seen = Some((id, line_index, age, style.alpha));
+            style.x_offset = -6.0;
+            style.alpha *= 0.5;
+            style.show_indicator = false;
+        }),
+    );
+    assert_eq!(seen, Some((7, 0, 2.5, 1.0)));
+    assert_eq!(slide(&custom), Some(-6.0));
+    assert!(!bar(&custom));
+    assert!(text_alpha(&custom).unwrap() < text_alpha(&plain).unwrap());
+    // Engine hide_indicator still hides the bar without a customizer.
     chat.hide_indicator = true;
     assert!(!bar(&chat.layout(361, 0.0, false)));
 }
@@ -233,11 +234,12 @@ fn inline_images_rewrap_chat_and_keep_source_and_link_targets() {
     assert!(!chat.inline_images_stale(revision));
     assert_eq!(chat.lines.len(), 1);
     assert_eq!(chat.messages[0].content, source);
-    assert_eq!(chat.message_at(360, 5.0, 315.0), Some(":long_token: end"));
+    assert_eq!(
+        chat.message_at(360, 5.0, 315.0).map(|m| m.content.plain()),
+        Some(":long_token: end".to_owned())
+    );
     assert_eq!(chat.click_at(&atlas.font, 360, 11.5, 315.0), Some(click));
     assert_eq!(chat.click_at(&atlas.font, 360, 12.0, 315.0), None);
-    chat.set_search(&atlas, Some("long_token"));
-    assert_eq!(chat.lines.len(), 1);
     // Atlas generation changed: the sprite can no longer resolve.
     let revision = Some([2, 0, 0]);
     assert!(chat.inline_images_stale(revision));
@@ -964,111 +966,44 @@ fn a_chat_message_is_cut_to_the_256_utf16_units_the_packet_holds() {
     assert_eq!(normalize_chat_message(&mixed), "b".repeat(255));
 }
 
-/// chat options: the time before each message, and a repeated message counted on
-/// its own lines instead of filling the chat.
+/// Visibility filtering and in-place replacement by id preserve scroll and history.
 #[test]
-fn timestamps_and_compact_chat_change_the_lines_not_the_messages() {
-    let font = font();
-    let mut chat = Chat {
-        clock: Some((9, 5)),
-        ..Chat::default()
-    };
-    chat.qol.compact = true;
-    let says = |chat: &mut Chat, text: &str| {
-        chat.add_message(
-            &font,
-            Text::literal(text),
-            None,
-            ChatSource::Server,
-            0,
-            false,
-        );
-    };
-    let shown =
-        |chat: &Chat| -> Vec<String> { chat.lines.iter().map(|l| l.content.plain()).collect() };
-    says(&mut chat, "gg");
-    says(&mut chat, "gg");
-    says(&mut chat, "gg");
-    assert_eq!(shown(&chat), ["gg (x3)"]);
-    says(&mut chat, "wp");
-    says(&mut chat, "gg");
-    assert_eq!(shown(&chat), ["gg", "wp", "gg (x3)"]);
-    assert_eq!(chat.received, 5, "every message still counts as received");
-    chat.qol.timestamps = true;
-    chat.rewrap(&font);
-    assert_eq!(
-        shown(&chat),
-        ["[09:05] gg", "[09:05] wp", "[09:05] gg (x3)"]
-    );
-    // Copying takes the message as it came: no time, no count.
-    assert_eq!(&*chat.lines[2].message, "gg");
-    // Turned off, the history shows each repeat as it was counted.
-    chat.qol = ChatQol::default();
-    chat.rewrap(&font);
-    assert_eq!(shown(&chat), ["gg", "wp", "gg (x3)"]);
-}
-
-/// chat search: only the messages holding the query show, in any case; clearing
-/// it brings every line back.
-#[test]
-fn the_chat_search_keeps_the_matching_messages() {
+fn refresh_filtered_preserves_scroll_and_replace_by_id_updates_in_place() {
     let font = font();
     let mut chat = Chat::default();
-    for text in ["Alpha one", "beta", "ALPHABET soup"] {
+    for i in 0..40 {
         chat.add_message(
             &font,
-            Text::literal(text),
+            Text::literal(format!("alpha {i}")),
             None,
             ChatSource::Server,
-            0,
-            false,
+            i,
+            true,
         );
     }
-    let shown =
-        |chat: &Chat| -> Vec<String> { chat.lines.iter().map(|l| l.content.plain()).collect() };
-    chat.set_search_with(&font, Some("alpha"));
-    assert!(chat.searching());
-    assert_eq!(shown(&chat), ["ALPHABET soup", "Alpha one"]);
-    // A new message that doesn't match stays out of sight until the search ends.
-    chat.add_message(
-        &font,
-        Text::literal("gamma"),
-        None,
-        ChatSource::Server,
-        0,
-        false,
-    );
-    assert_eq!(shown(&chat).len(), 2);
-    chat.set_search_with(&font, Some("  "));
-    assert!(!chat.searching());
-    assert_eq!(
-        shown(&chat),
-        ["gamma", "ALPHABET soup", "beta", "Alpha one"]
-    );
-}
-
-/// Search and copy read a message as the chat shows it: legacy `§` codes format it, they
-/// aren't text.
-#[test]
-fn the_chat_search_and_copy_skip_legacy_codes() {
-    let font = font();
-    let mut chat = Chat::default();
-    for text in ["He§cllo", "§aplain"] {
-        chat.add_message(
-            &font,
-            Text::literal(text),
-            None,
-            ChatSource::Server,
-            0,
-            false,
-        );
-    }
-    assert_eq!(&*chat.lines[1].message, "Hello");
-    chat.set_search_with(&font, Some("hello"));
-    assert_eq!(chat.lines.len(), 1);
-    // `c` and `a` are codes here, not letters of either message.
-    chat.set_search_with(&font, Some("c"));
-    assert_eq!(chat.lines.len(), 0);
+    chat.scroll_by(5, true);
+    assert_eq!(chat.scroll, 5);
+    // Visibility filter hides half the messages without resetting scroll.
+    let mask: Vec<bool> = chat.messages.iter().map(|m| m.added % 2 == 0).collect();
+    chat.rewrap_with_mask(&font, Some(&mask));
+    chat.scroll = chat.scroll.min(chat.lines.len());
+    assert_eq!(chat.lines.len(), 20);
+    assert_eq!(chat.scroll, 5);
+    // Replacing a message in place updates its text and optionally refreshes its added tick.
+    let target_id = chat.messages[0].id;
+    let old_added = chat.messages[0].added;
+    let state = chat
+        .begin_replace_by_id(target_id, Text::literal("updated silent"), 99, false)
+        .expect("target id exists");
+    chat.finish_replace_with(&font, state, true, false, None);
+    assert_eq!(chat.messages[0].added, old_added);
+    assert_eq!(chat.messages[0].content.plain(), "updated silent");
+    let state = chat
+        .begin_replace_by_id(target_id, Text::literal("updated loud"), 99, true)
+        .expect("target id exists");
+    chat.finish_replace_with(&font, state, true, true, None);
+    assert_eq!(chat.messages[0].added, 99);
+    assert_eq!(chat.messages[0].content.plain(), "updated loud");
 }
 
 /// `ChatComponent`'s queue row: the pending count, the click that shows the
@@ -1143,36 +1078,6 @@ fn a_click_on_the_queue_row_is_the_next_held_message() {
     assert!(at(&chat, -1.0, bottom + 2.0).is_none());
     chat.queue = 0;
     assert!(at(&chat, 0.5, bottom + 2.0).is_none());
-}
-
-/// A repeat merged by compact chat leaves a reader scrolled up where they were.
-#[test]
-fn a_compact_repeat_keeps_the_scrolled_view_still() {
-    let font = font();
-    let mut chat = Chat::default();
-    chat.qol.compact = true;
-    let says = |chat: &mut Chat, text: &str| {
-        chat.add_message(
-            &font,
-            Text::literal(text),
-            None,
-            ChatSource::Server,
-            0,
-            true,
-        );
-    };
-    for i in 0..60 {
-        says(&mut chat, &format!("line {i}"));
-    }
-    says(&mut chat, "gg");
-    chat.scroll_by(5, true);
-    assert_eq!(chat.scroll, 5);
-    says(&mut chat, "gg");
-    assert_eq!(chat.lines[0].content.plain(), "gg (x2)");
-    assert_eq!(chat.scroll, 5);
-    // A new message still pushes the view up by its line.
-    says(&mut chat, "new");
-    assert_eq!(chat.scroll, 6);
 }
 
 /// `FilterMask.applyWithFormatting`: a pass-through mask keeps the message, a
@@ -1421,41 +1326,6 @@ fn another_mods_chat_line_with_the_same_key_is_left_alone() {
     assert_eq!(chat.recent_lines(5), ["plain", "mine"]);
 }
 
-/// A keyed line is not merged into an equal line by compact chat, nor is an equal line merged
-/// into it, so replacing it never changes another message's count.
-#[test]
-fn compact_chat_does_not_merge_a_keyed_line() {
-    let font = font();
-    let mut chat = Chat::default();
-    chat.qol.compact = true;
-    chat.add_message(
-        &font,
-        Text::literal("same"),
-        None,
-        ChatSource::Client,
-        0,
-        false,
-    );
-    chat.set_next_key("bloodmagic", "status");
-    chat.add_message(
-        &font,
-        Text::literal("same"),
-        None,
-        ChatSource::Client,
-        0,
-        false,
-    );
-    chat.add_message(
-        &font,
-        Text::literal("same"),
-        None,
-        ChatSource::Client,
-        0,
-        false,
-    );
-    assert_eq!(chat.messages.len(), 3);
-}
-
 /// A keyed replacement that wraps to more or to fewer lines (#6038): a reader scrolled up keeps the
 /// line at the bottom of their view, a reader at the bottom stays there, a focused chat notes a new
 /// message (`addMessageToDisplayQueue`), and the scroll never passes the lines there are.
@@ -1558,74 +1428,4 @@ fn a_keyed_replacement_that_wraps_to_more_or_fewer_lines_keeps_the_readers_place
         true
     ));
     assert!(chat.scroll <= chat.lines.len().saturating_sub(chat.lines_per_page(true)));
-}
-
-/// A keyed replacement is logged and counted as received like a message added, takes the new time
-/// with PvP & HUD's timestamps on, and follows the chat search (hidden while it does not match).
-#[test]
-fn a_keyed_replacement_follows_the_timestamps_and_the_search() {
-    let font = font();
-    let mut chat = Chat {
-        clock: Some((9, 5)),
-        ..Chat::default()
-    };
-    chat.qol.timestamps = true;
-    let shown =
-        |chat: &Chat| -> Vec<String> { chat.lines.iter().map(|l| l.content.plain()).collect() };
-    chat.set_next_key("bloodmagic", "status");
-    chat.add_message(
-        &font,
-        Text::literal("altar 10"),
-        None,
-        ChatSource::Client,
-        0,
-        false,
-    );
-    chat.clear_next_key();
-    chat.add_message(
-        &font,
-        Text::literal("other"),
-        None,
-        ChatSource::Client,
-        0,
-        false,
-    );
-    assert_eq!(shown(&chat), ["[09:05] other", "[09:05] altar 10"]);
-    assert_eq!(chat.received, 2);
-    chat.clock = Some((9, 6));
-    assert!(chat.replace_keyed_with(
-        &font,
-        "bloodmagic",
-        "status",
-        Text::literal("altar 25"),
-        1,
-        false
-    ));
-    assert_eq!(shown(&chat), ["[09:05] other", "[09:06] altar 25"]);
-    assert_eq!(chat.received, 3, "a replacement counts as received");
-    // With the search on, a text that does not match leaves no line and a later one that does
-    // brings it back.
-    chat.set_search_with(&font, Some("altar"));
-    assert_eq!(shown(&chat), ["[09:06] altar 25"]);
-    assert!(chat.replace_keyed_with(
-        &font,
-        "bloodmagic",
-        "status",
-        Text::literal("gone"),
-        2,
-        false
-    ));
-    assert!(shown(&chat).is_empty());
-    assert_eq!(chat.messages.len(), 2, "the message is kept while hidden");
-    chat.clock = Some((9, 7));
-    assert!(chat.replace_keyed_with(
-        &font,
-        "bloodmagic",
-        "status",
-        Text::literal("altar 3"),
-        3,
-        false
-    ));
-    assert_eq!(shown(&chat), ["[09:07] altar 3"]);
-    assert_eq!(chat.received, 5);
 }

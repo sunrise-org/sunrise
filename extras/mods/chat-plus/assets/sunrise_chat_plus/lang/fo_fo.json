@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Prát",
+  "sunrise_chat_plus.copied": "Boð avritað",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Leita í práti:",
+  "sunrise_chat_plus.setting.compact": "Kompakt prát",
+  "sunrise_chat_plus.setting.compact.tooltip": "Eitt boð, sum endurtók seg í rað, vísist eina ferð, við hvussu nógvar ferðir tað kom: (x3).",
+  "sunrise_chat_plus.setting.copy": "Avrita við klikki",
+  "sunrise_chat_plus.setting.copy.tooltip": "Klikk á eitt boð í opna práti avritar tekstin, uttan so at klikkið ger okkurt annað.",
+  "sunrise_chat_plus.setting.search": "Prátleiting",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F í opna práti: tað, tú skrivar, vísir bert boðini, sum hava tað. Enter ella Ctrl+F aftur steðgar.",
+  "sunrise_chat_plus.setting.slide_in": "Slætt prát",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Ein nýggj kjaklinja rennur inn frá vinstru, meðan hon doyvir inn, í staðin fyri at síggja heil út.",
+  "sunrise_chat_plus.setting.timestamps": "Tíðarstimplar",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Tíðin, hvør boð komu inn, framman fyri tey.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

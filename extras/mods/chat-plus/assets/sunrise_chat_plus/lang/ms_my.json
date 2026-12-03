@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Sembang",
+  "sunrise_chat_plus.copied": "Mesej disalin",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Cari sembang:",
+  "sunrise_chat_plus.setting.compact": "Sembang padat",
+  "sunrise_chat_plus.setting.compact.tooltip": "Mesej yang berulang berturut-turut ditunjukkan sekali, dengan berapa kali ia datang: (x3).",
+  "sunrise_chat_plus.setting.copy": "Salin apabila diklik",
+  "sunrise_chat_plus.setting.copy.tooltip": "Mengklik mesej dalam sembang terbuka menyalin teksnya, melainkan klik itu melakukan sesuatu yang lain.",
+  "sunrise_chat_plus.setting.search": "Carian sembang",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F dalam sembang terbuka: apa yang anda taip hanya menunjukkan mesej yang mengandunginya. Enter atau Ctrl+F sekali lagi berhenti.",
+  "sunrise_chat_plus.setting.slide_in": "Sembang lancar",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Baris sembang baharu meluncur masuk dari kiri semasa ia memudar, bukannya kelihatan keseluruhan.",
+  "sunrise_chat_plus.setting.timestamps": "Cap masa",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Masa setiap mesej masuk, sebelum ia.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

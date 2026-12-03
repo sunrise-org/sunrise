@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "चैट",
+  "sunrise_chat_plus.copied": "संदेश कॉपी हुआ",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "चैट खोजें:",
+  "sunrise_chat_plus.setting.compact": "संक्षिप्त चैट",
+  "sunrise_chat_plus.setting.compact.tooltip": "लगातार दोहराया गया संदेश एक बार दिखता है, कितनी बार आया उसके साथ: (x3)।",
+  "sunrise_chat_plus.setting.copy": "क्लिक पर कॉपी करें",
+  "sunrise_chat_plus.setting.copy.tooltip": "खुली चैट में किसी संदेश पर क्लिक करने से उसका टेक्स्ट कॉपी हो जाता है, जब तक क्लिक कुछ और न करे।",
+  "sunrise_chat_plus.setting.search": "चैट खोज",
+  "sunrise_chat_plus.setting.search.tooltip": "खुली चैट में Ctrl+F: आप जो लिखते हैं वह केवल उसे रखने वाले संदेश दिखाता है। Enter या फिर Ctrl+F रोक देता है।",
+  "sunrise_chat_plus.setting.slide_in": "सुचारू चैट",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "एक नई चैट लाइन पूरी तरह से प्रकट होने के बजाय फीका पड़ने के दौरान बाईं ओर से स्लाइड करती है।",
+  "sunrise_chat_plus.setting.timestamps": "टाइमस्टैम्प्स",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "प्रत्येक संदेश आने का समय, उससे पहले।",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

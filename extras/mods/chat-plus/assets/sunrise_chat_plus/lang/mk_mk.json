@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Разговор",
+  "sunrise_chat_plus.copied": "Пораката е копирана",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Пребарај разговор:",
+  "sunrise_chat_plus.setting.compact": "Збиен разговор",
+  "sunrise_chat_plus.setting.compact.tooltip": "Порака повторена по ред се покажува еднаш, со тоа колку пати дошла: (x3).",
+  "sunrise_chat_plus.setting.copy": "Копирај на клик",
+  "sunrise_chat_plus.setting.copy.tooltip": "Кликот на порака во отворениот разговор го копира нејзиниот текст, освен ако кликот прави нешто друго.",
+  "sunrise_chat_plus.setting.search": "Пребарување во разговор",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F во отворениот разговор: тоа што ќе го напишете ги покажува само пораките што го содржат. Enter или повторно Ctrl+F запре.",
+  "sunrise_chat_plus.setting.slide_in": "Мазен разговор",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Новата линија за разговор се лизга од лево додека бледне, наместо да се појавува целина.",
+  "sunrise_chat_plus.setting.timestamps": "Временски ознаки",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Времето кога пристигнала секоја порака, пред неа.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

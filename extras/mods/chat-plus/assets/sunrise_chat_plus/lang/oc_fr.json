@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Chat",
+  "sunrise_chat_plus.copied": "Messatge copiat",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Recercar dins lo chat :",
+  "sunrise_chat_plus.setting.compact": "Chat compacte",
+  "sunrise_chat_plus.setting.compact.tooltip": "Un messatge repetit de seguida se mòstra un còp sol, amb quant de còps es arribat : (x3).",
+  "sunrise_chat_plus.setting.copy": "Copiar al clic",
+  "sunrise_chat_plus.setting.copy.tooltip": "Clicar un messatge dins lo chat dobèrt ne copia lo tèxte, levat se lo clic fa quicòm mai.",
+  "sunrise_chat_plus.setting.search": "Recèrca dins lo chat",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F dins lo chat dobèrt : çò que tapatz mòstra sonque los messatges que lo contienon. Entrada o Ctrl+F tornarmai arrèsta.",
+  "sunrise_chat_plus.setting.slide_in": "Charradissa doça",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Una novèla linha de chat glissa de l'esquèrra del temps qu'esvaís, en luòc d'aparéisser entièra.",
+  "sunrise_chat_plus.setting.timestamps": "Marcas temporalas",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "L'ora a la quala cada messatge es arribat, davant el.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

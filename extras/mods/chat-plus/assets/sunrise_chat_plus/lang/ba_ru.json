@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Чат",
+  "sunrise_chat_plus.copied": "Хәбәр күсерелде",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Чатта эҙләү:",
+  "sunrise_chat_plus.setting.compact": "Йыйнаҡ чат",
+  "sunrise_chat_plus.setting.compact.tooltip": "Рәттән ҡабатланған хәбәр бер тапҡыр күренә, ни тиклем тапҡыр килгәне менән: (x3).",
+  "sunrise_chat_plus.setting.copy": "Баҫҡанда күсереү",
+  "sunrise_chat_plus.setting.copy.tooltip": "Асыҡ чатта хәбәргә баҫыу уның тексын күсерә, әгәр баҫыу башҡа нәмә эшләмәһә.",
+  "sunrise_chat_plus.setting.search": "Чатта эҙләү",
+  "sunrise_chat_plus.setting.search.tooltip": "Асыҡ чатта Ctrl+F: йыйғанығыҙ уны тотҡан хәбәрҙәрҙе генә күрһәтә. Enter йәки тағы Ctrl+F туҡтата.",
+  "sunrise_chat_plus.setting.slide_in": "Тигеҙ һөйләшеү",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Яңы чат һыҙығы һулдан шыуып инә, ә ул һүнә, урынына бөтөн күренә.",
+  "sunrise_chat_plus.setting.timestamps": "Ваҡыт тамғалары",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Һәр хәбәр килгән ваҡыт, уның алдында.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

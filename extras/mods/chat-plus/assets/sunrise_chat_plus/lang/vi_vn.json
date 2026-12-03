@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Trò chuyện",
+  "sunrise_chat_plus.copied": "Đã sao chép tin nhắn",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Tìm trong trò chuyện:",
+  "sunrise_chat_plus.setting.compact": "Trò chuyện gọn",
+  "sunrise_chat_plus.setting.compact.tooltip": "Tin nhắn lặp liên tiếp chỉ hiện một lần, kèm số lần xuất hiện: (x3).",
+  "sunrise_chat_plus.setting.copy": "Nhấp để sao chép",
+  "sunrise_chat_plus.setting.copy.tooltip": "Nhấp vào một tin nhắn trong trò chuyện đang mở sẽ sao chép nội dung, trừ khi cú nhấp làm việc khác.",
+  "sunrise_chat_plus.setting.search": "Tìm trong trò chuyện",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F trong trò chuyện đang mở: nội dung bạn gõ chỉ hiện các tin nhắn chứa nó. Enter hoặc Ctrl+F lần nữa để dừng.",
+  "sunrise_chat_plus.setting.slide_in": "Trò chuyện mượt mà",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Một dòng trò chuyện mới trượt vào từ bên trái trong khi nó mờ dần thay vì xuất hiện nguyên vẹn.",
+  "sunrise_chat_plus.setting.timestamps": "Dấu thời gian",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Thời điểm mỗi tin nhắn đến, đặt trước nó.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

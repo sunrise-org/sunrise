@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Bate-papo",
+  "sunrise_chat_plus.copied": "Mensagem copiada",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Pesquisar no bate-papo:",
+  "sunrise_chat_plus.setting.compact": "Bate-papo compacto",
+  "sunrise_chat_plus.setting.compact.tooltip": "Uma mensagem repetida em sequência aparece uma vez, com quantas vezes chegou: (x3).",
+  "sunrise_chat_plus.setting.copy": "Copiar ao clicar",
+  "sunrise_chat_plus.setting.copy.tooltip": "Clicar em uma mensagem no bate-papo aberto copia seu texto, a menos que o clique faça outra coisa.",
+  "sunrise_chat_plus.setting.search": "Pesquisa no bate-papo",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F no bate-papo aberto: o que você digita mostra apenas as mensagens que o contêm. Enter ou Ctrl+F de novo interrompe.",
+  "sunrise_chat_plus.setting.slide_in": "Bate-papo tranquilo",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Uma nova linha de bate-papo aparece da esquerda enquanto desaparece, em vez de aparecer inteira.",
+  "sunrise_chat_plus.setting.timestamps": "Horários",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "A hora em que cada mensagem chegou, antes dela.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

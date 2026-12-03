@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Chat",
+  "sunrise_chat_plus.copied": "Nakopya ang mensahe",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Maghanap sa chat:",
+  "sunrise_chat_plus.setting.compact": "Siksik na chat",
+  "sunrise_chat_plus.setting.compact.tooltip": "Ang mensaheng paulit-ulit na magkasunod ay isang beses lang lumalabas, kasama kung ilang beses dumating: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kopyahin sa click",
+  "sunrise_chat_plus.setting.copy.tooltip": "Kinokopya ang teksto kapag kinlik mo ang isang mensahe sa bukas na chat, maliban kung may ibang ginagawa ang click.",
+  "sunrise_chat_plus.setting.search": "Paghahanap sa chat",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F sa bukas na chat: ipinapakita lang ng itinatype mo ang mga mensaheng naglalaman nito. Itinitigil ng Enter o ng muli mong Ctrl+F.",
+  "sunrise_chat_plus.setting.slide_in": "Makinis na chat",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Ang isang bagong linya ng chat ay dumudulas mula sa kaliwa habang ito ay nawawala, sa halip na lumabas nang buo.",
+  "sunrise_chat_plus.setting.timestamps": "Mga timestamp",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Ang oras na dumating ang bawat mensahe, bago ito.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

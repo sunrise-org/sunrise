@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Wadahadal",
+  "sunrise_chat_plus.copied": "Fariinta la koobiyay",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Raadi wadahadalka:",
+  "sunrise_chat_plus.setting.compact": "Wadahadal kooban",
+  "sunrise_chat_plus.setting.compact.tooltip": "Fariin isku xigta oo soo noqnoqotay waxay mar kaliya muuqataa, iyo inta jeer ee ay timid: (x3).",
+  "sunrise_chat_plus.setting.copy": "Koobi marka la gujiyo",
+  "sunrise_chat_plus.setting.copy.tooltip": "Gujinta fariin ku jirta wadahadalka furan waxay koobiyeysaa qoraalkeeda, haddii gujintu wax kale sameynin.",
+  "sunrise_chat_plus.setting.search": "Raadinta wadahadalka",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F wadahadalka furan: waxa aad qorto waxay tusaysaa kaliya fariimaha haysta. Enter ama Ctrl+F mar kale wuu joojiyaa.",
+  "sunrise_chat_plus.setting.slide_in": "Sheeko macaan",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Khadka sheekeysiga cusub ayaa bidixda ka soo galaya inta uu ku sii dhacayo, halkii uu ka muuqan lahaa isagoo dhan.",
+  "sunrise_chat_plus.setting.timestamps": "Waqtiyada",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Waqtiga fariin kastaa timid, ka horraysa.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

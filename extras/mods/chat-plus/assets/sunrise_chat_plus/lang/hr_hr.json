@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Chat",
+  "sunrise_chat_plus.copied": "Poruka kopirana",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Pretraži chat:",
+  "sunrise_chat_plus.setting.compact": "Kompaktni chat",
+  "sunrise_chat_plus.setting.compact.tooltip": "Poruka ponovljena u nizu prikazuje se jednom, s brojem ponavljanja: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kopiraj klikom",
+  "sunrise_chat_plus.setting.copy.tooltip": "Klik na poruku u otvorenom chatu kopira njezin tekst, osim ako klik čini nešto drugo.",
+  "sunrise_chat_plus.setting.search": "Pretraživanje chata",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F u otvorenom chatu: ono što upišete prikazuje samo poruke koje to sadrže. Enter ili ponovno Ctrl+F zaustavlja.",
+  "sunrise_chat_plus.setting.slide_in": "Glatki chat",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Nova linija chata klizi s lijeve strane dok blijedi, umjesto da se pojavi cijela odjednom.",
+  "sunrise_chat_plus.setting.timestamps": "Vremenske oznake",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Vrijeme kada je svaka poruka stigla, prije nje.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

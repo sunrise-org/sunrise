@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Txata",
+  "sunrise_chat_plus.copied": "Mezua kopiatuta",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Bilatu txatean:",
+  "sunrise_chat_plus.setting.compact": "Txat trinkoa",
+  "sunrise_chat_plus.setting.compact.tooltip": "Segidan errepikatutako mezu bat behin erakusten da, zenbat aldiz iritsi zen adierazita: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kopiatu klik eginez",
+  "sunrise_chat_plus.setting.copy.tooltip": "Irekita dagoen txateko mezu batean klik egiteak bere testua kopiatzen du, klikak beste zerbait egiten ez badu.",
+  "sunrise_chat_plus.setting.search": "Txat-bilaketa",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F irekitako txatean: idazten duzuna duten mezuak soilik erakusten ditu. Enter edo Ctrl+F berriz gelditzen du.",
+  "sunrise_chat_plus.setting.slide_in": "Txat leuna",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Txat-lerro berri bat ezkerretik sartzen da desagertzen den bitartean, osorik agertu beharrean.",
+  "sunrise_chat_plus.setting.timestamps": "Ordu-markak",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Mezu bakoitza iritsi zen ordua, haren aurretik.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

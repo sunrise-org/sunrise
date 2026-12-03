@@ -785,7 +785,7 @@ impl crate::game::ClientGame<'_> {
             if has_renderer {
                 game.apply_ui_settings();
             }
-            game.client.chat_ui.chat.rescale(&game.client.gui.atlas);
+            game.rescale_chat();
             game.install_loop_context(loop_context);
             game.resolve_entity_renderers();
             game.native_model_baking_completed();

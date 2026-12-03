@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Chat",
+  "sunrise_chat_plus.copied": "Messaġġ ikkupjat",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Fittex fiċ-chat:",
+  "sunrise_chat_plus.setting.compact": "Chat kompatt",
+  "sunrise_chat_plus.setting.compact.tooltip": "Messaġġ ripetut wara xulxin jidher darba, b'kemm iddaħħal: (x3).",
+  "sunrise_chat_plus.setting.copy": "Ikkopja bil-klikk",
+  "sunrise_chat_plus.setting.copy.tooltip": "Il-klikk fuq messaġġ fiċ-chat miftuħa jikkopja t-test tiegħu, sakemm il-klikk ma jagħmilx xi ħaġa oħra.",
+  "sunrise_chat_plus.setting.search": "Fittxija fiċ-chat",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F fiċ-chat miftuħa: dak li tikteb juri biss il-messaġġi li fihom. Enter jew Ctrl+F mill-ġdid iwaqqaf.",
+  "sunrise_chat_plus.setting.slide_in": "Chat bla xkiel",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Linja ta' chat ġdida tiżżerżaq 'il ġewwa mix-xellug waqt li tgħib, minflok tidher sħiħa.",
+  "sunrise_chat_plus.setting.timestamps": "Timestamps",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Il-ħin li fih wasal kull messaġġ, qablu.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

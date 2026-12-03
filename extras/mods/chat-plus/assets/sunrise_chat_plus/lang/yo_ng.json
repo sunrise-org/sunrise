@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Ìwiregbé",
+  "sunrise_chat_plus.copied": "A ti daakọ ìfiránṣẹ́",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Wá nínú ìwiregbé:",
+  "sunrise_chat_plus.setting.compact": "Ìwiregbé kíkúnjọ",
+  "sunrise_chat_plus.setting.compact.tooltip": "Ìfiránṣẹ́ tí a tún sọ lẹ́sẹẹsẹ ń hàn lẹ́ẹ̀kan, pẹ̀lú iye ìgbà tí ó dé: (x3).",
+  "sunrise_chat_plus.setting.copy": "Daakọ ní ìtẹ̀",
+  "sunrise_chat_plus.setting.copy.tooltip": "Títẹ̀ ìfiránṣẹ́ nínú ìwiregbé tó ṣí ń daakọ ọ̀rọ̀ rẹ̀, àyàfi tí ìtẹ̀ náà bá ṣe nǹkan mìíràn.",
+  "sunrise_chat_plus.setting.search": "Ìwá nínú ìwiregbé",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F nínú ìwiregbé tó ṣí: ohun tí o bá tẹ̀ yóò fi àwọn ìfiránṣẹ́ tó ní í nìkan hàn. Enter tàbí Ctrl+F lẹ́ẹ̀kan sí i ń dá a dúró.",
+  "sunrise_chat_plus.setting.slide_in": "Iwiregbe didan",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Laini iwiregbe tuntun kan wa lati apa osi lakoko ti o rọ sinu, dipo ti o farahan ni odindi.",
+  "sunrise_chat_plus.setting.timestamps": "Àwọn àkókò",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Àkókò tí ìfiránṣẹ́ kọ̀ọ̀kan dé, ṣáájú rẹ̀.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

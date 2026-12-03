@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Чат",
+  "sunrise_chat_plus.copied": "Хыпар копиленчӗ",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Чат шыравӗ:",
+  "sunrise_chat_plus.setting.compact": "Компактлӑ чат",
+  "sunrise_chat_plus.setting.compact.tooltip": "Ҫумӗ-ҫум калакан хыпар пӗрре кӑтартать, миҫе хут килнипе: (x3).",
+  "sunrise_chat_plus.setting.copy": "Шаккасан копиле",
+  "sunrise_chat_plus.setting.copy.tooltip": "Уҫӑ чатри хыпар ҫине шаккасан унӑн текста копилейть, шаккӑнни урӑхла ӗҫлемест пулсан.",
+  "sunrise_chat_plus.setting.search": "Чат шыравӗ",
+  "sunrise_chat_plus.setting.search.tooltip": "Уҫӑ чатра Ctrl+F: эсир ҫырнине упракан хыпарсем ҫеҫ кӑтартаҫҫӗ. Enter е тепӗр хут Ctrl+F чарӑнтарать.",
+  "sunrise_chat_plus.setting.slide_in": "Ҫемҫе калаҫу",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Ҫӗнӗ чат йӗрки сулахай енчен шуса кӗрет, вӑл вара пӗтӗмӗшпех курӑнмасть.",
+  "sunrise_chat_plus.setting.timestamps": "Вӑхӑт паллисем",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Кашни хыпар килнӗ вӑхӑт, ун умӗн.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

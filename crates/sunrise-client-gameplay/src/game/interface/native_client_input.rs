@@ -164,6 +164,51 @@ impl ClientGame<'_> {
         true
     }
 
+    /// Test driver: dispatch a real (non-synthetic) key event so mod screen input hooks run.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn test_key(&mut self, key: &str, action: KeyAction, modifiers: ClientModifiers) -> bool {
+        let Some(code) = keybinds::key_code(key) else {
+            return false;
+        };
+        let (pressed, repeat) = match action {
+            KeyAction::Press => (true, false),
+            KeyAction::Repeat => (true, true),
+            KeyAction::Release => (false, false),
+        };
+        let mods = client_modifiers_to_winit(modifiers);
+        self.with_deferred_loop(|game, lp| {
+            game.inject_key_with_loop(lp, code, pressed, repeat, mods)
+        })
+        .is_ok()
+    }
+
+    /// Test driver: dispatch a real (non-synthetic) typed character.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn test_char(&mut self, ch: char) -> bool {
+        let mut buf = [0u8; 4];
+        let text = ch.encode_utf8(&mut buf);
+        self.inject_text_with_loop(text);
+        true
+    }
+
+    /// Test driver: dispatch a real (non-synthetic) pointer move.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn test_pointer_move(&mut self, x: f32, y: f32) {
+        self.with_deferred_loop(|game, lp| game.inject_pointer_move_with_loop(lp, (x, y)));
+    }
+
+    /// Test driver: dispatch a real (non-synthetic) pointer button so mod screen hooks run.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn test_pointer_button(&mut self, button: i32, pressed: bool, modifiers: ClientModifiers) {
+        let Some(mouse_button) = glfw_to_winit_button(button) else {
+            return;
+        };
+        let mods = client_modifiers_to_winit(modifiers);
+        self.with_deferred_loop(|game, lp| {
+            game.inject_pointer_button_with_loop(lp, mouse_button, pressed, mods)
+        });
+    }
+
     /// `ClientInputClientHost::set_os_cursor_hidden`.
     pub fn set_os_cursor_hidden(&mut self, hidden: bool) -> bool {
         if !self.common.options.execution_role.is_client() {

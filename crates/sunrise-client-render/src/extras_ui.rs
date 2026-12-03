@@ -286,12 +286,10 @@ mod tests {
         assert_eq!(ExtrasScreen.wheel_step(&mut s, row, true), None);
     }
 
-    /// #3202: smooth chat moves a line in, but the indicator bar colours its left edge whether
-    /// it slides or not, so the row is live and toggles with smooth chat off.
+    /// #3202: the indicator bar colours a line's left edge and toggles independently.
     #[test]
-    fn the_message_indicator_toggles_while_smooth_chat_is_off() {
+    fn the_message_indicator_toggles() {
         let mut s = Settings::default();
-        assert!(!s.extras.chat_animation, "smooth chat starts off");
         assert!(s.extras.chat_indicator, "the indicator starts on");
         let row = ExtraRow::Item(Item::ChatIndicator);
         assert!(rows_of(&s).iter().find(|r| r.id == row).unwrap().live);

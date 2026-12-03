@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "ແຊັດ",
+  "sunrise_chat_plus.copied": "ສຳເນົາຂໍ້ຄວາມແລ້ວ",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "ຄົ້ນຫາໃນແຊັດ:",
+  "sunrise_chat_plus.setting.compact": "ແຊັດແບບກະທັດລັດ",
+  "sunrise_chat_plus.setting.compact.tooltip": "ຂໍ້ຄວາມທີ່ເວົ້າຊ້ຳຕິດຕໍ່ກັນຈະສະແດງຄັ້ງດຽວ, ພ້ອມຈຳນວນຄັ້ງທີ່ມັນມາ: (x3).",
+  "sunrise_chat_plus.setting.copy": "ສຳເນົາເມື່ອຄລິກ",
+  "sunrise_chat_plus.setting.copy.tooltip": "ການຄລິກຂໍ້ຄວາມໃນແຊັດທີ່ເປີດຢູ່ຈະສຳເນົາຂໍ້ຄວາມຂອງມັນ, ເວັ້ນເສຍແຕ່ການຄລິກນັ້ນເຮັດຢ່າງອື່ນ.",
+  "sunrise_chat_plus.setting.search": "ຄົ້ນຫາໃນແຊັດ",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F ໃນແຊັດທີ່ເປີດຢູ່: ສິ່ງທີ່ທ່ານພິມຈະສະແດງສະເພາະຂໍ້ຄວາມທີ່ມີມັນ. Enter ຫຼື Ctrl+F ອີກຄັ້ງຈະຢຸດ.",
+  "sunrise_chat_plus.setting.slide_in": "ການສົນທະນາທີ່ລຽບງ່າຍ",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "ແຖວສົນທະນາໃໝ່ເລື່ອນເຂົ້າມາຈາກຊ້າຍໃນຂະນະທີ່ມັນຈາງລົງ, ແທນທີ່ຈະປາກົດທັງໝົດ.",
+  "sunrise_chat_plus.setting.timestamps": "ເວລາແຕ່ລະຂໍ້ຄວາມ",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "ເວລາທີ່ແຕ່ລະຂໍ້ຄວາມມາເຖິງ, ຢູ່ກ່ອນມັນ.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Sgwrs",
+  "sunrise_chat_plus.copied": "Copïwyd y neges",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Chwilio sgwrs:",
+  "sunrise_chat_plus.setting.compact": "Sgwrs gryno",
+  "sunrise_chat_plus.setting.compact.tooltip": "Mae neges a ailadroddwyd yn olynol yn ymddangos unwaith, gyda faint o weithiau y daeth: (x3).",
+  "sunrise_chat_plus.setting.copy": "Copïo ar glic",
+  "sunrise_chat_plus.setting.copy.tooltip": "Mae clicio neges yn y sgwrs agored yn copïo ei thestun, oni bai bod y clic yn gwneud rhywbeth arall.",
+  "sunrise_chat_plus.setting.search": "Chwilio sgwrs",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F yn y sgwrs agored: mae'r hyn a deipiwch yn dangos dim ond y negeseuon sy'n ei chynnwys. Mae Enter neu Ctrl+F eto yn atal.",
+  "sunrise_chat_plus.setting.slide_in": "Sgwrs esmwyth",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Mae llinell sgwrsio newydd yn llithro i mewn o'r chwith tra mae'n pylu i mewn, yn lle ymddangos yn gyfan.",
+  "sunrise_chat_plus.setting.timestamps": "Stampiau amser",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Yr amser y daeth pob neges i mewn, o'i blaen.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

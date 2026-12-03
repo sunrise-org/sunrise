@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Xat",
+  "sunrise_chat_plus.copied": "Missatge copiat",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Cerca al xat:",
+  "sunrise_chat_plus.setting.compact": "Xat compacte",
+  "sunrise_chat_plus.setting.compact.tooltip": "Un missatge repetit seguit es mostra un cop, amb quantes vegades ha arribat: (x3).",
+  "sunrise_chat_plus.setting.copy": "Copia en fer clic",
+  "sunrise_chat_plus.setting.copy.tooltip": "Fer clic en un missatge del xat obert en copia el text, tret que el clic faci una altra cosa.",
+  "sunrise_chat_plus.setting.search": "Cerca al xat",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F al xat obert: el que escrius només mostra els missatges que ho contenen. Retorn o Ctrl+F un altre cop ho atura.",
+  "sunrise_chat_plus.setting.slide_in": "Xat suau",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Una nova línia de xat es desplaça des de l'esquerra mentre s'esvaeix, en lloc de semblar sencera.",
+  "sunrise_chat_plus.setting.timestamps": "Marca de temps",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "L'hora en què va arribar cada missatge, abans.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

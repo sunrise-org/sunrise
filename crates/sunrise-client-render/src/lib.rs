@@ -25,7 +25,6 @@ pub use sunrise_level::brewing;
 pub mod camera;
 pub use sunrise_level::carrier_fences;
 pub mod chat;
-pub mod chat_options;
 pub use sunrise_level::chunk;
 pub use sunrise_level::chunk_map;
 pub mod cit;

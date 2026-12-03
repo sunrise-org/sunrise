@@ -179,7 +179,6 @@ fn disguised_chat_has_a_system_tag_but_is_player_chat() {
             let (chat_ui, font) = game.chat_ui_and_font_for_test();
             let chat = &mut chat_ui.chat;
             chat.options = ChatOptions::default();
-            chat.smooth = false;
             chat.hide_indicator = false;
             // At the default scale the newest row is just above y=60, and the
             // second row is 9 px above it. x=1 lands on the indicator bar.
@@ -318,7 +317,6 @@ fn delayed_chat_uses_only_show_secure_chat_from_receipt() {
             let (chat_ui, font) = game.chat_ui_and_font_for_test();
             let chat = &mut chat_ui.chat;
             chat.options = ChatOptions::default();
-            chat.smooth = false;
             chat.hide_indicator = false;
             assert!(chat.focused_tags(font, 100, 1.0, 59.0).0.is_none());
         },

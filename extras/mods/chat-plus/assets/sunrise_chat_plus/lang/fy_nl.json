@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Petear",
+  "sunrise_chat_plus.copied": "Berjocht kopiearre",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Petear sykje:",
+  "sunrise_chat_plus.setting.compact": "Kompakt petear",
+  "sunrise_chat_plus.setting.compact.tooltip": "In berjocht dat efterinoar werhelle wurdt, wurdt ien kear toand, mei hoe faak't it kaam: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kopiearje by klikken",
+  "sunrise_chat_plus.setting.copy.tooltip": "It klikken op in berjocht yn it iepen petear kopiearret syn tekst, útsein as de klik wat oars docht.",
+  "sunrise_chat_plus.setting.search": "Petear sykje",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F yn it iepen petear: wat jo type, toant allinnich de berjochten dy't it befetsje. Enter of nochris Ctrl+F stopet.",
+  "sunrise_chat_plus.setting.slide_in": "Smooth petear",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "In nije petearrigel glydt fan links yn, wylst it yn ferdwynt, ynstee fan folslein te ferskinen.",
+  "sunrise_chat_plus.setting.timestamps": "Tiidstimpels",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "De tiid wêrop elk berjocht binnenkaam, foar it berjocht.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

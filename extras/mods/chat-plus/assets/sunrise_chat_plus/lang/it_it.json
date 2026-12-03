@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Chat",
+  "sunrise_chat_plus.copied": "Messaggio copiato",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Cerca nella chat:",
+  "sunrise_chat_plus.setting.compact": "Chat compatta",
+  "sunrise_chat_plus.setting.compact.tooltip": "Un messaggio ripetuto di seguito appare una volta sola, con quante volte è arrivato: (x3).",
+  "sunrise_chat_plus.setting.copy": "Copia al clic",
+  "sunrise_chat_plus.setting.copy.tooltip": "Fare clic su un messaggio nella chat aperta ne copia il testo, a meno che il clic non faccia altro.",
+  "sunrise_chat_plus.setting.search": "Ricerca nella chat",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F nella chat aperta: ciò che digiti mostra solo i messaggi che lo contengono. Invio o di nuovo Ctrl+F interrompe.",
+  "sunrise_chat_plus.setting.slide_in": "Chiacchierata fluida",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Una nuova linea di chat scorre da sinistra mentre si dissolve, invece di apparire intera.",
+  "sunrise_chat_plus.setting.timestamps": "Orari",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "L'ora in cui è arrivato ogni messaggio, prima di esso.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

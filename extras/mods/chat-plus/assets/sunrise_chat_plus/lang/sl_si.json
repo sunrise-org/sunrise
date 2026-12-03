@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Klepet",
+  "sunrise_chat_plus.copied": "Sporočilo kopirano",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Iskanje po klepetu:",
+  "sunrise_chat_plus.setting.compact": "Strnjen klepet",
+  "sunrise_chat_plus.setting.compact.tooltip": "Sporočilo, ki se ponovi zaporedoma, se prikaže enkrat, s številom ponovitev: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kopiraj ob kliku",
+  "sunrise_chat_plus.setting.copy.tooltip": "Klik na sporočilo v odprtem klepetu kopira njegovo besedilo, razen če klik naredi kaj drugega.",
+  "sunrise_chat_plus.setting.search": "Iskanje po klepetu",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F v odprtem klepetu: kar vnesete, prikaže le sporočila, ki to vsebujejo. Enter ali znova Ctrl+F ustavi.",
+  "sunrise_chat_plus.setting.slide_in": "Gladek klepet",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Nova vrstica za klepet zdrsne z leve, medtem ko zbledi, namesto da bi bila videti cela.",
+  "sunrise_chat_plus.setting.timestamps": "Časovni žigi",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Čas, ko je vsako sporočilo prispelo, pred njim.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

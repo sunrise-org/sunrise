@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Obrolan",
+  "sunrise_chat_plus.copied": "Pesan disalin",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Cari obrolan:",
+  "sunrise_chat_plus.setting.compact": "Obrolan ringkas",
+  "sunrise_chat_plus.setting.compact.tooltip": "Pesan yang diulang berturut-turut ditampilkan sekali, dengan berapa kali muncul: (x3).",
+  "sunrise_chat_plus.setting.copy": "Salin saat diklik",
+  "sunrise_chat_plus.setting.copy.tooltip": "Mengklik pesan di obrolan yang terbuka akan menyalin teksnya, kecuali klik tersebut melakukan hal lain.",
+  "sunrise_chat_plus.setting.search": "Pencarian obrolan",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F di obrolan yang terbuka: apa yang Anda ketik hanya menampilkan pesan yang memuatnya. Enter atau Ctrl+F lagi menghentikannya.",
+  "sunrise_chat_plus.setting.slide_in": "Obrolan mulus",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Baris obrolan baru meluncur dari kiri sambil memudar, alih-alih langsung muncul seutuhnya.",
+  "sunrise_chat_plus.setting.timestamps": "Stempel waktu",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Waktu masuk setiap pesan, di depannya.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

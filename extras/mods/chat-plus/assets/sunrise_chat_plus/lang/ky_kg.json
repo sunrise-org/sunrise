@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Маек",
+  "sunrise_chat_plus.copied": "Билдирүү көчүрүлдү",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Маектен издөө:",
+  "sunrise_chat_plus.setting.compact": "Ыкчам маек",
+  "sunrise_chat_plus.setting.compact.tooltip": "Катары менен кайталанган билдирүү бир жолу көрүнөт, канча жолу келгени менен: (x3).",
+  "sunrise_chat_plus.setting.copy": "Басканда көчүрүү",
+  "sunrise_chat_plus.setting.copy.tooltip": "Ачык маекте билдирүүнү басуу анын текстин көчүрөт, эгер басуу башка нерсе кылбаса.",
+  "sunrise_chat_plus.setting.search": "Маектен издөө",
+  "sunrise_chat_plus.setting.search.tooltip": "Ачык маекте Ctrl+F: жазганыңызды кармаган билдирүүлөрдү гана көрсөтөт. Enter же кайра Ctrl+F токтотот.",
+  "sunrise_chat_plus.setting.slide_in": "Жылмакай чат",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Жаңы чат сызыгы сол жактан жылдырып, ал толугу менен көрүнбөй, өчүп калат.",
+  "sunrise_chat_plus.setting.timestamps": "Убакыт белгилери",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Ар бир билдирүү келген убакыт, анын алдында.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

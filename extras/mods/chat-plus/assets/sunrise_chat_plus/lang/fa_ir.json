@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "چت",
+  "sunrise_chat_plus.copied": "پیام کپی شد",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "جستجوی چت:",
+  "sunrise_chat_plus.setting.compact": "چت فشرده",
+  "sunrise_chat_plus.setting.compact.tooltip": "پیامی که پشت سر هم تکرار شود یک بار نشان داده می‌شود، با تعداد دفعات: (x3).",
+  "sunrise_chat_plus.setting.copy": "کپی با کلیک",
+  "sunrise_chat_plus.setting.copy.tooltip": "کلیک روی یک پیام در چت باز متن آن را کپی می‌کند، مگر اینکه کلیک کار دیگری بکند.",
+  "sunrise_chat_plus.setting.search": "جستجوی چت",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F در چت باز: آنچه تایپ می‌کنید فقط پیام‌های حاوی آن را نشان می‌دهد. Enter یا Ctrl+F دوباره متوقف می‌کند.",
+  "sunrise_chat_plus.setting.slide_in": "چت روان",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "یک خط چت جدید به جای اینکه کامل نشان داده شود، از سمت چپ وارد می شود و در حالی که محو می شود.",
+  "sunrise_chat_plus.setting.timestamps": "برچسب‌های زمانی",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "زمان رسیدن هر پیام، پیش از آن.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

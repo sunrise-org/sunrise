@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Chatt",
+  "sunrise_chat_plus.copied": "Meddelandet kopierat",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Sök i chatten:",
+  "sunrise_chat_plus.setting.compact": "Kompakt chatt",
+  "sunrise_chat_plus.setting.compact.tooltip": "Ett meddelande som upprepas i rad visas en gång, med hur många gånger det kom: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kopiera vid klick",
+  "sunrise_chat_plus.setting.copy.tooltip": "Att klicka på ett meddelande i den öppna chatten kopierar dess text, om inte klicket gör något annat.",
+  "sunrise_chat_plus.setting.search": "Chattsökning",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F i den öppna chatten: det du skriver visar bara meddelanden som innehåller det. Enter eller Ctrl+F igen stoppar.",
+  "sunrise_chat_plus.setting.slide_in": "Smidig chatt",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "En ny chattlinje glider in från vänster medan den tonar in, istället för att se hel ut.",
+  "sunrise_chat_plus.setting.timestamps": "Tidsstämplar",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Tiden varje meddelande kom in, före det.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

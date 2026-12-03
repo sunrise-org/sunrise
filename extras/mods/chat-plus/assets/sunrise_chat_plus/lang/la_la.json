@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Chat",
+  "sunrise_chat_plus.copied": "Nuntius exscriptus",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Quaerere in chat:",
+  "sunrise_chat_plus.setting.compact": "Chat compactum",
+  "sunrise_chat_plus.setting.compact.tooltip": "Nuntius continuo repetitus semel apparet, cum quotiens venerit: (x3).",
+  "sunrise_chat_plus.setting.copy": "Exscribere pulsando",
+  "sunrise_chat_plus.setting.copy.tooltip": "Nuntium in chat aperta pulsare textum eius exscribit, nisi pulsatio aliud agit.",
+  "sunrise_chat_plus.setting.search": "Quaestio in chat",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F in chat aperta: quod scribis solos nuntios id continentes ostendit. Enter aut Ctrl+F iterum sistit.",
+  "sunrise_chat_plus.setting.slide_in": "Chat lene",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Novum chat linea labitur in a sinistra, dum recedit in, non apparere totum.",
+  "sunrise_chat_plus.setting.timestamps": "Notae temporis",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Tempus quo quodque nuntium venit, ante id.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

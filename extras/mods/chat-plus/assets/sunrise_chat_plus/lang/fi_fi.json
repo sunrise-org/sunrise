@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Chat",
+  "sunrise_chat_plus.copied": "Viesti kopioitu",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Hae chatista:",
+  "sunrise_chat_plus.setting.compact": "Tiivis chat",
+  "sunrise_chat_plus.setting.compact.tooltip": "Peräkkäin toistuva viesti näkyy kerran ja kertoo, kuinka monta kertaa se tuli: (x3).",
+  "sunrise_chat_plus.setting.copy": "Kopioi napsauttamalla",
+  "sunrise_chat_plus.setting.copy.tooltip": "Viestin napsauttaminen avoimessa chatissa kopioi sen tekstin, ellei napsautus tee jotain muuta.",
+  "sunrise_chat_plus.setting.search": "Chathaku",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F avoimessa chatissa: kirjoittamasi näyttää vain viestit, jotka sisältävät sen. Enter tai Ctrl+F uudelleen lopettaa.",
+  "sunrise_chat_plus.setting.slide_in": "Sujuva chat",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Uusi chat-linja liukuu sisään vasemmalta sen häipyessä sen sijaan, että se näyttäisi kokonaisena.",
+  "sunrise_chat_plus.setting.timestamps": "Aikaleimat",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Aika, jolloin kukin viesti saapui, sen edessä.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

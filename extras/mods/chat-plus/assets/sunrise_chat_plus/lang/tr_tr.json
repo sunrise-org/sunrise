@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Sohbet",
+  "sunrise_chat_plus.copied": "Mesaj kopyalandı",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Sohbette ara:",
+  "sunrise_chat_plus.setting.compact": "Sıkışık sohbet",
+  "sunrise_chat_plus.setting.compact.tooltip": "Art arda tekrarlanan bir mesaj bir kez gösterilir, kaç kez geldiğiyle: (x3).",
+  "sunrise_chat_plus.setting.copy": "Tıklayınca kopyala",
+  "sunrise_chat_plus.setting.copy.tooltip": "Açık sohbette bir mesaja tıklamak metnini kopyalar, tıklama başka bir şey yapmıyorsa.",
+  "sunrise_chat_plus.setting.search": "Sohbette arama",
+  "sunrise_chat_plus.setting.search.tooltip": "Açık sohbette Ctrl+F: yazdığınız şey yalnızca onu içeren mesajları gösterir. Enter veya tekrar Ctrl+F durdurur.",
+  "sunrise_chat_plus.setting.slide_in": "Akıcı sohbet",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Yeni bir sohbet satırı, bir bütün hâlinde belirmek yerine soldan kayar ve yavaş yavaş belirir.",
+  "sunrise_chat_plus.setting.timestamps": "Zaman damgaları",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Her mesajın geldiği saat, mesajdan önce.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

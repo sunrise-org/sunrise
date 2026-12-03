@@ -362,7 +362,6 @@ mod tests {
         use std::sync::{Arc, Mutex};
         use sunrise_core::geometry::Vec3;
         use sunrise_sim::motion::PlayerMotion;
-        use winit::keyboard::{KeyCode, ModifiersState};
 
         if run_fresh_cases(
             "game::client_side::native_net::tests::waking_bed_chat_dismisses_empty_or_draft_despite_veto_and_keeps_edited_draft",
@@ -559,50 +558,6 @@ mod tests {
                         let restored = game.client.chat_ui.chat_screen.as_ref().unwrap();
                         assert_eq!(restored.value(), "recover me!");
                         assert!(restored.is_draft());
-                    }
-
-                    // Ctrl+F borrows the input. Wake must classify the original input, not
-                    // the nonempty query that cleared the widget's draft flag.
-                    game.client.settings.extras.chat.search = true;
-                    for edited in [false, true] {
-                        game.set_screen(Screen::Playing);
-                        game.client.chat_ui.chat_draft = Some(ChatDraft {
-                            text: "message before search".into(),
-                            command: false,
-                        });
-                        game.open_chat_method("");
-                        game.client.chat_ui.in_bed_chat = true;
-                        if edited {
-                            game.chat_type("!");
-                        }
-                        game.client.modifiers = if cfg!(target_os = "macos") {
-                            ModifiersState::SUPER
-                        } else {
-                            ModifiersState::CONTROL
-                        };
-                        game.chat_key_code(KeyCode::KeyF, None);
-                        game.client.modifiers = ModifiersState::empty();
-                        game.chat_type("query");
-                        assert_eq!(
-                            game.client.chat_ui.chat_screen.as_ref().unwrap().value(),
-                            "query"
-                        );
-                        game.tick_in_bed_chat();
-                        assert!(!game.client.chat_ui.in_bed_chat);
-                        if edited {
-                            assert_eq!(game.client.screen, Screen::Chat);
-                            assert_eq!(
-                                game.client.chat_ui.chat_screen.as_ref().unwrap().value(),
-                                "message before search!"
-                            );
-                            assert!(game.client.chat_ui.chat_draft.is_none());
-                        } else {
-                            assert_eq!(game.client.screen, Screen::Playing);
-                            game.open_chat_method("");
-                            let restored = game.client.chat_ui.chat_screen.as_ref().unwrap();
-                            assert_eq!(restored.value(), "message before search");
-                            assert!(restored.is_draft());
-                        }
                     }
                 });
             },

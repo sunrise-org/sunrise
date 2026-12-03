@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Chat",
+  "sunrise_chat_plus.copied": "Messaç copiât",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Cîr te chat:",
+  "sunrise_chat_plus.setting.compact": "Chat compat",
+  "sunrise_chat_plus.setting.compact.tooltip": "Un messaç ripetût di fila al comparìs une volte, cun cuant voltis che al è rivât: (x3).",
+  "sunrise_chat_plus.setting.copy": "Copie cul clic",
+  "sunrise_chat_plus.setting.copy.tooltip": "Clicâ suntun messaç te chat viierte al copie il so test, se il clic nol fâs altri.",
+  "sunrise_chat_plus.setting.search": "Ricercje te chat",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F te chat viierte: ce che tu scrivis al mostre dome i messaçs che lu tenin. Invio o Ctrl+F di gnûf al ferme.",
+  "sunrise_chat_plus.setting.slide_in": "Cjacarade regolâr",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Une gnove linie di chat e slungje dentri di çampe intant che e svanìs, invezit di comparî interie.",
+  "sunrise_chat_plus.setting.timestamps": "Marcatimp",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "La ore che ogni messaç al è rivât, prime di lui.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}

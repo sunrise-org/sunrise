@@ -194,7 +194,13 @@ pub(in crate::game) mod client_chunk_unload;
 
 pub(in crate::game) mod client_chunk_load;
 
+pub(in crate::game) mod client_local_chat_line_pre;
+
 pub(in crate::game) mod client_chat_received;
+
+pub(in crate::game) mod chat_message_visible;
+
+pub(in crate::game) mod customize_chat_line;
 
 pub(in crate::game) mod client_chat;
 

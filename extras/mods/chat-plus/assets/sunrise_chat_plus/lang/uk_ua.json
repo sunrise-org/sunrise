@@ -1,0 +1,17 @@
+{
+  "sunrise_chat_plus.category.chat": "Чат",
+  "sunrise_chat_plus.copied": "Повідомлення скопійовано",
+  "sunrise_chat_plus.repeats": " (x%s)",
+  "sunrise_chat_plus.search": "Пошук у чаті:",
+  "sunrise_chat_plus.setting.compact": "Компактний чат",
+  "sunrise_chat_plus.setting.compact.tooltip": "Повідомлення, повторене кілька разів поспіль, показується один раз із кількістю повторів: (x3).",
+  "sunrise_chat_plus.setting.copy": "Копіювання клацанням",
+  "sunrise_chat_plus.setting.copy.tooltip": "Клацання по повідомленню у відкритому чаті копіює його текст, якщо клацання не робить чогось іншого.",
+  "sunrise_chat_plus.setting.search": "Пошук у чаті",
+  "sunrise_chat_plus.setting.search.tooltip": "Ctrl+F у відкритому чаті: показуються лише повідомлення, що містять введений текст. Enter або повторне Ctrl+F завершує пошук.",
+  "sunrise_chat_plus.setting.slide_in": "Плавний чат",
+  "sunrise_chat_plus.setting.slide_in.tooltip": "Новий рядок чату виїжджає зліва, поступово з’являючись, замість того щоб з’явитися одразу.",
+  "sunrise_chat_plus.setting.timestamps": "Позначки часу",
+  "sunrise_chat_plus.setting.timestamps.tooltip": "Перед кожним повідомленням — час, коли воно надійшло.",
+  "sunrise_chat_plus.timestamp": "[%s] "
+}
