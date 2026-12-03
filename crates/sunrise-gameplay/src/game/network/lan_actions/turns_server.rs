@@ -458,6 +458,7 @@ impl crate::game::ServerGame<'_> {
                     .and_then(|tag| sunrise_sim::save::number(tag.get("PortalCooldown")))
                     .unwrap_or(0) as i32
             });
+        let carry_before = at_rest.filter(|_| fresh).map(|b| b.carry.clone());
         if fresh && let Some(mut body) = self.server.players.body_parts(player_key) {
             super::guest_body::initialize(self.common.motion, &host.hub.guests[i], &mut body);
         }
@@ -742,9 +743,13 @@ impl crate::game::ServerGame<'_> {
             {
                 base.restore(m);
             }
-            // A body this turn made starts over on the retry, so its first-body setup runs again.
+            // A body this turn made starts over on the retry, with the inputs it took back in the carry.
             if fresh {
-                turn_body_parts(&mut lp.common.pl, &mut lp.pl).body.take();
+                let mut body = turn_body_parts(&mut lp.common.pl, &mut lp.pl);
+                body.body.take();
+                if let Some(carry) = carry_before {
+                    *body.carry = carry;
+                }
             }
             host.hub.guests.update(i, |g| {
                 let outer = outer_of(&mut self.server.players);
@@ -1650,10 +1655,40 @@ mod tests {
         });
     }
 
-    /// A setup that faults while it builds a guest's first body leaves the row without it, so the retry builds it again.
+    /// A setup that faults while it builds a guest's first body leaves the row without it and with its saved inputs, so the retry builds it again from them.
     #[test]
     #[ignore = "daily"]
     fn a_setup_fault_on_a_fresh_body_leaves_the_row_without_one() {
+        use sunrise_sim::lan::guest::SavedBody;
+        let saved = SavedBody {
+            fire_ticks: 43,
+            air: 173,
+            fall_distance: 4.5,
+            velocity: [0.25, -0.5, 0.75],
+            food_exhaustion: 1.25,
+            food_tick_timer: 17,
+            ticks_frozen: 23,
+            invulnerable: true,
+            invulnerable_time: 7,
+        };
+        let key_of = |game: &crate::game::ServerGame<'_>| {
+            game.server
+                .lan
+                .as_ref()
+                .unwrap()
+                .hub
+                .guest(13)
+                .unwrap()
+                .player
+        };
+        let seeded = |game: &crate::game::ServerGame<'_>| {
+            let carry = game.server.players.body_view(key_of(game)).unwrap().carry;
+            carry.loaded_body == Some(saved)
+                && carry.loaded_random.is_some()
+                && carry.carried_tick_count == Some(5)
+                && carry.carried_body_yaw == Some(1.5)
+                && carry.saved_absorption == Some(3.0)
+        };
         let has_body = |game: &crate::game::ServerGame<'_>| {
             let key = game
                 .server
@@ -1674,8 +1709,30 @@ mod tests {
         };
         with_guests(|game| {
             game.with_turn(|game, lp| {
+                let key = key_of(game);
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .update_guest(13, |g| {
+                        g.saved = Some(sunrise_core::nbt::Tag::compound([(
+                            "PortalCooldown",
+                            sunrise_core::nbt::Tag::Int(123),
+                        )]));
+                    })
+                    .unwrap();
+                let carry = game.server.players.get_mut(key).unwrap().body_parts().carry;
+                carry.loaded_body = Some(saved);
+                carry.loaded_random = Some(sunrise_core::random::EntityRandom::own(
+                    sunrise_core::random::LegacyRandom::new(42),
+                ));
+                carry.carried_tick_count = Some(5);
+                carry.carried_body_yaw = Some(1.5);
+                carry.saved_absorption = Some(3.0);
                 for stage in STAGES {
                     assert!(!has_body(game), "{stage:?}: the row starts without a body");
+                    assert!(seeded(game), "{stage:?}: the row starts with its inputs");
                     let before = shown(game, lp);
                     FAULT_AFTER.set(Some(stage));
                     let fault = catch_unwind(AssertUnwindSafe(|| {
@@ -1687,10 +1744,30 @@ mod tests {
                         "setup fault"
                     );
                     assert!(!has_body(game), "{stage:?}: the half-built body is gone");
+                    assert!(
+                        seeded(game),
+                        "{stage:?}: the saved inputs stay for the retry"
+                    );
                     assert_eq!(shown(game, lp), before, "{stage:?}");
                     assert_rested(game, lp, 13);
                 }
-                assert!(game.as_player(lp, 13, |_, _| ()).is_some());
+                let mut turn = None;
+                assert!(
+                    game.as_player(lp, 13, |_, lp| {
+                        let body = lp.common.pl.player.as_ref().unwrap();
+                        turn = Some((
+                            lp.common.pl.portal_player.cooldown,
+                            sunrise_sim::lan::guest::SavedBody::of(body),
+                            body.health.tick_count,
+                        ));
+                    })
+                    .is_some()
+                );
+                assert_eq!(
+                    turn,
+                    Some((123, saved, 5)),
+                    "the retry builds the body from the saved inputs"
+                );
                 assert!(has_body(game), "the retry builds the body");
             });
         });

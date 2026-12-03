@@ -1615,6 +1615,7 @@ impl crate::game::ServerGame<'_> {
             };
             let saved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 if self.server.players.get(guest.player).is_some() {
+                    self.take_parent_vehicle(lp, &mut guest);
                     self.save_guest(lp, &mut guest);
                 }
                 if let Some(host) = self.server.lan.as_mut() {
@@ -5467,7 +5468,7 @@ pub(in crate::game) mod tests {
         });
     }
 
-    /// A fault on one leave of a polled batch leaves no record of the batch pending, the unreached one included.
+    /// A fault on one leave of a polled batch leaves no record of the batch pending, and the unreached one saved with the boat it rides alone.
     #[test]
     #[ignore = "daily"]
     fn a_fault_on_one_leave_strands_neither_departing_record() {
@@ -5478,6 +5479,24 @@ pub(in crate::game) mod tests {
         use sunrise_sim::lan::hub::HostEvent;
         super::super::native_guest_turn_tests::with_guests(|game| {
             game.with_turn(|game, lp| {
+                let boat = 700;
+                lp.common.lv.entities.boats.push(
+                    sunrise_gameplay_common::game::boats_common::Boat::new(
+                        boat,
+                        "oak".into(),
+                        sunrise_core::geometry::Vec3::ZERO,
+                        0.0,
+                    ),
+                );
+                let host = game.server.lan.as_mut().unwrap();
+                let rider = host.hub.guest(13).unwrap().player;
+                *game
+                    .server
+                    .players
+                    .get_mut(rider)
+                    .unwrap()
+                    .body_parts()
+                    .vehicle = Some(boat);
                 let host = game.server.lan.as_mut().unwrap();
                 for conn in [12, 13] {
                     host.hub.update_guest(conn, |g| g.placed = true).unwrap();
@@ -5516,6 +5535,27 @@ pub(in crate::game) mod tests {
                 assert!(
                     sunrise_sim::lan::playerdata::exists(&game.server.world_root, unreached),
                     "the unreached leaver's data is saved"
+                );
+                let saved = sunrise_sim::save::read_dat(&sunrise_sim::lan::playerdata::path(
+                    &game.server.world_root,
+                    unreached,
+                ))
+                .expect("the unreached leaver's file reads");
+                assert!(
+                    saved
+                        .get("RootVehicle")
+                        .and_then(|v| v.get("Entity"))
+                        .is_some(),
+                    "the unreached leaver's file names the boat it rode alone"
+                );
+                assert!(
+                    !lp.common
+                        .lv
+                        .entities
+                        .boats
+                        .iter()
+                        .any(|b| b.core.id == boat),
+                    "the boat left the world with its only rider"
                 );
             });
         });

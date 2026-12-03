@@ -1395,7 +1395,10 @@ impl crate::game::ServerGame<'_> {
         run.blocks = std::mem::take(&mut journal.blocks);
         let watched = self.common.level_data.sculk_watched.clone();
         let b = self.common.res.behaviours();
-        let Some(PhysicalLevel { level, .. }) = self.server.levels.0.physical_level(lp, key) else {
+        let facts = self.common.res.facts();
+        let is_hopper = |state| &*facts.get(state).name == "minecraft:hopper";
+        let Some(PhysicalLevel { level, server }) = self.server.levels.0.physical_level(lp, key)
+        else {
             log::error!("Sunrise: a level left a transaction before it committed");
             return run;
         };
@@ -1419,6 +1422,10 @@ impl crate::game::ServerGame<'_> {
             let now = world.block(pos.0, pos.1, pos.2);
             run.now.insert(pos, now);
             world.modified.insert((pos.0 >> 4, pos.2 >> 4));
+            // A hopper's cooldown is the hopper's: a replacement that is no hopper does not inherit it.
+            if is_hopper(kept.state) && !is_hopper(now) {
+                server.hoppers.remove(&pos);
+            }
             let removed = journal.removed_block_entities.remove(&pos);
             let journaled_removal = removed.is_some();
             let removed = removed.flatten();

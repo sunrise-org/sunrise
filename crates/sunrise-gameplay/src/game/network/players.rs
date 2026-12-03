@@ -1106,7 +1106,7 @@ impl ClickRecord {
         }
     }
 
-    /// Writes the item state back over the record it was copied from.
+    /// Writes back what a click moves; the ender items stay as the game holds them.
     pub fn land(self, record: &mut PlayerParts<'_>) {
         *record.items.inventory = self.inventory;
         *record.items.armor = self.armor;
@@ -1117,7 +1117,6 @@ impl ClickRecord {
         *record.craft2 = self.craft2;
         *record.craft2_result = self.craft2_result;
         *record.inactive_inventory_carried = self.inactive_inventory_carried;
-        *record.ender = self.ender;
     }
 }
 

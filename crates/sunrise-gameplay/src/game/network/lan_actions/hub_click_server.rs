@@ -64,8 +64,8 @@ impl crate::game::ServerGame<'_> {
             }
             None => {
                 let rules = ItemRules(
-                    game.common.res.items(),
-                    &game.common.res.stations().enchantments,
+                    server_world_items!(game),
+                    &server_world_stations!(game).enchantments,
                     None,
                     answer,
                     click.container_insert_rules().to_vec(),
@@ -182,8 +182,8 @@ impl crate::game::ServerGame<'_> {
                             );
                         }
                         let rules = ItemRules(
-                            game.common.res.items(),
-                            &game.common.res.stations().enchantments,
+                            server_world_items!(game),
+                            &server_world_stations!(game).enchantments,
                             None,
                             None,
                             prepared.container_insert_rules().to_vec(),

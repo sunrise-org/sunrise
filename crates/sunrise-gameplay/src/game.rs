@@ -1116,9 +1116,13 @@ impl ServerGame<'_> {
         }
     }
 
-    /// Fails unless no player action is open, no console body is leased and the guest rows match their records.
+    /// Fails unless no player action is open, no guest swap is pending, no console body is leased and the guest rows match their records.
     pub(in crate::game) fn assert_at_rest(&self, lp: &server_side::ServerTurn) {
         self.server.players.assert_at_rest(lp);
+        assert!(
+            self.server.lan_guest_swaps.is_empty(),
+            "a guest swap is still pending"
+        );
         // Joined-shell tests still install console bodies and guest rows directly.
         if cfg!(not(any(test, feature = "test-support"))) {
             assert_eq!(

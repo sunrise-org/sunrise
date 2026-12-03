@@ -94,7 +94,7 @@ pub struct PlayerPresence {
 }
 
 /// What a body hands to the next one, and what its file says of the first.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct BodyCarry {
     /// What the player's file says of the body, for the first body it gets.
     pub loaded_body: Option<super::guest::SavedBody>,

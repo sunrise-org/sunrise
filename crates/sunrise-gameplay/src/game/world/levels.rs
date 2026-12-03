@@ -2617,6 +2617,7 @@ impl crate::game::ServerGame<'_> {
         } else {
             drop(holding);
         }
+        self.assert_at_rest(lp);
         if result.is_ok() {
             rng_tick.publish();
         }

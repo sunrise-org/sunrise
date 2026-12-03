@@ -697,6 +697,40 @@ pub(crate) mod tests {
                     .unwrap();
                 assert_eq!(slots(lp, (1, 64, 4)), 270);
                 assert_eq!(slots(lp, (0, 64, 4)), 2);
+                // A hopper's cooldown stays with a replacement hopper and goes with any other block.
+                let at = (3, 64, 4);
+                let cooling = sunrise_gameplay_common::hoppers::HopperState {
+                    cooldown: 8,
+                    ticked: 0,
+                };
+                let facing_down = sunrise_world::chunk::BlockState {
+                    name: "minecraft:hopper".into(),
+                    properties: [("facing".into(), "down".into())].into_iter().collect(),
+                };
+                let facing_down = game.pack.assets.registry.resolve(&facing_down).unwrap();
+                let furnace = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:furnace")
+                    .unwrap();
+                let skipped = flags | BlockUpdateFlags::SKIP_BLOCK_ENTITY_SIDE_EFFECTS;
+                for (replacement, flags, kept) in [
+                    (facing_down, flags, true),
+                    (furnace, flags, false),
+                    (furnace, skipped, false),
+                ] {
+                    game.level_set_block(lp, level, [at.0, at.1, at.2], hopper, flags)
+                        .unwrap();
+                    lp.lv.hoppers.insert(at, cooling);
+                    game.storage_transaction(lp, |host, lp, _| {
+                        host.level_set_block(lp, level, [at.0, at.1, at.2], replacement, flags)
+                            .unwrap();
+                        Ok::<_, ()>(())
+                    })
+                    .unwrap();
+                    assert_eq!(lp.lv.hoppers.contains_key(&at), kept);
+                }
             });
         });
     }
