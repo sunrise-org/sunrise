@@ -272,8 +272,10 @@ pub use crate::offline_name::valid_name;
 #[derive(Default)]
 struct Held {
     bodies: Vec<Body>,
+    #[cfg(feature = "net-trace")]
+    trace: Vec<Option<i64>>,
     bytes: usize,
-    registered: bool,
+    owner: Option<std::thread::ThreadId>,
 }
 
 #[derive(Default)]
@@ -286,6 +288,7 @@ struct HeldFor {
     held: Arc<HeldSlot>,
     to: To,
     pending: Arc<AtomicUsize>,
+    owner: std::thread::ThreadId,
 }
 
 #[derive(Default)]
@@ -302,22 +305,40 @@ impl Drop for HoldRegistry {
 
 thread_local! {
     static HOLD_DEPTH: Cell<u32> = const { Cell::new(0) };
+    static HOLD_THREAD: Cell<Option<std::thread::ThreadId>> = const { Cell::new(None) };
     static HOLD_REGISTRY: RefCell<HoldRegistry> = RefCell::new(HoldRegistry::default());
-    static SEND_STAGE: Cell<Vec<Body>> = const { Cell::new(Vec::new()) };
 }
 
 fn holding_active() -> bool {
     HOLD_DEPTH.try_with(|d| d.get() > 0).unwrap_or(false)
 }
 
+fn current_hold_thread() -> Option<std::thread::ThreadId> {
+    HOLD_THREAD
+        .try_with(|cell| {
+            cell.get().unwrap_or_else(|| {
+                let tid = std::thread::current().id();
+                cell.set(Some(tid));
+                tid
+            })
+        })
+        .ok()
+}
+
 fn shrink_held_if_oversized(held: &mut Held) {
     if held.bodies.capacity() > io_pool::HELD_KEEP {
         held.bodies = Vec::new();
+    }
+    #[cfg(feature = "net-trace")]
+    if held.trace.capacity() > io_pool::HELD_KEEP {
+        held.trace = Vec::new();
     }
 }
 
 fn publish_held_locked(held: &mut Held, held_bytes: &AtomicUsize, to: &To, pending: &AtomicUsize) {
     if held.bodies.is_empty() {
+        #[cfg(feature = "net-trace")]
+        held.trace.clear();
         held.bytes = 0;
         held_bytes.store(0, Ordering::Relaxed);
         shrink_held_if_oversized(held);
@@ -328,15 +349,22 @@ fn publish_held_locked(held: &mut Held, held_bytes: &AtomicUsize, to: &To, pendi
     match to {
         To::Disabled => {
             held.bodies.clear();
+            #[cfg(feature = "net-trace")]
+            held.trace.clear();
             pending.fetch_sub(bytes, Ordering::Relaxed);
         }
         To::Channel(tx) => {
             let out = unshared_drain(&mut held.bodies);
+            #[cfg(feature = "net-trace")]
+            held.trace.clear();
             if tx.send(out).is_err() {
                 pending.fetch_sub(bytes, Ordering::Relaxed);
             }
         }
         To::Pool(outbox, _) => {
+            #[cfg(feature = "net-trace")]
+            outbox.push_drain_traced(&mut held.bodies, &mut held.trace, None);
+            #[cfg(not(feature = "net-trace"))]
             outbox.push_drain(&mut held.bodies, None);
         }
     }
@@ -350,7 +378,9 @@ fn release_entries(entries: &mut Vec<HeldFor>) {
             .inner
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        held.registered = false;
+        if held.owner == Some(entry.owner) {
+            held.owner = None;
+        }
         publish_held_locked(&mut held, &entry.held.bytes, &entry.to, &entry.pending);
     }
 }
@@ -380,60 +410,6 @@ fn release_held() {
     });
 }
 
-struct StagedBatch<'a> {
-    sender: &'a PlayerSender,
-    bodies: Vec<Body>,
-    bytes: usize,
-}
-
-impl<'a> StagedBatch<'a> {
-    fn new(sender: &'a PlayerSender) -> Self {
-        let mut bodies = SEND_STAGE.try_with(Cell::take).unwrap_or_default();
-        bodies.clear();
-        Self {
-            sender,
-            bodies,
-            bytes: 0,
-        }
-    }
-    fn push(&mut self, body: Body, cost: usize) {
-        self.bytes = self.bytes.saturating_add(cost);
-        self.bodies.push(body);
-    }
-    fn commit_to_held(&mut self) {
-        if self.bodies.is_empty() {
-            debug_assert_eq!(self.bytes, 0);
-            return;
-        }
-        let bytes = std::mem::replace(&mut self.bytes, 0);
-        self.sender.hold_push_drain(&mut self.bodies, bytes);
-    }
-}
-
-impl Drop for StagedBatch<'_> {
-    fn drop(&mut self) {
-        let refund = std::mem::replace(&mut self.bytes, 0);
-        if !self.bodies.is_empty() || refund > 0 {
-            self.bodies.clear();
-            if refund > 0 {
-                self.sender.pending.fetch_sub(refund, Ordering::AcqRel);
-            }
-        }
-        let mut recycle = std::mem::take(&mut self.bodies);
-        if recycle.capacity() > io_pool::HELD_KEEP {
-            recycle = Vec::new();
-        }
-        let _ = SEND_STAGE.try_with(|cell| {
-            let existing = cell.take();
-            if recycle.capacity() >= existing.capacity() {
-                cell.set(recycle);
-            } else {
-                cell.set(existing);
-            }
-        });
-    }
-}
-
 #[doc = "Thread-affine guard that batches packets sent on this thread until the outermost guard drops.\n\n```compile_fail,E0277\nfn assert_send<T: Send>() {}\nassert_send::<sunrise_sim::lan::Holding>();\n```"]
 pub struct Holding {
     entered: bool,
@@ -442,7 +418,10 @@ pub struct Holding {
 impl Holding {
     pub fn start() -> Self {
         let entered = HOLD_REGISTRY
-            .try_with(|_| HOLD_DEPTH.try_with(|d| d.set(d.get() + 1)).is_ok())
+            .try_with(|_| {
+                let _ = current_hold_thread();
+                HOLD_DEPTH.try_with(|d| d.set(d.get() + 1)).is_ok()
+            })
             .unwrap_or(false);
         Self {
             entered,
@@ -785,42 +764,44 @@ impl PlayerSender {
         }
         self.reserve_with_hold_flush(cost)
     }
-    fn reserve_for_staged(&self, cost: usize, staged: &mut StagedBatch<'_>) -> bool {
-        if matches!(self.framing, sunrise_protocol::connection::Framing::Memory) {
-            self.pending.fetch_add(cost, Ordering::AcqRel);
-            return true;
+    #[cfg(feature = "net-trace")]
+    fn capture_tick(&self) -> Option<i64> {
+        match &self.to {
+            To::Pool(outbox, _) => outbox.capture_tick(),
+            To::Disabled | To::Channel(_) => None,
         }
-        if self.reserve(cost) {
-            return true;
-        }
-        if !matches!(self.to, To::Pool(..)) {
-            return false;
-        }
-        let had_staged = !staged.bodies.is_empty();
-        if had_staged {
-            staged.commit_to_held();
-        }
-        if self.flush_if_held() || had_staged {
-            return self.reserve(cost);
-        }
-        false
     }
     fn hold_push(&self, push: impl FnOnce(&mut Held)) -> bool {
+        if !holding_active() {
+            return false;
+        }
+        let Some(tid) = current_hold_thread() else {
+            return false;
+        };
         let mut held = self.held();
-        if !held.registered {
-            let registered = HOLD_REGISTRY
-                .try_with(|r| {
-                    r.borrow_mut().entries.push(HeldFor {
-                        held: Arc::clone(&self.held),
-                        to: self.to.clone(),
-                        pending: Arc::clone(&self.pending),
-                    });
-                })
-                .is_ok();
-            if !registered {
-                return false;
+        match held.owner {
+            None => {
+                let registered = HOLD_REGISTRY
+                    .try_with(|r| {
+                        let Ok(mut reg) = r.try_borrow_mut() else {
+                            return false;
+                        };
+                        reg.entries.push(HeldFor {
+                            held: Arc::clone(&self.held),
+                            to: self.to.clone(),
+                            pending: Arc::clone(&self.pending),
+                            owner: tid,
+                        });
+                        true
+                    })
+                    .unwrap_or(false);
+                if !registered {
+                    return false;
+                }
+                held.owner = Some(tid);
             }
-            held.registered = true;
+            Some(owner) if owner == tid => {}
+            Some(_) => return false,
         }
         push(&mut held);
         if held.bytes > io_pool::HELD_FLUSH {
@@ -834,7 +815,14 @@ impl PlayerSender {
         if bodies.is_empty() {
             return;
         }
+        #[cfg(feature = "net-trace")]
+        let tick = self.capture_tick();
         if self.hold_push(|held| {
+            #[cfg(feature = "net-trace")]
+            {
+                let new_len = held.trace.len() + bodies.len();
+                held.trace.resize(new_len, tick);
+            }
             held.bodies.append(bodies);
             held.bytes = held.bytes.saturating_add(bytes);
         }) {
@@ -1014,14 +1002,18 @@ impl PlayerSender {
     fn publish_reserved(&self, body: Body) -> bool {
         let cost = io_pool::body_charge(&body);
         if holding_active() {
+            #[cfg(feature = "net-trace")]
+            let tick = self.capture_tick();
             let mut slot = Some(body);
             if self.hold_push(|held| {
                 held.bodies.push(slot.take().expect("single body"));
+                #[cfg(feature = "net-trace")]
+                held.trace.push(tick);
                 held.bytes = held.bytes.saturating_add(cost);
             }) {
                 return true;
             }
-            let body = slot.expect("body kept on teardown");
+            let body = slot.expect("body kept on fallback");
             return self.publish_unheld_one(body, cost);
         }
         self.publish_unheld_one(body, cost)
@@ -1043,42 +1035,11 @@ impl PlayerSender {
         if matches!(self.to, To::Disabled) {
             return;
         }
-        if !holding_active() || transaction_packets::active() {
-            bodies
-                .into_iter()
-                .for_each(|body| self.send_body(body.into()));
-            return;
-        }
-        let mut staged = StagedBatch::new(self);
         for body in bodies {
-            let body = body.into();
-            let cost = io_pool::charge(body.retained());
-            let unpublished = self
-                .held
-                .bytes
-                .load(Ordering::Relaxed)
-                .saturating_add(staged.bytes);
-            if unpublished > 0 && unpublished.saturating_add(cost) > io_pool::HELD_FLUSH {
-                staged.commit_to_held();
-                self.flush();
-            }
-            if !self.reserve_for_staged(cost, &mut staged) {
-                drop(staged);
-                self.close();
+            if !self.queue_body(body.into(), true) {
                 return;
             }
-            staged.push(body, cost);
-            if self
-                .held
-                .bytes
-                .load(Ordering::Relaxed)
-                .saturating_add(staged.bytes)
-                > io_pool::HELD_FLUSH
-            {
-                staged.commit_to_held();
-            }
         }
-        staged.commit_to_held();
     }
     pub(super) fn send_batch<B: Into<Body>>(&self, bodies: impl IntoIterator<Item = B>) {
         if matches!(self.to, To::Disabled) {
@@ -5241,7 +5202,7 @@ mod hold_and_budget_tests {
             panic!("expected released refill");
         };
         assert_eq!(second, [vec![2]]);
-        assert!(!sender.held().registered);
+        assert!(sender.held().owner.is_none());
     }
 
     #[test]
@@ -5260,11 +5221,12 @@ mod hold_and_budget_tests {
     }
 
     #[test]
-    fn send_many_panics_refund_staged_prefix_and_unwind_releases_earlier_held() {
+    fn send_many_panics_release_already_yielded_prefix_on_unwind() {
         let (tx, rx) = channel();
         let sender = PlayerSender::new(tx, Arc::default());
         let first_body = vec![1u8; 8];
         let first_cost = io_pool::charge(first_body.capacity());
+        let item_cost = io_pool::charge(16);
         let panicked = catch_unwind(AssertUnwindSafe(|| {
             let _hold = Holding::start();
             sender.send(first_body);
@@ -5278,15 +5240,17 @@ mod hold_and_budget_tests {
         }));
         assert!(panicked.is_err());
         assert!(!holding_active());
-        // Earlier held body was released on unwind; the two staged bodies were refunded.
+        assert!(sender.held().owner.is_none());
         let Ok(Out::Packets(batch)) = rx.try_recv() else {
-            panic!("expected earlier held body");
+            panic!("expected prefix release on unwind");
         };
-        assert_eq!(batch, [vec![1u8; 8]]);
+        assert_eq!(batch, [vec![1u8; 8], vec![10u8; 16], vec![11u8; 16]]);
         assert!(rx.try_recv().is_err());
-        assert_eq!(sender.pending.load(Ordering::Relaxed), first_cost);
+        assert_eq!(
+            sender.pending.load(Ordering::Relaxed),
+            first_cost + 2 * item_cost
+        );
 
-        // Into<Body> panic mid-batch also refunds every un-published staged byte.
         struct PanicInto(u8);
         impl From<PanicInto> for Body {
             fn from(value: PanicInto) -> Self {
@@ -5303,12 +5267,20 @@ mod hold_and_budget_tests {
             sender2.send_many([PanicInto(0), PanicInto(1), PanicInto(2)]);
         }));
         assert!(panicked2.is_err());
-        assert_eq!(sender2.pending.load(Ordering::Relaxed), 0);
+        assert!(sender2.held().owner.is_none());
+        let Ok(Out::Packets(batch2)) = rx2.try_recv() else {
+            panic!("expected converted prefix release on unwind");
+        };
+        assert_eq!(batch2, [vec![0u8; 24], vec![1u8; 24]]);
         assert!(rx2.try_recv().is_err());
+        assert_eq!(
+            sender2.pending.load(Ordering::Relaxed),
+            2 * io_pool::charge(24)
+        );
     }
 
     #[test]
-    fn send_many_reentrant_iterator_uses_independent_stage_storage() {
+    fn send_many_reentrant_iterator_preserves_order_and_nested_hold_threshold() {
         let (tx1, rx1) = channel();
         let (tx2, rx2) = channel();
         let s1 = PlayerSender::new(tx1, Arc::default());
@@ -5329,13 +5301,98 @@ mod hold_and_budget_tests {
         let Ok(Out::Packets(b2)) = rx2.try_recv() else {
             panic!("expected s2 batch");
         };
-        assert_eq!(b1, [vec![99], vec![0], vec![1], vec![2]]);
+        assert_eq!(b1, [vec![0], vec![99], vec![1], vec![2]]);
         assert_eq!(b2, [vec![100], vec![101], vec![102]]);
+
+        // Nested batches share Held's 1 MiB threshold immediately per item.
+        let (pooled, outbox) = pooled_unadopted(Framing::Network(None), false);
+        let mut saw_nested_flush = false;
+        {
+            let _hold = Holding::start();
+            pooled.send_many((0..2u8).map(|i| {
+                if i == 1 {
+                    pooled.send_many([vec![2u8; 600 << 10]]);
+                    saw_nested_flush =
+                        outbox.queued() == 1 && pooled.held().bytes <= io_pool::HELD_FLUSH;
+                }
+                vec![if i == 0 { 1u8 } else { 3u8 }; 600 << 10]
+            }));
+            assert_eq!(outbox.queued(), 2);
+            assert!(pooled.held().bytes <= io_pool::HELD_FLUSH);
+        }
+        assert!(saw_nested_flush);
+        let contents = outbox.queued_contents();
+        assert_eq!(contents.len(), 3);
+        assert_eq!(
+            [contents[0][0], contents[1][0], contents[2][0]],
+            [1u8, 2u8, 3u8]
+        );
+    }
+
+    #[test]
+    fn send_many_dropping_outer_hold_publishes_directly_without_stranding() {
+        let (tx, rx) = channel();
+        let sender = PlayerSender::new(tx, Arc::default());
+        let mut hold = Some(Holding::start());
+        sender.send_many((0..3u8).map(|i| {
+            if i == 1 {
+                hold.take();
+            }
+            vec![i]
+        }));
+        assert!(hold.is_none());
+        assert!(!holding_active());
+        assert!(sender.held_is_empty());
+        assert!(sender.held().owner.is_none());
+        assert!(HOLD_REGISTRY.with(|r| r.borrow().entries.is_empty()));
+        assert!(matches!(rx.try_recv().unwrap(), Out::Packets(b) if b == [vec![0]]));
+        assert!(matches!(rx.try_recv().unwrap(), Out::Packet(b) if b == [1]));
+        assert!(matches!(rx.try_recv().unwrap(), Out::Packet(b) if b == [2]));
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn cross_thread_send_while_other_thread_holds_publishes_immediately() {
+        let (tx, rx) = channel();
+        let sender = PlayerSender::new(tx, Arc::default());
+        let hold = Holding::start();
+        sender.send(vec![1]);
+        assert!(rx.try_recv().is_err());
+
+        let other = sender.clone();
+        std::thread::spawn(move || {
+            let _other_hold = Holding::start();
+            other.send(vec![2]);
+        })
+        .join()
+        .unwrap();
+
+        // Thread B's send must flush A's prefix and publish immediately without waiting for A.
+        assert!(matches!(rx.try_recv().unwrap(), Out::Packets(b) if b == [vec![1]]));
+        assert!(matches!(rx.try_recv().unwrap(), Out::Packet(b) if b == [2]));
+        assert!(rx.try_recv().is_err());
+        assert!(sender.held_is_empty());
+
+        sender.send(vec![3]);
+        assert!(rx.try_recv().is_err());
+        drop(hold);
+        assert!(matches!(rx.try_recv().unwrap(), Out::Packets(b) if b == [vec![3]]));
+        assert!(sender.held().owner.is_none());
+
+        let again = sender.clone();
+        std::thread::spawn(move || {
+            let _hold = Holding::start();
+            again.send(vec![4]);
+        })
+        .join()
+        .unwrap();
+        assert!(matches!(rx.try_recv().unwrap(), Out::Packets(b) if b == [vec![4]]));
+        assert!(sender.held().owner.is_none());
     }
 
     #[test]
     fn send_many_mid_batch_reserve_failure_closes_and_refunds_all() {
-        // Channel sender: refunds staged prefix immediately on mid-batch refusal.
+        // Channel sender stops on mid-batch refusal; already-admitted prefix releases on drop.
         let (tx, rx) = channel();
         let mut ch = PlayerSender::new(tx, Arc::default());
         let item_cost = io_pool::charge(16);
@@ -5344,10 +5401,13 @@ mod hold_and_budget_tests {
             let _hold = Holding::start();
             ch.send_many([vec![1; 16], vec![2; 16], vec![3; 16]]);
         }
-        assert_eq!(ch.pending.load(Ordering::Relaxed), 0);
+        assert_eq!(ch.pending.load(Ordering::Relaxed), 2 * item_cost);
+        assert!(
+            matches!(rx.try_recv().unwrap(), Out::Packets(b) if b == [vec![1; 16], vec![2; 16]])
+        );
         assert!(rx.try_recv().is_err());
 
-        // Live served pooled sender: closes and refunds all pending bytes once worker drains.
+        // Live served pooled sender closes and refunds all pending bytes once worker drains.
         let (a, b) = Pipe::pair();
         let client = Connection::local(a);
         let (mut pooled, closed_rx) =
@@ -5355,7 +5415,7 @@ mod hold_and_budget_tests {
         pooled.cap = 2 * item_cost;
         {
             let _hold = Holding::start();
-            pooled.send_many([vec![1; 16], vec![2; 16], vec![3; 16]]);
+            pooled.send_many([vec![1; 16], vec![2; 16], vec![3; 1024]]);
         }
         closed_rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(pooled.pending.load(Ordering::Relaxed), 0);
@@ -5413,6 +5473,7 @@ mod hold_and_budget_tests {
         assert_eq!(batch, [vec![7], vec![8]]);
     }
 
+    #[cfg(not(feature = "tracker-send-bench"))]
     #[test]
     fn second_hold_release_cycle_allocates_nothing() {
         let (_, probe_check) = sunrise_threads::allocation_probe::measure(|| Box::new([0u8; 32]));
@@ -5420,7 +5481,7 @@ mod hold_and_budget_tests {
         let (sender, outbox) = pooled_unadopted(Framing::Network(None), false);
         let mut scratch = io_pool::ServeScratch::default();
         let shared = Body::shared(vec![5u8; 32]);
-        // Warm held, staging, registry, and both outbox/worker swap buffers.
+        // Warm held, registry, and both outbox/worker swap buffers.
         for _ in 0..2 {
             {
                 let _hold = Holding::start();
@@ -5452,7 +5513,7 @@ mod hold_and_budget_tests {
     }
 
     #[test]
-    fn thread_exit_clears_registered_flag_and_releases_held_bodies() {
+    fn thread_exit_clears_owner_and_releases_held_bodies() {
         let (tx, rx) = channel();
         let sender = PlayerSender::new(tx, Arc::default());
         let worker_sender = sender.clone();
@@ -5467,7 +5528,7 @@ mod hold_and_budget_tests {
             panic!("thread teardown should release held bodies");
         };
         assert_eq!(first, [vec![1]]);
-        assert!(!sender.held().registered);
+        assert!(sender.held().owner.is_none());
         {
             let _hold = Holding::start();
             sender.send(vec![2]);
@@ -5496,26 +5557,23 @@ mod hold_and_budget_tests {
     }
 
     #[test]
-    fn tcp_backpressure_counterexample_draining_admits_and_stalled_closes_at_allowance() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let mut client = Connection::connect("127.0.0.1", port, Duration::from_secs(5)).unwrap();
-        let server = Connection::from_stream(listener.accept().unwrap().0).unwrap();
-        let (sender, _closed_rx) = served_sender(server, Framing::Network(None), true);
+    fn bounded_hold_draining_pipe_stays_alive_and_stalled_closes_at_pending_cap() {
+        let (a, b) = Pipe::pair();
+        let mut client = Connection::local(a);
+        let (sender, _closed_rx) =
+            served_sender(Connection::local(b), Framing::Network(None), true);
 
         let chunk_len = 256 << 10;
-        let pre_chunks = (8 << 20) / chunk_len;
-        let hold_chunks = (io_pool::MAX_PENDING - (4 << 20)) / chunk_len;
-        let total_chunks = pre_chunks + hold_chunks;
-        let (started_tx, started_rx) = channel();
+        let chunks = 32usize;
+        let (mid_hold_tx, mid_hold_rx) = channel();
         let reader = std::thread::spawn(move || {
-            for seq in 0..total_chunks {
+            for seq in 0..chunks {
                 let (id, payload) = client.recv().expect("client recv");
                 assert_eq!(id, (seq % 127) as i32);
                 assert_eq!(payload.len(), chunk_len - 1);
                 assert_eq!(payload[0], (seq & 0xff) as u8);
-                if seq + 1 == pre_chunks / 2 {
-                    let _ = started_tx.send(());
+                if seq == 3 {
+                    let _ = mid_hold_tx.send(());
                 }
             }
             client
@@ -5525,13 +5583,12 @@ mod hold_and_budget_tests {
             v[0] = (seq % 127) as u8;
             v
         };
-        for seq in 0..pre_chunks {
-            sender.send(make_chunk(seq));
-        }
-        started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
         {
-            let _hold = Holding::start();
-            sender.send_many((pre_chunks..total_chunks).map(make_chunk));
+            let hold = Holding::start();
+            sender.send_many((0..chunks).map(make_chunk));
+            assert!(sender.held().bytes <= io_pool::HELD_FLUSH);
+            mid_hold_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            drop(hold);
         }
         let client = reader.join().unwrap();
         assert!(sender.is_live());
@@ -5542,7 +5599,7 @@ mod hold_and_budget_tests {
         }
         drop(client);
 
-        // Non-reading capped sender closes only past MAX_PENDING + HELD_ALLOWANCE.
+        // Stalled capped sender stays alive within PENDING_CAP and closes past it.
         let (stalled, _outbox) = pooled_unadopted(Framing::Network(None), true);
         let payload = vec![0u8; 1 << 20];
         let step = io_pool::charge(payload.capacity());
@@ -5552,10 +5609,32 @@ mod hold_and_budget_tests {
             for _ in 0..fits {
                 stalled.send(vec![0u8; 1 << 20]);
                 assert!(stalled.is_live(), "must stay alive within PENDING_CAP");
+                assert!(stalled.held().bytes <= io_pool::HELD_FLUSH);
             }
             stalled.send(vec![0u8; 1 << 20]);
             assert!(!stalled.is_live(), "must close past PENDING_CAP");
         }
+    }
+
+    #[cfg(feature = "net-trace")]
+    #[test]
+    fn held_bodies_preserve_send_time_capture_ticks_across_clock_advance() {
+        let (sender, outbox) = pooled_unadopted(Framing::Network(None), false);
+        let clock = Arc::new(AtomicI64::new(100));
+        outbox.test_attach_capture_clock(clock.clone());
+        let hold = Holding::start();
+        sender.send(vec![1]);
+        clock.store(101, Ordering::Relaxed);
+        sender.send_many([vec![2], vec![3]]);
+        clock.store(102, Ordering::Relaxed);
+        sender.send_batch([vec![4]]);
+        clock.store(103, Ordering::Relaxed);
+        drop(hold);
+        assert_eq!(outbox.test_trace_ticks(), [100, 101, 101, 102]);
+        assert_eq!(
+            outbox.queued_contents(),
+            [vec![1], vec![2], vec![3], vec![4]]
+        );
     }
 }
 

@@ -44,7 +44,7 @@ fn broadcast_guests<'a>(
     recipients: impl Iterator<Item = &'a sunrise_sim::lan::guest::Guest>,
     encode: impl FnOnce() -> Option<Vec<u8>>,
 ) {
-    let mut recipients = recipients.peekable();
+    let mut recipients = recipients.filter(|g| g.participates_online()).peekable();
     let Some(first) = recipients.next() else {
         return;
     };
@@ -71,8 +71,7 @@ pub(in crate::game::server_side) fn send_native_nearby(
 ) {
     broadcast_guests(
         host.hub.guests.iter().filter(|g| {
-            g.placed
-                && g.dimension == dimension
+            g.placed_in(dimension)
                 && Some(g.conn) != except
                 && (!sunrise_only || g.is_sunrise())
                 && within_range(g.position)
@@ -1235,7 +1234,30 @@ pub mod tests {
         );
         let at = [5.0, 64.0, 5.0];
         let mut host = LanHost::for_test(hub);
-        // Zero recipients: encode closure must not run.
+        // Add a placed connectionless fake player at `at` to verify fake guests are excluded.
+        let mut fake = Guest::new(
+            Joined {
+                conn: 3,
+                uuid: 3,
+                name: "FakePlayer".into(),
+                properties: Vec::new(),
+                info: sunrise_protocol::packets::configuration::ClientInformation::new(8),
+                brand: String::new(),
+                sender: PlayerSender::disabled(),
+                latency: Arc::default(),
+                address: "127.0.0.1:25568".parse().unwrap(),
+                expected: false,
+            },
+            3,
+            at,
+            8,
+        );
+        fake.kind = sunrise_sim::lan::guest::GuestKind::Fake;
+        fake.placed = true;
+        fake.dimension = "minecraft:overworld".into();
+        host.hub.guests.push(fake);
+
+        // Zero recipients (and fake-only audience): encode closure must not run.
         let encodes = AtomicUsize::new(0);
         send_native_nearby(
             &host,
@@ -1248,8 +1270,45 @@ pub mod tests {
                 Some(vec![1, 2, 3])
             },
         );
+        send_native_nearby(
+            &host,
+            "minecraft:overworld",
+            false,
+            Some(1),
+            |pos| within_range(at, pos, 32.0),
+            || {
+                encodes.fetch_add(1, Ordering::Relaxed);
+                Some(vec![1, 2, 3])
+            },
+        );
         assert_eq!(encodes.load(Ordering::Relaxed), 0);
         assert!(rx1.try_recv().is_err());
+        assert!(rx2.try_recv().is_err());
+
+        // One real recipient plus one fake player: owned Body, 1 encode, no Arc sharing.
+        let encodes = AtomicUsize::new(0);
+        {
+            let _hold = sunrise_sim::lan::Holding::start();
+            send_native_nearby(
+                &host,
+                "minecraft:overworld",
+                false,
+                None,
+                |pos| within_range(at, pos, 32.0),
+                || {
+                    encodes.fetch_add(1, Ordering::Relaxed);
+                    Some(vec![4, 5, 6])
+                },
+            );
+            assert_eq!(encodes.load(Ordering::Relaxed), 1);
+            let h1 = host.hub.guests[0].sender.test_held_bodies();
+            assert_eq!(h1.len(), 1);
+            assert!(
+                matches!(&h1[0], Body::Owned(bytes) if *bytes == [4, 5, 6]),
+                "real guest plus fake player must still use owned body"
+            );
+        }
+        assert!(matches!(rx1.try_recv().unwrap(), Out::Packets(b) if b == [vec![4, 5, 6]]));
         assert!(rx2.try_recv().is_err());
 
         // One recipient (NearPlayer within 32 blocks, FarPlayer at 100): owned Body, 1 encode.
@@ -1301,7 +1360,7 @@ pub mod tests {
             let (Body::Shared(a), Body::Shared(b)) = (&h1[0], &h2[0]) else {
                 panic!("two recipients must share one Body::Shared");
             };
-            assert!(Arc::ptr_eq(&a, &b));
+            assert!(Arc::ptr_eq(a, b));
         }
         assert!(matches!(rx1.try_recv().unwrap(), Out::Packets(b) if b == [vec![7, 8, 9]]));
         assert!(matches!(rx2.try_recv().unwrap(), Out::Packets(b) if b == [vec![7, 8, 9]]));
@@ -1326,7 +1385,7 @@ pub mod tests {
             let (Body::Shared(a), Body::Shared(b)) = (&h1[0], &h2[0]) else {
                 panic!("two snowflake recipients must share one Body::Shared");
             };
-            assert!(Arc::ptr_eq(&a, &b));
+            assert!(Arc::ptr_eq(a, b));
             assert_eq!(a.as_ref(), expected_flake.as_slice());
         }
         assert!(
@@ -1338,130 +1397,60 @@ pub mod tests {
     #[cfg(test)]
     #[test]
     fn level_phase_particle_and_end_phase_packet_arrive_in_one_tick_handoff() {
-        use crate::game::lan::LanSettings;
-        use crate::game::native_entity_refs::tests::with_game_at;
-        use std::path::{Path, PathBuf};
-        use std::sync::{Arc, atomic::AtomicI32, mpsc};
-        use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
-        use sunrise_protocol::{buf::Reader, packets::configuration::ClientInformation};
+        use sunrise_protocol::buf::Reader;
 
-        let root = std::env::var_os("SUNRISE_TEST_RESOURCES")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../.local/sunrise-client")
-                    .join(sunrise_core::VANILLA_VERSION)
-            });
-        with_game_at(root, |game| {
-            game.with_turn(|game, lp| {
-                game.build_registries();
-                lp.common.pl.player = None;
-                game.lan_host(
-                    lp,
-                    LanSettings {
-                        port: 0,
-                        guest_commands: true,
-                        force_game_mode: false,
-                    },
-                    NetConfig {
-                        listen: false,
-                        announce: false,
-                        ..NetConfig::loopback(0, "single-handoff".into(), 4)
-                    },
-                    HubConfig {
-                        default_game_mode: 0,
-                        guest_commands: true,
-                        force_game_mode: false,
-                        hardcore: false,
-                        view_distance: 2,
-                        simulation_distance: 2,
-                        dimension: "minecraft:overworld".into(),
-                        allow_flight: false,
-                        seed: 0,
-                        max_players: 4,
-                        integrated: false,
-                        levels: Default::default(),
-                        level_seeds: Default::default(),
-                    },
-                )
-                .unwrap();
-                let (tx, rx) = mpsc::channel();
-                let mut guest = Guest::new(
-                    Joined {
-                        conn: 1,
-                        uuid: 701,
-                        name: "Guest1".into(),
-                        properties: Vec::new(),
-                        info: ClientInformation::new(2),
-                        brand: "vanilla".into(),
-                        sender: PlayerSender::new(tx, Arc::default()),
-                        latency: Arc::new(AtomicI32::new(15)),
-                        address: "127.0.0.1:25565".parse().unwrap(),
-                        expected: false,
-                    },
-                    10_001,
-                    [0.5, 64.0, 0.5],
-                    2,
-                );
-                guest.dimension = "minecraft:overworld".into();
-                guest.placed = true;
-                guest.loaded = true;
-                guest.loading = false;
-                guest.load_timeout = 0;
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+        let (hub, rx_near, _rx_far) =
+            test_hub("SingleHandoff", vec!["minecraft:crit".into()], None);
+        let mut host = LanHost::for_test(hub);
+        host.hub.ticks = 601;
 
-                // Warm up one tick and drain initial join/sync traffic.
-                game.tick_server(lp, false).unwrap();
-                while rx.try_recv().is_ok() {}
+        let holding = sunrise_sim::lan::Holding::start();
+        send_hub_level_particles(
+            &host.hub,
+            &ServerParticle::simple(ParticleType::Crit),
+            [5.0, 64.0, 5.0],
+            [0.0; 3],
+            0.0,
+            1,
+        );
+        host.hub.end_tick();
+        assert!(
+            rx_near.try_recv().is_err(),
+            "held tick packets must not flush before handoff"
+        );
+        drop(holding);
 
-                // Queue a level-phase particle and arm Hub::end_tick's 601-tick latency update.
-                game.server.pending_particles.push(ServerQueuedParticle {
-                    dimension: "minecraft:overworld",
-                    particle: ServerParticle::simple(ParticleType::Crit),
-                    at: [1.0, 64.0, 1.0],
-                    spread: [0.0; 3],
-                    speed: [0.0; 3],
-                    count: 1,
-                    randomization: 0,
-                    except: None,
-                });
-                game.server.lan.as_mut().unwrap().hub.ticks = 600;
-
-                game.tick_server(lp, false).unwrap();
-
-                let mut handovers = Vec::new();
-                while let Ok(out) = rx.try_recv() {
-                    handovers.push(out);
-                }
-                assert_eq!(
-                    handovers.len(),
-                    1,
-                    "level-phase and end-phase output must arrive in one hand-over"
-                );
-                let Out::Packets(bodies) = handovers.pop().unwrap() else {
-                    panic!("expected one Out::Packets batch");
-                };
-                let decoded: Vec<C> = bodies
-                    .iter()
-                    .map(|body| {
-                        let mut r = Reader::new(body);
-                        let id = r.varint().unwrap();
-                        C::decode(id, r.rest()).unwrap()
-                    })
-                    .collect();
-                let particle_idx = decoded
-                    .iter()
-                    .position(|p| matches!(p, C::LevelParticles(_)))
-                    .expect("missing level-phase LevelParticles packet");
-                let end_phase_idx = decoded
-                    .iter()
-                    .position(|p| matches!(p, C::PlayerInfoUpdate(u) if u.actions == 16))
-                    .expect("missing end-phase PlayerInfoUpdate packet");
-                assert!(
-                    particle_idx < end_phase_idx,
-                    "level-phase particle ({particle_idx}) must precede end-phase packet ({end_phase_idx})"
-                );
-            });
-        });
+        let mut handovers = Vec::new();
+        while let Ok(out) = rx_near.try_recv() {
+            handovers.push(out);
+        }
+        assert_eq!(
+            handovers.len(),
+            1,
+            "level-phase and end-phase output must arrive in one hand-over"
+        );
+        let Out::Packets(bodies) = handovers.pop().unwrap() else {
+            panic!("expected one Out::Packets batch");
+        };
+        let decoded: Vec<C> = bodies
+            .iter()
+            .map(|body| {
+                let mut r = Reader::new(body);
+                let id = r.varint().unwrap();
+                C::decode(id, r.rest()).unwrap()
+            })
+            .collect();
+        let particle_idx = decoded
+            .iter()
+            .position(|p| matches!(p, C::LevelParticles(_)))
+            .expect("missing level-phase LevelParticles packet");
+        let end_phase_idx = decoded
+            .iter()
+            .position(|p| matches!(p, C::PlayerInfoUpdate(u) if u.actions == 16))
+            .expect("missing end-phase PlayerInfoUpdate packet");
+        assert!(
+            particle_idx < end_phase_idx,
+            "level-phase particle ({particle_idx}) must precede end-phase packet ({end_phase_idx})"
+        );
     }
 }

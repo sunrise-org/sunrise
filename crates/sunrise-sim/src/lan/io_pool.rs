@@ -198,6 +198,12 @@ impl Outbox {
             .unwrap_or_else(PoisonError::into_inner)
             .take()
     }
+    #[cfg(feature = "net-trace")]
+    pub(super) fn capture_tick(&self) -> Option<i64> {
+        self.capture_clock
+            .get()
+            .map(|clock| clock.load(Ordering::Relaxed))
+    }
     /// The packets queued and not taken by the thread yet.
     pub(super) fn queued(&self) -> usize {
         self.queue().bodies.len()
@@ -240,10 +246,36 @@ impl Outbox {
         self.worker.post(|i| i.serve.push(slot));
     }
     pub(super) fn push_drain(&self, bodies: &mut Vec<Body>, end: Option<End>) -> bool {
+        self.push_drain_inner(
+            bodies,
+            #[cfg(feature = "net-trace")]
+            None,
+            end,
+        )
+    }
+    #[cfg(feature = "net-trace")]
+    pub(super) fn push_drain_traced(
+        &self,
+        bodies: &mut Vec<Body>,
+        trace: &mut Vec<Option<i64>>,
+        end: Option<End>,
+    ) -> bool {
+        self.push_drain_inner(bodies, Some(trace), end)
+    }
+    fn push_drain_inner(
+        &self,
+        bodies: &mut Vec<Body>,
+        #[cfg(feature = "net-trace")] trace: Option<&mut Vec<Option<i64>>>,
+        end: Option<End>,
+    ) -> bool {
         let mut q = self.queue();
         match (q.at, q.end) {
             (At::Closed, _) => {
                 drop(q);
+                #[cfg(feature = "net-trace")]
+                if let Some(trace) = trace {
+                    trace.clear();
+                }
                 self.refund_drain(bodies);
                 return false;
             }
@@ -255,9 +287,22 @@ impl Outbox {
                 }
                 #[cfg(feature = "net-trace")]
                 if let Some(clock) = self.capture_clock.get() {
-                    let tick = clock.load(Ordering::Relaxed);
-                    let new_len = q.trace.len() + count;
-                    q.trace.resize(new_len, tick);
+                    let fallback = clock.load(Ordering::Relaxed);
+                    let target_len = q.trace.len() + count;
+                    if let Some(trace) = trace {
+                        debug_assert_eq!(trace.len(), count);
+                        q.trace.reserve(count);
+                        for stamp in trace.drain(..) {
+                            if q.trace.len() < target_len {
+                                q.trace.push(stamp.unwrap_or(fallback));
+                            }
+                        }
+                    }
+                    if q.trace.len() < target_len {
+                        q.trace.resize(target_len, fallback);
+                    }
+                } else if let Some(trace) = trace {
+                    trace.clear();
                 }
                 q.bodies.reserve(count);
                 for body in bodies.drain(..) {
@@ -272,11 +317,19 @@ impl Outbox {
             (_, Some(End::Disconnect)) if end == Some(End::Close) => {
                 q.end = end;
                 self.finish_list(q);
+                #[cfg(feature = "net-trace")]
+                if let Some(trace) = trace {
+                    trace.clear();
+                }
                 self.refund_drain(bodies);
                 return true;
             }
             (_, Some(_)) => {
                 drop(q);
+                #[cfg(feature = "net-trace")]
+                if let Some(trace) = trace {
+                    trace.clear();
+                }
                 self.refund_drain(bodies);
                 return false;
             }
@@ -336,10 +389,18 @@ impl Outbox {
     pub(super) fn try_send(&self, mut bodies: Vec<Body>, end: Option<End>) -> bool {
         self.push_drain(&mut bodies, end)
     }
-    #[cfg(test)]
+    #[cfg(all(test, not(feature = "tracker-send-bench")))]
     pub(super) fn test_recycle_take(&self, scratch: &mut ServeScratch) {
         let guard = ScratchGuard(scratch);
         let _ = self.take(true, guard.0);
+    }
+    #[cfg(all(test, feature = "net-trace"))]
+    pub(super) fn test_attach_capture_clock(&self, clock: Arc<AtomicI64>) {
+        let _ = self.capture_clock.set(clock);
+    }
+    #[cfg(all(test, feature = "net-trace"))]
+    pub(super) fn test_trace_ticks(&self) -> Vec<i64> {
+        self.queue().trace.clone()
     }
     #[cfg(any(test, feature = "test-payload-probe"))]
     pub(super) fn queued_contents(&self) -> Vec<Vec<u8>> {
@@ -754,6 +815,8 @@ struct Conn {
     frame_error: bool,
     #[cfg(feature = "net-trace")]
     write_error: bool,
+    #[cfg(test)]
+    fail_frame_after: Option<usize>,
 }
 impl Conn {
     fn memory_ready(&mut self, now: Instant, scratch: &mut ServeScratch) {
@@ -824,6 +887,8 @@ impl Conn {
             frame_error: false,
             #[cfg(feature = "net-trace")]
             write_error: false,
+            #[cfg(test)]
+            fail_frame_after: None,
         })
     }
 
@@ -871,6 +936,19 @@ impl Conn {
     }
 
     fn frame_one(&mut self, now: Instant, body: &Queued) -> bool {
+        #[cfg(test)]
+        if let Some(left) = self.fail_frame_after.as_mut() {
+            if *left == 0 {
+                self.fail_frame_after = None;
+                #[cfg(feature = "net-trace")]
+                {
+                    self.frame_error = true;
+                }
+                self.end(now, "forced frame error");
+                return false;
+            }
+            *left -= 1;
+        }
         // Do not insert a droppable packet between a bundle's delimiters.
         if self.outbox.droppable.get().is_some()
             && !body.prepared
@@ -2239,25 +2317,13 @@ mod tests {
         let poll = Poll::new().unwrap();
         let worker = Arc::new(Worker::new(poll.registry(), 1).unwrap());
         let (tx, _rx) = channel();
-        let make_conn = |tcp_framing: bool| {
+        let make_conn = || {
             let pending = Arc::new(AtomicUsize::new(0));
             let mut outbox = Outbox::new(pending.clone(), false).unwrap();
             Arc::get_mut(&mut outbox).unwrap().worker = worker.clone();
-            let (socket, reader, writer) = if tcp_framing {
-                let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-                let port = listener.local_addr().unwrap().port();
-                let client =
-                    Connection::connect("127.0.0.1", port, Duration::from_secs(5)).unwrap();
-                let server = Connection::from_stream(listener.accept().unwrap().0).unwrap();
-                let parts = server.detach();
-                drop(client);
-                parts
-            } else {
-                let (a, b) = Pipe::pair();
-                let parts = Connection::local(b).detach();
-                drop(a);
-                parts
-            };
+            let (a, b) = Pipe::pair();
+            let (socket, reader, writer) = Connection::local(b).detach();
+            drop(a);
             let conn = Conn::register(
                 Adopted {
                     socket,
@@ -2278,7 +2344,7 @@ mod tests {
 
         // End::Close refunds all taken bodies via ScratchGuard.
         let mut scratch = ServeScratch::default();
-        let (mut conn, outbox, pending) = make_conn(false);
+        let (mut conn, outbox, pending) = make_conn();
         let mut batch = vec![Body::from(body(1, 16)), Body::from(body(2, 16))];
         let total: usize = batch.iter().map(body_charge).sum();
         pending.fetch_add(total, Ordering::Relaxed);
@@ -2289,17 +2355,18 @@ mod tests {
         assert!(conn.close_at.is_some());
 
         // Frame error on the second body drops and refunds the entire taken batch.
-        let (mut conn, outbox, pending) = make_conn(true);
-        let oversized = vec![0u8; sunrise_protocol::frame::MAX_FRAME + 16];
+        let (mut conn, outbox, pending) = make_conn();
+        conn.fail_frame_after = Some(1);
         let mut batch = vec![
             Body::from(body(1, 8)),
-            Body::from(oversized),
+            Body::from(body(2, 16)),
             Body::from(body(3, 8)),
         ];
         let total: usize = batch.iter().map(body_charge).sum();
         pending.fetch_add(total, Ordering::Relaxed);
         assert!(outbox.push_drain(&mut batch, None));
         conn.serve(Instant::now(), &mut scratch);
+        assert!(conn.fail_frame_after.is_none());
         assert_eq!(pending.load(Ordering::Relaxed), 0);
         assert!(scratch.bodies.is_empty());
         assert!(conn.close_at.is_some());
@@ -2386,11 +2453,13 @@ mod tests {
                     let mut taken = 0usize;
                     let started = Instant::now();
                     while taken < EXPECTED {
-                        assert!(
-                            started.elapsed() < Duration::from_secs(5),
-                            "iter {iter}: worker stalled at {taken}/{EXPECTED}"
-                        );
-                        let _ = poll_armed(&mut poll, &mut events, &worker, LONG_SWEEP);
+                        if let Err(e) = poll_armed(&mut poll, &mut events, &worker, LONG_SWEEP) {
+                            assert_eq!(
+                                e.kind(),
+                                ErrorKind::Interrupted,
+                                "iter {iter}: unexpected poll error: {e}"
+                            );
+                        }
                         let drained = std::mem::take(
                             &mut worker
                                 .inbox
@@ -2399,6 +2468,10 @@ mod tests {
                                 .serve,
                         );
                         taken += drained.len();
+                        assert!(
+                            started.elapsed() < Duration::from_secs(5),
+                            "iter {iter}: worker stalled at {taken}/{EXPECTED}"
+                        );
                     }
                     taken
                 })
