@@ -110,7 +110,7 @@ Damage.get	port	crates/sunrise-assets/src/item_model.rs::Resolve::numeric	damage
 UseCycle.get	port	crates/sunrise-assets/src/item_model.rs::Resolve::numeric	remaining use ticks modulo the period
 UseDuration.get	port	crates/sunrise-assets/src/item_model.rs::Resolve::numeric	remaining or elapsed use ticks
 Charge.get	port	crates/sunrise-assets/src/item_model.rs::Resolve::select_value	none, arrow or rocket
-properties/select/ComponentContents.createType	skip:data		codec for a component-keyed select; Sunrise decodes select cases in item_model.rs
+properties/select/ComponentContents.createType	port	crates/sunrise-assets/src/component_codec.rs::canonicalize_component_json	gap: minor: normalizes common DataComponents codecs (text, books, signs, CMD, entity_data, equippable, consumable, food, fireworks, potions, enchantments, trim, instrument, painting/variant, IDs); remaining codecs (jukebox_playable bare holder #7890, containers/nested stacks, animal variant holders, profile, dyed_color, banner/pot/tool/weapon/combat, RGB float colors, non-CMD f32/default fields) still fall back to raw JSON equality
 ContextEntityType.get	port	crates/sunrise-assets/src/item_model.rs::Resolve::select_value	owner entity type
 properties/select/CustomModelDataProperty.get	port	crates/sunrise-assets/src/item_model.rs::Resolve::select_value	custom model data string
 ItemBlockState.get	port	crates/sunrise-assets/src/item_model.rs::Resolve::select_value	block state property of the stack
