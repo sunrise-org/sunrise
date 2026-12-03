@@ -508,7 +508,7 @@ impl Hooks for Opener {
         self.load_contexts.lock().unwrap().push((
             event.dimension.to_owned(),
             host.dimension().to_owned(),
-            host.level(event.dimension).unwrap().in_place(host),
+            host.level(event.dimension).unwrap().dimension_id() == host.dimension(),
         ));
     }
     fn level_unload(&self, _: &mut dyn mod_api::ServerHost, event: &mut LevelUnloadEvent<'_>) {
@@ -992,22 +992,17 @@ fn an_idle_level_aborts_an_abandoned_chunk_unload_transaction_before_it_closes()
                         game.enter_level(lp, Dim::Overworld).unwrap();
                         assert!(storage_transaction_open(game, lp));
 
+                        assert!(matches!(
+                            game.close_parked_level(lp, dim),
+                            Err(sunrise_gameplay::game::server_side::levels::CloseFailure::Busy)
+                        ));
+                        assert!(game.server.levels.0.is_parked(dim));
+                        game.abort_abandoned_transactions(lp, 0);
                         game.close_parked_level(lp, dim).unwrap();
                         assert!(!game.server.levels.0.is_parked(dim));
                         // `chunk_unload` runs after the abandoned frame is aborted; `level_unload` runs in its own frame.
                         assert_eq!(*open_frames.lock().unwrap(), [false, true]);
                         assert!(!storage_transaction_open(game, lp));
-                        assert_eq!(
-                            home.connection_group(
-                                &sunrise_gameplay::game::server_side::ServerAtRef {
-                                    g: game,
-                                    lp: &*lp
-                                },
-                                POS
-                            ),
-                            Ok(Some(10))
-                        );
-                        game.abort_abandoned_transactions(lp, 0);
                         assert_eq!(
                             home.connection_group(
                                 &sunrise_gameplay::game::server_side::ServerAtRef {

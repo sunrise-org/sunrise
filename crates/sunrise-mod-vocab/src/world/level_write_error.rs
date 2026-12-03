@@ -18,9 +18,10 @@ pub enum LevelWriteError {
     InvalidStack(StackWriteError),
     /// The source position is unloaded or does not hold a dispenser.
     InvalidDispenser,
-    /// The operation cannot run inside a Host transaction: it needs to switch to a parked
-    /// level or complete a wither pattern.
+    /// The operation cannot run inside a Host transaction: it completes a wither pattern.
     InTransaction,
+    /// An open transaction holds state the operation could touch; nothing changed.
+    Unsettled,
 }
 impl From<LevelReadError> for LevelWriteError {
     fn from(error: LevelReadError) -> Self {

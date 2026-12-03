@@ -545,12 +545,11 @@ impl crate::game::ServerGame<'_> {
         value: &str,
         flags: BlockUpdateFlags,
     ) -> Result<bool, LevelWriteError> {
-        self.with_server_level_mut(
+        self.in_handle_level(
             lp,
             level,
             LevelWriteError::Unavailable,
             LevelWriteError::Stale,
-            Some(LevelWriteError::InTransaction),
             |game, lp| {
                 if !game.native_level_write_position(lp, level, pos)? {
                     return Ok(false);
@@ -678,14 +677,31 @@ impl crate::game::ServerGame<'_> {
             .try_for_each(visit)
     }
 
-    /// Destroy a block in the level in place (`Level.destroyBlock`), optionally dropping
+    /// Destroy a block in the level `level` names (`Level.destroyBlock`), optionally dropping
     /// resources with `tool` (None is an empty hand). With `collect`, return the dropped
     /// stacks without spawning their item entities; otherwise return an empty list after
     /// spawning them. The one level drop path runs loot, block-drop hooks and experience
     /// once, in vanilla's random order. `drop` false suppresses resources entirely.
-    /// None means nothing broke: air, a refused write, a stale handle, a client, an
-    /// unloaded/out-of-height position, or a parked level.
+    /// None means nothing broke: air, a refused write, a stale handle, a client, or an
+    /// unloaded/out-of-height position. Inside an open transaction the write is journaled.
     pub fn level_destroy_block(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        level: LevelRef,
+        pos: [i32; 3],
+        drop: bool,
+        tool: Option<&ItemStack>,
+        breaker: Option<EntityRef>,
+        collect: bool,
+    ) -> Option<Vec<ItemStack>> {
+        self.in_handle_level(lp, level, (), (), |game, lp| {
+            Ok(game.destroy_block_now(lp, level, pos, drop, tool, breaker, collect))
+        })
+        .ok()
+        .flatten()
+    }
+
+    fn destroy_block_now(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
@@ -845,17 +861,30 @@ impl crate::game::ServerGame<'_> {
     }
     /// Apply bone meal to the block at `pos` as a dispenser does (`BoneMealItem.growCrop`, then
     /// `growWaterPlant`): the mods' `bonemeal` hook first, level event 1505 when something grew.
-    /// False for a refused write, a stale or parked handle, a client, and a block that did not
-    /// grow.
+    /// False for a refused write, a stale handle, a client, a block that did not grow, and an
+    /// open transaction that holds state the growth could touch (it runs at once).
     pub fn level_bone_meal(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> bool {
-        if !self.native_level_write_allowed(lp, level, pos)
-            || lp.common.lv.dim().key() != level.dimension()
-        {
+        self.in_handle_level(lp, level, (), (), |game, lp| {
+            if game.common.transactions.overlaps(lp.common.lv.dim()) {
+                return Err(());
+            }
+            Ok(game.while_suspended(lp, |game, lp| game.bone_meal_now(lp, level, pos)))
+        })
+        .unwrap_or(false)
+    }
+
+    fn bone_meal_now(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        level: LevelRef,
+        pos: [i32; 3],
+    ) -> bool {
+        if !self.native_level_write_allowed(lp, level, pos) {
             return false;
         }
         let at = sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]);

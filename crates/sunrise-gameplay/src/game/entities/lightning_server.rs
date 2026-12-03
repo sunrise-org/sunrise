@@ -138,6 +138,7 @@ impl crate::game::ServerGame<'_> {
             .pl
             .player
             .as_ref()
+            .filter(|_| self.acting_in_level_in_place(lp))
             .filter(|p| !p.health.dead_or_dying())
             .map(|p| {
                 [
@@ -154,6 +155,7 @@ impl crate::game::ServerGame<'_> {
             candidates.push(p);
         }
         if !candidates.is_empty() {
+            self.journal_level_random(lp);
             let i = lp
                 .common
                 .lv
@@ -1168,6 +1170,8 @@ impl crate::game::ServerGame<'_> {
 }
 
 use sunrise_gameplay_common::game::GameGameExt1 as _;
+
+use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 
 use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 

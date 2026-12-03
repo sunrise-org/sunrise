@@ -14,7 +14,7 @@ impl ServerGame<'_> {
     /// interaction)` would: `explosion_start` (which may cancel it), `explosion_detonate` with the
     /// positions, then the blast's block step on those left. Positions in chunks that aren't
     /// loaded, or outside the level's height, are skipped and not counted. The number of blocks
-    /// destroyed.
+    /// destroyed. Refused with `Unsettled` while an open transaction holds state it could touch.
     pub(in crate::game) fn level_explosion_destroy_blocks(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -29,9 +29,40 @@ impl ServerGame<'_> {
         if !(center.iter().all(|v| v.is_finite()) && radius.is_finite()) {
             return Err(ExplosionDestroyError::InvalidBlast);
         }
-        if !self.level_in_place(lp, level) {
-            return Err(ExplosionDestroyError::Unavailable);
-        }
+        self.in_handle_level(
+            lp,
+            level,
+            ExplosionDestroyError::Unavailable,
+            ExplosionDestroyError::Unavailable,
+            |game, lp| {
+                if game.common.transactions.overlaps(lp.common.lv.dim()) {
+                    return Err(ExplosionDestroyError::Unsettled);
+                }
+                game.while_suspended(lp, |game, lp| {
+                    game.destroy_blocks_as_blast(
+                        lp,
+                        positions,
+                        source,
+                        center,
+                        radius,
+                        fire,
+                        interaction,
+                    )
+                })
+            },
+        )
+    }
+
+    fn destroy_blocks_as_blast(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        positions: &[[i32; 3]],
+        source: Option<EntityRef>,
+        center: [f64; 3],
+        radius: f32,
+        fire: bool,
+        interaction: ExplosionInteraction,
+    ) -> Result<u32, ExplosionDestroyError> {
         let source = match source {
             Some(entity) => Some(
                 self.native_explosion_source(lp, entity)
@@ -114,4 +145,4 @@ impl ServerGame<'_> {
     }
 }
 
-use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;
+use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;

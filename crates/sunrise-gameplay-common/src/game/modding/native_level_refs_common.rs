@@ -186,7 +186,7 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.native_level_world_result(lp, level).ok()
     }
 
-    /// The single residency boundary for typed server-level reads.
+    /// The single residency boundary for typed server-level reads: the handle's installed or parked level, as `handle_parts` names it.
     fn native_level_world_result<'__loan>(
         &'__loan self,
         lp: &'__loan crate::game::Turn<Self::TurnSide>,
@@ -195,20 +195,9 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     where
         '__sg: '__loan,
     {
-        if !self.is_logical_server() {
-            return Err(mod_api::LevelReadError::Unavailable);
-        }
-        if !self.level_handle_current(lp, level) {
-            return Err(mod_api::LevelReadError::Stale);
-        }
-        if level.dimension() == lp.common.lv.dim().key() {
-            return Ok(&lp.common.lv.world);
-        }
-        <Self::State as crate::game::side_ops::world::SideOps>::side_parked_world(
-            self.side_state(),
-            level.dimension_id(),
+        <Self::State as crate::game::side_ops::world::SideOps>::side_level_world_result(
+            lp, self, level,
         )
-        .ok_or(mod_api::LevelReadError::Stale)
     }
 
     /// The world a handle names for a read that works on both sides: the
@@ -340,11 +329,11 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         at: mod_api::BlockSide,
         visit: &mut dyn FnMut(&dyn mod_api::LevelHost, mod_api::BlockCapabilitySite),
     ) -> Result<(), mod_api::LevelReadError> {
-        if !self.level_in_place(lp, at.level) {
+        if !self.is_logical_server() {
             return Err(mod_api::LevelReadError::Unavailable);
         }
-        let view =
-            super::native_level_signals::ReadLevel::new(lp, self, at.level, &lp.common.lv.world);
+        let world = self.native_level_world_result(lp, at.level)?;
+        let view = super::native_level_signals::ReadLevel::new(lp, self, at.level, world);
         let Some(site) = view.capability_site(at) else {
             return Err(mod_api::LevelReadError::Unavailable);
         };
@@ -404,17 +393,6 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             .properties
             .get(key)
             .map(String::as_str)
-    }
-
-    /// Whether this is the level in place: the one the server ticks now, whose block entities
-    /// the game's own capabilities read and write and whose capabilities
-    /// `LevelRef::capability` looks up. False for a level parked while the server ticks
-    /// another (its blocks can still be read), for a handle of an earlier open, and on a
-    /// client.
-    fn level_in_place(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> bool {
-        self.is_logical_server()
-            && self.level_handle_current(lp, level)
-            && lp.common.lv.dim().key() == level.dimension()
     }
 
     /// Whether `pos` is inside the world's height and its chunk is loaded

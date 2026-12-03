@@ -166,6 +166,7 @@ impl ServerGame<'_> {
                 )
             }
         };
+        self.journal_block_loot_random(lp);
         // ContainerEntity unpacks the table even when some vehicle slots are taken.
         // LootTable.fill chooses only the free slots.
         let table = pending.table_id();

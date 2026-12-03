@@ -99,7 +99,7 @@ impl EntityRef {
     /// (`()` for [`ENTITY_ITEMS`], the side asked about for [`ENTITY_AUTOMATION`],
     /// [`ENTITY_ENERGY`] and [`ENTITY_FLUIDS`]): the first provider to answer, of those mods registered for its type
     /// `before_game`, the game's own, and the mods' others, each in registration order. None for
-    /// a stale handle and for an entity outside the level in place: no provider is asked for one.
+    /// a stale handle: no provider is asked for one. It answers in any open level, parked or not.
     /// Disabled mods' providers are skipped until their mod is re-enabled.
     pub fn capability<T: ?Sized + 'static, C: Copy + 'static>(
         self,
@@ -107,9 +107,7 @@ impl EntityRef {
         key: &EntityCapabilityKey<T, C>,
         context: C,
     ) -> Option<Capability<T>> {
-        if !self.level(host)?.in_place(host) {
-            return None;
-        }
+        self.level(host)?;
         let Some(providers) = crate::entity_providers(key, host, self, context) else {
             return key.default.and_then(|default| {
                 default(host, self, context).map(|handler| Capability {
@@ -129,10 +127,10 @@ impl EntityRef {
     }
 }
 
-/// Whether `entity` is still there, in the level in place: a handler kept past the entity's
+/// Whether `entity` is still there, in an open level: a handler kept past the entity's
 /// removal or its world's close reaches nothing, as a new lookup would answer none.
 fn live(host: &dyn Host, entity: EntityRef) -> bool {
-    entity.level(host).is_some_and(|level| level.in_place(host))
+    entity.level(host).is_some()
 }
 
 /// The game's own [`ENTITY_ITEMS`] for a container entity: its `size` slots, each an

@@ -35,7 +35,7 @@ use std::{cell::RefCell, fmt};
 /// Reads take `&dyn Host` and lend a value from a snapshot. Edits take `&mut dyn ServerHost`, run in
 /// their own nested transaction and store the new value only when the closure returns.
 /// Every call first checks that `self.state_key()` belongs to the active installation and
-/// that `entity` is still the block entity it named, in the level this host is in: a
+/// that `entity` is still the block entity it named, in the level its handle names: a
 /// replaced, removed or unloaded one refuses with [`PartStateError::Stale`]. A block entity
 /// out of the world for its own tick still answers, through
 /// [`BlockEntitiesHost::block_entity_identity`].
@@ -157,9 +157,6 @@ fn read_block_state_in<T: Send + Sync + 'static, R>(
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PartStateError {
-    /// The handle names a block entity or an entity of another level than the one this host
-    /// is in.
-    OtherLevel,
     /// The holder was removed, replaced or unloaded, or its world closed: get a fresh
     /// handle. A reloaded holder keeps its saved value under a new handle. An entity that
     /// changed level without a player riding it is rebuilt under a new id, and its state goes
@@ -195,7 +192,6 @@ pub enum PartStateError {
 impl fmt::Display for PartStateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::OtherLevel => f.write_str("the holder is in another level than this host"),
             Self::Stale => f.write_str("the holder was removed, replaced, unloaded or moved"),
             Self::HolderBusy => f.write_str("the entity is out of its level for its own tick"),
             Self::Reentrant => f.write_str("this holder's state is already being edited"),
@@ -398,8 +394,8 @@ pub fn part_state_matches_registration(
 /// A holder Part state is kept on: a scoped handle that a call checks against the host before
 /// it reaches the holder's attachment map. Sealed: the game decides which holders keep it.
 pub trait PartStateHolder: Copy + PartialEq + private::Sealed + 'static {
-    /// Checks the handle against this host's level and the holder it names now, and gives the
-    /// level-relative holder its value is stored under.
+    /// Checks the handle against the holder it names now, and gives the level-relative holder
+    /// its value is stored under.
     // hidden: the Part state core's own step; mods call `state` and `edit_state`
     #[doc(hidden)]
     fn part_state_holder(self, host: &dyn Host) -> Result<Holder, PartStateError>;
@@ -417,9 +413,6 @@ mod private {
 
 impl PartStateHolder for BlockEntityRef {
     fn part_state_holder(self, host: &dyn Host) -> Result<Holder, PartStateError> {
-        if host.level(host.dimension()) != Some(self.level) {
-            return Err(PartStateError::OtherLevel);
-        }
         if host.block_entity_identity(self.level, self.position) != Some(self) {
             return Err(PartStateError::Stale);
         }

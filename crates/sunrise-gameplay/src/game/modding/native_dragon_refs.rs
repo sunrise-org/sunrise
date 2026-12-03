@@ -125,13 +125,22 @@ impl crate::game::ServerGame<'_> {
             && lp.common.lv.dim().key() == level.dimension()
     }
 
-    /// `EnderDragonFight.tryRespawn`. True when a respawn started.
+    /// `EnderDragonFight.tryRespawn`. True when a respawn started; false while an open
+    /// transaction holds state it could touch, since the respawn runs at once.
     pub(in crate::game) fn level_dragon_fight_try_respawn(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
     ) -> bool {
-        self.native_fight_write_allowed(lp, level) && self.try_respawn(lp)
+        self.in_handle_level(lp, level, (), (), |game, lp| {
+            if game.common.transactions.overlaps(lp.common.lv.dim()) {
+                return Err(());
+            }
+            Ok(game.while_suspended(lp, |game, lp| {
+                game.native_fight_write_allowed(lp, level) && game.try_respawn(lp)
+            }))
+        })
+        .unwrap_or(false)
     }
 
     /// `EnderDragonFight.resetSpikeCrystals`.
@@ -230,3 +239,4 @@ impl crate::game::ServerGame<'_> {
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt5 as _;
+use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;

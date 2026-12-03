@@ -1329,10 +1329,14 @@ impl crate::game::ServerGame<'_> {
             let mut viewed: Vec<(usize, Pos)> = Vec::new();
             if let Some(host) = self.server.lan.as_ref() {
                 for (index, journal) in journals.iter().enumerate() {
+                    let dim = journal.key.dim.id();
                     let touched = journal.block_entities.keys().copied();
                     for pos in touched.chain(journal.slots.keys().map(|&(pos, _)| pos)) {
-                        if super::slot_changes::block_menu_viewed(&host.hub.guests, pos)
-                            && !viewed.contains(&(index, pos))
+                        if super::slot_changes::block_menu_viewed(
+                            &host.hub.guests,
+                            |g| g.placed_in(dim),
+                            pos,
+                        ) && !viewed.contains(&(index, pos))
                         {
                             viewed.push((index, pos));
                         }
@@ -1474,6 +1478,17 @@ impl crate::game::ServerGame<'_> {
             if now != was {
                 world.record_stored_write(pos, was, now, false, &watched);
             }
+        }
+        for at in journal.light_pending.drain(..) {
+            if let Some(&i) = world.light_checks.get(&at)
+                && world.light_edits.get(i).is_some_and(|edit| edit.0 == at)
+            {
+                continue;
+            }
+            let index = world.light_edits.len();
+            world.light_checks.insert(at, index);
+            let state = world.block(at.0, at.1, at.2).0;
+            world.light_edits.push((at, state, state));
         }
         run
     }
@@ -2494,7 +2509,6 @@ impl crate::game::ServerGame<'_> {
             After::BackedMenuClick(conn, uuid, menu, window) => {
                 self.publish_backed_menu_click(lp, conn, uuid, menu, window);
             }
-            After::Capabilities(pos) => lp.common.lv.world.capability_generations.invalidate(pos),
             After::BreakProgress(breaker, pos, progress) => {
                 self.server_destroy_block_progress(lp, breaker, pos, progress);
             }

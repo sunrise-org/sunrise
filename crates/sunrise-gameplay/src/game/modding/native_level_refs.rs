@@ -16,6 +16,7 @@ use sunrise_gameplay_common::game::native_level_refs_common::{block_pos, horizon
 use sunrise_gameplay_common::game::native_level_signals::ReadLevel;
 use sunrise_gameplay_common::game::native_state_shapes::NativeStateShapesGameExt1 as _;
 use sunrise_gameplay_common::game::side_ops::world::SideOps as _;
+use sunrise_gameplay_common::game::transactions::LevelKey;
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk_streamer::ChunkStreamer;
 use sunrise_level::world::World;
@@ -118,40 +119,22 @@ impl<'g> ServerGame<'g> {
         world.water_tickets.unload_chunk(chunk);
     }
 
-    /// Run an operation in the named open server level. Operations that already use
-    /// the level's own journal may cross levels even while another transaction is open.
-    pub(in crate::game) fn with_server_level_mut<R, E>(
+    /// Runs `f` with `level` installed (switching only when it is parked); no transaction refusal: writes journal under the target's key.
+    pub(in crate::game) fn in_handle_level<R, E>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         unavailable: E,
         stale: E,
-        in_transaction: Option<E>,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> Result<R, E>,
     ) -> Result<R, E> {
-        if !self.common.is_logical_server() {
-            return Err(unavailable);
-        }
-        if !self.server_level_handle_current(lp, level) {
-            return Err(stale);
-        }
-        if level.dimension() == lp.common.lv.dim().key() {
-            return f(self, lp);
-        }
-        let Some(dim) = self
-            .server
-            .levels
-            .0
-            .parked_dims()
-            .into_iter()
-            .find(|dim| dim.key() == level.dimension())
-        else {
-            return Err(stale);
+        let dim = match self.handle_dim(lp, level) {
+            Ok(dim) => dim,
+            Err(LevelReadError::Unavailable) => return Err(unavailable),
+            Err(_) => return Err(stale),
         };
-        if let Some(in_transaction) = in_transaction
-            && !self.common.transactions.is_empty()
-        {
-            return Err(in_transaction);
+        if dim == lp.common.lv.dim() {
+            return f(self, lp);
         }
         let Some(level_id) = LevelId::loaded(lp, self, dim) else {
             return Err(unavailable);
@@ -637,6 +620,13 @@ impl<'g> ServerGame<'g> {
                     .0
                     .closed_shell
                     .is_some_and(|shell| level.dimension() == shell.key()))
+            && (!self.common.is_logical_server()
+                || self
+                    .server
+                    .levels
+                    .0
+                    .incarnation(super::Dim::from_key(level.dimension()))
+                    .is_some())
     }
 
     pub(in crate::game) fn level_handle_current(
@@ -731,25 +721,20 @@ impl<'g> ServerGame<'g> {
             particle,
         ))
     }
-    /// `f` over the game's own `SignalGetter` for the level in place, as the level's blocks
-    /// and mods' parts answer it; `None` for another level, a stale handle or a client.
-    /// A shared borrow also lends Parts their restricted read-only level host. Comparator
-    /// outputs and moving-piston state come from this level's live tick state.
+    /// `f` over the game's own `SignalGetter` for the handle's level, installed or parked; `None` for a stale handle or a client.
     fn native_level_signals<R>(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         f: impl FnOnce(&sunrise_world::level::Signals<'_, ReadLevel<'_, 'g, ServerGame<'g>>>) -> R,
     ) -> Option<R> {
-        if !self.level_in_place(lp, level) {
-            return None;
-        }
-        let view = ReadLevel::new(lp, self, level, &lp.common.lv.world);
+        let parts = self.handle_parts(lp, level).ok()?;
+        let view = ReadLevel::new(lp, self, level, &parts.common.world);
         Some(f(&self
             .common
             .res
             .behaviours()
-            .signals(&view, &lp.common.lv.block_ticks)))
+            .signals(&view, &parts.common.block_ticks)))
     }
     /// How strongly the block at `pos` powers the block on its `direction` side, power it
     /// conducts included (`SignalGetter.getSignal(pos, direction)`, as a block reads its
@@ -812,21 +797,44 @@ impl<'g> ServerGame<'g> {
     /// update asks a `dynamic_light` block's parts again (`ask_edited_light_emission`) and
     /// relights the cell, which `LightTables::differs` lets through for such a state set to
     /// itself. A check already queued there since the last ask queues nothing, as vanilla's
-    /// queue is a set. False off the level in place, for a stale handle, and for a position
-    /// that isn't loaded.
+    /// queue is a set. A position an open frame journaled is queued at commit and dropped on
+    /// abort. False for a stale handle and for a position that isn't loaded.
     pub fn level_check_light(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> bool {
-        if !self.native_level_write_allowed(lp, level, pos)
-            || lp.common.lv.dim().key() != level.dimension()
+        let Ok(parts) = self.handle_parts(lp, level) else {
+            return false;
+        };
+        let world = &parts.common.world;
+        if world.carrier_fences.locks_cell(&pos)
+            || !world.loaded(pos[0], pos[2])
+            || !world.shape.contains_y(pos[1])
         {
             return false;
         }
-        self.common.queue_light_check(&mut lp.common, pos);
-        true
+        self.in_handle_level(lp, level, (), (), |game, lp| {
+            let at = (pos[0], pos[1], pos[2]);
+            let key = LevelKey::of(&lp.common.lv);
+            let journal = game
+                .common
+                .transactions
+                .last_mut()
+                .and_then(|frame| frame.levels.get_mut(key))
+                .filter(|journal| {
+                    journal.blocks.contains_key(&at) || journal.block_entities.contains_key(&at)
+                });
+            match journal {
+                Some(journal) => {
+                    journal.light_pending.insert(at);
+                }
+                None => game.common.queue_light_check(&mut lp.common, pos),
+            }
+            Ok(())
+        })
+        .is_ok()
     }
     /// The capability generation at `pos`, in an active or parked level. None for a stale
     /// handle, a client, an unloaded position and one outside build height.
@@ -840,28 +848,24 @@ impl<'g> ServerGame<'g> {
         (world.loaded(x, z) && world.shape.contains_y(y))
             .then(|| world.capability_generations.get((x, y, z)))
     }
-    /// Moves the capability generation at `pos` on, at the root commit inside a transaction.
-    /// False off the level in place, for a stale handle, on a client and for a position that
-    /// isn't loaded.
+    /// Moves the capability generation at `pos` on at once, inside a transaction too. False for a stale handle, on a client and for a position that isn't loaded.
     pub(in crate::game) fn level_invalidate_capabilities(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         [x, y, z]: [i32; 3],
     ) -> bool {
-        if !self.level_in_place(lp, level)
-            || !lp.common.lv.world.loaded(x, z)
-            || !lp.common.lv.world.shape.contains_y(y)
-        {
+        let Ok(parts) = self.handle_parts_mut(lp, level) else {
+            return false;
+        };
+        let world = &mut parts.common.world;
+        if !world.loaded(x, z) || !world.shape.contains_y(y) {
             return false;
         }
-        self.after_commit(
-            lp,
-            sunrise_gameplay_common::game::transactions::After::Capabilities((x, y, z)),
-        );
+        world.capability_generations.invalidate((x, y, z));
         true
     }
-    /// Register a push-invalidated `(pos_valid, session_valid)` flag pair for a `BlockCapabilityCache` at `at`, when its level is open, in place and loaded.
+    /// Register a push-invalidated `(pos_valid, session_valid)` flag pair for a `BlockCapabilityCache` at `at` on the handle's own world, when its level is open and the position loaded; inside a frame the flag is also armed on it.
     pub(in crate::game) fn level_register_capability_listener(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -871,22 +875,20 @@ impl<'g> ServerGame<'g> {
         std::sync::Arc<std::sync::atomic::AtomicBool>,
     )> {
         let [x, y, z] = at.pos;
-        let parts = self.handle_parts(lp, at.level).ok()?;
-        // A parked level answers no lookup yet, so a listener armed there would keep that miss once it returns.
-        if parts.dim != lp.common.lv.dim()
-            || !parts.common.world.loaded(x, z)
-            || !parts.common.world.shape.contains_y(y)
-        {
-            return None;
-        }
         let pos = (x, y, z);
         let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
         let parts = self.handle_parts_mut(lp, at.level).ok()?;
         let world = &mut parts.common.world;
+        if !world.loaded(x, z) || !world.shape.contains_y(y) {
+            return None;
+        }
         world.capability_generations.register_listener(pos, &flag);
         world
             .block_entities
             .register_capability_listener(pos, &flag);
+        if let Some(frame) = self.common.transactions.last_mut() {
+            frame.armed_caches.push(flag.clone());
+        }
         Some((flag, self.common.native_lifecycle.session_retired_flag()))
     }
     /// `LivingEntity.hasLineOfSight`'s clip between two points (collider shapes, no fluids):
@@ -1030,62 +1032,67 @@ impl<'g> ServerGame<'g> {
             .request_save(super::Dim::from_id(level.dimension_id()));
         true
     }
-    /// The due tick path for the block at `pos` now (`Behaviours::due_block_tick`). False for
-    /// a refused write, a stale or parked handle, a client and an unloaded or out-of-height
-    /// position.
+    /// Irrevocable: runs at once; refused with `false` while an open transaction holds state it could touch. The due tick path for the block at `pos` now (`Behaviours::due_block_tick`). False too for a stale handle, a client and an unloaded or out-of-height position.
     pub(in crate::game) fn level_block_tick(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> bool {
-        if !self.native_level_tick_allowed(lp, level, pos) {
-            return false;
-        }
         let at = block_pos(pos);
-        self.with_level(lp, |b, level, ticks| b.due_block_tick(level, ticks, at));
-        let _ = self.server_process_level_events(lp);
-        true
+        self.native_irrevocable_tick(lp, level, pos, |b, level, ticks| {
+            b.due_block_tick(level, ticks, at)
+        })
     }
-    /// The flow step of the fluid at `pos` now (`Behaviours::scheduled_fluid_tick`, the body of
-    /// a due fluid tick). False as for `level_block_tick`.
+    /// Irrevocable: runs at once; refused with `false` while an open transaction holds state it could touch. The flow step of the fluid at `pos` now (`Behaviours::scheduled_fluid_tick`, the body of a due fluid tick). False as for `level_block_tick`.
     pub(in crate::game) fn level_fluid_tick(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> bool {
-        if !self.native_level_tick_allowed(lp, level, pos) {
-            return false;
-        }
         let at = block_pos(pos);
-        self.with_level(lp, |b, level, ticks| {
+        self.native_irrevocable_tick(lp, level, pos, |b, level, ticks| {
             b.scheduled_fluid_tick(level, ticks, at)
-        });
-        let _ = self.server_process_level_events(lp);
-        true
+        })
     }
-    /// Whether a mod may queue a tick at `pos` of the level in place: `Err` for a stale handle, a
-    /// client or another level; false for a cell a carrier transfer holds, as for every mod
-    /// write. Neither the height nor residency is checked here: `LevelTicks.schedule` needs only
-    /// the chunk's tick container, which the queue checks.
+    /// Runs `tick` in the handle's level, entered when it is parked, with every open frame suspended; false when a frame overlaps it.
+    fn native_irrevocable_tick<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        level: LevelRef,
+        pos: [i32; 3],
+        tick: impl FnOnce(
+            &sunrise_world::level::Behaviours,
+            &mut sunrise_gameplay_common::game::GameLevel<'_>,
+            &mut sunrise_world::level::Ticks,
+        ) -> R,
+    ) -> bool {
+        self.in_handle_level(lp, level, (), (), |game, lp| {
+            if !game.native_level_tick_allowed(lp, pos)
+                || game.common.transactions.overlaps(lp.common.lv.dim())
+            {
+                return Err(());
+            }
+            game.while_suspended(lp, |game, lp| {
+                game.with_level(lp, |b, level, ticks| tick(b, level, ticks));
+                let _ = game.server_process_level_events(lp);
+            });
+            Ok(())
+        })
+        .is_ok()
+    }
+    /// Whether a mod may queue a tick at `pos` of the handle's level: `Err` for a stale handle or a client; false for a cell a carrier transfer holds, as for every mod write. Neither the height nor residency is checked here: `LevelTicks.schedule` needs only the chunk's tick container, which the queue checks.
     fn level_tick_position(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Result<bool, mod_api::LevelWriteError> {
-        self.native_level_world_result(lp, level)?;
-        if lp.common.lv.dim().key() != level.dimension() {
-            return Err(mod_api::LevelWriteError::Unavailable);
-        }
-        Ok(!lp.common.lv.world.carrier_fences.locks_cell(&pos))
+        let parts = self.handle_parts(lp, level)?;
+        Ok(!parts.common.world.carrier_fences.locks_cell(&pos))
     }
-    /// `ScheduledTickAccess.scheduleTick(pos, block, delay, priority)` (which `LevelAccessor`
-    /// inherits) in the level in place: the queue a due tick runs from, through
-    /// `api_values::schedule_block_tick`, the call the in-line hosts'
-    /// `schedule_block_tick_with_priority` makes. Inside a transaction the tick is queued at
-    /// commit, its delay counted from there.
+    /// `ScheduledTickAccess.scheduleTick(pos, block, delay, priority)` in the handle's level, installed or parked: inside a transaction the tick is queued at commit, else at once. Its delay counts from publication on the installed clock.
     pub(in crate::game) fn level_schedule_block_tick(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1099,25 +1106,33 @@ impl<'g> ServerGame<'g> {
         if !self.level_tick_position(lp, level, pos)? {
             return Ok(false);
         }
-        if let Some(mut host) = super::journal_level_write::JournalLevelWrite::new(lp, self, level)
+        if let Some(queued) =
+            super::journal_level_write::JournalLevelWrite::open(lp, self, level, |host| {
+                host.schedule_block_tick_with_priority(pos, block, delay, priority)
+            })
         {
-            return Ok(host.schedule_block_tick_with_priority(pos, block, delay, priority));
+            return Ok(queued);
         }
-        let time = self.level_data.game_time;
-        Ok(
+        let time = self.common.level_data.game_time;
+        let behaviours = self.common.res.behaviours();
+        let parts = self
+            .server
+            .levels
+            .0
+            .parts_mut(lp, super::Dim::from_key(level.dimension()));
+        Ok(parts.is_some_and(|parts| {
             sunrise_gameplay_common::game::api_values::schedule_block_tick(
-                &mut lp.common.lv.block_ticks,
-                self.common.res.behaviours(),
+                &mut parts.common.block_ticks,
+                behaviours,
                 time,
                 pos,
                 block,
                 delay,
                 priority,
-            ),
-        )
+            )
+        }))
     }
-    /// `ScheduledTickAccess.scheduleTick(pos, fluid, delay, priority)` in the level in place, as
-    /// `level_schedule_block_tick`.
+    /// `ScheduledTickAccess.scheduleTick(pos, fluid, delay, priority)` in the handle's level, as `level_schedule_block_tick`.
     pub(in crate::game) fn level_schedule_fluid_tick(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1135,66 +1150,61 @@ impl<'g> ServerGame<'g> {
         else {
             return Ok(false);
         };
-        if let Some(mut host) = super::journal_level_write::JournalLevelWrite::new(lp, self, level)
+        if let Some(queued) =
+            super::journal_level_write::JournalLevelWrite::open(lp, self, level, |host| {
+                host.schedule_fluid_kind_tick(pos, kind, delay, priority)
+            })
         {
-            return Ok(host.schedule_fluid_kind_tick(pos, kind, delay, priority));
+            return Ok(queued);
         }
-        let time = self.level_data.game_time;
-        Ok(
+        let time = self.common.level_data.game_time;
+        let parts = self
+            .server
+            .levels
+            .0
+            .parts_mut(lp, super::Dim::from_key(level.dimension()));
+        Ok(parts.is_some_and(|parts| {
             sunrise_gameplay_common::game::api_values::schedule_fluid_tick(
-                &mut lp.common.lv.block_ticks,
+                &mut parts.common.block_ticks,
                 time,
                 pos,
                 kind,
                 delay,
                 priority,
-            ),
-        )
+            )
+        }))
     }
-    /// `tickChunk`'s random tick of `pos` now (`Behaviours::random_tick`). False as for
-    /// `level_block_tick`.
+    /// Irrevocable: runs at once; refused with `false` while an open transaction holds state it could touch. `tickChunk`'s random tick of `pos` now (`Behaviours::random_tick`). False as for `level_block_tick`.
     pub(in crate::game) fn level_block_random_tick(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> bool {
-        if !self.native_level_tick_allowed(lp, level, pos) {
-            return false;
-        }
         let at = block_pos(pos);
-        self.with_level(lp, |b, level, ticks| b.random_tick(level, ticks, at));
-        let _ = self.server_process_level_events(lp);
-        true
+        self.native_irrevocable_tick(lp, level, pos, |b, level, ticks| {
+            b.random_tick(level, ticks, at)
+        })
     }
-    /// Whether a tick may run at `pos`: a current handle of the level in place on the server,
-    /// a loaded position inside the build height.
+    /// Whether a tick may run at `pos` of the installed level: a loaded position inside the build height.
     fn native_level_tick_allowed(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-        level: LevelRef,
         pos: [i32; 3],
     ) -> bool {
-        self.native_world_data_allowed(lp, level)
-            && lp.common.lv.dim().key() == level.dimension()
-            && lp.common.lv.world.loaded(pos[0], pos[2])
-            && lp.common.lv.world.shape.contains_y(pos[1])
+        lp.common.lv.world.loaded(pos[0], pos[2]) && lp.common.lv.world.shape.contains_y(pos[1])
     }
-    /// `ServerLevel.findLightningTargetAround` (`lightning_target`) for the column at `pos`,
-    /// in the level in place. None for another level, a stale handle, a client and an
-    /// unloaded column.
+    /// `ServerLevel.findLightningTargetAround` (`lightning_target`) for the column at `pos` of the handle's level. None for a stale handle, a client and an unloaded column.
     pub(in crate::game) fn level_lightning_target(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<[i32; 3]> {
-        if !self.native_world_data_allowed(lp, level)
-            || lp.common.lv.dim().key() != level.dimension()
-        {
-            return None;
-        }
-        self.lightning_target(lp, pos[0], pos[2])
+        self.in_handle_level(lp, level, (), (), |game, lp| {
+            game.lightning_target(lp, pos[0], pos[2]).ok_or(())
+        })
+        .ok()
     }
     /// The time of the level's own clock (its dimension type's `default_clock`) in ticks: what the
     /// level's sky, spawning and beds go by, and what `/time` sets there. None for a level without

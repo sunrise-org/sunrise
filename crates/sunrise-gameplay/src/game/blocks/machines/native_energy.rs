@@ -2,7 +2,7 @@
 //! block declared through `native_block_entity_energy`, as the game's own `ENERGY` capability
 //! reaches it through a side. Vanilla has no energy; the contract is NeoForge's
 //! `SimpleEnergyHandler`. They act where the world is simulated, never on a client's copy, and
-//! only on the level in place; their writes are kept by the transaction they are given.
+//! only on the handle's own level, installed or parked; their writes are kept by the transaction they are given.
 use crate::game::ServerGame;
 use mod_api::{BlockSide, TransactionContext};
 use std::sync::LazyLock;
@@ -43,18 +43,16 @@ fn extract_amount(buffer: &ModEnergyBuffer, energy: i32, asked: i32) -> i32 {
 }
 
 impl ServerGame<'_> {
-    /// The buffer of the mod block at `at` in the level in place and the energy it holds,
+    /// The buffer of the mod block at `at` in the handle's level and the energy it holds,
     /// if `at`'s side reaches a fill or a drain (none: every side does).
     fn energy_buffer<'a>(
-        &self,
+        &'a self,
         lp: &'a crate::game::server_side::ServerTurn,
         at: BlockSide,
     ) -> Option<(&'a ModEnergyBuffer, i32)> {
-        if !self.level_in_place(lp, at.level) {
-            return None;
-        }
+        let parts = self.handle_parts(lp, at.level).ok()?;
         let [x, y, z] = at.pos;
-        let world = &lp.common.lv.world;
+        let world = &parts.common.world;
         let (buffer, entity) = mod_energy_buffer(
             world,
             world.block(x, y, z),
@@ -73,17 +71,19 @@ impl ServerGame<'_> {
         amount: u32,
         insert: bool,
     ) -> u32 {
-        if !self.level_in_place(lp, at.level) {
+        let Ok(dim) = self.handle_dim(lp, at.level) else {
             return 0;
-        }
+        };
+        let Some(parts) = self.server.levels.0.parts_mut(lp, dim) else {
+            return 0;
+        };
+        let level = parts.common;
         let [x, y, z] = at.pos;
         let pos = (x, y, z);
-        let Some(buffer) = lp
-            .common
-            .lv
+        let Some(buffer) = level
             .world
             .block_entities
-            .mod_energy(lp.common.lv.world.block(x, y, z).0)
+            .mod_energy(level.world.block(x, y, z).0)
         else {
             return 0;
         };
@@ -94,7 +94,7 @@ impl ServerGame<'_> {
         if at.side.is_some_and(|face| !faces[face as usize]) {
             return 0;
         }
-        let Some(BlockEntity::Mod(m)) = lp.common.lv.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::Mod(m)) = level.world.block_entities.get(&pos) else {
             return 0;
         };
         let key = energy_nbt_key();
@@ -116,13 +116,9 @@ impl ServerGame<'_> {
         };
         if moved > 0 {
             let old_cloned = old_tag.cloned();
-            let generation = lp.common.lv.world.block_entities.generation(&pos);
+            let generation = level.world.block_entities.generation(&pos);
             self.common.transactions.writes = self.common.transactions.writes.wrapping_add(1);
-            if let Some(journal) = self
-                .common
-                .transactions
-                .level_mut(LevelKey::of(&lp.common.lv))
-            {
+            if let Some(journal) = self.common.transactions.level_mut(LevelKey::of(level)) {
                 if !journal.block_entities.contains_key(&pos) {
                     journal.energy_only.entry(pos).or_insert(KeptEnergy {
                         energy: old_cloned,
@@ -130,9 +126,9 @@ impl ServerGame<'_> {
                     });
                 }
             } else {
-                lp.common.lv.world.modified.insert((x >> 4, z >> 4));
+                level.world.modified.insert((x >> 4, z >> 4));
             }
-            if let Some(BlockEntity::Mod(m)) = lp.common.lv.world.block_entities.get_mut(&pos) {
+            if let Some(BlockEntity::Mod(m)) = level.world.block_entities.get_mut(&pos) {
                 if let Some(slot) = m.nbt.get_mut(key) {
                     *slot = Tag::Int(after);
                 } else {
@@ -142,8 +138,8 @@ impl ServerGame<'_> {
         }
         moved.unsigned_abs()
     }
-    /// The energy the buffer of the mod block at `at` in the level in place holds, for the
-    /// game's own energy capability: none where no buffer is, in another level, a chunk that
+    /// The energy the buffer of the mod block at `at` in the handle's level holds, for the
+    /// game's own energy capability: none where no buffer is, for a stale handle, a chunk that
     /// isn't loaded, or the block entity ticking now, or where `at`'s side reaches neither a
     /// fill nor a drain.
     pub(in crate::game) fn energy_amount(
@@ -198,8 +194,6 @@ use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 
 #[cfg(test)]
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
-
-use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;
 
 #[cfg(test)]
 mod tests {

@@ -542,8 +542,7 @@ impl LevelRef {
     /// and the mods' others, each group in registration order across both kinds. Against the
     /// game's own and against another mod's at the same priority, a mod should not count on its
     /// place: one that must be asked first registers `before_game`. None
-    /// for a stale handle, and for a level not in place ([`LevelRef::in_place`]), whose block
-    /// entities the game doesn't write: no provider is asked for one. Disabled mods' providers
+    /// for a stale handle or an unloaded position. Disabled mods' providers
     /// are skipped; re-enabling a mod makes its registrations available to the next lookup.
     pub fn capability<T: ?Sized + 'static>(
         self,

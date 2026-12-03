@@ -526,7 +526,7 @@ fn entity_part_state_is_per_entity_through_edits_transactions_and_panics() {
                     a,
                     Clone::clone
                 ),
-                Err(PartStateError::OtherLevel)
+                Ok(10)
             );
             assert_eq!(
                 charge.edit_state(
@@ -534,7 +534,7 @@ fn entity_part_state_is_per_entity_through_edits_transactions_and_panics() {
                     a,
                     |_, _tx, n| *n = 1
                 ),
-                Err(PartStateError::OtherLevel)
+                Ok(())
             );
             game.enter_level(lp, Dim::Overworld).unwrap();
             assert_eq!(
@@ -544,7 +544,7 @@ fn entity_part_state_is_per_entity_through_edits_transactions_and_panics() {
                 }),
                 EntityResidency::InPlace
             );
-            assert_eq!(stored(charge, game, lp, a), Some(10));
+            assert_eq!(stored(charge, game, lp, a), Some(1));
         });
     });
 }
@@ -1020,7 +1020,7 @@ fn a_lone_mob_or_general_row_moves_under_a_new_id_and_a_ridden_pig_keeps_its_han
                     pig,
                     Clone::clone
                 ),
-                Err(PartStateError::OtherLevel)
+                Ok(6)
             );
             assert!(indexed(game, Dim::Overworld).is_empty());
         });

@@ -599,7 +599,7 @@ fn part_state_is_per_block_entity_through_ticks_transactions_and_replacement() {
                     a,
                     Clone::clone
                 ),
-                Err(PartStateError::OtherLevel)
+                Ok(10)
             );
             lp.common
                 .lv

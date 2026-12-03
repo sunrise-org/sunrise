@@ -64,9 +64,9 @@ impl crate::game::ServerGame<'_> {
             )
         })
     }
-    /// `BucketPickup.pickupBlock` for a mod's fluid container at `pos` in the level in place,
+    /// `BucketPickup.pickupBlock` for a mod's fluid container at `pos` in the handle's level,
     /// kept by transaction `tx`: the source taken, a bucket of it. `Ok(None)`, with nothing done,
-    /// if the block gives no fluid or the level is not in place; `Err(TransactionError::InvalidContext)`
+    /// if the block gives no fluid or the handle is stale; `Err(TransactionError::InvalidContext)`
     /// if `tx` is not current.
     pub(in crate::game) fn level_pickup_fluid(
         &mut self,
@@ -79,26 +79,30 @@ impl crate::game::ServerGame<'_> {
         if !self.transaction_context_is_current(tx) {
             return Err(mod_api::TransactionError::InvalidContext);
         }
-        if !self.fluid_write_allowed(lp, level, pos) {
+        if !self.has_open_transaction() {
             return Ok(None);
         }
-        let creative = self.creative(lp, player);
-        let at = BlockPos::new(pos[0], pos[1], pos[2]);
-        let Some(write) = self.with_level(lp, |b, level, ticks| {
-            b.plan_fluid_pickup(level, ticks, at, creative)
-        }) else {
-            return Ok(None);
-        };
-        let Some(key) = mod_api::__private::fluid_key(write.fluid.name()) else {
-            return Ok(None);
-        };
-        self.journal_fluid_write(lp, level, write, true, player);
-        Ok(Some(FluidStack::new(key, BUCKET)))
+        let picked = self.in_handle_level(lp, level, (), (), |game, lp| {
+            if !game.fluid_write_allowed(lp, level, pos) {
+                return Err(());
+            }
+            let creative = game.creative(lp, player);
+            let at = BlockPos::new(pos[0], pos[1], pos[2]);
+            let write = game
+                .with_level(lp, |b, level, ticks| {
+                    b.plan_fluid_pickup(level, ticks, at, creative)
+                })
+                .ok_or(())?;
+            let key = mod_api::__private::fluid_key(write.fluid.name()).ok_or(())?;
+            game.journal_fluid_write(lp, level, write, true, player);
+            Ok(FluidStack::new(key, BUCKET))
+        });
+        Ok(picked.ok())
     }
-    /// `BucketItem.emptyContents` of a bucket of `fluid` at `pos` in the level in place, for
+    /// `BucketItem.emptyContents` of a bucket of `fluid` at `pos` in the handle's level, for
     /// a mod's fluid container, kept by transaction `tx`. Whether it was placed, or hissed away
     /// where water evaporates. `Ok(false)`, with nothing done, for a fluid without a world form,
-    /// where it can't be placed, or if the level is not in place; `Err(TransactionError::InvalidContext)`
+    /// where it can't be placed, or if the handle is stale; `Err(TransactionError::InvalidContext)`
     /// if `tx` is not current.
     pub fn level_place_fluid(
         &mut self,
@@ -113,40 +117,46 @@ impl crate::game::ServerGame<'_> {
         if !self.transaction_context_is_current(tx) {
             return Err(mod_api::TransactionError::InvalidContext);
         }
-        if !self.fluid_write_allowed(lp, level, pos) {
+        if !self.has_open_transaction() {
             return Ok(false);
         }
-        let Some(kind) = mod_api::__private::fluid_id(fluid)
-            .and_then(FluidKind::from_name)
-            .filter(|kind| *kind != FluidKind::Empty)
-        else {
-            return Ok(false);
-        };
-        let user = player
-            .and_then(|player| {
-                Some(LiquidUser {
-                    entity_id: Some(player.entity().id()),
-                    creative: self.player_is_creative(lp, player)?,
-                })
-            })
-            .unwrap_or_default();
-        let at = BlockPos::new(pos[0], pos[1], pos[2]);
-        let Some(mut write) = self.with_level(lp, |b, level, ticks| {
-            b.plan_bucket_pour(level, ticks, at, None, kind, false, user)
-        }) else {
-            return Ok(false);
-        };
-        if let FluidChange::Fill(template) = write.change {
-            let answer = self.journalled_place_liquid(lp, level, &write);
-            if validate && !answer.unwrap_or(template.is_some()) {
+        let placed = self.in_handle_level(lp, level, (), (), |game, lp| {
+            if !game.fluid_write_allowed(lp, level, pos) {
                 return Ok(false);
             }
-            if answer.is_some() {
-                write.change = FluidChange::Fill(None);
+            let Some(kind) = mod_api::__private::fluid_id(fluid)
+                .and_then(FluidKind::from_name)
+                .filter(|kind| *kind != FluidKind::Empty)
+            else {
+                return Ok(false);
+            };
+            let user = player
+                .and_then(|player| {
+                    Some(LiquidUser {
+                        entity_id: Some(player.entity().id()),
+                        creative: game.player_is_creative(lp, player)?,
+                    })
+                })
+                .unwrap_or_default();
+            let at = BlockPos::new(pos[0], pos[1], pos[2]);
+            let Some(mut write) = game.with_level(lp, |b, level, ticks| {
+                b.plan_bucket_pour(level, ticks, at, None, kind, false, user)
+            }) else {
+                return Ok(false);
+            };
+            if let FluidChange::Fill(template) = write.change {
+                let answer = game.journalled_place_liquid(lp, level, &write);
+                if validate && !answer.unwrap_or(template.is_some()) {
+                    return Ok(false);
+                }
+                if answer.is_some() {
+                    write.change = FluidChange::Fill(None);
+                }
             }
-        }
-        self.journal_fluid_write(lp, level, write, false, player);
-        Ok(true)
+            game.journal_fluid_write(lp, level, write, false, player);
+            Ok(true)
+        });
+        Ok(placed.unwrap_or(false))
     }
     fn fluid_write_allowed(
         &self,
@@ -154,9 +164,7 @@ impl crate::game::ServerGame<'_> {
         level: LevelRef,
         pos: [i32; 3],
     ) -> bool {
-        self.has_open_transaction()
-            && self.level_in_place(lp, level)
-            && self.native_level_write_allowed(lp, level, pos)
+        self.has_open_transaction() && self.native_level_write_allowed(lp, level, pos)
     }
     fn creative(
         &self,
@@ -214,8 +222,8 @@ impl crate::game::ServerGame<'_> {
             })),
         );
     }
-    /// `FluidUtil.triggerSoundAndGameEvent` for `fluid` at the centre of `pos` in the level in
-    /// place, at the outermost commit of transaction `tx`.
+    /// `FluidUtil.triggerSoundAndGameEvent` for `fluid` at the centre of `pos` in the handle's
+    /// level, at the outermost commit of transaction `tx`.
     pub(in crate::game) fn level_play_fluid_effects(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -229,7 +237,7 @@ impl crate::game::ServerGame<'_> {
         if !self.transaction_context_is_current(tx) {
             return Err(mod_api::TransactionError::InvalidContext);
         }
-        if !self.has_open_transaction() || !self.level_in_place(lp, level) {
+        if !self.has_open_transaction() || self.handle_dim(lp, level).is_err() {
             return Ok(false);
         }
         if mod_api::__private::fluid_id(fluid).is_none() {
@@ -339,7 +347,5 @@ use sunrise_gameplay_common::game::GameGameExt1 as _;
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
-
-use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_server::NativeServerGameExt1 as _;

@@ -14,8 +14,13 @@ impl SideOps for crate::game::server_side::ServerState {
     ) -> Option<&std::collections::HashMap<(i32, i32, i32), i32>> {
         self.levels.0.parked_lid_openers_of(dimension)
     }
-    fn side_parked_world(&self, dimension: &str) -> Option<&World> {
-        self.levels.0.parked_world_of(dimension)
+    fn side_level_world_result<'a>(
+        lp: &'a crate::game::server_side::ServerTurn,
+        game: &'a Self::Game<'_>,
+        level: mod_api::LevelRef,
+    ) -> std::result::Result<&'a World, mod_api::LevelReadError> {
+        game.handle_parts(lp, level)
+            .map(|parts| &parts.common.world)
     }
     fn side_parked_chunk_state(&self, dimension: &str) -> Option<&ChunkState> {
         self.levels

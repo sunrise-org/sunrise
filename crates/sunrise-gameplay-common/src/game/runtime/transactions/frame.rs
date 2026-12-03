@@ -664,8 +664,6 @@ pub enum After {
     FurnaceMenu(Box<super::super::lan_menu_data::FurnaceMenuEffects>),
     StoreCartItems(Pos),
     BackedMenuClick(u32, u128, mod_api::MenuRef, i32),
-    /// A provider's answer changed here (`level_invalidate_capabilities`).
-    Capabilities(Pos),
     /// `ServerLevel.destroyBlockProgress`: breaker id, position, stage.
     BreakProgress(i32, [i32; 3], i32),
     /// Publish a block write, coalesced per cell.
@@ -798,7 +796,6 @@ impl After {
             | Self::ChangedWithoutHook(_)
             | Self::ChangedHolder { .. }
             | Self::StoreCartItems(_)
-            | Self::Capabilities(_)
             | Self::BreakProgress(..)
             | Self::Block(_)
             | Self::BulkBlocks(..)

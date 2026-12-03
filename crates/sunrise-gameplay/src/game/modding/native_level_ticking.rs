@@ -9,7 +9,8 @@ impl ServerGame<'_> {
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<bool> {
-        if !self.level_in_place(lp, level) {
+        // The tick-area predicates read the installed level's turn state.
+        if self.handle_dim(lp, level) != Ok(lp.common.lv.dim()) {
             return None;
         }
         Some(

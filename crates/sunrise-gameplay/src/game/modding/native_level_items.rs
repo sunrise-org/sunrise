@@ -9,6 +9,7 @@ use crate::game::ServerGame;
 use crate::game::server_side::lan_entities::candidate_entity_id;
 use mod_api::{EntityRef, LevelRef};
 pub use sunrise_gameplay_common::game::spill_common as spill;
+use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 use sunrise_items::items::ItemStack;
 
 impl ServerGame<'_> {
@@ -49,7 +50,7 @@ impl ServerGame<'_> {
     /// with `block_drops` off too), with its own random motion and the
     /// default pickup delay of 10 ticks. None, with nothing spawned, for an
     /// empty stack or an unknown item, with the `block_drops` rule off, on a client,
-    /// for a stale handle, a level not in place, once the entity ids run out (the level random is
+    /// for a stale handle, once the entity ids run out (the level random is
     /// not drawn from), or an item a mod kept out (`native_entity_join_level`).
     pub fn level_pop_resource(
         &mut self,
@@ -58,21 +59,26 @@ impl ServerGame<'_> {
         pos: [i32; 3],
         stack: ItemStack,
     ) -> Option<EntityRef> {
-        if !self.level_in_place(lp, level) || self.entity_ids_exhausted() {
+        if self.entity_ids_exhausted() {
             return None;
         }
-        let at = spill::pop_position(&mut lp.common.lv.world.random, pos);
-        // Block.popResource's private overload checks these after the draws.
-        if !self.stack_spawns(&stack)
-            || !self
-                .common
-                .ui
-                .rules
-                .bool_at(sunrise_game_data::gamerules::vanilla::BLOCK_DROPS)
-        {
-            return None;
-        }
-        self.spawn_level_item(lp, level, stack, at, None, 10)
+        self.in_handle_level(lp, level, (), (), |game, lp| {
+            game.journal_level_random(lp);
+            let at = spill::pop_position(&mut lp.common.lv.world.random, pos);
+            // Block.popResource's private overload checks these after the draws.
+            if !game.stack_spawns(&stack)
+                || !game
+                    .common
+                    .ui
+                    .rules
+                    .bool_at(sunrise_game_data::gamerules::vanilla::BLOCK_DROPS)
+            {
+                return Err(());
+            }
+            game.spawn_level_item(lp, level, stack, at, None, 10)
+                .ok_or(())
+        })
+        .ok()
     }
     /// Spawns `stack` as an item entity at `x y z` (`new ItemEntity(level, x,
     /// y, z, stack)` and `addFreshEntity`): its own random motion (up 0.2, up
@@ -81,7 +87,7 @@ impl ServerGame<'_> {
     /// passes 10 for a block's drop, 40 for a player's throw and 32767 for
     /// never). None, with nothing
     /// spawned, for an empty stack or an unknown item, a value that isn't
-    /// finite, on a client, for a stale handle, a level not in place, or an
+    /// finite, on a client, for a stale handle, or an
     /// item a mod kept out (`native_entity_join_level`).
     pub fn level_spawn_item(
         &mut self,
@@ -131,10 +137,14 @@ impl ServerGame<'_> {
             .into_iter()
             .chain(motion.into_iter().flatten())
             .all(f64::is_finite);
-        if !finite || !self.level_in_place(lp, level) || !self.stack_spawns(&stack) {
+        if !finite || !self.stack_spawns(&stack) {
             return None;
         }
-        self.spawn_level_item(lp, level, stack, [x, y, z], motion, pickup_delay)
+        self.in_handle_level(lp, level, (), (), |game, lp| {
+            game.spawn_level_item(lp, level, stack, [x, y, z], motion, pickup_delay)
+                .ok_or(())
+        })
+        .ok()
     }
     /// Awards `amount` experience at `x y z` as vanilla's `ExperienceOrb.award`
     /// does: orbs of the largest sizes first (2477, 1237, ... 3, 1), each
@@ -144,8 +154,7 @@ impl ServerGame<'_> {
     /// `block_drops` rule doesn't apply (vanilla's blocks check it before
     /// they award). True once the orbs are awarded, even if a mod keeps a new
     /// one out (`native_entity_join_level`). False, with no orbs, for 0, a
-    /// value that isn't finite, on a client, for a stale handle or a level
-    /// not in place.
+    /// value that isn't finite, on a client or for a stale handle.
     pub fn level_award_experience(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -155,15 +164,13 @@ impl ServerGame<'_> {
         z: f64,
         amount: u32,
     ) -> bool {
-        if amount == 0
-            || ![x, y, z].iter().all(|v| v.is_finite())
-            || !self.level_in_place(lp, level)
-        {
+        if amount == 0 || ![x, y, z].iter().all(|v| v.is_finite()) {
             return false;
         }
-        self.spawn_orbs(lp, [x, y, z], amount);
-        true
+        self.in_handle_level(lp, level, (), (), |game, lp| {
+            game.spawn_orbs(lp, [x, y, z], amount);
+            Ok(())
+        })
+        .is_ok()
     }
 }
-
-use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;

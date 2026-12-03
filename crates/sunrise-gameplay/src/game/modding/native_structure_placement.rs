@@ -35,12 +35,14 @@ impl crate::game::ServerGame<'_> {
         let rotation =
             engine_rotation(rotation).ok_or(StructureTemplateError::UnsupportedTransform)?;
         let mirror = engine_mirror(mirror).ok_or(StructureTemplateError::UnsupportedTransform)?;
-        self.with_server_level_mut(
+        if !self.common.transactions.is_empty() {
+            return Err(StructureTemplateError::InTransaction);
+        }
+        self.in_handle_level(
             lp,
             level,
             StructureTemplateError::Unavailable,
             StructureTemplateError::Stale,
-            Some(StructureTemplateError::InTransaction),
             |game, lp| {
                 let transforms = game
                     .state_transforms()

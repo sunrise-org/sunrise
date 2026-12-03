@@ -202,13 +202,7 @@ fn a_cache_survives_a_level_switch_and_a_write_to_its_parked_level_invalidates_i
                 let mut cache = cache(level);
                 let start = ask(game, lp, &mut cache).1;
                 game.enter_level(lp, Dim::Nether).unwrap();
-                assert!(
-                    !level.in_place(&sunrise_gameplay::game::server_side::ServerAtRef {
-                        g: &*game,
-                        lp: &*lp
-                    }),
-                    "the overworld is parked"
-                );
+                assert_eq!(lp.common.lv.dim(), Dim::Nether, "the overworld is parked");
                 assert_eq!(
                     ask(game, lp, &mut cache),
                     (true, start),
@@ -238,8 +232,8 @@ fn a_cache_survives_a_level_switch_and_a_write_to_its_parked_level_invalidates_i
                     .unwrap();
                 assert_eq!(
                     ask(game, lp, &mut cache),
-                    (false, start),
-                    "a write to the parked level asked again, and a parked level answers nothing"
+                    (true, start + 1),
+                    "a write to the parked level asked again, and a parked level answers"
                 );
             });
         },
@@ -258,14 +252,14 @@ fn a_cache_first_asked_while_its_level_is_parked_asks_again_once_in_place() {
                 game.enter_level(lp, Dim::Nether).unwrap();
                 assert_eq!(
                     ask(game, lp, &mut cache),
-                    (false, start),
-                    "parked: no provider is asked"
+                    (true, start + 1),
+                    "parked: the provider is asked"
                 );
                 game.enter_level(lp, Dim::Overworld).unwrap();
                 assert_eq!(
                     ask(game, lp, &mut cache),
                     (true, start + 1),
-                    "the same entity and state, now in place"
+                    "the same entity and state, now in place: kept"
                 );
             });
         },
@@ -617,18 +611,21 @@ fn a_providers_invalidation_counts_once_after_its_commit_and_not_when_aborted() 
                         assert!(level.invalidate_capabilities(host, pos));
                         assert_eq!(
                             cache.get(host).map(|h| h.size(host)),
-                            Some(1),
-                            "not before the commit"
+                            Some(2),
+                            "invalidation flips the cache at once"
                         );
                         Err::<(), ()>(())
                     });
                 assert!(aborted.is_err());
+                SLOTS.store(1, Ordering::Relaxed);
                 assert_eq!(
                     slots(game, lp, &mut cache),
                     Some(1),
-                    "an aborted invalidation changes nothing"
+                    "a cache armed in an aborted transaction refreshes against settled state"
                 );
-                assert_eq!(ask(game, lp, &mut cache), (true, start));
+                let after_abort = ask(game, lp, &mut cache);
+                assert_eq!(after_abort, (true, start + 2));
+                SLOTS.store(2, Ordering::Relaxed);
                 let committed = (&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
                     as &mut dyn ServerHost)
                     .transaction(|host, _| {
@@ -636,8 +633,8 @@ fn a_providers_invalidation_counts_once_after_its_commit_and_not_when_aborted() 
                         assert!(level.invalidate_capabilities(host, pos));
                         assert_eq!(
                             cache.get(host).map(|h| h.size(host)),
-                            Some(1),
-                            "not before the commit"
+                            Some(2),
+                            "the provider's new answer"
                         );
                         Ok::<(), ()>(())
                     });
@@ -645,14 +642,14 @@ fn a_providers_invalidation_counts_once_after_its_commit_and_not_when_aborted() 
                 assert_eq!(
                     slots(game, lp, &mut cache),
                     Some(2),
-                    "the provider's new answer"
+                    "the committed refresh stays armed"
                 );
                 assert_eq!(
                     ask(game, lp, &mut cache),
-                    (true, start + 1),
-                    "asked once for both"
+                    (true, start + 3),
+                    "asked once for both invalidations"
                 );
-                assert_eq!(ask(game, lp, &mut cache), (true, start + 1));
+                assert_eq!(ask(game, lp, &mut cache), (true, start + 3));
             });
         },
     );

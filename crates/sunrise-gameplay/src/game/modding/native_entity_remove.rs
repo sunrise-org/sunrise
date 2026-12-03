@@ -90,9 +90,6 @@ impl crate::game::ServerGame<'_> {
             return Ok(false);
         }
         let dimension = location.owner.dimension;
-        if dimension != lp.common.lv.dim().key() && !self.common.transactions.is_empty() {
-            return Err(LevelWriteError::InTransaction);
-        }
         // A level whose commit is still telling takes the kill behind it, as the level in place does.
         if self.common.transactions.is_empty() && !self.common.is_telling(dimension) {
             return Ok(self.kill_target(lp, value));
@@ -1103,8 +1100,7 @@ mod tests {
                 let stale = EntityRef::new(stale_epoch, zombie_id);
                 assert_eq!(stale.kill(&mut game.at(lp)), Err(LevelWriteError::Stale));
 
-                // Killing an entity in a parked level routes there outside a
-                // transaction and refuses with InTransaction inside one.
+                // Parked-level kills route there and journal under that level inside a transaction.
                 let cow_kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
                 let cow_id = game.take_entity_id();
                 lp.common
@@ -1120,10 +1116,7 @@ mod tests {
                     .expect("entered nether");
 
                 game.storage_scope(lp, |game, lp, _| {
-                    assert_eq!(
-                        cow.kill(&mut game.at(lp)),
-                        Err(LevelWriteError::InTransaction)
-                    );
+                    assert_eq!(cow.kill(&mut game.at(lp)), Ok(true));
                     ((), false)
                 });
 

@@ -1,7 +1,7 @@
 //! The game's own item capability (`mod_api::ITEMS`, NeoForge's `Capabilities.Item.BLOCK`):
 //! container slots and the composter's state-backed input/output, by the rules hoppers follow.
 //! Side-local slots are numbered from zero. It acts where the world is simulated, never on
-//! a client's copy, and only on the level in place.
+//! a client's copy, and only on the handle's own level, installed or parked.
 use super::{Insertion, MoveIn, TakeAsk, TakeAttempt};
 use mod_api::{
     BlockSide, ItemResource, ItemStackView, LevelReadError, LevelRef, StorageSlot,
@@ -165,11 +165,21 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         at: BlockSide,
     ) -> Option<View> {
-        if !self.level_in_place(lp, at.level) {
-            return None;
-        }
-        self.containers(lp).capability_view(at)
+        self.handle_containers(lp, at.level)?.capability_view(at)
     }
+    /// The containers of the handle's own level, installed or parked.
+    fn handle_containers<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        level: LevelRef,
+    ) -> Option<Containers<'a>> {
+        let common = self.handle_parts(lp, level).ok()?.common;
+        Some(Containers {
+            brewing: Some(&self.stations().brewing),
+            ..self.level_containers(&common.world, &common.entities.mobs)
+        })
+    }
+    /// Sets the stack-limit override of each part of the container at `at`, with both of its halves kept.
     pub(in crate::game) fn container_set_stack_limit(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -183,31 +193,31 @@ impl crate::game::ServerGame<'_> {
         if !(1..=99).contains(&limit) {
             return false;
         }
-        let Some(view) = self.capability_view(lp, at) else {
-            return false;
-        };
-        if matches!(view.kind, Kind::Composter(_)) {
-            return false;
-        }
-        for (pos, _) in view.parts() {
-            self.journal_block_entity(lp, pos);
-            lp.common.lv.world.set_container_stack_limit(pos, limit);
-        }
-        self.view_told(lp, &view);
-        true
+        self.in_handle_level(lp, at.level, (), (), |game, lp| {
+            let view = game.capability_view(lp, at).ok_or(())?;
+            if matches!(view.kind, Kind::Composter(_)) {
+                return Err(());
+            }
+            for (pos, _) in view.parts() {
+                game.journal_block_entity(lp, pos);
+                lp.common.lv.world.set_container_stack_limit(pos, limit);
+            }
+            game.view_told(lp, &view);
+            Ok(())
+        })
+        .is_ok()
     }
     /// How many slots `at`'s side reaches, including a composter's one-slot ports.
-    /// None without supported storage, in a level not in place, or on a client's copy.
+    /// None without supported storage, for a stale handle, or on a client's copy.
     pub(in crate::game) fn container_size(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         at: BlockSide,
     ) -> Option<usize> {
-        self.level_in_place(lp, at.level).then_some(())?;
-        self.containers(lp).capability_size(at)
+        self.handle_containers(lp, at.level)?.capability_size(at)
     }
 
-    /// Lend the resident stack in a side-local slot of the level in place.
+    /// Lend the resident stack in a side-local slot of the handle's level.
     pub(in crate::game) fn lend_container_stack(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -215,8 +225,8 @@ impl crate::game::ServerGame<'_> {
         slot: usize,
         read: &mut dyn for<'a> FnMut(ItemStackView<'a>),
     ) {
-        if self.level_in_place(lp, at.level) {
-            self.containers(lp).lend_capability_stack(at, slot, read);
+        if let Some(containers) = self.handle_containers(lp, at.level) {
+            containers.lend_capability_stack(at, slot, read);
         }
     }
 
@@ -228,8 +238,8 @@ impl crate::game::ServerGame<'_> {
         at: BlockSide,
         slot: usize,
     ) -> Option<StorageSlot> {
-        self.level_in_place(lp, at.level).then_some(())?;
-        self.containers(lp).capability_slot_backing(at, slot)
+        self.handle_containers(lp, at.level)?
+            .capability_slot_backing(at, slot)
     }
     pub(in crate::game) fn level_containers<'a>(
         &'a self,
@@ -320,12 +330,29 @@ impl crate::game::ServerGame<'_> {
         amount: u32,
         tx: &TransactionContext,
     ) -> Option<ItemStack> {
-        if !self.transaction_context_is_current(tx) {
-            return Some(ItemStack {
+        let refused = || {
+            Some(ItemStack {
                 count: amount,
                 ..resource.clone()
-            });
+            })
+        };
+        if !self.transaction_context_is_current(tx) {
+            return refused();
         }
+        self.in_handle_level(lp, at.level, (), (), |game, lp| {
+            Ok(game.insert_entered(lp, at, slot, resource, amount))
+        })
+        .unwrap_or_else(|()| refused())
+    }
+    /// `container_insert` with the handle's level installed.
+    fn insert_entered(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: BlockSide,
+        slot: usize,
+        resource: &ItemStack,
+        amount: u32,
+    ) -> Option<ItemStack> {
         let stack = ItemStack {
             count: amount,
             ..resource.clone()
@@ -435,12 +462,22 @@ impl crate::game::ServerGame<'_> {
         amount: u64,
         tx: &TransactionContext,
     ) -> u64 {
-        if !self.transaction_context_is_current(tx) {
+        if !self.transaction_context_is_current(tx) || amount == 0 {
             return 0;
         }
-        if amount == 0 {
-            return 0;
-        }
+        self.in_handle_level(lp, at.level, (), (), |game, lp| {
+            Ok(game.insert_kind_entered(lp, at, resource, amount))
+        })
+        .unwrap_or(0)
+    }
+    /// `container_insert_kind` with the handle's level installed.
+    fn insert_kind_entered(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: BlockSide,
+        resource: &ItemStack,
+        amount: u64,
+    ) -> u64 {
         let Some(view) = self.capability_view(lp, at) else {
             return 0;
         };
@@ -492,12 +529,22 @@ impl crate::game::ServerGame<'_> {
         amount: u64,
         tx: &TransactionContext,
     ) -> u64 {
-        if !self.transaction_context_is_current(tx) {
+        if !self.transaction_context_is_current(tx) || amount == 0 {
             return 0;
         }
-        if amount == 0 {
-            return 0;
-        }
+        self.in_handle_level(lp, at.level, (), (), |game, lp| {
+            Ok(game.extract_kind_entered(lp, at, resource, amount))
+        })
+        .unwrap_or(0)
+    }
+    /// `container_extract_kind` with the handle's level installed.
+    fn extract_kind_entered(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: BlockSide,
+        resource: &ItemStack,
+        amount: u64,
+    ) -> u64 {
         let Some(view) = self.capability_view(lp, at) else {
             return 0;
         };
@@ -570,6 +617,19 @@ impl crate::game::ServerGame<'_> {
         if !self.transaction_context_is_current(tx) {
             return None;
         }
+        self.in_handle_level(lp, at.level, (), (), |game, lp| {
+            game.extract_entered(lp, at, slot, max).ok_or(())
+        })
+        .ok()
+    }
+    /// `container_extract` with the handle's level installed.
+    fn extract_entered(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: BlockSide,
+        slot: usize,
+        max: u32,
+    ) -> Option<ItemStack> {
         let view = self.capability_view(lp, at)?;
         let slot = view.capability_slots(at.side).nth(slot)?;
         let c = self.containers(lp);
@@ -596,8 +656,6 @@ impl crate::game::ServerGame<'_> {
 
 use sunrise_gameplay_common::game::tables::GameItems as _;
 use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
-
-use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;
 
 #[cfg(test)]
 mod tests {

@@ -17,12 +17,11 @@ impl ServerGame<'_> {
         edit: &mod_api::BlockEdit,
     ) -> Result<u64, mod_api::BlockEditError> {
         let started = std::time::Instant::now();
-        let changed = self.with_server_level_mut(
+        let changed = self.in_handle_level(
             lp,
             level,
             mod_api::BlockEditError::Unavailable,
             mod_api::BlockEditError::Stale,
-            None,
             |game, lp| game.apply_block_edit(lp, edit),
         )?;
         let ms = started.elapsed().as_secs_f32() * 1000.0;

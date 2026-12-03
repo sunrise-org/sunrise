@@ -920,12 +920,14 @@ impl crate::NoBackend for ResistanceCellsError {
 #[non_exhaustive]
 #[derive(sunrise_mod_api_macros::Wire)]
 pub enum ExplosionDestroyError {
-    /// A stale level, or one not in place; a stale source or one in another level; a client.
+    /// A stale level; a stale source or one in another level; a client.
     Unavailable,
     /// A centre or radius that isn't finite.
     InvalidBlast,
     /// A host without a game.
     NoGame,
+    /// An open transaction holds state the blast could touch; nothing was destroyed.
+    Unsettled,
 }
 
 impl crate::NoBackend for ExplosionDestroyError {
@@ -2200,9 +2202,8 @@ pub trait LevelRandomHost: LevelHost {
     }
     /// Lend the level's live random stream to `draw` for this call by using
     /// [`RandomDraw::run`]. A host that cannot lend the stream declines by not running it,
-    /// as the default implementation does. Draws advance the live stream directly and are
-    /// not rolled back on panic/unwind or transaction abort, matching vanilla
-    /// `Level.getRandom()`.
+    /// as the default implementation does. Draws advance the live stream of the level the host
+    /// writes; a transaction abort restores that stream to where it stood before its first draw.
     ///
     /// Listeners request a draw with `host.with_random(|rng| rng.next_int_bound(bound))`.
     fn lend_random(&mut self, _draw: RandomDraw<'_>) {}

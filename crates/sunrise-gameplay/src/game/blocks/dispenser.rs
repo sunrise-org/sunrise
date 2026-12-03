@@ -315,19 +315,23 @@ impl crate::game::ServerGame<'_> {
         let stack = stack
             .try_into_engine_preserving_count(self.items())
             .map_err(LevelWriteError::InvalidStack)?;
-        let left = self.with_server_level_mut(
+        let left = self.in_handle_level(
             lp,
             level,
             LevelWriteError::Unavailable,
             LevelWriteError::Stale,
-            Some(LevelWriteError::InTransaction),
             |game, lp| {
-                let pos = (x, y, z);
-                game.dispenser_source(lp, pos)
-                    .ok_or(LevelWriteError::InvalidDispenser)?;
-                Ok((stack.count != 0)
-                    .then(|| game.default_execute(lp, pos, facing, stack))
-                    .flatten())
+                if game.common.transactions.overlaps(lp.common.lv.dim()) {
+                    return Err(LevelWriteError::Unsettled);
+                }
+                game.while_suspended(lp, |game, lp| {
+                    let pos = (x, y, z);
+                    game.dispenser_source(lp, pos)
+                        .ok_or(LevelWriteError::InvalidDispenser)?;
+                    Ok((stack.count != 0)
+                        .then(|| game.default_execute(lp, pos, facing, stack))
+                        .flatten())
+                })
             },
         )?;
         left.try_into_api()
@@ -349,20 +353,24 @@ impl crate::game::ServerGame<'_> {
         let remainder = remainder
             .try_into_engine_preserving_count(self.items())
             .map_err(LevelWriteError::InvalidStack)?;
-        let left = self.with_server_level_mut(
+        let left = self.in_handle_level(
             lp,
             level,
             LevelWriteError::Unavailable,
             LevelWriteError::Stale,
-            Some(LevelWriteError::InTransaction),
             |game, lp| {
-                let pos = (x, y, z);
-                game.dispenser_source(lp, pos)
-                    .ok_or(LevelWriteError::InvalidDispenser)?;
-                if stack.count == 0 {
-                    return Ok(None);
+                if game.common.transactions.overlaps(lp.common.lv.dim()) {
+                    return Err(LevelWriteError::Unsettled);
                 }
-                Ok(game.consume_with_remainder(lp, pos, facing, stack, remainder))
+                game.while_suspended(lp, |game, lp| {
+                    let pos = (x, y, z);
+                    game.dispenser_source(lp, pos)
+                        .ok_or(LevelWriteError::InvalidDispenser)?;
+                    if stack.count == 0 {
+                        return Ok(None);
+                    }
+                    Ok(game.consume_with_remainder(lp, pos, facing, stack, remainder))
+                })
             },
         )?;
         left.try_into_api()

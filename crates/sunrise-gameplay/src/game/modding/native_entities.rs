@@ -28,9 +28,8 @@ impl crate::game::ServerGame<'_> {
     /// Spawns an entity of `kind` (`minecraft:item_display`) at `pos` in the
     /// server level `level` names from `nbt` (its compound, as `/summon
     /// <kind> <pos> <nbt>` takes it; passengers included): its [`EntityRef`].
-    /// Routes parked dimensions by handle and refuses with
-    /// [`LevelWriteError::InTransaction`] when summoning into a parked level
-    /// while a Host transaction is open. Returns `Ok(None)` for a position
+    /// Routes parked dimensions by handle; inside a Host transaction the summon
+    /// into a parked level is journaled under that level. Returns `Ok(None)` for a position
     /// outside `/summon`'s bounds, a chunk that isn't loaded, a kind Sunrise
     /// can't load, one a mod kept out (`native_entity_join_level`), or with
     /// entity ids exhausted. Inside a transaction the handle comes back at
@@ -43,12 +42,11 @@ impl crate::game::ServerGame<'_> {
         pos: [f64; 3],
         nbt: Compound,
     ) -> Result<Option<EntityRef>, LevelWriteError> {
-        self.with_server_level_mut(
+        self.in_handle_level(
             lp,
             level,
             LevelWriteError::Unavailable,
             LevelWriteError::Stale,
-            Some(LevelWriteError::InTransaction),
             |game, lp| {
                 let epoch = game
                     .common
@@ -989,14 +987,16 @@ mod tests {
                     .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
 
                 game.storage_scope(lp, |game, lp, _| {
-                    assert_eq!(
-                        overworld.summon(
-                            &mut game.at(lp),
-                            "minecraft:pig",
-                            [1.5, 70.0, 1.5],
-                            Compound::new()
-                        ),
-                        Err(LevelWriteError::InTransaction)
+                    assert!(
+                        overworld
+                            .summon(
+                                &mut game.at(lp),
+                                "minecraft:pig",
+                                [1.5, 70.0, 1.5],
+                                Compound::new()
+                            )
+                            .unwrap()
+                            .is_some()
                     );
                     ((), false)
                 });

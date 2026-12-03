@@ -275,6 +275,8 @@ pub struct FakeHost {
     pub game_events: Vec<FakeGameEvent>,
     /// The holders' attachments: a lone map answers for any holder.
     pub attachments: sunrise_mod_runtime::attachments::Attachments,
+    /// What the backend reports as the count of aborts that restored anything; a test moves it to model one.
+    pub transaction_abort_epoch: u64,
     scratch: scratch::FakeScratch,
 }
 
@@ -788,9 +790,9 @@ impl crate::prelude::LevelBlocksBackend for FakeHost {
         Some(crate::__private::block_state_from_ordinal(block, 0))
     }
 }
-impl crate::prelude::LevelTickingBackend for FakeHost {
-    fn level_in_place(&self, level: LevelRef) -> bool {
-        level == self.level.level()
+impl crate::prelude::LevelBlockUpdatesBackend for FakeHost {
+    fn transaction_abort_epoch(&self) -> u64 {
+        self.transaction_abort_epoch
     }
 }
 impl crate::prelude::BlockEntitiesBackend for FakeHost {
@@ -1059,8 +1061,8 @@ crate::impl_backend_areas!(
         fluids_energy,
         items,
         keys,
+        level_block_updates,
         level_blocks,
-        level_ticking,
         player_inventory,
         player_modes,
         player_session,

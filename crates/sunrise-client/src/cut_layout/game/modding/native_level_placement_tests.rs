@@ -587,7 +587,7 @@ fn a_transaction_refuses_only_a_completing_wither_placement() {
                                 mod_api::BlockFace::Up,
                                 false
                             ),
-                            Err(PlayerWorldRefusal::InTransaction)
+                            Err(PlayerWorldRefusal::Canceled)
                         );
                         Err(())
                     });

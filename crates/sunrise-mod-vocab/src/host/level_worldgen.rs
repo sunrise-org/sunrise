@@ -115,9 +115,9 @@ pub trait LevelWorldgenBackendMut {
     /// it says it didn't (a tree with no room). A feature may set blocks before it reports
     /// `false`; they are kept, as `/place feature` keeps them. Refusals are checked before the
     /// feature runs, change nothing and are named by
-    /// `PlaceFeatureRefusal`: `Stale`, `Client`, `NotInPlace` (only the level being ticked is
-    /// written), `NotLoaded` (a chunk of the 3x3 around `pos` is not loaded, or `pos` is out of
-    /// height) and `UnknownFeature`.
+    /// `PlaceFeatureRefusal`: `Stale`, `Client`, `NotLoaded` (a chunk of the 3x3 around `pos` is
+    /// not loaded, or `pos` is out of height), `UnknownFeature` and `Unsettled`.
+    /// Irrevocable: runs at once; refused with `Unsettled` while an open transaction holds state it could touch.
     fn level_place_feature(
         &mut self,
         level: LevelRef,
@@ -138,6 +138,7 @@ pub trait LevelWorldgenBackendMut {
     /// remained or all invocations failed. Blocks set before failure are kept. Other refusals
     /// are checked before placement, as for `level_place_feature`, with `UnknownFeature` for an
     /// id the placed-feature registry lacks.
+    /// Irrevocable: runs at once; refused with `Unsettled` while an open transaction holds state it could touch.
     fn level_place_placed_feature(
         &mut self,
         level: LevelRef,

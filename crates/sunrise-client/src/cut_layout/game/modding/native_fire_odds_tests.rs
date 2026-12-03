@@ -235,7 +235,7 @@ fn a_block_part_answers_fire_odds_for_one_face() {
                     ));
                     assert!(matches!(
                         host.block_entity_part_snapshot(foreign, "fire_odds", "test"),
-                        Err(mod_api::PartStateError::OtherLevel)
+                        Err(mod_api::PartStateError::Stale)
                     ));
                 },
             );

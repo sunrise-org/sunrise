@@ -1,5 +1,4 @@
-//! The level in place during a transaction. Reads see tentative storage;
-//! updates, scheduled ticks and effects are published only at the root commit.
+//! A level's writes during a transaction, entered for the host's lifetime; updates, ticks and effects publish at the root commit.
 use crate::game::ServerGame;
 use crate::game::server_side::levels::LevelId;
 use mod_api::{
@@ -33,13 +32,31 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
         game: &'g mut crate::game::ServerGame<'a>,
         level: LevelRef,
     ) -> Option<Self> {
-        (game.level_in_place(lp, level) && game.has_open_transaction()).then_some(Self {
-            at: crate::game::server_side::ServerAt {
-                g: game,
-                lp: &mut *lp,
-            },
-            level,
+        (game.handle_dim(lp, level) == Ok(lp.common.lv.dim()) && game.has_open_transaction())
+            .then_some(Self {
+                at: crate::game::server_side::ServerAt {
+                    g: game,
+                    lp: &mut *lp,
+                },
+                level,
+            })
+    }
+
+    /// Runs `f` on a host of `level` entered for the call, parked or not; None with no transaction open or a stale handle.
+    pub fn open<R>(
+        lp: &mut crate::game::server_side::ServerTurn,
+        game: &mut crate::game::ServerGame<'a>,
+        level: LevelRef,
+        f: impl FnOnce(&mut JournalLevelWrite<'_, 'a>) -> R,
+    ) -> Option<R> {
+        if !game.has_open_transaction() {
+            return None;
+        }
+        game.in_handle_level(lp, level, (), (), |game, lp| {
+            let mut host = JournalLevelWrite::new(lp, game, level).ok_or(())?;
+            Ok(f(&mut host))
         })
+        .ok()
     }
 
     fn read(&self) -> ReadLevel<'_, 'a, ServerGame<'a>> {
@@ -374,6 +391,7 @@ impl LevelRandomHost for JournalLevelWrite<'_, '_> {
     }
     #[inline]
     fn lend_random(&mut self, draw: RandomDraw<'_>) {
+        self.at.g.journal_level_random(&mut *self.at.lp);
         sunrise_gameplay_common::game::api_values::with_live_level_random(
             &mut self.at.lp.common.lv.world.random,
             draw,
@@ -488,6 +506,7 @@ impl LevelWriteHost for JournalLevelWrite<'_, '_> {
         )
         .is_some_and(|state| self.write_block(pos, state, flags.bits()))
     }
+    /// Publishes through `emit_level_effect`: the sound hook runs now in this level and only the resolved sound waits for the commit.
     #[inline]
     fn play_sound(
         &mut self,
@@ -605,13 +624,7 @@ impl ServerGame<'_> {
         (replacement, flags)
     }
 
-    /// Queue a validated level, entity, or player effect immediately, or defer pure delivery to
-    /// root commit when a transaction is open in the active level so rolled-back transactions and
-    /// aborted savepoints never publish sounds, particles, or level/global/entity events.
-    ///
-    /// For transactional sounds, `play_level_sound_at_*` hooks run synchronously here inside the
-    /// open transaction so listeners can edit/cancel the sound and have their own writes journaled;
-    /// only the resolved packet record is deferred to commit.
+    /// Queues an effect at once, or defers its delivery to the root commit while a transaction is open, so an abort never publishes it. A transactional sound's `play_level_sound_at_*` hooks run here, in the entered level, as `JournalLevelWrite::play_sound` does too.
     pub(in crate::game::server_side) fn emit_level_effect(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -732,6 +745,25 @@ impl ServerGame<'_> {
                     });
                 }
             }
+            PendingWrite::BlockEvent { level, event } => {
+                if let Some(level_id) = LevelId::loaded(lp, self, level) {
+                    let _ = self.in_level(lp, level_id, |_game, lp| {
+                        lp.common.lv.block_ticks.queue_block_event(event);
+                    });
+                }
+            }
+            PendingWrite::GameEvent {
+                level,
+                event,
+                at,
+                context,
+            } => {
+                if let Some(level_id) = LevelId::loaded(lp, self, level) {
+                    let _ = self.in_level(lp, level_id, |game, lp| {
+                        game.post_game_event(lp, event, at, context);
+                    });
+                }
+            }
             PendingWrite::EntityEvent {
                 level,
                 entity_id,
@@ -828,5 +860,3 @@ use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 use sunrise_gameplay_common::game::GameGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_block_entity_read::NativeBlockEntityReadGameExt1 as _;
-
-use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;

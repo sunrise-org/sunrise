@@ -1859,6 +1859,11 @@ borrow = "shared"
 kind = "shared_trait"
 owner = "::sunrise_gameplay_common::game::native_registry_ids::NativeRegistryIdsGameExt1<'_>"
 
+[host.server."LevelBlockUpdatesBackend::transaction_abort_epoch"]
+borrow = "shared"
+kind = "common"
+owner = "::sunrise_gameplay_common::game::CommonGame"
+
 [host.server."LevelBlocksBackend::level_block"]
 borrow = "shared"
 kind = "shared_trait"
@@ -2028,11 +2033,6 @@ owner = "::sunrise_gameplay_common::game::native_level_refs_common::NativeLevelR
 borrow = "shared"
 kind = "shared_trait"
 owner = "::sunrise_gameplay_common::game::native_rain_read::NativeRainReadGameExt1<'_>"
-
-[host.server."LevelTickingBackend::level_in_place"]
-borrow = "shared"
-kind = "shared_trait"
-owner = "::sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsCommonGameExt1<'_>"
 
 [host.server."LevelTimeBackend::level_day_time"]
 borrow = "shared"

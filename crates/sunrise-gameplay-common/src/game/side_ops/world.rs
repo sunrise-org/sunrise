@@ -181,7 +181,13 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     ) -> Option<Option<&DimensionFacts>> {
         None
     }
-    fn side_parked_world(&self, dimension: &str) -> Option<&World>;
+    fn side_level_world_result<'a>(
+        _lp: &'a crate::game::Turn<Self::TurnSide>,
+        _game: &'a Self::Game<'_>,
+        _level: mod_api::LevelRef,
+    ) -> std::result::Result<&'a World, mod_api::LevelReadError> {
+        Err(mod_api::LevelReadError::Unavailable)
+    }
     fn side_parked_chunk_state(&self, dimension: &str) -> Option<&ChunkState>;
     fn side_parked_block_shapes(
         &self,

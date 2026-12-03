@@ -150,7 +150,8 @@ fn unloaded_chunks_are_refused_by_name() {
     });
 }
 
-/// A handle of an earlier open is `Stale`; a level open but not being ticked is `NotInPlace`.
+/// A handle of an earlier open is `Stale`; a level open but not installed is entered, and its
+/// own unloaded chunks are `NotLoaded`.
 #[test]
 #[ignore = "daily"]
 fn stale_and_other_levels_are_refused_by_name() {
@@ -174,7 +175,7 @@ fn stale_and_other_levels_are_refused_by_name() {
                     "minecraft:oak",
                     AT
                 ),
-                Err(PlaceFeatureRefusal::NotInPlace)
+                Ok(true)
             );
         });
     });

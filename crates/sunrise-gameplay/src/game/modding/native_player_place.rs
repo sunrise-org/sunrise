@@ -42,10 +42,10 @@ impl crate::game::ServerGame<'_> {
         if self.common.pack.assets.registry.state(state).is_none() {
             return Err(Refusal::UnknownState);
         }
-        if self.native_level_world(lp, level).is_none() {
-            return Err(Refusal::StaleLevel);
-        }
-        if level.dimension() != lp.common.lv.dim().key() {
+        let dim = self
+            .handle_dim(lp, level)
+            .map_err(|_| Refusal::StaleLevel)?;
+        if dim != lp.common.lv.dim() {
             return Err(Refusal::OtherLevel);
         }
         let [x, y, z] = pos;
@@ -64,7 +64,7 @@ impl crate::game::ServerGame<'_> {
         let flags = placement_flags(update_neighbour_shapes);
         if !self
             .placement_allowed(lp, pos, state, Some(flags))
-            .map_err(|_| Refusal::InTransaction)?
+            .map_err(|_| Refusal::Canceled)?
         {
             return Err(Refusal::Fenced);
         }
@@ -120,10 +120,10 @@ impl crate::game::ServerGame<'_> {
             ) {
                 return Err(Refusal::Canceled);
             }
-            if !game.level_handle_current(lp, level) {
-                return Err(Refusal::StaleLevel);
-            }
-            if level.dimension() != lp.common.lv.dim().key() {
+            let dim = game
+                .handle_dim(lp, level)
+                .map_err(|_| Refusal::StaleLevel)?;
+            if dim != lp.common.lv.dim() {
                 return Err(Refusal::OtherLevel);
             }
             game.validate_placement_player(lp, player)?;
@@ -370,8 +370,6 @@ impl crate::game::ServerGame<'_> {
 use sunrise_gameplay_common::game::GameGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
-
-use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::remote::dry_level::DryLevelGameExt1 as _;
 

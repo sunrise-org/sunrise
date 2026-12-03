@@ -232,7 +232,7 @@ pub(in crate::game) fn part_snapshot(
 
     let fields = entity.fields();
     if level != Some(fields.level) {
-        return Err(mod_api::PartStateError::OtherLevel);
+        return Err(mod_api::PartStateError::Stale);
     }
     let key = (fields.position[0], fields.position[1], fields.position[2]);
     if !world.is_loaded_at(key.0, key.1, key.2)

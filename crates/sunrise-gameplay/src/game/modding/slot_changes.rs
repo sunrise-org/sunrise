@@ -852,10 +852,17 @@ fn listening_block_menu_viewers(
     viewers
 }
 
-/// Whether any guest has a block-backed mod menu open at `pos`: the one index lookup a write to
+/// Whether any guest passing `here` has a block-backed mod menu open at `pos`: the one index lookup a write to
 /// an unviewed block costs before `notify_block_menu_slot_changed`.
-pub(in crate::game::server_side) fn block_menu_viewed(guests: &GuestList, pos: Pos) -> bool {
-    !guests.block_mod_menu_viewers(pos).is_empty()
+pub(in crate::game::server_side) fn block_menu_viewed(
+    guests: &GuestList,
+    here: impl Fn(&Guest) -> bool,
+    pos: Pos,
+) -> bool {
+    guests
+        .block_mod_menu_viewers(pos)
+        .iter()
+        .any(|&gi| here(&guests[gi]))
 }
 
 use sunrise_gameplay_common::game::tables::GameItems as _;
@@ -1376,7 +1383,13 @@ mod tests {
             guests.update(2, |g| g.menu = Some(open_at(listening, target)));
             guests.update(3, |g| g.menu = Some(open_at(silent, target)));
             // The index finds the target's open menus; the filters leave none of them.
-            assert!(super::block_menu_viewed(&guests, target));
+            let overworld = |g: &sunrise_sim::lan::guest::Guest| g.placed_in("minecraft:overworld");
+            assert!(super::block_menu_viewed(&guests, overworld, target));
+            assert!(!super::block_menu_viewed(
+                &guests,
+                |g| g.placed_in("minecraft:the_end"),
+                target
+            ));
             assert!(viewers(&guests).is_empty());
             // A placed guest here with the listening menu open at the target is the one viewer.
             guests.update(0, |g| g.menu = Some(open_at(listening, target)));
@@ -1388,7 +1401,7 @@ mod tests {
             guests.remove(0, &mut slab);
             assert!(viewers(&guests).is_empty());
             // A block nobody has a menu open on costs this one lookup.
-            assert!(!super::block_menu_viewed(&guests, other));
+            assert!(!super::block_menu_viewed(&guests, overworld, other));
         });
     }
 }

@@ -626,6 +626,8 @@ pub enum StackWriteError {
     InvalidEffectPayload,
     /// A stack carries both maximum durability and a stack limit above one.
     StackableDamageable,
+    /// An open transaction holds state the write could touch; nothing was written.
+    Unsettled,
 }
 
 impl From<crate::text::TextFormError> for StackWriteError {

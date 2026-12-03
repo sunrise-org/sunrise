@@ -250,7 +250,7 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
         let Some(subject) = self.subject else { return };
         let target = subject.fields();
         let [x, y, z] = target.position;
-        if !self.at.g.level_in_place(self.at.lp, target.level)
+        if self.at.g.handle_dim(self.at.lp, target.level) != Ok(self.at.lp.common.lv.dim())
             || !self.at.lp.common.lv.world.loaded(x, z)
         {
             return;
@@ -461,5 +461,3 @@ use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 use sunrise_gameplay_common::game::native_block_entity_read::NativeBlockEntityReadGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
-
-use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;

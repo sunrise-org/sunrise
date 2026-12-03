@@ -3,9 +3,6 @@
 impl SideOps for crate::game::client_side::ClientState {
     type Game<'g> = crate::game::ClientGame<'g>;
 
-    fn side_parked_world(&self, dimension: &str) -> Option<&World> {
-        None
-    }
     fn side_parked_chunk_state(&self, dimension: &str) -> Option<&ChunkState> {
         None
     }

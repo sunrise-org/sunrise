@@ -461,12 +461,6 @@ pub mod tests {
         }
     }
     #[cfg(test)]
-    impl mod_api::prelude::LevelTickingBackend for TankWorld {
-        fn level_in_place(&self, level: LevelRef) -> bool {
-            level == here()
-        }
-    }
-    #[cfg(test)]
     impl mod_api::prelude::BlockEntitiesBackend for TankWorld {
         fn block_entity_kind(&self, entity: BlockEntityRef) -> Option<BlockEntityTypeKey> {
             self.types
@@ -499,7 +493,7 @@ pub mod tests {
     #[cfg(test)]
     mod_api::impl_backend_areas!(
         TankWorld,
-        except(block_entities, fluids_energy, level_blocks, level_ticking)
+        except(block_entities, fluids_energy, level_blocks)
     );
     #[cfg(test)]
     impl mod_api::prelude::FluidsEnergyBackendMut for TankWorld {

@@ -1,4 +1,4 @@
-//! `host.transaction`: the game keeps each frame's journals at the storage level, so a mod's handlers hold no state.
+//! `host.transaction`: each frame journals every level it writes and commits in place, and an irrevocable operation is refused while a frame overlaps it.
 use super::{BlockEntity, BlockStateId, Dim, lan_menu_data::MountClickWindow};
 use crate::game::{GameGameExt1 as _, resident_state::ResidentStateGameExt1 as _};
 use mod_api::{
@@ -232,6 +232,38 @@ impl OpenTransactions {
             })
     }
 
+    /// Moves every open frame aside, so writes publish at once on a fresh stack until `resume`.
+    pub fn suspend(&mut self) -> SuspendGuard {
+        SuspendGuard {
+            frames: std::mem::take(&mut self.frames),
+        }
+    }
+
+    /// Puts the frames of `guard` back; the stack must be empty again.
+    pub fn resume(&mut self, guard: SuspendGuard) {
+        debug_assert!(
+            self.frames.is_empty(),
+            "frames left open under a suspension"
+        );
+        self.frames = guard.frames;
+    }
+
+    /// Whether an open frame or commit holds state an irrevocable operation on `level` could couple with.
+    pub fn overlaps(&self, level: Dim) -> bool {
+        self.frames.iter().any(|frame| {
+            frame.levels.iter().any(|journal| journal.key.dim == level)
+                || frame.rand_sequences.is_some()
+                // Players are not keyed by level, so any before-image may belong to one in `level`.
+                || !frame.players.is_empty()
+                || !frame.player_health.is_empty()
+                || !frame.player_attachments.is_empty()
+                || !frame.snapshot_journals.is_empty()
+        }) || self
+            .committing
+            .iter()
+            .any(|commit| commit.level.dim == level && commit.state != entities::TellState::Sealed)
+    }
+
     /// Whether a root commit is running or still has joins and leaves to tell.
     pub fn is_committing(&self) -> bool {
         matches!(self.closing, Some(TransactionLifecycle::RootClosing))
@@ -372,6 +404,41 @@ impl OpenTransactions {
         frame.armed_caches.clear();
         frame.levels.recycle_all();
         self.free_frames.push(frame);
+    }
+}
+
+/// The frames `OpenTransactions::suspend` moved aside; `resume` puts them back.
+#[must_use = "dropping the frames loses the transactions they hold"]
+pub struct SuspendGuard {
+    #[allow(clippy::vec_box)]
+    frames: Vec<Box<Frame>>,
+}
+
+/// Resumes the suspended frames when an irrevocable operation ends, however it ends.
+pub struct Suspended<'a, 'g, S: crate::game::SideGame<'g>> {
+    pub game: &'a mut S,
+    pub lp: &'a mut crate::game::Turn<S::TurnSide>,
+    parked: Option<SuspendGuard>,
+    resource: std::marker::PhantomData<fn(&'g ()) -> &'g ()>,
+}
+
+impl<'g, S: crate::game::SideGame<'g>> Drop for Suspended<'_, 'g, S> {
+    fn drop(&mut self) {
+        let Some(parked) = self.parked.take() else {
+            return;
+        };
+        let abandoned = !self.game.transactions.is_empty();
+        if abandoned {
+            log::warn!("Sunrise: aborted a transaction left open by an irrevocable operation");
+            while !self.game.transactions.is_empty() {
+                let _ = self.game.close_storage_transaction(&mut *self.lp, false);
+            }
+        }
+        self.game.transactions.resume(parked);
+        debug_assert!(
+            !abandoned || std::thread::panicking(),
+            "frames left open under a suspension"
+        );
     }
 }
 
@@ -894,6 +961,22 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     ) -> R {
         let mut scope = self.storage_scope_guard(lp, false);
         f(&mut *scope.game, &mut *scope.lp, &mut scope.frame)
+    }
+
+    /// Runs `f` with every open frame suspended, as outside any transaction; the frames return however `f` ends.
+    fn while_suspended<R>(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        f: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>) -> R,
+    ) -> R {
+        let parked = self.transactions.suspend();
+        let guard = Suspended {
+            game: self,
+            lp,
+            parked: Some(parked),
+            resource: std::marker::PhantomData,
+        };
+        f(&mut *guard.game, &mut *guard.lp)
     }
 
     /// Runs `f` inside a new (or nested) storage transaction, committing iff `f` returns

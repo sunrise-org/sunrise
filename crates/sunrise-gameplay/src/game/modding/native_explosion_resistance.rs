@@ -104,7 +104,7 @@ impl crate::game::ServerGame<'_> {
         Ok(out)
     }
 
-    /// The resistance `blast` meets in each of the `count` cells of `positions`. The blast's
+    /// The resistance `blast` meets in each of the `count` cells of `positions`, in the handle's level, entered when parked. The blast's
     /// source and cause are set as `native_explode` sets them while the cells are read, and the
     /// enclosing blast's are put back after.
     fn explosion_resistances_of(
@@ -114,21 +114,37 @@ impl crate::game::ServerGame<'_> {
         positions: impl Iterator<Item = [i32; 3]>,
         count: usize,
         blast: &Blast,
-        mut answers: Option<&mut PartAnswers>,
+        answers: Option<&mut PartAnswers>,
     ) -> Result<Vec<ExplosionResistance>, ResistanceCellsError> {
         let mut out = Vec::new();
         out.try_reserve_exact(count)
             .map_err(|_| ResistanceCellsError::Overflow)?;
-        if !self.level_in_place(lp, level) {
+        let read = self.in_handle_level(lp, level, (), (), |game, lp| {
+            game.read_explosion_resistances(lp, positions, count, blast, answers, &mut out);
+            Ok(())
+        });
+        if read.is_err() {
             out.resize(count, ExplosionResistance::Unavailable);
-            return Ok(out);
         }
+        Ok(out)
+    }
+
+    /// `explosion_resistances_of` in the installed level.
+    fn read_explosion_resistances(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        positions: impl Iterator<Item = [i32; 3]>,
+        count: usize,
+        blast: &Blast,
+        mut answers: Option<&mut PartAnswers>,
+        out: &mut Vec<ExplosionResistance>,
+    ) {
         let source = match blast.source {
             Some(entity) => match self.native_explosion_source(lp, entity) {
                 Some(source) => Some(source),
                 None => {
                     out.resize(count, ExplosionResistance::Unavailable);
-                    return Ok(out);
+                    return;
                 }
             },
             None => None,
@@ -185,7 +201,6 @@ impl crate::game::ServerGame<'_> {
             ));
         }
         self.restore_blast_state(lp, outer);
-        Ok(out)
     }
 }
 
@@ -230,8 +245,6 @@ fn cell_count(cells: &ResistanceCells) -> Result<usize, ResistanceCellsError> {
         .and_then(|n| usize::try_from(n).ok())
         .ok_or(ResistanceCellsError::Overflow)
 }
-
-use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;
 
 #[cfg(test)]
 mod tests {

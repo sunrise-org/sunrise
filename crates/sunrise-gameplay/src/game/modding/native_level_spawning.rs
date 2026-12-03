@@ -95,9 +95,24 @@ impl crate::game::ServerGame<'_> {
             && spawn
                 .rotation
                 .is_none_or(|r| r.iter().all(|v| v.is_finite()));
-        if !self.level_in_place(lp, level) || !finite {
+        if !finite {
             return None;
         }
+        self.in_handle_level(lp, level, (), (), |game, lp| {
+            game.spawn_entity_entered(lp, level, kind, pos, spawn)
+                .ok_or(())
+        })
+        .ok()
+    }
+
+    fn spawn_entity_entered(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        level: LevelRef,
+        kind: &str,
+        pos: [f64; 3],
+        spawn: &EntitySpawn,
+    ) -> Option<EntityRef> {
         // BlockPos.containing. `as` saturates, and a value past `i32` is out of bounds.
         let block = pos.map(|v| v.floor() as i32);
         if self.level_in_spawnable_bounds(lp, level, block) != Some(true)

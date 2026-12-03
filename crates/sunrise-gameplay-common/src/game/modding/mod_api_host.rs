@@ -1660,6 +1660,13 @@ impl super::GameLevel<'_> {
     }
 }
 
+impl crate::game::CommonGame<'_> {
+    /// `LevelBlockUpdatesBackend::transaction_abort_epoch`: how many aborts that restored anything have run.
+    pub fn transaction_abort_epoch(&self) -> u64 {
+        self.transactions.abort_epoch
+    }
+}
+
 #[cfg(test)]
 mod level_view_dimension_tests {
     use super::SidedLevel;

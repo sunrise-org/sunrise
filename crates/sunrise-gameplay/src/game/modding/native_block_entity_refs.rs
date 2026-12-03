@@ -100,7 +100,7 @@ impl ServerGame<'_> {
         self.native_block_entity_target(lp, entity)
             .ok_or(BlockEntityError::Stale)?;
         if self.player_handle_read(lp, player).is_none()
-            || !self.level_in_place(lp, entity.fields().level)
+            || !self.handle_is_installed(lp, entity.fields().level)
         {
             return Ok(false);
         }
@@ -135,7 +135,7 @@ impl ServerGame<'_> {
         player: PlayerRef,
         entity: BlockEntityRef,
     ) -> Result<bool, BlockEntityError> {
-        if !self.level_in_place(lp, entity.fields().level)
+        if !self.handle_is_installed(lp, entity.fields().level)
             || self
                 .server
                 .lan
@@ -265,13 +265,22 @@ impl ServerGame<'_> {
         Ok(true)
     }
 
+    /// Whether `level` names the level the turn has installed: the level a player of this turn is in.
+    fn handle_is_installed(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: LevelRef,
+    ) -> bool {
+        self.handle_dim(lp, level) == Ok(lp.common.lv.dim())
+    }
+
     /// A loaded block entity of the server level in place, when a write may change it.
     pub(in crate::game) fn native_block_entity_write_key(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         entity: BlockEntityRef,
     ) -> Option<(i32, i32, i32)> {
-        if !self.level_in_place(lp, entity.fields().level) {
+        if !self.handle_is_installed(lp, entity.fields().level) {
             return None;
         }
         let pos = entity.fields().position;
@@ -757,7 +766,7 @@ impl ServerGame<'_> {
         enabled: bool,
     ) -> Result<(), mod_api::ContentsWatchError> {
         let fields = entity.fields();
-        if !self.level_in_place(lp, fields.level)
+        if !self.handle_is_installed(lp, fields.level)
             || self.block_entity_identity(lp, fields.level, fields.position) != Some(entity)
         {
             return Err(mod_api::ContentsWatchError::Stale);
@@ -919,7 +928,7 @@ impl ServerGame<'_> {
                 player_ref(mod_api::EntityRef::new(epoch, id), g.uuid)
             })
             .collect();
-        if self.level_in_place(lp, level)
+        if self.handle_is_installed(lp, level)
             && !lp.pl.lan_acting_fake
             && !self.common.spectator(&lp.common)
             && lp.common.pl.container.is_some_and(|open| {

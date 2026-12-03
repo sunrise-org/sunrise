@@ -26,6 +26,18 @@ pub enum PendingWrite {
         pos: [i32; 3],
         data: i32,
     },
+    /// `ServerLevel.blockEvent`: queued on the target level's block events at publication.
+    BlockEvent {
+        level: super::Dim,
+        event: sunrise_world::level::pistons::BlockEventData,
+    },
+    /// `Level.gameEvent` with the source's facts frozen at the call, posted entered in `level`.
+    GameEvent {
+        level: super::Dim,
+        event: &'static str,
+        at: [f64; 3],
+        context: sunrise_level::sculk::Context,
+    },
     EntityEvent {
         level: super::Dim,
         entity_id: i32,
