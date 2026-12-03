@@ -148,7 +148,7 @@ fn a_lightmap_the_device_refuses_loads_the_start_again_without_the_packs() {
             panic!("a game started on a renderer without its lightmap");
         }
         match case.as_str() {
-            "recovery" => return recovery_shows_the_title(&loading, handoff),
+            "recovery" => return recovery_shows_the_title(&mut loading, handoff),
             "no_packs" => return no_packs_fails_the_start(&loading, handoff),
             _ => {}
         }
@@ -193,8 +193,8 @@ fn a_lightmap_the_device_refuses_loads_the_start_again_without_the_packs() {
     });
 }
 
-/// `abortResourcePackRecovery`: the queued world is dropped and the title shows the error; the generation waits for a new selection.
-fn recovery_shows_the_title(loading: &Loading, handoff: super::Result<Handoff>) {
+/// `abortResourcePackRecovery`: the queued world is dropped and the title screen shows the load-failure toast; the generation waits for a new selection.
+fn recovery_shows_the_title(loading: &mut Loading, handoff: super::Result<Handoff>) {
     match handoff {
         Ok(Handoff::Title) => {}
         Ok(Handoff::Reload) => panic!("loaded again with no pack left to drop"),
@@ -203,12 +203,21 @@ fn recovery_shows_the_title(loading: &Loading, handoff: super::Result<Handoff>) 
     }
     assert_eq!(loading.rollback, Rollback::Aborted);
     assert!(loading.menu.pending.is_none());
-    assert!(loading.menu.options_open && !loading.menu.reload_packs);
-    let error = loading.menu.options.resource_error.as_deref().unwrap();
-    assert!(
-        error.starts_with("minecraft:pipeline/lightmap: "),
-        "{error}"
-    );
+    assert!(!loading.menu.options_open && !loading.menu.reload_packs);
+    // `addResourcePackLoadFailToast(null)`: the title alone, queued for the next frame's update.
+    let id = crate::game::toast_manager::SystemToastId::PackLoadFailure;
+    let toast = loading
+        .menu
+        .toasts
+        .system_mut(id)
+        .expect("the load-failure toast");
+    let title = sunrise_game_data::text::Text::translate("resourcePack.load_fail", &[]);
+    assert!(toast.title == title && toast.message.is_none());
+    // The title screen's next frame shows it.
+    let mut batch =
+        sunrise_client::hud::HudBatch::new([160, 120], loading.settings.gui_scale_inputs());
+    loading.draw_menu(&mut batch);
+    assert_eq!(loading.menu.toasts.visible.len(), 1);
     assert!(loading.loaded.is_some() && !loading.ready_for_handoff());
     assert!(matches!(
         loading.settings.file.get("startedCleanly"),

@@ -506,10 +506,14 @@ impl Loading {
             &mods,
         )?;
         if roots.cleared.is_none() && recovering {
-            // `abortResourcePackRecovery`: the recovery load failed too, so the title shows the error.
+            // `abortResourcePackRecovery`: the recovery load failed too, so the title screen shows the toast.
             log::warn!("Sunrise: the resources failed to load again without packs: {error}");
             self.menu.pending = None;
-            self.menu.show_pack_error(&error);
+            self.menu.options_open = false;
+            self.menu.add_or_update_system_toast(
+                crate::game::toast_manager::SystemToastId::PackLoadFailure,
+                crate::game::toast_manager::pack_load_failure(None),
+            );
             self.pack_error = None;
             self.rollback = Rollback::Aborted;
             return Ok(Handoff::Title);
@@ -536,7 +540,7 @@ pub(in crate::game) enum Handoff {
     Done,
     /// The world renderer refused a pipeline: the resources load again without the packs.
     Reload,
-    /// The load without the packs was refused too: the title stays, showing the error.
+    /// The load without the packs was refused too: the title stays, with the load-failure toast.
     Title,
 }
 

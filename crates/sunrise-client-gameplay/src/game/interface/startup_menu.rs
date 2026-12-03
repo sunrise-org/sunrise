@@ -57,6 +57,8 @@ pub struct StartupMenu {
     /// the screen it leaves (`Screen.clearFocus`).
     focus_screen: u64,
     pub pending: Option<PendingWorldEntry>,
+    /// The toasts posted before a game exists (`Minecraft.gui.toastManager()` is there from the start), handed to it.
+    pub(in crate::game::client_side) toasts: crate::game::toast_manager::ToastManager,
     pub reload_packs: bool,
     /// A committed client pack selection, independent of other reload requests.
     pub pack_selection_revision: u64,
@@ -95,16 +97,25 @@ impl StartupMenu {
         };
         menu.root = options.resources.clone();
         if let Some(error) = pack_error {
-            menu.show_pack_error(error);
+            menu.options.open_at(false, Page::Packs);
+            menu.options.resource_error = Some(error.to_owned());
+            menu.options_open = true;
         }
         Ok(menu)
     }
 
-    /// The resource packs page, open over the title with a load's error.
-    pub(in crate::game::client_side) fn show_pack_error(&mut self, error: &str) {
-        self.options.open_at(false, Page::Packs);
-        self.options.resource_error = Some(error.to_owned());
-        self.options_open = true;
+    /// `SystemToast.addOrUpdate` before a game exists: no client host can admit it yet.
+    pub(in crate::game::client_side) fn add_or_update_system_toast(
+        &mut self,
+        id: crate::game::toast_manager::SystemToastId,
+        new: sunrise_client::toasts::SystemToast,
+    ) {
+        if let Some(toast) = self.toasts.system_mut(id) {
+            toast.reset_from(new);
+        } else {
+            let toast = crate::game::toast_manager::Toast::System(Some(id), new);
+            self.toasts.post(toast_clock(), toast);
+        }
     }
 
     pub fn set_root(
@@ -186,6 +197,10 @@ impl StartupMenu {
         game.client.physical_keys = std::mem::take(&mut self.physical_keys);
         game.client.clipboard.0 = std::mem::take(&mut self.clipboard);
         game.client.text_selection = std::mem::take(&mut self.selection);
+        // The toasts keep their slots and times: the game's manager has drawn none yet.
+        let toasts = std::mem::take(&mut self.toasts);
+        game.client.toast_manager.visible.extend(toasts.visible);
+        game.client.toast_manager.queued.extend(toasts.queued);
         if let Some(toast) = self.pending_narrator_toast.take() {
             game.add_system_toast(Some(super::toast_manager::SystemToastId::Narrator), toast);
         }
@@ -422,6 +437,13 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> &str {
         .copied()
         .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
         .unwrap_or("Box<dyn Any>")
+}
+
+/// The toasts' clock before a game exists: `SUNRISE_STILL` as the game's clock reads it.
+fn toast_clock() -> sunrise_client::toasts::ToastClock {
+    static STILL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let still = *STILL.get_or_init(|| sunrise_sim::clock::FixedStep::default().still());
+    sunrise_client::toasts::ToastClock::of(still)
 }
 
 /// The mods a startup load reads: the launch's, less the code the player switched off.
@@ -1508,8 +1530,14 @@ impl Loading {
         {
             key_focus::draw_outline(&gui.atlas, batch, focus);
         }
-        // No ClientHost exists while resources load. Toast candidates are
-        // admitted on handoff to Game, before their first animation or sound.
+        // `ToastManager.extractRenderState` without its sounds: the startup menu has no sound engine yet.
+        let multiplier = self.settings.notification_display_time;
+        self.menu.toasts.update(toast_clock(), multiplier);
+        for entry in &self.menu.toasts.visible {
+            if let crate::game::toast_manager::Toast::System(_, toast) = &entry.toast {
+                toast.draw(&gui.atlas, batch, entry.slot as f32 * 32.0);
+            }
+        }
     }
 
     pub(in crate::game::client_side) fn restart_menu_resources(&mut self) -> Result<()> {
