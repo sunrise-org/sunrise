@@ -1101,7 +1101,7 @@ impl ServerGame<'_> {
         }
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, &mut turn))) {
             Ok(result) => {
-                self.server.players.assert_at_rest(&turn);
+                self.assert_at_rest(&turn);
                 self.release_turn(turn);
                 #[cfg(debug_assertions)]
                 self.server.levels.0.assert_at_rest();
@@ -1112,6 +1112,29 @@ impl ServerGame<'_> {
                 self.server.players.recover_after_unwind(&mut turn);
                 self.release_turn_after_unwind(turn);
                 std::panic::resume_unwind(payload)
+            }
+        }
+    }
+
+    /// Fails unless no player action is open, no console body is leased and the guest rows match their records.
+    pub(in crate::game) fn assert_at_rest(&self, lp: &server_side::ServerTurn) {
+        self.server.players.assert_at_rest(lp);
+        // Joined-shell tests still install console bodies and guest rows directly.
+        if cfg!(not(any(test, feature = "test-support"))) {
+            assert_eq!(
+                self.server.console_lease_depth, 0,
+                "a console body is still leased"
+            );
+            #[cfg(debug_assertions)]
+            {
+                let rows = self
+                    .server
+                    .lan
+                    .iter()
+                    .flat_map(|host| host.hub.guests.as_slice());
+                self.server
+                    .players
+                    .audit_links(rows.map(|guest| guest.player));
             }
         }
     }

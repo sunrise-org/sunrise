@@ -20,8 +20,8 @@ impl PlayerRecord {
     /// A joining guest's record: INVENTORY_SLOTS inventory, ENDER_SLOTS ender chest.
     pub fn for_guest() -> Self {
         let mut record = Self::default();
-        record.common.inventory = vec![None; INVENTORY_SLOTS];
-        record.server.ender_items = vec![None; ENDER_SLOTS];
+        record.common.inventory.resize(INVENTORY_SLOTS, None);
+        record.server.ender_items.resize(ENDER_SLOTS, None);
         record
     }
 
@@ -604,6 +604,63 @@ impl Players {
                 lp.common.pl.player.is_none(),
                 "the console holds a body outside a lease"
             );
+        }
+        #[cfg(debug_assertions)]
+        self.audit_slab();
+    }
+
+    /// Fails unless the free list names exactly the vacant slots and every live record is at home.
+    #[cfg(debug_assertions)]
+    pub fn audit_slab(&self) {
+        let mut free = vec![false; self.slots.len()];
+        let mut next = self.free;
+        while let Some(index) = next {
+            let Some(Slot::Vacant { next_free, .. }) = self.slots.get(index as usize) else {
+                panic!("the free list names a slot that is not vacant");
+            };
+            assert!(
+                !std::mem::replace(&mut free[index as usize], true),
+                "the free list loops"
+            );
+            next = *next_free;
+        }
+        for (index, slot) in self.slots.iter().enumerate() {
+            assert_eq!(
+                matches!(slot, Slot::Vacant { .. }),
+                free[index],
+                "a vacant slot is missing from the free list"
+            );
+            if let Slot::Live { state, .. } = slot {
+                assert!(
+                    matches!(state, State::Home(_)),
+                    "a record is away from home at rest"
+                );
+            }
+        }
+    }
+
+    /// Fails unless `listed`, the keys the guest rows carry, are exactly the live records linked as listed, each once.
+    #[cfg(debug_assertions)]
+    pub fn audit_links(&self, listed: impl IntoIterator<Item = PlayerKey>) {
+        let mut seen = vec![false; self.slots.len()];
+        for key in listed {
+            assert!(
+                matches!(self.link(key), Some(GuestLink::Listed)),
+                "a guest row carries a key that is not live and listed"
+            );
+            assert!(
+                !std::mem::replace(&mut seen[key.index() as usize], true),
+                "two guest rows carry one key"
+            );
+        }
+        for (index, slot) in self.slots.iter().enumerate() {
+            if let Slot::Live { meta, .. } = slot {
+                assert_eq!(
+                    matches!(meta.link, GuestLink::Listed),
+                    seen[index],
+                    "a record is linked as listed without a guest row, or the reverse"
+                );
+            }
         }
     }
 

@@ -157,6 +157,11 @@ impl OpenTransactions {
         }
     }
 
+    /// Lets go of the hold on `key` once its storage retires, so the next root holds it afresh.
+    pub fn release_hold(&mut self, key: LevelKey) {
+        self.held.retain(|held| *held != key);
+    }
+
     pub fn push_retained_original(
         &mut self,
         slot: std::sync::Arc<std::sync::Mutex<super::player_state::OriginalAttachmentSlot>>,

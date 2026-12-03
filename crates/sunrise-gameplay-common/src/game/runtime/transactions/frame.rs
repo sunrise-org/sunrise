@@ -670,7 +670,7 @@ pub enum After {
     BreakProgress(i32, [i32; 3], i32),
     /// Publish a block write, coalesced per cell.
     Block(BlockStep),
-    /// Publish the watched writes of a strict bulk edit, not ordinary updates.
+    /// A strict bulk edit's notices; its storage bookkeeping is recorded before the callbacks run.
     BulkBlocks(
         sunrise_level::block_edit::BulkPublication,
         Vec<super::super::block_edits_common::Tracked>,

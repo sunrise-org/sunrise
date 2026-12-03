@@ -3435,7 +3435,7 @@ impl crate::game::ServerGame<'_> {
     /// (`MinecraftServer.stopServer`'s `level.close()` loop), in vanilla's
     /// order of its levels: the Overworld, the Nether, the End.
     pub fn close_loaded_levels_for_stop(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        debug_assert!(
+        assert!(
             !self.server.players.in_player_action(),
             "the server stops between player actions"
         );

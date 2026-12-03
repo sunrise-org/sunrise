@@ -103,8 +103,7 @@ pub(crate) mod tests {
                 }
                 let host = game.server.lan.as_ref().unwrap();
                 *game.server.players.by_conn_mut(host, 12).unwrap() =
-                    sunrise_gameplay::game::server_side::lan_actions_server::PlayerRecord::default(
-                    );
+                    sunrise_gameplay::game::server_side::PlayerRecord::for_guest();
                 let save =
                     |game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {

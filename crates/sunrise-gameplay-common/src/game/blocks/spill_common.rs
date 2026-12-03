@@ -1540,6 +1540,12 @@ impl GameLevel<'_> {
             self.positions.hoppers.remove(&key);
             self.world.block_names.remove(&key);
             self.world.forget_block_entity_source(key);
+        } else {
+            // A hopper's cooldown is the hopper's: a replacement that is no hopper does not inherit it.
+            let is_hopper = |state| &*self.facts.get(state).name == "minecraft:hopper";
+            if is_hopper(old) && !is_hopper(self.world.block(key.0, key.1, key.2)) {
+                self.positions.hoppers.remove(&key);
+            }
         }
         match kind {
             PreRemove::Jukebox => self.jukebox_stopped(pos, old),

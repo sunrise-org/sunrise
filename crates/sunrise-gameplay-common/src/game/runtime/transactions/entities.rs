@@ -130,12 +130,6 @@ pub fn committing_in(commits: &mut [Committing], level: LevelKey) -> Option<&mut
         .find(|commit| commit.level == level && commit.state != TellState::Sealed)
 }
 
-pub fn is_committing(commits: &[Committing], level: LevelKey) -> bool {
-    commits
-        .iter()
-        .any(|commit| commit.level == level && commit.state != TellState::Sealed)
-}
-
 impl EntityJournal {
     /// A nested commit: the parent's mark is earlier and stays.
     pub fn merge(&mut self, child: Self) {
@@ -287,24 +281,34 @@ impl crate::game::CommonGame<'_> {
         commit.queue.push(Step::Remove(vec![removal]));
         true
     }
-    /// Mark an admitted kill invisible now, leaving its effects to the root commit or the commit being told.
-    pub fn journal_kill(&mut self, lp: &mut crate::game::CommonTurn, entity: EntityRef) -> bool {
+    /// Mark an admitted kill in `dimension` invisible now, leaving its effects to the root commit or the commit being told there.
+    pub fn journal_kill(
+        &mut self,
+        lp: &mut crate::game::CommonTurn,
+        dimension: mod_api::DimensionKey,
+        entity: EntityRef,
+    ) -> bool {
         let key = LevelKey::of(&lp.lv);
-        let Some(journal) = self.transactions.level_mut(key) else {
-            let Some(commit) = committing_in(&mut self.transactions.committing, key) else {
-                return false;
-            };
-            commit.removed.push(entity.id());
-            commit.queue.push(Step::Remove(vec![Removal::Kill(entity)]));
+        if key.dim.key() == dimension
+            && let Some(journal) = self.transactions.level_mut(key)
+        {
+            journal.lifetimes.removals.push(Removal::Kill(entity));
             return true;
+        }
+        let Some(commit) = (self.transactions.committing.iter_mut().rev()).find(|commit| {
+            commit.level.dim.key() == dimension && commit.state != TellState::Sealed
+        }) else {
+            return false;
         };
-        journal.lifetimes.removals.push(Removal::Kill(entity));
+        commit.removed.push(entity.id());
+        commit.queue.push(Step::Remove(vec![Removal::Kill(entity)]));
         true
     }
 
-    /// Whether a commit of the level in place still takes work, so a kill asked now waits behind its tell.
-    pub fn is_telling(&self, lp: &crate::game::CommonTurn) -> bool {
-        is_committing(&self.transactions.committing, LevelKey::of(&lp.lv))
+    /// Whether a commit of `dimension` still takes work, so a kill asked now waits behind its tell.
+    pub fn is_telling(&self, dimension: mod_api::DimensionKey) -> bool {
+        (self.transactions.committing.iter())
+            .any(|commit| commit.level.dim.key() == dimension && commit.state != TellState::Sealed)
     }
 }
 

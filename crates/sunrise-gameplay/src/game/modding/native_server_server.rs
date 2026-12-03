@@ -876,7 +876,7 @@ impl crate::game::ServerGame<'_> {
         let mut state = ScopedPlayerState::new(self.common.motion, self.items(), setup)?;
         let host = self.server.lan.as_mut().expect("validated fake's host");
         let player = host.hub.guests[gi].player;
-        let play = std::mem::take(
+        let mut play = std::mem::take(
             self.server
                 .players
                 .get_mut(player)
@@ -887,23 +887,27 @@ impl crate::game::ServerGame<'_> {
             .players
             .get_mut(player)
             .expect("a validated fake keeps its record");
+        // The fake's ender chest stays in reach of the action; it goes back with the record.
+        std::mem::swap(&mut play.server.ender_items, &mut slot.server.ender_items);
         host.hub
             .guests
             .update(gi, |guest| state.swap(guest, slot.parts()));
         let menus = host.menus.insert(conn, Default::default());
         // This body is created with the setup's equipment and never reaches a body tick.
         // Install its modifiers before the first action or calculation of attack charge.
-        let initialized = self.as_player_at(lp, gi, conn, |game, lp| {
-            game.put_equipment_modifiers(lp);
-            if full_attack_charge {
-                game.charge_attack_fully(lp);
+        let acted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let initialized = self.as_player_at(lp, gi, conn, |game, lp| {
+                game.put_equipment_modifiers(lp);
+                if full_attack_charge {
+                    game.charge_attack_fully(lp);
+                }
+            });
+            if initialized.is_ok() {
+                self.perform_fake_action(lp, gi, conn, action)
+            } else {
+                Err(ActionRefused::Busy)
             }
-        });
-        let outcome = if initialized.is_ok() {
-            self.perform_fake_action(lp, gi, conn, action)
-        } else {
-            Err(ActionRefused::Busy)
-        };
+        }));
         let host = self
             .server
             .lan
@@ -939,11 +943,14 @@ impl crate::game::ServerGame<'_> {
         if let Some(menus) = menus {
             host.menus.insert(conn, menus);
         }
-        *self
+        let record = self
             .server
             .players
             .get_mut(player)
-            .expect("a validated fake keeps its record") = play;
+            .expect("a validated fake keeps its record");
+        std::mem::swap(&mut play.server.ender_items, &mut record.server.ender_items);
+        *record = play;
+        let outcome = acted.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         // A stack the API can't represent (a saved item this build doesn't have, #1364) is never
         // destroyed or replaced: it goes back into the world where the actor stood, with
         // vanilla's default pickup delay so a repeating action doesn't take it again next tick.

@@ -527,7 +527,7 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         }
-        transactions.held.retain(|held| *held != key);
+        transactions.release_hold(key);
         if let Some(PhysicalLevel { level, .. }) = self.server.levels.0.physical_level(lp, key) {
             level.world.block_entities.publish_retirement();
         }
@@ -687,6 +687,21 @@ impl crate::game::ServerGame<'_> {
             guest.saved.as_ref(),
             || kept_player(view),
         );
+    }
+
+    /// The same journal for the guest at `index` wherever its record is: the turn's boxes while it acts.
+    pub(in crate::game) fn journal_guest_record(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+    ) {
+        let guest = &self.server.lan.as_ref().expect("resolved guest").hub.guests[index];
+        let (conn, uuid) = (guest.conn, guest.uuid);
+        if lp.pl.lan_acting == Some(conn) {
+            self.server_tx_journal_player(lp, uuid);
+        } else {
+            self.journal_parked_player(index);
+        }
     }
 
     /// The record `player_storage_home` named `index` for: a guest's own, or the console's under a guest's turn.
@@ -1230,6 +1245,7 @@ impl crate::game::ServerGame<'_> {
         for journal in journals.iter_mut() {
             runs.push(self.finalize_level(lp, journal));
         }
+        self.finalize_bulk_edits(lp, &mut frame.after);
         for (id, data) in std::mem::take(&mut frame.new_maps) {
             self.publish_map(id, data);
         }
@@ -1436,6 +1452,32 @@ impl crate::game::ServerGame<'_> {
         run
     }
 
+    /// Records each bulk edit's storage bookkeeping now, so a callback that unwinds cannot skip it; what it leaves queued is only its notices.
+    fn finalize_bulk_edits(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        after: &mut [Tagged],
+    ) {
+        for tagged in after {
+            let (AfterAt::Level(key), After::BulkBlocks(publication, tracked, ..)) =
+                (tagged.at, &mut tagged.after)
+            else {
+                continue;
+            };
+            let Some(PhysicalLevel { level, .. }) = self.server.levels.0.physical_level(lp, key)
+            else {
+                log::error!("Sunrise: a level left a transaction before its bulk edit committed");
+                continue;
+            };
+            crate::game::server_side::block_edits::record_bulk_edit(
+                &mut level.world,
+                &self.common.level_data,
+                std::mem::take(publication),
+                std::mem::take(tracked),
+            );
+        }
+    }
+
     fn run_notifications(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1488,13 +1530,13 @@ impl crate::game::ServerGame<'_> {
             After::Biome(column) if !run.biome_columns.insert(column) => {}
             After::ConnectionCell(pos, _) => self.publish_cell_once(lp, run, pos),
             After::Block(step) => self.publish_block_step(lp, run, step),
-            After::BulkBlocks(publication, tracked, removed, steps) => {
+            After::BulkBlocks(_, _, removed, steps) => {
                 for (pos, step) in steps {
                     if step.clear_connection_group {
                         self.publish_cell_once(lp, run, pos);
                     }
                 }
-                self.publish_bulk_edit(lp, publication, tracked, removed);
+                self.publish_bulk_edit(lp, removed);
             }
             after => self.server_tx_run_after(lp, after),
         }
@@ -1606,7 +1648,7 @@ impl crate::game::ServerGame<'_> {
         journals: &[Box<LevelJournal>],
         mine: &[usize],
     ) {
-        let mut owed: Vec<(LevelKey, Vec<entities::Removal>, Vec<u32>)> = Vec::new();
+        let mut owed: Vec<(usize, LevelKey, Vec<entities::Removal>, Vec<u32>)> = Vec::new();
         for &index in mine {
             let Some(commit) = self.common.transactions.committing.get_mut(index) else {
                 continue;
@@ -1621,25 +1663,29 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             commit.state = TellState::Sealed;
-            owed.push((commit.level, removals, commit.removed.clone()));
+            owed.push((index, commit.level, removals, commit.removed.clone()));
         }
-        for (key, removals, removed) in owed {
+        for (index, key, removals, removed) in owed {
             let resolved = self.in_level_key(lp, key, |game, lp| {
                 let filing =
                     catch_unwind(AssertUnwindSafe(|| game.file_unwound_joins(lp, &removed)));
                 if filing.is_err() {
                     log::error!("Sunrise: joins could not be filed after a commit unwound");
                 }
-                let entity = |removal: &entities::Removal| match *removal {
+                let named = removals.iter().filter_map(|removal| match *removal {
                     entities::Removal::Mob { .. } => None,
                     entities::Removal::Other(entity) | entities::Removal::Kill(entity) => {
                         Some(entity)
                     }
-                };
-                let named = removals.iter().filter_map(entity);
-                named
-                    .filter_map(|entity| game.native_entity_target(lp, entity))
-                    .collect::<Vec<Target>>()
+                });
+                let mut targets = Vec::<Target>::new();
+                for entity in named {
+                    // As delivery does, so a removal the commit still owed reads as present while it resolves.
+                    let outer = game.set_removing(index, Some(entity.id()));
+                    targets.extend(game.native_entity_target(lp, entity));
+                    game.set_removing(index, outer);
+                }
+                targets
             });
             if resolved.is_none() {
                 log::error!("Sunrise: a level left before its unwound commit settled");

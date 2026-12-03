@@ -12,15 +12,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-/// A block capability looked up once and kept. [`get`](Self::get) gives the kept handler while
-/// the level is as in place as it was ([`LevelRef::in_place`]: a parked level lends nothing, as a
-/// fresh lookup there finds nothing), the block entity at its position is the same one (not
-/// replaced, removed or unloaded with its chunk), the block state there is the same (a chest
-/// turned is asked again), no provider has said its answer there changed
-/// ([`LevelRef::invalidate_capabilities`], for an answer that changes with none of that, such as
-/// a machine's side configuration), and no mod has been switched on or off; otherwise it looks
-/// the capability up again. A level that closes leaves its handles stale, and the cache then
-/// finds nothing. Its owner forgets the kept handler with [`invalidate`](Self::invalidate).
+/// Cached block capability handle invalidated on block/entity/chunk/mod/level-close changes; armed hits survive parking while fresh parked lookups miss.
 // no wire: holds an owned handler a lookup made in this process; a mod keeps it, never sends it.
 // exhaustive: its fields are private, so mods cannot build or destructure it
 pub struct BlockCapabilityCache<T: ?Sized + 'static> {
@@ -31,10 +23,7 @@ pub struct BlockCapabilityCache<T: ?Sized + 'static> {
 
 /// What a lookup found, and what it was valid for.
 struct Kept<T: ?Sized> {
-    /// Push-invalidated `(pos_valid, session_valid)` flags registered with the level (NeoForge's
-    /// `BlockCapabilityCache` listener): both stay `true` until a block, block-entity, capability,
-    /// chunk-unload, park, epoch-change, or close event invalidates this position. `None` when
-    /// parked/unloaded or on a mock backend.
+    /// Flags armed at the lookup, cleared by block, entity, capability, unload or close events but not by parking.
     listener: Option<(Arc<AtomicBool>, Arc<AtomicBool>)>,
     in_place: bool,
     entity: Option<BlockEntityRef>,

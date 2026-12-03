@@ -2145,7 +2145,7 @@ impl<'a> ServerGame<'a> {
         };
         game.server.levels.0.stamp_turn(&mut turn);
         game.reset_entity_residency(&mut turn);
-        game.server.players.assert_at_rest(&turn);
+        game.assert_at_rest(&turn);
         game.release_turn(turn);
         #[cfg(debug_assertions)]
         game.server.levels.0.assert_at_rest();

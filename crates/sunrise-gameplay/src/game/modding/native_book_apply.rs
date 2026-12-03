@@ -600,7 +600,7 @@ impl ServerGame<'_> {
         menu.set_registry_id(Some(opening.kind.id));
         let mut synced_places = false;
         let placed = self.storage_transaction(lp, |game, lp, tx| {
-            game.journal_parked_player(opening.gi);
+            game.journal_guest_record(lp, opening.gi);
             // Two phases. The planner first names the (slot, stack) pairs it will weigh, with no
             // host. The game then asks each backed slot's live handler what it takes of that stack
             // (NeoForge `ResourceHandlerSlot.mayPlace` and `getMaxStackSize`), and the placement

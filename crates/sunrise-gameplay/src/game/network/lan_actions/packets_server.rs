@@ -1213,8 +1213,7 @@ impl crate::game::ServerGame<'_> {
                     .expect("a listed guest row has a reachable player record");
                 let old = player.view().menu_slot(slot);
                 player.set_menu_slot(slot, item.clone());
-                // InventoryMenu.setRemoteSlot: the client already has it, so broadcastChanges
-                // sends nothing back that could undo a click made since.
+                // InventoryMenu.setRemoteSlot: the client has it, so broadcastChanges sends nothing back.
                 host.hub
                     .guests
                     .update(gi, |g| g.menu_sent[slot] = item.clone());

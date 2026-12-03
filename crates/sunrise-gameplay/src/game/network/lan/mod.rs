@@ -14,7 +14,11 @@ use super::shield::OFFHAND_SLOT;
 use crate::game::server_side::levels::{EntryLeg, LevelGone, Return};
 use crate::game::server_side::players::{Players, ServerPlayers};
 use event_timings::{EventTimings, UseDetail, describe_burst, event_kind, note_event};
-use std::{collections::HashMap, sync::Arc, time::Instant};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::Arc,
+    time::Instant,
+};
 use sunrise_game_data::{Result, text::Text};
 pub use sunrise_gameplay_common::game::lan_common::{LanSettings, sync};
 use sunrise_gameplay_common::game::{
@@ -1505,7 +1509,7 @@ impl crate::game::ServerGame<'_> {
         entities: &[EntityState],
         spawn: [f64; 3],
     ) -> Option<LanHost> {
-        let events: Vec<HostEvent> = events.into_iter().collect();
+        let mut events: VecDeque<HostEvent> = events.into_iter().collect();
         // The poll detached every leaver's row: each record is pending retirement before the first event runs.
         let leavers: Vec<sunrise_sim::lan::PlayerKey> = events
             .iter()
@@ -1518,15 +1522,55 @@ impl crate::game::ServerGame<'_> {
             self.server.players.depart(*key);
         }
         let processed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.process_host_events(lp, host, events, entities, spawn)
+            self.process_host_events(lp, host, &mut events, entities, spawn)
         }));
-        // What the batch did not reach has no row and no one left to save it.
+        // A leaver the batch did not reach has no row, so its file is saved here before its record goes.
+        let saved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.save_unreached_leavers(lp, &mut events)
+        }));
         for key in leavers {
             self.server.players.retire_departing(key);
         }
         match processed {
-            Ok(host) => host,
+            Ok(host) => {
+                if let Err(payload) = saved {
+                    std::panic::resume_unwind(payload);
+                }
+                host
+            }
             Err(payload) => std::panic::resume_unwind(payload),
+        }
+    }
+
+    /// Saves and releases every leaver still queued after a batch that stopped early, each one even when another's save faults.
+    fn save_unreached_leavers(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        events: &mut VecDeque<HostEvent>,
+    ) {
+        let mut fault = None;
+        while let Some(event) = events.pop_front() {
+            let HostEvent::Left(mut guest) = event else {
+                continue;
+            };
+            let saved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if self.server.players.get(guest.player).is_some() {
+                    self.save_guest(lp, &mut guest);
+                }
+                if let Some(host) = self.server.lan.as_mut() {
+                    host.forget_menus(guest.conn);
+                }
+                self.clear_guest_book_connection(guest.conn);
+                if let Some(host) = self.server.lan.as_ref() {
+                    host.hub.lan.shared.finish_leave(guest.conn);
+                }
+            }));
+            if let Err(payload) = saved {
+                fault.get_or_insert(payload);
+            }
+        }
+        if let Some(payload) = fault {
+            std::panic::resume_unwind(payload);
         }
     }
 
@@ -1534,7 +1578,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         host: LanHost,
-        events: Vec<HostEvent>,
+        events: &mut VecDeque<HostEvent>,
         entities: &[EntityState],
         spawn: [f64; 3],
     ) -> Option<LanHost> {
@@ -1584,7 +1628,7 @@ impl crate::game::ServerGame<'_> {
         }
         let mut category_spans = EventCategorySpans::default();
         let mut prev_category: Option<EventCategory> = None;
-        for event in events {
+        while let Some(event) = events.pop_front() {
             if timed && let Some(host) = self.server.lan.as_ref() {
                 let elapsed = note_event(host, previous.take(), &mut timings);
                 category_spans.add(prev_category.take(), elapsed);
@@ -5292,6 +5336,11 @@ pub(in crate::game) mod tests {
                 let second = host.hub.guests.remove(0, &mut game.server.players);
                 assert_eq!((first.conn, second.conn), (12, 13));
                 let keys = [first.player, second.player];
+                let unreached = second.uuid;
+                assert!(!sunrise_sim::lan::playerdata::exists(
+                    &game.server.world_root,
+                    unreached
+                ));
                 let events = [
                     HostEvent::Left(Box::new(first)),
                     HostEvent::Left(Box::new(second)),
@@ -5313,6 +5362,10 @@ pub(in crate::game) mod tests {
                 }
                 assert_eq!(game.server.players.live_count(), 0);
                 assert!(game.server.lan.as_ref().unwrap().hub.departing.is_none());
+                assert!(
+                    sunrise_sim::lan::playerdata::exists(&game.server.world_root, unreached),
+                    "the unreached leaver's data is saved"
+                );
             });
         });
     }

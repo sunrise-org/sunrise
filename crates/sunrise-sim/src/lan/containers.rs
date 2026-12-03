@@ -1,7 +1,7 @@
 //! Hub operations on what guests perceive and do beyond the basics: sounds,
 //! level events, animations and block containers with their clicks.
 use super::{
-    GuestView, PlayerRecords,
+    GuestView, PlayerKey, PlayerRecords,
     hub::Hub,
     menu::{self, BlockOpeners, Menu, NativeMenuEvent, Rules, Slots, View},
     player_parts::NO_RECORD,
@@ -71,6 +71,10 @@ pub(super) fn captured_sound_range(sound: &sunrise_game_data::sound_source::Serv
 /// A container click read from the world and not yet run (`Hub::prepare_click`).
 pub struct PreparedClick {
     i: usize,
+    conn: u32,
+    player: PlayerKey,
+    window: i32,
+    menu_generation: u64,
     in_menu: bool,
     source: Option<Slots>,
     shulker: bool,
@@ -85,6 +89,11 @@ impl PreparedClick {
     /// The declaration's per-slot admission rules, for the gameplay click path.
     pub fn container_insert_rules(&self) -> &[ModContainerInsertRule] {
         &self.container_insert_rules
+    }
+
+    /// The player the click was prepared for.
+    pub fn player(&self) -> PlayerKey {
+        self.player
     }
 }
 
@@ -1136,8 +1145,13 @@ impl Hub {
             }
             (drag, items, container_limits, container_insert_rules)
         };
+        let guest = &self.guests[i];
         Some(PreparedClick {
             i,
+            conn,
+            player: guest.player,
+            window: p.container,
+            menu_generation: guest.menu_generation,
             in_menu,
             source,
             shulker,
@@ -1147,6 +1161,30 @@ impl Hub {
             container_limits,
             container_insert_rules,
         })
+    }
+
+    /// Resolves the click's row again by connection; false when its player, record, menu or window changed.
+    pub fn revalidate_click(
+        &self,
+        prepared: &mut PreparedClick,
+        players: &impl PlayerRecords,
+    ) -> bool {
+        let Some(i) = self.guests.connection_index(prepared.conn) else {
+            return false;
+        };
+        let guest = &self.guests[i];
+        // A click outside the menu still writes the open menu's container back.
+        let same_menu = guest.menu_generation == prepared.menu_generation
+            && (!prepared.in_menu
+                || guest
+                    .menu
+                    .as_ref()
+                    .is_some_and(|m| m.window == prepared.window));
+        if guest.player != prepared.player || !same_menu || players.view(guest.player).is_none() {
+            return false;
+        }
+        prepared.i = i;
+        true
     }
 
     /// The second step: the click itself, on the guest and the container's slots the first step

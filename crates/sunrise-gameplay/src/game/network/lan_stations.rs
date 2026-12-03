@@ -1035,9 +1035,7 @@ impl ServerGame<'_> {
             let inventory = players.view(key).expect(NO_RECORD).items.inventory;
             items.extend((9..36).chain(0..9).map(|i| inventory[i].clone()));
             let state = gs.state;
-            // ContainerSetData's value is a short. An anvil cost outside it
-            // would change sign (`-65535` as `+1`), so the signed cost follows
-            // on `sunrise:anvil_cost` after that short.
+            // ContainerSetData's value is a short, so an anvil cost outside it follows on `sunrise:anvil_cost`.
             gs.sent_data.resize(gs.menu.data.len(), None);
             let mut data = Vec::new();
             let mut wide_cost = None;

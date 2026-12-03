@@ -156,26 +156,28 @@ impl ServerGame<'_> {
         Ok(out.changed)
     }
 
+    /// Tells the mods of the jukeboxes a committed bulk edit replaced.
     pub(in crate::game::server_side) fn publish_bulk_edit(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        publication: BulkPublication,
-        tracked: Vec<Tracked>,
         removed: Vec<[i32; 3]>,
     ) {
-        lp.common.lv.world.publish_bulk(publication);
-        for (pos, old, new) in tracked {
-            publish_tracked(
-                &mut lp.common.lv.world,
-                &self.common.level_data,
-                pos,
-                old,
-                new,
-            );
-        }
         for pos in removed {
             self.jukebox_removed(lp, pos);
         }
+    }
+}
+
+/// The storage bookkeeping of a committed bulk edit, run before any callback: remesh, light, save marks, watched writes and block entity state.
+pub(in crate::game::server_side) fn record_bulk_edit(
+    world: &mut World,
+    level_data: &LevelData,
+    publication: BulkPublication,
+    tracked: Vec<Tracked>,
+) {
+    world.publish_bulk(publication);
+    for (pos, old, new) in tracked {
+        publish_tracked(world, level_data, pos, old, new);
     }
 }
 

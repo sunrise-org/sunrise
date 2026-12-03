@@ -78,7 +78,7 @@ fn server<'a>(
                     fake: false,
                     name: "Alice".into(),
                 },
-                Default::default(),
+                sunrise_gameplay::game::server_side::PlayerRecord::for_guest(),
             )
             .unwrap();
         let mut guest = Guest::new(

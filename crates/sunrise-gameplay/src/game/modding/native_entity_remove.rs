@@ -89,20 +89,26 @@ impl crate::game::ServerGame<'_> {
         if matches!(value, Target::DragonPart(_)) {
             return Ok(false);
         }
-        if location.owner.dimension != lp.common.lv.dim().key()
-            && !self.common.transactions.is_empty()
-        {
+        let dimension = location.owner.dimension;
+        if dimension != lp.common.lv.dim().key() && !self.common.transactions.is_empty() {
             return Err(LevelWriteError::InTransaction);
         }
-        let telling = location.owner.dimension == lp.common.lv.dim().key()
-            && self.common.is_telling(&lp.common);
-        if self.common.transactions.is_empty() && !telling {
+        // A level whose commit is still telling takes the kill behind it, as the level in place does.
+        if self.common.transactions.is_empty() && !self.common.is_telling(dimension) {
             return Ok(self.kill_target(lp, value));
         }
-        if !self.can_kill_target_in_level(lp, value) {
+        let killable = if dimension == lp.common.lv.dim().key() {
+            self.can_kill_target_in_level(lp, value)
+        } else {
+            self.in_target_level(lp, value, |game, lp| {
+                game.can_kill_target_in_level(lp, value)
+            })
+            .unwrap_or(false)
+        };
+        if !killable {
             return Ok(false);
         }
-        if self.journal_kill(&mut lp.common, entity) {
+        if self.journal_kill(&mut lp.common, dimension, entity) {
             Ok(true)
         } else {
             Ok(self.kill_target(lp, value))

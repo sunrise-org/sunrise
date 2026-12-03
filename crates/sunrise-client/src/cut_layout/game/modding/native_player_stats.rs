@@ -377,7 +377,7 @@ mod tests {
                             fake: false,
                             name: "guest".into(),
                         },
-                        Default::default(),
+                        sunrise_gameplay::game::server_side::PlayerRecord::for_guest(),
                     )
                     .unwrap();
                 let mut guest = Guest::new(

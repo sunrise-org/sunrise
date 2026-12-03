@@ -7,9 +7,21 @@ use sunrise_sim::lan::PlayerRecords as _;
 use sunrise_sim::menu::StackedOutcome;
 
 impl crate::game::ServerGame<'_> {
-    /// Run the prepared click with the LAN host lifted out of the game, the game lent to it as
-    /// the mods' `menu_slot_rules` (their read-only `Host`; what it reads of the LAN host answers
-    /// as if none were open) and the mods' answer to the pickup, if they gave one.
+    /// Whether the mods answer the slot rules of the menu guest `conn` has open.
+    fn slot_rules_listen(&self, conn: u32) -> bool {
+        use sunrise_gameplay_common::game::slot_rules::GameSlotRules;
+        self.server
+            .lan
+            .as_ref()
+            .and_then(|host| host.hub.guest(conn))
+            .and_then(|g| g.menu.as_ref())
+            .is_some_and(|m| {
+                GameSlotRules::listens(self, &m.registry_id)
+                    || GameSlotRules::pick_all_listens(self, &m.registry_id)
+            })
+    }
+
+    /// Run the prepared click with the LAN host lifted out; refused if its row, player or menu changed since.
     pub(in crate::game::server_side) fn hub_click_run(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -19,28 +31,58 @@ impl crate::game::ServerGame<'_> {
         answer: Option<&StackedOutcome>,
     ) -> Option<(Vec<ItemStack>, Vec<usize>)> {
         let mut click = prepared.take()?;
-        let key = self.server.lan.as_ref()?.hub.guest(conn)?.player;
-        let mut record = ClickRecord::copy_of(key, record_view(&self.server.players, lp, key));
-        let outcome = self.with_lan_lifted(lp, |game, lp, host| {
-            let at = crate::game::server_side::ServerAtRef {
-                g: &*game,
-                lp: &*lp,
-            };
-            let rules = ItemRules(
-                game.items(),
-                &game.stations().enchantments,
-                Some(&at),
-                answer,
-                click.container_insert_rules().to_vec(),
-            );
-            let outcome = host.hub.run_click(&mut click, p, &rules, &mut record);
-            host.hub
-                .write_click(click, &mut lp.common.lv.world, &mut record);
-            outcome
+        let current = {
+            let host = self.server.lan.as_ref()?;
+            let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+            host.hub.revalidate_click(&mut click, &players)
+        };
+        if !current {
+            self.reply_menu_click(lp, conn, ClickReply::Resend(p.container));
+            return None;
+        }
+        let key = click.player();
+        // Slot rules read the record through the game, so they get a copy; the click lands it after.
+        let mut record = self
+            .slot_rules_listen(conn)
+            .then(|| ClickRecord::copy_of(key, record_view(&self.server.players, lp, key)));
+        let outcome = self.with_lan_lifted(lp, |game, lp, host| match record.as_mut() {
+            Some(record) => {
+                let at = crate::game::server_side::ServerAtRef {
+                    g: &*game,
+                    lp: &*lp,
+                };
+                let rules = ItemRules(
+                    game.items(),
+                    &game.stations().enchantments,
+                    Some(&at),
+                    answer,
+                    click.container_insert_rules().to_vec(),
+                );
+                let outcome = host.hub.run_click(&mut click, p, &rules, record);
+                host.hub.write_click(click, &mut lp.common.lv.world, record);
+                outcome
+            }
+            None => {
+                let rules = ItemRules(
+                    game.common.res.items(),
+                    &game.common.res.stations().enchantments,
+                    None,
+                    answer,
+                    click.container_insert_rules().to_vec(),
+                );
+                let mut players =
+                    ServerPlayers::new(&mut game.server.players, &mut lp.common.pl, &mut lp.pl);
+                let outcome = host.hub.run_click(&mut click, p, &rules, &mut players);
+                host.hub
+                    .write_click(click, &mut lp.common.lv.world, &mut players);
+                outcome
+            }
         })?;
-        let mut players =
-            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-        record.land(&mut players.parts(key).expect(NO_RECORD));
+        if let Some(record) = record {
+            let mut players =
+                ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+            record.land(&mut players.parts(key).expect(NO_RECORD));
+        }
         Some(outcome)
     }
     /// `ServerGamePacketListenerImpl.handleContainerClick` for the guest `conn`. The hub reads
@@ -101,27 +143,56 @@ impl crate::game::ServerGame<'_> {
                     (carried == stacks.carried && clicked == stacks.clicked).then(|| stacks.clone())
                 },
                 |game, lp, carried, clicked| {
+                    let listened = game.slot_rules_listen(conn);
                     game.with_lan_lifted(lp, |game, lp, host| {
                         let mut prepared = prepared.borrow_mut();
                         let Some(prepared) = prepared.as_mut() else {
                             return false;
                         };
-                        let at = crate::game::server_side::ServerAtRef {
-                            g: &*game,
-                            lp: &*lp,
-                        };
+                        let players =
+                            ServerPlayersRef::new(&game.server.players, &lp.common.pl, &lp.pl);
+                        if !host.hub.revalidate_click(prepared, &players) {
+                            return false;
+                        }
+                        let key = prepared.player();
+                        if listened {
+                            let at = crate::game::server_side::ServerAtRef {
+                                g: &*game,
+                                lp: &*lp,
+                            };
+                            let rules = ItemRules(
+                                game.items(),
+                                &game.stations().enchantments,
+                                Some(&at),
+                                None,
+                                prepared.container_insert_rules().to_vec(),
+                            );
+                            let mut record = ClickRecord::copy_of(
+                                key,
+                                record_view(&game.server.players, lp, key),
+                            );
+                            return host.hub.probe_carried_vanilla_override(
+                                prepared,
+                                slot,
+                                primary,
+                                carried,
+                                clicked,
+                                &rules,
+                                &mut record,
+                            );
+                        }
                         let rules = ItemRules(
-                            game.items(),
-                            &game.stations().enchantments,
-                            Some(&at),
+                            game.common.res.items(),
+                            &game.common.res.stations().enchantments,
+                            None,
                             None,
                             prepared.container_insert_rules().to_vec(),
                         );
-                        let Some(key) = host.hub.guest(conn).map(|g| g.player) else {
-                            return false;
-                        };
-                        let mut record =
-                            ClickRecord::copy_of(key, record_view(&game.server.players, lp, key));
+                        let mut players = ServerPlayers::new(
+                            &mut game.server.players,
+                            &mut lp.common.pl,
+                            &mut lp.pl,
+                        );
                         host.hub.probe_carried_vanilla_override(
                             prepared,
                             slot,
@@ -129,7 +200,7 @@ impl crate::game::ServerGame<'_> {
                             carried,
                             clicked,
                             &rules,
-                            &mut record,
+                            &mut players,
                         )
                     })
                     .unwrap_or(false)
@@ -152,7 +223,8 @@ impl crate::game::ServerGame<'_> {
             // Plain hub routing writes the parked guest's inventory and cursor directly.
             // A surrounding transaction must keep that storage before the hub takes it.
             if !self.common.transactions.is_empty() {
-                self.journal_parked_player(self.guest_index(conn)?);
+                let index = self.guest_index(conn)?;
+                self.journal_guest_record(lp, index);
             }
             for key in blocks {
                 self.journal_block_entity(lp, key);

@@ -1136,6 +1136,89 @@ pub(crate) mod fake_action_tests {
             });
         });
     }
+    /// A scoped action's hook reads the fake's ender chest and writes a slot, and both are kept.
+    #[test]
+    #[ignore = "daily"]
+    fn scoped_fake_use_keeps_the_ender_chest_in_reach_and_keeps_its_writes() {
+        use mod_api::{Flow, Hooks, HostSide, PlayerActionSetup, PlayerRef, RightClickBlockEvent};
+        use std::sync::{Arc, Mutex};
+        #[derive(Default)]
+        struct EnderUse {
+            actor: Arc<Mutex<Option<PlayerRef>>>,
+            read: Arc<Mutex<Option<Vec<u32>>>>,
+            written: Arc<Mutex<Option<bool>>>,
+        }
+        #[mod_api::sunrise_mod]
+        impl Hooks for EnderUse {
+            fn right_click_block(&self, host: HostSide, event: &mut RightClickBlockEvent) -> Flow {
+                let HostSide::Server(host) = host else {
+                    panic!("server action");
+                };
+                let player = self.actor.lock().unwrap().unwrap();
+                *self.read.lock().unwrap() = player
+                    .with_ender_chest(&*host, |view| view.iter().map(|(slot, _)| slot).collect());
+                let emeralds = host.item_from_snbt(r#"{id:"minecraft:emerald",count:3}"#);
+                *self.written.lock().unwrap() =
+                    emeralds.map(|stack| player.set_ender_chest_slot(host, 1, Some(stack)).is_ok());
+                *event.cancellation_result = mod_api::InteractionResult::Fail;
+                Flow::Cancel
+            }
+        }
+        let (actor, read, written) = (Arc::default(), Arc::default(), Arc::default());
+        let listener = EnderUse {
+            actor: Arc::clone(&actor),
+            read: Arc::clone(&read),
+            written: Arc::clone(&written),
+        };
+        mod_platform::testing::with_mods(
+            vec![mod_api::ModEntry::new("ender-use", Box::new(listener))].into(),
+            || {
+                sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+                    game.with_turn(|game, lp| {
+                        let (player, conn, _) = fake(game, lp, Some("minecraft:diamond"), 0);
+                        *actor.lock().unwrap() = Some(player);
+                        let pearls = ItemStack::new("minecraft:ender_pearl", 16);
+                        let host = game.server.lan.as_ref().unwrap();
+                        game.server
+                            .players
+                            .by_conn_mut(host, conn)
+                            .unwrap()
+                            .server
+                            .ender_items[0] = Some(pearls.clone());
+                        let setup = PlayerActionSetup::new(
+                            Some(sunrise_gameplay_common::game::api_values::test_snapshot(
+                                &ItemStack::new("minecraft:oak_log", 1),
+                            )),
+                            [0.5, 64.0 + f64::from(1.62_f32), 0.5],
+                            0.0,
+                            90.0,
+                            false,
+                        );
+                        player
+                            .perform_action_scoped(
+                                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                                on_top([1, 63, 0]),
+                                setup,
+                            )
+                            .unwrap();
+                        assert_eq!(*read.lock().unwrap(), Some(vec![0]), "the hook read slot 0");
+                        assert_eq!(*written.lock().unwrap(), Some(true), "the write succeeded");
+                        let guest = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
+                        let ender = &game
+                            .server
+                            .players
+                            .get(guest.player)
+                            .unwrap()
+                            .server
+                            .ender_items;
+                        assert_eq!(ender.len(), 27);
+                        assert_eq!(ender[0], Some(pearls));
+                        assert_eq!(ender[1], Some(ItemStack::new("minecraft:emerald", 3)));
+                    });
+                });
+            },
+        );
+    }
     /// An armor stand holding a saved item this build doesn't have hands it to a scoped action:
     /// the stack can't cross, so it goes back into the world where the fake stood, unchanged,
     /// with the default pickup delay, and the result counts it instead of panicking.

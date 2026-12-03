@@ -327,8 +327,7 @@ impl crate::game::ServerGame<'_> {
                 .as_deref(),
         }
     }
-    /// The guest whose hub row holds the items of the player suspended `depth` turns out: that
-    /// guest itself, or for the host or console the guest in place.
+    /// The guest whose hub row holds the effects, advancements and recipes of the player suspended `depth` turns out.
     pub(in crate::game) fn outer_items_conn(&self, depth: usize) -> Option<u32> {
         match depth.checked_sub(1) {
             None => self.server.lan_guest_swaps.last().copied(),
@@ -407,7 +406,7 @@ impl crate::game::ServerGame<'_> {
         if host.hub.guests.get(i).is_none_or(|g| g.conn != conn) {
             return Err(TurnRefused::Gone);
         }
-        // An active guest's record holds an outer player's state, not theirs.
+        // An active guest's row holds an outer player's effects, advancements and recipes, not theirs.
         if self.server.lan_guest_swaps.contains(&conn) {
             return Err(TurnRefused::Nested);
         }
@@ -729,6 +728,10 @@ impl crate::game::ServerGame<'_> {
                 }
                 if stage >= Setup::Attached {
                     g.attachments = std::mem::take(&mut lp.common.pl.player_attachments);
+                }
+                // A body this turn made starts over on the retry, so its first-body setup runs again.
+                if fresh {
+                    g.motion = None;
                 }
             });
             if stage >= Setup::Mounted {
@@ -1605,6 +1608,45 @@ mod tests {
                     assert!(nested.is_some());
                     assert_rested(game, lp, 12);
                 }
+            });
+        });
+    }
+
+    /// A setup that faults while it builds a guest's first body leaves the row without it, so the retry builds it again.
+    #[test]
+    #[ignore = "daily"]
+    fn a_setup_fault_on_a_fresh_body_leaves_the_row_without_one() {
+        let has_body = |game: &crate::game::ServerGame<'_>| {
+            game.server
+                .lan
+                .as_ref()
+                .unwrap()
+                .hub
+                .guest(13)
+                .unwrap()
+                .motion
+                .is_some()
+        };
+        with_guests(|game| {
+            game.with_turn(|game, lp| {
+                for stage in STAGES {
+                    assert!(!has_body(game), "{stage:?}: the row starts without a body");
+                    let before = shown(game, lp);
+                    FAULT_AFTER.set(Some(stage));
+                    let fault = catch_unwind(AssertUnwindSafe(|| {
+                        game.as_player(lp, 13, |_, _| ());
+                    }))
+                    .expect_err("the setup fault propagates");
+                    assert_eq!(
+                        crate::game::dedicated::panic_message(fault.as_ref()),
+                        "setup fault"
+                    );
+                    assert!(!has_body(game), "{stage:?}: the half-built body is gone");
+                    assert_eq!(shown(game, lp), before, "{stage:?}");
+                    assert_rested(game, lp, 13);
+                }
+                assert!(game.as_player(lp, 13, |_, _| ()).is_some());
+                assert!(has_body(game), "the retry builds the body");
             });
         });
     }
