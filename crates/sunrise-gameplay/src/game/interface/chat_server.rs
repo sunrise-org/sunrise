@@ -24,6 +24,17 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
+        if self.server.lan.is_none() {
+            return;
+        }
+        if self
+            .common
+            .command_clock_state_ref(self.common.active_clock())
+            .is_none()
+        {
+            let active = self.common.active_clock().to_owned();
+            self.common.command_clock_state(&active);
+        }
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };

@@ -26,7 +26,20 @@ impl crate::game::ServerGame<'_> {
                 .all(|k| is_builtin(k))
             && mod_clocks.is_empty();
         if builtin_only {
-            for name in [OVERWORLD_CLOCK, "minecraft:the_end"] {
+            let order = if self
+                .common
+                .ui
+                .command_clocks
+                .keys()
+                .next()
+                .map(String::as_str)
+                == Some("minecraft:the_end")
+            {
+                ["minecraft:the_end", OVERWORLD_CLOCK]
+            } else {
+                [OVERWORLD_CLOCK, "minecraft:the_end"]
+            };
+            for name in order {
                 let state = self.common.command_clock_state(name);
                 if state.paused {
                     continue;
