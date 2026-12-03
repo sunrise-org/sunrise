@@ -586,12 +586,7 @@ fn a_lightmap_shader_reads_poly_globals() {
     }
 }
 
-/// A device binds at most `max_uniform_buffers_per_shader_stage` blocks to each stage (12 by
-/// default): each block counts only for the stages that read it. Seven expression uniforms in
-/// each stage are drawn (seven and eight with `LightmapInfo`), and eleven in the fragment stage
-/// beside `LightmapInfo`; twelve there are past the device's limit, which fails the load as a
-/// program the driver doesn't link fails vanilla's: the refusal names the pipeline, the stage,
-/// its 13 blocks and the limit.
+/// Each block counts only for the stages that read it, and one past the device's per-stage limit fails the load.
 #[test]
 #[ignore = "daily"]
 fn a_lightmap_shaders_blocks_count_for_the_stages_that_read_them() {
@@ -615,10 +610,7 @@ fn a_lightmap_shaders_blocks_count_for_the_stages_that_read_them() {
     assert_eq!(made(0, 12), Err(format!("{pipeline}: {past}")));
 }
 
-/// What F3's lightmap chart paints across the chart closing and opening again and the texture
-/// changing hands between the shader and uploaded pixels (a custom lightmap's palette): only
-/// pixels of the texture drawn now, never an old sample. No adapter needed: the chart's state
-/// alone.
+/// F3's lightmap chart shows only the texture drawn now, across it closing, reopening and the texture changing hands.
 #[test]
 fn the_lightmap_chart_never_shows_a_stale_sample() {
     let mut chart = LightmapChart::new();
@@ -646,8 +638,7 @@ fn the_lightmap_chart_never_shows_a_stale_sample() {
     assert_eq!(chart.shown(uploaded), Some(&[200; 16 * 16 * 4]));
 }
 
-/// No lightmap program, as from resources without the game's own pair, fails the reload: nothing
-/// else draws the light texture, which would stay white and light the world fully.
+/// No lightmap program, as from resources without the game's own pair, fails the reload.
 #[test]
 #[ignore = "daily"]
 fn no_lightmap_program_fails_the_load() {
@@ -660,8 +651,7 @@ fn no_lightmap_program_fails_the_load() {
     assert_eq!(refused, Err(format!("{pipeline}: no lightmap shader")));
 }
 
-/// A pack's custom lightmaps for the selection tests: the Overworld's, 32 rows (no night vision
-/// rows), every sky level 200 and every block level 0.
+/// The Overworld's custom lightmaps for the selection tests: 32 rows, every sky level 200, every block level 0.
 struct Overworld(sunrise_optifine::lightmap::Lightmaps);
 
 impl crate::custom_lightmap::Lightmaps for Overworld {
@@ -730,8 +720,7 @@ fn weather(world: i32) -> Option<crate::custom_lightmap::Weather> {
     })
 }
 
-/// The renderer's selection with a real pack lightmap behind it: a pack's own
-/// shader, then the world's palette when it serves the frame, then the default (vanilla's shader).
+/// The renderer's selection: a pack's own shader, then the world's palette when it serves, then vanilla's shader.
 #[test]
 fn the_light_texture_source_is_pack_shader_then_palette_then_default() {
     let maps = overworld();
@@ -855,7 +844,7 @@ fn lit_frame<'a>(hud: &'a crate::hud::HudBatch, info: &LightmapInfo) -> crate::g
     frame
 }
 
-/// The no-pack selection: the atlas loads the game's own lightmap pair from the prepared resources and the renderer sets it, as `build_renderer` does.
+/// The no-pack selection: the game's own lightmap pair from the prepared resources, set as `build_renderer` does.
 fn set_default_shader(renderer: &mut crate::gfx::Renderer) {
     let root = crate::prepared_test_root::prepared_root(&[&[
         "assets/minecraft/shaders/core/lightmap.fsh",
@@ -873,7 +862,7 @@ fn set_default_shader(renderer: &mut crate::gfx::Renderer) {
     .expect("the game's own lightmap pipeline");
 }
 
-/// One frame's light texture through `Renderer::update_lightmap`, submitted, with the F3 readback it starts; `wait` lets it finish.
+/// One frame's light texture through `Renderer::update_lightmap`, submitted; `wait` lets its F3 readback finish.
 fn lightmap_frame(renderer: &mut crate::gfx::Renderer, frame: &crate::gfx::Frame, wait: bool) {
     let mut encoder = renderer.device.create_command_encoder(&Default::default());
     renderer.update_lightmap(&mut encoder, frame);
@@ -921,7 +910,7 @@ fn light_texture(renderer: &crate::gfx::Renderer) -> [u8; 16 * 16 * 4] {
     pixels
 }
 
-/// With no pack, the game's own shader draws vanilla 26.3's captured light textures through `Renderer::update_lightmap`, every byte.
+/// With no pack, `Renderer::update_lightmap` draws vanilla 26.3's captured light textures, every byte.
 #[test]
 #[ignore = "daily"]
 fn the_default_light_texture_is_vanillas_captured_one() {
@@ -949,7 +938,7 @@ fn the_default_light_texture_is_vanillas_captured_one() {
     );
 }
 
-/// A shader copy still in flight when a palette takes over is dropped, so F3's chart never shows it once the shader draws again.
+/// A shader copy in flight when a palette takes over is dropped: F3's chart never shows it after the shader returns.
 #[test]
 #[ignore = "daily"]
 fn a_copy_in_flight_across_a_palette_is_never_charted() {
@@ -994,7 +983,7 @@ const GUI_SCALE: crate::hud::GuiScale = crate::hud::GuiScale {
 /// What tells this test binary it is `in_renderer`'s child.
 const RENDERER_CHILD: &str = "SUNRISE_CORE_LIGHTMAP_RENDERER_CHILD";
 
-/// Runs `fixture` on a real offscreen `Renderer`, in a child process of this test binary that runs only `test` (a window needs its event loop).
+/// Runs `fixture` on a real `Renderer` in a child process running only `test` (a window needs its own event loop).
 fn in_renderer(test: &str, fixture: fn(&mut crate::gfx::Renderer)) {
     if std::env::var_os(RENDERER_CHILD).is_some() {
         let _gpu = crate::gfx::test_gpu::lock();

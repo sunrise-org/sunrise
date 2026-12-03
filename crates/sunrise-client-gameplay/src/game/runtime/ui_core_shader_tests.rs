@@ -12,10 +12,7 @@ fn lightmap_fsh(channel: &str) -> String {
     )
 }
 
-/// The channels of the colour at location 0 that a lightmap's fragment stage `module` sets to
-/// `SkyFactor`: what the light texture it draws shows of the sky's light. naga makes
-/// `fragColor.g = info.SkyFactor` a store to the output's component 1 of a load of the block's
-/// first member.
+/// The channels of the colour at location 0 that a lightmap fragment stage `module` sets to `SkyFactor`.
 fn sky_factor_channels(module: &naga::Module) -> Vec<u32> {
     use naga::{AddressSpace, Expression, Statement};
     let mut channels = Vec::new();
@@ -96,8 +93,7 @@ fn a_packs_lightmap_is_told_from_the_games_own_at_the_vanilla_folder() {
         gui.atlas.lightmap_origin,
         sunrise_client::gfx::ShaderOrigin::Pack
     );
-    // Without a pack, the game's own pair draws the light texture, as vanilla's `Lightmap` does:
-    // its stage, with SkyFactor in red.
+    // Without a pack, the game's own pair draws the light texture, with SkyFactor in red.
     let plain = stack(Resource::file(vanilla.clone(), LIGHTMAP.to_owned()));
     let gui = crate::game::UiResources::load(&plain, &scratch.0).unwrap();
     let own = gui.atlas.lightmap_shader.expect("the game's own lightmap");

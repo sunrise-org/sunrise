@@ -483,8 +483,7 @@ fn translate_required(
     .map(Some)
 }
 
-/// Each of `required`'s pipelines' programs of the stage texts `stages` (vertex, fragment), its
-/// includes read from `root`, with its expression uniforms: `translate_required`'s checks.
+/// Each of `required`'s pipelines' programs of `stages`, with its expression uniforms: `translate_required`'s checks.
 fn translate_programs(
     root: &ResourceSource,
     stages: &(String, String),
@@ -719,21 +718,7 @@ pub(super) fn load_shaders(
     Ok(())
 }
 
-/// `core/screenquad` with `core/lightmap`, which draw the light texture: the packs', when a pack
-/// replaces either stage or an include they keep, else the game's own, as vanilla's `Lightmap`
-/// draws it. The pass gives it `LightmapInfo` besides vanilla's blocks, and the packs' expression
-/// uniforms (`modifiers`) of either stage's file. Polytone binds those to whatever shader is
-/// active under the id (wiki "Shaders", "Expression Uniforms on Any Shader"); the game's own
-/// declares no such block, so none is bound to it. Unspecified float blocks read zero.
-///
-/// Nothing else draws the light texture, so the game's own pair failing to translate fails the
-/// load as a pack's does (`ShaderManager.apply`), and so does a vanilla block either declares that
-/// doesn't fit the slot Sunrise binds it in ([`lightmap_loaded`]). Resources with neither of the
-/// game's stages (the boot screen's, `HudAtlas::boot`) have none, which a renderer refuses
-/// (`gfx::core_lightmap::lightmap_for`).
-///
-/// Each comes with whose it is: only a pack's pair is an override (`ShaderOrigin::Pack`); the
-/// game's own is vanilla's (`ShaderOrigin::Vanilla`), the default light texture.
+/// `core/screenquad` with `core/lightmap`: the packs' if one replaces either, else the game's; refusal fails the load.
 fn load_lightmap(
     root: &ResourceSource,
     defaults: &ResourceSource,
@@ -768,9 +753,7 @@ fn load_lightmap(
     lightmap_loaded(programs).map(|loaded| Some((loaded, ShaderOrigin::Vanilla)))
 }
 
-/// `LIGHTMAP`'s program as the atlas keeps it, said in the log, or why it fails the load: a
-/// vanilla block it declares doesn't fit the slot Sunrise binds it in
-/// (`expression_blocks::OversizedBlock`).
+/// `LIGHTMAP`'s program as the atlas keeps it, or why it fails the load (a vanilla block too large for its slot).
 fn lightmap_loaded(programs: Vec<Checked>) -> Result<Loaded, RequiredShaderRefused> {
     let pipeline = LIGHTMAP[0].pipeline;
     let (program, expressions) = programs
@@ -793,8 +776,7 @@ pub(super) struct PackText {
     pipeline: Pipeline,
     group: wgpu::BindGroup,
     uniform: wgpu::Buffer,
-    /// The Polytone blocks its stages read: `PolyGlobals` and the packs' expression uniforms
-    /// (`shader_modifiers`).
+    /// The Polytone blocks its stages read: `PolyGlobals` and the packs' `shader_modifiers` uniforms.
     pub(super) extra: crate::gfx::expression_blocks::ExpressionBlocks,
 }
 
@@ -999,8 +981,7 @@ pub(super) fn text_runs(
     runs
 }
 
-/// Whether `program`, the atlas's lightmap from the packs at `root`, is a pack's: one replaces
-/// either stage (`load_lightmap`'s choice); otherwise it is the game's own pair.
+/// Whether `program`, the atlas's lightmap from the packs at `root`, is a pack's rather than the game's own pair.
 #[cfg(test)]
 fn packs_lightmap(
     program: Option<&Translated>,
@@ -1017,8 +998,7 @@ fn packs_lightmap(
 mod tests {
     use super::*;
 
-    /// One program of the packs' stages `names` with `defines`, as [`translate_required`] makes
-    /// each: none when no pack changes the shader, else the translation, or why it is refused.
+    /// One program of the packs' stages `names`, as [`translate_required`] makes each: none, translated or refused.
     fn translate_pair(
         root: &ResourceSource,
         defaults: &ResourceSource,
@@ -1136,8 +1116,7 @@ mod tests {
         )
     }
 
-    /// Packs in memory: vanilla's lightmap stages (in shape) as the defaults, and `own` files
-    /// of a pack over them.
+    /// In-memory packs: vanilla's lightmap stages (in shape) as defaults, with a pack's `own` files over them.
     fn lightmap_packs(own: &[(&str, &str)]) -> (ResourceSource, ResourceSource) {
         let mut pack = GAME_LIGHTMAP.to_vec();
         for (path, text) in own {
@@ -1147,8 +1126,7 @@ mod tests {
         (indexed(&pack), indexed(&GAME_LIGHTMAP))
     }
 
-    /// The pack's lightmap program as the atlas loads it: none when no pack changes it, or why
-    /// `LIGHTMAP` can't be made from it.
+    /// The pack's lightmap program as the atlas loads it: none when no pack changes it, or its refusal.
     fn lightmap(own: &[(&str, &str)]) -> Result<Option<Arc<Translated>>, RequiredShaderRefused> {
         lightmap_with_expressions(own).map(|loaded| loaded.map(|(program, _)| program))
     }
@@ -1162,8 +1140,7 @@ mod tests {
         load_lightmap(&root, &defaults, &modifiers).map(|l| l.map(|(loaded, _)| loaded))
     }
 
-    /// A pack's lightmap reading an expression uniform (`Tint`) is given it when a pack's
-    /// `shader_modifiers` gives either stage one of that name, or zero otherwise.
+    /// A pack's lightmap reading `Tint` gets it from either stage's `shader_modifiers`, else zero.
     #[test]
     fn a_lightmap_shader_is_given_the_packs_expression_uniforms() {
         let fsh = "assets/minecraft/shaders/core/lightmap.fsh";
@@ -1182,8 +1159,7 @@ mod tests {
             let resolved: Vec<_> = expressions.iter().map(|e| (&*e.name, e.stages)).collect();
             assert_eq!(resolved, [("Tint", wgpu::ShaderStages::FRAGMENT)]);
         }
-        // A block the fragment stage declares and doesn't read is not bound; a `vec4` block of
-        // the same 16 bytes refuses the shader.
+        // A block the fragment stage declares but doesn't read is not bound; a same-size `vec4` block refuses it.
         let unread = tinted.replace("vec4(value, ", "vec4(0.0, ");
         let (_, expressions) =
             lightmap_with_expressions(&[(fsh, &unread), (&on("lightmap"), r#"{"Tint": "1"}"#)])
@@ -1576,9 +1552,7 @@ mod tests {
         );
     }
 
-    /// The game's own pair, which no pack replaces, failing to translate fails the load, as a
-    /// pack's does: nothing else draws the light texture. So does one of its stages missing; with
-    /// neither, as the boot screen's resources, there is none.
+    /// The game's own pair failing to translate, or missing a stage, fails the load; with neither stage there is none.
     #[test]
     fn the_games_own_lightmap_failing_to_translate_fails_the_load() {
         let undeclared = "#version 330\nlayout(location = 0) out vec4 fragColor;\n\
@@ -1612,8 +1586,7 @@ mod tests {
         );
     }
 
-    /// The game's own pair is vanilla's, never a pack's override, so what replaces the default
-    /// light texture stands in for it alone; a pack replacing either stage is an override.
+    /// The game's own pair is never a pack's override; a pack replacing either stage is one.
     #[test]
     fn the_games_own_lightmap_is_never_a_pack_override() {
         let origin = |own: &[(&str, &str)]| {
@@ -1630,8 +1603,7 @@ mod tests {
         assert_eq!(origin(&[(vsh, moved.as_str())]), Some(ShaderOrigin::Pack));
     }
 
-    /// A pack's lightmap declaring `LightmapInfo` larger than the slot Sunrise binds it in fails
-    /// the load: nothing else draws the light texture.
+    /// A pack's lightmap declaring `LightmapInfo` larger than its slot fails the load.
     #[test]
     fn a_lightmap_block_past_its_slot_fails_the_load() {
         let fsh = GAME_LIGHTMAP[1].0;
@@ -1652,9 +1624,7 @@ mod tests {
         assert_eq!(refused.pipeline, LIGHTMAP[0].pipeline);
     }
 
-    /// A pack's `core/lightmap` is loaded with vanilla's `core/screenquad` (a stage of another
-    /// name), and the reverse; the game's own pair when no pack replaces either; the load fails
-    /// when it reads an extra block whose layout the lightmap pass cannot bind.
+    /// A pack's stage loads with the game's other one, the game's pair with neither; an unbindable block fails.
     #[test]
     fn a_pack_replacing_either_lightmap_stage_is_loaded() {
         let red = "#version 330\nlayout(std140) uniform LightmapInfo {\n    float SkyFactor;\n} info;\n\

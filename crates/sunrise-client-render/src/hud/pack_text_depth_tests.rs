@@ -56,9 +56,7 @@ fn game(plain: &str, extra: &[(&str, String)]) -> Vec<(String, String)> {
     files
 }
 
-/// Which programs load (the GUI's, the world's and the see-through text, the block outline,
-/// the sky, the stars, a pack's lightmap) from the packs at `root` over the game's `defaults`,
-/// or the required pipeline that fails the load.
+/// Which programs load from the packs at `root` over the game's `defaults`, or the required pipeline that fails.
 fn loaded(
     root: &[(String, String)],
     defaults: &[(String, String)],

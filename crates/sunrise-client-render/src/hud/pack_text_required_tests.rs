@@ -62,10 +62,7 @@ fn resources(files: &[(String, String)]) -> ResourceSource {
     )
 }
 
-/// The atlas's load of the packs at `root` over the game's `defaults`: the required pipeline
-/// that fails it, else whether each drawn program loaded (the GUI's, the world's and the
-/// see-through text, the block outline, the sky, the stars, a pack's lightmap: without one the
-/// game's own pair loads).
+/// The atlas's load of the packs at `root` over `defaults`: the pipeline that fails it, else the drawn programs loaded.
 fn load(
     root: &[(String, String)],
     defaults: &[(String, String)],

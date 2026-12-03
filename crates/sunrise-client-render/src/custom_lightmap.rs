@@ -1,8 +1,4 @@
-//! Custom lightmaps: a pack's own light texture for a world, in place of the one the game's
-//! lightmap shader draws from the frame's `LightmapInfo` (`gfx::core_lightmap`). The game names
-//! the frame's world and weather ([`Weather`]); the renderer asks the pack's [`Lightmaps`] for the
-//! texture, and the game's shader draws it as usual when there is none.
-//! A pack's `core/lightmap` shader still draws over both.
+//! Custom lightmaps: a pack's light texture for a world, in place of the one the game's lightmap shader draws.
 
 use crate::resource_source::ResourceSource;
 use std::sync::Arc;

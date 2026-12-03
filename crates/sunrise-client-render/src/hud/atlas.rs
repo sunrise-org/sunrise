@@ -88,14 +88,11 @@ pub struct HudAtlas {
     /// Their Polytone expression uniforms, resolved when they loaded.
     pub sky_expressions: Vec<crate::polytone_post::ExpressionUniform>,
     pub stars_expressions: Vec<crate::polytone_post::ExpressionUniform>,
-    /// `core/lightmap` with `core/screenquad`, which draw the light texture: the packs' when a pack
-    /// replaces either stage, else the game's own (`pack_text::load_lightmap`). None in an atlas
-    /// made from resources with neither of the game's stages, which a renderer refuses.
+    /// `core/lightmap` with `core/screenquad`: the packs' when a pack replaces either stage, else the game's own.
     pub lightmap_shader: Option<std::sync::Arc<sunrise_glsl::Translated>>,
     /// Whose `lightmap_shader` is: a pack's override or vanilla's own (`Vanilla` without one).
     pub lightmap_origin: crate::gfx::ShaderOrigin,
-    /// Its Polytone expression uniforms (`shader_modifiers`), resolved when it loaded: the
-    /// blocks its stages read, with their programs.
+    /// Its Polytone expression uniforms (`shader_modifiers`), resolved at load: the blocks its stages read.
     pub lightmap_expressions: Vec<crate::polytone_post::ExpressionUniform>,
     /// The packs' `core/clouds`, when a pack replaces either stage: outside and under Improved
     /// Transparency.
