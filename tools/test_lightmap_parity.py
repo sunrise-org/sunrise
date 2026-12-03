@@ -5,7 +5,7 @@ The player's own 26.3 client (tools/vanilla_client.py, unchanged, with VanillaLi
 draws its light texture for each of CASES once its title screen shows and reads it back from the GPU. The witness
 and meta.json go to .local/witness/<version>/lightmap/ (or --prepare-witness DIR), never into the tree. Then
 sunrise-client-render's test draws the same inputs through `Renderer::update_lightmap` against it, via
-SUNRISE_LIGHTMAP_WITNESS. The client opens a window: on a machine with no display, run this under
+SUNRISE_LIGHTMAP_WITNESS, on an adapter that must compare every texel. The client opens a window: on a machine with no display, run this under
 tools/ci/with_xvfb.py."""
 import argparse
 import json
@@ -116,7 +116,9 @@ def main():
         print(f'wrote {witness}')
         return
     build = witness.parent / 'build'
-    env = lab.game_env(SUNRISE_RESOURCES=args.resources.resolve(), SUNRISE_LIGHTMAP_WITNESS=witness)
+    # An adapter that doesn't store the nearest byte fails the test here instead of skipping its texel comparison.
+    env = lab.game_env(SUNRISE_TEST_RESOURCES=args.resources.resolve(), SUNRISE_LIGHTMAP_WITNESS=witness,
+                       SUNRISE_GPU_TESTS_REQUIRE_ADAPTER='1')
     binary = harness.lib_test_binary(build, 'sunrise-client-render', env=env)
     with tempfile.TemporaryDirectory(prefix='sunrise-lightmap-parity-') as scratch:
         harness.run_tests([binary, '--ignored', '--exact', TEST], build, 'render-test', cwd=scratch, env=env)

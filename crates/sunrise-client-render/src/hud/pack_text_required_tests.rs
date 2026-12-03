@@ -77,11 +77,7 @@ fn load(
         atlas.lines_shader.is_some(),
         atlas.sky_shader.is_some(),
         atlas.stars_shader.is_some(),
-        super::packs_lightmap(
-            atlas.lightmap_shader.as_deref(),
-            &resources(root),
-            &resources(defaults),
-        ),
+        atlas.lightmap_origin == ShaderOrigin::Pack,
     ])
 }
 

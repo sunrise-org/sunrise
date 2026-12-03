@@ -376,10 +376,15 @@ about = "rendering, models, particles, HUD and screens, audio, resource packs, o
 paths = [
   "crates/sunrise-client-render/*", "crates/sunrise-assets/*", "crates/sunrise-optifine/*", "crates/sunrise-connected/*", "crates/sunrise-polytone/*",
   "crates/sunrise-shader*", "crates/sunrise-hdr/*",
+  "crates/sunrise-client-gameplay/src/game/runtime/loading_screen*.rs", "crates/sunrise-client-gameplay/src/game/runtime/ui_core_shader_tests.rs",
+  "tools/test_lightmap_parity.py",
 ]
 cargo = [
   { package = "sunrise-assets", target = "lib", filter = "" },
   { package = "sunrise-client-render", target = "lib", filter = "hud" },
+  { package = "sunrise-client-render", target = "lib", filter = "gfx::core_lightmap::" }, { package = "sunrise-client-render", target = "lib", filter = "custom_lightmap::" },
+  { package = "sunrise-client-gameplay", target = "lib", filter = "game::ui_core_shader_tests::" },
+  { package = "sunrise-client-gameplay", target = "lib", filter = "game::client_side::loading_screen_tests::" },
   { package = "sunrise-client-render", target = "test:standard_pack_gpu_entities", filter = "" },
   { package = "sunrise-client", target = "lib", filter = "game::server_side::advancements::" }, { package = "sunrise-client-gameplay", target = "lib", filter = "game::server_side::advancements::" }, { package = "sunrise-gameplay", target = "lib", filter = "game::server_side::advancements::" },
   { package = "sunrise-client", target = "lib", filter = "game::client_side::advancements_client::" }, { package = "sunrise-client-gameplay", target = "lib", filter = "game::client_side::advancements_client::" },

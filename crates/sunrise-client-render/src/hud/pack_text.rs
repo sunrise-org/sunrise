@@ -753,6 +753,14 @@ fn load_lightmap(
     lightmap_loaded(programs).map(|loaded| Some((loaded, ShaderOrigin::Vanilla)))
 }
 
+/// The game's own `core/screenquad` and `core/lightmap` at `game`, as the atlas loads them with no pack; none without either stage.
+pub(crate) fn game_lightmap(
+    game: &ResourceSource,
+) -> Result<Option<Loaded>, RequiredShaderRefused> {
+    let modifiers = crate::polytone_post::ShaderModifiers::read(game, Default::default());
+    load_lightmap(game, game, &modifiers).map(|lightmap| lightmap.map(|(loaded, _)| loaded))
+}
+
 /// `LIGHTMAP`'s program as the atlas keeps it, or why it fails the load (a vanilla block too large for its slot).
 fn lightmap_loaded(programs: Vec<Checked>) -> Result<Loaded, RequiredShaderRefused> {
     let pipeline = LIGHTMAP[0].pipeline;
@@ -981,19 +989,6 @@ pub(super) fn text_runs(
     runs
 }
 
-/// Whether `program`, the atlas's lightmap from the packs at `root`, is a pack's rather than the game's own pair.
-#[cfg(test)]
-fn packs_lightmap(
-    program: Option<&Translated>,
-    root: &ResourceSource,
-    defaults: &ResourceSource,
-) -> bool {
-    let defines: Vec<Vec<&str>> = LIGHTMAP.iter().map(Required::all_defines).collect();
-    let variants: Vec<&[&str]> = defines.iter().map(Vec::as_slice).collect();
-    let names = ("screenquad", "lightmap");
-    program.is_some() && selected_stages(root, defaults, names, &variants).is_some()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1129,6 +1124,14 @@ mod tests {
     /// The pack's lightmap program as the atlas loads it: none when no pack changes it, or its refusal.
     fn lightmap(own: &[(&str, &str)]) -> Result<Option<Arc<Translated>>, RequiredShaderRefused> {
         lightmap_with_expressions(own).map(|loaded| loaded.map(|(program, _)| program))
+    }
+
+    /// Whose lightmap program the atlas loads: a pack's, the game's own, or none.
+    fn lightmap_origin(own: &[(&str, &str)]) -> Option<ShaderOrigin> {
+        let (root, defaults) = lightmap_packs(own);
+        let modifiers = crate::polytone_post::ShaderModifiers::read(&root, Default::default());
+        let loaded = load_lightmap(&root, &defaults, &modifiers).unwrap();
+        loaded.map(|(_, origin)| origin)
     }
 
     /// [`lightmap`] with its expression uniforms, as the atlas loads them.
@@ -1639,12 +1642,10 @@ mod tests {
         let quad = "#version 330\nlayout(location = 0) out vec2 texCoord;\n\
                     void main() {\n    texCoord = vec2(0.5);\n    gl_Position = vec4(0.0, 0.0, 0.0, 1.0);\n}\n";
         assert!(lightmap(&[(vsh, quad)]).unwrap().is_some());
-        let (root, defaults) = lightmap_packs(&[(fsh, red)]);
-        assert!(packs_lightmap(Some(&*program), &root, &defaults));
-        let own = lightmap(&[]).unwrap().expect("the game's own lightmap");
-        let (root, defaults) = lightmap_packs(&[]);
-        assert!(
-            !packs_lightmap(Some(&*own), &root, &defaults),
+        assert_eq!(lightmap_origin(&[(fsh, red)]), Some(ShaderOrigin::Pack));
+        assert_eq!(
+            lightmap_origin(&[]),
+            Some(ShaderOrigin::Vanilla),
             "no pack replaces either stage: the game's own pair"
         );
         let other = red

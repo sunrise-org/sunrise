@@ -537,6 +537,8 @@ impl Loading {
                         if revision == self.menu.pack_selection_revision {
                             packs::clear_selection(&mut self.settings);
                             self.menu.options.set_resource_pack_selection(&[]);
+                            // `clearResourcePacksOnError`: the worker's load without the packs is a recovery.
+                            self.rollback = super::loading_screen::Rollback::Recovering;
                         }
                         // Let even a superseded worker finish so the queued load can start.
                         let _ = ack.send(());
@@ -560,6 +562,7 @@ impl Loading {
                 }
             }
         }
+        self.reload_for_a_pick();
         self.restart_menu_resources()
     }
     pub fn apply_menu_settings(&mut self) {

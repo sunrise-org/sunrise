@@ -122,8 +122,9 @@ impl Loading {
     /// the title is on the screen holds the title back by that build. Wait for
     /// one title frame first, unless a world is waiting to open.
     pub fn ready_for_handoff(&self) -> bool {
+        // An aborted recovery's generation never hands over: a world picked after it waits for a new load.
         if self.rollback == Rollback::Aborted {
-            return self.menu.pending.is_some();
+            return false;
         }
         self.title_drawn
             || self.menu.pending.is_some()
@@ -525,7 +526,9 @@ impl Loading {
         &mut self,
         result: std::result::Result<Loaded, super::resource_loader::LoaderFailure>,
     ) {
+        // With no menu bundle yet there is no title to go back to: the failure fails the start.
         if self.rollback == Rollback::Recovering
+            && self.gui.is_some()
             && let Err(super::resource_loader::LoaderFailure::Other(error)) = &result
         {
             self.abort_recovery(error);
@@ -544,6 +547,13 @@ impl Loading {
         );
         self.pack_error = None;
         self.rollback = Rollback::Aborted;
+    }
+    /// A world picked on the title after `abortResourcePackRecovery`: the resources load again without the packs, as a recovery.
+    pub(in crate::game::client_side) fn reload_for_a_pick(&mut self) {
+        if self.rollback == Rollback::Aborted && self.menu.pending.is_some() {
+            self.rollback = Rollback::Recovering;
+            self.menu.reload_packs = true;
+        }
     }
 }
 
@@ -569,7 +579,7 @@ pub enum Rollback {
     None,
     /// The packs were dropped and the resources are loading again without them.
     Recovering,
-    /// That load was refused too: the title waits for a world or a new pack selection.
+    /// That load was refused too: its generation never hands over, and the title waits for a world or a new pack selection.
     Aborted,
 }
 

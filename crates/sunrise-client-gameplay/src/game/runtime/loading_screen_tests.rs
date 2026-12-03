@@ -21,7 +21,15 @@ fn a_lightmap_the_device_refuses_loads_the_start_again_without_the_packs() {
     if test_fixtures::run_fresh_cases_with_env(
         NAME,
         CASE,
-        &["startup", "recovery", "no_packs", "worker"],
+        &[
+            "startup",
+            "recovery",
+            "no_packs",
+            "worker",
+            "worker_ui",
+            "worker_first",
+            "worker_gpu",
+        ],
         1,
         &[("WGPU_BACKEND", "vulkan")],
     ) {
@@ -77,14 +85,16 @@ fn a_lightmap_the_device_refuses_loads_the_start_again_without_the_packs() {
         // The load takes the pack: only the device refuses its lightmap.
         assert_eq!(loaded.pack_error, None);
         assert_eq!(settings.resource_packs, ["file/refused"]);
-        // `recovery` and `no_packs`: the same refused generation with no pack left to drop.
+        // The others: the same refused generation with no pack left to drop; the `worker` cases learn of the recovery from the loader.
         let rollback = match case.as_str() {
-            "startup" => Rollback::None,
             "recovery" => Rollback::Recovering,
-            "no_packs" | "worker" => Rollback::None,
+            "startup" | "no_packs" | "worker" | "worker_ui" | "worker_first" | "worker_gpu" => {
+                Rollback::None
+            }
             other => panic!("unknown case {other}"),
         };
-        if case != "startup" {
+        // The loader's `clearResourcePacksOnError` drops them in the `worker` cases.
+        if case == "recovery" || case == "no_packs" {
             settings.resource_packs.clear();
         }
         let gui = loaded.gui.take().unwrap();
@@ -92,6 +102,12 @@ fn a_lightmap_the_device_refuses_loads_the_start_again_without_the_packs() {
             gui.atlas.lightmap_origin,
             sunrise_client::gfx::ShaderOrigin::Pack
         );
+        // `worker_ui`: the loader's load without the packs publishes the menu bundle; `worker_first`: none was ever published.
+        let (gui, published) = match case.as_str() {
+            "worker_ui" => (None, Some(gui)),
+            "worker_first" => (None, None),
+            _ => (Some(gui), None),
+        };
         let (_event_loop, window) = test_window([160, 120]);
         let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
         options.resources = root.clone();
@@ -121,7 +137,7 @@ fn a_lightmap_the_device_refuses_loads_the_start_again_without_the_packs() {
                 sunrise_client::hud::MAX_ATLAS_SIZE,
             )),
             boot: sunrise_client::hud::HudAtlas::boot(),
-            gui: Some(gui),
+            gui,
             settings,
             fullscreen: sunrise_client::window::FullscreenState::new(false),
             video_modes: Default::default(),
@@ -144,8 +160,19 @@ fn a_lightmap_the_device_refuses_loads_the_start_again_without_the_packs() {
             error: None,
         };
         match case.as_str() {
-            "worker" => return worker_failure_in_a_recovery_shows_the_title(&mut loading),
+            "worker" | "worker_ui" | "worker_first" => {
+                return worker_failure_in_a_recovery_shows_the_title(&mut loading, published);
+            }
             "recovery" => open_a_screen_over_the_title(&mut loading),
+            "worker_gpu" => {
+                open_a_screen_over_the_title(&mut loading);
+                run_the_loader(&mut loading, None, Ok(loaded));
+                assert_eq!(loading.rollback, Rollback::Recovering);
+                let loaded = loading.take_worker_result().unwrap().unwrap();
+                let handoff = loading.finish(loaded);
+                recovery_shows_the_title(&mut loading, handoff);
+                return a_pick_waits_for_a_new_load(&mut loading);
+            }
             _ => {}
         }
         let handoff = loading.finish(loaded);
@@ -153,7 +180,10 @@ fn a_lightmap_the_device_refuses_loads_the_start_again_without_the_packs() {
             panic!("a game started on a renderer without its lightmap");
         }
         match case.as_str() {
-            "recovery" => return recovery_shows_the_title(&mut loading, handoff),
+            "recovery" => {
+                recovery_shows_the_title(&mut loading, handoff);
+                return a_pick_waits_for_a_new_load(&mut loading);
+            }
             "no_packs" => return no_packs_fails_the_start(&loading, handoff),
             _ => {}
         }
@@ -201,27 +231,7 @@ fn a_lightmap_the_device_refuses_loads_the_start_again_without_the_packs() {
 
 /// `clearResourcePacksOnError`: the load without the packs starts the game, then `addResourcePackLoadFailToast(null)`.
 fn recovery_starts_the_game(loading: &mut Loading) {
-    // The event loop's own steps: the restart keeps the load a recovery, and the loader runs it.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
-    while loading.menu.reload_packs || !loading.delivered {
-        loading.poll_menu_resources().unwrap();
-        assert_eq!(loading.rollback, Rollback::Recovering);
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the load without the packs never finished"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    if let Some(error) = &loading.error {
-        panic!("the loading screen failed: {error}");
-    }
-    let loaded = loading.take_worker_result().unwrap().unwrap();
-    assert_eq!(loaded.pack_error, None);
-    let mut game = match loading.finish(loaded) {
-        Ok(Handoff::Game(game)) => game,
-        Ok(_) => panic!("the load without the packs started no game"),
-        Err(error) => panic!("the load without the packs failed: {error}"),
-    };
+    let mut game = load_again_and_start(loading);
     let id = crate::game::toast_manager::SystemToastId::PackLoadFailure;
     let toast = game
         .client
@@ -240,6 +250,48 @@ fn recovery_starts_the_game(loading: &mut Loading) {
         game.client.settings.file.get("startedCleanly"),
         Some(sunrise_client::options_file::V::Bool(true))
     ));
+}
+
+/// The event loop's own steps: the restart keeps the load a recovery, the loader runs it, and the game starts on it.
+fn load_again_and_start(loading: &mut Loading) -> Box<crate::game::ClientGame<'static>> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
+    while loading.menu.reload_packs || !loading.delivered {
+        loading.poll_menu_resources().unwrap();
+        assert_eq!(loading.rollback, Rollback::Recovering);
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the load without the packs never finished"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    if let Some(error) = &loading.error {
+        panic!("the loading screen failed: {error}");
+    }
+    assert!(loading.ready_for_handoff());
+    let loaded = loading.take_worker_result().unwrap().unwrap();
+    assert_eq!(loaded.pack_error, None);
+    match loading.finish(loaded) {
+        Ok(Handoff::Game(game)) => game,
+        Ok(_) => panic!("the load without the packs started no game"),
+        Err(error) => panic!("the load without the packs failed: {error}"),
+    }
+}
+
+/// A world picked on the title after `abortResourcePackRecovery` never takes the aborted generation: it opens on a new load without the packs.
+fn a_pick_waits_for_a_new_load(loading: &mut Loading) {
+    let play = sunrise_client::title::Action::Play {
+        folder: "picked".into(),
+    };
+    loading.menu.queue_entry(play, "Player".into());
+    assert!(!loading.ready_for_handoff());
+    assert!(loading.loaded.is_some());
+    // The event loop's next poll starts the new load.
+    loading.poll_menu_resources().unwrap();
+    assert_eq!(loading.rollback, Rollback::Recovering);
+    let game = load_again_and_start(loading);
+    assert!(
+        matches!(game.client.pending_entry.0, Some(PendingWorldEntry::Local { ref folder, .. }) if folder == "picked")
+    );
 }
 
 /// `abortResourcePackRecovery`: the queued world is dropped and the title screen shows the load-failure toast; the generation waits for a new selection.
@@ -291,27 +343,70 @@ fn no_packs_fails_the_start(loading: &Loading, handoff: super::Result<Handoff>) 
     assert_eq!(loading.rollback, Rollback::None);
 }
 
-/// `reloadResourcePacks(isRecovery)` failing in the loader ends as a refused renderer does; a first load's failure still fails the start.
-fn worker_failure_in_a_recovery_shows_the_title(loading: &mut Loading) {
+/// The loader's side of a load: `clearResourcePacksOnError` (waiting for the menu's answer), then the menu bundle if any, then `result`.
+fn run_the_loader(
+    loading: &mut Loading,
+    ui: Option<crate::game::client_side::resource_tables_client::UiResources>,
+    result: std::result::Result<super::resource_loader::Loaded, LoaderFailure>,
+) {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let revision = loading.menu.pack_selection_revision;
+    let root = loading.vanilla_root.clone();
+    let worker = std::thread::spawn(move || {
+        let (ack, answered) = std::sync::mpsc::channel();
+        sender
+            .send(LoaderMsg::ClearPackSelection { revision, ack })
+            .unwrap();
+        answered.recv().unwrap();
+        if let Some(ui) = ui {
+            let source = sunrise_assets::resource_source::ResourceSource::directory(root.clone());
+            sender.send(LoaderMsg::Ui(ui, root, source)).unwrap();
+        }
+        sender.send(LoaderMsg::Done(result)).unwrap();
+    });
+    loading.receiver = receiver;
+    loading.handle = Some(worker);
+    loading.loaded = None;
+    loading.delivered = false;
+    while !loading.delivered {
+        loading.poll_menu_resources().unwrap();
+        std::thread::yield_now();
+    }
+    assert!(loading.error.is_none() && loading.settings.resource_packs.is_empty());
+}
+
+/// The loader's load without the packs failing ends as a refused renderer does, whether it published the menu bundle or one was up before; with none ever, the start fails.
+fn worker_failure_in_a_recovery_shows_the_title(
+    loading: &mut Loading,
+    ui: Option<crate::game::client_side::resource_tables_client::UiResources>,
+) {
     let id = crate::game::toast_manager::SystemToastId::PackLoadFailure;
-    let deliver = |loading: &mut Loading| {
-        let (sender, receiver) = std::sync::mpsc::channel();
-        let failure = LoaderFailure::Other("minecraft:core/lightmap: a malformed stage".into());
-        sender.send(LoaderMsg::Done(Err(failure))).unwrap();
-        loading.receiver = receiver;
-        loading.loaded = None;
+    let failure = || LoaderFailure::Other("minecraft:core/lightmap: a malformed stage".into());
+    if loading.gui.is_some() {
+        // Not a recovery: the failure waits for the handoff, which fails the start.
+        loading.receiver = {
+            let (sender, receiver) = std::sync::mpsc::channel();
+            sender.send(LoaderMsg::Done(Err(failure()))).unwrap();
+            receiver
+        };
         loading.delivered = false;
         loading.poll_menu_resources().unwrap();
         assert!(matches!(loading.loaded, Some(Err(_))) && loading.delivered);
-    };
-    // Not a recovery: the failure waits for the handoff, which fails the start.
-    deliver(loading);
-    assert_eq!(loading.rollback, Rollback::None);
-    assert!(loading.menu.pending.is_some() && loading.menu.toasts.system_mut(id).is_none());
-    // The recovery's own load: `abortResourcePackRecovery`.
-    open_a_screen_over_the_title(loading);
-    loading.rollback = Rollback::Recovering;
-    deliver(loading);
+        assert_eq!(loading.rollback, Rollback::None);
+        assert!(loading.menu.pending.is_some() && loading.menu.toasts.system_mut(id).is_none());
+        open_a_screen_over_the_title(loading);
+    }
+    let first = loading.gui.is_none() && ui.is_none();
+    run_the_loader(loading, ui, Err(failure()));
+    assert!(matches!(loading.loaded, Some(Err(_))));
+    if first {
+        // No title to go back to: the handoff takes the failure, which fails the start.
+        assert_eq!(loading.rollback, Rollback::Recovering);
+        assert!(loading.menu.pending.is_some() && loading.ready_for_handoff());
+        assert!(loading.take_worker_result().unwrap().is_err());
+        return;
+    }
+    // `abortResourcePackRecovery`.
     assert_eq!(loading.rollback, Rollback::Aborted);
     assert!(loading.menu.pending.is_none());
     assert_a_fresh_title(loading);
@@ -323,6 +418,7 @@ fn worker_failure_in_a_recovery_shows_the_title(loading: &mut Loading) {
     let title = sunrise_game_data::text::Text::translate("resourcePack.load_fail", &[]);
     assert!(toast.title == title && toast.message.is_none());
     assert!(!loading.ready_for_handoff());
+    a_pick_waits_for_a_new_load(loading);
 }
 
 /// The title with the world list open, and the options over it.

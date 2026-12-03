@@ -522,6 +522,18 @@ impl super::Renderer {
         Ok(())
     }
 
+    /// The game's own lightmap shader from its resources `game`, for a renderer made without the menu bundle's atlas; why not, as the reload fails.
+    pub fn set_game_lightmap_shader(
+        &mut self,
+        game: &crate::resource_source::ResourceSource,
+    ) -> Result<(), String> {
+        let (program, expressions) = crate::hud::pack_text::game_lightmap(game)
+            .map_err(|refused| refused.to_string())?
+            .unzip();
+        let expressions = expressions.unwrap_or_default();
+        self.set_lightmap_shader(program.as_deref(), &expressions, ShaderOrigin::Vanilla)
+    }
+
     /// Whether F3's lightmap chart is shown (`debug_shows_lightmap`): only then is the texture read back.
     pub fn set_lightmap_readback(&mut self, on: bool) {
         if let Some(core) = self.core_lightmap.as_mut() {

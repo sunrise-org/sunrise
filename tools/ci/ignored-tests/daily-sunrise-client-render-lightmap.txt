@@ -3,4 +3,5 @@
 sunrise-client-render gfx::core_lightmap::tests::a_copy_in_flight_across_a_palette_is_never_charted lib daily gpu
 sunrise-client-render gfx::core_lightmap::tests::a_pack_lightmap_shader_fills_the_texture_by_sky_row_and_block_column lib daily slow
 sunrise-client-render gfx::core_lightmap::tests::the_default_light_texture_is_vanillas_captured_one lib daily gpu
+sunrise-client-render gfx::core_lightmap::tests::the_games_resources_give_a_bare_renderer_the_default_light_texture lib daily gpu
 sunrise-client-render gfx::core_lightmap::tests::the_light_texture_is_read_back_only_while_f3_charts_it lib daily slow

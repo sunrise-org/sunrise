@@ -975,6 +975,47 @@ fn a_copy_in_flight_across_a_palette_is_never_charted() {
     );
 }
 
+/// A renderer made without the menu bundle's atlas (a replay's) draws the default selection's light texture from the game's resources; without the pair it is refused.
+#[test]
+#[ignore = "daily"]
+fn the_games_resources_give_a_bare_renderer_the_default_light_texture() {
+    in_renderer(
+        "the_games_resources_give_a_bare_renderer_the_default_light_texture",
+        |renderer| {
+            let hud = crate::hud::HudBatch::new([16, 16], GUI_SCALE);
+            let night = light_state(0.0);
+            renderer.gamma = night.brightness;
+            set_default_shader(renderer);
+            lightmap_frame(renderer, &lit_frame(&hud, &night), true);
+            let want = light_texture(renderer);
+            assert!(want.iter().any(|&byte| byte < 255), "a night light texture");
+            let empty = tempfile::tempdir().unwrap();
+            let refused = renderer
+                .set_game_lightmap_shader(&crate::resource_source::ResourceSource::directory(
+                    empty.path().to_path_buf(),
+                ))
+                .unwrap_err();
+            assert!(
+                refused.starts_with("minecraft:pipeline/lightmap"),
+                "{refused}"
+            );
+            renderer.core_lightmap = None;
+            let root = crate::prepared_test_root::prepared_root(&[&[
+                "assets/minecraft/shaders/core/lightmap.fsh",
+                "assets/minecraft/shaders/core/screenquad.vsh",
+            ]]);
+            let game = crate::resource_source::ResourceSource::directory(root);
+            renderer
+                .set_game_lightmap_shader(&game)
+                .expect("the game's own lightmap pipeline");
+            let core = renderer.core_lightmap.as_ref().expect("a lightmap shader");
+            assert_eq!(core.origin, ShaderOrigin::Vanilla);
+            lightmap_frame(renderer, &lit_frame(&hud, &night), true);
+            assert_eq!(light_texture(renderer), want);
+        },
+    );
+}
+
 const GUI_SCALE: crate::hud::GuiScale = crate::hud::GuiScale {
     requested: 1,
     unicode: false,
