@@ -735,6 +735,8 @@ pub struct Levels {
     last: Option<Dim>,
     /// The slot the level in hand came from, empty while it is in hand; `None` when that level has no slot.
     held: Option<Dim>,
+    /// Identity of the `CommonLevel` currently in hand; `None` between turns.
+    held_common_id: Option<u64>,
     order: Vec<Dim>,
     tick_order: Vec<Dim>,
     incarnations: Vec<LevelIncarnation>,
@@ -1204,6 +1206,7 @@ impl Levels {
             lan_states: Default::default(),
         };
         let displaced = self.put_back(level, None, true);
+        self.held_common_id = None;
         self.last = Some(dim);
         displaced
     }
@@ -1221,6 +1224,7 @@ impl Levels {
             lan_states: Default::default(),
         };
         let displaced = self.put_back(level, None, false);
+        self.held_common_id = None;
         self.last = Some(dim);
         displaced
     }
@@ -1233,6 +1237,7 @@ impl Levels {
             .expect("the level at rest is missing from its slot");
         level.server.owner_scope = Some(self.scope);
         self.held = Some(dim);
+        self.held_common_id = Some(level.lv.instance_id());
         (level.server, level.lv)
     }
 
@@ -1240,12 +1245,14 @@ impl Levels {
     #[inline(always)]
     pub(in crate::game) fn owns_turn(&self, lp: &ServerTurn) -> bool {
         lp.lv.owner_scope == Some(self.scope)
+            && self.held_common_id == Some(lp.common.lv.instance_id())
     }
 
     /// Stamps a newly constructed turn with this server's level registry identity.
     #[inline(always)]
-    pub(in crate::game) fn stamp_turn(&self, lp: &mut ServerTurn) {
+    pub(in crate::game) fn stamp_turn(&mut self, lp: &mut ServerTurn) {
         lp.lv.owner_scope = Some(self.scope);
+        self.held_common_id = Some(lp.common.lv.instance_id());
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -1645,16 +1652,16 @@ fn box_parked(
             spawn_scratch,
             owner_scope: None,
         }),
-        lv: Box::new(CommonLevel {
+        lv: Box::new(CommonLevel::new(
             world,
             entities,
             dim,
             end,
             block_ticks,
-            level_events: Vec::new(),
+            Vec::new(),
             persist,
             border,
-        }),
+        )),
         lan_states,
     })
 }
@@ -2120,6 +2127,7 @@ impl crate::game::ServerGame<'_> {
         self.share_spawn_conditions(lp);
         std::mem::swap(&mut lp.lv, &mut p.server);
         lp.lv.owner_scope = Some(self.server.levels.0.scope);
+        self.server.levels.0.held_common_id = Some(lp.common.lv.instance_id());
     }
 
     /// Swap the level in place without publishing the one just left.

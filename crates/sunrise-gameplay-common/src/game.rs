@@ -1894,6 +1894,43 @@ pub struct CommonLevel {
     pub level_events: Vec<LevelEvent>,
     pub persist: entity_memory::EntityMemory,
     pub border: sunrise_level::worldborder::WorldBorder,
+    instance_id: u64,
+}
+
+impl CommonLevel {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        world: World,
+        entities: entity_store::EntityStore,
+        dim: Dim,
+        end: end_state::EndLevelState,
+        block_ticks: Ticks,
+        level_events: Vec<LevelEvent>,
+        persist: entity_memory::EntityMemory,
+        border: sunrise_level::worldborder::WorldBorder,
+    ) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let instance_id = NEXT
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .expect("common level identities exhausted");
+        Self {
+            world,
+            entities,
+            dim,
+            end,
+            block_ticks,
+            level_events,
+            persist,
+            border,
+            instance_id,
+        }
+    }
+
+    #[inline(always)]
+    pub fn instance_id(&self) -> u64 {
+        self.instance_id
+    }
 }
 
 /// The open world's dimensions past vanilla's three. One per process, as a window
@@ -3723,16 +3760,16 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
         let score = Default::default();
         let border = Default::default();
         let adv = Default::default();
-        let lv = Box::new(CommonLevel {
+        let lv = Box::new(CommonLevel::new(
             world,
             entities,
             dim,
-            end: Default::default(),
+            Default::default(),
             block_ticks,
-            level_events: Vec::new(),
+            Vec::new(),
             persist,
             border,
-        });
+        ));
         let pl = Box::new(CommonPlayer {
             player: None,
             spawn: None,

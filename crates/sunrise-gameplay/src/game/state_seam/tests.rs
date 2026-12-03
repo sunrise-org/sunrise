@@ -1028,6 +1028,11 @@ fn mounted_vehicle_arrival(stale_source: bool) {
                         assert!(LevelId::loaded(other_lp, game, Dim::Nether).is_none());
                         game.arrive_vehicle(other_lp, departure, arrival, id, at, 0.0);
                         assert!(other_lp.common.lv.entities.carts.is_empty());
+                        std::mem::swap(&mut lp.lv, &mut other_lp.lv);
+                        assert!(LevelId::loaded(other_lp, game, Dim::Nether).is_none());
+                        game.arrive_vehicle(other_lp, departure, arrival, id, at, 0.0);
+                        assert!(other_lp.common.lv.entities.carts.is_empty());
+                        std::mem::swap(&mut lp.lv, &mut other_lp.lv);
                     });
                 });
                 assert!(
