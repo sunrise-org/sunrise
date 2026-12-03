@@ -920,7 +920,7 @@ mod tests {
     #[ignore = "daily"]
     fn a_mob_that_sees_its_target_is_pulled_by_its_leash_holder() {
         use crate::mobs::player_selection::{PlayerSelection, TickPlayer};
-        crate::mobs::world::with_test_world(&[], |world, types| {
+        crate::mobs::world::with_prepared_test_world(&[], |world, types| {
             let mut cow = Mob::new(
                 1,
                 std::sync::Arc::new(types.types["minecraft:cow"].clone()),

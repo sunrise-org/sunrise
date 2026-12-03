@@ -3397,7 +3397,7 @@ mod breed_continue_tests {
 mod departed_target_tests {
     use super::*;
     use crate::mobs::player_selection::{PlayerSelection, TickPlayer};
-    use crate::mobs::world::{test_player, with_built_test_world};
+    use crate::mobs::world::{test_player, with_prepared_built_test_world};
     use std::sync::Arc;
 
     /// One full zombie player-target pass with `players` lent as the server does: (moved, target).
@@ -3432,7 +3432,7 @@ mod departed_target_tests {
             }
         };
         let mut out = Vec::new();
-        let ran = with_built_test_world(&[], build, |w, types| {
+        let ran = with_prepared_built_test_world(&[], build, |w, types| {
             let mut m = Mob::new(
                 100,
                 Arc::new(types.types["minecraft:zombie"].clone()),

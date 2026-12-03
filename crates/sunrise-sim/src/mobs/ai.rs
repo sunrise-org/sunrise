@@ -4743,7 +4743,7 @@ mod server_ai_brain_tests {
         };
         let target_after = |selection: PlayerSelection| {
             let mut target = None;
-            let ran = with_test_world(&[], |w, types| {
+            let ran = crate::mobs::world::with_prepared_test_world(&[], |w, types| {
                 let mut world = w.clone();
                 world.player_selection = Some(&selection);
                 let mut level = crate::health::TestLevel::new(0);
@@ -7703,7 +7703,7 @@ mod same_vehicle_push_tests {
         };
         let push = |selection: PlayerSelection| {
             let mut velocity = None;
-            let ran = with_test_world(&[], |w, types| {
+            let ran = crate::mobs::world::with_prepared_test_world(&[], |w, types| {
                 let mut zombie = Mob::new(
                     2,
                     std::sync::Arc::new(types.types["minecraft:zombie"].clone()),

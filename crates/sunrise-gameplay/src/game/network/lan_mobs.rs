@@ -958,10 +958,9 @@ mod tests {
 
     /// A leashed mob holding another player sees that target; once they leave, it sees the holder.
     #[test]
+    #[ignore = "daily"]
     fn a_leashed_mob_sees_the_player_it_targets_not_its_holder() {
-        let Some(mut wolf) = mob_of("minecraft:wolf") else {
-            return;
-        };
+        let mut wolf = prepared_mob_of("minecraft:wolf");
         let mut holder = view(3.0, false);
         holder.uuid = [1, 2, 3, 4];
         let mut target = view(6.0, false);
@@ -1015,6 +1014,13 @@ mod tests {
         Some(Mob::new(1, t, MOB, 0.0))
     }
 
+    /// [`mob_of`] from the prepared root: the tests' one way to prepared data.
+    fn prepared_mob_of(kind: &str) -> Mob {
+        let root = crate::prepared_test_root::prepared_root(&[&["entity-types.json"]]);
+        let types = sunrise_sim::mobs::MobTypes::load(&root).unwrap();
+        Mob::new(1, std::sync::Arc::new(types.types[kind].clone()), MOB, 0.0)
+    }
+
     /// #6781: a golem a guest hit stays angry for 400+ ticks but remembers
     /// its last attacker for 100. After that it must still see the guest it
     /// is angry at, not the bystander standing nearer.
@@ -1046,10 +1052,9 @@ mod tests {
 
     /// A zombie holding a guest sees them wherever they went; one whose guest left, the nearest.
     #[test]
+    #[ignore = "daily"]
     fn a_held_player_is_seen_where_they_are_and_a_gone_one_gives_way() {
-        let Some(mut zombie) = mob_of("minecraft:zombie") else {
-            return;
-        };
+        let mut zombie = prepared_mob_of("minecraft:zombie");
         zombie.ai.target = Some(Who::Player);
         let host = view(40.0, false);
         let guests = vec![(8, view(3.0, false))];
