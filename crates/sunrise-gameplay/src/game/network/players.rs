@@ -535,6 +535,7 @@ impl Players {
             self.actor.is_none()
                 && self.depth == 0
                 && self.live_in_stack == 0
+                && lp.pl.lan_acting.is_none()
                 && matches!(self.console, ConsoleSlot::InTurn),
             "a player action is open"
         );
@@ -638,22 +639,41 @@ impl Players {
         Ok(())
     }
 
-    /// Frees every departing player's record. Runs no callback: the boxes own only plain data.
-    pub fn retire_departed(&mut self) {
-        while let Some(key) = self.departing.pop() {
-            match self.retire(key) {
-                Ok(()) | Err(Retire::Gone) => {}
-                Err(Retire::Busy) => debug_assert!(false, "a departing player's action is open"),
-            }
+    /// Frees a departing record once it is home with its row detached; true when nothing is left to retire.
+    fn settle_departure(&mut self, key: PlayerKey) -> bool {
+        let Some((state, meta)) = self.live(key) else {
+            return true;
+        };
+        if !matches!(state, State::Home(_)) || matches!(meta.link, GuestLink::Listed) {
+            return false;
         }
+        drop(self.free_slot(key));
+        true
+    }
+
+    /// Retires one departing player, or keeps it pending while its action is open or its row is listed.
+    pub fn retire_departing(&mut self, key: PlayerKey) {
+        if self.settle_departure(key) {
+            self.departing.retain(|departing| *departing != key);
+        }
+    }
+
+    /// Retires every departing player it can. Runs no callback: the boxes own only plain data.
+    pub fn retire_departed(&mut self) {
+        let pending = std::mem::take(&mut self.departing);
+        self.departing = pending
+            .into_iter()
+            .filter(|key| !self.settle_departure(*key))
+            .collect();
     }
 
     /// The world closed: frees every record, so keys held across the session find nothing; the console's stays.
     pub fn close_session(&mut self) {
-        debug_assert!(
-            self.actor.is_none() && self.depth == 0,
+        assert!(
+            self.actor.is_none() && self.live_in_stack == 0,
             "a world closed inside a player action"
         );
+        assert_eq!(self.depth, 0, "a world closed inside a player action");
         self.departing.clear();
         let keys: Vec<PlayerKey> = self
             .slots
@@ -696,6 +716,39 @@ impl PlayerSlab for Players {
 
     fn link(&self, key: PlayerKey) -> Option<GuestLink> {
         self.live(key).map(|(_, meta)| meta.link)
+    }
+}
+
+/// Faults the restoration tests raise at named points of a turn or a departure.
+#[cfg(test)]
+pub(in crate::game) mod failpoint {
+    use std::cell::Cell;
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub(in crate::game) enum At {
+        PostExit,
+        Leave,
+    }
+
+    thread_local! {
+        static ARMED: Cell<Option<(At, &'static str)>> = const { Cell::new(None) };
+    }
+
+    pub(in crate::game) fn arm(at: At, payload: &'static str) {
+        ARMED.set(Some((at, payload)));
+    }
+
+    pub(in crate::game) fn armed() -> bool {
+        ARMED.get().is_some()
+    }
+
+    pub(in crate::game) fn hit(at: At) {
+        if let Some((armed, payload)) = ARMED.get()
+            && armed == at
+        {
+            ARMED.set(None);
+            std::panic::panic_any(payload);
+        }
     }
 }
 
@@ -1006,6 +1059,57 @@ mod tests {
         players.retire_departed();
         assert_eq!(players.live_count(), 0);
         players.retire_departed();
+    }
+
+    #[test]
+    fn a_listed_departing_record_stays_pending_until_its_row_is_detached() {
+        let (mut players, _seat) = rested();
+        let key = add(&mut players, 1);
+        players.set_link(key, GuestLink::Listed);
+        players.depart(key);
+        players.retire_departing(key);
+        players.retire_departed();
+        assert_eq!(players.home(key), Home::Slot);
+        players.set_link(key, GuestLink::Detached);
+        players.retire_departed();
+        assert_eq!(players.home(key), Home::Gone);
+    }
+
+    #[test]
+    fn a_busy_departing_record_stays_pending_until_its_action_has_recovered() {
+        let (mut players, mut seat) = rested();
+        let (a, b) = (add(&mut players, 1), add(&mut players, 2));
+        players.depart(a);
+        let _ticket = enter(&mut players, a, &mut seat).unwrap();
+        players.retire_departing(a);
+        players.retire_departed();
+        assert_eq!(players.home(a), Home::Turn);
+        players.recover_boxes(&mut seat.common, &mut seat.server);
+        assert_eq!(players.home(a), Home::Slot);
+        players.retire_departed();
+        assert_eq!((players.home(a), players.home(b)), (Home::Gone, Home::Slot));
+    }
+
+    #[test]
+    fn retiring_one_departing_key_leaves_the_others_reachable() {
+        let (mut players, _seat) = rested();
+        let (a, b) = (add(&mut players, 1), add(&mut players, 2));
+        players.depart(a);
+        players.depart(b);
+        players.retire_departing(a);
+        assert_eq!((players.home(a), players.home(b)), (Home::Gone, Home::Slot));
+        assert_eq!(players.get(b).map(|r| r.common.selected), Some(2));
+        players.close_session();
+        assert_eq!(players.live_count(), 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "a world closed inside a player action")]
+    fn a_world_cannot_close_inside_a_player_action() {
+        let (mut players, mut seat) = rested();
+        let a = add(&mut players, 1);
+        let _ticket = enter(&mut players, a, &mut seat).unwrap();
+        players.close_session();
     }
 
     #[test]

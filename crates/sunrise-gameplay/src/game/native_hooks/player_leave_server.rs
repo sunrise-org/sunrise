@@ -59,6 +59,7 @@ impl ServerGame<'_> {
         self.with_relisted_departing_guest(lp, guest, |game, lp| {
             game.native_player_logged_out(lp, uuid, &name)
         })
+        .map_or_else(|guest| guest, |(guest, ())| guest)
     }
 
     /// `PlayerContainerEvent.Close` for the menu a departing guest held when their level could
@@ -75,19 +76,19 @@ impl ServerGame<'_> {
         self.with_relisted_departing_guest(lp, guest, |game, lp| {
             game.player_menu_closing(lp, conn, window, generation)
         })
+        .map_or_else(|guest| guest, |(guest, ())| guest)
     }
 
-    /// Run `tell` with the departing guest listed in join order and reachable as online
-    /// (`Hub::departing`), then take them out again.
-    fn with_relisted_departing_guest(
+    /// Run `tell` with the guest listed and online (`Hub::departing`), then unlist them, also on unwind; no host hands the guest back as the error.
+    pub(in crate::game) fn with_relisted_departing_guest<R>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         mut guest: Box<Guest>,
-        tell: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
-    ) -> Box<Guest> {
+        tell: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
+    ) -> Result<(Box<Guest>, R), Box<Guest>> {
         let conn = guest.conn;
         let Some(host) = self.server.lan.as_mut() else {
-            return guest;
+            return Err(guest);
         };
         guest.disconnect_pending = true;
         // Right behind the last of the players listed ahead of them who are still here.
@@ -99,16 +100,37 @@ impl ServerGame<'_> {
             .map_or(0, |i| i + 1);
         host.hub.guests.insert(at, *guest, &mut self.server.players);
         host.hub.departing = Some(conn);
-        tell(self, lp);
-        let Some(host) = self.server.lan.as_mut() else {
-            unreachable!("LanHost dropped inside a tick; closes are deferred")
-        };
-        host.hub.departing = None;
-        let at = host
-            .hub
-            .guests
-            .connection_index(conn)
-            .expect("a leaving player stays listed while the mods hear it");
-        Box::new(host.hub.guests.remove(at, &mut self.server.players))
+        let told = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            #[cfg(test)]
+            crate::game::server_side::players::failpoint::hit(
+                crate::game::server_side::players::failpoint::At::Leave,
+            );
+            tell(self, lp)
+        }));
+        let host = self.server.lan.as_mut();
+        match told {
+            Ok(told) => {
+                let Some(host) = host else {
+                    unreachable!("LanHost dropped inside a tick; closes are deferred")
+                };
+                host.hub.departing = None;
+                let at = host
+                    .hub
+                    .guests
+                    .connection_index(conn)
+                    .expect("a leaving player stays listed while the mods hear it");
+                let guest = Box::new(host.hub.guests.remove(at, &mut self.server.players));
+                Ok((guest, told))
+            }
+            Err(payload) => {
+                if let Some(host) = host {
+                    host.hub.departing = None;
+                    if let Some(at) = host.hub.guests.connection_index(conn) {
+                        drop(host.hub.guests.remove(at, &mut self.server.players));
+                    }
+                }
+                std::panic::resume_unwind(payload)
+            }
+        }
     }
 }

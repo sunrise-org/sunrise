@@ -544,37 +544,21 @@ impl crate::game::ServerGame<'_> {
                             guest.entity_id as u32,
                         );
                         let asleep = guest.bed.is_some();
-                        guest.disconnect_pending = true;
-                        let host = g.server.lan.as_mut()?;
-                        // Right behind the last of the players listed ahead of them who are still here.
-                        let at = host
-                            .hub
-                            .guests
-                            .iter()
-                            .rposition(|g| guest.listed_behind.contains(&g.conn))
-                            .map_or(0, |i| i + 1);
-                        host.hub.guests.insert(at, *guest, &mut g.server.players);
-                        host.hub.departing = Some(conn);
-                        // A player logging out carries no mob a mod seated on it.
-                        g.eject_player_riders(lp, Some(carrier));
-                        // ServerPlayer.disconnect: stopSleepInBed(true, false).
-                        if asleep && let Some(gi) = g.guest_index(conn) {
-                            g.wake_guest(lp, gi, true, false);
-                        }
-                        if tell_logout {
-                            g.native_player_logged_out(lp, uuid, &name);
-                        }
-                        g.guest_disconnected(lp, conn);
-                        let Some(host) = g.server.lan.as_mut() else {
-                            unreachable!("LanHost dropped inside a tick; closes are deferred")
-                        };
-                        host.hub.departing = None;
-                        let at = host
-                            .hub
-                            .guests
-                            .connection_index(conn)
-                            .expect("a leaving player stays listed while their menu closes");
-                        *guest = host.hub.guests.remove(at, &mut g.server.players);
+                        let (relisted, ()) = g
+                            .with_relisted_departing_guest(lp, guest, |g, lp| {
+                                // A player logging out carries no mob a mod seated on it.
+                                g.eject_player_riders(lp, Some(carrier));
+                                // ServerPlayer.disconnect: stopSleepInBed(true, false).
+                                if asleep && let Some(gi) = g.guest_index(conn) {
+                                    g.wake_guest(lp, gi, true, false);
+                                }
+                                if tell_logout {
+                                    g.native_player_logged_out(lp, uuid, &name);
+                                }
+                                g.guest_disconnected(lp, conn);
+                            })
+                            .ok()?;
+                        guest = relisted;
                         crate::game::record_departure!(
                             theirs,
                             carrier,
@@ -624,6 +608,7 @@ impl crate::game::ServerGame<'_> {
         announce: bool,
     ) {
         let Some(mut host) = self.server.lan.take() else {
+            self.server.players.close_session();
             return;
         };
         let had_guests = !host.hub.guests.is_empty();
@@ -1507,6 +1492,39 @@ impl crate::game::ServerGame<'_> {
         entities: &[EntityState],
         spawn: [f64; 3],
     ) -> Option<LanHost> {
+        let events: Vec<HostEvent> = events.into_iter().collect();
+        // The poll detached every leaver's row: each record is pending retirement before the first event runs.
+        let leavers: Vec<sunrise_sim::lan::PlayerKey> = events
+            .iter()
+            .filter_map(|event| match event {
+                HostEvent::Left(guest) => Some(guest.player),
+                _ => None,
+            })
+            .collect();
+        for key in &leavers {
+            self.server.players.depart(*key);
+        }
+        let processed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.process_host_events(lp, host, events, entities, spawn)
+        }));
+        // What the batch did not reach has no row and no one left to save it.
+        for key in leavers {
+            self.server.players.retire_departing(key);
+        }
+        match processed {
+            Ok(host) => host,
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
+    }
+
+    fn process_host_events(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        host: LanHost,
+        events: Vec<HostEvent>,
+        entities: &[EntityState],
+        spawn: [f64; 3],
+    ) -> Option<LanHost> {
         // A slow tick's line says which event took it, and whose (`spans::note`): each event's
         // time is noted when the next one starts (an event's arm may `continue`), the last's
         // after the loop.
@@ -1868,11 +1886,10 @@ impl crate::game::ServerGame<'_> {
                 }
                 HostEvent::Left(guest) => {
                     let key = guest.player;
-                    self.server.players.depart(key);
                     let left = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         self.depart_guest(lp, guest)
                     }));
-                    self.server.players.retire_departed();
+                    self.server.players.retire_departing(key);
                     match left {
                         Ok(Some(())) => {}
                         Ok(None) => return None,
@@ -5213,6 +5230,81 @@ pub(in crate::game) mod tests {
                     Err(Admission::MissingHolder)
                 ));
                 assert!(ServerDecisionTarget::admit(game, 13).is_ok());
+            });
+        });
+    }
+
+    /// A fault on one leave of a polled batch leaves no record of the batch pending, the unreached one included.
+    #[test]
+    #[ignore = "daily"]
+    fn a_fault_on_one_leave_strands_neither_departing_record() {
+        use crate::game::server_side::players::{
+            Home,
+            failpoint::{self, At},
+        };
+        use sunrise_sim::lan::hub::HostEvent;
+        super::super::native_guest_turn_tests::with_guests(|game| {
+            game.with_turn(|game, lp| {
+                let host = game.server.lan.as_mut().unwrap();
+                for conn in [12, 13] {
+                    host.hub.update_guest(conn, |g| g.placed = true).unwrap();
+                }
+                // The hub takes both guests out of its list before it reports the leaves.
+                let first = host.hub.guests.remove(0, &mut game.server.players);
+                let second = host.hub.guests.remove(0, &mut game.server.players);
+                assert_eq!((first.conn, second.conn), (12, 13));
+                let keys = [first.player, second.player];
+                let events = [
+                    HostEvent::Left(Box::new(first)),
+                    HostEvent::Left(Box::new(second)),
+                ];
+                let host = game.server.lan.take().unwrap();
+                failpoint::arm(At::Leave, "leave fault");
+                let fault = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    game.lan_process_events(lp, host, events, &[], [0.5, 64.0, 0.5])
+                }))
+                .err()
+                .expect("the leave fault propagates");
+                assert_eq!(
+                    crate::game::dedicated::panic_message(fault.as_ref()),
+                    "leave fault"
+                );
+                assert!(!failpoint::armed());
+                for key in keys {
+                    assert_eq!(game.server.players.home(key), Home::Gone);
+                }
+                assert_eq!(game.server.players.live_count(), 0);
+                assert!(game.server.lan.as_ref().unwrap().hub.departing.is_none());
+            });
+        });
+    }
+
+    /// A host that is already gone still ends the player session when the server closes.
+    #[test]
+    #[ignore = "daily"]
+    fn losing_the_host_still_closes_the_player_session() {
+        use crate::game::server_side::players::Home;
+        super::super::native_guest_turn_tests::with_guests(|game| {
+            game.with_turn(|game, lp| {
+                let keys: Vec<_> = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .iter()
+                    .map(|g| g.player)
+                    .collect();
+                drop(game.server.lan.take());
+                for key in &keys {
+                    assert_ne!(game.server.players.home(*key), Home::Gone);
+                }
+                game.lan_disconnect(lp, false);
+                for key in keys {
+                    assert_eq!(game.server.players.home(key), Home::Gone);
+                }
+                assert_eq!(game.server.players.live_count(), 0);
             });
         });
     }
