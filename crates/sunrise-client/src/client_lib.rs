@@ -228,6 +228,7 @@ pub use sunrise_game_data::block_entity_nbt;
 pub use sunrise_game_data::block_entity_types;
 pub use sunrise_game_data::bossbar;
 pub use sunrise_game_data::component;
+pub use sunrise_game_data::component_codec;
 pub use sunrise_game_data::fastutil_order;
 pub use sunrise_game_data::gamerules;
 pub use sunrise_game_data::lang;
