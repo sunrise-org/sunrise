@@ -133,16 +133,7 @@ impl StartupMenu {
         ));
         self.root = root;
         if self.title.is_none() {
-            let mut title = Title::new(
-                std::env::current_dir().unwrap_or_default().join("saves"),
-                &self.root,
-                splashes,
-            );
-            title.last_server = settings.file.string("lastServer");
-            title.skip_multiplayer_warning = settings.file.bool("skipMultiplayerWarning");
-            // The mods' parts are installed before this menu opens, so Create New World's
-            // Game Rules page lists their rules from the first frame.
-            title.set_rule_registry(Arc::new(game_rule_registry()));
+            let mut title = self.new_title(settings, splashes);
             // Gui.addInitialScreens: the accessibility onboarding comes first.
             if settings.file.bool("onboardAccessibility") {
                 title.start_onboarding();
@@ -152,6 +143,20 @@ impl StartupMenu {
         if let Some(title) = &mut self.title {
             title.set_additional_data_packs(additional_data);
         }
+    }
+
+    /// `new TitleScreen()`.
+    fn new_title(&self, settings: &Settings, splashes: &str) -> Title {
+        let mut title = Title::new(
+            std::env::current_dir().unwrap_or_default().join("saves"),
+            &self.root,
+            splashes,
+        );
+        title.last_server = settings.file.string("lastServer");
+        title.skip_multiplayer_warning = settings.file.bool("skipMultiplayerWarning");
+        // Mods' parts are installed before this menu opens, so Game Rules lists their rules.
+        title.set_rule_registry(Arc::new(game_rule_registry()));
+        title
     }
 
     pub fn handoff(&mut self, game: &mut crate::game::ClientGame<'_>) {
@@ -537,8 +542,7 @@ impl Loading {
                         let _ = ack.send(());
                     }
                     Ok(LoaderMsg::Done(result)) => {
-                        self.loaded = Some(result);
-                        self.delivered = true;
+                        self.deliver(result);
                         break;
                     }
                     Err(TryRecvError::Empty) => break,
@@ -1538,6 +1542,22 @@ impl Loading {
                 toast.draw(&gui.atlas, batch, entry.slot as f32 * 32.0);
             }
         }
+    }
+
+    /// `setScreen(new TitleScreen())`: every screen in front closes, saving the options as they do, and the title opens anew.
+    pub(in crate::game::client_side) fn open_fresh_title(&mut self) {
+        if std::mem::take(&mut self.menu.options_open) {
+            self.save_menu_settings();
+        }
+        self.menu.dragging = false;
+        self.menu.win = None;
+        let Some(old) = self.menu.title.take() else {
+            return;
+        };
+        let splashes = self.gui.as_ref().map_or("", |gui| &*gui.splashes);
+        let mut title = self.menu.new_title(&self.settings, splashes);
+        title.set_additional_data_packs(old.additional_data_packs());
+        self.menu.title = Some(title);
     }
 
     /// A load the player asked for: its own load, not a recovery.

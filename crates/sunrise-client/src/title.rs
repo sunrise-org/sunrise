@@ -845,6 +845,12 @@ impl Title {
             last_world_click: None,
         }
     }
+    /// The data packs a new world offers beside the game's own.
+    pub fn additional_data_packs(
+        &self,
+    ) -> std::sync::Arc<[std::sync::Arc<crate::datapack::DataPack>]> {
+        self.additional_data_packs.clone()
+    }
     /// Retain additional repository sources across world-creation screens.
     pub fn set_additional_data_packs(
         &mut self,

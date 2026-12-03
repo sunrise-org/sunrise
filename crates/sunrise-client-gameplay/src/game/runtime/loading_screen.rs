@@ -506,16 +506,7 @@ impl Loading {
             &mods,
         )?;
         if roots.cleared.is_none() && recovering {
-            // `abortResourcePackRecovery`: the recovery load failed too, so the title screen shows the toast.
-            log::warn!("Sunrise: the resources failed to load again without packs: {error}");
-            self.menu.pending = None;
-            self.menu.options_open = false;
-            self.menu.add_or_update_system_toast(
-                crate::game::toast_manager::SystemToastId::PackLoadFailure,
-                crate::game::toast_manager::pack_load_failure(None),
-            );
-            self.pack_error = None;
-            self.rollback = Rollback::Aborted;
+            self.abort_recovery(&error);
             return Ok(Handoff::Title);
         }
         if roots.cleared.is_none() {
@@ -528,6 +519,31 @@ impl Loading {
         self.menu.reload_packs = true;
         self.rollback = Rollback::Recovering;
         Ok(Handoff::Reload)
+    }
+    /// The loader's result: a recovery load the loader refused ends in `abortResourcePackRecovery`; any other waits for the handoff.
+    pub(in crate::game::client_side) fn deliver(
+        &mut self,
+        result: std::result::Result<Loaded, super::resource_loader::LoaderFailure>,
+    ) {
+        if self.rollback == Rollback::Recovering
+            && let Err(super::resource_loader::LoaderFailure::Other(error)) = &result
+        {
+            self.abort_recovery(error);
+        }
+        self.loaded = Some(result);
+        self.delivered = true;
+    }
+    /// `abortResourcePackRecovery`: the load without the packs failed too, so a fresh title screen shows the toast.
+    fn abort_recovery(&mut self, error: &str) {
+        log::warn!("Sunrise: the resources failed to load again without packs: {error}");
+        self.menu.pending = None;
+        self.open_fresh_title();
+        self.menu.add_or_update_system_toast(
+            crate::game::toast_manager::SystemToastId::PackLoadFailure,
+            crate::game::toast_manager::pack_load_failure(None),
+        );
+        self.pack_error = None;
+        self.rollback = Rollback::Aborted;
     }
 }
 
