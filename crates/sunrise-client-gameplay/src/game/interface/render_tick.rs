@@ -16,7 +16,7 @@ use sunrise_client::{
 use sunrise_client::{
     hud_overlays,
     screen_effects::{
-        CameraQuads, ScreenInputs, ScreenQuad, lightmap_brightness, nausea_has_effect,
+        CameraQuads, ScreenInputs, ScreenQuad, WaterOverlay, lightmap_brightness, nausea_has_effect,
     },
 };
 use sunrise_core::{
@@ -53,6 +53,9 @@ const BLOCK_OVERLAYS: [BlockScreenEffect; 3] = [
 struct BlockScreenEffects {
     /// The view-blocking block the camera is inside, drawn with its particle texture.
     block: Option<BlockStateId>,
+    /// The first-person view of a player who is no spectator: the only one with the eye's
+    /// overlays, water's and a mod fluid's alike.
+    first_person: bool,
     /// Draw the vanilla underwater overlay.
     water: bool,
     /// The player burns, seen in first person. Extraction cancellation does not change this.
@@ -219,7 +222,14 @@ impl crate::game::ClientGame<'_> {
             height.max(1) as f32,
         )
     }
-    /// `FogRenderer.setupFog` for the frame's camera, and Sunrise's Fog option.
+    /// `FogRenderer.setupFog` for the frame's camera, and Sunrise's Fog option. A camera below
+    /// the surface of a mod fluid with a camera look ([`Self::camera_mod_fluid`]) then takes
+    /// the look (`IClientFluidTypeExtensions.modifyFogColor` and `modifyFogRender`): its colour
+    /// at alpha 1, as NeoForge's `ClientHooks.getFogColor` sets the colour before asking, and
+    /// its environmental distances. The bodies of `ClientHooks.getFogColor` and `onSetupFog`
+    /// test no fog type or spectator, and ask before posting `ViewportEvent.ComputeFogColor`
+    /// and `RenderFog`, so the global `compute_fog_color` and `render_fog` hooks see the result.
+    /// After Sunrise's Fog option, which clears only the air's fog.
     pub fn frame_fog(
         &self,
         camera: glam::DVec3,
@@ -298,6 +308,13 @@ impl crate::game::ClientGame<'_> {
         if !self.client.settings.sunrise.fog {
             sunrise_client::fog::clear_distance_fog(&mut fog, &input);
         }
+        if self.client.title.0.is_none()
+            && let Some(look) = self
+                .camera_mod_fluid(at)
+                .and_then(|fluid| self.client.gui.atlas.fluid_cameras.get(fluid))
+        {
+            look.apply_fog(&mut fog);
+        }
         if self.client.title.0.is_none() {
             fog.color = self.native_fog_color_now(
                 self.common.clock.fraction() as f32,
@@ -308,6 +325,38 @@ impl crate::game::ClientGame<'_> {
             fog = self.native_fog_now(self.common.clock.fraction() as f32, at, fog_type, fog);
         }
         fog
+    }
+    /// The mod fluid whose surface the camera at `camera` is below, as NeoForge's
+    /// `ClientHooks.getFogColor` and `onSetupFog` read it ([`sunrise_client::fog::mod_fluid_at`]):
+    /// none, reading no block, while no fluid has a camera look.
+    #[inline(always)]
+    fn camera_mod_fluid(&self, camera: [f64; 3]) -> Option<sunrise_world::fluid::ModFluid> {
+        let cameras = &self.client.gui.atlas.fluid_cameras;
+        if cameras.is_empty() {
+            return None;
+        }
+        let (world, behaviours) = (&self.common.world, self.common.res.behaviours());
+        let fluid = |[x, y, z]: [i32; 3]| behaviours.fluid(world.block(x, y, z));
+        sunrise_client::fog::mod_fluid_at(camera, fluid)
+    }
+    /// The GUI atlas name of the overlay of the mod fluid the eye is in, from the player's
+    /// tick-sampled eye fluid (`EntityFluidInteraction.update`'s eye test, which water's overlay
+    /// reads too), drawn as water's overlay is (NeoForge's default
+    /// `IClientFluidTypeExtensions.extractOverlay`). Only under `effects`' first-person gate,
+    /// the one water's overlay has.
+    #[inline(always)]
+    fn eye_fluid_overlay(&self, p: &PlayerMotion, effects: &BlockScreenEffects) -> Option<&str> {
+        let cameras = &self.client.gui.atlas.fluid_cameras;
+        if cameras.is_empty() || !effects.first_person {
+            return None;
+        }
+        let fluid = p
+            .fluids
+            .interaction
+            .trackers()
+            .iter()
+            .find_map(|t| t.fluid.mod_fluid().filter(|_| t.eyes_inside))?;
+        cameras.get(fluid)?.overlay.as_deref()
     }
     fn native_fog_color_now(
         &self,
@@ -420,9 +469,15 @@ impl crate::game::ClientGame<'_> {
         let block_overlay = effects
             .block
             .and_then(|state| Self::block_particle_sprite(&self.client.client_pack, state));
-        let water = effects
-            .water
-            .then(|| (self.eye_brightness(eye), self.common.yaw, self.common.pitch));
+        // The eye in a mod fluid draws its look's overlay in water's place.
+        let fluid_overlay = if effects.water {
+            None
+        } else {
+            self.eye_fluid_overlay(p, &effects)
+        };
+        let water = (effects.water || fluid_overlay.is_some()).then(|| {
+            WaterOverlay::new(self.eye_brightness(eye), self.common.yaw, self.common.pitch)
+        });
         // Hud.extractCameraOverlays; the spyglass scope (and its easing) is
         // drawn on the HUD by draw_spyglass.
         let fx = &self.client.screen_fx;
@@ -476,6 +531,7 @@ impl crate::game::ClientGame<'_> {
             partial,
             block_overlay,
             water,
+            overlay_texture: fluid_overlay,
             on_fire: effects.on_fire && !effects.fire_suppressed,
             gui_overlays: &gui_overlays,
             custom: [&custom[0], &custom[1], &custom[2]],
@@ -658,6 +714,7 @@ impl crate::game::ClientGame<'_> {
                 });
         BlockScreenEffects {
             block,
+            first_person,
             water,
             on_fire,
             fire_suppressed,

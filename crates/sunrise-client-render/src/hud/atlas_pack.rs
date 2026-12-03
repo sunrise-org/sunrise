@@ -89,6 +89,10 @@ impl HudAtlas {
         folders: &[&str],
         full: bool,
         max_atlas_size: u32,
+        fluid_cameras: &[(
+            sunrise_world::fluid::ModFluid,
+            crate::fluid_models::FluidCamera,
+        )],
     ) -> Result<Self> {
         let textures = "assets/minecraft/textures";
         let mut files = Vec::new();
@@ -369,6 +373,28 @@ impl HudAtlas {
                 images.push(image);
             }
         }
+        // The world fluids' camera overlays (`IClientFluidTypeExtensions.getRenderOverlayTexture`),
+        // read from the load's own resources as NeoForge's `ScreenEffectRenderer.submitFluid`
+        // binds the texture: whole, with its `.mcmeta` sampling, under a name of their own. They
+        // are the first textures the layout leaves out, before the custom item textures: mod
+        // data never shrinks the game's own sprites, drops a pack's or fails the atlas.
+        let mut overlay_names = HashSet::new();
+        if full {
+            for (image, image_flags) in fluid_overlays(
+                root,
+                fluid_cameras
+                    .iter()
+                    .filter_map(|(_, camera)| camera.overlay.as_deref()),
+                max_atlas_size,
+                FLUID_OVERLAY_TEXELS,
+            ) {
+                overlay_names.insert(image.0.clone());
+                if let Some(f) = image_flags {
+                    flags.insert(image.0.clone(), f);
+                }
+                images.push(image);
+            }
+        }
         images.push(("sunrise/white".into(), 4, 4, vec![255; 64]));
         images.push((MISSING_GLYPH_SPRITE.into(), 5, 8, missing_glyph_rgba()));
         for image in crate::mark_sprite::image() {
@@ -401,22 +427,27 @@ impl HudAtlas {
         let (blur_bordered, clamp_bordered, sprite_borders) =
             pad_sprite_borders(&mut base_images, &flags, u32::MAX)?;
         base_images.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.cmp(&a.1)));
-        let (width, placements, glyph_region) =
-            Self::layout_leaving_out(&mut base_images, &mut animated, &cit_names, max_atlas_size)
-                .or_else(|error| -> Result<_> {
-                let models = reducible_model_sprites(root, &base_images, &blur_bordered);
-                let layout = Self::layout_reducing_models_with_borders(
-                    &mut base_images,
-                    &mut gui_sizes,
-                    &models,
-                    &clamp_bordered,
-                    max_atlas_size,
-                )?;
-                log::warn!(
-                    "reduced HUD model texture resolution to keep the resource pack: {error}"
-                );
-                Ok(layout)
-            })?;
+        let (width, placements, glyph_region) = Self::layout_leaving_out(
+            &mut base_images,
+            &mut animated,
+            &[
+                (&overlay_names, "fluid camera overlays"),
+                (&cit_names, "custom item textures"),
+            ],
+            max_atlas_size,
+        )
+        .or_else(|error| -> Result<_> {
+            let models = reducible_model_sprites(root, &base_images, &blur_bordered);
+            let layout = Self::layout_reducing_models_with_borders(
+                &mut base_images,
+                &mut gui_sizes,
+                &models,
+                &clamp_bordered,
+                max_atlas_size,
+            )?;
+            log::warn!("reduced HUD model texture resolution to keep the resource pack: {error}");
+            Ok(layout)
+        })?;
         // A multiple of 1024 rather than a power of two: the default resources
         // need 4096x5120 (8192 rows before), Faithful 32x 4096x12288 (16384).
         let height = glyph_region.saturating_add(GLYPH_ROWS).saturating_add(1023) / 1024 * 1024;
@@ -511,6 +542,13 @@ impl HudAtlas {
                 flags.insert(name.clone(), value);
             }
         }
+        // An overlay the layout left out (`layout_leaving_out`) resolves to none, as one the
+        // load lacks. The looks stay with the atlas for a rebuild of the same load.
+        let fluid_camera_looks: std::sync::Arc<[_]> = fluid_cameras.into();
+        let fluid_cameras = std::sync::Arc::new(crate::fluid_models::FluidCameras::resolve(
+            fluid_cameras,
+            |sprite| sprites.contains_key(sprite),
+        ));
         let skin_origins = (0..SKIN_SLOTS)
             .map_while(|i| placed_sprites.get(&format!("sunrise/skin{i}")))
             .map(|p| [p.x, p.y])
@@ -556,6 +594,8 @@ impl HudAtlas {
             blinks,
             font,
             white,
+            fluid_cameras,
+            fluid_camera_looks,
         })
     }
     /// `misc/<name>.png` on its own, or a transparent texel if the resource
@@ -574,6 +614,59 @@ impl HudAtlas {
         decode_resource(source, &relative)
             .map_or((vec![0; 4], 1, 1), |(w, h, pixels)| (pixels, w, h))
     }
+}
+
+/// Limit the decoded RGBA buffers held during one atlas rebuild to 32 MiB.
+const FLUID_OVERLAY_TEXELS: u64 = 4096 * 2048;
+
+/// The overlay textures `cameras` name, each `assets/<namespace>/textures/<path>.png` of `root`
+/// decoded whole under [`crate::fluid_models::overlay_sprite`] with its `.mcmeta` sampling. One
+/// the root lacks, whose header is not a PNG's, that no atlas `max_atlas_size` texels a side
+/// holds (read from the header, before any pixel is decoded), or that can't be decoded is left
+/// out (and logged), so its look draws no overlay.
+fn fluid_overlays<'a>(
+    root: &ResourceSource,
+    ids: impl Iterator<Item = &'a str>,
+    max_atlas_size: u32,
+    mut texels_left: u64,
+) -> Vec<(PackedImage, Option<TextureFlags>)> {
+    let mut ids: Vec<_> = ids.collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids.into_iter()
+        .filter_map(|id| {
+            let (namespace, path) = id.split_once(':')?;
+            let file = format!("assets/{namespace}/textures/{path}.png");
+            let Some((w, h)) = png_size(root, &file) else {
+                log::warn!("skipped fluid overlay {file}: no PNG header");
+                return None;
+            };
+            // `layout` places only images narrower than the atlas.
+            if w >= max_atlas_size || h >= max_atlas_size {
+                log::warn!(
+                    "skipped fluid overlay {file}: {w}x{h} does not fit an atlas of {max_atlas_size}"
+                );
+                return None;
+            }
+            let texels = u64::from(w) * u64::from(h);
+            if texels > texels_left {
+                log::warn!("skipped fluid overlay {file}: decoded texture budget exhausted");
+                return None;
+            }
+            let (w, h, pixels) = decode_resource(root, &file)
+                .map_err(|e| log::warn!("skipped fluid overlay {file}: {e}"))
+                .ok()?;
+            texels_left -= texels;
+            let flags = root
+                .read_to_string(&format!("{file}.mcmeta"))
+                .ok()
+                .and_then(|mcmeta| TextureFlags::from_mcmeta(&mcmeta));
+            Some((
+                (crate::fluid_models::overlay_sprite(id), w, h, pixels),
+                flags,
+            ))
+        })
+        .collect()
 }
 
 /// Size of a tightly packed RGBA8 image. Reject a size outside Vec's address space
@@ -958,6 +1051,42 @@ mod tests {
             [
                 (0..6, Blend::AtlasPage(a, AtlasBlend::Alpha)),
                 (6..12, Blend::AtlasPage(b, AtlasBlend::Alpha))
+            ]
+        );
+    }
+
+    #[test]
+    fn fluid_overlays_respect_the_cumulative_decode_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let textures = dir.path().join("assets/demo/textures");
+        std::fs::create_dir_all(&textures).unwrap();
+        for name in ["first", "second", "third"] {
+            let file = std::fs::File::create(textures.join(format!("{name}.png"))).unwrap();
+            let mut encoder = png::Encoder::new(file, 2, 2);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder
+                .write_header()
+                .unwrap()
+                .write_image_data(&[255; 16])
+                .unwrap();
+        }
+        let source = ResourceSource::directory(dir.path().to_path_buf());
+        let overlays = fluid_overlays(
+            &source,
+            ["demo:third", "demo:second", "demo:first", "demo:first"].into_iter(),
+            16,
+            8,
+        );
+        let names: Vec<_> = overlays
+            .iter()
+            .map(|((name, ..), _)| name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "sunrise/fluid_overlay/demo:first",
+                "sunrise/fluid_overlay/demo:second"
             ]
         );
     }
