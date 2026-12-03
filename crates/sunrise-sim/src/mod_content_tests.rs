@@ -543,6 +543,7 @@ fn block_aliases_keep_the_original_item_in_placement_context() {
                 block: Some("ruby:frame".into()),
                 ..Default::default()
             }),
+            &[],
         )
         .unwrap();
     build_fixture(
@@ -659,6 +660,7 @@ fn block_compiles_ordinary_bindings_without_changing_components() {
                 item("testmod:vanilla", Some("minecraft:test")),
                 item("testmod:plain", None),
             ],
+            &[],
         )
         .unwrap();
     let plan = Plan::new(&base, &mods).unwrap();
@@ -774,8 +776,21 @@ fn creative_tabs_keep_vanilla_items_missing_from_search() {
     let tab = sunrise_mod_package::content::CreativeTab {
         id: "test:restricted".into(),
         title: "Restricted".into(),
-        icon: "minecraft:barrier".into(),
-        items: [
+        icon: "{count:1,id:\"minecraft:barrier\"}".into(),
+        entries: [
+            "minecraft:barrier",
+            "minecraft:command_block",
+            "minecraft:written_book",
+            "minecraft:knowledge_book",
+        ]
+        .iter()
+        .map(|id| sunrise_mod_package::content::CreativeTabEntry::item(id))
+        .collect(),
+    };
+    let plan = Plan {
+        blocks: Vec::new(),
+        items: Vec::new(),
+        vanilla_items: [
             "minecraft:barrier",
             "minecraft:command_block",
             "minecraft:written_book",
@@ -783,11 +798,6 @@ fn creative_tabs_keep_vanilla_items_missing_from_search() {
         ]
         .map(str::to_owned)
         .into(),
-    };
-    let plan = Plan {
-        blocks: Vec::new(),
-        items: Vec::new(),
-        vanilla_items: tab.items.iter().cloned().collect(),
         effects: Vec::new(),
         fluids: Vec::new(),
         entity_types: Vec::new(),
@@ -831,6 +841,157 @@ fn creative_tabs_keep_vanilla_items_missing_from_search() {
             "minecraft:written_book",
             "minecraft:knowledge_book"
         ],
+    );
+}
+
+#[test]
+fn creative_tabs_emit_operator_rows_and_search_metadata() {
+    use sunrise_mod_package::content::CreativeTabEntry;
+    let entry = |stack: &str| CreativeTabEntry {
+        stack: stack.into(),
+        operator_only: false,
+        searchable: true,
+        search_lines: Vec::new(),
+        search_tags: Vec::new(),
+    };
+    let mut with_lines = entry("{count:1,id:\"minecraft:barrier\"}");
+    with_lines.search_lines = vec!["block everything".into()];
+    with_lines.search_tags = vec!["minecraft:op".into()];
+    let mut operator = entry("{count:1,id:\"minecraft:command_block\"}");
+    operator.operator_only = true;
+    operator.search_lines = vec!["op only words".into()];
+    operator.search_tags = vec!["minecraft:secret".into()];
+    let mut tab_only = entry("{count:1,id:\"minecraft:written_book\"}");
+    tab_only.searchable = false;
+    let tab = sunrise_mod_package::content::CreativeTab {
+        id: "test:mixed".into(),
+        title: "Mixed".into(),
+        icon: "{count:1,id:\"minecraft:barrier\"}".into(),
+        entries: vec![with_lines, operator, tab_only],
+    };
+    let plan = Plan {
+        blocks: Vec::new(),
+        items: Vec::new(),
+        vanilla_items: [
+            "minecraft:barrier",
+            "minecraft:command_block",
+            "minecraft:written_book",
+        ]
+        .map(str::to_owned)
+        .into(),
+        effects: Vec::new(),
+        fluids: Vec::new(),
+        entity_types: Vec::new(),
+        block_entity_types: Vec::new(),
+        block_entity_factories: BTreeMap::new(),
+        menu_types: Vec::new(),
+        states: 0,
+        defaults: BTreeMap::new(),
+        sounds: BTreeMap::new(),
+        tabs: vec![&tab],
+        names: BTreeMap::new(),
+    };
+    let mut doc: J = serde_json::from_str(
+        r#"{"schema":4,"item_features":{},"potion_features":{},"tabs":[{"id":"minecraft:search","title":"Search Items","type":"SEARCH","build":[],"search_metadata":[]}]}"#,
+    )
+    .unwrap();
+    plan.creative_tabs(&mut doc).unwrap();
+    let doc = serde_json::to_value(doc).unwrap();
+    let emitted = &doc["tabs"][1];
+    assert_eq!(emitted["icon"], "{count:1,id:\"minecraft:barrier\"}");
+    // `build` holds the non-operator entries in order; the tab-only entry is
+    // PARENT_TAB_ONLY.
+    let build = emitted["build"].as_array().unwrap();
+    assert_eq!(build.len(), 2);
+    assert_eq!(build[0]["snbt"], "{count:1,id:\"minecraft:barrier\"}");
+    assert_eq!(build[0]["visibility"], "PARENT_AND_SEARCH_TABS");
+    assert_eq!(build[1]["snbt"], "{count:1,id:\"minecraft:written_book\"}");
+    assert_eq!(build[1]["visibility"], "PARENT_TAB_ONLY");
+    // `operator_build` is the full ordered list, operator entry included.
+    let operator_build = emitted["operator_build"].as_array().unwrap();
+    assert_eq!(
+        operator_build
+            .iter()
+            .map(|row| row["snbt"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "{count:1,id:\"minecraft:barrier\"}",
+            "{count:1,id:\"minecraft:command_block\"}",
+            "{count:1,id:\"minecraft:written_book\"}",
+        ]
+    );
+    // The one searchable entry with lines and tags of its own joins the search
+    // tab's metadata as a grouped row.
+    let metadata = doc["tabs"][0]["search_metadata"].as_array().unwrap();
+    assert_eq!(metadata.len(), 1);
+    assert_eq!(metadata[0]["stack"], "{count:1,id:\"minecraft:barrier\"}");
+    assert_eq!(
+        metadata[0]["lines"],
+        serde_json::json!(["block everything"])
+    );
+    assert_eq!(
+        metadata[0]["search_tags"],
+        serde_json::json!(["minecraft:op"])
+    );
+    // Declared search tags travel under their own key: the catalog's
+    // `tags` rows are the item's tag memberships, which the client's
+    // live tag table replaces, while a declared tag must stand.
+    assert!(metadata[0].get("tags").is_none());
+    assert!(metadata[0].get("ungrouped").is_none());
+    // The operator entry's own lines and tags get no row: the metadata is
+    // one map every viewer reads, so they would leak into non-operator
+    // searches of the same stack.
+    assert!(
+        metadata
+            .iter()
+            .all(|row| row["stack"] != "{count:1,id:\"minecraft:command_block\"}")
+    );
+}
+
+/// A mod whose only content is a creative tab declared in code still gets a
+/// built content root — not the code-only shortcut that generates no files —
+/// and the tab alone keys the root's stamp, so retitling it builds anew.
+#[test]
+fn a_creative_tab_alone_counts_as_content() {
+    let scratch = tempfile::tempdir().unwrap();
+    let base = resources(scratch.path());
+    let cache = scratch.path().join("cache");
+    let jars = scratch.path().join("jars");
+    let tab = sunrise_mod_package::content::CreativeTab {
+        id: "testmod:only".into(),
+        title: "Only".into(),
+        icon: "{count:1,id:\"minecraft:stone\"}".into(),
+        entries: vec![sunrise_mod_package::content::CreativeTabEntry::item(
+            "minecraft:stone",
+        )],
+    };
+    let mut m = folder_mod(
+        &scratch.path().join("mod"),
+        &[("sunrise-mod.toml", &manifest("testmod", ""))],
+    );
+    assert!(m.content.files.is_empty());
+    m.content.creative_tabs.push(tab.clone());
+    let mods = [m];
+    let root = resource_root_fixture(&base, &jars, &mods, &cache).unwrap();
+    let generated: Vec<String> =
+        serde_json::from_slice(&fs::read(root.join(GENERATED_FILES)).unwrap()).unwrap();
+    assert!(
+        !generated.is_empty(),
+        "a tab-only mod's root is built, not the code-only shortcut"
+    );
+    let first = stamp(&base, &jars, &mods, &fixture_inventory(&mods)).unwrap();
+    let mut retitled = folder_mod(
+        &scratch.path().join("mod2"),
+        &[("sunrise-mod.toml", &manifest("testmod", ""))],
+    );
+    let mut tab = tab;
+    tab.title = "Retitled".into();
+    retitled.content.creative_tabs.push(tab);
+    let mods = [retitled];
+    assert_ne!(
+        first,
+        stamp(&base, &jars, &mods, &fixture_inventory(&mods)).unwrap(),
+        "the tab alone keys the stamp"
     );
 }
 
@@ -5595,6 +5756,7 @@ fn item_references_resolve_against_other_packages_registered_content() {
                 crafting_remainder: Some("provider:handle".into()),
                 ..Item::default()
             }],
+            &[],
         )
         .unwrap();
     let mut provider = Content::declared("provider");
@@ -5611,6 +5773,7 @@ fn item_references_resolve_against_other_packages_registered_content() {
                 template: "minecraft:bowl".into(),
                 ..Item::default()
             }],
+            &[],
         )
         .unwrap();
     let mut mods = [

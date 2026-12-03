@@ -335,15 +335,9 @@ impl crate::game::ClientGame<'_> {
             .filter(|t| self.client.creative_screen.0.on_page(t))
         {
             let (tx, ty) = Creative::tab_position(t);
-            let stack = ItemStack {
-                item: Arc::from(t.icon.as_str()),
-                count: 1,
-                damage: 0,
-                extra: None,
-            };
             self.draw_item(
                 batch,
-                &stack,
+                &t.icon,
                 ox + tx + 5.0,
                 oy + ty + if t.top { 9.0 } else { 7.0 },
             );

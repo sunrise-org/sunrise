@@ -39,9 +39,9 @@ use sunrise_core::{
     nbt::{Compound, JavaString, Limits, Tag},
 };
 use sunrise_mod_package::content::{
-    Block, BlockEntityType, BlockShapes, Content, ContextCollision, CreativeTab, EntityType,
-    FluidLook, Item, LocalDeclaration, MenuType, MobEffect, Rarity, SpawnRule, StateProperty,
-    StateValues, check_face_rule_properties,
+    Block, BlockEntityType, BlockShapes, Content, ContextCollision, CreativeTab, CreativeTabEntry,
+    EntityType, FluidLook, Item, LocalDeclaration, MenuType, MobEffect, Rarity, SpawnRule,
+    StateProperty, StateValues, check_face_rule_properties,
 };
 use sunrise_mod_package::manifest::{
     JarInputsError, JarRef, collect_jar_requirements, missing_jars,
@@ -1485,8 +1485,11 @@ fn stamp(
         }
         // What it declares, so blocks and items from code count too.
         parts.push(format!(
-            "{:?} {:?} {:?}",
-            m.content.blocks, m.content.items, m.content.block_entity_types
+            "{:?} {:?} {:?} {:?}",
+            m.content.blocks,
+            m.content.items,
+            m.content.block_entity_types,
+            m.content.creative_tabs
         ));
         if m.content.files.is_empty() {
             // Declared in code only: nothing to read.

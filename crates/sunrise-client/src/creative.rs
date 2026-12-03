@@ -24,7 +24,9 @@ use sunrise_items::{
 pub struct Tab {
     pub id: String,
     pub title: String,
-    pub icon: String,
+    /// The tab's button stack, components and all: vanilla draws the stack
+    /// it is given, so a declared icon's components reach the header.
+    pub icon: ItemStack,
     pub items: Vec<ItemStack>,
     pub top: bool,
     pub column: u32,
@@ -70,6 +72,11 @@ struct SearchEntry {
     live_tooltip: bool,
     /// Item tags as (namespace, path), lower-cased.
     tags: Vec<(String, String)>,
+    /// Search tags a mod declared for the entry, as (namespace, path),
+    /// lower-cased. Kept apart from `tags`: those are the item's tag
+    /// memberships, which the world's live tag table replaces wholesale,
+    /// while a declared search tag is the entry's own and always stands.
+    search_tags: Vec<(String, String)>,
 }
 pub struct Creative {
     /// The tabs shown (`CreativeModeTabs.tabs()`), with the stacks the current
@@ -315,18 +322,41 @@ impl Creative {
                             .filter_map(Value::as_str)
                             .map(java_lower)
                     };
-                    let (namespace, path) = split_id(&java_lower(&stack.item));
-                    metadata.insert(
-                        (stack.item.clone(), component_snapshot(&stack)),
-                        SearchEntry {
-                            namespace,
-                            path,
-                            lines: strings("lines").collect(),
-                            live_tooltip: false,
-                            tags: strings("tags").map(|tag| split_id(&tag)).collect(),
-                        },
-                    );
-                    if row["ungrouped"] == true {
+                    // Rows for one stack merge: a later row adds its lines
+                    // and tags to the earlier ones instead of replacing
+                    // them, so an entry's extra search lines stand beside
+                    // its name row, never over it.
+                    let entry = metadata
+                        .entry((stack.item.clone(), component_snapshot(&stack)))
+                        .or_insert_with(|| {
+                            let (namespace, path) = split_id(&java_lower(&stack.item));
+                            SearchEntry {
+                                namespace,
+                                path,
+                                lines: Vec::new(),
+                                live_tooltip: false,
+                                tags: Vec::new(),
+                                search_tags: Vec::new(),
+                            }
+                        });
+                    for line in strings("lines") {
+                        if !entry.lines.contains(&line) {
+                            entry.lines.push(line);
+                        }
+                    }
+                    for tag in strings("tags").map(|tag| split_id(&tag)) {
+                        if !entry.tags.contains(&tag) {
+                            entry.tags.push(tag);
+                        }
+                    }
+                    for tag in strings("search_tags").map(|tag| split_id(&tag)) {
+                        if !entry.search_tags.contains(&tag) {
+                            entry.search_tags.push(tag);
+                        }
+                    }
+                    if row["ungrouped"] == true
+                        && !ungrouped.iter().any(|s| same_components(s, &stack))
+                    {
                         ungrouped.push(stack);
                     }
                 }
@@ -337,7 +367,7 @@ impl Creative {
             headers.push(Tab {
                 id: recipe.id.clone(),
                 title: recipe.title.clone(),
-                icon: icon.map_or_else(|| "minecraft:stone".to_owned(), |s| s.item.to_string()),
+                icon: icon.unwrap_or_else(|| ItemStack::new("minecraft:stone", 1)),
                 items: Vec::new(),
                 top: tab["row"] == "TOP",
                 column: tab["column"].as_u64().unwrap_or(0) as u32,
@@ -472,8 +502,19 @@ impl Creative {
                     || stack.data().is_some_and(|data| {
                         data.ominous_banner || data.other("minecraft:instrument").is_some()
                     });
+                // The world's live tag table is the current truth for the
+                // item's own tag memberships: installed, it replaces the
+                // catalog's snapshot wholesale (an item it omits has no
+                // memberships). The entry's declared search tags are not
+                // memberships, so they are unioned in afterwards and stand
+                // beside whichever memberships are current.
                 if let Some(tags) = &self.item_tags {
                     entry.tags = tags.get(stack.item.as_ref()).cloned().unwrap_or_default();
+                }
+                for tag in &entry.search_tags {
+                    if !entry.tags.contains(tag) {
+                        entry.tags.push(tag.clone());
+                    }
                 }
                 entry
             })
@@ -535,7 +576,8 @@ impl Creative {
                 })
                 .collect();
             if let Some(icon) = &m.icon {
-                tab.icon = icon.clone();
+                // A Polytone modifier names an item id, so its stack is bare.
+                tab.icon = ItemStack::new(icon, 1);
             }
             if let Some(name) = &m.name {
                 tab.name = Some(component_text(name));
@@ -600,7 +642,7 @@ impl Creative {
             return EMPTY_TAB.get_or_init(|| Tab {
                 id: String::new(),
                 title: String::new(),
-                icon: "minecraft:stone".to_owned(),
+                icon: ItemStack::new("minecraft:stone", 1),
                 items: Vec::new(),
                 top: true,
                 column: 0,
@@ -1928,6 +1970,107 @@ mod tests {
         assert_eq!(c.search_results("", &names), [0]);
     }
 
+    /// A catalog as the content plan emits it for a declared tab whose entry
+    /// carries its own search lines and tags: the stack's name row first,
+    /// the entry's extras row after it, both for the same stack.
+    fn with_declared_extras() -> Creative {
+        let stack = |id: &str| format!("{{count:1,id:\"minecraft:{id}\"}}");
+        fixture(serde_json::json!([
+            {"id": "test:declared", "type": "CATEGORY", "row": "TOP", "column": 0, "title": "Declared",
+             "icon": stack("barrier"), "build": [row(stack("barrier"))]},
+            {"id": "minecraft:search", "type": "SEARCH", "row": "TOP", "column": 6, "title": "Search Items",
+             "icon": stack("compass"), "build": [], "search_metadata": [
+                 {"stack": stack("barrier"), "lines": ["Barrier"]},
+                 {"stack": stack("barrier"), "lines": ["block everything"], "search_tags": ["test:declared"]}
+             ]},
+            {"id": "minecraft:inventory", "type": "INVENTORY", "row": "BOTTOM", "column": 6, "title": "Survival Inventory",
+             "icon": stack("chest"), "build": []}
+        ]))
+    }
+
+    #[test]
+    fn an_entry_is_found_by_its_name_and_its_extra_lines() {
+        let c = with_declared_extras();
+        let names = Names::default();
+        assert_eq!(ids(c.search_items()), ["minecraft:barrier"]);
+        // The extras row follows the name row for the same stack: the item
+        // still answers to its own name, and to the extra line and the
+        // declared tag beside it.
+        assert_eq!(c.search_results("barrier", &names), [0]);
+        assert_eq!(c.search_results("everything", &names), [0]);
+        assert_eq!(c.search_results("#declared", &names), [0]);
+    }
+
+    #[test]
+    fn declared_tags_survive_the_live_tag_table() {
+        let mut c = with_declared_extras();
+        let names = Names::default();
+        let mut live = HashMap::new();
+        live.insert(
+            "minecraft:live".to_string(),
+            vec!["minecraft:barrier".to_string()],
+        );
+        c.set_item_tags(Some(&live));
+        // The world synced its own tag for the item; the declared tag
+        // still matches, and the live one matches beside it.
+        assert_eq!(c.search_results("#declared", &names), [0]);
+        assert_eq!(c.search_results("#live", &names), [0]);
+    }
+
+    /// One stack shown by a public tab and again by an operator tab's
+    /// operator rows, with only its public row in the search metadata:
+    /// what the content plan emits when the stack's operator entry carries
+    /// lines of its own (it emits no row for that entry).
+    fn with_shared_stack() -> Creative {
+        let stack = |id: &str| format!("{{count:1,id:\"minecraft:{id}\"}}");
+        fixture(serde_json::json!([
+            {"id": "minecraft:building_blocks", "type": "CATEGORY", "row": "TOP", "column": 0, "title": "Building Blocks",
+             "icon": stack("bricks"), "build": [row(stack("stone"))]},
+            {"id": "minecraft:op_blocks", "type": "CATEGORY", "row": "BOTTOM", "column": 5, "title": "Operator Utilities",
+             "icon": stack("command_block"), "build": [], "operator_build": [row(stack("stone"))]},
+            {"id": "minecraft:search", "type": "SEARCH", "row": "TOP", "column": 6, "title": "Search Items",
+             "icon": stack("compass"), "build": [], "search_metadata": [
+                 {"stack": stack("stone"), "lines": ["Stone"]}
+             ]},
+            {"id": "minecraft:inventory", "type": "INVENTORY", "row": "BOTTOM", "column": 6, "title": "Survival Inventory",
+             "icon": stack("chest"), "build": []}
+        ]))
+    }
+
+    #[test]
+    fn a_shared_stack_answers_both_viewers_by_its_public_lines_only() {
+        let mut c = with_shared_stack();
+        let names = Names::default();
+        for permissions in [false, true] {
+            publish(&mut c, permissions, &names);
+            assert_eq!(c.search_results("stone", &names), [0]);
+            // The shared stack's index entry holds its public lines and
+            // nothing else, whichever viewer the contents were built for.
+            assert_eq!(c.search_index[0].lines, ["stone"]);
+            assert!(c.search_index[0].tags.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_tab_icon_keeps_its_components() {
+        let glinting = r#"{count:1,id:"minecraft:stick",components:{"minecraft:enchantment_glint_override":true}}"#;
+        let stack = |id: &str| format!("{{count:1,id:\"minecraft:{id}\"}}");
+        let c = fixture(serde_json::json!([
+            {"id": "test:glint", "type": "CATEGORY", "row": "TOP", "column": 0, "title": "Glint",
+             "icon": glinting, "build": [row(stack("stick"))]},
+            {"id": "minecraft:search", "type": "SEARCH", "row": "TOP", "column": 6, "title": "Search Items",
+             "icon": stack("compass"), "build": [], "search_metadata": []},
+            {"id": "minecraft:inventory", "type": "INVENTORY", "row": "BOTTOM", "column": 6, "title": "Survival Inventory",
+             "icon": stack("chest"), "build": []}
+        ]));
+        let headers = c.tab_headers();
+        // The header carries the declared stack whole, components and all.
+        let parsed = crate::item_data::parse_stack(glinting).unwrap().unwrap();
+        assert_eq!(headers[0].icon, parsed);
+        // A bare icon stays the bare stack.
+        assert_eq!(headers[1].icon, ItemStack::new("minecraft:compass", 1));
+    }
+
     #[test]
     fn operator_tab_comes_and_goes_with_permissions() {
         let mut c = with_operator_tab();
@@ -2327,7 +2470,7 @@ mod tests {
         let tab = |top, column| Tab {
             id: String::new(),
             title: String::new(),
-            icon: String::new(),
+            icon: ItemStack::new("minecraft:stone", 1),
             items: Vec::new(),
             top,
             column,
