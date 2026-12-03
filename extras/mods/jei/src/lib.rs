@@ -6,9 +6,11 @@
 
 pub mod api;
 pub mod bookmarks;
+pub mod config;
 pub mod gui;
 pub mod layout;
 pub mod network;
+pub mod options_screen;
 pub mod registry;
 pub mod search;
 pub mod vanilla;
@@ -25,6 +27,7 @@ pub use api::{
     draw_plus_sign, draw_recipe_arrow, draw_slot, recipe_types,
 };
 pub use bookmarks::{BookmarkEntry, BookmarkList};
+pub use config::{HideMode, IngredientBlacklist, JeiClientConfig, SearchMode};
 pub use layout::{OverlayLayout, RecipeGuiLayout};
 pub use registry::{IndexedRecipe, JeiRegistry};
 pub use search::{SearchEntry, SearchPrefix, SearchQuery, SearchTerm};
@@ -174,6 +177,36 @@ impl JeiRuntime {
     /// Return all ingredients matching the current filter (`IIngredientFilter.getFilteredIngredients`).
     pub fn filtered_ingredients(&self) -> Vec<TypedIngredient> {
         gui::filtered_ingredients()
+    }
+
+    /// Hide `ingredients` from JEI's ingredient list at runtime without rebuilding the registry
+    /// (`IIngredientManager.removeIngredientsAtRuntime`). Returns how many newly became hidden.
+    pub fn hide_ingredients(
+        &self,
+        host: &dyn mod_api::ClientHost,
+        ingredients: &[TypedIngredient],
+    ) -> usize {
+        gui::hide_ingredients(host, ingredients)
+    }
+
+    /// Re-show previously runtime-hidden `ingredients` without rebuilding the registry
+    /// (`IIngredientManager.addIngredientsAtRuntime`). Returns how many were unhidden.
+    pub fn show_ingredients(
+        &self,
+        host: &dyn mod_api::ClientHost,
+        ingredients: &[TypedIngredient],
+    ) -> usize {
+        gui::show_ingredients(host, ingredients)
+    }
+
+    /// Whether `ingredient` is currently hidden (either by the player's edit-mode blacklist or by
+    /// a mod calling [`Self::hide_ingredients`]).
+    pub fn is_ingredient_hidden(
+        &self,
+        host: &dyn mod_api::ClientHost,
+        ingredient: &TypedIngredient,
+    ) -> bool {
+        gui::is_ingredient_hidden(host, ingredient)
     }
 }
 

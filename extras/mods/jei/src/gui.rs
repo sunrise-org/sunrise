@@ -7,11 +7,13 @@ use crate::api::{
     TypedIngredient,
 };
 use crate::bookmarks::{BookmarkEntry, BookmarkList};
-use crate::layout::{DEFAULT_MAX_COLUMNS, OverlayLayout, RecipeGuiLayout};
+use crate::config::{HideMode, IngredientBlacklist, JeiClientConfig};
+use crate::layout::{OverlayLayout, RecipeGuiLayout};
 use crate::network::{
     CHEAT_PERMISSION_ID, CheatPermission, GIVE_ITEM_STACK_ID, GiveItemStack,
     REQUEST_CHEAT_PERMISSION_ID, RequestCheatPermission, payload_id,
 };
+use crate::options_screen::{OptionsAction, apply_options_action, draw_options_screen};
 use crate::registry::{JeiRegistry, call_plugin};
 use crate::search::SearchQuery;
 use crate::vanilla::{VanillaPlugin, collect_base_ingredients, register_vanilla_catalysts};
@@ -21,7 +23,7 @@ use mod_api::{
     ModKeyMappingRef, Registrar, RegistrationContext, ScreenView, ScreenWidgetId, ScreenWidgets,
     ServerHost, Text, TextField, ToClient, ToServer,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -54,6 +56,16 @@ const COLOR_GHOST_TARGET: u32 = 0x4013C90A;
 const COLOR_GHOST_HOVER: u32 = 0x804CC919;
 // Java JEI `GhostIngredientDrag.canStart`: 8 GUI pixels squared.
 const GHOST_DRAG_THRESHOLD_SQ: f32 = 64.0;
+// Edit-mode translucent red tint for hidden ingredients.
+const COLOR_EDIT_HIDDEN: u32 = 0x66FF2222;
+
+/// Which JEI-owned screen is currently open under `mod_screen == Some("jei")`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum JeiScreenMode {
+    #[default]
+    RecipeView,
+    Options,
+}
 
 /// Typed payload tokens stored once during `Hooks::register`.
 #[derive(Default)]
@@ -151,8 +163,16 @@ pub struct JeiClientState {
     pub search_query: SearchQuery,
     pub filtered_indices: Vec<usize>,
     pub overlay_enabled: bool,
+    pub bookmarks_enabled: bool,
     pub cheat_mode: bool,
     pub cheat_permitted: bool,
+    pub edit_mode: bool,
+    pub config: JeiClientConfig,
+    pub config_path: Option<PathBuf>,
+    pub blacklist: IngredientBlacklist,
+    pub blacklist_path: Option<PathBuf>,
+    pub runtime_hidden: HashSet<String>,
+    pub screen_mode: JeiScreenMode,
     pub item_page: usize,
     pub bookmark_page: usize,
     pub bookmarks: BookmarkList,
@@ -162,9 +182,10 @@ pub struct JeiClientState {
     pub keys: KeyHandles,
     current_screen: (&'static str, Option<String>),
     ghost_drag: Option<ActiveGhostDrag>,
+    option_buttons: Vec<(Rect2i, OptionsAction)>,
     last_ingredient_layout: OverlayLayout,
     last_bookmark_layout: OverlayLayout,
-    last_layout_key: Option<([i32; 2], Rect2i, Vec<Rect2i>)>,
+    pub(crate) last_layout_key: Option<([i32; 2], Rect2i, Vec<Rect2i>)>,
     last_screen_size: [f32; 2],
     last_recipe_cards_per_page: usize,
     slot_hits: Vec<SlotHit>,
@@ -181,8 +202,16 @@ impl Default for JeiClientState {
             search_query: SearchQuery::parse(""),
             filtered_indices: Vec::new(),
             overlay_enabled: true,
+            bookmarks_enabled: true,
             cheat_mode: false,
             cheat_permitted: false,
+            edit_mode: false,
+            config: JeiClientConfig::default(),
+            config_path: None,
+            blacklist: IngredientBlacklist::default(),
+            blacklist_path: None,
+            runtime_hidden: HashSet::new(),
+            screen_mode: JeiScreenMode::RecipeView,
             item_page: 0,
             bookmark_page: 0,
             bookmarks: BookmarkList::default(),
@@ -192,6 +221,7 @@ impl Default for JeiClientState {
             keys: KeyHandles::default(),
             current_screen: ("", None),
             ghost_drag: None,
+            option_buttons: Vec::new(),
             last_ingredient_layout: OverlayLayout::default(),
             last_bookmark_layout: OverlayLayout::default(),
             last_layout_key: None,
@@ -223,8 +253,23 @@ pub fn register_controls_and_payloads(registrar: &mut dyn Registrar, ctx: &Regis
     if let Some(dir) = ctx.instance_dir().and_then(|d| d.to_path_buf())
         && let Ok(mut st) = client_state().lock()
     {
-        st.bookmarks_path = Some(dir.join("config").join("jei").join("bookmarks.json"));
+        let jei_dir = dir.join("config").join("jei");
+        let config_path = jei_dir.join("client.json");
+        let blacklist_path = jei_dir.join("blacklist.json");
+        st.config = JeiClientConfig::load_from_file(&config_path);
+        st.overlay_enabled = st.config.overlays_enabled;
+        st.blacklist = IngredientBlacklist::load_from_file(&blacklist_path);
+        st.config_path = Some(config_path);
+        st.blacklist_path = Some(blacklist_path);
+        st.bookmarks_path = Some(jei_dir.join("bookmarks.json"));
     }
+
+    let _ = registrar.register_config_screen(Arc::new(|_host: &dyn ClientHost| {
+        if let Ok(mut st) = client_state().lock() {
+            st.screen_mode = JeiScreenMode::Options;
+        }
+        true
+    }));
 
     let cat_overlay = "key.category.jei.overlays";
     let cat_hover = "key.category.jei.mouse.hover";
@@ -443,10 +488,14 @@ pub fn clear_runtime_state(host: &dyn ClientHost) {
             }
             st.registry = JeiRegistry::default();
             st.filtered_indices.clear();
+            st.runtime_hidden.clear();
             st.recipe_view = None;
+            st.screen_mode = JeiScreenMode::RecipeView;
+            st.option_buttons.clear();
             st.search_widget = None;
             st.cheat_permitted = false;
             st.cheat_mode = false;
+            st.edit_mode = false;
             st.slot_hits.clear();
             st.hovered_slot = None;
             st.transfer_buttons.clear();
@@ -472,7 +521,14 @@ pub fn clear_runtime_state(host: &dyn ClientHost) {
 impl JeiClientState {
     pub fn refilter(&mut self) {
         self.search_query = SearchQuery::parse(&self.search_text);
-        self.filtered_indices = self.registry.filter_ingredients(&self.search_query);
+        let show_hidden = self.edit_mode || self.config.show_hidden_ingredients;
+        self.filtered_indices = self.registry.filter_ingredients_with_visibility(
+            &self.search_query,
+            &self.config,
+            &self.blacklist,
+            &self.runtime_hidden,
+            show_hidden,
+        );
         self.item_page = 0;
     }
 
@@ -593,30 +649,31 @@ fn compute_layouts(
         Rect2i::from_f32(screen.rect)
     };
     let exclusions = collect_exclusions(host, screen);
-    if let Ok(st) = client_state().lock()
-        && let Some((k_size, k_win, k_excl)) = &st.last_layout_key
-        && *k_size == size_i32
-        && *k_win == window_rect
-        && *k_excl == exclusions
-    {
-        return (
-            st.last_ingredient_layout.clone(),
-            st.last_bookmark_layout.clone(),
-        );
-    }
+    let (max_columns, center_search) = match client_state().lock() {
+        Ok(st) => {
+            if let Some((k_size, k_win, k_excl)) = &st.last_layout_key
+                && *k_size == size_i32
+                && *k_win == window_rect
+                && *k_excl == exclusions
+            {
+                return (
+                    st.last_ingredient_layout.clone(),
+                    st.last_bookmark_layout.clone(),
+                );
+            }
+            (st.config.max_columns, st.config.center_search)
+        }
+        Err(_) => (crate::config::DEFAULT_MAX_COLUMNS, false),
+    };
     let right = OverlayLayout::compute_ingredient_list(
         window_rect,
         size_i32,
         &exclusions,
-        DEFAULT_MAX_COLUMNS,
-        false,
+        max_columns,
+        center_search,
     );
-    let left = OverlayLayout::compute_bookmark_list(
-        window_rect,
-        size_i32,
-        &exclusions,
-        DEFAULT_MAX_COLUMNS,
-    );
+    let left =
+        OverlayLayout::compute_bookmark_list(window_rect, size_i32, &exclusions, max_columns);
     if let Ok(mut st) = client_state().lock() {
         st.last_layout_key = Some((size_i32, window_rect, exclusions));
         st.last_ingredient_layout = right.clone();
@@ -652,6 +709,16 @@ pub fn on_screen_init_post(
         && let Ok(mut st) = client_state().lock()
     {
         st.current_screen = (screen.id, screen.menu.map(str::to_owned));
+    }
+    if screen.mod_screen == Some(MOD_ID)
+        && client_state()
+            .lock()
+            .is_ok_and(|st| st.screen_mode == JeiScreenMode::Options)
+    {
+        if let Ok(mut st) = client_state().lock() {
+            st.search_widget = None;
+        }
+        return;
     }
     let (overlay_enabled, search_text, last_size) = match client_state().lock() {
         Ok(st) => (
@@ -705,6 +772,8 @@ pub fn on_screen_closing(screen: &ScreenView<'_>) {
         st.hovered_slot = None;
         if screen.mod_screen == Some(MOD_ID) {
             st.recipe_view = None;
+            st.option_buttons.clear();
+            st.screen_mode = JeiScreenMode::RecipeView;
         }
         st.ghost_drag.take()
     } else {
@@ -776,6 +845,16 @@ pub fn on_screen_render_post(
     screen: &ScreenView<'_>,
 ) {
     if screen.mod_screen == Some(MOD_ID) {
+        let is_options = client_state()
+            .lock()
+            .is_ok_and(|st| st.screen_mode == JeiScreenMode::Options);
+        if is_options {
+            if let Ok(mut st) = client_state().lock() {
+                let hits = draw_options_screen(host, draw, screen, &st);
+                st.option_buttons = hits;
+            }
+            return;
+        }
         draw_recipe_view_screen(host, draw, screen);
         draw_jei_overlay(host, draw, screen, false);
     }
@@ -883,7 +962,7 @@ fn draw_jei_overlay(
             let Some(&ing_idx) = st.filtered_indices.get(start + slot_idx) else {
                 break;
             };
-            let Some((ing, _)) = st.registry.ingredients.get(ing_idx) else {
+            let Some((ing, entry)) = st.registry.ingredients.get(ing_idx) else {
                 continue;
             };
             let hovered = slot_rect.contains(mouse_x, mouse_y);
@@ -896,6 +975,13 @@ fn draw_jei_overlay(
                 hovered,
                 SlotBg::None,
             );
+            if st.edit_mode
+                && st
+                    .registry
+                    .is_index_hidden(ing_idx, entry, &st.blacklist, &st.runtime_hidden)
+            {
+                draw.fill(slot_rect.to_f32(), COLOR_EDIT_HIDDEN);
+            }
             if hovered {
                 hovered_hit = Some(SlotHit {
                     rect: *slot_rect,
@@ -932,7 +1018,7 @@ fn draw_jei_overlay(
     }
 
     // 2. Bookmarks panel (left side).
-    if !st.bookmarks.is_empty() && left.has_room {
+    if st.bookmarks_enabled && !st.bookmarks.is_empty() && left.has_room {
         let bm_pages = left.page_count(st.bookmarks.entries().len());
         if st.bookmark_page >= bm_pages {
             st.bookmark_page = bm_pages - 1;
@@ -1573,6 +1659,70 @@ pub(crate) fn filtered_ingredients() -> Vec<TypedIngredient> {
         .collect()
 }
 
+/// Runtime helper used by [`crate::JeiRuntime::hide_ingredients`].
+pub(crate) fn hide_ingredients(host: &dyn ClientHost, ingredients: &[TypedIngredient]) -> usize {
+    if ingredients.is_empty() {
+        return 0;
+    }
+    let Ok(mut st) = client_state().lock() else {
+        return 0;
+    };
+    let mut changed = 0usize;
+    for ing in ingredients {
+        let uid = st
+            .registry
+            .ingredient_uid(host, ing, crate::UidContext::Ingredient);
+        if st.runtime_hidden.insert(uid) {
+            changed += 1;
+        }
+    }
+    if changed > 0 && !st.edit_mode && !st.config.show_hidden_ingredients {
+        let st = &mut *st;
+        st.filtered_indices.retain(|&idx| {
+            st.registry.ingredients.get(idx).is_none_or(|(_, entry)| {
+                !st.registry
+                    .is_index_hidden(idx, entry, &st.blacklist, &st.runtime_hidden)
+            })
+        });
+    }
+    changed
+}
+
+/// Runtime helper used by [`crate::JeiRuntime::show_ingredients`].
+pub(crate) fn show_ingredients(host: &dyn ClientHost, ingredients: &[TypedIngredient]) -> usize {
+    if ingredients.is_empty() {
+        return 0;
+    }
+    let Ok(mut st) = client_state().lock() else {
+        return 0;
+    };
+    let mut changed = 0usize;
+    for ing in ingredients {
+        let uid = st
+            .registry
+            .ingredient_uid(host, ing, crate::UidContext::Ingredient);
+        if st.runtime_hidden.remove(&uid) {
+            changed += 1;
+        }
+    }
+    if changed > 0 {
+        st.refilter();
+    }
+    changed
+}
+
+/// Runtime helper used by [`crate::JeiRuntime::is_ingredient_hidden`].
+pub(crate) fn is_ingredient_hidden(host: &dyn ClientHost, ingredient: &TypedIngredient) -> bool {
+    let Ok(st) = client_state().lock() else {
+        return false;
+    };
+    let uid = st
+        .registry
+        .ingredient_uid(host, ingredient, crate::UidContext::Ingredient);
+    let res_id = ingredient.resource_id(host).to_lowercase();
+    st.blacklist.is_hidden(&uid, &res_id) || st.runtime_hidden.contains(&uid)
+}
+
 fn open_recipe_tabs(
     host: &mut dyn ClientHost,
     focus: Option<Focus>,
@@ -1590,6 +1740,7 @@ fn open_recipe_tabs(
         page: 0,
     };
     if let Ok(mut st) = client_state().lock() {
+        st.screen_mode = JeiScreenMode::RecipeView;
         match &mut st.recipe_view {
             Some(view) => view.history.push(page),
             None => {
@@ -1632,6 +1783,10 @@ pub fn on_screen_key_pressed_pre(
     ) {
         if let Ok(mut st) = client_state().lock() {
             st.overlay_enabled = !st.overlay_enabled;
+            st.config.overlays_enabled = st.overlay_enabled;
+            if let Some(path) = &st.config_path {
+                let _ = st.config.save_to_file(path);
+            }
             let visible = st.overlay_enabled;
             let widget = st.search_widget;
             drop(st);
@@ -1838,8 +1993,33 @@ pub fn on_screen_mouse_button_pressed_pre(
     let my = screen.mouse[1];
     let ctrl = ClientModifiers::new(modifiers).control();
 
-    // 1. Recipe View tab, back, transfer (+), and pagination clicks.
+    // 1. Options screen or Recipe View clicks (`mod_screen == Some("jei")`).
     if screen.mod_screen == Some(MOD_ID) {
+        let options_action = client_state().lock().ok().and_then(|st| {
+            if st.screen_mode != JeiScreenMode::Options {
+                return None;
+            }
+            st.option_buttons
+                .iter()
+                .find(|(rect, _)| rect.contains(mx, my))
+                .map(|(_, action)| *action)
+        });
+        let is_options = client_state()
+            .lock()
+            .is_ok_and(|st| st.screen_mode == JeiScreenMode::Options);
+        if is_options {
+            if let Some(action) = options_action {
+                let should_close = client_state()
+                    .lock()
+                    .ok()
+                    .is_some_and(|mut st| apply_options_action(&mut st, action));
+                if should_close {
+                    host.mod_screen_close(MOD_ID);
+                }
+            }
+            *canceled = true;
+            return;
+        }
         let shift = ClientModifiers::new(modifiers).shift();
         let mut transfer_action = None;
         let mut close_screen = false;
@@ -1974,9 +2154,16 @@ pub fn on_screen_mouse_button_pressed_pre(
             }
         }
         if right.config_button.contains(mx, my) {
-            if ctrl && st.cheat_permitted {
-                st.cheat_mode = !st.cheat_mode;
+            if ctrl {
+                if st.cheat_permitted {
+                    st.cheat_mode = !st.cheat_mode;
+                }
+                *canceled = true;
+                return;
             }
+            st.screen_mode = JeiScreenMode::Options;
+            drop(st);
+            host.mod_screen_open(MOD_ID);
             *canceled = true;
             return;
         }
@@ -2003,8 +2190,33 @@ pub fn on_screen_mouse_button_pressed_pre(
         }
     }
 
-    // 3. Slot interaction (cheat give, ghost drag/quick-move, or recipe/use lookup).
+    // 3. Slot interaction (edit-mode hide, cheat give, ghost drag/quick-move, or recipe/use lookup).
     if let Some((hit, cheat_mode)) = clicked_slot {
+        if ctrl && button == 0 && hit.source == SlotSource::IngredientList {
+            let edit_mode = client_state().lock().is_ok_and(|st| st.edit_mode);
+            if edit_mode {
+                let mode = if ClientModifiers::new(modifiers).shift() {
+                    HideMode::Wildcard
+                } else {
+                    HideMode::Single
+                };
+                if let Ok(mut st) = client_state().lock() {
+                    let uid = st.registry.ingredient_uid(
+                        host,
+                        &hit.ingredient,
+                        crate::UidContext::Ingredient,
+                    );
+                    let res_id = hit.ingredient.resource_id(host).to_lowercase();
+                    st.blacklist.toggle(&uid, &res_id, mode);
+                    if let Some(path) = &st.blacklist_path {
+                        let _ = st.blacklist.save_to_file(path);
+                    }
+                    st.refilter();
+                }
+                *canceled = true;
+                return;
+            }
+        }
         if cheat_mode && hit.source != SlotSource::RecipeSlot {
             if let TypedIngredient::Item(stack) = &hit.ingredient {
                 let count = if button == 1 { 1 } else { 64 };
@@ -2383,7 +2595,12 @@ mod tests {
             Some(mod_api::BackendRef::of(self))
         }
     }
-    mod_api::impl_host_areas!(TestClientHost);
+    mod_api::impl_host_areas!(TestClientHost, except(text));
+    impl mod_api::prelude::TextHost for TestClientHost {
+        fn text_string(&self, text: &Text) -> String {
+            crate::api::ingredient::text_plain_fallback(text)
+        }
+    }
     mod_api::impl_backend_areas!(TestClientHost);
     impl mod_api::ClientHost for TestClientHost {}
     mod_api::impl_client_host_areas!(TestClientHost, except(screens));
@@ -2743,6 +2960,201 @@ mod tests {
         assert!(rt.show_uses(&mut host, &ing_a));
         assert!(rt.show_categories(&mut host, &[RecipeTypeId::new("testmod:pressing")]));
         assert!(!rt.show_recipes(&mut host, &ing_a));
+
+        *client_state().lock().unwrap() = JeiClientState::default();
+    }
+
+    #[test]
+    fn runtime_hide_show_and_edit_mode_blacklist_work_incrementally() {
+        let _guard = GUI_TEST_LOCK.lock().unwrap();
+        let (ing_a, entry_a) = sample_custom_ingredient("testmod:debug_marker", "Debug Marker");
+        let (ing_b, entry_b) = sample_custom_ingredient("testmod:wrench", "Wrench");
+
+        let mut host = TestClientHost::default();
+        let registry = JeiRegistry::build(
+            &host,
+            vec![(ing_a.clone(), entry_a), (ing_b.clone(), entry_b)],
+            &[],
+        );
+        {
+            let mut st = client_state().lock().unwrap();
+            *st = JeiClientState::default();
+            st.registry = registry;
+            st.refilter();
+        }
+
+        let rt = crate::runtime();
+        assert_eq!(rt.filtered_ingredients().len(), 2);
+
+        // Runtime hide removes without rebuilding registry; show restores it.
+        assert_eq!(rt.hide_ingredients(&host, std::slice::from_ref(&ing_a)), 1);
+        assert!(rt.is_ingredient_hidden(&host, &ing_a));
+        assert_eq!(rt.filtered_ingredients(), vec![ing_b.clone()]);
+        assert_eq!(rt.show_ingredients(&host, std::slice::from_ref(&ing_a)), 1);
+        assert!(!rt.is_ingredient_hidden(&host, &ing_a));
+        assert_eq!(rt.filtered_ingredients().len(), 2);
+
+        // Edit mode Ctrl-click hides via blacklist and draws red tint while in edit mode.
+        let mut draw = TestDraw::default();
+        let screen = test_screen(Some("minecraft:inventory"), [0.0, 0.0]);
+        {
+            let mut st = client_state().lock().unwrap();
+            st.edit_mode = true;
+            st.refilter();
+        }
+        on_screen_render_foreground(&host, &mut draw, &screen);
+        let slot0 = client_state().lock().unwrap().last_ingredient_layout.slots[0];
+        let center0 = [slot0.x as f32 + 9.0, slot0.y as f32 + 9.0];
+
+        let mut canceled = false;
+        on_screen_mouse_button_pressed_pre(
+            &mut host,
+            &test_screen(Some("minecraft:inventory"), center0),
+            0,
+            2, // Ctrl
+            &mut canceled,
+        );
+        assert!(canceled);
+        assert!(rt.is_ingredient_hidden(&host, &ing_a));
+
+        // While edit_mode is on, hidden item still shows with red tint.
+        let mut edit_draw = TestDraw::default();
+        on_screen_render_foreground(&host, &mut edit_draw, &screen);
+        assert!(
+            edit_draw
+                .fills
+                .iter()
+                .any(|(r, c)| *r == slot0.to_f32() && *c == COLOR_EDIT_HIDDEN)
+        );
+
+        // Turning edit_mode off hides it from filtered_ingredients.
+        {
+            let mut st = client_state().lock().unwrap();
+            st.edit_mode = false;
+            st.refilter();
+        }
+        assert_eq!(rt.filtered_ingredients(), vec![ing_b]);
+
+        *client_state().lock().unwrap() = JeiClientState::default();
+    }
+
+    #[test]
+    fn options_screen_opens_from_wrench_toggles_config_and_updates_search_modes() {
+        let _guard = GUI_TEST_LOCK.lock().unwrap();
+        let (ing, mut entry) = sample_custom_ingredient("create:brass_ingot", "Brass Ingot");
+        entry.mod_id = "create".to_owned();
+        entry.mod_name = "create".to_owned();
+        entry.tooltip = "industrial alloy".to_owned();
+
+        let mut host = TestClientHost::default();
+        let registry = JeiRegistry::build(&host, vec![(ing.clone(), entry)], &[]);
+        {
+            let mut st = client_state().lock().unwrap();
+            *st = JeiClientState::default();
+            st.registry = registry;
+            st.refilter();
+        }
+
+        // Render overlay so config_button is laid out, then left-click it (no Ctrl) -> opens Options.
+        let mut draw = TestDraw::default();
+        let inv_screen = test_screen(Some("minecraft:inventory"), [0.0, 0.0]);
+        on_screen_render_foreground(&host, &mut draw, &inv_screen);
+        let cb = client_state()
+            .lock()
+            .unwrap()
+            .last_ingredient_layout
+            .config_button;
+        let cb_center = [cb.x as f32 + 10.0, cb.y as f32 + 10.0];
+        let mut canceled = false;
+        on_screen_mouse_button_pressed_pre(
+            &mut host,
+            &test_screen(Some("minecraft:inventory"), cb_center),
+            0,
+            0,
+            &mut canceled,
+        );
+        assert!(canceled);
+        assert_eq!(host.opened_screen.as_deref(), Some(MOD_ID));
+        assert_eq!(
+            client_state().lock().unwrap().screen_mode,
+            JeiScreenMode::Options
+        );
+
+        // Draw options screen and verify tooltip search mode defaults to Enabled (plain "alloy" matches)
+        // and cycling modNameSearchMode from RequirePrefix -> Disabled disables `@create`.
+        let opts_screen: mod_api::ScreenView<'_> = mod_api::__private::built::ScreenView {
+            id: "mod",
+            mod_screen: Some(MOD_ID),
+            menu: None,
+            title: None,
+            rect: [0.0, 0.0, 640.0, 360.0],
+            slots: 0,
+            mouse: [0.0, 0.0],
+            partial_tick: 0.0,
+            regions: &[],
+        }
+        .into();
+        let mut opts_draw = TestDraw::default();
+        on_screen_render_post(&host, &mut opts_draw, &opts_screen);
+        assert!(!client_state().lock().unwrap().option_buttons.is_empty());
+
+        let rt = crate::runtime();
+        rt.set_filter_text(&mut host, "alloy");
+        assert_eq!(rt.filtered_ingredients(), vec![ing.clone()]);
+        rt.set_filter_text(&mut host, "@create");
+        assert_eq!(rt.filtered_ingredients(), vec![ing]);
+
+        // Click CycleModSearch button (RequirePrefix -> Disabled).
+        let mod_btn = client_state()
+            .lock()
+            .unwrap()
+            .option_buttons
+            .iter()
+            .find(|(_, a)| *a == OptionsAction::CycleModSearch)
+            .unwrap()
+            .0;
+        let mut c2 = false;
+        let click_mod: mod_api::ScreenView<'_> = mod_api::__private::built::ScreenView {
+            id: "mod",
+            mod_screen: Some(MOD_ID),
+            menu: None,
+            title: None,
+            rect: [0.0, 0.0, 640.0, 360.0],
+            slots: 0,
+            mouse: [mod_btn.x as f32 + 5.0, mod_btn.y as f32 + 5.0],
+            partial_tick: 0.0,
+            regions: &[],
+        }
+        .into();
+        on_screen_mouse_button_pressed_pre(&mut host, &click_mod, 0, 0, &mut c2);
+        assert!(c2);
+        assert!(rt.filtered_ingredients().is_empty());
+
+        // Click Done closes the options screen.
+        let done_btn = client_state()
+            .lock()
+            .unwrap()
+            .option_buttons
+            .iter()
+            .find(|(_, a)| *a == OptionsAction::Close)
+            .unwrap()
+            .0;
+        let mut c3 = false;
+        let click_done: mod_api::ScreenView<'_> = mod_api::__private::built::ScreenView {
+            id: "mod",
+            mod_screen: Some(MOD_ID),
+            menu: None,
+            title: None,
+            rect: [0.0, 0.0, 640.0, 360.0],
+            slots: 0,
+            mouse: [done_btn.x as f32 + 5.0, done_btn.y as f32 + 5.0],
+            partial_tick: 0.0,
+            regions: &[],
+        }
+        .into();
+        on_screen_mouse_button_pressed_pre(&mut host, &click_done, 0, 0, &mut c3);
+        assert!(c3);
+        assert!(host.opened_screen.is_none());
 
         *client_state().lock().unwrap() = JeiClientState::default();
     }

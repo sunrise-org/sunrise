@@ -9,6 +9,8 @@
 //! - `&id` — canonical resource identifier (`namespace:path`)
 //! - plain text — display name or search aliases
 
+use crate::config::{JeiClientConfig, SearchMode};
+
 /// Prefix selector on a single search token.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchPrefix {
@@ -88,6 +90,18 @@ impl SearchQuery {
             .iter()
             .any(|branch| branch.iter().all(|term| term.matches(entry)))
     }
+
+    /// Test whether `entry` matches at least one OR branch under `config`'s [`SearchMode`] rules.
+    pub fn matches_with_config(&self, entry: &SearchEntry, config: &JeiClientConfig) -> bool {
+        if self.branches.is_empty() {
+            return true;
+        }
+        self.branches.iter().any(|branch| {
+            branch
+                .iter()
+                .all(|term| term.matches_with_config(entry, config))
+        })
+    }
 }
 
 impl SearchTerm {
@@ -107,6 +121,54 @@ impl SearchTerm {
             }
             SearchPrefix::Color => entry.colors.iter().any(|c| c.contains(&self.needle)),
             SearchPrefix::ResourceId => entry.resource_id.contains(&self.needle),
+        };
+        if self.negated { !raw_match } else { raw_match }
+    }
+
+    fn matches_with_config(&self, entry: &SearchEntry, config: &JeiClientConfig) -> bool {
+        let raw_match = match self.prefix {
+            SearchPrefix::Name => {
+                entry.display_name.contains(&self.needle)
+                    || entry.aliases.iter().any(|a| a.contains(&self.needle))
+                    || (config.mod_name_search_mode == SearchMode::Enabled
+                        && (entry.mod_id.contains(&self.needle)
+                            || entry.mod_name.contains(&self.needle)))
+                    || (config.tooltip_search_mode == SearchMode::Enabled
+                        && entry.tooltip.contains(&self.needle))
+                    || (config.tag_search_mode == SearchMode::Enabled
+                        && entry.tags.iter().any(|t| t.contains(&self.needle)))
+                    || (config.creative_tab_search_mode == SearchMode::Enabled
+                        && entry.creative_tabs.iter().any(|c| c.contains(&self.needle)))
+                    || (config.color_search_mode == SearchMode::Enabled
+                        && entry.colors.iter().any(|c| c.contains(&self.needle)))
+                    || (config.identifier_search_mode == SearchMode::Enabled
+                        && entry.resource_id.contains(&self.needle))
+            }
+            SearchPrefix::ModName => {
+                config.mod_name_search_mode != SearchMode::Disabled
+                    && (entry.mod_id.contains(&self.needle)
+                        || entry.mod_name.contains(&self.needle))
+            }
+            SearchPrefix::Tooltip => {
+                config.tooltip_search_mode != SearchMode::Disabled
+                    && entry.tooltip.contains(&self.needle)
+            }
+            SearchPrefix::Tag => {
+                config.tag_search_mode != SearchMode::Disabled
+                    && entry.tags.iter().any(|t| t.contains(&self.needle))
+            }
+            SearchPrefix::CreativeTab => {
+                config.creative_tab_search_mode != SearchMode::Disabled
+                    && entry.creative_tabs.iter().any(|c| c.contains(&self.needle))
+            }
+            SearchPrefix::Color => {
+                config.color_search_mode != SearchMode::Disabled
+                    && entry.colors.iter().any(|c| c.contains(&self.needle))
+            }
+            SearchPrefix::ResourceId => {
+                config.identifier_search_mode != SearchMode::Disabled
+                    && entry.resource_id.contains(&self.needle)
+            }
         };
         if self.negated { !raw_match } else { raw_match }
     }

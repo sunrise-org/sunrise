@@ -9,6 +9,7 @@ use crate::api::{
     RecipeRegistration, RecipeTransferHandler, RecipeTypeId, RegisteredRecipe, SubtypeManager,
     SubtypeRegistration, TransferRegistration, TypedIngredient, UidContext,
 };
+use crate::config::{IngredientBlacklist, JeiClientConfig};
 use crate::search::{SearchEntry, SearchQuery};
 use mod_api::{ClientHost, Host};
 use std::collections::{HashMap, HashSet};
@@ -33,6 +34,8 @@ pub struct JeiRegistry {
     pub subtypes: SubtypeManager,
     /// Ordered list of all visible ingredients paired with their pre-indexed search entries.
     pub ingredients: Vec<(TypedIngredient, SearchEntry)>,
+    /// Precomputed `UidContext::Ingredient` UIDs parallel to `ingredients` (for zero-alloc visibility checks).
+    pub ingredient_uids: Vec<String>,
     /// Ordered list of registered recipe categories.
     pub categories: Vec<Arc<dyn RecipeCategory>>,
     /// Lookup from `RecipeTypeId` to index in `categories`.
@@ -149,6 +152,7 @@ impl JeiRegistry {
                     entry.aliases.extend(extra_aliases.iter().cloned());
                 }
                 reg.ingredients.push((ing, entry));
+                reg.ingredient_uids.push(uid);
             }
         }
         for ing in ing_reg.ingredients.into_iter().chain(extra_reg.extras) {
@@ -170,6 +174,7 @@ impl JeiRegistry {
                     entry.aliases.extend(extra_aliases.iter().cloned());
                 }
                 reg.ingredients.push((ing, entry));
+                reg.ingredient_uids.push(uid);
             }
         }
 
@@ -279,6 +284,51 @@ impl JeiRegistry {
             .enumerate()
             .filter_map(|(idx, (_, entry))| query.matches(entry).then_some(idx))
             .collect()
+    }
+
+    /// Filter ingredients by `query` under `config`'s search modes and visibility rules
+    /// (`blacklist` + `runtime_hidden`, shown anyway when `show_hidden` is true).
+    pub fn filter_ingredients_with_visibility(
+        &self,
+        query: &SearchQuery,
+        config: &JeiClientConfig,
+        blacklist: &IngredientBlacklist,
+        runtime_hidden: &HashSet<String>,
+        show_hidden: bool,
+    ) -> Vec<usize> {
+        let check_hidden = !show_hidden && (!blacklist.is_empty() || !runtime_hidden.is_empty());
+        if query.is_empty() && !check_hidden {
+            return (0..self.ingredients.len()).collect();
+        }
+        self.ingredients
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, (_, entry))| {
+                if check_hidden && self.is_index_hidden(idx, entry, blacklist, runtime_hidden) {
+                    return None;
+                }
+                if !query.is_empty() && !query.matches_with_config(entry, config) {
+                    return None;
+                }
+                Some(idx)
+            })
+            .collect()
+    }
+
+    /// Whether ingredient at `idx` is hidden by `blacklist` or `runtime_hidden`.
+    pub fn is_index_hidden(
+        &self,
+        idx: usize,
+        entry: &SearchEntry,
+        blacklist: &IngredientBlacklist,
+        runtime_hidden: &HashSet<String>,
+    ) -> bool {
+        let uid = self
+            .ingredient_uids
+            .get(idx)
+            .map(String::as_str)
+            .unwrap_or(&entry.resource_id);
+        blacklist.is_hidden(uid, &entry.resource_id) || runtime_hidden.contains(uid)
     }
 
     /// Look up categories and matching recipes for `focus` (`R` = Output, `U` = Input/Catalyst).
