@@ -766,3 +766,276 @@ fn the_light_texture_source_is_pack_shader_then_palette_then_default() {
         );
     }
 }
+
+/// Vanilla 26.3's light textures for made-up inputs (each `LightmapRenderState` as float bits), drawn by the player's own client outside the tree: `SUNRISE_LIGHTMAP_WITNESS`, else `.local/witness/26.3/lightmap/witness.json`.
+fn captures() -> Vec<(String, LightmapInfo, [u8; 16 * 16 * 4])> {
+    let path = std::env::var_os("SUNRISE_LIGHTMAP_WITNESS")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../.local/witness")
+                .join(sunrise_core::VANILLA_VERSION)
+                .join("lightmap/witness.json")
+        });
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+        panic!(
+            "no vanilla light textures at {} (generate with tools/test_lightmap_parity.py --record-only): {e}",
+            path.display()
+        )
+    });
+    let file: serde_json::Value = serde_json::from_str(&text).expect("the captures");
+    let float = |v: &serde_json::Value| f32::from_bits(v.as_u64().expect("float bits") as u32);
+    let vec3 = |v: &serde_json::Value| {
+        let a = v.as_array().expect("three floats");
+        [float(&a[0]), float(&a[1]), float(&a[2])]
+    };
+    let captures = file.as_object().expect("captures by name");
+    (captures.iter())
+        .map(|(name, capture)| {
+            let i = &capture["inputs"];
+            let info = LightmapInfo {
+                sky_factor: float(&i["sky_factor"]),
+                block_factor: float(&i["block_factor"]),
+                night_vision: float(&i["night_vision"]),
+                darkness: float(&i["darkness"]),
+                boss_darkening: float(&i["boss_darkening"]),
+                brightness: float(&i["brightness"]),
+                block_light_tint: vec3(&i["block_light_tint"]),
+                sky_light_color: vec3(&i["sky_light_color"]),
+                ambient_color: vec3(&i["ambient_color"]),
+                night_vision_color: vec3(&i["night_vision_color"]),
+            };
+            let hex = capture["texels"].as_str().expect("the texels");
+            assert_eq!(hex.len(), 16 * 16 * 4 * 2, "{name}: every texel");
+            let mut texels = [0u8; 16 * 16 * 4];
+            for (byte, pair) in texels.iter_mut().zip(hex.as_bytes().chunks(2)) {
+                *byte = u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap();
+            }
+            (name.clone(), info, texels)
+        })
+        .collect()
+}
+
+/// A world frame whose light texture inputs are `info`'s, as `Renderer::update_lightmap` reads them.
+fn lit_frame<'a>(hud: &'a crate::hud::HudBatch, info: &LightmapInfo) -> crate::gfx::Frame<'a> {
+    let mut frame = crate::gfx::frame_tests::frame(hud);
+    frame.title = false;
+    frame.sky.sky_light_factor = info.sky_factor;
+    frame.sky.block_light_tint = info.block_light_tint;
+    frame.sky.sky_light_color = info.sky_light_color;
+    frame.sky.ambient_light_color = info.ambient_color;
+    frame.block_flicker = info.block_factor - 1.4;
+    frame.night_vision = info.night_vision;
+    frame.darkness = (0.0, info.darkness);
+    frame.boss_darken = info.boss_darkening;
+    assert_eq!(
+        (1.4 + frame.block_flicker).to_bits(),
+        info.block_factor.to_bits()
+    );
+    assert_eq!(
+        info.night_vision_color, [0.6; 3],
+        "the night vision colour the renderer gives"
+    );
+    frame
+}
+
+/// The no-pack selection: the atlas loads the game's own lightmap pair from the prepared resources and the renderer sets it, as `build_renderer` does.
+fn set_default_shader(renderer: &mut crate::gfx::Renderer) {
+    let root = crate::prepared_test_root::prepared_root(&[&[
+        "assets/minecraft/shaders/core/lightmap.fsh",
+        "assets/minecraft/shaders/core/screenquad.vsh",
+    ]]);
+    let game = crate::resource_source::ResourceSource::directory(root);
+    let mut atlas = crate::hud::HudAtlas::boot();
+    atlas.load_pack_shaders(&game, &game);
+    assert_eq!(atlas.lightmap_origin, ShaderOrigin::Vanilla);
+    (renderer.set_lightmap_shader(
+        atlas.lightmap_shader.as_deref(),
+        &atlas.lightmap_expressions,
+        atlas.lightmap_origin,
+    ))
+    .expect("the game's own lightmap pipeline");
+}
+
+/// One frame's light texture through `Renderer::update_lightmap`, submitted, with the F3 readback it starts; `wait` lets it finish.
+fn lightmap_frame(renderer: &mut crate::gfx::Renderer, frame: &crate::gfx::Frame, wait: bool) {
+    let mut encoder = renderer.device.create_command_encoder(&Default::default());
+    renderer.update_lightmap(&mut encoder, frame);
+    renderer.uploads.finish(&encoder);
+    renderer.queue.submit([encoder.finish()]);
+    if let Some(read) = renderer.core_lightmap.as_mut().and_then(|c| c.submitted()) {
+        read();
+    }
+    if wait {
+        let poll = renderer.device.poll(wgpu::PollType::wait_indefinitely());
+        poll.unwrap();
+    }
+}
+
+/// The renderer's light texture, every byte.
+fn light_texture(renderer: &crate::gfx::Renderer) -> [u8; 16 * 16 * 4] {
+    let read = renderer.device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: ROW * 16,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = renderer.device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        renderer.lightmap.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &read,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(ROW as u32),
+                rows_per_image: Some(16),
+            },
+        },
+        renderer.lightmap.size(),
+    );
+    renderer.queue.submit([encoder.finish()]);
+    read.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+    let poll = renderer.device.poll(wgpu::PollType::wait_indefinitely());
+    poll.unwrap();
+    let data = read.slice(..).get_mapped_range().unwrap();
+    let mut pixels = [0u8; 16 * 16 * 4];
+    for row in 0..16 {
+        pixels[row * 64..][..64].copy_from_slice(&data[row * ROW as usize..][..64]);
+    }
+    pixels
+}
+
+/// With no pack, the game's own shader draws vanilla 26.3's captured light textures through `Renderer::update_lightmap`, every byte.
+#[test]
+#[ignore = "daily"]
+fn the_default_light_texture_is_vanillas_captured_one() {
+    in_renderer(
+        "the_default_light_texture_is_vanillas_captured_one",
+        |renderer| {
+            set_default_shader(renderer);
+            if !stores_the_nearest_byte(&renderer.device, &renderer.queue) {
+                crate::gfx::test_gpu::skip_or_fail(
+                    "this adapter does not store a unorm byte as the nearest one",
+                );
+                return;
+            }
+            let hud = crate::hud::HudBatch::new([16, 16], GUI_SCALE);
+            let captures = captures();
+            assert!(captures.iter().any(|(name, ..)| name == "night"));
+            for (name, info, want) in captures {
+                renderer.gamma = info.brightness;
+                lightmap_frame(renderer, &lit_frame(&hud, &info), true);
+                let got = light_texture(renderer);
+                let differing = (0..got.len()).filter(|&i| got[i] != want[i]).count();
+                assert_eq!(differing, 0, "{name}: bytes that differ from vanilla's");
+            }
+        },
+    );
+}
+
+const GUI_SCALE: crate::hud::GuiScale = crate::hud::GuiScale {
+    requested: 1,
+    unicode: false,
+};
+
+/// What tells this test binary it is `in_renderer`'s child.
+const RENDERER_CHILD: &str = "SUNRISE_CORE_LIGHTMAP_RENDERER_CHILD";
+
+/// Runs `fixture` on a real offscreen `Renderer`, in a child process of this test binary that runs only `test` (a window needs its event loop).
+fn in_renderer(test: &str, fixture: fn(&mut crate::gfx::Renderer)) {
+    if std::env::var_os(RENDERER_CHILD).is_some() {
+        let _gpu = crate::gfx::test_gpu::lock();
+        run_renderer(fixture);
+        return;
+    }
+    let scratch = tempfile::tempdir().unwrap();
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .args([
+            "--exact",
+            &format!("gfx::core_lightmap::tests::{test}"),
+            "--ignored",
+            "--nocapture",
+        ])
+        .current_dir(scratch.path())
+        .env(RENDERER_CHILD, "1")
+        .env("SUNRISE_LAUNCHER_NO_SELF_UPDATE", "1")
+        .env("SUNRISE_NO_AUDIO", "1")
+        .env("SUNRISE_TELEMETRY_URL", "off");
+    for name in [
+        "SUNRISE_HOME",
+        "SUNRISE_LAUNCHER_HOME",
+        "XDG_DATA_HOME",
+        "XDG_CONFIG_HOME",
+    ] {
+        let home = scratch.path().join(name);
+        std::fs::create_dir(&home).unwrap();
+        command.env(name, home);
+    }
+    assert!(
+        command.status().unwrap().success(),
+        "{test} failed in its renderer"
+    );
+}
+
+/// The window and renderer `in_renderer`'s child gives its fixture.
+struct RendererApp(fn(&mut crate::gfx::Renderer));
+
+impl winit::application::ApplicationHandler for RendererApp {
+    fn resumed(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
+        let attributes = winit::window::Window::default_attributes().with_visible(false);
+        let window = Arc::new(event_loop.create_window(attributes).unwrap());
+        let white = [255u8; 4];
+        let zero = [0u8; 4];
+        let mut renderer = pollster::block_on(crate::gfx::Renderer::new(
+            window,
+            true,
+            &white,
+            1,
+            1,
+            1,
+            &[],
+            &[],
+            (&white, 1, 1),
+            None,
+            (&zero, 1, 1),
+            (&zero, 1, 1),
+            (&zero, 1),
+            Arc::new(crate::gfx::panorama::Faces::colour([0, 0, 0, 255])),
+            None,
+            crate::gfx::RendererDevice::New,
+            crate::graphics::GraphicsApi::Vulkan,
+            false,
+            (false, false),
+            &crate::graphics::Graphics::default(),
+            Default::default(),
+            Default::default(),
+        ))
+        .expect("a renderer");
+        (self.0)(&mut renderer);
+        event_loop.exit();
+    }
+    fn window_event(
+        &mut self,
+        _: &winit::event_loop::ActiveEventLoop,
+        _: winit::window::WindowId,
+        _: winit::event::WindowEvent,
+    ) {
+    }
+}
+
+fn run_renderer(fixture: fn(&mut crate::gfx::Renderer)) {
+    let mut builder = winit::event_loop::EventLoop::builder();
+    #[cfg(target_os = "linux")]
+    {
+        use winit::platform::x11::EventLoopBuilderExtX11;
+        builder.with_any_thread(true);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use winit::platform::windows::EventLoopBuilderExtWindows;
+        builder.with_any_thread(true);
+    }
+    let event_loop = builder.build().unwrap();
+    event_loop.run_app(&mut RendererApp(fixture)).unwrap();
+}
