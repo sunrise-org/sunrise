@@ -87,6 +87,8 @@ pub struct Loading {
     pub options: Option<Options>,
     pub vanilla_root: PathBuf,
     pub pack_error: Option<String>,
+    /// Where a refused pipeline's rollback stands.
+    pub rollback: Rollback,
     pub started: Instant,
     pub panorama_rotation: sunrise_client::gfx::panorama::Rotation,
     pub progress: Progress,
@@ -120,6 +122,9 @@ impl Loading {
     /// the title is on the screen holds the title back by that build. Wait for
     /// one title frame first, unless a world is waiting to open.
     pub fn ready_for_handoff(&self) -> bool {
+        if self.rollback == Rollback::Aborted {
+            return self.menu.pending.is_some();
+        }
         self.title_drawn
             || self.menu.pending.is_some()
             || self.ui_at.is_none_or(|at| at.elapsed() >= TITLE_FRAME_WAIT)
@@ -398,9 +403,9 @@ impl Loading {
         })?;
         if let Err(error) = required {
             drop(renderer);
-            self.roll_back_packs(error)?;
+            let handoff = self.roll_back_packs(error)?;
             self.loaded = Some(Ok(loaded));
-            return Ok(Handoff::Reload);
+            return Ok(handoff);
         }
         log::info!(
             "Sunrise: world renderer ready after {} ms",
@@ -483,14 +488,15 @@ impl Loading {
         );
         Ok(Handoff::Game(Box::new(game)))
     }
-    /// `Minecraft.rollbackResourcePacks` before any game exists: drop the packs and load again, or fail the start.
+    /// `Minecraft.rollbackResourcePacks` before any game exists: drop the packs and load again, or with none fail the start.
     #[cfg(feature = "client")]
-    fn roll_back_packs(&mut self, error: String) -> Result<()> {
+    fn roll_back_packs(&mut self, error: String) -> Result<Handoff> {
         if let Some(renderer) = &mut self.renderer {
             renderer.recreate_surface().map_err(|restore| {
                 format!("{error}; could not restore the loading screen's surface: {restore}")
             })?;
         }
+        let recovering = std::mem::take(&mut self.rollback) == Rollback::Recovering;
         let options = self.options.as_ref().ok_or("loading already finished")?;
         let mods = startup_menu::loader_mods(options, &self.settings);
         let roots = packs::startup_root(
@@ -499,6 +505,15 @@ impl Loading {
             &[],
             &mods,
         )?;
+        if roots.cleared.is_none() && recovering {
+            // `abortResourcePackRecovery`: the recovery load failed too, so the title shows the error.
+            log::warn!("Sunrise: the resources failed to load again without packs: {error}");
+            self.menu.pending = None;
+            self.menu.show_pack_error(&error);
+            self.pack_error = None;
+            self.rollback = Rollback::Aborted;
+            return Ok(Handoff::Title);
+        }
         if roots.cleared.is_none() {
             return Err(error.into());
         }
@@ -507,7 +522,8 @@ impl Loading {
         self.menu.options.set_resource_pack_selection(&[]);
         self.pack_error = Some(error);
         self.menu.reload_packs = true;
-        Ok(())
+        self.rollback = Rollback::Recovering;
+        Ok(Handoff::Reload)
     }
 }
 
@@ -520,6 +536,21 @@ pub(in crate::game) enum Handoff {
     Done,
     /// The world renderer refused a pipeline: the resources load again without the packs.
     Reload,
+    /// The load without the packs was refused too: the title stays, showing the error.
+    Title,
+}
+
+/// A refused pipeline's rollback before any game exists.
+#[cfg(feature = "client")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Rollback {
+    /// No rollback is under way.
+    #[default]
+    None,
+    /// The packs were dropped and the resources are loading again without them.
+    Recovering,
+    /// That load was refused too: the title waits for a world or a new pack selection.
+    Aborted,
 }
 
 /// The application: the loading screen until the resources are ready, then
@@ -576,7 +607,7 @@ impl ApplicationHandler for App {
                     Some(Ok(loaded)) => match loading.finish(loaded) {
                         Ok(Handoff::Game(game)) => Step::Ready(game),
                         Ok(Handoff::Done) => Step::Done,
-                        Ok(Handoff::Reload) => Step::Waiting,
+                        Ok(Handoff::Reload | Handoff::Title) => Step::Waiting,
                         Err(e) => Step::Failed(e),
                     },
                 }

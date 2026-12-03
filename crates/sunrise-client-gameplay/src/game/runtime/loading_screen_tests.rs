@@ -1,5 +1,5 @@
-//! A selected pack's lightmap the device refuses at startup: the start drops the packs and loads again before any game exists.
-use super::loading_screen::{Handoff, Loading};
+//! A lightmap the device refuses at startup, settled before any game exists as `Minecraft.rollbackResourcePacks` does.
+use super::loading_screen::{Handoff, Loading, Rollback};
 use super::native_entity_refs::tests::{fixture_root, test_window};
 use super::packs::cloud_pack_fixture::{INNER, write_pack_with};
 use super::resource_loader::{LoaderMsg, PendingWorldEntry};
@@ -21,14 +21,15 @@ fn a_lightmap_the_device_refuses_loads_the_start_again_without_the_packs() {
     if test_fixtures::run_fresh_cases_with_env(
         NAME,
         CASE,
-        &["startup"],
+        &["startup", "recovery", "no_packs"],
         1,
         &[("WGPU_BACKEND", "vulkan")],
     ) {
         return;
     }
+    let case = std::env::var(CASE).unwrap();
     // The loader and the handoff run on a game thread's stack, as the game's own loader does.
-    test_fixtures::run_with_game_stack(|| {
+    test_fixtures::run_with_game_stack(move || {
         let _gpu = sunrise_client_render::gfx::lock_test_gpu();
         let root = fixture_root();
         mod_platform::__private::test_platform::install();
@@ -76,6 +77,16 @@ fn a_lightmap_the_device_refuses_loads_the_start_again_without_the_packs() {
         // The load takes the pack: only the device refuses its lightmap.
         assert_eq!(loaded.pack_error, None);
         assert_eq!(settings.resource_packs, ["file/refused"]);
+        // `recovery` and `no_packs`: the same refused generation with no pack left to drop.
+        let rollback = match case.as_str() {
+            "startup" => Rollback::None,
+            "recovery" => Rollback::Recovering,
+            "no_packs" => Rollback::None,
+            other => panic!("unknown case {other}"),
+        };
+        if case != "startup" {
+            settings.resource_packs.clear();
+        }
         let gui = loaded.gui.take().unwrap();
         assert_eq!(
             gui.atlas.lightmap_origin,
@@ -117,6 +128,7 @@ fn a_lightmap_the_device_refuses_loads_the_start_again_without_the_packs() {
             options: Some(options),
             vanilla_root: root,
             pack_error: None,
+            rollback,
             started: std::time::Instant::now(),
             panorama_rotation: Default::default(),
             progress: Progress::new(),
@@ -131,12 +143,23 @@ fn a_lightmap_the_device_refuses_loads_the_start_again_without_the_packs() {
             menu,
             error: None,
         };
-        match loading.finish(loaded) {
+        let handoff = loading.finish(loaded);
+        if let Ok(Handoff::Game(_)) = handoff {
+            panic!("a game started on a renderer without its lightmap");
+        }
+        match case.as_str() {
+            "recovery" => return recovery_shows_the_title(&loading, handoff),
+            "no_packs" => return no_packs_fails_the_start(&loading, handoff),
+            _ => {}
+        }
+        match handoff {
             Ok(Handoff::Reload) => {}
-            Ok(Handoff::Game(_)) => panic!("a game started on a renderer without its lightmap"),
+            Ok(Handoff::Title) => panic!("the title stayed with packs left to drop"),
+            Ok(Handoff::Game(_)) => unreachable!(),
             Ok(Handoff::Done) => panic!("the start ended"),
             Err(error) => panic!("the start failed: {error}"),
         }
+        assert_eq!(loading.rollback, Rollback::Recovering);
         // `clearResourcePacksOnError`: the selection is cleared and saved, and the same generation loads again without it.
         assert!(loading.settings.resource_packs.is_empty());
         let saved = std::fs::read_to_string(sunrise_gameplay_common::game::options_path()).unwrap();
@@ -168,4 +191,43 @@ fn a_lightmap_the_device_refuses_loads_the_start_again_without_the_packs() {
         );
         assert!(loading.options.is_some() && loading.gui.is_some());
     });
+}
+
+/// `abortResourcePackRecovery`: the queued world is dropped and the title shows the error; the generation waits for a new selection.
+fn recovery_shows_the_title(loading: &Loading, handoff: super::Result<Handoff>) {
+    match handoff {
+        Ok(Handoff::Title) => {}
+        Ok(Handoff::Reload) => panic!("loaded again with no pack left to drop"),
+        Ok(Handoff::Game(_) | Handoff::Done) => unreachable!(),
+        Err(error) => panic!("the start failed: {error}"),
+    }
+    assert_eq!(loading.rollback, Rollback::Aborted);
+    assert!(loading.menu.pending.is_none());
+    assert!(loading.menu.options_open && !loading.menu.reload_packs);
+    let error = loading.menu.options.resource_error.as_deref().unwrap();
+    assert!(
+        error.starts_with("minecraft:pipeline/lightmap: "),
+        "{error}"
+    );
+    assert!(loading.loaded.is_some() && !loading.ready_for_handoff());
+    assert!(matches!(
+        loading.settings.file.get("startedCleanly"),
+        Some(sunrise_client::options_file::V::Bool(false))
+    ));
+}
+
+/// `Util.throwAsRuntime`: with no pack to drop and no recovery under way, the start fails.
+fn no_packs_fails_the_start(loading: &Loading, handoff: super::Result<Handoff>) {
+    match handoff {
+        Err(error) => assert!(
+            error
+                .to_string()
+                .starts_with("minecraft:pipeline/lightmap: "),
+            "{error}"
+        ),
+        Ok(Handoff::Title) => panic!("the title stayed with no recovery under way"),
+        Ok(Handoff::Reload) => panic!("loaded again with no pack to drop"),
+        Ok(Handoff::Game(_) | Handoff::Done) => unreachable!(),
+    }
+    assert_eq!(loading.rollback, Rollback::None);
 }

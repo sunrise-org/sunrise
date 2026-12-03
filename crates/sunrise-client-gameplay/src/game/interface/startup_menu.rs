@@ -95,11 +95,16 @@ impl StartupMenu {
         };
         menu.root = options.resources.clone();
         if let Some(error) = pack_error {
-            menu.options.open_at(false, Page::Packs);
-            menu.options.resource_error = Some(error.to_owned());
-            menu.options_open = true;
+            menu.show_pack_error(error);
         }
         Ok(menu)
+    }
+
+    /// The resource packs page, open over the title with a load's error.
+    pub(in crate::game::client_side) fn show_pack_error(&mut self, error: &str) {
+        self.options.open_at(false, Page::Packs);
+        self.options.resource_error = Some(error.to_owned());
+        self.options_open = true;
     }
 
     pub fn set_root(
@@ -1525,6 +1530,8 @@ impl Loading {
         }
         self.loaded = None;
         self.delivered = false;
+        // A new selection starts a load of its own, not a recovery.
+        self.rollback = super::loading_screen::Rollback::None;
         if let Some(handle) = self.handle.take() {
             handle.join().map_err(|payload| {
                 format!("resource loader panicked: {}", panic_text(payload.as_ref()))
