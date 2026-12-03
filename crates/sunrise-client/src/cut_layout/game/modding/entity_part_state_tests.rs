@@ -978,9 +978,22 @@ fn a_lone_mob_or_general_row_moves_under_a_new_id_and_a_ridden_pig_keeps_its_han
                 "still in its level while it waits"
             );
             enter_nether(game, lp);
-            game.adapter_installed_arrive_vehicle(
+            let departure = sunrise_gameplay::game::server_side::levels::LevelId::loaded(
                 lp,
+                game,
                 Dim::Overworld,
+            )
+            .unwrap();
+            let arrival = sunrise_gameplay::game::server_side::levels::LevelId::loaded(
+                lp,
+                game,
+                lp.common.lv.dim,
+            )
+            .unwrap();
+            game.arrive_vehicle(
+                lp,
+                departure,
+                arrival,
                 pig.id(),
                 Vec3::new(1.0, 70.0, 3.0),
                 0.0,

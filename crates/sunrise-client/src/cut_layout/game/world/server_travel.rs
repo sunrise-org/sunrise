@@ -281,7 +281,17 @@ pub(crate) mod tests {
                         Vec3::ZERO,
                     ));
                     game.native_joins_flush(lp, false, 0);
-                    game.adapter_installed_arrive_vehicle(lp, source, base + 1, Vec3::ZERO, 0.0);
+                    let departure = sunrise_gameplay::game::server_side::levels::LevelId::loaded(
+                        lp, game, source,
+                    )
+                    .unwrap();
+                    let arrival = sunrise_gameplay::game::server_side::levels::LevelId::loaded(
+                        lp,
+                        game,
+                        lp.common.lv.dim,
+                    )
+                    .unwrap();
+                    game.arrive_vehicle(lp, departure, arrival, base + 1, Vec3::ZERO, 0.0);
                     assert!(
                         game.mob_object(&lp.common, base + 10).is_some(),
                         "natural carrier arrival must transfer retained passenger"
@@ -393,7 +403,16 @@ pub(crate) mod tests {
                     // A player's direct mount may be nested below a retained object;
                     // arrival must still carry the actual source root and every sibling.
                     let destination = Vec3::new(32.0, 90.0, 48.0);
-                    game.adapter_installed_arrive_vehicle(lp, source, leaf, destination, 90.0);
+                    let departure =
+                        sunrise_gameplay::game::server_side::levels::LevelId::loaded(lp, game, source)
+                            .unwrap();
+                    let arrival = sunrise_gameplay::game::server_side::levels::LevelId::loaded(
+                        lp,
+                        game,
+                        lp.common.lv.dim,
+                    )
+                    .unwrap();
+                    game.arrive_vehicle(lp, departure, arrival, leaf, destination, 90.0);
                     assert!(ids.iter().all(|id| game.mob_object(&lp.common, *id).is_some()));
                     assert!(lp.common.lv.persist.off_level.contains_key(&root));
                     assert!(lp.common.lv.persist.off_level.contains_key(&sibling));
@@ -435,7 +454,16 @@ pub(crate) mod tests {
                         "arrival must not construct again"
                     );
                     // Another player from the same stack arrives without duplicating it.
-                    game.adapter_installed_arrive_vehicle(lp, source, leaf, destination, 90.0);
+                    let departure =
+                        sunrise_gameplay::game::server_side::levels::LevelId::loaded(lp, game, source)
+                            .unwrap();
+                    let arrival = sunrise_gameplay::game::server_side::levels::LevelId::loaded(
+                        lp,
+                        game,
+                        lp.common.lv.dim,
+                    )
+                    .unwrap();
+                    game.arrive_vehicle(lp, departure, arrival, leaf, destination, 90.0);
                     assert_eq!(
                         game.mob_objects(lp)
                             .filter(|m| ids.contains(&m.core.id))
@@ -487,8 +515,19 @@ pub(crate) mod tests {
                 let source = lp.common.lv.dim;
                 game.enter_level(lp, Dim::Nether).unwrap();
                 fixture_resident_column(&mut lp.common.lv.world, (2, 3));
-                game.adapter_installed_arrive_vehicle(
-                    lp, source,
+                let departure =
+                    sunrise_gameplay::game::server_side::levels::LevelId::loaded(lp, game, source)
+                        .unwrap();
+                let arrival = sunrise_gameplay::game::server_side::levels::LevelId::loaded(
+                    lp,
+                    game,
+                    lp.common.lv.dim,
+                )
+                .unwrap();
+                game.arrive_vehicle(
+                    lp,
+                    departure,
+                    arrival,
                     chicken,
                     Vec3::new(32.0, 90.0, 48.0),
                     0.0,
@@ -576,9 +615,19 @@ pub(crate) mod tests {
                 );
                 assert_eq!(lp.common.lv.dim, source);
                 game.enter_level(lp, Dim::Nether).unwrap();
-                game.adapter_installed_arrive_vehicle(
+                let departure =
+                    sunrise_gameplay::game::server_side::levels::LevelId::loaded(lp, game, source)
+                        .unwrap();
+                let arrival = sunrise_gameplay::game::server_side::levels::LevelId::loaded(
                     lp,
-                    source,
+                    game,
+                    lp.common.lv.dim,
+                )
+                .unwrap();
+                game.arrive_vehicle(
+                    lp,
+                    departure,
+                    arrival,
                     held,
                     Vec3::new(32.0, 90.0, 48.0),
                     0.0,
@@ -679,7 +728,16 @@ pub(crate) mod transfer_lifetime_tests {
                     let destination_ref =
                         mod_api::EntityRef::new(game.level(lp, lp.common.lv.dim.id()).unwrap().epoch(), id);
                     assert_eq!(source_ref, destination_ref);
-                    game.adapter_installed_arrive_vehicle(lp, source, id, Vec3::ZERO, 0.0);
+                    let departure =
+                        sunrise_gameplay::game::server_side::levels::LevelId::loaded(lp, game, source)
+                            .unwrap();
+                    let arrival = sunrise_gameplay::game::server_side::levels::LevelId::loaded(
+                        lp,
+                        game,
+                        lp.common.lv.dim,
+                    )
+                    .unwrap();
+                    game.arrive_vehicle(lp, departure, arrival, id, Vec3::ZERO, 0.0);
                     macro_rules! transferred {
                         ($list:ident) => {{
                             let parked = game.server.levels.0.parked_mut(source).unwrap();

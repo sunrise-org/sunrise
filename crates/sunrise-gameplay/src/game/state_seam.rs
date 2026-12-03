@@ -14,7 +14,7 @@ use sunrise_sim::{
 
 impl LevelId {
     #[inline(always)]
-    pub(super) fn loaded(
+    pub fn loaded(
         lp: &crate::game::server_side::ServerTurn,
         game: &ServerGame<'_>,
         dim: Dim,

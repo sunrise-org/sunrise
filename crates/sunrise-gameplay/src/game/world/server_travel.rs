@@ -1657,27 +1657,11 @@ impl crate::game::ServerGame<'_> {
         self.release_held_arrivals();
     }
 
-    /// [`Self::arrive_vehicle`] for the levels now installed and parked as `source`.
-    pub fn adapter_installed_arrive_vehicle(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        source: Dim,
-        id: u32,
-        at: Vec3,
-        yaw: f32,
-    ) {
-        if let Some((departure, arrival)) =
-            LevelId::loaded(lp, self, source).zip(LevelId::loaded(lp, self, lp.common.lv.dim))
-        {
-            self.arrive_vehicle(lp, departure, arrival, id, at, yaw);
-        }
-    }
-
     /// The vehicle the player rode arrives with it, at the point the player
     /// arrives: it keeps its entity id, so the ride is never broken
     /// (`Entity.teleportCrossDimension` recreates the vehicle in the other
     /// dimension, and its passengers ride it again).
-    pub(in crate::game) fn arrive_vehicle(
+    pub fn arrive_vehicle(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         departure: LevelId,

@@ -762,7 +762,7 @@ struct LevelSlot {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::game) struct LevelId {
+pub struct LevelId {
     pub(in crate::game) dim: Dim,
     epoch: Option<WorldEpoch>,
     scope: LevelRegistryScope,

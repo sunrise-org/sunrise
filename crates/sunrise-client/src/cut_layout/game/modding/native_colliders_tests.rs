@@ -516,7 +516,16 @@ fn a_collider_travels_with_its_entity() {
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             lp.lv.streaming.forced.insert((0, 0));
-            game.adapter_installed_arrive_vehicle(lp, source, id, Vec3::new(1.5, 70.0, 1.5), 0.0);
+            let departure =
+                sunrise_gameplay::game::server_side::levels::LevelId::loaded(lp, game, source)
+                    .unwrap();
+            let arrival = sunrise_gameplay::game::server_side::levels::LevelId::loaded(
+                lp,
+                game,
+                lp.common.lv.dim,
+            )
+            .unwrap();
+            game.arrive_vehicle(lp, departure, arrival, id, Vec3::new(1.5, 70.0, 1.5), 0.0);
             for _ in 0..3 {
                 tick_level(game, lp);
             }
