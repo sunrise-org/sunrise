@@ -1,5 +1,8 @@
 //! Keep captured level sounds between an emitter's pairing and removal.
-use super::{containers::captured_sound_range, entity::EntityState, guest::Guest, hub::Hub};
+use super::{
+    PlayerBodies, containers::captured_sound_range, entity::EntityState, guest::Guest, hub::Hub,
+    player_parts::NO_RECORD,
+};
 use crate::fast_hash::FxHashSet;
 use sunrise_protocol::{
     buf::Reader,
@@ -21,6 +24,7 @@ impl Hub {
         &self,
         sounds: &mut Vec<sunrise_game_data::sound_source::ServerSound>,
         entities: &[EntityState],
+        players: &impl PlayerBodies,
     ) {
         let present: FxHashSet<i32> = if sounds.iter().any(|sound| sound.entity.is_some()) {
             entities
@@ -48,7 +52,11 @@ impl Hub {
                                 && !g.tracker.is_tracking(id as i32)
                                 && super::containers::within_range(
                                     sound.position,
-                                    g.position,
+                                    players
+                                        .body_view(g.player)
+                                        .expect(NO_RECORD)
+                                        .body
+                                        .position(),
                                     captured_sound_range(sound),
                                 )
                         })
@@ -67,7 +75,7 @@ impl Hub {
                 .collect();
         }
         for sound in sounds.drain(..early) {
-            self.captured_sound(&sound, None);
+            self.captured_sound(&sound, None, players);
         }
     }
 

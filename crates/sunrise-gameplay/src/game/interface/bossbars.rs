@@ -710,11 +710,17 @@ impl crate::game::ServerGame<'_> {
     pub fn boss_viewers(&self, lp: &crate::game::server_side::ServerTurn) -> Vec<Viewer> {
         let mut out: Vec<Viewer> = Vec::new();
         if let Some(host) = &self.server.lan {
+            let players = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
             for g in host
                 .hub
                 .guests
                 .iter()
                 .filter(|g| g.placed && g.participates_online())
+                .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &players))
             {
                 if out.iter().any(|v| v.uuid == g.uuid) {
                     continue;
@@ -722,7 +728,7 @@ impl crate::game::ServerGame<'_> {
                 out.push(Viewer {
                     uuid: g.uuid,
                     ints: sunrise_sim::lan::playerdata::uuid_ints(g.uuid),
-                    at: g.position,
+                    at: g.position(),
                     here: g.dimension == lp.common.lv.dim().id(),
                     conn: Some(g.conn),
                     view_chunks: g.view_distance,
@@ -1004,6 +1010,12 @@ pub mod audience_tests {
             },
         )
         .unwrap();
+        game.server
+            .players
+            .get_mut(real.player)
+            .unwrap()
+            .body_parts()
+            .seed([0.0, 100.0, 0.0]);
         host.hub.guests.push(real, &mut game.server.players);
         // The real guest took entity id 1: the fake made next takes the one after it.
         game.server.next_entity = game.server.next_entity.max(1);
@@ -1011,9 +1023,15 @@ pub mod audience_tests {
         let dim = lp.common.lv.dim().id();
         let level = game.level(lp, dim).unwrap();
         game.fake_player(lp, level, 2, "fake").unwrap();
-        let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-        let index = guests.iter().position(|g| g.uuid == 2).unwrap();
-        guests.update(index, |g| g.position = [0.0, 100.0, 0.0]);
+        let guests = &game.server.lan.as_ref().unwrap().hub.guests;
+        let fake = guests.iter().find(|g| g.uuid == 2).unwrap().player;
+        game.server
+            .players
+            .get_mut(fake)
+            .unwrap()
+            .body_parts()
+            .body
+            .set_position([0.0, 100.0, 0.0]);
     }
 }
 

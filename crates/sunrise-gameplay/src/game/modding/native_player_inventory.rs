@@ -34,7 +34,7 @@ impl crate::game::ServerGame<'_> {
         }
         match self.player_handle_read(lp, player) {
             None => Err(PlayerWriteRefusal::Stale),
-            Some(PlayerRead::Guest(g)) if g.dead => Err(PlayerWriteRefusal::Dead),
+            Some(PlayerRead::Guest(g)) if g.body.death.dead => Err(PlayerWriteRefusal::Dead),
             Some(_) => Ok(()),
         }
     }

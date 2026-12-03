@@ -2536,31 +2536,47 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 // The fixture leaves the guest without a body: give one, as a
                 // joined player's server record keeps.
-                game.server.lan.as_mut().unwrap().hub.update_guest(12, |g| {
-                    g.motion = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                        game.common.motion,
-                        sunrise_core::geometry::Vec3::new(3.0, 64.0, 5.0),
-                    )))
-                });
+                let key = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(12)
+                    .unwrap()
+                    .player;
+                let motion = sunrise_sim::motion::PlayerMotion::new(
+                    game.common.motion,
+                    sunrise_core::geometry::Vec3::new(3.0, 64.0, 5.0),
+                );
+                game.server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .body_parts()
+                    .body
+                    .install(|_| Box::new(motion));
                 let living = game.living(lp, game.entity(lp, 12).unwrap()).unwrap();
                 let host: &dyn Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 assert_eq!(living.can_use_portal(host), Some(true));
-                game.server
-                    .lan
-                    .as_mut()
+                *game
+                    .server
+                    .players
+                    .get_mut(key)
                     .unwrap()
-                    .hub
-                    .update_guest(12, |g| g.vehicle = Some(99));
+                    .body_parts()
+                    .vehicle = Some(99);
                 let host: &dyn Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 assert_eq!(living.can_use_portal(host), Some(false));
-                game.server
-                    .lan
-                    .as_mut()
+                *game
+                    .server
+                    .players
+                    .get_mut(key)
                     .unwrap()
-                    .hub
-                    .update_guest(12, |g| g.vehicle = None);
+                    .body_parts()
+                    .vehicle = None;
                 // Asleep: the rule's sleep half answers, over their body.
                 game.server
                     .lan
@@ -2579,12 +2595,13 @@ pub(crate) mod tests {
                     .unwrap()
                     .hub
                     .update_guest(12, |g| g.sleeping = false);
-                game.server
-                    .lan
-                    .as_mut()
+                *game
+                    .server
+                    .players
+                    .get_mut(key)
                     .unwrap()
-                    .hub
-                    .update_guest(12, |g| g.vehicle = Some(60));
+                    .body_parts()
+                    .vehicle = Some(60);
                 let host: &dyn Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 assert_eq!(living.can_use_portal(host), Some(false));

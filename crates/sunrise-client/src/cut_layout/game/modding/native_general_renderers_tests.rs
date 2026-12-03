@@ -742,7 +742,15 @@ fn integrated_scene(
                     .as_ref()
                     .unwrap()
                     .call(move |server| {
-                        let [x, _, z] = server.server.lan.as_ref().unwrap().hub.guests[0].position;
+                        let key = server.server.lan.as_ref().unwrap().hub.guests[0].player;
+                        let [x, _, z] = server
+                            .server
+                            .players
+                            .get(key)
+                            .unwrap()
+                            .body_view()
+                            .body
+                            .position();
                         // The headless fixture has no GPU to compile the section. Keep the row
                         // above build height, where the vanilla section gate does not apply.
                         let position = [

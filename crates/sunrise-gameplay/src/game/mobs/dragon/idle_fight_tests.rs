@@ -208,6 +208,12 @@ fn add_guest(
         },
     )
     .unwrap();
+    game.server
+        .players
+        .get_mut(guest.player)
+        .unwrap()
+        .body_parts()
+        .seed(at);
     let lan = game.server.lan.as_mut().unwrap();
     lan.hub.guests.push(guest, &mut game.server.players);
     rx

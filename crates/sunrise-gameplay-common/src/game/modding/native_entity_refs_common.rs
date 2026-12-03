@@ -627,7 +627,7 @@ pub trait NativeEntityRefsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     fn native_vehicle_id(&self, lp: &crate::game::Turn<Self::TurnSide>, t: Target) -> Option<u32> {
         match t {
             Target::Player => lp.common.pl.riding,
-            Target::Guest(conn) => self.command_guest(conn)?.vehicle,
+            Target::Guest(conn) => self.command_guest_read(lp, conn)?.body.vehicle,
             Target::Mob(id) => {
                 self.mob_object(&lp.common, id)
                     .filter(|m| !m.removed)?

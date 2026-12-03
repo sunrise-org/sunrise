@@ -7,6 +7,16 @@
 use std::sync::Arc;
 use sunrise_protocol::packets::play::{self, Serverbound as S};
 
+fn stand_at(game: &mut crate::game::ServerGame<'_>, at: [f64; 3], look: Option<(f32, f32)>) {
+    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+    let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+    body.body.set_position(at);
+    if let Some((yaw, pitch)) = look {
+        *body.yaw = yaw;
+        *body.pitch = pitch;
+    }
+}
+
 const CASE: &str = "SUNRISE_STOP_OUT_OF_RANGE_DIG_CASE";
 const TEST: &str = "game::server_side::lan_actions_server::packets::stop_out_of_range_dig_tests::issue_6853_out_of_range_stop_keeps_the_active_dig";
 
@@ -26,8 +36,8 @@ fn issue_6853_out_of_range_stop_keeps_the_active_dig() {
         let _rx = crate::game::lan::world_spawn_sync_tests::host_for(game, lp);
         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
             g.dimension = "minecraft:overworld".into();
-            g.position = [0.5, 64.0, 0.5];
         });
+        stand_at(game, [0.5, 64.0, 0.5], None);
 
         let stone = game
             .pack
@@ -94,9 +104,7 @@ fn issue_6853_out_of_range_stop_keeps_the_active_dig() {
             .set(pos[0], pos[1], pos[2], torch)
             .unwrap();
         // Walk well out of block reach, then STOP the same block.
-        game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-            g.position = [64.5, 64.0, 0.5];
-        });
+        stand_at(game, [64.5, 64.0, 0.5], None);
         game.lan_guest_packet(
             lp,
             1,
@@ -142,11 +150,7 @@ fn issue_6853_out_of_range_stop_keeps_the_active_dig() {
 
         // Return to reach facing the block. The next tick advances the retained
         // dig's feedback only, even though the block is now instant.
-        game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-            g.position = [0.5, 64.0, 0.5];
-            g.yaw = -90.0;
-            g.pitch = 30.0;
-        });
+        stand_at(game, [0.5, 64.0, 0.5], Some((-90.0, 30.0)));
         game.tick_guests(lp);
         let host = game.server.lan.as_ref().unwrap();
         let play = game.server.players.by_conn(host, 1).unwrap();
@@ -175,10 +179,8 @@ fn dig_game<'a>(
         let _rx = crate::game::lan::world_spawn_sync_tests::host_for(game, lp);
         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
             g.dimension = "minecraft:overworld".into();
-            g.position = [0.5, 64.0, 0.5];
-            g.yaw = -90.0;
-            g.pitch = 30.0;
         });
+        stand_at(game, [0.5, 64.0, 0.5], Some((-90.0, 30.0)));
         lp.common
             .lv
             .world

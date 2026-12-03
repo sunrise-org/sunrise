@@ -409,6 +409,12 @@ pub(crate) mod tests {
                     name: "late".into(),
                 },
             ).unwrap();
+            game.server
+                .players
+                .get_mut(key)
+                .unwrap()
+                .body_parts()
+                .seed([3.0, 64.0, 5.0]);
             let mut guest = Guest::new(
                 key,
                 Joined {
@@ -704,11 +710,23 @@ mod cross_tests {
                 g.load_timeout = 0;
                 g.center = Some((0, 0));
                 g.sent_chunks.extend([(0, 0), (1, 0)]);
-                g.position = at;
-                g.previous_position = at;
                 g.first_good = at;
-                g.on_ground = true;
             });
+        let keys: Vec<_> = game
+            .server
+            .lan
+            .as_ref()
+            .unwrap()
+            .hub
+            .guests
+            .iter()
+            .map(|g| g.player)
+            .collect();
+        for key in keys {
+            let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+            body.seed(at);
+            body.body.set_on_ground(true);
+        }
         let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
         let id = game
             .level_register_passage(lp, level, near_doorway())
@@ -764,6 +782,16 @@ mod cross_tests {
         &game.server.lan.as_ref().unwrap().hub.guests[0]
     }
 
+    fn body<'a>(
+        game: &'a sunrise_gameplay::game::ServerGame<'_>,
+    ) -> sunrise_sim::lan::BodyPartsRef<'a> {
+        game.server
+            .players
+            .get(guest(game).player)
+            .unwrap()
+            .body_view()
+    }
+
     const ALL: i32 = relative::X
         | relative::Y
         | relative::Z
@@ -802,8 +830,8 @@ mod cross_tests {
                     tick(game, lp, vec![cross(id, [0.5, 65.0, 8.25])]);
                     let to = [24.75, destination_y - 0.5, 8.5];
                     let g = guest(game);
-                    assert_eq!(g.position, to);
-                    assert_eq!(g.yaw, 90.0);
+                    assert_eq!(body(game).body.position(), to);
+                    assert_eq!(body(game).yaw, 90.0);
                     let (teleport, awaited) = g.awaiting_teleport.expect("the acceptance waits");
                     assert_eq!(awaited, to);
                     let sent = packets(&rx);
@@ -851,7 +879,7 @@ mod cross_tests {
                     );
                     let g = guest(game);
                     assert_eq!(g.awaiting_teleport, None);
-                    assert_eq!(g.position, [24.25, steps[1], 8.5]);
+                    assert_eq!(body(game).body.position(), [24.25, steps[1], 8.5]);
                     assert!(!g.client_is_floating);
                     assert!(position_packets(&packets(&rx)).is_empty(), "no correction");
                 });
@@ -874,7 +902,7 @@ mod cross_tests {
                     vec![cross(1, [0.5, 65.0, 8.25]), cross(1, [0.5, 65.0, 8.0])],
                 );
                 let g = guest(game);
-                assert_eq!(g.position, [24.75, 65.0, 8.5]);
+                assert_eq!(body(game).body.position(), [24.75, 65.0, 8.5]);
                 let (teleport, awaited) = g.awaiting_teleport.expect("the first is followed");
                 assert_eq!(awaited, [24.75, 65.0, 8.5]);
                 let sent = packets(&rx);
@@ -932,7 +960,7 @@ mod cross_tests {
                     let back = position_packets(&sent);
                     assert_eq!(back.len(), 1, "{why:?}");
                     assert_eq!((back[0].position, back[0].relatives), (at, 0), "{why:?}");
-                    assert_eq!(guest(game).position, at, "{why:?}");
+                    assert_eq!(body(game).body.position(), at, "{why:?}");
                     back[0].teleport
                 };
                 let here = [0.5, 65.0, 8.25];
@@ -961,12 +989,17 @@ mod cross_tests {
                 refused(game, 1, Refusal::MoveRefused, here);
 
                 let far = [0.5, 65.0, 29.0];
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
+                let key = game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                     g.awaiting_teleport = None;
-                    g.position = far;
-                    g.previous_position = far;
                     g.first_good = far;
+                    g.player
                 });
+                game.server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .body_parts()
+                    .seed(far);
                 tick(game, lp, vec![cross(1, far)]);
                 refused(game, 1, Refusal::TooFar { limit: 20 }, far);
             });
@@ -1053,7 +1086,7 @@ mod cross_tests {
                 tick(game, lp, vec![cross(2, here)]);
                 let sent = packets(&rx);
                 assert!(refusals(&sent).is_empty(), "{:?}", refusals(&sent));
-                assert_eq!(guest(game).position, [4800.75, 65.0, 8.5]);
+                assert_eq!(body(game).body.position(), [4800.75, 65.0, 8.5]);
                 assert_eq!(position_packets(&sent)[0].relatives, ALL);
             });
         });
@@ -1100,7 +1133,7 @@ mod cross_tests {
                 let reason = refusal_code(Refusal::FarLevel);
                 assert_eq!(refusals(&sent), [Message::Refused { id: 2, reason }]);
                 assert_eq!(position_packets(&sent)[0].relatives, 0);
-                assert_eq!(guest(game).position, [0.5, 65.0, 8.25]);
+                assert_eq!(body(game).body.position(), [0.5, 65.0, 8.25]);
             });
         });
     }
@@ -1120,7 +1153,7 @@ mod cross_tests {
                     let reason = refusal_code(Refusal::Vetoed);
                     assert_eq!(refusals(&sent), [Message::Refused { id: 1, reason }]);
                     assert_eq!(position_packets(&sent)[0].relatives, 0);
-                    assert_eq!(guest(game).position, [0.5, 65.0, 8.25]);
+                    assert_eq!(body(game).body.position(), [0.5, 65.0, 8.25]);
                 });
             });
         });

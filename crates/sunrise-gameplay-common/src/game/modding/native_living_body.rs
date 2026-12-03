@@ -34,7 +34,7 @@ pub(in crate::game) fn body_health(body: LivingBody<'_>) -> Option<f32> {
         LivingBody::Mob(m) => Some(m.health),
         LivingBody::Player(p) => match p.health {
             PlayerHealthRead::Synced(data, ids) => data.get(ids.health).ok(),
-            PlayerHealthRead::Record { health, .. } => Some(*health),
+            PlayerHealthRead::Record { health, .. } => Some(health),
         },
         // An armor stand carries the fixed 20 the game gives it: lava
         // does not hurt it and splash water reads the very field.
@@ -387,12 +387,12 @@ pub trait NativeLivingBodyGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             Target::Guest(conn) => {
                 // The guest's hub record, the one read a hit's parked causer makes too; an acting
                 // guest's effects are the game's.
-                let view = crate::game::side_ops::player::SideOps::side_command_guest_view(
+                let read = crate::game::side_ops::player::SideOps::side_command_guest_view(
                     self.side_state(),
                     lp,
                     conn,
                 )?;
-                let mut body = PlayerBody::of_record(view.row, view.player);
+                let mut body = PlayerBody::of_record(read);
                 body.effects = self.native_living_player_effects(lp, target);
                 // The holder and its map are a hit's own loan; outside one the record names
                 // none, as before.
@@ -571,9 +571,10 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
         match self.native_living_read_target(lp, living)? {
             Target::Player => Some(lp.common.pl.player.as_ref()?.fall_fly_ticks),
             Target::Guest(conn) => Some(
-                self.command_guest(conn)?
-                    .motion
-                    .as_ref()
+                self.command_guest_read(lp, conn)?
+                    .body
+                    .body
+                    .motion()
                     .map_or(0, |m| m.fall_fly_ticks),
             ),
             Target::Mob(id) => Some(
@@ -601,7 +602,7 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
     ) -> Option<bool> {
         match self.native_living_read_target(lp, living)? {
             Target::Player => Some(lp.common.pl.player.as_ref()?.fall_flying),
-            Target::Guest(conn) => Some(self.command_guest(conn)?.fall_flying),
+            Target::Guest(conn) => Some(self.command_guest_read(lp, conn)?.body.body.fall_flying()),
             Target::Mob(id) => Some(
                 lp.common
                     .lv
@@ -727,11 +728,12 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
                 (p.position, p.spectator, p.fall_flying)
             }
             Target::Guest(conn) => {
-                let g = self.command_guest(conn)?;
+                let g = self.command_guest_read(lp, conn)?;
+                let at = g.position();
                 (
-                    Vec3::new(g.position[0], g.position[1], g.position[2]),
+                    Vec3::new(at[0], at[1], at[2]),
                     g.spectator(),
-                    g.fall_flying,
+                    g.body.body.fall_flying(),
                 )
             }
             Target::Mob(id) => {
@@ -1047,8 +1049,8 @@ pub trait NativeLivingBodyGameExt6<'__sg>: crate::game::SideGame<'__sg> {
                 .attributes
                 .modifiers(id),
             Target::Guest(conn) => self
-                .command_guest(conn)
-                .and_then(|guest| guest.motion.as_deref())
+                .command_guest_read(lp, conn)
+                .and_then(|guest| guest.body.body.motion())
                 .ok_or(EntityReadError::Unavailable)?
                 .attributes
                 .modifiers(id),

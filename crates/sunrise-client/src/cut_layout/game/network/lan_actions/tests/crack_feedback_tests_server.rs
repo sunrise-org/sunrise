@@ -118,6 +118,9 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
                 },
             )
             .unwrap();
+            let mut body = game.server.players.get_mut(player).unwrap().body_parts();
+            body.seed(position);
+            body.body.set_on_ground(true);
             let (mut guest, rx) = observer(conn, position, dimension);
             guest.player = player;
             game.server

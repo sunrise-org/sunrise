@@ -864,13 +864,22 @@ pub(crate) mod fake_action_tests {
                     };
                     // Twice: the second use is the next one finding it as it was.
                     for _ in 0..2 {
-                        game.server
+                        let fake_key = game
+                            .server
                             .lan
-                            .as_mut()
+                            .as_ref()
                             .unwrap()
                             .hub
-                            .update_guest(fake_conn, |guest| guest.sneaking = sneaking)
-                            .unwrap();
+                            .guest(fake_conn)
+                            .unwrap()
+                            .player;
+                        game.server
+                            .players
+                            .get_mut(fake_key)
+                            .unwrap()
+                            .body_parts()
+                            .presence
+                            .sneaking = sneaking;
                         assert_eq!(
                             game.player_perform_action(lp, player, interact),
                             Ok(ActionOutcome::Consumed)
@@ -935,13 +944,22 @@ pub(crate) mod fake_action_tests {
                     .iter()
                     .position(|g| g.conn == real_conn)
                     .unwrap();
-                game.server
+                let real_key = game
+                    .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
-                    .update_guest(real_conn, |guest| guest.position = [0.5, 64.0, 0.5])
-                    .unwrap();
+                    .guest(real_conn)
+                    .unwrap()
+                    .player;
+                game.server
+                    .players
+                    .get_mut(real_key)
+                    .unwrap()
+                    .body_parts()
+                    .body
+                    .set_position([0.5, 64.0, 0.5]);
                 assert_eq!(
                     game.guest_interact(lp, real_conn, gi, 6110, Hand::Main, [2.5, 64.5, 0.5]),
                     Ok(true),
@@ -1036,19 +1054,22 @@ pub(crate) mod fake_action_tests {
                 record.common.selected = 3;
                 record.common.inventory[3] = Some(ItemStack::new("minecraft:emerald", 4));
                 record.common.offhand = Some(ItemStack::new("minecraft:apple", 2));
-                game.server
+                let fake_key = game
+                    .server
                     .lan
                     .as_mut()
                     .unwrap()
                     .hub
                     .update_guest(conn, |guest| {
-                        guest.yaw = 31.0;
-                        guest.pitch = 12.0;
-                        guest.sneaking = true;
                         guest.previous_game_mode = Some(3);
-                        guest.motion.as_mut().unwrap().shift_key_down = true;
+                        guest.player
                     })
                     .unwrap();
+                let mut body = game.server.players.get_mut(fake_key).unwrap().body_parts();
+                *body.yaw = 31.0;
+                *body.pitch = 12.0;
+                body.presence.sneaking = true;
+                body.body.motion_mut().unwrap().shift_key_down = true;
                 game.server
                     .players
                     .by_conn_mut(game.server.lan.as_ref().unwrap(), conn)
@@ -1099,12 +1120,13 @@ pub(crate) mod fake_action_tests {
                     )]
                 );
                 let guest = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
-                assert_eq!(guest.position, [0.5, 64.0, 0.5]);
                 let record = game.server.players.get(guest.player).unwrap();
+                let body = record.body_view();
+                assert_eq!(body.body.position(), [0.5, 64.0, 0.5]);
                 assert_eq!(
                     (
-                        guest.yaw,
-                        guest.pitch,
+                        body.yaw,
+                        body.pitch,
                         record.common.selected,
                         guest.game_mode
                     ),
@@ -1119,7 +1141,7 @@ pub(crate) mod fake_action_tests {
                     record.common.inventory[3],
                     Some(ItemStack::new("minecraft:emerald", 4))
                 );
-                assert!(guest.sneaking && guest.motion.as_ref().unwrap().shift_key_down);
+                assert!(body.presence.sneaking && body.body.motion().unwrap().shift_key_down);
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert_eq!(game.fake_player(lp, level, 2, "fake"), Some(player));
                 // The original cooldown is still in force, not the temporary action's timer.
@@ -1539,16 +1561,21 @@ pub(crate) mod fake_action_tests {
                                     .unwrap(),
                             );
                         }
-                        game.server
+                        let keys: Vec<_> = game
+                            .server
                             .lan
-                            .as_mut()
+                            .as_ref()
                             .unwrap()
                             .hub
                             .guests
-                            .update_all(|g| {
-                                g.position = [0.5, 64.0, 0.5];
-                                g.yaw = -90.0;
-                            });
+                            .iter()
+                            .map(|g| g.player)
+                            .collect();
+                        for key in keys {
+                            let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+                            body.body.set_position([0.5, 64.0, 0.5]);
+                            *body.yaw = -90.0;
+                        }
                         let target = zombie(game, lp, 5000, [2.0, 64.0, 0.5]);
                         let stone = game
                             .pack

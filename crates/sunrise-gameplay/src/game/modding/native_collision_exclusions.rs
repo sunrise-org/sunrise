@@ -5,7 +5,7 @@
 use super::commands::Target;
 use mod_api::{CollisionExclusionsError, EntityRef};
 use sunrise_gameplay_common::game::native_collision_exclusions::refused;
-use sunrise_world::collision_exclusions::Refused;
+use sunrise_sim::lan::PlayerBodies;
 
 impl crate::game::ServerGame<'_> {
     /// For a server mod: the player's collision exclusions, in place of the last ones (the
@@ -25,27 +25,30 @@ impl crate::game::ServerGame<'_> {
             Target::Player => lp.pl.lan_acting.ok_or(CollisionExclusionsError::Stale)?,
             _ => return Err(CollisionExclusionsError::NotAPlayer),
         };
-        // During the guest's own turn its body is the game's player.
-        let acting = lp.pl.lan_acting == Some(conn);
-        let host = self
+        let key = self
             .server
             .lan
-            .as_mut()
-            .ok_or(CollisionExclusionsError::Stale)?;
-        let turn_body = host
-            .hub
-            .update_guest(conn, |g| {
-                g.collision_exclusions.set(boxes)?;
-                if let Some(body) = g.motion.as_deref_mut() {
-                    body.collision_exclusions
-                        .clone_from(&g.collision_exclusions);
-                }
-                Ok::<_, Refused>(acting.then(|| g.collision_exclusions.clone()))
-            })
+            .as_ref()
+            .and_then(|host| host.hub.guest(conn))
             .ok_or(CollisionExclusionsError::Stale)?
+            .player;
+        // During the guest's own turn its body is the game's player, and the record lends it.
+        let mut players = crate::game::server_side::players::ServerPlayers::new(
+            &mut self.server.players,
+            &mut lp.common.pl,
+            &mut lp.pl,
+        );
+        let mut parts = players
+            .body_parts(key)
+            .ok_or(CollisionExclusionsError::Stale)?;
+        parts
+            .presence
+            .collision_exclusions
+            .set(boxes)
             .map_err(refused)?;
-        if let (Some(set), Some(body)) = (turn_body, lp.common.pl.player.as_mut()) {
-            body.collision_exclusions = set;
+        if let Some(body) = parts.body.motion_mut() {
+            body.collision_exclusions
+                .clone_from(&parts.presence.collision_exclusions);
         }
         Ok(())
     }

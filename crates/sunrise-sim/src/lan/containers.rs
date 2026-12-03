@@ -1,7 +1,7 @@
 //! Hub operations on what guests perceive and do beyond the basics: sounds,
 //! level events, animations and block containers with their clicks.
 use super::{
-    GuestView, PlayerKey, PlayerRecords,
+    GuestRead, GuestView, PlayerBodies, PlayerKey, PlayerRecords,
     hub::Hub,
     menu::{self, BlockOpeners, Menu, NativeMenuEvent, Rules, Slots, View},
     player_parts::NO_RECORD,
@@ -170,14 +170,26 @@ impl Hub {
 
     /// Send to every placed guest within `range` blocks of `at`
     /// (`PlayerList.broadcast`, which leaves out a player exactly at `range`).
-    pub fn broadcast_near(&self, at: [f64; 3], range: f64, packet: &C, except: Option<u32>) {
+    pub fn broadcast_near(
+        &self,
+        at: [f64; 3],
+        range: f64,
+        packet: &C,
+        except: Option<u32>,
+        players: &impl PlayerBodies,
+    ) {
         let body = packet.encode();
         for g in self
             .guests
             .iter()
             .filter(|g| self.here(g) && Some(g.conn) != except)
         {
-            if within_range(at, g.position, range) {
+            let position = players
+                .body_view(g.player)
+                .expect(NO_RECORD)
+                .body
+                .position();
+            if within_range(at, position, range) {
                 g.sender.send(body.clone());
             }
         }
@@ -224,6 +236,7 @@ impl Hub {
         &self,
         sound: &sunrise_game_data::sound_source::ServerSound,
         except: Option<u32>,
+        players: &impl PlayerBodies,
     ) {
         let except = except.or_else(|| {
             sound.except_entity.and_then(|id| {
@@ -239,7 +252,7 @@ impl Hub {
             self.sync.id("minecraft:sound_event", &sound.event),
             seed,
         );
-        self.broadcast_near(sound.position, range, &packet, except);
+        self.broadcast_near(sound.position, range, &packet, except, players);
         // Wrapped for the level's viewers too: one bound to an entity for those tracking it.
         let emitter = sound.entity.map(|id| id as i32);
         self.send_viewed_sound(
@@ -261,18 +274,26 @@ impl Hub {
         pitch: f32,
         source: i32,
         except: Option<u32>,
+        players: &impl PlayerBodies,
     ) {
         // Level.playSound: soundSeedGenerator.nextLong per call, not the tick.
         let seed = self.next_sound_seed();
         let packet = self.sound_packet(name, at, volume, pitch, source, seed);
         let range = f64::from(volume.max(1.0)) * 16.0;
-        self.broadcast_near(at, range, &packet, except);
+        self.broadcast_near(at, range, &packet, except, players);
         self.send_viewed_sound(&self.config.dimension, at, range, None, || packet.encode());
     }
 
     /// ClientboundLevelEventPacket (block break particles and sounds ...); wrapped, to the
     /// clients that view the level and hold its chunk.
-    pub fn level_event(&self, kind: i32, pos: [i32; 3], data: i32, except: Option<u32>) {
+    pub fn level_event(
+        &self,
+        kind: i32,
+        pos: [i32; 3],
+        data: i32,
+        except: Option<u32>,
+        players: &impl PlayerBodies,
+    ) {
         let at = [f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])];
         let packet = C::LevelEvent(play::LevelEvent {
             kind,
@@ -280,7 +301,7 @@ impl Hub {
             data,
             global: false,
         });
-        self.broadcast_near(at, 64.0, &packet, except);
+        self.broadcast_near(at, 64.0, &packet, except, players);
         self.send_viewers_of((pos[0] >> 4, pos[2] >> 4), &packet);
     }
 
@@ -289,11 +310,23 @@ impl Hub {
     /// (`PlayerList.getPlayers`), each at a position of their own
     /// (`global_level_event_position`). The level is the event's, not the one in
     /// place: an event queued during one level's pass may be sent during another's.
-    pub fn global_level_event(&self, level: &str, kind: i32, pos: [i32; 3], data: i32) {
+    pub fn global_level_event(
+        &self,
+        level: &str,
+        kind: i32,
+        pos: [i32; 3],
+        data: i32,
+        players: &impl PlayerBodies,
+    ) {
         for g in self.online_players() {
+            let position = players
+                .body_view(g.player)
+                .expect(NO_RECORD)
+                .body
+                .position();
             g.send(&C::LevelEvent(play::LevelEvent {
                 kind,
-                pos: global_level_event_position(pos, g.position, g.placed_in(level)),
+                pos: global_level_event_position(pos, position, g.placed_in(level)),
                 data,
                 global: true,
             }));
@@ -302,7 +335,14 @@ impl Hub {
 
     /// ClientboundBlockEventPacket (`PlayerList.broadcast` within 64 blocks); wrapped, to the
     /// clients that view the level and hold its chunk.
-    pub fn block_event(&self, pos: [i32; 3], b0: i32, b1: i32, state: u32) {
+    pub fn block_event(
+        &self,
+        pos: [i32; 3],
+        b0: i32,
+        b1: i32,
+        state: u32,
+        players: &impl PlayerBodies,
+    ) {
         let block = self
             .encoder
             .block_ids
@@ -316,7 +356,7 @@ impl Hub {
             b1: b1 as u8,
             block,
         });
-        self.broadcast_near(at, 64.0, &packet, None);
+        self.broadcast_near(at, 64.0, &packet, None, players);
         self.send_viewers_of((pos[0] >> 4, pos[2] >> 4), &packet);
     }
 
@@ -348,6 +388,7 @@ impl Hub {
         cause: Option<i32>,
         direct: Option<i32>,
         at: [f64; 3],
+        players: &impl PlayerBodies,
     ) {
         let Some(source_type) = self.sync.id("minecraft:damage_type", kind) else {
             return;
@@ -363,10 +404,18 @@ impl Hub {
                 position: None,
             }),
             None,
+            players,
         );
     }
 
-    pub fn swing(&self, id: i32, hand: i32, at: [f64; 3], except: Option<u32>) {
+    pub fn swing(
+        &self,
+        id: i32,
+        hand: i32,
+        at: [f64; 3],
+        except: Option<u32>,
+        players: &impl PlayerBodies,
+    ) {
         self.broadcast_near(
             at,
             128.0,
@@ -377,10 +426,18 @@ impl Hub {
                 duration: 6,
             }),
             except,
+            players,
         );
     }
 
-    pub fn take_item(&self, item: i32, collector: i32, count: i32, at: [f64; 3]) {
+    pub fn take_item(
+        &self,
+        item: i32,
+        collector: i32,
+        count: i32,
+        at: [f64; 3],
+        players: &impl PlayerBodies,
+    ) {
         self.broadcast_near(
             at,
             64.0,
@@ -390,6 +447,7 @@ impl Hub {
                 amount: count,
             }),
             None,
+            players,
         );
     }
 
@@ -407,7 +465,7 @@ impl Hub {
         slots: Slots,
         items: Vec<Option<ItemStack>>,
         extra: Option<Vec<u8>>,
-        players: &mut impl PlayerRecords,
+        players: &mut impl PlayerBodies,
     ) {
         self.open_menu_window(
             world,
@@ -436,7 +494,7 @@ impl Hub {
         slots: Slots,
         items: Vec<Option<ItemStack>>,
         extra: Option<Vec<u8>>,
-        players: &mut impl PlayerRecords,
+        players: &mut impl PlayerBodies,
     ) -> Option<i32> {
         self.open_menu_window_at(
             conn,
@@ -466,7 +524,7 @@ impl Hub {
         extra: Option<Vec<u8>>,
         mod_type: Option<&'static ModMenuType>,
         block_openers: Option<Arc<BlockOpeners>>,
-        players: &mut impl PlayerRecords,
+        players: &mut impl PlayerBodies,
     ) -> Option<i32> {
         let kind = self.registry_id("minecraft:menu", menu_kind)?;
         let i = self.guests.iter().position(|g| g.conn == conn)?;
@@ -553,7 +611,7 @@ impl Hub {
         rows: u8,
         title: Tag,
         mut items: Vec<Option<ItemStack>>,
-        players: &mut impl PlayerRecords,
+        players: &mut impl PlayerBodies,
     ) -> Option<i32> {
         let rows = rows.clamp(1, 6);
         items.resize(usize::from(rows) * 9, None);
@@ -612,7 +670,7 @@ impl Hub {
         &mut self,
         conn: u32,
         title: Tag,
-        players: &mut impl PlayerRecords,
+        players: &mut impl PlayerBodies,
     ) -> Option<i32> {
         self.open_window(conn, "minecraft:merchant", title, players)
     }
@@ -624,7 +682,7 @@ impl Hub {
         conn: u32,
         menu: &str,
         title: Tag,
-        players: &mut impl PlayerRecords,
+        players: &mut impl PlayerBodies,
     ) -> Option<i32> {
         let kind = self
             .sync
@@ -653,7 +711,7 @@ impl Hub {
         conn: u32,
         columns: i32,
         entity: i32,
-        players: &mut impl PlayerRecords,
+        players: &mut impl PlayerBodies,
     ) -> Option<i32> {
         let i = self.guests.iter().position(|g| g.conn == conn)?;
         self.close_container_at(i, players);
@@ -835,7 +893,7 @@ impl Hub {
         });
     }
 
-    fn close_container_at(&mut self, i: usize, players: &mut impl PlayerRecords) {
+    fn close_container_at(&mut self, i: usize, players: &mut impl PlayerBodies) {
         let Some(window) = self.guests[i].menu.as_ref().map(|menu| menu.window) else {
             return;
         };
@@ -858,17 +916,17 @@ impl Hub {
                 .push(NativeMenuEvent::ReturnProcessingInputs {
                     conn: guest.conn,
                     items: closed_menu.processing_inputs,
-                    drop_instead: guest.dead,
+                    drop_instead: players.body_view(guest.player).expect(NO_RECORD).death.dead,
                 });
         }
         self.native_menu_events.extend(closed);
     }
 
-    pub(super) fn close_container_for(&mut self, i: usize, players: &mut impl PlayerRecords) {
+    pub(super) fn close_container_for(&mut self, i: usize, players: &mut impl PlayerBodies) {
         self.close_container_at(i, players);
     }
 
-    pub fn close_container(&mut self, conn: u32, players: &mut impl PlayerRecords) {
+    pub fn close_container(&mut self, conn: u32, players: &mut impl PlayerBodies) {
         if let Some(i) = self.guests.iter().position(|g| g.conn == conn) {
             self.close_container_at(i, players);
         }
@@ -1026,7 +1084,7 @@ impl Hub {
         p: &play::ContainerClick,
         world: &mut World,
         rules: &dyn Rules,
-        players: &mut impl PlayerRecords,
+        players: &mut impl PlayerBodies,
     ) -> Vec<ItemStack> {
         let Some(mut prepared) = self.prepare_click(conn, p, world, true, players) else {
             return Vec::new();
@@ -1046,7 +1104,7 @@ impl Hub {
         p: &play::ContainerClick,
         world: &World,
         check_validity: bool,
-        players: &mut impl PlayerRecords,
+        players: &mut impl PlayerBodies,
     ) -> Option<PreparedClick> {
         let i = self.guests.iter().position(|g| g.conn == conn)?;
         let in_menu = p.container != 0;
@@ -1085,10 +1143,7 @@ impl Hub {
             && !m.still_valid(
                 &self.loop_context,
                 world,
-                GuestView {
-                    row: &self.guests[i],
-                    player: players.view(self.guests[i].player).expect(NO_RECORD),
-                },
+                GuestRead::of(&self.guests[i], &*players).expect(NO_RECORD),
             )
         {
             return None;

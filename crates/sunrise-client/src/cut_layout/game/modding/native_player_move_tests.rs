@@ -28,6 +28,22 @@ impl Hooks for Wall {
     }
 }
 
+fn body_of<'a>(
+    game: &'a sunrise_gameplay::game::ServerGame<'_>,
+    conn: u32,
+) -> sunrise_sim::lan::BodyPartsRef<'a> {
+    let key = game
+        .server
+        .lan
+        .as_ref()
+        .unwrap()
+        .hub
+        .guest(conn)
+        .unwrap()
+        .player;
+    game.server.players.get(key).unwrap().body_view()
+}
+
 fn hold(game: &mut sunrise_gameplay::game::ServerGame<'_>, conn: u32, to: [f64; 3], yaw: f32) {
     let hub = &mut game.server.lan.as_mut().unwrap().hub;
     let i = hub.guests.iter().position(|g| g.conn == conn).unwrap();
@@ -80,14 +96,16 @@ fn a_veto_corrects_the_player_and_a_pass_commits_the_report() {
                     )]
                 );
                 let g = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
-                assert_eq!((g.position, g.yaw), ([5.0, 64.0, 5.0], 40.0));
+                let body = body_of(game, 13);
+                assert_eq!((body.body.position(), body.yaw), ([5.0, 64.0, 5.0], 40.0));
                 assert!(g.pending_move.is_none());
                 // A report past it: vetoed, the player stays and the client is corrected.
                 hold(game, 13, [20.0, 64.0, 5.0], 90.0);
                 game.lan_player_move(lp, 13);
                 assert_eq!(heard.lock().unwrap().len(), 1);
                 let g = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
-                assert_eq!((g.position, g.yaw), ([5.0, 64.0, 5.0], 40.0));
+                let body = body_of(game, 13);
+                assert_eq!((body.body.position(), body.yaw), ([5.0, 64.0, 5.0], 40.0));
                 assert!(
                     g.awaiting_teleport.is_some(),
                     "corrected through the teleport"
@@ -123,14 +141,25 @@ impl Hooks for Ruling {
 fn two_turns_waiting(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     use sunrise_protocol::packets::play::{self, Serverbound as S};
     use sunrise_sim::lan::guest::InboxItem;
+    let key = game
+        .server
+        .lan
+        .as_ref()
+        .unwrap()
+        .hub
+        .guest(13)
+        .unwrap()
+        .player;
+    let body = game.server.players.get_mut(key).unwrap().body_parts();
+    let position = body.body.view().position();
+    (*body.yaw, *body.pitch) = (0.0, 0.0);
     let hub = &mut game.server.lan.as_mut().unwrap().hub;
     hub.ticks = 10;
     hub.update_guest(13, |g| {
         g.load_timeout = 0;
-        g.first_good = g.position;
-        (g.yaw, g.pitch) = (0.0, 0.0);
+        g.first_good = position;
         g.level_entered = 0;
-        g.last_reported = (g.position, [0.0, 0.0]);
+        g.last_reported = (position, [0.0, 0.0]);
         for yaw in [10.0, 20.0] {
             let turn = S::MovePlayerRot(play::MovePlayerRot {
                 yaw,
@@ -155,8 +184,9 @@ fn game_tick(
 /// The accepted look of guest 13, its inbox length, and whether a correction waits for it.
 fn state(game: &sunrise_gameplay::game::ServerGame<'_>) -> ([f32; 2], usize, bool) {
     let g = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
+    let body = body_of(game, 13);
     (
-        [g.yaw, g.pitch],
+        [body.yaw, body.pitch],
         g.inbox.len(),
         g.awaiting_teleport.is_some(),
     )

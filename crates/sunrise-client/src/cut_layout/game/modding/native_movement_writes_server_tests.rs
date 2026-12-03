@@ -26,6 +26,29 @@ use sunrise_sim::{
     mobs::Mob,
 };
 
+fn guest_motion<'a>(
+    game: &'a sunrise_gameplay::game::ServerGame<'_>,
+    conn: u32,
+) -> &'a sunrise_sim::motion::PlayerMotion {
+    let key = game
+        .server
+        .lan
+        .as_ref()
+        .unwrap()
+        .hub
+        .guest(conn)
+        .unwrap()
+        .player;
+    game.server
+        .players
+        .get(key)
+        .unwrap()
+        .body_view()
+        .body
+        .motion()
+        .unwrap()
+}
+
 fn take_play_packets(rx: &mpsc::Receiver<Out>) -> Vec<C> {
     rx.try_iter()
         .flat_map(|out| match out {
@@ -91,16 +114,18 @@ fn server_move_by_refuses_self_on_client_driven_boat_and_accepts_piston_and_unri
 
             // Once a player drives the boat, the client is authoritative: SelfMovement is refused,
             // while non-Self causes (Piston) still move it.
-            game.server
+            let driver = game
+                .server
                 .lan
-                .as_mut()
+                .as_ref()
                 .unwrap()
                 .hub
-                .update_guest(12, |guest| {
-                    guest.vehicle = Some(boat_id);
-                    guest.vehicle_order = 1;
-                })
-                .unwrap();
+                .guest(12)
+                .unwrap()
+                .player;
+            let driver_body = game.server.players.get_mut(driver).unwrap().body_parts();
+            *driver_body.vehicle = Some(boat_id);
+            driver_body.presence.vehicle_order = 1;
             let before = lp.common.lv.entities.boats[0].core.position;
             assert_eq!(
                 boat.move_by(
@@ -262,20 +287,7 @@ fn server_player_movement_writes_match_vanilla_packets_for_self_and_trackers() {
             tick_and_flush(game, lp);
             let a_pkts = take_play_packets(&a_rx);
             let b_pkts = take_play_packets(&b_rx);
-            assert_eq!(
-                game.server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .guest(12)
-                    .unwrap()
-                    .motion
-                    .as_ref()
-                    .unwrap()
-                    .velocity,
-                Vec3::new(0.5, 0.25, -0.5)
-            );
+            assert_eq!(guest_motion(game, 12).velocity, Vec3::new(0.5, 0.25, -0.5));
             assert!(motion_packets(&a_pkts).is_empty());
             assert!(motion_packets(&b_pkts).is_empty());
 
@@ -291,20 +303,7 @@ fn server_player_movement_writes_match_vanilla_packets_for_self_and_trackers() {
             tick_and_flush(game, lp);
             let a_pkts = take_play_packets(&a_rx);
             let b_pkts = take_play_packets(&b_rx);
-            assert_eq!(
-                game.server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .guest(12)
-                    .unwrap()
-                    .motion
-                    .as_ref()
-                    .unwrap()
-                    .velocity,
-                Vec3::new(0.75, 0.25, -0.5)
-            );
+            assert_eq!(guest_motion(game, 12).velocity, Vec3::new(0.75, 0.25, -0.5));
             assert!(
                 motion_packets(&a_pkts).is_empty(),
                 "push must not send SetEntityMotion to the pushed player itself"
@@ -483,6 +482,12 @@ fn server_player_in_place_move_corrects_survival_and_lets_creative_win() {
                 [0.5, 100.0, 0.5],
                 2,
             );
+            game.server
+                .players
+                .get_mut(key)
+                .unwrap()
+                .body_parts()
+                .seed([0.5, 100.0, 0.5]);
             guest.placed = true;
             guest.loaded = true;
             guest.load_timeout = 0;
@@ -566,7 +571,16 @@ fn server_player_in_place_move_corrects_survival_and_lets_creative_win() {
         let host = game.server.lan.as_ref().unwrap();
         // Survival fails "moved wrongly" across the wall and is corrected back to the server position.
         let surv_guest = &host.hub.guests[0];
-        assert_eq!(surv_guest.position, [5.0, 100.0, 0.5]);
+        let position_of = |guest: &Guest| {
+            game.server
+                .players
+                .get(guest.player)
+                .unwrap()
+                .body_view()
+                .body
+                .position()
+        };
+        assert_eq!(position_of(surv_guest), [5.0, 100.0, 0.5]);
         assert!(surv_guest.awaiting_teleport.is_some());
         let surv_teleports: Vec<[f64; 3]> = take_play_packets(&survival_rx)
             .into_iter()
@@ -579,7 +593,7 @@ fn server_player_in_place_move_corrects_survival_and_lets_creative_win() {
 
         // Creative skips the "moved wrongly" check and its reported open-air position wins.
         let crea_guest = &host.hub.guests[1];
-        assert_eq!(crea_guest.position, client_reported);
+        assert_eq!(position_of(crea_guest), client_reported);
         assert!(crea_guest.awaiting_teleport.is_none());
         let crea_teleports: Vec<[f64; 3]> = take_play_packets(&creative_rx)
             .into_iter()
@@ -612,37 +626,13 @@ fn server_non_finite_movement_writes_refuse_without_drawing_random() {
             let pig = game.entity(lp, pig_id).unwrap();
 
             let world_next = lp.common.lv.world.random.clone().next_long();
-            let player_next = game
-                .server
-                .lan
-                .as_ref()
-                .unwrap()
-                .hub
-                .guest(12)
-                .unwrap()
-                .motion
-                .as_ref()
-                .unwrap()
-                .random
-                .clone()
-                .next_long();
+            let player_next = guest_motion(game, 12).random.clone().next_long();
             let pig_next = lp.common.lv.entities.mobs[0].random.clone().next_long();
 
             let a_pos = a
                 .position(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
                 .unwrap();
-            let a_vel = game
-                .server
-                .lan
-                .as_ref()
-                .unwrap()
-                .hub
-                .guest(12)
-                .unwrap()
-                .motion
-                .as_ref()
-                .unwrap()
-                .velocity;
+            let a_vel = guest_motion(game, 12).velocity;
             let pig_pos = pig
                 .position(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
                 .unwrap();
@@ -708,20 +698,7 @@ fn server_non_finite_movement_writes_refuse_without_drawing_random() {
                 a.position(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }),
                 Some(a_pos)
             );
-            assert_eq!(
-                game.server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .guest(12)
-                    .unwrap()
-                    .motion
-                    .as_ref()
-                    .unwrap()
-                    .velocity,
-                a_vel
-            );
+            assert_eq!(guest_motion(game, 12).velocity, a_vel);
             assert_eq!(
                 pig.position(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -755,17 +732,7 @@ fn server_non_finite_movement_writes_refuse_without_drawing_random() {
                 Err(MoveWriteError::NotFinite)
             );
             assert_eq!(
-                game.server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .guest(12)
-                    .unwrap()
-                    .motion
-                    .as_ref()
-                    .unwrap()
-                    .velocity,
+                guest_motion(game, 12).velocity,
                 Vec3::new(f64::MAX, 0.0, 0.0)
             );
             assert_eq!(
@@ -794,19 +761,7 @@ fn server_non_finite_movement_writes_refuse_without_drawing_random() {
 
             assert_eq!(lp.common.lv.world.random.clone().next_long(), world_next);
             assert_eq!(
-                game.server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .guest(12)
-                    .unwrap()
-                    .motion
-                    .as_ref()
-                    .unwrap()
-                    .random
-                    .clone()
-                    .next_long(),
+                guest_motion(game, 12).random.clone().next_long(),
                 player_next
             );
             assert_eq!(

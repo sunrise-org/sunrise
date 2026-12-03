@@ -41,7 +41,6 @@ fn open(
     open_to_lan(game, lp);
     let mut g = guest(1);
     g.loaded = true;
-    g.position = [0.5, 70.0, 0.5];
     g.player = sunrise_sim::lan::PlayerSlab::allocate(
         &mut game.server.players,
         sunrise_sim::lan::ActorIdentity {
@@ -53,6 +52,12 @@ fn open(
         },
     )
     .unwrap();
+    game.server
+        .players
+        .get_mut(g.player)
+        .unwrap()
+        .body_parts()
+        .seed([0.5, 70.0, 0.5]);
     let server = &mut game.server;
     server
         .lan

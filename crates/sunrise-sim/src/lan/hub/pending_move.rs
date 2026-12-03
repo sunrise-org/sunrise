@@ -16,7 +16,8 @@
 //! correction a veto sends is not heard either.
 
 use super::{HostEvent, Hub};
-use crate::lan::guest::GuestMove;
+use crate::lan::{PlayerBodies, guest::GuestMove, player_parts::NO_RECORD};
+use sunrise_core::geometry::Vec3;
 
 /// How many ticks a report may stay pending, the tick it was held at the first of them: it can be
 /// ruled on up to the 20th tick, and the 21st finds it out of time, dropped with the correction and
@@ -93,6 +94,7 @@ impl Hub {
         m: Accepted,
         hearing: Hearing,
         events: &mut Vec<HostEvent>,
+        players: &mut impl PlayerBodies,
     ) {
         if hearing == Hearing::Heard && self.moves_listened && self.move_changes(i, &m) {
             let (since, conn) = (self.ticks, self.guests[i].conn);
@@ -117,7 +119,7 @@ impl Hub {
             events.push(HostEvent::PlayerMove(conn));
             return;
         }
-        let committed = self.commit_move(i, m);
+        let committed = self.commit_move(i, m, players);
         if self.dispatch_move_effects {
             events.push(HostEvent::AcceptedMove(self.guests[i].conn, committed));
         }
@@ -139,7 +141,12 @@ impl Hub {
     }
 
     /// `handlePlayerPositionChange`'s commit: the report becomes the player's state.
-    fn commit_move(&mut self, i: usize, m: Accepted) -> CommittedMove {
+    fn commit_move(
+        &mut self,
+        i: usize,
+        m: Accepted,
+        players: &mut impl PlayerBodies,
+    ) -> CommittedMove {
         let Accepted {
             to,
             yaw,
@@ -148,33 +155,36 @@ impl Hub {
             stands,
             floating,
         } = m;
+        let mut body = players.body_parts(self.guests[i].player).expect(NO_RECORD);
         self.guests.update(i, |g| {
             g.client_is_floating = floating;
             // Entity.move's verticalCollisionBelow, which the check above reads of the last move.
             g.rests_on_ground = stands;
-            g.accept_move(to);
+            g.accept_move(&mut body, to);
             // ServerChunkCache.move: its pairs are checked again.
             g.moved = true;
-            let from = g.previous_position;
-            let moved = [0, 1, 2].map(|k| g.position[k] - from[k]);
+            let from = body.presence.previous_position;
+            let position = body.body.view().position();
+            let moved = [0, 1, 2].map(|k| position[k] - from[k]);
+            let was_on_ground = body.body.view().on_ground();
             if g.moves.is_empty() {
-                g.moves_from_ground = g.on_ground;
+                g.moves_from_ground = was_on_ground;
             }
             let on_ground = flags & 1 != 0;
-            let jump_yaw =
-                (g.on_ground && !on_ground && moved[1] > 0.0 && !g.spectator()).then_some(g.yaw);
+            let jump_yaw = (was_on_ground && !on_ground && moved[1] > 0.0 && !g.spectator())
+                .then_some(*body.yaw);
             let movement = GuestMove {
-                position: g.position,
+                position,
                 delta: moved,
                 on_ground,
-                sneaking: g.sneaking,
+                sneaking: body.presence.sneaking,
             };
             g.moves.push(movement);
-            g.known_movement = moved;
-            g.yaw = yaw;
-            g.pitch = pitch.clamp(-90.0, 90.0);
-            g.head_yaw = g.yaw;
-            g.on_ground = on_ground;
+            *body.known_movement = Vec3::new(moved[0], moved[1], moved[2]);
+            *body.yaw = yaw;
+            *body.pitch = pitch.clamp(-90.0, 90.0);
+            body.presence.head_yaw = *body.yaw;
+            body.body.set_on_ground(on_ground);
             g.ticks = g.ticks.max(1);
             CommittedMove {
                 movement,
@@ -188,7 +198,7 @@ impl Hub {
     /// Whether guest `i`'s inbox waits behind a pending report. A report past its time, or whose
     /// player teleported or changed level since, ends here: dropped, with the correction only when
     /// it simply ran out of time (a teleport has corrected the client itself).
-    pub(super) fn holds_for_move(&mut self, i: usize) -> bool {
+    pub(super) fn holds_for_move(&mut self, i: usize, players: &mut impl PlayerBodies) -> bool {
         let Some(p) = &self.guests[i].pending_move else {
             return false;
         };
@@ -198,7 +208,7 @@ impl Hub {
         }
         if self.move_expired(p) {
             self.guests.update(i, |g| g.pending_move = None);
-            self.correct_move(i);
+            self.correct_move(i, players);
             return false;
         }
         true
@@ -236,9 +246,13 @@ impl Hub {
     }
 
     /// Sends the client back to the accepted position and look (the existing teleport correction).
-    fn correct_move(&mut self, i: usize) {
-        let at = self.guests[i].position;
-        self.resend_teleport(i, Some(at));
+    fn correct_move(&mut self, i: usize, players: &mut impl PlayerBodies) {
+        let at = players
+            .body_view(self.guests[i].player)
+            .expect(NO_RECORD)
+            .body
+            .position();
+        self.resend_teleport(i, Some(at), players);
     }
 
     /// What the hook is told of guest `conn`'s pending report, if it has one.
@@ -257,7 +271,12 @@ impl Hub {
     /// The mods ruled on guest `conn`'s pending report: `commit` applies it, otherwise (or when the
     /// ruling is past [`MOVE_PENDING_TICKS`]) it is dropped and the client corrected. Nothing happens if the player is gone or has no pending
     /// report any more (a disconnect, a teleport or a level change dropped it).
-    pub fn resolve_move(&mut self, conn: u32, commit: bool) -> Option<CommittedMove> {
+    pub fn resolve_move(
+        &mut self,
+        conn: u32,
+        commit: bool,
+        players: &mut impl PlayerBodies,
+    ) -> Option<CommittedMove> {
         let i = self.guests.connection_index(conn)?;
         let p = self.guests.update(i, |g| g.pending_move.take())?;
         if !self.pending_is_current(i, &p) {
@@ -265,9 +284,9 @@ impl Hub {
         }
         // A ruling that comes too late is no ruling: out of time, the report is dropped.
         if !commit || self.move_expired(&p) {
-            self.correct_move(i);
+            self.correct_move(i, players);
             return None;
         }
-        Some(self.commit_move(i, p.report))
+        Some(self.commit_move(i, p.report, players))
     }
 }

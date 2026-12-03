@@ -30,7 +30,13 @@ pub(crate) mod tests {
                 let host = game.server.lan.as_mut().unwrap();
                 let guests = &mut host.hub.guests;
                 let index = guests.iter().position(|g| g.uuid == 2).unwrap();
-                guests.update(index, |g| g.position = [1000.0, 100.0, 0.0]);
+                let key = guests[index].player;
+                game.server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .body_parts()
+                    .seed([1000.0, 100.0, 0.0]);
                 for guest in &host.hub.guests {
                     let play = game.server.players.get_mut(guest.player).unwrap();
                     play.common.stats.custom("time_since_rest", 200_000);

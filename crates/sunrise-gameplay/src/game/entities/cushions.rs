@@ -339,12 +339,19 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let id = lp.common.lv.entities.cushions[i].id;
+        let records = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         let occupied = lp.common.pl.riding == Some(id)
-            || self
-                .server
-                .lan
-                .as_ref()
-                .is_some_and(|h| h.hub.guests.iter().any(|g| g.vehicle == Some(id)));
+            || self.server.lan.as_ref().is_some_and(|h| {
+                h.hub
+                    .guests
+                    .iter()
+                    .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
+                    .any(|g| g.body.vehicle == Some(id))
+            });
         // `Cushion.interact`: an occupied cushion (`isVehicle`) passes.
         if occupied {
             return false;

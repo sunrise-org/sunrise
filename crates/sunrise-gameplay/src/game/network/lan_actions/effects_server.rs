@@ -1,4 +1,7 @@
 use super::*;
+use crate::game::server_side::lan_crafting::NO_RECORD;
+use crate::game::server_side::players::ServerPlayersRef;
+use sunrise_sim::lan::PlayerBodies as _;
 
 impl crate::game::ServerGame<'_> {
     /// `InstrumentItem.play`'s `level.playSound(player, ...)`: the others hear
@@ -143,14 +146,18 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
-        host.hub.guests.update_all(|g| {
-            let using = self.server.players.get(g.player).and_then(|p| p.using());
-            let spinning = g
-                .motion
+        for g in host.hub.guests.iter() {
+            let Some(play) = self.server.players.get_mut(g.player) else {
+                continue;
+            };
+            let spinning = play
+                .common
+                .player
                 .as_ref()
                 .is_some_and(|m| m.auto_spin_attack_ticks > 0);
-            g.living_flags = crate::game::lan::living_flags(using, spinning);
-        });
+            play.server.presence.living_flags =
+                crate::game::lan::living_flags(play.using(), spinning);
+        }
     }
     /// A level sound's old emitter must still be known at playback. Keep
     /// sounds needing a new pairing queued, with their later removals held.
@@ -164,8 +171,11 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        host.hub
-            .prepare_captured_sounds(&mut self.server.pending_sounds, entities);
+        host.hub.prepare_captured_sounds(
+            &mut self.server.pending_sounds,
+            entities,
+            &self.server.players,
+        );
     }
     /// `LivingEntity.tick`'s arrows and bee stingers falling out of the
     /// players' bodies, and their counts for the players around
@@ -181,14 +191,13 @@ impl crate::game::ServerGame<'_> {
         if !paused {
             lp.pl.combat.0.stuck.tick();
         }
-        host.hub.guests.update_all(|g| {
-            g.shoulders = crate::game::shoulders::shoulder_variants(g.saved.as_ref());
-            g.stuck = match self
-                .server
-                .players
-                .get_mut(g.player)
-                .and_then(|p| p.server.combat.0.record_mut())
-            {
+        for g in host.hub.guests.iter() {
+            let Some(play) = self.server.players.get_mut(g.player) else {
+                continue;
+            };
+            play.server.presence.shoulders =
+                crate::game::shoulders::shoulder_variants(g.saved.as_ref());
+            play.server.presence.stuck = match play.server.combat.0.record_mut() {
                 Some(combat) => {
                     if !paused {
                         combat.stuck.tick();
@@ -197,7 +206,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 None => (0, 0),
             };
-        });
+        }
     }
     /// A use the server ran swung the guest's hand: their own client is told
     /// too (`swing(hand, true)` for a SwingSource.SERVER result). Sunrise's
@@ -236,13 +245,17 @@ impl crate::game::ServerGame<'_> {
             let Some(g) = host.hub.guests.iter().find(|g| g.conn == conn) else {
                 continue;
             };
-            let (id, at, here) = (g.entity_id, g.position, host.hub.here(g));
+            let (id, here) = (g.entity_id, host.hub.here(g));
             let swung = std::mem::take(&mut play.server.swings) > 0;
-            if let (true, true, Some(c)) = (swung, here, play.common.swing.current) {
-                let packet = swing_packet(id, c.hand, c.animation);
-                host.hub.broadcast_near(at, 128.0, &packet, Some(conn));
-            }
+            let current = play.common.swing.current;
             play.common.swing.tick();
+            if let (true, true, Some(c)) = (swung, here, current) {
+                let packet = swing_packet(id, c.hand, c.animation);
+                let players = &self.server.players;
+                let at = players.body_view(key).expect(NO_RECORD).body.position();
+                host.hub
+                    .broadcast_near(at, 128.0, &packet, Some(conn), players);
+            }
         }
     }
     pub(in crate::game::server_side) fn send_captured_level_sound(
@@ -272,7 +285,8 @@ impl crate::game::ServerGame<'_> {
         sound.pitch = heard.pitch;
         sound.event = name;
         if let Some(host) = self.server.lan.as_ref() {
-            host.hub.captured_sound(&sound, except);
+            let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+            host.hub.captured_sound(&sound, except, &players);
         }
     }
 }

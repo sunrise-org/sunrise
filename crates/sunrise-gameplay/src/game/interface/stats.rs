@@ -467,19 +467,33 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(host) = self.server.lan.as_ref() {
             let level = lp.common.lv.dim().id();
-            for g in host.hub.guests.iter().filter(|g| {
-                g.placed
-                    && g.participates_online()
-                    && g.dimension == level
-                    && g.game_mode != sunrise_sim::lan::guest::SPECTATOR
-            }) {
+            let records = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            for g in host
+                .hub
+                .guests
+                .iter()
+                .filter(|g| {
+                    g.placed
+                        && g.participates_online()
+                        && g.dimension == level
+                        && g.game_mode != sunrise_sim::lan::guest::SPECTATOR
+                })
+                .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
+            {
                 let since = self
                     .server
                     .players
                     .by_conn(host, g.conn)
                     .map_or(0, |p| rest(&p.common.stats));
                 players.push(PhantomTarget {
-                    position: Vec3::new(g.position[0], g.position[1], g.position[2]),
+                    position: {
+                        let [x, y, z] = g.position();
+                        Vec3::new(x, y, z)
+                    },
                     since_rest: since,
                     identity: (!mod_api::__private::mods().is_empty())
                         .then(|| (g.uuid, g.name.clone())),

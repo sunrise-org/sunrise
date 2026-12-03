@@ -147,38 +147,17 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         match self.native_entity_target(lp, entity) {
-            // The acting body: a guest's turn writes its flag back from the guest row, so the
-            // row (`Guest::sprinting`, what metadata publishes) is set with it.
-            Some(Target::Player) => {
-                let Some(player) = lp.common.pl.player.as_mut() else {
-                    return false;
-                };
-                if player.set_sprinting(sprinting).is_err() {
-                    return false;
-                }
-                if let (Some(&conn), Some(lan)) =
-                    (self.server.lan_guest_swaps.last(), self.server.lan.as_mut())
-                {
-                    lan.hub
-                        .update_guest(conn, |guest| guest.sprinting = sprinting);
-                }
-                true
-            }
-            // A parked guest: its row and, with it, the body's flag and speed modifier.
-            Some(Target::Guest(conn)) => self
-                .server
-                .lan
+            // The acting body is the guest's own, so metadata publishes the flag with it.
+            Some(Target::Player) => lp
+                .common
+                .pl
+                .player
                 .as_mut()
-                .and_then(|lan| {
-                    lan.hub.update_guest(conn, |guest| {
-                        let body = guest.motion.as_mut()?;
-                        body.set_sprinting(sprinting).ok()?;
-                        guest.sprinting = sprinting;
-                        Some(())
-                    })
-                })
-                .flatten()
-                .is_some(),
+                .is_some_and(|player| player.set_sprinting(sprinting).is_ok()),
+            // A parked guest: the body's flag and speed modifier.
+            Some(target @ Target::Guest(_)) => self
+                .player_motion_mut(lp, target)
+                .is_some_and(|(_, body)| body.set_sprinting(sprinting).is_ok()),
             Some(Target::Mob(id)) => lp
                 .common
                 .lv
@@ -439,18 +418,15 @@ impl crate::game::ServerGame<'_> {
                 }
                 None => false,
             },
-            Some(Target::Guest(conn)) => match self
-                .server
-                .lan
-                .as_mut()
-                .and_then(|lan| lan.hub.guests.motion_mut(conn))
-            {
-                Some(player) => {
-                    player.air = air;
-                    true
+            Some(target @ Target::Guest(_)) => {
+                match self.player_motion_mut(lp, target).map(|(_, body)| body) {
+                    Some(player) => {
+                        player.air = air;
+                        true
+                    }
+                    None => false,
                 }
-                None => false,
-            },
+            }
             Some(Target::Mob(id)) => match lp
                 .common
                 .lv
@@ -547,11 +523,9 @@ impl crate::game::ServerGame<'_> {
                 p.ticks_frozen = ticks;
                 true
             }),
-            Some(Target::Guest(conn)) => self
-                .server
-                .lan
-                .as_mut()
-                .and_then(|lan| lan.hub.guests.motion_mut(conn))
+            Some(target @ Target::Guest(_)) => self
+                .player_motion_mut(lp, target)
+                .map(|(_, body)| body)
                 .is_some_and(|p| {
                     p.ticks_frozen = ticks;
                     true

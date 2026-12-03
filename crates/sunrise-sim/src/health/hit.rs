@@ -122,7 +122,7 @@ enum LentBody<'a> {
         equipment: PlayerEquipment<'a>,
     },
     /// A guest not in place, read from its hub record: lent for its reads, not its random.
-    Parked(crate::lan::GuestView<'a>),
+    Parked(crate::lan::GuestRead<'a>),
 }
 /// `ServerPlayer.canHarmPlayer`: whether the player `attacker` may hurt the player `victim`
 /// (entity ids). Never while the `pvp` game rule is off (`isPvpAllowed`), then
@@ -188,14 +188,11 @@ impl<'a> HitLend<'a> {
     pub fn parked_guest(
         hub: Option<&'a crate::lan::hub::Hub>,
         conn: u32,
-        players: &'a impl crate::lan::PlayerRecords,
+        players: &'a impl crate::lan::PlayerBodies,
     ) -> Option<Self> {
         let row = hub?.guest(conn)?;
         Some(Self {
-            body: LentBody::Parked(crate::lan::GuestView {
-                row,
-                player: players.view(row.player)?,
-            }),
+            body: LentBody::Parked(crate::lan::GuestRead::of(row, players)?),
         })
     }
     fn id(&self) -> u32 {
@@ -233,9 +230,7 @@ impl<'a> HitLend<'a> {
                 equipment: *equipment,
                 attachments: None,
             }),
-            LentBody::Parked(guest) => {
-                LivingBody::Player(PlayerBody::of_record(guest.row, guest.player))
-            }
+            LentBody::Parked(guest) => LivingBody::Player(PlayerBody::of_record(*guest)),
         }
     }
     fn reborrow(&mut self) -> HitLend<'_> {
@@ -372,7 +367,7 @@ pub enum PlayerHealthRead<'a> {
     /// A parked guest's hub record: its stored health, and the absorption of its body, or the
     /// saved amount while it has none.
     Record {
-        health: &'a f32,
+        health: f32,
         body: Option<&'a PlayerHealth>,
         saved_absorption: &'a Option<f32>,
     },
@@ -412,19 +407,18 @@ impl<'a> PlayerBody<'a> {
     }
     /// A guest's body as its hub record keeps it while the guest is not in place: its stored
     /// health, the attributes of its body, its effects, stacks and attachments.
-    pub fn of_record(
-        g: &'a crate::lan::guest::Guest,
-        player: crate::lan::PlayerPartsRef<'a>,
-    ) -> Self {
+    pub fn of_record(guest: crate::lan::GuestRead<'a>) -> Self {
+        let (g, player) = (guest.row, guest.player);
+        let motion = guest.body.body.motion();
         Self {
             id: g.entity_id,
             uuid: Some(g.uuid),
             health: PlayerHealthRead::Record {
-                health: &g.health,
-                body: g.motion.as_deref().map(|m| &m.health),
-                saved_absorption: &g.saved_absorption,
+                health: guest.body.body.health(),
+                body: motion.map(|m| &m.health),
+                saved_absorption: &guest.body.carry.saved_absorption,
             },
-            attributes: g.motion.as_deref().map(|m| &m.attributes),
+            attributes: motion.map(|m| &m.attributes),
             effects: Some(&g.effects),
             equipment: player_equipment(
                 player.items.inventory,

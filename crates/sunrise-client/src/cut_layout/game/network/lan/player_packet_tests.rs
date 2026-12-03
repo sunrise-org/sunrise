@@ -22,7 +22,7 @@ use sunrise_protocol::{
 use sunrise_sim::lan::NetConfig;
 use sunrise_sim::lan::hub::HubConfig;
 use sunrise_sim::lan::{
-    Joined, Out, PlayerSender,
+    GuestRead, Joined, Out, PlayerSender,
     guest::{Guest, InboxItem},
 };
 use {
@@ -80,7 +80,11 @@ fn join(
     guest.placed = true;
     guest.loaded = loaded;
     guest.load_timeout = if loaded { 0 } else { 60 };
-    (guest.yaw, guest.pitch) = (17.0, -12.0);
+    {
+        let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+        body.seed(START);
+        (*body.yaw, *body.pitch) = (17.0, -12.0);
+    }
     let server = &mut game.server;
     server
         .lan
@@ -130,14 +134,39 @@ fn guest<'a>(game: &'a sunrise_gameplay::game::ServerGame<'_>, conn: u32) -> &'a
     game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap()
 }
 
-fn pose(guest: &Guest) -> Value {
-    let [x, y, z] = guest.position.map(f64::to_bits);
+fn read<'a>(game: &'a sunrise_gameplay::game::ServerGame<'_>, conn: u32) -> GuestRead<'a> {
+    let host = game.server.lan.as_ref().unwrap();
+    host.hub.guest_read(conn, &game.server.players).unwrap()
+}
+
+fn parts<'a>(
+    game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
+    conn: u32,
+) -> sunrise_sim::lan::BodyParts<'a> {
+    let key = guest(game, conn).player;
+    game.server.players.get_mut(key).unwrap().body_parts()
+}
+
+fn place(game: &mut sunrise_gameplay::game::ServerGame<'_>, conn: u32, at: [f64; 3]) {
+    let key = guest(game, conn).player;
+    let host = game.server.lan.as_mut().unwrap();
+    let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+    host.hub.update_guest(conn, |g| g.place(&mut body, at));
+}
+
+fn look(game: &mut sunrise_gameplay::game::ServerGame<'_>, conn: u32, yaw: f32, pitch: f32) {
+    let body = parts(game, conn);
+    (*body.yaw, *body.pitch) = (yaw, pitch);
+}
+
+fn pose(guest: GuestRead<'_>) -> Value {
+    let [x, y, z] = guest.body.body.position().map(f64::to_bits);
     json!([
         x,
         y,
         z,
-        guest.yaw.to_bits() as i32,
-        guest.pitch.to_bits() as i32
+        guest.body.yaw.to_bits() as i32,
+        guest.body.pitch.to_bits() as i32
     ])
 }
 
@@ -195,7 +224,7 @@ fn credits(
             flags: 1,
         })],
     );
-    rows.insert("141/credits_pose".into(), pose(guest(game, 7)));
+    rows.insert("141/credits_pose".into(), pose(read(game, 7)));
     witness(
         rows,
         "141/credits_idle_credit",
@@ -271,11 +300,11 @@ fn use_item(
             .unwrap()
             .hub
             .update_guest(VIEWER, |g| {
-                (g.yaw, g.pitch) = (17.0, -12.0);
                 g.last_action_tick = 0;
                 g.ack_up_to.set(-1);
                 g.game_mode = if kind == "spectator" { 3 } else { 0 };
             });
+        look(game, VIEWER, 17.0, -12.0);
         let host = game.server.lan.as_ref().unwrap();
         game.server
             .players
@@ -299,7 +328,7 @@ fn use_item(
                 pitch: -485.0,
             })],
         );
-        let g = guest(game, VIEWER);
+        let g = read(game, VIEWER);
         let offhand = &game
             .server
             .players
@@ -307,8 +336,8 @@ fn use_item(
         rows.insert(
             format!("142/{kind}"),
             json!([
-                g.yaw.to_bits() as i32,
-                g.pitch.to_bits() as i32,
+                g.body.yaw.to_bits() as i32,
+                g.body.pitch.to_bits() as i32,
                 offhand
                     .unwrap()
                     .common
@@ -352,7 +381,7 @@ fn interact(
         packet_tick(game, lp, VIEWER, [input(!shift), interact(-1, shift)]);
         rows.insert(
             format!("143/missing_{shift}"),
-            json!(guest(game, VIEWER).sneaking),
+            json!(read(game, VIEWER).body.presence.sneaking),
         );
     }
     for (conn, shift) in [(3, true), (4, false)] {
@@ -367,10 +396,13 @@ fn interact(
         );
         rows.insert(
             format!("143/boat_{shift}"),
-            json!(guest(game, conn).vehicle == Some(boat)),
+            json!(read(game, conn).body.vehicle == Some(boat)),
         );
         if !shift {
-            rows.insert("143/next_input".into(), json!(guest(game, conn).sneaking));
+            rows.insert(
+                "143/next_input".into(),
+                json!(read(game, conn).body.presence.sneaking),
+            );
         }
     }
 }
@@ -385,12 +417,10 @@ fn spectate(
     let _peer = join(game, lp, 2, true);
     let host = game.server.lan.as_mut().unwrap();
     host.hub.update_guest(VIEWER, |g| g.game_mode = 3);
-    host.hub.update_guest(2, |g| {
-        g.place([10.5, 104.0, 7.5]);
-        (g.yaw, g.pitch) = (-35.0, 20.0);
-    });
+    place(game, 2, [10.5, 104.0, 7.5]);
+    look(game, 2, -35.0, 20.0);
     packet_tick(game, lp, VIEWER, [shoot(2)]);
-    rows.insert("144/player".into(), pose(guest(game, VIEWER)));
+    rows.insert("144/player".into(), pose(read(game, VIEWER)));
     receive(rx);
     packet_tick(game, lp, VIEWER, [shoot((1u128 << 64) | 1)]);
     rows.insert(
@@ -408,17 +438,10 @@ fn spectate(
         let i = game.guest_index(VIEWER).unwrap();
         if active {
             game.guest_set_camera(lp, i, Some(boat as i32));
-            assert!(guest(game, VIEWER).watching);
+            assert!(read(game, VIEWER).body.presence.watching);
         }
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .update_guest(VIEWER, |g| {
-                g.place(START);
-                g.vehicle = Some(boat);
-            });
+        place(game, VIEWER, START);
+        *parts(game, VIEWER).vehicle = Some(boat);
         game.as_player(lp, VIEWER, |_g, lp| {
             let body = lp.common.pl.player.as_mut().unwrap();
             body.fall_distance = 7.25;
@@ -427,8 +450,8 @@ fn spectate(
         guest(game, VIEWER).sender.flush();
         receive(rx);
         packet_tick(game, lp, VIEWER, [shoot(2)]);
-        let viewer = guest(game, VIEWER);
-        let body = viewer.motion.as_ref().unwrap();
+        let viewer = read(game, VIEWER);
+        let body = viewer.body.body.motion().unwrap();
         let packets: Vec<_> = receive(rx)
             .iter()
             .filter_map(|p| match p {
@@ -450,11 +473,12 @@ fn spectate(
             &format!("144/same_level_{active}"),
             json!([
                 packets,
-                viewer.vehicle.is_none(),
-                !viewer.watching && !game.server.cmds.0.guest_cameras.contains_key(&VIEWER),
+                viewer.body.vehicle.is_none(),
+                !viewer.body.presence.watching
+                    && !game.server.cmds.0.guest_cameras.contains_key(&VIEWER),
                 body.fall_distance.to_bits() as i64,
                 vector_bits(body.velocity),
-                viewer.first_good == viewer.position,
+                viewer.first_good == viewer.body.body.position(),
             ]),
             json!([
                 expected_packets,
@@ -478,7 +502,7 @@ fn spectate(
         )));
         game.enter_level(lp, from).unwrap();
         packet_tick(game, lp, VIEWER, [shoot(word)]);
-        let viewer = guest(game, VIEWER);
+        let viewer = read(game, VIEWER);
         rows.insert(format!("144/stand_{name}"), pose(viewer));
         rows.insert(
             format!("144/level_{name}"),
@@ -504,7 +528,7 @@ fn spectate(
         assert!(game.as_console(lp, |g, lp| g.run_command(lp, command)));
         game.enter_level(lp, from).unwrap();
         packet_tick(game, lp, VIEWER, [shoot(word)]);
-        rows.insert(format!("144/{name}"), pose(guest(game, VIEWER)));
+        rows.insert(format!("144/{name}"), pose(read(game, VIEWER)));
     }
 
     receive(rx);
@@ -610,7 +634,7 @@ fn spectate(
                 transitions,
                 corrections,
                 guest(game, VIEWER).dimension,
-                pose(guest(game, VIEWER))
+                pose(read(game, VIEWER))
             ]),
             json!([
                 expected_levels,
@@ -641,7 +665,7 @@ fn vehicle_packet() -> S {
     })
 }
 
-fn correction_sample(packets: &[C], guest: &Guest) -> Value {
+fn correction_sample(packets: &[C], guest: GuestRead<'_>) -> Value {
     let corrections: Vec<_> = packets
         .iter()
         .filter_map(|p| match p {
@@ -656,8 +680,8 @@ fn correction_sample(packets: &[C], guest: &Guest) -> Value {
         .collect();
     json!([
         corrections,
-        guest.yaw.to_bits() as i32,
-        guest.pitch.to_bits() as i32,
+        guest.body.yaw.to_bits() as i32,
+        guest.body.pitch.to_bits() as i32,
         guest.awaiting_teleport.map(|(id, _)| id),
     ])
 }
@@ -679,7 +703,7 @@ fn resend(
             .as_mut()
             .unwrap()
             .hub
-            .teleport(i, Some(START));
+            .teleport(i, Some(START), &mut game.server.players);
         for elapsed in 1..=22 {
             let mut packet = None;
             if elapsed >= 19 {
@@ -713,7 +737,7 @@ fn resend(
                 witness(
                     rows,
                     &format!("145/{route}_{elapsed}"),
-                    correction_sample(&packets, guest(game, conn)),
+                    correction_sample(&packets, read(game, conn)),
                     json!([sent, yaw, pitch, if resends { 2 } else { 1 }]),
                 );
             }
@@ -728,9 +752,9 @@ fn resend(
         let yaw: f32 = if conn == 24 { 17.0 } else { 270.0 };
         let pitch = -12.0_f32;
         let i = game.guest_index(conn).unwrap();
+        *parts(game, conn).yaw = yaw;
         let hub = &mut game.server.lan.as_mut().unwrap().hub;
-        hub.guests.update(i, |g| g.yaw = yaw);
-        hub.teleport(i, Some(START));
+        hub.teleport(i, Some(START), &mut game.server.players);
         for _ in 0..20 {
             packet_tick(game, lp, conn, []);
         }
@@ -760,7 +784,7 @@ fn resend(
         witness(
             rows,
             &format!("145/{kind}"),
-            correction_sample(&receive(&rx), guest(game, conn)),
+            correction_sample(&receive(&rx), read(game, conn)),
             json!([
                 [[2, yaw.to_bits() as i32, pitch.to_bits() as i32, [0, 0, 0]]],
                 now.to_bits() as i32,

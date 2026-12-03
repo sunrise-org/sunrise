@@ -14,9 +14,14 @@ use sunrise_level::{
 };
 use sunrise_protocol::packets::play::{ContainerButtonClick, ContainerClick, Serverbound};
 use sunrise_sim::lan::{
-    GuestView,
+    GuestRead, PlayerBodies as _,
     menu::{Menu, Slots, VEHICLE_KEY_Y, asks_still_valid},
 };
+
+fn guest_position(game: &crate::game::ServerGame<'_>) -> [f64; 3] {
+    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+    game.server.players.body_view(key).unwrap().body.position()
+}
 
 /// What the part answers, and how often it was asked.
 static KEEP: AtomicBool = AtomicBool::new(true);
@@ -85,7 +90,7 @@ fn a_mod_menu_part_decides_whether_its_menu_stays_open() {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let eye = game.server.lan.as_ref().unwrap().hub.guests[0].position;
+                let eye = guest_position(game);
                 // 20 blocks from the guest: past reach + 4, so vanilla closes it.
                 let far = (eye[0] as i32, eye[1] as i32, eye[2] as i32 + 20);
                 let beside = (far.0 + 1, far.1, far.2);
@@ -221,13 +226,8 @@ fn a_mod_menu_part_decides_whether_its_menu_stays_open() {
                 assert!(asked() > before);
 
                 // An always-true part doesn't hold it past death and respawn, or a disconnect.
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| guest.dead = true);
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                game.server.players.body_parts(key).unwrap().death.dead = true;
                 game.guest_respawn(lp, 12);
                 assert!(!is_open(game));
                 open(game, lp, Slots::Block(far), true);
@@ -274,10 +274,7 @@ fn a_mod_menu_part_decides_whether_its_menu_stays_open() {
                 assert!(menu.still_valid(
                     &host.hub.loop_context,
                     &lp.common.lv.world,
-                    GuestView {
-                        row,
-                        player: game.server.players.get(row.player).unwrap().view(),
-                    }
+                    GuestRead::of(row, &game.server.players).unwrap()
                 ));
                 assert_eq!(asked(), before);
             })
@@ -506,7 +503,7 @@ fn acting_guest_container_validity_uses_the_loaned_block_reach() {
                         .unwrap();
 
                     let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
-                    assert!(guest.motion.is_none());
+                    assert!(lp.common.pl.player.is_some());
                     assert_eq!(game.container_menu_valid(lp, guest), valid, "reach {reach}");
                 })
                 .expect("guest turn entered");
@@ -601,7 +598,7 @@ fn acting_guest_mod_menu_validity_uses_the_live_opening_hand_and_eye() {
 
                                 let guest =
                                     game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
-                                assert!(guest.motion.is_none());
+                                assert!(lp.common.pl.player.is_some());
                                 assert!(
                                     game.container_menu_valid(lp, guest),
                                     "{hand:?} holds the opener"
@@ -653,7 +650,7 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                    let guest_pos = game.server.lan.as_ref().unwrap().hub.guests[0].position;
+                    let guest_pos = guest_position(game);
                     let pos = (
                         guest_pos[0] as i32,
                         guest_pos[1] as i32,

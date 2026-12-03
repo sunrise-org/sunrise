@@ -1,6 +1,8 @@
 use super::*;
+use crate::game::server_side::players::{ServerPlayersRef, turn_body_parts, turn_body_view};
 use crate::game::server_side::{Players, ServerPlayers, ServerTurn};
 use sunrise_sim::lan::guest::Guest;
+use sunrise_sim::lan::{GuestRead, HealthApply, PlayerBodies as _};
 
 /// The record of the player the acting turn put aside: the actor's, or the console's.
 fn outer_of(players: &mut Players) -> &mut PlayerRecord {
@@ -91,7 +93,7 @@ fn rotate_progress(way: Way, lp: &mut ServerTurn, outer: &mut PlayerRecord, g: &
     );
 }
 
-/// The outer player's body and row-held state back from its roster row, when it is a guest.
+/// The outer player's row-held state back from its roster row, when it is a guest.
 fn resume_outer_row(
     host: &mut LanHost,
     players: &mut Players,
@@ -100,9 +102,7 @@ fn resume_outer_row(
 ) {
     if let Some(ai) = outer_conn.and_then(|a| host.hub.guests.connection_index(a)) {
         host.hub.guests.update(ai, |ga| {
-            let outer = outer_of(players);
-            outer.common.player = ga.motion.take();
-            swap_rested_fields(outer, level, ga);
+            swap_rested_fields(outer_of(players), level, ga);
         });
     }
 }
@@ -152,11 +152,41 @@ enum Setup {
     Mounted,
     Effected,
     OuterOut,
-    Embodied,
     Booked,
     OuterLoaned,
     Settled,
     Acting,
+}
+
+/// What a guest's body held when its turn began; the resting body goes back to it at exit.
+struct TurnBaseline {
+    position: [f64; 3],
+    on_ground: bool,
+    yaw: f32,
+    pitch: f32,
+    sprinting: bool,
+    vehicle: Option<u32>,
+}
+
+impl TurnBaseline {
+    fn of(lp: &ServerTurn) -> Self {
+        let body = turn_body_view(&lp.common.pl, &lp.pl).body;
+        Self {
+            position: body.position(),
+            on_ground: body.on_ground(),
+            yaw: lp.common.pl.yaw,
+            pitch: lp.common.pl.pitch,
+            sprinting: body.sprinting(),
+            vehicle: lp.common.pl.riding,
+        }
+    }
+
+    /// The body's position and ground flag go back to the baseline's.
+    fn restore(&self, body: &mut PlayerMotion) {
+        let [x, y, z] = self.position;
+        body.position = Vec3::new(x, y, z);
+        body.ground.on_ground = self.on_ground;
+    }
 }
 
 #[cfg(test)]
@@ -263,6 +293,7 @@ impl crate::game::ServerGame<'_> {
             .guests
             .iter()
             .find(|g| g.entity_id as u32 == id)
+            .and_then(|g| GuestRead::of(g, &self.server.players))
             .map(CombatPlayer::Parked)
     }
     /// How far out an open turn has put the guest `conn` aside: the outer player of the
@@ -312,20 +343,9 @@ impl crate::game::ServerGame<'_> {
                 .by_conn_mut(self.server.lan.as_ref()?, conn?),
         }
     }
-    /// The body of the player suspended `depth` turns out: in its hub row for a guest, in
-    /// its boxes for the host or console.
+    /// The body of the player suspended `depth` turns out, in its boxes.
     pub(in crate::game) fn outer_body(&self, depth: usize) -> Option<&PlayerMotion> {
-        match depth.checked_sub(1) {
-            None => self.outer_boxes(0)?.common.player.as_deref(),
-            Some(out) => self
-                .server
-                .lan
-                .as_ref()?
-                .hub
-                .guest(*self.server.lan_guest_swaps.get(out)?)?
-                .motion
-                .as_deref(),
-        }
+        self.outer_boxes(depth)?.common.player.as_deref()
     }
     /// The guest whose hub row holds the effects, advancements and recipes of the player suspended `depth` turns out.
     pub(in crate::game) fn outer_items_conn(&self, depth: usize) -> Option<u32> {
@@ -354,11 +374,16 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let conns: Vec<u32> = host
             .hub
             .guests
             .iter()
-            .filter(|g| host.hub.here(g) && g.loaded && !g.dead)
+            .filter(|g| {
+                host.hub.here(g)
+                    && g.loaded
+                    && players.body_view(g.player).is_some_and(|b| !b.death.dead)
+            })
             .map(|g| g.conn)
             .collect();
         for conn in conns {
@@ -410,32 +435,43 @@ impl crate::game::ServerGame<'_> {
         if self.server.lan_guest_swaps.contains(&conn) {
             return Err(TurnRefused::Nested);
         }
-        let other_boxes =
-            lp.pl
-                .lan_building_boxes
-                .0
-                .for_turn(conn, Some(outer_body), building_players(host));
-        let fresh = host.hub.guests[i].motion.is_none();
-        let loaded_cooldown = (fresh && host.hub.guests[i].loaded_body.is_some()).then(|| {
-            host.hub.guests[i]
-                .saved
-                .as_ref()
-                .and_then(|tag| sunrise_sim::save::number(tag.get("PortalCooldown")))
-                .unwrap_or(0) as i32
-        });
-        if fresh {
-            host.hub.guests.update(i, |guest| {
-                super::guest_body::initialize(self.common.motion, guest)
+        let other_boxes = lp.pl.lan_building_boxes.0.for_turn(
+            conn,
+            Some(outer_body),
+            building_players(
+                host,
+                &crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                ),
+            ),
+        );
+        let player_key = host.hub.guests[i].player;
+        let at_rest = self.server.players.body_view(player_key);
+        let fresh = at_rest.is_some_and(|b| b.body.motion().is_none());
+        let loaded_cooldown = (fresh && at_rest.is_some_and(|b| b.carry.loaded_body.is_some()))
+            .then(|| {
+                host.hub.guests[i]
+                    .saved
+                    .as_ref()
+                    .and_then(|tag| sunrise_sim::save::number(tag.get("PortalCooldown")))
+                    .unwrap_or(0) as i32
             });
+        if fresh && let Some(mut body) = self.server.players.body_parts(player_key) {
+            super::guest_body::initialize(self.common.motion, &host.hub.guests[i], &mut body);
         }
         // Refusal must leave canonical records and loan state untouched.
-        let Some(motion) = host.hub.guests.update(i, |g| g.motion.take()) else {
+        if self
+            .server
+            .players
+            .body_view(player_key)
+            .is_none_or(|b| b.body.motion().is_none())
+        {
             return Err(TurnRefused::Gone);
-        };
-        let player_key = host.hub.guests[i].player;
+        }
         let outer_conn = lp.pl.lan_acting;
         let Ok(ticket) = self.server.players.enter(player_key, lp) else {
-            host.hub.guests.update(i, |g| g.motion = Some(motion));
             return Err(TurnRefused::Gone);
         };
         self.server.lan_guest_swaps.push(conn);
@@ -455,9 +491,9 @@ impl crate::game::ServerGame<'_> {
             )
         };
         let level_spawn = self.common.level.spawn;
-        // Each stage the setup reaches is undone, last first, if it unwinds; the body waits in `body` until it is placed.
+        // Each stage the setup reaches is undone, last first, if it unwinds.
         let mut stage = Setup::Lent;
-        let mut body = Some(motion);
+        let mut baseline = None;
         let mut projection = None;
         let region = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let Some(host) = self.server.lan.as_mut() else {
@@ -478,7 +514,6 @@ impl crate::game::ServerGame<'_> {
                 Some(ai) => host.hub.guests.update(ai, |ga| {
                     let outer = outer_of(&mut self.server.players);
                     swap_rested_fields(outer, &mut self.common.level, ga);
-                    ga.motion = outer.common.player.take();
                 }),
                 None => debug_assert!(outer_conn.is_none(), "an acting guest is in the hub"),
             }
@@ -525,40 +560,37 @@ impl crate::game::ServerGame<'_> {
             });
             reach(&mut stage, Setup::Effected);
             let g = &host.hub.guests[i];
-            let motion = body
-                .as_mut()
-                .expect("the setup holds the body until it places it");
-            motion.position = Vec3::new(g.position[0], g.position[1], g.position[2]);
-            motion.entity_id = g.entity_id;
-            motion.ground.on_ground = g.on_ground;
-            motion.yaw = g.yaw;
-            motion.pitch = g.pitch;
-            motion.sprinting = g.sprinting;
+            let (yaw, pitch) = (lp.common.pl.yaw, lp.common.pl.pitch);
             let abilities = g.abilities;
             let spectator = g.spectator();
+            // `ServerPlayer.isInvulnerableTo`'s connection term, as of now.
+            let client_loaded = g.client_loaded(turn_body_view(&lp.common.pl, &lp.pl));
+            let motion = lp
+                .common
+                .pl
+                .player
+                .as_mut()
+                .expect("a guest takes its turn with a body");
+            motion.entity_id = g.entity_id;
+            motion.yaw = yaw;
+            motion.pitch = pitch;
             motion.spectator = spectator;
             motion.local_spectator = spectator;
             motion.may_fly = abilities.may_fly;
             motion.flying = abilities.flying;
             motion.flying_speed = abilities.flying_speed;
-            // FireworkRocketItem.use boosts only a gliding player.
-            motion.fall_flying = g.fall_flying;
             // A player frozen for a hand-over must keep its saved record unchanged.
             motion.invulnerable = abilities.invulnerable || g.handover.is_some();
-            // `ServerPlayer.isInvulnerableTo`'s connection term, as of now.
-            motion.client_loaded = g.client_loaded();
+            motion.client_loaded = client_loaded;
             // The mods' collision exclusions are the guest's (#3717).
             motion
                 .collision_exclusions
-                .clone_from(&g.collision_exclusions);
-            // The guest mirrors the body's last health. Do not run a health
-            // setter just for taking the body on loan: a pending max-health
-            // change has not reached LivingEntity.onAttributeUpdated yet.
-            if motion.health.health().to_bits() != g.health.to_bits() {
-                motion.set_loaded_health(g.health);
-            }
-            motion.health.food.food = g.food;
-            motion.health.food.saturation = g.saturation;
+                .clone_from(&lp.pl.presence.collision_exclusions);
+            // A pending max-health change has not reached onAttributeUpdated, so only a differing health is set.
+            turn_body_parts(&mut lp.common.pl, &mut lp.pl)
+                .body
+                .settle(HealthApply::IfChanged);
+            baseline = Some(TurnBaseline::of(lp));
             match outer_conn {
                 Some(acting) => {
                     if let Some(guest) = host.hub.guest(acting) {
@@ -568,12 +600,9 @@ impl crate::game::ServerGame<'_> {
                 None => self.common.resident_entities.local_player.extract(),
             }
             reach(&mut stage, Setup::OuterOut);
-            lp.common.pl.player = body.take();
-            reach(&mut stage, Setup::Embodied);
-            lp.common.pl.eye = g.eye_height() as f32;
-            lp.common.pl.yaw = g.yaw;
-            lp.common.pl.pitch = g.pitch;
             let g = &host.hub.guests[i];
+            let eye = g.eye_height(turn_body_view(&lp.common.pl, &lp.pl));
+            lp.common.pl.eye = eye as f32;
             lp.pl.acting_abilities = Some(g.abilities);
             // Until the reach is worked out below, the turn sees the outer player's.
             (lp.common.pl.entity_reach, lp.common.pl.block_reach) = outer_reach;
@@ -593,7 +622,8 @@ impl crate::game::ServerGame<'_> {
             lp.common.pl.player_score = g.score;
             // The host's held keys stay theirs: the guest holds only sneak, and a
             // screen the guest opens (`keys.clear()`) leaves the host walking.
-            let (sneaking, sprinting, guest_vehicle) = (g.sneaking, g.sprinting, g.vehicle);
+            let sneaking = lp.pl.presence.sneaking;
+            let sprinting = turn_body_view(&lp.common.pl, &lp.pl).body.sprinting();
             // The window's screens are the host's: a sign, book, command block or
             // mount menu the guest's action opens is not drawn over the host's
             // world (#687). The guest's client opens its own.
@@ -617,13 +647,10 @@ impl crate::game::ServerGame<'_> {
                     sprint: sprinting,
                 },
             );
-            // The guest's vehicle (Entity.vehicle) for its turn.
-            lp.common.pl.riding = guest_vehicle;
-            // `Entity.isPassenger()` for that turn, from the same vehicle: the
-            // guest's body keeps no swim (`Entity.updateSwimming` needs it false).
-            // Taken from `g.vehicle` each turn, so boarding and getting out land.
+            // `Entity.isPassenger()` from the guest's vehicle: its body keeps no swim (`Entity.updateSwimming`).
+            let passenger = lp.common.pl.riding.is_some();
             if let Some(p) = lp.common.pl.player.as_mut() {
-                p.is_passenger = guest_vehicle.is_some();
+                p.is_passenger = passenger;
             }
             // Entity.collide: the guest's body collides with the level's world
             // border too, as it is this turn (it moves with /worldborder).
@@ -659,8 +686,6 @@ impl crate::game::ServerGame<'_> {
             outer_of(&mut self.server.players).common.hook.begin_loan();
             reach(&mut stage, Setup::OuterLoaned);
             lp.common.pl.adv_loaded = true;
-            let [x, y, z] = g.known_movement;
-            lp.pl.known_movement = Vec3::new(x, y, z);
             lp.pl.lan_acting = Some(conn);
             lp.pl.lan_acting_permission = Some(g.permission);
             lp.pl.lan_acting_entity = Some(g.entity_id as u32);
@@ -712,26 +737,26 @@ impl crate::game::ServerGame<'_> {
                 host.hub.guests[i].residency.extract();
                 lp.common.pl.hook.begin_loan();
             }
+            if let Some(base) = &baseline
+                && let Some(m) = lp.common.pl.player.as_mut()
+            {
+                base.restore(m);
+            }
+            // A body this turn made starts over on the retry, so its first-body setup runs again.
+            if fresh {
+                turn_body_parts(&mut lp.common.pl, &mut lp.pl).body.take();
+            }
             host.hub.guests.update(i, |g| {
                 let outer = outer_of(&mut self.server.players);
                 if stage >= Setup::Booked {
                     rotate_progress(Way::Out, lp, outer, g);
                     swap_book(&mut self.common.level, g);
                 }
-                g.motion = if stage >= Setup::Embodied {
-                    lp.common.pl.player.take()
-                } else {
-                    body.take()
-                };
                 if stage >= Setup::Effected {
                     rotate_effects(Way::Out, lp, outer, g);
                 }
                 if stage >= Setup::Attached {
                     g.attachments = std::mem::take(&mut lp.common.pl.player_attachments);
-                }
-                // A body this turn made starts over on the retry, so its first-body setup runs again.
-                if fresh {
-                    g.motion = None;
                 }
             });
             if stage >= Setup::Mounted {
@@ -815,21 +840,17 @@ impl crate::game::ServerGame<'_> {
                     self.record_combat(lp, &turn_events);
                     self.wear_armor(lp, &turn_events);
                 }
-                // The mods hear the food level the turn changed (eating, hunger,
-                // starving...), once for the change it made as a whole, with the
-                // guest's state still swapped in; they may change or undo it before it
-                // reaches the guest.
-                let now = lp.common.pl.player.as_ref().map(|p| p.health.food.food);
-                let food = self
-                    .server
-                    .lan
-                    .as_ref()
-                    .and_then(|host| host.hub.guests.get(i))
-                    .filter(|g| now.is_some_and(|now| g.food != now))
-                    .map(|g| (g.uuid, g.name.clone(), g.food, g.saturation));
-                if let Some(now) = now
-                    && let Some((uuid, name, from, saturation)) = food
+                // The mods hear the food level the turn changed, once, with the guest's state swapped in; they may change or undo it.
+                if let Some(now) = lp.common.pl.player.as_ref().map(|p| p.health.food.food)
+                    && now != lp.pl.food_heard.0
+                    && let Some((uuid, name)) = self
+                        .server
+                        .lan
+                        .as_ref()
+                        .and_then(|host| host.hub.guests.get(i))
+                        .map(|g| (g.uuid, g.name.clone()))
                 {
+                    let (from, saturation) = lp.pl.food_heard;
                     let (mut to, mut cancel) = (now, false);
                     self.native_food_level_changed(lp, uuid, &name, from, &mut to, &mut cancel);
                     if let Some(p) = lp.common.pl.player.as_mut() {
@@ -861,6 +882,10 @@ impl crate::game::ServerGame<'_> {
         let panic = callbacks.err();
         if panic.is_some() {
             self.record_open_turns();
+        }
+        // What the mods heard, or a setter wrote silently, is what the turn ends with, faulted or not.
+        if let Some(p) = lp.common.pl.player.as_ref() {
+            lp.pl.food_heard = (p.health.food.food, p.health.food.saturation);
         }
         lp.pl.guest_player_sounds.clear();
         lp.pl.guest_block_sounds.clear();
@@ -944,11 +969,12 @@ impl crate::game::ServerGame<'_> {
         let turn_abilities = lp.pl.acting_abilities.take();
         // ServerPlayer.removeVehicle: the player who got out hears who still rides the vehicle,
         // in their order (`ClientboundSetPassengersPacket(oldVehicle)`), not an empty list.
+        let baseline = baseline.expect("a turn that ran its action captured its baseline");
         let leaving = self.server.lan.as_ref().and_then(|h| {
-            let g = &h.hub.guests[i];
-            g.vehicle
+            baseline
+                .vehicle
                 .filter(|_| guest_vehicle.is_none())
-                .map(|v| (v, g.entity_id as u32))
+                .map(|v| (v, h.hub.guests[i].entity_id as u32))
         });
         let aboard = match leaving {
             None => Ok(Vec::new()),
@@ -983,18 +1009,15 @@ impl crate::game::ServerGame<'_> {
             Position([f64; 3]),
             Rider([f64; 3], [bool; 3]),
         }
-        let released_vehicle = host.hub.guests[i]
-            .vehicle
-            .filter(|id| Some(*id) != guest_vehicle);
+        let released_vehicle = baseline.vehicle.filter(|id| Some(*id) != guest_vehicle);
         let (stat_events, name, teleport) = host.hub.guests.update(i, |g| {
             let outer = outer_of(&mut self.server.players);
             let mut teleport = None;
             g.attachments = std::mem::take(&mut lp.common.pl.player_attachments);
-            let left_vehicle = g.vehicle.filter(|_| guest_vehicle.is_none());
+            let left_vehicle = baseline.vehicle.filter(|_| guest_vehicle.is_none());
             if guest_vehicle.is_none() {
                 g.vehicle_good = None;
             }
-            g.vehicle = guest_vehicle;
             let fell_asleep = bed.is_some() && g.bed.is_none();
             (g.bed, g.sleep_timer, g.spawn) = (bed, guest_sleep_timer, guest_spawn);
             g.respawn_elsewhere = RespawnConfig::kept(g.respawn_elsewhere.take(), guest_respawn);
@@ -1016,35 +1039,22 @@ impl crate::game::ServerGame<'_> {
             // A teleport with a rotation (commands) turns the guest. `/rotate`
             // (ServerPlayer.forceSetRotation) sends the rotation alone, rider or not.
             let forced = std::mem::take(&mut self.server.rotation_forced);
-            let turned = !forced && [lp.common.pl.yaw, lp.common.pl.pitch] != [g.yaw, g.pitch];
-            [g.yaw, g.pitch] = [lp.common.pl.yaw, lp.common.pl.pitch];
+            let (yaw, pitch) = (lp.common.pl.yaw, lp.common.pl.pitch);
+            let turned = !forced && [yaw, pitch] != [baseline.yaw, baseline.pitch];
             if forced {
                 g.send(&C::PlayerRotation(play::PlayerRotation {
-                    yaw: g.yaw,
+                    yaw,
                     relative_yaw: false,
-                    pitch: g.pitch,
+                    pitch,
                     relative_pitch: false,
                 }));
             }
-            if let Some(mut m) = lp.common.pl.player.take() {
-                // Travel can end a glide on a climbable before the next action.
-                g.fall_flying = m.fall_flying;
-                g.health = m.health.health();
-                g.food = m.health.food.food;
-                g.saturation = m.health.food.saturation;
+            if let Some(m) = lp.common.pl.player.as_mut() {
                 // A teleport (commands, a pearl) moves the guest; a pearl's is
                 // sent even to where they stand (ServerPlayer.teleport).
                 let at = [m.position.x, m.position.y, m.position.z];
-                // A hit with extra knockback stopped the guest's sprint
-                // (Player.causeExtraKnockback's setSprinting(false)).
-                if !m.sprinting {
-                    g.sprinting = false;
-                }
-                m.sprinting = false;
-                // The acting body's glide flag is authoritative for this turn.
-                // In a nested turn this is the inner guest, never the suspended
-                // outer actor whose body the swap restores above.
-                g.fall_flying = m.fall_flying;
+                // A hit with extra knockback stopped the sprint (Player.causeExtraKnockback's setSprinting(false)).
+                m.sprinting = baseline.sprinting && m.sprinting;
                 // ServerPlayer.indicateDamage: the hit's direction to the player.
                 if let Some(yaw) = m.health.indicated_dir.take() {
                     g.send(&C::HurtAnimation(play::HurtAnimation {
@@ -1055,8 +1065,9 @@ impl crate::game::ServerGame<'_> {
                 let teleported = std::mem::take(&mut m.teleported);
                 let teleported_delta = m.teleported_delta;
                 m.teleported_delta = [false; 3];
-                let moved: f64 = (0..3).map(|k| (at[k] - g.position[k]).powi(2)).sum();
-                g.motion = Some(m);
+                let moved: f64 = (0..3).map(|k| (at[k] - baseline.position[k]).powi(2)).sum();
+                // The resting body stays where the turn began; the hub's teleport moves it.
+                baseline.restore(m);
                 // The pearl and the bed took the rider out of its vehicle at their
                 // source (`stop_riding`), so `left_vehicle` already says so.
                 // ServerPlayer.dismountTo: the client hears it is out of the
@@ -1069,7 +1080,7 @@ impl crate::game::ServerGame<'_> {
                         passengers: still_aboard.clone(),
                     }));
                 }
-                if g.vehicle.is_none() && (moved > 0.0001 || turned || teleported) {
+                if guest_vehicle.is_none() && (moved > 0.0001 || turned || teleported) {
                     // A command's teleport carries its relative axes as the
                     // packet's DELTA flags; any other move is absolute.
                     if teleported {
@@ -1085,7 +1096,7 @@ impl crate::game::ServerGame<'_> {
             }
             (stat_events, name, teleport)
         });
-        // The outer player comes back: its body from its row, then its boxes into the game's place.
+        // The outer player comes back: its row-held state, then its boxes into the game's place.
         resume_outer_row(
             host,
             &mut self.server.players,
@@ -1133,11 +1144,15 @@ impl crate::game::ServerGame<'_> {
             let Some(host) = self.server.lan.as_mut() else {
                 unreachable!("LanHost dropped inside a guest turn; closes are deferred");
             };
+            let mut players =
+                ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
             match teleport {
-                Some(TurnTeleport::Command(at, delta)) => host.hub.teleport_command(i, at, delta),
-                Some(TurnTeleport::Position(at)) => host.hub.teleport(i, Some(at)),
+                Some(TurnTeleport::Command(at, delta)) => {
+                    host.hub.teleport_command(i, at, delta, &mut players)
+                }
+                Some(TurnTeleport::Position(at)) => host.hub.teleport(i, Some(at), &mut players),
                 Some(TurnTeleport::Rider(at, delta)) => {
-                    host.hub.teleport_rider(i, at, delta, false)
+                    host.hub.teleport_rider(i, at, delta, false, &mut players)
                 }
                 None => {}
             }
@@ -1149,6 +1164,7 @@ impl crate::game::ServerGame<'_> {
                     new_mode,
                     &lp.common.lv.world,
                     Some(self.common.collision),
+                    &mut players,
                 );
             }
             // The turn's previous mode as `Game::set_mode` kept it: the mode left by its last change.
@@ -1162,7 +1178,12 @@ impl crate::game::ServerGame<'_> {
                     g.send(&g.abilities_packet());
                 }
             });
-            let ended_digging = host.hub.guests[i].dead && guest_digging;
+            let guest_dead = self
+                .server
+                .players
+                .body_view(player_key)
+                .is_some_and(|b| b.death.dead);
+            let ended_digging = guest_dead && guest_digging;
             if let Some(vehicle) = released_vehicle {
                 self.release_removed_vehicle(lp, vehicle);
             }
@@ -1208,15 +1229,30 @@ impl crate::game::ServerGame<'_> {
             // The turn's teleports are in the hub now: the mods hear them.
             self.flush_teleport_notes(lp);
             if let Some(host) = self.server.lan.as_ref() {
-                refresh_building_player(host, conn);
+                refresh_building_player(
+                    host,
+                    conn,
+                    &crate::game::server_side::players::ServerPlayersRef::new(
+                        &self.server.players,
+                        &lp.common.pl,
+                        &lp.pl,
+                    ),
+                );
             }
             // An inner turn can move, kill, or change the mode of a hub-owned body.
             if let (Some(actor), Some(host)) = (lp.pl.lan_acting, self.server.lan.as_ref()) {
-                lp.pl.lan_building_boxes.0 =
-                    lp.pl
-                        .lan_building_boxes
-                        .0
-                        .for_turn(actor, None, building_players(host));
+                lp.pl.lan_building_boxes.0 = lp.pl.lan_building_boxes.0.for_turn(
+                    actor,
+                    None,
+                    building_players(
+                        host,
+                        &crate::game::server_side::players::ServerPlayersRef::new(
+                            &self.server.players,
+                            &lp.common.pl,
+                            &lp.pl,
+                        ),
+                    ),
+                );
             }
         }));
         let post_fault = post.err();
@@ -1277,16 +1313,13 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Some(CombatPlayer::Parked(guest)) => {
-                let conn = guest.conn;
-                if let Some(host) = self.server.lan.as_mut() {
-                    host.hub.update_guest(conn, |guest| {
-                        if let Some(body) = guest.motion.as_mut() {
-                            body.health.last_hurt_mob =
-                                target.map(|id| (id, body.health.tick_count));
-                        } else if let Some(tick) = guest.carried_tick_count {
-                            guest.carried_last_hurt_mob = target.map(|id| (id, tick));
-                        }
-                    });
+                let key = guest.row.player;
+                if let Some(mut parts) = self.server.players.body_parts(key) {
+                    if let Some(body) = parts.body.motion_mut() {
+                        body.health.last_hurt_mob = target.map(|id| (id, body.health.tick_count));
+                    } else if let Some(tick) = parts.carry.carried_tick_count {
+                        parts.carry.carried_last_hurt_mob = target.map(|id| (id, tick));
+                    }
                 }
             }
             None => {}
@@ -1427,14 +1460,18 @@ impl crate::game::ServerGame<'_> {
         let Some(g) = host.hub.guest(conn) else {
             return;
         };
-        let (id, at) = (g.entity_id, g.position);
+        let Some(read) = GuestRead::of(g, &self.server.players) else {
+            return;
+        };
+        let (id, at) = (read.entity_id, read.position());
         let kind = self
             .common
             .health_resources
             .damage
             .definition(source)
             .map_or("minecraft:generic", |d| d.name.as_str());
-        host.hub.damage_event(id, kind, None, None, at);
+        host.hub
+            .damage_event(id, kind, None, None, at, &self.server.players);
     }
 
     /// The game mode fields without `set_mode`'s side effects on the host.
@@ -1461,7 +1498,8 @@ impl crate::game::ServerGame<'_> {
             .lan
             .as_ref()
             .and_then(|host| host.hub.guest(conn))
-            .map(|g| g.position)
+            .and_then(|g| GuestRead::of(g, &self.server.players))
+            .map(|g| g.position())
         else {
             return;
         };
@@ -1479,7 +1517,7 @@ mod tests {
     use std::panic::{AssertUnwindSafe, catch_unwind};
     use sunrise_sim::lan::PlayerRecords as _;
 
-    const STAGES: [Setup; 13] = [
+    const STAGES: [Setup; 12] = [
         Setup::Extracted,
         Setup::Parked,
         Setup::OuterRow,
@@ -1489,7 +1527,6 @@ mod tests {
         Setup::Mounted,
         Setup::Effected,
         Setup::OuterOut,
-        Setup::Embodied,
         Setup::Booked,
         Setup::OuterLoaned,
         Setup::Settled,
@@ -1506,7 +1543,7 @@ mod tests {
         body: Option<(i64, [f64; 3])>,
         inventory: Stacks,
         book: String,
-        rows: Vec<(u32, bool, Option<Stacks>)>,
+        rows: Vec<(u32, Option<(bool, [f64; 3])>, Option<Stacks>)>,
     }
 
     fn shown(game: &crate::game::ServerGame<'_>, lp: &ServerTurn) -> Shown {
@@ -1529,11 +1566,12 @@ mod tests {
                 .iter()
                 .map(|g| {
                     let items = game.server.players.view(g.player);
-                    (
-                        g.conn,
-                        g.motion.is_some(),
-                        items.map(|p| p.items.inventory.to_vec()),
-                    )
+                    let body = game
+                        .server
+                        .players
+                        .body_view(g.player)
+                        .map(|b| (b.body.motion().is_some(), b.body.position()));
+                    (g.conn, body, items.map(|p| p.items.inventory.to_vec()))
                 })
                 .collect(),
         }
@@ -1617,14 +1655,21 @@ mod tests {
     #[ignore = "daily"]
     fn a_setup_fault_on_a_fresh_body_leaves_the_row_without_one() {
         let has_body = |game: &crate::game::ServerGame<'_>| {
-            game.server
+            let key = game
+                .server
                 .lan
                 .as_ref()
                 .unwrap()
                 .hub
                 .guest(13)
                 .unwrap()
-                .motion
+                .player;
+            game.server
+                .players
+                .body_view(key)
+                .expect("the guest's record is home")
+                .body
+                .motion()
                 .is_some()
         };
         with_guests(|game| {

@@ -45,6 +45,7 @@ pub mod menu_extra_rev;
 mod packet_capture;
 #[cfg(test)]
 mod payload_bounds_tests;
+mod player_body;
 pub mod player_key;
 mod player_parts;
 pub mod player_shown;
@@ -63,6 +64,10 @@ mod weather;
 
 pub use body::Body;
 pub use conn::{Holding, PlayerSender, flush_all};
+pub use player_body::{
+    BodyCarry, BodyCell, BodyParts, BodyPartsRef, BodyRef, Bodyless, DeathState, GuestRead,
+    HealthApply, PlayerBodies, PlayerPresence,
+};
 pub use player_key::PlayerKey;
 pub use player_parts::{
     ENDER_SLOTS, GuestView, INVENTORY_SLOTS, ItemsMut, ItemsRef, PlayerParts, PlayerPartsRef,

@@ -937,15 +937,14 @@ fn a_lone_mob_or_general_row_moves_under_a_new_id_and_a_ridden_pig_keeps_its_han
             );
             let conn = game.server.lan.as_ref().unwrap().hub.guests[0].conn;
             assert_eq!(game.player(lp, 123), Some(rider));
-            game.server
-                .lan
-                .as_mut()
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+            *game
+                .server
+                .players
+                .get_mut(key)
                 .unwrap()
-                .hub
-                .guests
-                .update(0, |guest| {
-                    guest.vehicle = Some(pig.id());
-                });
+                .body_parts()
+                .vehicle = Some(pig.id());
             super::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
                 game,
                 lp,
@@ -999,7 +998,7 @@ fn a_lone_mob_or_general_row_moves_under_a_new_id_and_a_ridden_pig_keeps_its_han
                 0.0,
             );
             assert_eq!(
-                game.server.lan.as_ref().unwrap().hub.guests[0].vehicle,
+                game.server.players.get(key).unwrap().body_view().vehicle,
                 Some(pig.id())
             );
             assert_eq!(game.entity(lp, pig.id()), Some(pig));

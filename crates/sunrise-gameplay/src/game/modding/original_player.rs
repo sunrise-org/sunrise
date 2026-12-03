@@ -210,6 +210,7 @@ impl crate::game::ServerGame<'_> {
         restore_replacement: impl FnOnce(
             &mut sunrise_sim::lan::guest::Guest,
             &mut sunrise_sim::lan::PlayerParts<'_>,
+            &mut sunrise_sim::lan::BodyParts<'_>,
         ),
         after_clone: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) -> bool {
@@ -260,9 +261,9 @@ impl crate::game::ServerGame<'_> {
         // NeoForge's clone keeps only the `PlayerPersisted` part of a mod's saved compound.
         self.keep_only_player_persisted(conn);
         if self
-            .install_guest_body(conn, |g, player| {
+            .install_guest_body(conn, |g, player, body| {
                 g.dimension = destination.id().to_owned();
-                restore_replacement(g, player);
+                restore_replacement(g, player, body);
             })
             .is_none()
         {
@@ -305,14 +306,14 @@ impl crate::game::ServerGame<'_> {
         if !mod_api::__private::listened(mod_api::HookId::PlayerClone) {
             return None;
         }
-        let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
-        let items = self.guest_player_view(lp, guest).items;
+        let guest = self.command_guest_read(lp, conn)?;
+        let items = guest.player.items;
         Some(RetainedOriginalPlayer {
             uuid: guest.uuid,
-            position: guest.position,
+            position: guest.position(),
             dimension: guest.dimension.clone(),
             level: self.level(lp, &guest.dimension),
-            health: guest.health,
+            health: guest.body.body.health(),
             experience: PlayerExperience::from(mod_api::__private::built::PlayerExperience {
                 level: guest.xp_level,
                 progress: guest.xp_progress,

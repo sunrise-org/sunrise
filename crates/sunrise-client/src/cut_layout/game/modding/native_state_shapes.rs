@@ -313,7 +313,8 @@ pub(crate) mod tests {
                 );
                 sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
                 fn set(game: &mut sunrise_gameplay::game::ServerGame<'_>, death_time: u32) {
-                    game.server
+                    let key = game
+                        .server
                         .lan
                         .as_mut()
                         .unwrap()
@@ -322,12 +323,14 @@ pub(crate) mod tests {
                         .update(0, |guest| {
                             guest.dimension =
                                 sunrise_gameplay_common::game::Dim::Overworld.id().into();
-                            guest.position = [0.5, 64.0, 0.5];
                             guest.loaded = true;
-                            guest.health = 0.0;
-                            guest.dead = true;
-                            guest.death_time = death_time;
+                            guest.player
                         });
+                    let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+                    body.body.set_position([0.5, 64.0, 0.5]);
+                    body.body.set_health(0.0);
+                    body.death.dead = true;
+                    body.death.death_time = death_time;
                 }
                 for death_time in [0, 19] {
                     set(game, death_time);

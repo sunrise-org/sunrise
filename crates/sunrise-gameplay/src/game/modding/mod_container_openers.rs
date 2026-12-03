@@ -1,6 +1,7 @@
 //! The server's ContainerOpenersCounter for declared mod containers.
 use crate::game::ServerGame;
 use sunrise_core::geometry::{Aabb, Vec3};
+use sunrise_sim::lan::PlayerBodies;
 use sunrise_sim::mobs::{Species, Who};
 
 type Pos = (i32, i32, i32);
@@ -175,26 +176,36 @@ impl ServerGame<'_> {
             );
             let mut count = 0;
             let mut next_range: f64 = 0.0;
-            if let Some(host) = &mut self.server.lan {
+            if let Some(host) = &self.server.lan {
                 let menus = &host.menus;
-                host.hub.guests.update_all(|g| {
-                    if g.placed_in(dim)
-                        && !g.spectator()
-                        && g.bounds().intersects(area)
-                        && menus
-                            .get(&g.conn)
-                            .is_some_and(|m| m.menu_holds(g.menu.as_ref(), pos, generation))
-                    {
+                let mut players = crate::game::server_side::players::ServerPlayers::new(
+                    &mut self.server.players,
+                    &mut lp.common.pl,
+                    &mut lp.pl,
+                );
+                for g in host.hub.guests.as_slice() {
+                    let holds = sunrise_sim::lan::GuestRead::of(g, &players).is_some_and(|read| {
+                        g.placed_in(dim)
+                            && !g.spectator()
+                            && read.bounds().intersects(area)
+                            && menus
+                                .get(&g.conn)
+                                .is_some_and(|m| m.menu_holds(g.menu.as_ref(), pos, generation))
+                    });
+                    if holds {
                         count += 1;
                         let fallback = if g.creative() { 5.0 } else { 4.5 };
-                        let reach = g
-                            .motion
-                            .as_mut()
-                            .and_then(|m| m.attribute("minecraft:block_interaction_range").ok())
+                        let reach = players
+                            .body_parts(g.player)
+                            .and_then(|mut parts| {
+                                parts.body.motion_mut().and_then(|m| {
+                                    m.attribute("minecraft:block_interaction_range").ok()
+                                })
+                            })
                             .unwrap_or(fallback);
                         next_range = next_range.max(reach);
                     }
-                });
+                }
             }
             if lp.common.pl.container == Some(pos)
                 && !self.common.spectator(&lp.common)

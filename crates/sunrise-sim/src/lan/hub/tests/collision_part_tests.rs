@@ -159,10 +159,12 @@ fn a_client_and_a_server_that_disagree_about_a_parts_state_get_a_correction() {
     } else {
         walk[into - 1]
     };
-    hub.guests.update(0, |g| {
-        (g.position, g.on_ground) = (before, true);
-        g.entity_id = GUEST_ENTITY;
-    });
+    {
+        let mut body = parts_of(&hub, &mut slab, 0).body;
+        body.set_position(before);
+        body.set_on_ground(true);
+    }
+    hub.guests.update(0, |g| g.entity_id = GUEST_ENTITY);
     let record = slab.record_mut(hub.guests[0].player).unwrap();
     let selected = record.selected;
     record.inventory[selected] = Some(crate::items::ItemStack::new("minecraft:stick", 1));

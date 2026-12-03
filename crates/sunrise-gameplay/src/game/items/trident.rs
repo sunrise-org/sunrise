@@ -126,11 +126,8 @@ impl crate::game::ServerGame<'_> {
                     // has its own push; it reports its position after travelling.
                     host.hub.update_guest(conn, |g| {
                         // Leave a teleport by a listener for the normal guest turn sync.
-                        if !body.teleported && g.position == before {
-                            let lifted = body.position.components();
-                            g.moved |= g.position != lifted;
-                            g.position = lifted;
-                            g.on_ground = body.ground.on_ground;
+                        if !body.teleported {
+                            g.moved |= before != body.position.components();
                             g.rests_on_ground = body.collision.below;
                         }
                     });
@@ -397,14 +394,25 @@ impl crate::game::ServerGame<'_> {
             });
         }
         if let Some(host) = self.server.lan.as_ref() {
-            for g in host.hub.guests.iter().filter(|g| host.hub.here(g)) {
-                let [x, y, z] = g.position;
+            let records = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            for g in host
+                .hub
+                .guests
+                .iter()
+                .filter(|g| host.hub.here(g))
+                .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
+            {
+                let [x, y, z] = g.position();
                 out.push(Catcher {
                     guest: Some(g.conn),
                     id: g.entity_id,
                     feet: Vec3::new(x, y, z),
                     eye: Vec3::new(x, y + g.eye_height(), z),
-                    touches: !g.dead && !g.spectator(),
+                    touches: !g.body.death.dead && !g.spectator(),
                     creative: g.creative(),
                     uuid: Some(sunrise_sim::lan::playerdata::uuid_ints(g.uuid)),
                 });
@@ -1318,7 +1326,12 @@ impl crate::game::ServerGame<'_> {
             && let Some(host) = self.server.lan.as_ref()
         {
             let at = [t.core.position.x, t.core.position.y, t.core.position.z];
-            host.hub.take_item(t.core.id as i32, by.id, 1, at);
+            let records = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            host.hub.take_item(t.core.id as i32, by.id, 1, at, &records);
         }
         if by.guest.is_none() {
             let pitch = ((lp.common.lv.world.random.next_float()

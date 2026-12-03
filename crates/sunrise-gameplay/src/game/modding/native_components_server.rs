@@ -15,8 +15,13 @@ impl ServerGame<'_> {
                 (true, lp.common.pl.creative, p.fall_distance, p.fall_flying)
             }
             Target::Guest(conn) => {
-                let guest = self.command_guest(conn)?;
-                let p = guest.motion.as_ref()?;
+                let players = crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
+                let guest = sunrise_sim::lan::GuestRead::of(self.command_guest(conn)?, &players)?;
+                let p = guest.body.body.motion()?;
                 (true, guest.creative(), p.fall_distance, p.fall_flying)
             }
             Target::Mob(id) => {

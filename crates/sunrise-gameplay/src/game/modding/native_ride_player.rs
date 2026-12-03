@@ -307,7 +307,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<u32> {
         match player {
             Target::Player => lp.common.pl.riding,
-            Target::Guest(conn) => self.command_guest(conn)?.vehicle,
+            Target::Guest(conn) => self.command_guest_read(lp, conn)?.body.vehicle,
             _ => None,
         }
     }

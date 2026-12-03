@@ -26,10 +26,26 @@ fn walled(
 }
 
 fn exclude(game: &mut sunrise_gameplay::game::ServerGame<'_>, boxes: &[[f64; 6]]) {
-    let hub = &mut game.server.lan.as_mut().unwrap().hub;
-    hub.update_guest(12, |g| g.collision_exclusions.set(boxes))
+    let key =
+        sunrise_gameplay::game::server_side::Players::key_of(game.server.lan.as_ref().unwrap(), 12)
+            .unwrap();
+    game.server
+        .players
+        .get_mut(key)
         .unwrap()
+        .body_parts()
+        .presence
+        .collision_exclusions
+        .set(boxes)
         .unwrap();
+}
+
+fn dimensions(game: &sunrise_gameplay::game::ServerGame<'_>) -> sunrise_sim::pose::Dimensions {
+    let host = game.server.lan.as_ref().unwrap();
+    host.hub
+        .guest_read(12, &game.server.players)
+        .unwrap()
+        .dimensions()
 }
 
 /// The opening over the body's own column.
@@ -42,15 +58,7 @@ fn a_block_in_a_players_exclusions_does_not_suffocate_it() {
         game.with_turn(|game, lp| {
             walled(game, lp);
             let at = [3.5, 64.0, 5.5];
-            let body = game
-                .server
-                .lan
-                .as_ref()
-                .unwrap()
-                .hub
-                .guest(12)
-                .unwrap()
-                .dimensions();
+            let body = dimensions(game);
             assert!(
                 game.in_wall(lp, 12, at, body),
                 "its eyes are in the stone at y 65"
@@ -119,15 +127,7 @@ fn a_carried_guests_eyes_are_tested_against_the_collider_as_it_stands_now() {
     sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
         game.with_turn(|game, lp| {
             let at = [3.5, 64.0, 5.5];
-            let body = game
-                .server
-                .lan
-                .as_ref()
-                .unwrap()
-                .hub
-                .guest(12)
-                .unwrap()
-                .dimensions();
+            let body = dimensions(game);
             // Four ticks ago the collider was 30 blocks away; now it is around the guest's eyes.
             let mut history = History::default();
             for _ in 0..4 {

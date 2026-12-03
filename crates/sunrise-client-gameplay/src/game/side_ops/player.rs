@@ -10,7 +10,7 @@ impl SideOps for crate::game::client_side::ClientState {
         &'a self,
         lp: &'a crate::game::ClientTurn,
         conn: u32,
-    ) -> Option<sunrise_sim::lan::GuestView<'a>> {
+    ) -> Option<sunrise_sim::lan::GuestRead<'a>> {
         None
     }
     fn side_command_guest_motion(&self, conn: u32) -> Option<&PlayerMotion> {

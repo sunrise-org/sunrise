@@ -287,11 +287,19 @@ fn a_guests_sprinting_survives_a_turn() {
             // A guest has no body until its first turn.
             assert!(game.as_player(lp, 13, |_, _| ()).is_some());
             assert_eq!(game.entity_is_sprinting(lp, entity), Some(false));
-            let stored = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
-                let lan = game.server.lan.as_mut().unwrap();
-                let flag = lan.hub.update_guest(13, |g| g.sprinting).unwrap();
-                let modifier = lan.hub.guests.motion_mut(13).unwrap().has_sprint_modifier();
-                (flag, modifier)
+            let stored = |game: &sunrise_gameplay::game::ServerGame<'_>| {
+                let key = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(13)
+                    .unwrap()
+                    .player;
+                let body = game.server.players.get(key).unwrap().body_view();
+                let modifier = body.body.motion().unwrap().has_sprint_modifier();
+                (body.body.sprinting(), modifier)
             };
             assert!(game.entity_set_sprinting(lp, entity, true));
             assert_eq!(stored(game), (true, true));

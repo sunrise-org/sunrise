@@ -55,7 +55,10 @@ use sunrise_items::{
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 #[allow(unused_imports)]
 use sunrise_sim::{
-    lan::{GuestView, PlayerParts, abilities::PlayerAbilities, data::component_nbt, guest::Guest},
+    lan::{
+        BodyParts, Bodyless, GuestRead, PlayerParts, abilities::PlayerAbilities,
+        data::component_nbt, guest::Guest,
+    },
     motion::PlayerMotion,
 };
 
@@ -506,7 +509,7 @@ pub enum PlayerRead<'a> {
         /// into the level for their turn.
         last_death: Option<&'a (String, [i32; 3])>,
     },
-    Guest(GuestView<'a>),
+    Guest(GuestRead<'a>),
 }
 
 impl PlayerRead<'_> {
@@ -553,7 +556,7 @@ impl PlayerRead<'_> {
     pub(in crate::game) fn body(&self) -> Option<&PlayerMotion> {
         match self {
             Self::Acting { body, .. } => *body,
-            Self::Guest(guest) => guest.motion.as_deref(),
+            Self::Guest(guest) => guest.body.body.motion(),
         }
     }
 
@@ -561,7 +564,7 @@ impl PlayerRead<'_> {
         let food = &self.body()?.health.food;
         let (level, saturation) = match self {
             Self::Acting { .. } => (food.food, food.saturation),
-            Self::Guest(guest) => (guest.food, guest.saturation),
+            Self::Guest(guest) => (guest.body.body.food(), guest.body.body.saturation()),
         };
         Some(PlayerFood::from(mod_api::__private::built::PlayerFood {
             level,
@@ -685,7 +688,7 @@ pub trait NativeServerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             let position = match read {
                 PlayerRead::Acting { .. } => body?.position,
                 PlayerRead::Guest(guest) => {
-                    let [x, y, z] = guest.position;
+                    let [x, y, z] = guest.position();
                     sunrise_core::geometry::Vec3::new(x, y, z)
                 }
             };
@@ -821,17 +824,14 @@ pub fn system_chat(line: &Text) -> C {
 /// Swapped back after the ordinary guest action has restored the server's outer state.
 pub struct ScopedPlayerState {
     pub(in crate::game) motion: Option<Box<PlayerMotion>>,
-    pub(in crate::game) position: [f64; 3],
+    pub(in crate::game) bodyless: Option<Bodyless>,
     pub(in crate::game) yaw: f32,
     pub(in crate::game) pitch: f32,
     pub(in crate::game) head_yaw: f32,
-    pub(in crate::game) on_ground: bool,
     pub(in crate::game) game_mode: i32,
     pub(in crate::game) previous_game_mode: Option<i32>,
     pub(in crate::game) abilities: PlayerAbilities,
     pub(in crate::game) sneaking: bool,
-    pub(in crate::game) sprinting: bool,
-    pub(in crate::game) fall_flying: bool,
     pub(in crate::game) inventory: Vec<Option<sunrise_items::items::ItemStack>>,
     pub(in crate::game) selected: usize,
     pub(in crate::game) armor: [Option<sunrise_items::items::ItemStack>; 4],
@@ -839,9 +839,6 @@ pub struct ScopedPlayerState {
     pub(in crate::game) carried: Option<sunrise_items::items::ItemStack>,
     pub(in crate::game) equipment: sunrise_items::equipment::Equipment,
     pub(in crate::game) effects: sunrise_level::effects::PlayerEffects,
-    pub(in crate::game) health: f32,
-    pub(in crate::game) food: i32,
-    pub(in crate::game) saturation: f32,
 }
 impl ScopedPlayerState {
     pub fn new(
@@ -867,17 +864,22 @@ impl ScopedPlayerState {
             .map_err(ActionRefused::InvalidStack)?;
         Ok(Self {
             motion: Some(Box::new(motion)),
-            position,
+            bodyless: Some(Bodyless {
+                position,
+                on_ground: false,
+                sprinting: false,
+                fall_flying: false,
+                health: 20.0,
+                food: 20,
+                saturation: 5.0,
+            }),
             yaw: setup.yaw,
             pitch: setup.pitch,
             head_yaw: setup.yaw,
-            on_ground: false,
             game_mode: 0,
             previous_game_mode: None,
             abilities: PlayerAbilities::default(),
             sneaking: setup.secondary_use,
-            sprinting: false,
-            fall_flying: false,
             inventory,
             selected: 0,
             armor: Default::default(),
@@ -885,25 +887,18 @@ impl ScopedPlayerState {
             carried: None,
             equipment: Default::default(),
             effects: Default::default(),
-            health: 20.0,
-            food: 20,
-            saturation: 5.0,
         })
     }
 
-    pub fn swap(&mut self, guest: &mut Guest, player: PlayerParts<'_>) {
-        std::mem::swap(&mut self.motion, &mut guest.motion);
-        std::mem::swap(&mut self.position, &mut guest.position);
-        std::mem::swap(&mut self.yaw, &mut guest.yaw);
-        std::mem::swap(&mut self.pitch, &mut guest.pitch);
-        std::mem::swap(&mut self.head_yaw, &mut guest.head_yaw);
-        std::mem::swap(&mut self.on_ground, &mut guest.on_ground);
+    pub fn swap(&mut self, guest: &mut Guest, player: PlayerParts<'_>, mut body: BodyParts<'_>) {
+        body.body.swap_raw(&mut self.motion, &mut self.bodyless);
+        std::mem::swap(&mut self.yaw, body.yaw);
+        std::mem::swap(&mut self.pitch, body.pitch);
+        std::mem::swap(&mut self.head_yaw, &mut body.presence.head_yaw);
         std::mem::swap(&mut self.game_mode, &mut guest.game_mode);
         std::mem::swap(&mut self.previous_game_mode, &mut guest.previous_game_mode);
         std::mem::swap(&mut self.abilities, &mut guest.abilities);
-        std::mem::swap(&mut self.sneaking, &mut guest.sneaking);
-        std::mem::swap(&mut self.sprinting, &mut guest.sprinting);
-        std::mem::swap(&mut self.fall_flying, &mut guest.fall_flying);
+        std::mem::swap(&mut self.sneaking, &mut body.presence.sneaking);
         std::mem::swap(&mut self.inventory, player.items.inventory);
         std::mem::swap(&mut self.selected, player.selected);
         std::mem::swap(&mut self.armor, player.items.armor);
@@ -911,9 +906,6 @@ impl ScopedPlayerState {
         std::mem::swap(&mut self.carried, player.items.carried);
         std::mem::swap(&mut self.equipment, player.items.equipment);
         std::mem::swap(&mut self.effects, &mut guest.effects);
-        std::mem::swap(&mut self.health, &mut guest.health);
-        std::mem::swap(&mut self.food, &mut guest.food);
-        std::mem::swap(&mut self.saturation, &mut guest.saturation);
     }
 }
 
@@ -1197,9 +1189,10 @@ pub mod tests {
         let mut guest = player_guest();
         let record = sunrise_sim::lan::TestRecord::new();
         guest.abilities.flying_speed = 0.08;
-        let read = PlayerRead::Guest(GuestView {
+        let read = PlayerRead::Guest(GuestRead {
             row: &guest,
             player: record.view(),
+            body: record.body_view(),
         });
         assert_eq!(read.mode(), Some(0));
         assert_eq!(
@@ -1224,9 +1217,10 @@ pub mod tests {
         guest.game_mode = 1;
         guest.abilities.update_for_mode(1);
         guest.abilities.flying = true;
-        let read = PlayerRead::Guest(GuestView {
+        let read = PlayerRead::Guest(GuestRead {
             row: &guest,
             player: record.view(),
+            body: record.body_view(),
         });
         assert_eq!(read.mode(), Some(1));
         assert_eq!(
@@ -1245,9 +1239,10 @@ pub mod tests {
         );
         guest.game_mode = 3;
         guest.abilities.update_for_mode(3);
-        let abilities = PlayerRead::Guest(GuestView {
+        let abilities = PlayerRead::Guest(GuestRead {
             row: &guest,
             player: record.view(),
+            body: record.body_view(),
         })
         .abilities()
         .unwrap();

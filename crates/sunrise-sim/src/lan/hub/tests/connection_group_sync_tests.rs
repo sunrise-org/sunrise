@@ -92,7 +92,7 @@ fn hub_with_sunrise_and_vanilla() -> (
     });
     let (tx_vanilla, rx_vanilla) = std::sync::mpsc::channel();
     let mut vanilla = Guest::new(
-        slab.alloc(),
+        slab.alloc_at([0.5, 64.0, 0.5]),
         crate::lan::Joined {
             conn: 2,
             uuid: 2,
@@ -158,7 +158,7 @@ fn in_tick(world: &mut World, f: impl FnOnce(&mut TickCtx<'_>)) {
 #[test]
 fn chunk_send_keeps_the_vanilla_body_for_both_kinds_of_unnegotiated_peer() {
     for vanilla in [true, false] {
-        let (mut hub, rx_sunrise, mut rx_plain, _slab) = hub_with_sunrise_and_vanilla();
+        let (mut hub, rx_sunrise, mut rx_plain, mut slab) = hub_with_sunrise_and_vanilla();
         if !vanilla {
             let (tx, rx) = std::sync::mpsc::channel();
             hub.guests.update(1, |g| {
@@ -172,7 +172,7 @@ fn chunk_send_keeps_the_vanilla_body_for_both_kinds_of_unnegotiated_peer() {
         }
         hub.ticks = 10;
         let mut world = grouped_world();
-        in_tick(&mut world, |ctx| hub.update_chunks(ctx));
+        in_tick(&mut world, |ctx| hub.update_chunks(ctx, &mut slab));
         let ours = bodies(&rx_sunrise);
         let plain = bodies(&rx_plain);
         let group = ours.iter().position(|body| matches!(decode(body), C::CustomPayload(p) if p.channel == connection_groups::CHANNEL)).unwrap();

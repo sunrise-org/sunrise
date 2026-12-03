@@ -117,13 +117,8 @@ pub(crate) fn with_player(
             let mut guest = online_guest(1);
             guest.loaded = true;
             guest.load_timeout = 0;
-            guest.position = START;
             guest.first_good = START;
             guest.last_reported = (START, [0.0, 0.0]);
-            guest.motion = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(3.0, 64.0, 5.0),
-            )));
             let (tx, rx) = mpsc::channel();
             guest.sender = PlayerSender::new(tx, Arc::default());
             guest.player = sunrise_sim::lan::PlayerSlab::allocate(
@@ -137,6 +132,15 @@ pub(crate) fn with_player(
                 },
             )
             .unwrap();
+            let motion = PlayerMotion::new(game.motion, Vec3::new(3.0, 64.0, 5.0));
+            let mut body = game
+                .server
+                .players
+                .get_mut(guest.player)
+                .unwrap()
+                .body_parts();
+            body.body.install(|_| Box::new(motion));
+            body.seed(START);
             let hub = &mut game.server.lan.as_mut().unwrap().hub;
             hub.ticks = 10;
             hub.singleplayer_owner = integrated.then_some(guest.uuid);
@@ -176,18 +180,20 @@ fn a_connected_players_report_never_exposes_stale_collision_flags() {
     for integrated in [true, false] {
         with_player(integrated, |game, _rx| {
             game.with_turn(|game, lp| {
+                let key = guest(game).player;
                 game.server
-                    .lan
-                    .as_mut()
+                    .players
+                    .get_mut(key)
                     .unwrap()
-                    .hub
-                    .update_guest(1, |g| {
-                        g.motion.as_mut().unwrap().collision.horizontal = true;
-                    })
-                    .unwrap();
+                    .body_parts()
+                    .body
+                    .motion_mut()
+                    .unwrap()
+                    .collision
+                    .horizontal = true;
                 let player = game.player(lp, guest(game).uuid).unwrap();
                 report(game, lp, ACCEPTED);
-                assert_eq!(guest(game).position, ACCEPTED);
+                assert_eq!(read(game).body.body.position(), ACCEPTED);
                 assert_eq!(
                     player.collision_flags(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -214,6 +220,13 @@ pub(crate) fn guest<'a>(game: &'a sunrise_gameplay::game::ServerGame<'_>) -> &'a
     game.server.lan.as_ref().unwrap().hub.guest(1).unwrap()
 }
 
+pub(crate) fn read<'a>(
+    game: &'a sunrise_gameplay::game::ServerGame<'_>,
+) -> sunrise_sim::lan::GuestRead<'a> {
+    let host = game.server.lan.as_ref().unwrap();
+    host.hub.guest_read(1, &game.server.players).unwrap()
+}
+
 pub(crate) fn packets(rx: &mpsc::Receiver<Out>) -> Vec<(i32, Vec<u8>)> {
     rx.try_iter()
         .flat_map(|out| match out {
@@ -236,14 +249,21 @@ fn a_player_travel_veto_skips_server_travel_without_clamping_reports() {
             with_player(integrated, |game, rx| {
                 game.with_turn(|game, lp| {
                     report(game, lp, ACCEPTED);
-                    assert_eq!(guest(game).position, ACCEPTED);
-                    game.server.lan.as_mut().unwrap().hub.update_guest(1, |g| {
-                        g.motion.as_mut().unwrap().velocity = Vec3::new(0.4, 0.0, 0.0);
-                    });
+                    assert_eq!(read(game).body.body.position(), ACCEPTED);
+                    let key = guest(game).player;
+                    game.server
+                        .players
+                        .get_mut(key)
+                        .unwrap()
+                        .body_parts()
+                        .body
+                        .motion_mut()
+                        .unwrap()
+                        .velocity = Vec3::new(0.4, 0.0, 0.0);
                     game.guest_server_tick(lp, 1, true);
-                    assert_eq!(guest(game).position, ACCEPTED);
+                    assert_eq!(read(game).body.body.position(), ACCEPTED);
                     assert_eq!(
-                        guest(game).motion.as_ref().unwrap().velocity,
+                        read(game).body.body.motion().unwrap().velocity,
                         Vec3::new(0.4, 0.0, 0.0)
                     );
                     assert!(guest(game).awaiting_teleport.is_none());
@@ -253,7 +273,7 @@ fn a_player_travel_veto_skips_server_travel_without_clamping_reports() {
                     )));
 
                     report(game, lp, NEXT);
-                    assert_eq!(guest(game).position, NEXT);
+                    assert_eq!(read(game).body.body.position(), NEXT);
                     assert!(guest(game).awaiting_teleport.is_none());
                     assert!(!packets(&rx).into_iter().any(|(id, body)| matches!(
                         C::decode(id, &body).unwrap(),
@@ -284,9 +304,9 @@ fn a_player_travel_edit_updates_server_velocity_without_correction() {
                             -0.08 * f64::from(0.98_f32),
                             0.0,
                         );
-                        assert_eq!(guest(game).position, START);
+                        assert_eq!(read(game).body.body.position(), START);
                         assert!(guest(game).awaiting_teleport.is_none());
-                        assert_eq!(guest(game).motion.as_ref().unwrap().velocity, expected);
+                        assert_eq!(read(game).body.body.motion().unwrap().velocity, expected);
                         assert!(!packets(&rx).into_iter().any(|(id, body)| matches!(
                             C::decode(id, &body).unwrap(),
                             C::PlayerPosition(_) | C::SetEntityMotion(_)
@@ -323,15 +343,15 @@ fn an_unchanged_player_travel_outcome_keeps_vanilla_reports_and_packets() {
                         report(game, lp, ACCEPTED);
                         game.guest_server_tick(lp, 1, true);
                         report(game, lp, NEXT);
-                        let guest = guest(game);
-                        assert_eq!(guest.position, NEXT);
+                        let guest = read(game);
+                        assert_eq!(guest.body.body.position(), NEXT);
                         assert!(guest.awaiting_teleport.is_none());
                         let sent = packets(&rx);
                         assert!(!sent.iter().any(|(id, body)| matches!(
                             C::decode(*id, body).unwrap(),
                             C::PlayerPosition(_) | C::SetEntityMotion(_)
                         )));
-                        let velocity = guest.motion.as_ref().unwrap().velocity;
+                        let velocity = guest.body.body.motion().unwrap().velocity;
                         let outcome = (velocity.components().map(f64::to_bits), sent);
                         if let Some(baseline) = &baseline {
                             assert_eq!(&outcome, baseline);
@@ -380,17 +400,28 @@ fn a_tiny_travel_edit_and_move_veto_leave_the_player_outcome_unchanged() {
         mod_platform::testing::with_mods(mods.into(), || {
             with_player(false, |game, rx| {
                 game.with_turn(|game, lp| {
-                    game.server.lan.as_mut().unwrap().hub.update_guest(1, |g| {
-                        g.motion.as_mut().unwrap().velocity.x = 0.5;
-                    });
+                    let key = guest(game).player;
+                    game.server
+                        .players
+                        .get_mut(key)
+                        .unwrap()
+                        .body_parts()
+                        .body
+                        .motion_mut()
+                        .unwrap()
+                        .velocity
+                        .x = 0.5;
                     game.guest_server_tick(lp, 1, true);
-                    let g = guest(game);
-                    let body = g.motion.as_ref().unwrap();
+                    let g = read(game);
+                    let body = g.body.body.motion().unwrap();
                     assert_eq!(
                         body.position.components().map(f64::to_bits),
                         START.map(f64::to_bits)
                     );
-                    assert_eq!(g.position.map(f64::to_bits), START.map(f64::to_bits));
+                    assert_eq!(
+                        g.body.body.position().map(f64::to_bits),
+                        START.map(f64::to_bits)
+                    );
                     assert_eq!(
                         body.velocity.components().map(f64::to_bits),
                         [0.5 * f64::from(0.91_f32), -0.08 * f64::from(0.98_f32), 0.0]
@@ -438,8 +469,8 @@ fn vanilla_travel_operations_apply_large_and_non_finite_edits_independently() {
                         -0.08 * f64::from(0.98_f32),
                         0.0,
                     );
-                    assert_eq!(guest(game).position, START);
-                    assert_eq!(guest(game).motion.as_ref().unwrap().velocity, expected);
+                    assert_eq!(read(game).body.body.position(), START);
+                    assert_eq!(read(game).body.body.motion().unwrap().velocity, expected);
                     assert!(!packets(&rx).into_iter().any(|(id, body)| matches!(
                         C::decode(id, &body).unwrap(),
                         C::PlayerPosition(_) | C::SetEntityMotion(_)
@@ -454,10 +485,10 @@ fn vanilla_travel_operations_apply_large_and_non_finite_edits_independently() {
     with_reply(Some(Reply::HugeVelocity), || {
         with_player(false, |game, rx| {
             game.with_turn(|game, lp| {
-                let before = guest(game).motion.as_ref().unwrap().velocity;
+                let before = read(game).body.body.motion().unwrap().velocity;
                 game.guest_server_tick(lp, 1, true);
-                assert_eq!(guest(game).position, START);
-                assert_eq!(guest(game).motion.as_ref().unwrap().velocity, before);
+                assert_eq!(read(game).body.body.position(), START);
+                assert_eq!(read(game).body.body.motion().unwrap().velocity, before);
                 assert!(!packets(&rx).into_iter().any(|(id, body)| matches!(
                     C::decode(id, &body).unwrap(),
                     C::PlayerPosition(_) | C::SetEntityMotion(_)
@@ -472,10 +503,10 @@ fn vanilla_travel_operations_apply_large_and_non_finite_edits_independently() {
                 report(game, lp, ACCEPTED);
                 game.guest_server_tick(lp, 1, true);
                 report(game, lp, NEXT);
-                let guest = guest(game);
-                assert_eq!(guest.position, NEXT);
+                let guest = read(game);
+                assert_eq!(guest.body.body.position(), NEXT);
                 assert!(guest.awaiting_teleport.is_none());
-                assert!(guest.motion.as_ref().unwrap().velocity.is_finite());
+                assert!(guest.body.body.motion().unwrap().velocity.is_finite());
                 assert!(!packets(&rx).into_iter().any(|(id, body)| matches!(
                     C::decode(id, &body).unwrap(),
                     C::PlayerPosition(_) | C::SetEntityMotion(_)
@@ -490,7 +521,7 @@ fn vanilla_travel_operations_apply_large_and_non_finite_edits_independently() {
                 report(game, lp, ACCEPTED);
                 game.guest_server_tick(lp, 1, true);
                 report(game, lp, NEXT);
-                assert_eq!(guest(game).position, NEXT);
+                assert_eq!(read(game).body.body.position(), NEXT);
                 assert!(guest(game).awaiting_teleport.is_none());
                 assert!(!packets(&rx).into_iter().any(|(id, body)| matches!(
                     C::decode(id, &body).unwrap(),

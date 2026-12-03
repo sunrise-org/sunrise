@@ -123,12 +123,17 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return false;
         };
-        let Some(guest) = host.hub.guest(conn) else {
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
+        let Some(guest) = host.hub.guest_read(conn, &players) else {
             return false;
         };
-        if !host.hub.here(guest)
+        if !host.hub.here(&guest)
             || guest.spectator()
-            || guest.dead
+            || guest.body.death.dead
             || !self.guest_menu_still_valid(lp, conn)
         {
             return false;
@@ -179,10 +184,18 @@ impl crate::game::ServerGame<'_> {
         }
         let (instance, known) = {
             let host = self.server.lan.as_ref().ok_or(Refusal::Unavailable)?;
-            let guest = host.hub.guest(conn).ok_or(Refusal::Unavailable)?;
-            if !host.hub.here(guest)
+            let players = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            let guest = host
+                .hub
+                .guest_read(conn, &players)
+                .ok_or(Refusal::Unavailable)?;
+            if !host.hub.here(&guest)
                 || guest.spectator()
-                || guest.dead
+                || guest.body.death.dead
                 || !self.guest_menu_still_valid(lp, conn)
             {
                 return Err(Refusal::Unavailable);

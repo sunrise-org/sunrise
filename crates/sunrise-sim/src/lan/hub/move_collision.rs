@@ -3,7 +3,7 @@
 //! player are the same boxes its client moves it through.
 use super::{Guest, Hub, TickCtx};
 use crate::entity_solids::{Mover as Rule, Side, Solids};
-use crate::lan::{PlayerRecords, player_parts::NO_RECORD};
+use crate::lan::{BodyPartsRef, PlayerBodies, player_parts::NO_RECORD};
 use crate::{
     collisions::{EntityCollisions, SceneCollisions},
     items::ItemStack,
@@ -32,7 +32,7 @@ impl Hub {
         from: [f64; 3],
         to: [f64; 3],
         ctx: &TickCtx,
-        players: &impl PlayerRecords,
+        players: &impl PlayerBodies,
     ) -> [f64; 3] {
         let Some(binding) = ctx.collision else {
             return to;
@@ -62,7 +62,7 @@ impl Hub {
         binding: &BlockCollisionRegistry<'_>,
         border: &BorderGeometry,
         entities: &[Aabb],
-        players: &impl PlayerRecords,
+        players: &impl PlayerBodies,
     ) -> Option<[f64; 3]> {
         let i = self.guests.connection_index(conn)?;
         // The guest's move, as the entity a moving collider is asked about: the player is never
@@ -86,12 +86,13 @@ impl Hub {
         binding: &BlockCollisionRegistry<'_>,
         border: &BorderGeometry,
         entities: &[Aabb],
-        players: &impl PlayerRecords,
+        players: &impl PlayerBodies,
     ) -> Option<[f64; 3]> {
         let g = &self.guests[i];
         let held = players.view(g.player).expect(NO_RECORD).main_hand();
+        let body = players.body_view(g.player).expect(NO_RECORD);
         let movement = Vec3::new(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
-        let d = g.dimensions();
+        let d = g.dimensions(body);
         let half = f64::from(d.width) / 2.0;
         let bounds = Aabb::new(
             Vec3::new(from[0] - half, from[1], from[2] - half),
@@ -101,7 +102,7 @@ impl Hub {
                 from[2] + half,
             ),
         );
-        let context = guest_context(g, held, from[1], g.sneaking);
+        let context = guest_context(g, held, from[1], body.presence.sneaking);
         let mut scene = EntityCollisions {
             blocks: SceneCollisions {
                 world,
@@ -111,17 +112,18 @@ impl Hub {
             entities,
             border: Some((border, [from[0], from[2]])),
         };
-        let done = if g.collision_exclusions.is_empty() {
-            settled(g, bounds, movement, context, &mut scene)
+        let on_ground = body.body.on_ground();
+        let done = if body.presence.collision_exclusions.is_empty() {
+            settled(on_ground, bounds, movement, context, &mut scene)
         } else {
             settled(
-                g,
+                on_ground,
                 bounds,
                 movement,
                 context,
                 &mut Excluding {
                     world: &mut scene,
-                    boxes: g.collision_exclusions.boxes(),
+                    boxes: body.presence.collision_exclusions.boxes(),
                 },
             )
         };
@@ -130,12 +132,19 @@ impl Hub {
 
     /// Fills `out` with the boxes of the solid entities the guest, moving from `from` to `to`,
     /// may meet: those the player rule takes that meet the swept box widened by the step height.
-    fn solid_boxes(&self, g: &Guest, from: [f64; 3], to: [f64; 3], out: &mut Vec<Aabb>) {
+    fn solid_boxes(
+        &self,
+        g: &Guest,
+        body: BodyPartsRef<'_>,
+        from: [f64; 3],
+        to: [f64; 3],
+        out: &mut Vec<Aabb>,
+    ) {
         out.clear();
         if self.move_solids.is_empty() {
             return;
         }
-        let d = g.dimensions();
+        let d = g.dimensions(body);
         let half = f64::from(d.width) / 2.0;
         let at = |p: [f64; 3]| {
             Aabb::new(
@@ -173,9 +182,14 @@ impl Hub {
         i: usize,
         to: [f64; 3],
         ctx: &TickCtx,
-        players: &impl PlayerRecords,
+        players: &impl PlayerBodies,
     ) -> (bool, bool, bool) {
-        self.collide_from(i, self.guests[i].position, to, ctx, players)
+        let from = players
+            .body_view(self.guests[i].player)
+            .expect(NO_RECORD)
+            .body
+            .position();
+        self.collide_from(i, from, to, ctx, players)
     }
 
     /// [`Self::collide`] for a move that starts at `from` instead of where the guest stands:
@@ -186,7 +200,7 @@ impl Hub {
         from: [f64; 3],
         to: [f64; 3],
         ctx: &TickCtx,
-        players: &impl PlayerRecords,
+        players: &impl PlayerBodies,
     ) -> (bool, bool, bool) {
         let g = &self.guests[i];
         // noPhysics (spectators) and sleepers move freely.
@@ -201,8 +215,9 @@ impl Hub {
         // buffer the hub keeps. Every guest judged here is in the level in place (the packet
         // drain takes only those), whose entities `move_solids` holds.
         let held = players.view(g.player).expect(NO_RECORD).main_hand();
+        let body = players.body_view(g.player).expect(NO_RECORD);
         let mut entities = self.move_boxes.lock().unwrap_or_else(|e| e.into_inner());
-        self.solid_boxes(g, from, to, &mut entities);
+        self.solid_boxes(g, body, from, to, &mut entities);
         let mut scene = EntityCollisions {
             blocks: SceneCollisions {
                 world: ctx.world,
@@ -232,14 +247,15 @@ impl Hub {
         // for its own moves): the server asks the same question the guest's client did.
         sunrise_world::moving_colliders::as_mover(g.entity_id as u32, || {
             // A move with no exclusions pays this one check.
-            if g.collision_exclusions.is_empty() {
+            if body.presence.collision_exclusions.is_empty() {
                 return check_move(
-                    g, held, from, to, requested, movement, overridden, &mut scene,
+                    g, body, held, from, to, requested, movement, overridden, &mut scene,
                 );
             }
-            let boxes = g.collision_exclusions.boxes();
+            let boxes = body.presence.collision_exclusions.boxes();
             check_move(
                 g,
+                body,
                 held,
                 from,
                 to,
@@ -285,7 +301,7 @@ fn guest_context<'a>(
 
 /// How far the guest's box `bounds` gets by `movement` in `world`, as `Entity.move` resolves it.
 fn settled<W>(
-    g: &Guest,
+    on_ground: bool,
     bounds: Aabb,
     movement: Vec3,
     context: CollisionContext,
@@ -302,7 +318,7 @@ where
             bounds,
             movement,
             max_step: 0.6,
-            on_ground: g.on_ground,
+            on_ground,
             candidate_budget: 1_000_000,
         },
     )
@@ -312,6 +328,7 @@ where
 /// [`Hub::collide`] against `world`'s blocks.
 fn check_move<W>(
     g: &Guest,
+    body: BodyPartsRef<'_>,
     held: Option<&ItemStack>,
     from: [f64; 3],
     to: [f64; 3],
@@ -325,7 +342,7 @@ where
 {
     // getBoundingBox: the box of the body's pose (swimming and crawling
     // are 0.6 tall), so a swimmer under a ceiling isn't sent back.
-    let d = g.dimensions();
+    let d = g.dimensions(body);
     let (half, height) = (f64::from(d.width) / 2.0, f64::from(d.height));
     let at = |p: [f64; 3]| {
         Aabb::new(
@@ -338,8 +355,8 @@ where
     // the vertical part: `yDist > -0.5 || yDist < 0.5` always holds).
     // The mover's own sneaking, as CollisionContext.of(player): a sneaking
     // player descends through scaffolding.
-    let context = guest_context(g, held, from[1], g.sneaking);
-    let done = settled(g, old, movement, context, world);
+    let context = guest_context(g, held, from[1], body.presence.sneaking);
+    let done = settled(body.body.on_ground(), old, movement, context, world);
     // The gate decides what actually moves: the requested delta, a listener's
     // replacement, or nothing (a cancel). «Moved wrongly» still measures the
     // **requested** move against what happened, as vanilla measures the

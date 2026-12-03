@@ -224,9 +224,11 @@ pub(crate) mod tests {
                 ));
                 std::fs::create_dir_all(&world).unwrap();
                 let saved = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                let saved_record = game.server.players.get(saved.player).unwrap();
                 playerdata::save(
                     saved,
-                    game.server.players.get(saved.player).unwrap().view(),
+                    saved_record.view(),
+                    saved_record.body_view(),
                     &world,
                     &Default::default(),
                 );
@@ -236,7 +238,13 @@ pub(crate) mod tests {
                 let mut fresh_record =
                     sunrise_gameplay::game::server_side::PlayerRecord::for_guest();
                 assert_eq!(fresh.last_death, None);
-                assert!(playerdata::load(&mut fresh, fresh_record.parts(), &world));
+                let (fresh_parts, mut fresh_body) = fresh_record.both();
+                assert!(playerdata::load(
+                    &mut fresh,
+                    fresh_parts,
+                    &mut fresh_body,
+                    &world
+                ));
                 assert_eq!(
                     fresh.last_death,
                     Some(("minecraft:overworld".into(), [4, 70, -9]))
@@ -306,17 +314,20 @@ pub(crate) mod tests {
                     .unwrap();
                 let saved = Some(at([4, 72, -3]));
                 for (mode, selected, copied_count) in [(0, 0, None), (3, 5, Some(3))] {
-                    game.server
+                    let key = game
+                        .server
                         .lan
                         .as_mut()
                         .unwrap()
                         .hub
                         .update_guest(13, |guest| {
-                            guest.health = 0.0;
-                            guest.dead = true;
                             guest.game_mode = mode;
+                            guest.player
                         })
                         .unwrap();
+                    let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+                    body.body.set_health(0.0);
+                    body.death.dead = true;
                     assert!(game.player_set_item_cooldown(lp, player, pearl, 18));
                     let living = game.living(lp, player.entity()).unwrap();
                     assert_eq!(
@@ -467,7 +478,8 @@ pub(crate) mod tests {
                 let player = add_guest(game, lp);
                 {
                     // Dying in the Nether at a fractional position.
-                    game.server
+                    let key = game
+                        .server
                         .lan
                         .as_mut()
                         .unwrap()
@@ -475,14 +487,24 @@ pub(crate) mod tests {
                         .guests
                         .update(0, |guest| {
                             guest.dimension = "minecraft:the_nether".into();
-                            guest.position = [-1.2, 64.9, 7.1];
-                            guest.health = 0.0;
+                            guest.player
                         });
+                    let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+                    body.body.set_position([-1.2, 64.9, 7.1]);
+                    body.body.set_health(0.0);
                 }
                 game.guest_die(lp, 0, 1);
 
                 let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                assert!(guest.dead);
+                assert!(
+                    game.server
+                        .players
+                        .get(guest.player)
+                        .unwrap()
+                        .body_view()
+                        .death
+                        .dead
+                );
                 assert_eq!(
                     guest.last_death,
                     Some(("minecraft:the_nether".into(), [-2, 64, 7]))

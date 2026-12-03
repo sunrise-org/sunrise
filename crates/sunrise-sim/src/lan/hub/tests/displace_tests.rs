@@ -9,7 +9,7 @@ fn standing<'a>(
 ) -> (Rig, Guestside<'a>) {
     let rig = Rig::new(Vec::new());
     let mut side = Guestside::new(fixture, walls, 100);
-    side.hub.guests.update(0, |g| g.position = START);
+    side.set_position(START);
     (rig, side)
 }
 

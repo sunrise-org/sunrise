@@ -124,7 +124,7 @@ impl crate::game::ServerGame<'_> {
             .map_err(|_| OpenMenuError::TitleNotEncodable)?;
         let guest = self
             .online_player_record(lp, player)
-            .filter(|g| !g.dead && !g.disconnect_pending)
+            .filter(|g| !self.guest_is_dead(lp, g) && !g.disconnect_pending)
             .ok_or(OpenMenuError::PlayerUnavailable)?;
         let conn = guest.conn;
         if self.menu_click_in_progress(conn) {
@@ -204,6 +204,24 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
+    /// Whether the guest is dead, by its record: the turn's boxes while it acts, its slot otherwise.
+    fn guest_is_dead(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        guest: &sunrise_sim::lan::guest::Guest,
+    ) -> bool {
+        use sunrise_sim::lan::PlayerBodies as _;
+        crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        )
+        .body_view(guest.player)
+        .expect("a listed guest row has a reachable player record")
+        .death
+        .dead
+    }
+
     fn install_native_menu(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -214,7 +232,7 @@ impl crate::game::ServerGame<'_> {
         if !guest.placed || !guest.participates_online() {
             return None;
         }
-        if guest.disconnect_pending || (open.content.is_some() && guest.dead) {
+        if guest.disconnect_pending || (open.content.is_some() && self.guest_is_dead(lp, guest)) {
             return None;
         }
         if self.menu_click_in_progress(conn) {
@@ -332,7 +350,7 @@ impl crate::game::ServerGame<'_> {
         // A live handle of a connected player; a fake player has no connection.
         let guest = self
             .online_player_record(lp, player)
-            .filter(|g| !g.dead && !g.disconnect_pending)
+            .filter(|g| !self.guest_is_dead(lp, g) && !g.disconnect_pending)
             .ok_or(OpenMenuError::PlayerUnavailable)?;
         if extra.len() > sunrise_protocol::menu_extra::max_data(guest.sender.menu_extra_rev) {
             return Err(OpenMenuError::TooLarge);
@@ -393,7 +411,7 @@ impl crate::game::ServerGame<'_> {
         } = open;
         let guest = self
             .online_player_record(lp, player)
-            .filter(|g| g.conn == conn && !g.dead && !g.disconnect_pending)
+            .filter(|g| g.conn == conn && !self.guest_is_dead(lp, g) && !g.disconnect_pending)
             .ok_or(OpenMenuError::PlayerUnavailable)?;
         if extra.len() > sunrise_protocol::menu_extra::max_data(guest.sender.menu_extra_rev) {
             return Err(OpenMenuError::TooLarge);
@@ -418,7 +436,7 @@ impl crate::game::ServerGame<'_> {
         }
         let guest = self
             .online_player_record(lp, player)
-            .filter(|g| g.conn == conn && !g.dead && !g.disconnect_pending)
+            .filter(|g| g.conn == conn && !self.guest_is_dead(lp, g) && !g.disconnect_pending)
             .ok_or(OpenMenuError::PlayerUnavailable)?;
         let opening_item = opening_hand.map(|hand| {
             (
@@ -804,7 +822,7 @@ impl crate::game::ServerGame<'_> {
                             .server
                             .lan
                             .as_ref()
-                            .is_some_and(|host| host.hub.guests[gi].dead);
+                            .is_some_and(|host| self.guest_is_dead(lp, &host.hub.guests[gi]));
                         if drop_instead || dead {
                             self.drop_guest_items(lp, gi, items);
                         } else {

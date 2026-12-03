@@ -4,7 +4,7 @@
 //! changes, the chunks no area covered for [`super::view::LINGER`] ticks forgotten, and `close`
 //! once nothing of it is left. Its entities go in the tracking pass (`entities`).
 use super::super::{
-    PlayerRecords,
+    PlayerBodies,
     hub::{Hub, TickCtx},
     weather,
 };
@@ -189,7 +189,7 @@ impl Hub {
     /// The level pass of a level nobody is in but some player's client views (a `Ticking` area
     /// ticked it, or a view pass): its changes go to the viewers, then its viewed-level sending.
     /// False, and nothing done, while nobody views it.
-    pub fn viewed_pass(&mut self, ctx: &mut TickCtx, players: &mut impl PlayerRecords) -> bool {
+    pub fn viewed_pass(&mut self, ctx: &mut TickCtx, players: &mut impl PlayerBodies) -> bool {
         if !self.viewed_broadcast_in(ctx.world, true) {
             return false;
         }

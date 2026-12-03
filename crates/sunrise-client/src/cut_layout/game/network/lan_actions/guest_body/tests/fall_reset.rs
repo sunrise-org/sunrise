@@ -10,6 +10,13 @@ pub(crate) const CRITERIA: [&str; 3] = ["any", "short", "five"];
 #[allow(unused_imports)]
 pub(crate) use crate::game::server_side::lan_actions_server::guest_body::tests::fall_reset::scene;
 
+pub(crate) fn read<'a>(
+    g: &'a sunrise_gameplay::game::ServerGame<'_>,
+) -> sunrise_sim::lan::GuestRead<'a> {
+    let host = g.server.lan.as_ref().unwrap();
+    host.hub.guest_read(1, &g.server.players).unwrap()
+}
+
 /// One server packet drain; put a client-tick marker between reports.
 pub(crate) fn drain_moves(
     g: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -52,9 +59,9 @@ pub(crate) fn tick_with_moves(
     before_level: (f64, Option<[f64; 3]>, [bool; 3]),
 ) {
     drain_moves(g, lp, heights.iter().map(|&y| (y, 0)));
-    let guest = &g.server.lan.as_ref().unwrap().hub.guests[0];
+    let guest = read(g);
     assert_eq!(guest.moves.len(), heights.len(), "every move is accepted");
-    assert_eq!(guest.position[1], *heights.last().unwrap());
+    assert_eq!(guest.body.body.position()[1], *heights.last().unwrap());
     assert_eq!(fall(g), before_level, "state before the level tick");
     g.tick_lan(lp, false);
 }
@@ -64,13 +71,13 @@ pub(crate) fn fall(
     g: &sunrise_gameplay::game::ServerGame<'_>,
 ) -> (f64, Option<[f64; 3]>, [bool; 3]) {
     let host = g.server.lan.as_ref().unwrap();
-    let guest = &host.hub.guests[0];
+    let guest = read(g);
     let done = CRITERIA.map(|name| {
         let i = g.adv.tree.find_id(&format!("fall:{name}")).unwrap();
         guest.advancements.done(&g.adv.tree.list[i])
     });
     (
-        guest.motion.as_ref().unwrap().fall_distance,
+        guest.body.body.motion().unwrap().fall_distance,
         g.server
             .players
             .by_conn(host, 1)
@@ -113,9 +120,9 @@ fn fall_distance_handle_reads_the_guests_fall_and_landing() {
                 );
                 game.tick_lan(lp, false);
                 drain_moves(game, lp, [(100.0, 1)]);
-                let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-                assert_eq!(guest.position, [12.5, 100.0, 12.5]);
-                assert!(guest.on_ground);
+                let guest = read(game);
+                assert_eq!(guest.body.body.position(), [12.5, 100.0, 12.5]);
+                assert!(guest.body.body.on_ground());
                 assert_eq!(
                     entity.fall_distance(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: &*game,
@@ -171,7 +178,7 @@ fn a_guest_move_that_goes_up_ends_its_fall() {
                 // half a heart left, and a block at its head to suffocate in once it has moved.
                 assert!(g.run_command(lp, &format!("advancement revoke {NAME} only fall:any")));
                 assert!(g.run_command(lp, "gamerule natural_health_regeneration false"));
-                let health = g.server.lan.as_ref().unwrap().hub.guests[0].health;
+                let health = read(g).body.body.health();
                 assert!(g.run_command(
                     lp,
                     &format!("damage {NAME} {} minecraft:generic", health - 0.5)
@@ -182,12 +189,8 @@ fn a_guest_move_that_goes_up_ends_its_fall() {
                 }
                 assert!(g.run_command(lp, "setblock 12 105 12 minecraft:stone"));
                 tick_with_moves(g, lp, &[104.0], (0.0, None, [true, true, false]));
-                let guest = &g.server.lan.as_ref().unwrap().hub.guests[0];
-                assert!(
-                    guest.health <= 0.0,
-                    "the guest suffocated: {}",
-                    guest.health
-                );
+                let health = read(g).body.body.health();
+                assert!(health <= 0.0, "the guest suffocated: {health}");
                 // Half a block up from where the last fall began: any fall, and a short one.
                 assert_eq!(fall(&*g).2, [true, true, false]);
             });
@@ -212,10 +215,7 @@ fn entering_water_ends_a_tracked_fall_before_the_next_move() {
 
                 // Enter airborne water a half block down, then fall below it in the same batch.
                 drain_moves(g, lp, [(104.5, 0), (101.5, 0)]);
-                assert_eq!(
-                    g.server.lan.as_ref().unwrap().hub.guests[0].position[1],
-                    101.5
-                );
+                assert_eq!(read(g).body.body.position()[1], 101.5);
                 assert_eq!(fall(&*g), (0.0, None, [true, true, false]));
             });
         },
@@ -246,17 +246,17 @@ pub(crate) fn lethal_landing(totem: bool) {
 
         // Land, then report stepping up, with no world or connection tick in between.
         drain_moves(g, lp, [(100.0, 1), (100.5, 0)]);
-        let guest = &g.server.lan.as_ref().unwrap().hub.guests[0];
-        let record = g.server.players.get(guest.player).unwrap();
+        let guest = read(g);
+        let record = g.server.players.get(guest.row.player).unwrap();
         if totem {
-            assert!(!guest.dead);
-            assert_eq!(guest.health, 1.0);
+            assert!(!guest.body.death.dead);
+            assert_eq!(guest.body.body.health(), 1.0);
             assert!(record.common.offhand.is_none());
-            assert_eq!(guest.position[1], 100.5);
+            assert_eq!(guest.body.body.position()[1], 100.5);
             assert_eq!(fall(&*g), (0.0, None, [true, false, true]));
         } else {
-            assert!(guest.dead);
-            assert_eq!(guest.position[1], 100.0);
+            assert!(guest.body.death.dead);
+            assert_eq!(guest.body.body.position()[1], 100.0);
             assert_eq!(guest.last_death.as_ref().unwrap().1, [12, 100, 12]);
             let drop = lp
                 .common
@@ -348,10 +348,10 @@ fn a_mods_protector_from_outside_the_hands_saves_the_guest() {
                     .unwrap();
 
                     drain_moves(g, lp, [(100.0, 1)]);
-                    let guest = &g.server.lan.as_ref().unwrap().hub.guests[0];
-                    assert!(!guest.dead);
-                    assert_eq!(guest.health, 1.0);
-                    let record = g.server.players.get(guest.player).unwrap();
+                    let guest = read(g);
+                    assert!(!guest.body.death.dead);
+                    assert_eq!(guest.body.body.health(), 1.0);
+                    let record = g.server.players.get(guest.row.player).unwrap();
                     assert_eq!(record.common.inventory[1].as_ref(), Some(&stick));
                 });
             });
@@ -392,11 +392,11 @@ fn lethal_landing_consumes_one_item_with_death_protection_from_the_selected_slot
                 .unwrap();
 
                 drain_moves(g, lp, [(100.0, 1)]);
-                let guest = &g.server.lan.as_ref().unwrap().hub.guests[0];
-                assert!(!guest.dead);
-                assert_eq!(guest.health, 1.0);
+                let guest = read(g);
+                assert!(!guest.body.death.dead);
+                assert_eq!(guest.body.body.health(), 1.0);
                 item.count = 1;
-                let record = g.server.players.get(guest.player).unwrap();
+                let record = g.server.players.get(guest.row.player).unwrap();
                 assert_eq!(record.common.inventory[1].as_ref(), Some(&item));
             });
         },

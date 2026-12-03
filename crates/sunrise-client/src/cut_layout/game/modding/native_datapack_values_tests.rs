@@ -635,7 +635,8 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                 assert_eq!(unobstructed.test(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, level, [12, 65, 12]), Ok(true));
                 // LAN guest blocks building even when self.player is None (dedicated server).
                 let saved_player = lp.common.pl.player.take();
-                game.server
+                let key = game
+                    .server
                     .lan
                     .as_mut()
                     .unwrap()
@@ -644,10 +645,12 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                     .update(0, |guest| {
                         guest.dimension = lp.common.lv.dim().id().to_owned();
                         guest.loaded = true;
-                        guest.dead = false;
-                        guest.position = [14.5, 65.0, 14.5];
                         guest.game_mode = 0;
+                        guest.player
                     });
+                let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+                body.death.dead = false;
+                body.body.set_position([14.5, 65.0, 14.5]);
                 assert_eq!(unobstructed.test(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, level, [14, 65, 14]), Ok(false));
                 game.server
                     .lan

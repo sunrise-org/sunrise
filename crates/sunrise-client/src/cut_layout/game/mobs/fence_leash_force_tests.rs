@@ -146,6 +146,7 @@ fn game<'a>(
     guest.placed = true;
     guest.loaded = true;
     let server = &mut game.server;
+    server.players.get_mut(key).unwrap().body_parts().seed([24.5, 201.0, 10.5]);
     server.lan.as_mut().unwrap().hub.guests.push(guest, &mut server.players);
     for command in [
         "forceload add 0 0 47 15",

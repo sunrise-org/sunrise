@@ -131,7 +131,9 @@ pub(crate) fn game(
         guest.placed = true;
         guest.loaded = true;
         // Its view, as the client sent it: straight down.
-        guest.pitch = 90.0;
+        let mut parts = game.server.players.get_mut(key).unwrap().body_parts();
+        parts.seed([22.5, 101.0, 9.5]);
+        *parts.pitch = 90.0;
         let server = &mut game.server;
         server
             .lan
@@ -190,8 +192,9 @@ fn test_pos_as_a_guest_uses_the_guest_s_view() {
             ([p.x, p.y, p.z], lp.common.pl.yaw, lp.common.pl.pitch),
             ([4.5, 101.0, 6.5], 0.0, 90.0)
         );
-        let g = game.server.lan.as_ref().unwrap().hub.guest(2).unwrap();
-        assert_eq!((g.position, g.pitch), ([22.5, 101.0, 9.5], 90.0));
+        let host = game.server.lan.as_ref().unwrap();
+        let g = game.server.players.by_conn(host, 2).unwrap().body_view();
+        assert_eq!((g.body.position(), g.pitch), ([22.5, 101.0, 9.5], 90.0));
         // At the guest, as the host: still the host's view.
         // (execute reports no failure of its own: the issuer is just told nothing.)
         assert_eq!(
@@ -224,13 +227,14 @@ fn test_pos_refuses_other_sources_and_restores_the_views() {
         missing.entity = Some(commands_common::Target::Guest(99));
         assert!(key(game.execute_line(lp, "test pos", missing)).contains(requires));
         // The guest looking up: its own view finds no test.
-        game.server
-            .lan
-            .as_mut()
+        let host = game.server.lan.as_ref().unwrap();
+        *game
+            .server
+            .players
+            .by_conn_mut(host, 2)
             .unwrap()
-            .hub
-            .update_guest(2, |g| g.pitch = -90.0)
-            .unwrap();
+            .body_parts()
+            .pitch = -90.0;
         let mut guest = game.player_source(lp);
         guest.entity = Some(commands_common::Target::Guest(2));
         assert!(
@@ -242,8 +246,9 @@ fn test_pos_refuses_other_sources_and_restores_the_views() {
             ([p.x, p.y, p.z], lp.common.pl.yaw, lp.common.pl.pitch),
             ([4.5, 101.0, 6.5], 0.0, 90.0)
         );
-        let g = game.server.lan.as_ref().unwrap().hub.guest(2).unwrap();
-        assert_eq!((g.position, g.pitch), ([22.5, 101.0, 9.5], -90.0));
+        let host = game.server.lan.as_ref().unwrap();
+        let g = game.server.players.by_conn(host, 2).unwrap().body_view();
+        assert_eq!((g.body.position(), g.pitch), ([22.5, 101.0, 9.5], -90.0));
         assert_eq!(lp.common.lv.dim(), Dim::Overworld);
     });
 }

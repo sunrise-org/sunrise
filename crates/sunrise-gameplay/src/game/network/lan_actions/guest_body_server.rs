@@ -12,14 +12,15 @@ impl crate::game::ServerGame<'_> {
         install: impl FnOnce(
             &mut sunrise_sim::lan::guest::Guest,
             &mut sunrise_sim::lan::PlayerParts<'_>,
+            &mut sunrise_sim::lan::BodyParts<'_>,
         ),
     ) -> Option<()> {
-        use sunrise_sim::lan::PlayerRecords as _;
         let host = self.server.lan.as_mut()?;
         let key = host.hub.guest(conn)?.player;
         {
-            let mut parts = self.server.players.parts(key)?;
-            host.hub.update_guest(conn, |g| install(g, &mut parts))?;
+            let (mut parts, mut body) = self.server.players.get_mut(key)?.both();
+            host.hub
+                .update_guest(conn, |g| install(g, &mut parts, &mut body))?;
         }
         let play = self.server.players.by_conn_mut(host, conn)?;
         play.server.last_equipment = None;
@@ -55,16 +56,19 @@ impl crate::game::ServerGame<'_> {
             .clone();
         let generation = self.common.damage_tag_generation;
         let protection = self.armor_damage_protection(&armor);
-        if let Some(host) = self.server.lan.as_mut() {
-            let set = host.hub.update_guest(conn, |guest| {
-                guest.motion.as_mut()?.status.protection = protection;
-                Some(())
-            });
-            if let Some(Some(())) = set
-                && let Some(play) = self.server.players.get_mut(key)
-            {
-                play.common.potion_protection_for = Some((generation, armor.to_vec()));
-            }
+        let play = self
+            .server
+            .players
+            .get_mut(key)
+            .expect("a parked guest has its record in its slot");
+        let set = play
+            .body_parts()
+            .body
+            .motion_mut()
+            .map(|motion| motion.status.protection = protection)
+            .is_some();
+        if set {
+            play.common.potion_protection_for = Some((generation, armor.to_vec()));
         }
     }
 }
@@ -129,12 +133,7 @@ impl crate::game::ServerGame<'_> {
             from,
             jump_yaw,
         } = commit;
-        let Some(g) = self
-            .server
-            .lan
-            .as_ref()
-            .and_then(|host| host.hub.guest(conn))
-        else {
+        let Some(g) = self.command_guest_read(lp, conn) else {
             return;
         };
         let id = g.entity_id as u32;
@@ -242,16 +241,21 @@ impl crate::game::ServerGame<'_> {
             _ => None,
         });
         self.guest_motion_events(lp, conn, at, events);
-        let Some(host) = self.server.lan.as_ref() else {
-            return;
-        };
-        let Some(gi) = host.hub.guests.connection_index(conn) else {
+        let Some(gi) = self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|host| host.hub.guests.connection_index(conn))
+        else {
             return;
         };
         // LivingEntity.hurtServer: the turn already applied death protection.
         // If it did not save the guest, finish ServerPlayer.die before the
         // next packet can move them or change their drops.
-        if host.hub.guests[gi].health <= 0.0 {
+        if self
+            .command_guest_read(lp, conn)
+            .is_some_and(|g| g.body.body.health() <= 0.0)
+        {
             self.guest_die(lp, gi, conn);
         }
         // ServerPlayer.resetFallDistance: the first reset in this packet ends
@@ -296,7 +300,7 @@ impl crate::game::ServerGame<'_> {
                     position,
                     count,
                     speed,
-                }) => self.server_landing_dust(state, position, count, speed),
+                }) => self.server_landing_dust(state, position, count, speed, lp),
                 MotionEvent::Fall(sunrise_sim::landing::FallEvent::Sound {
                     sound,
                     position: Some(pos),
@@ -407,11 +411,16 @@ impl crate::game::ServerGame<'_> {
                             host,
                             [position.x, position.y, position.z],
                             [velocity.x, velocity.y, velocity.z],
+                            &crate::game::server_side::players::ServerPlayersRef::new(
+                                &self.server.players,
+                                &lp.common.pl,
+                                &lp.pl,
+                            ),
                         );
                     }
                 }
                 MotionEvent::Drown(bubbles) => {
-                    if !self.drown_bubbles(at, [0.0; 3], bubbles) {
+                    if !self.drown_bubbles(lp, at, [0.0; 3], bubbles) {
                         continue;
                     }
                     if let Some(host) = self.server.lan.as_ref()
@@ -437,11 +446,8 @@ impl crate::game::ServerGame<'_> {
                         });
                     }
                     let Some((id, at)) = self
-                        .server
-                        .lan
-                        .as_ref()
-                        .and_then(|host| host.hub.guest(conn))
-                        .map(|g| (g.entity_id, g.position))
+                        .command_guest_read(lp, conn)
+                        .map(|g| (g.entity_id, g.position()))
                     else {
                         continue;
                     };
@@ -477,11 +483,17 @@ impl crate::game::ServerGame<'_> {
             .and_then(|g| g.moves.last().map(|m| m.delta[1]))
             .unwrap_or(0.0);
         self.guest_glide_tick(lp, conn, fell);
+        let Some(on_ground) = self
+            .command_guest_read(lp, conn)
+            .map(|g| g.body.body.on_ground())
+        else {
+            return;
+        };
         let Some((moves, from_ground)) = self.server.lan.as_mut().and_then(|host| {
             host.hub.update_guest(conn, |g| {
                 let moves = std::mem::take(&mut g.moves);
                 let from_ground = if moves.is_empty() {
-                    g.on_ground
+                    on_ground
                 } else {
                     g.moves_from_ground
                 };
@@ -490,7 +502,7 @@ impl crate::game::ServerGame<'_> {
         }) else {
             return;
         };
-        let g = self.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
+        let g = self.command_guest_read(lp, conn).unwrap();
         let id = g.entity_id as u32;
         if g.spectator() {
             // ServerPlayer.doTick runs the player's whole tick for a spectator
@@ -552,12 +564,13 @@ impl crate::game::ServerGame<'_> {
             });
             return;
         }
-        let at = g.position;
+        let at = g.position();
         let dimensions = g.dimensions();
-        let (sneaking, sleeping) = (g.sneaking, g.sleeping);
-        let riding = g.vehicle.is_some();
-        if g.motion
-            .as_ref()
+        let (sneaking, sleeping) = (g.body.presence.sneaking, g.sleeping);
+        let riding = g.body.vehicle.is_some();
+        if g.body
+            .body
+            .motion()
             .is_some_and(|m| m.auto_spin_attack_ticks > 0)
         {
             self.as_player(lp, conn, |game, lp| game.server_spin_attack(lp));
@@ -1223,6 +1236,8 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
 }
 
 use sunrise_gameplay_common::game::GameGameExt1 as _;
+
+use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 
 use sunrise_gameplay_common::game::entity_sections::EntitySectionsGameExt1 as _;
 

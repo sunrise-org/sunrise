@@ -44,13 +44,22 @@ impl ServerGame<'_> {
                 removed: false,
             });
         }
+        let records = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         if let Some(guest) = self.server.lan.as_ref().and_then(|host| {
-            host.hub.guests.iter().find(|g| {
-                g.entity_id as u32 == id && g.placed && g.dimension == lp.common.lv.dim().id()
-            })
+            host.hub
+                .guests
+                .iter()
+                .find(|g| {
+                    g.entity_id as u32 == id && g.placed && g.dimension == lp.common.lv.dim().id()
+                })
+                .and_then(|g| sunrise_sim::lan::GuestRead::of(g, &records))
         }) {
             return Some(SoundEntityState {
-                position: guest.position,
+                position: guest.position(),
                 silent: saved_silent(guest.saved.as_ref()),
                 removed: false,
             });

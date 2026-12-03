@@ -307,6 +307,7 @@ impl crate::game::ServerGame<'_> {
     /// particles, since a vanilla client's event 67 always draws eight; none sends nothing.
     pub(in crate::game) fn drown_bubbles(
         &mut self,
+        lp: &crate::game::server_side::ServerTurn,
         at: [f64; 3],
         _velocity: [f64; 3],
         bubbles: i32,
@@ -317,7 +318,7 @@ impl crate::game::ServerGame<'_> {
         if bubbles > 0 {
             let bubble =
                 sunrise_sim::lan::server_effects::ServerParticle::simple(ParticleType::Bubble);
-            self.server_level_particles(&bubble, at, [0.5; 3], 0.0, bubbles as u32);
+            self.server_level_particles(&bubble, at, [0.5; 3], 0.0, bubbles as u32, lp);
         }
         false
     }
@@ -339,7 +340,7 @@ impl crate::game::ServerGame<'_> {
             .map_or([0.0; 3], |m| {
                 [m.core.velocity.x, m.core.velocity.y, m.core.velocity.z]
             });
-        if self.drown_bubbles(at, v, bubbles) {
+        if self.drown_bubbles(lp, at, v, bubbles) {
             self.lan_entity_event(lp, mob as i32, DROWN_EVENT, at);
         }
     }
@@ -1189,11 +1190,12 @@ impl crate::game::ServerGame<'_> {
                     .as_ref()
                     .is_some_and(|body| body.health.health() > 0.0),
                 CombatPlayer::Parked(guest) if self.outer_depth(guest.conn).is_some() => guest
-                    .motion
-                    .as_ref()
+                    .body
+                    .body
+                    .motion()
                     .is_some_and(|body| body.health.health() > 0.0),
                 CombatPlayer::Parked(guest) => {
-                    guest.health > 0.0 && !guest.dead && guest.body_present()
+                    guest.body.body.health() > 0.0 && !guest.body.death.dead && guest.body_present()
                 }
             };
         }

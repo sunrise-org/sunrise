@@ -888,7 +888,7 @@ impl ProjectileInsideAccess<'_, '_> {
                     ..self.game.entity_event_context(lp, self.shot.core.id, None)
                 };
                 self.shot.destroyed = true;
-                self.game.shulker_bullet_hurt(at, silent);
+                self.game.shulker_bullet_hurt(lp, at, silent);
                 self.game
                     .post_game_event(lp, "minecraft:entity_damage", at, ctx);
                 true

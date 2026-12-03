@@ -2321,18 +2321,21 @@ impl crate::game::ServerGame<'_> {
         self.native_sculk_bloom(lp, lp.common.lv.dim().id(), [key.0, key.1, key.2]);
         let _ = self.server_process_level_events(lp);
         let c = center(key);
-        self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-            dimension: lp.common.lv.dim().id(),
-            particle: sunrise_sim::lan::server_effects::ServerParticle::simple(
-                ParticleType::SculkSoul,
-            ),
-            at: [c[0], c[1] + 0.65, c[2]],
-            spread: [0.2, 0.0, 0.2],
-            speed: [0.0; 3],
-            count: 2,
-            randomization: 0,
-            except: None,
-        });
+        self.server_send_particles(
+            sunrise_sim::lan::server_effects::ServerQueuedParticle {
+                dimension: lp.common.lv.dim().id(),
+                particle: sunrise_sim::lan::server_effects::ServerParticle::simple(
+                    ParticleType::SculkSoul,
+                ),
+                at: [c[0], c[1] + 0.65, c[2]],
+                spread: [0.2, 0.0, 0.2],
+                speed: [0.0; 3],
+                count: 2,
+                randomization: 0,
+                except: None,
+            },
+            lp,
+        );
         let pitch = 0.6 + lp.common.lv.world.random.next_float() * 0.4;
         self.server_play_sound("minecraft:block.sculk_catalyst.bloom", c, 2.0, pitch);
     }
@@ -2346,16 +2349,21 @@ impl crate::game::ServerGame<'_> {
         _to: [f64; 3],
         ticks: i32,
     ) {
-        self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-            dimension: lp.common.lv.dim().id(),
-            particle: sunrise_sim::lan::server_effects::ServerParticle::vibration(source, ticks),
-            at: from,
-            spread: [0.0; 3],
-            speed: [0.0; 3],
-            count: 1,
-            randomization: 0,
-            except: None,
-        });
+        self.server_send_particles(
+            sunrise_sim::lan::server_effects::ServerQueuedParticle {
+                dimension: lp.common.lv.dim().id(),
+                particle: sunrise_sim::lan::server_effects::ServerParticle::vibration(
+                    source, ticks,
+                ),
+                at: from,
+                spread: [0.0; 3],
+                speed: [0.0; 3],
+                count: 1,
+                randomization: 0,
+                except: None,
+            },
+            lp,
+        );
     }
     /// A vibration travelling to a warden or allay (`MobEvent::Vibration`).
     pub(in crate::game) fn mob_vibration_particle(

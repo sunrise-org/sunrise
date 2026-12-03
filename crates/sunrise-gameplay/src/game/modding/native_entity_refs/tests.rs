@@ -200,6 +200,12 @@ pub fn bind_acting_guest(
         },
     )
     .unwrap();
+    game.server
+        .players
+        .get_mut(guest.player)
+        .unwrap()
+        .body_parts()
+        .seed([at.x, at.y, at.z]);
     let lan = game.server.lan.as_mut().unwrap();
     lan.hub.guests.push(guest, &mut game.server.players);
     game.reset_entity_residency(lp);

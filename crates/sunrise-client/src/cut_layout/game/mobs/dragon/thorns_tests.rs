@@ -214,6 +214,12 @@ fn a_still_guardian_spikes_the_player_who_hit_it() {
                 guest.load_timeout = 0;
                 let server = &mut g.server;
                 server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .body_parts()
+                    .seed([9.5, 64.0, 0.5]);
+                server
                     .lan
                     .as_mut()
                     .unwrap()
@@ -229,16 +235,7 @@ fn a_still_guardian_spikes_the_player_who_hit_it() {
             lp.common.lv.entities.mobs.push(guardian);
             let before: Vec<_> = [11, 22]
                 .into_iter()
-                .map(|conn| {
-                    g.server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .hub
-                        .guest(conn)
-                        .unwrap()
-                        .health
-                })
+                .map(|conn| guest_health(g, conn))
                 .collect();
             g.as_player(lp, 11, |g, lp| {
                 lp.common.pl.player.as_mut().unwrap().health.advance_clock();
@@ -266,14 +263,7 @@ fn a_still_guardian_spikes_the_player_who_hit_it() {
             .unwrap();
             for (conn, expected) in [(11, before[0] - 2.0), (22, before[1])] {
                 assert_eq!(
-                    g.server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .hub
-                        .guest(conn)
-                        .unwrap()
-                        .health,
+                    guest_health(g, conn),
                     expected,
                     "only the original attacking guest takes thorns: connection {conn}"
                 );
@@ -283,3 +273,22 @@ fn a_still_guardian_spikes_the_player_who_hit_it() {
 }
 
 use sunrise_gameplay_common::game::creatures::ModGameExt1 as _;
+
+fn guest_health(game: &sunrise_gameplay::game::ServerGame<'_>, conn: u32) -> f32 {
+    let key = game
+        .server
+        .lan
+        .as_ref()
+        .unwrap()
+        .hub
+        .guest(conn)
+        .unwrap()
+        .player;
+    game.server
+        .players
+        .get(key)
+        .unwrap()
+        .body_view()
+        .body
+        .health()
+}

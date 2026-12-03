@@ -1426,7 +1426,16 @@ pub(crate) mod fake_action_tests {
                 assert_eq!(held(game, 2), Some(ItemStack::new("minecraft:diamond", 1)));
                 let guest = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
                 assert_eq!(guest.game_mode, 1);
-                assert_eq!(guest.position, [0.5, 64.0, 0.5]);
+                assert_eq!(
+                    game.server
+                        .players
+                        .get(guest.player)
+                        .unwrap()
+                        .body_view()
+                        .body
+                        .position(),
+                    [0.5, 64.0, 0.5]
+                );
             });
         });
     }
@@ -1647,7 +1656,9 @@ pub(crate) mod fake_action_tests {
                 let far = |game: &sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3]| {
                     let host = game.server.lan.as_ref().unwrap();
                     let g = host.hub.guests.iter().find(|g| g.uuid == 2).unwrap();
-                    g.within_interaction_range(&game.loop_context, pos, 4.0)
+                    sunrise_sim::lan::GuestRead::of(g, &game.server.players)
+                        .unwrap()
+                        .within_interaction_range(&game.loop_context, pos, 4.0)
                 };
                 assert_eq!(
                     game.player_perform_action(lp, player, on_top(FAR)),

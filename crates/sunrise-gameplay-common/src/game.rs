@@ -4490,7 +4490,7 @@ pub trait GameGameExt3<'__sg>: crate::game::SideGame<'__sg> {
             _ => None,
         };
         if player
-            .and_then(|conn| self.command_guest(conn))
+            .and_then(|conn| self.command_guest_read(lp, conn))
             .is_some_and(|guest| !guest.body_present())
         {
             return false;

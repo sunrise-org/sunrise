@@ -1,8 +1,9 @@
 use super::*;
+use crate::game::server_side::lan_crafting::NO_RECORD;
 use crate::game::server_side::levels::LevelId;
-use crate::game::server_side::players::ServerPlayers;
-use crate::game::state_seam::{ActorInLevel, LevelView, PlayerId, PlayerWrite, active_views};
-use sunrise_sim::lan::PlayerRecords;
+use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
+use crate::game::state_seam::{ActorInLevel, LevelView, PlayerId, active_views};
+use sunrise_sim::lan::{GuestRead, PlayerBodies as _, PlayerRecords};
 
 fn snap_use_item_rotation(yaw: &mut f32, pitch: &mut f32, target_yaw: f32, target_pitch: f32) {
     let target_yaw = sunrise_gameplay_common::game::remote::wrap_degrees(target_yaw);
@@ -54,19 +55,22 @@ impl crate::game::ServerGame<'_> {
         if stacks.is_empty() {
             return;
         }
-        let Some(host) = self.server.lan.as_ref() else {
+        let Some(conn) = self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|host| host.hub.guests.get(gi))
+            .map(|g| g.conn)
+        else {
             return;
         };
-        let Some(g) = host.hub.guests.get(gi) else {
+        let Some(g) = self.command_guest_read(lp, conn) else {
             return;
         };
         let uuid = g.uuid;
-        let eye = [
-            g.position[0],
-            g.position[1] + g.eye_height() - f64::from(0.3f32),
-            g.position[2],
-        ];
-        let (yaw, pitch) = (g.yaw, g.pitch);
+        let at = g.position();
+        let eye = [at[0], at[1] + g.eye_height() - f64::from(0.3f32), at[2]];
+        let (yaw, pitch) = (g.body.yaw, g.body.pitch);
         let mut r = sunrise_level::random_source::entity(); // the guest's Entity.random
         // Emit toss/join directly without opening a guest turn so listeners may remove guests.
         for stack in stacks {
@@ -246,13 +250,15 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return Err(ActionRefused::Stale);
         };
-        let aimed = if let Some(g) = host
+        let aimed = if let Some(other) = host
             .hub
             .guests
             .iter()
             .find(|g| g.entity_id == id && g.conn != conn && host.hub.here(g))
+            .map(|g| g.conn)
         {
-            Some(("minecraft:player".to_owned(), g.position))
+            self.command_guest_read(lp, other)
+                .map(|g| ("minecraft:player".to_owned(), g.position()))
         } else {
             // The mod hooks hear no natural fence knot (#13036).
             self.level_entity(lp, id)
@@ -342,10 +348,10 @@ impl crate::game::ServerGame<'_> {
                     .is_none_or(|d| d.id as i32 != id)
             })
         {
-            let Some(host) = self.server.lan.as_ref() else {
+            let Some(riding) = self.command_guest_read(lp, conn).map(|g| g.body.vehicle) else {
                 return Err(ActionRefused::Stale);
             };
-            if host.hub.guests[gi].vehicle == Some(lp.common.lv.entities.mobs[index].core.id) {
+            if riding == Some(lp.common.lv.entities.mobs[index].core.id) {
                 return Ok(Struck::Stopped);
             }
             // A mace's smash sets the attacker's velocity and sends it at once, before the
@@ -376,10 +382,12 @@ impl crate::game::ServerGame<'_> {
             }
             return Ok(Struck::Landed);
         }
-        let Some(host) = self.server.lan.as_ref() else {
+        let Some((old_yaw, old_pitch)) = self
+            .command_guest_read(lp, conn)
+            .map(|g| (g.body.yaw, g.body.pitch))
+        else {
             return Err(ActionRefused::Stale);
         };
-        let (old_yaw, old_pitch) = (host.hub.guests[gi].yaw, host.hub.guests[gi].pitch);
         let boat = lp
             .common
             .lv
@@ -457,13 +465,12 @@ impl crate::game::ServerGame<'_> {
         {
             host.mob_players.insert(id, conn);
         }
-        {
-            let value = old_yaw;
-            host.hub.guests.update(gi, |guest| guest.yaw = value);
-        }
-        {
-            let value = old_pitch;
-            host.hub.guests.update(gi, |guest| guest.pitch = value);
+        let key = host.hub.guests[gi].player;
+        let mut players =
+            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+        if let Some(body) = players.body_parts(key) {
+            *body.yaw = old_yaw;
+            *body.pitch = old_pitch;
         }
         Ok(Struck::Landed)
     }
@@ -508,8 +515,12 @@ impl crate::game::ServerGame<'_> {
             self.lan_swing_back(conn, used.map(|u| u.0));
             return Ok(used.is_some_and(|u| u.1));
         }
+        let before = self
+            .command_guest_read(lp, conn)
+            .ok_or(ActionRefused::Stale)?
+            .body
+            .vehicle;
         let host = self.server.lan.as_ref().ok_or(ActionRefused::Stale)?;
-        let before = host.hub.guests[gi].vehicle;
         // Packet interactions aim the server's ray at the clicked entity. A fake already
         // supplies its own viewpoint; its explicit target must not change that rotation.
         if !host.hub.guests[gi].is_fake()
@@ -547,13 +558,10 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
     ) {
-        let Some(host) = self.server.lan.as_ref() else {
+        let Some(g) = self.command_guest_read(lp, conn) else {
             return;
         };
-        let Some(g) = host.hub.guest(conn) else {
-            return;
-        };
-        let at = g.position;
+        let at = g.position();
         let players = self.stab_players_for(conn);
         let sound = self
             .guest_hit_by(lp, conn, |g, lp| {
@@ -588,7 +596,8 @@ impl crate::game::ServerGame<'_> {
             .simulation_iter()
             .find(|g| g.entity_id == id && g.conn != conn && host.hub.here(g))
         {
-            return Some(g.bounds());
+            let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+            return Some(GuestRead::of(g, &players).expect(NO_RECORD).bounds());
         }
         if let Some(m) = lp
             .common
@@ -653,21 +662,22 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
     ) {
+        let mut players =
+            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
         let removed = self.server.lan.as_mut().and_then(|host| {
             host.hub.guests.update(gi, |guest| {
-                if !guest.tick_death() || guest.death_time != 20 {
+                let mut body = players.body_parts(guest.player).expect(NO_RECORD);
+                if !guest.tick_death(&mut body) || body.death.death_time != 20 {
                     return None;
                 }
-                let dimensions = guest.dimensions();
                 Some((
                     guest.entity_id,
-                    guest.position,
-                    dimensions,
-                    guest.death_canceled,
+                    body.body.view().position(),
+                    body.death.death_canceled,
                 ))
             })
         });
-        if let Some((entity, position, _dimensions, death_canceled)) = removed {
+        if let Some((entity, position, death_canceled)) = removed {
             self.lan_entity_event(lp, entity, 60, position);
             if !death_canceled {
                 self.guest_drop_carried(lp, gi);
@@ -719,16 +729,12 @@ impl crate::game::ServerGame<'_> {
             return Ok(false);
         }
         let (spectator, spawn_egg) = (g.spectator(), held.item.ends_with("_spawn_egg"));
+        let key = g.player;
         if let Some((yaw, pitch)) = rotation {
-            self.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .update(gi, |g| {
-                    snap_use_item_rotation(&mut g.yaw, &mut g.pitch, yaw, pitch);
-                });
+            let mut players =
+                ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+            let body = players.body_parts(key).expect(NO_RECORD);
+            snap_use_item_rotation(&mut *body.yaw, &mut *body.pitch, yaw, pitch);
         }
         // ServerPlayerGameMode.useItem returns PASS for spectators, after the turn.
         if spectator {
@@ -812,9 +818,10 @@ impl crate::game::ServerGame<'_> {
         // handleUseItemOn: within reach, then the hit point within
         // a block of the block's centre (logged when it isn't).
         let context = &host.hub.loop_context;
-        if !PlayerWrite::update(&mut host.hub.guests, gi, |view| {
-            view.guest.within_interaction_range(context, hit.pos, 1.0)
-        }) {
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let guest = &host.hub.guests[gi];
+        let body = players.body_view(guest.player).expect(NO_RECORD);
+        if !guest.within_interaction_range(context, body, hit.pos, 1.0) {
             return Err(ActionRefused::OutOfReach);
         }
         let inside = (0..3).all(|k| (hit.point[k] - f64::from(hit.pos[k]) - 0.5).abs() < 1.0000001);
@@ -1004,8 +1011,10 @@ impl crate::game::ServerGame<'_> {
         location: Option<[f64; 3]>,
     ) -> Option<([f64; 3], [f64; 3])> {
         let eye = {
-            let g = &self.server.lan.as_ref()?.hub.guests[gi];
-            [g.position[0], g.position[1] + g.eye_height(), g.position[2]]
+            let conn = self.server.lan.as_ref()?.hub.guests[gi].conn;
+            let g = self.command_guest_read(lp, conn)?;
+            let [x, y, z] = g.position();
+            [x, y + g.eye_height(), z]
         };
         let object = || {
             let (lo, hi, origin) = self.server_object_target(lp, id)?;
@@ -1061,10 +1070,12 @@ impl crate::game::ServerGame<'_> {
         };
         let d = [centre[0] - eye[0], centre[1] - eye[1], centre[2] - eye[2]];
         let horizontal = (d[0] * d[0] + d[2] * d[2]).sqrt();
-        self.server.lan.as_mut()?.hub.guests.update(gi, |g| {
-            g.yaw = (-d[0].atan2(d[2])).to_degrees() as f32;
-            g.pitch = (-d[1].atan2(horizontal)).to_degrees() as f32;
-        });
+        let key = self.server.lan.as_ref()?.hub.guests[gi].player;
+        let mut players =
+            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+        let body = players.body_parts(key)?;
+        *body.yaw = (-d[0].atan2(d[2])).to_degrees() as f32;
+        *body.pitch = (-d[1].atan2(horizontal)).to_degrees() as f32;
         Some((centre, eye))
     }
 }
@@ -1140,10 +1151,10 @@ mod tests {
             let _rx = host_for(game, lp);
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.dimension = "minecraft:overworld".into();
-                g.yaw = 15.0;
-                g.pitch = 25.0;
             });
             let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+            let body = game.server.players.get_mut(key).unwrap().body_parts();
+            (*body.yaw, *body.pitch) = (15.0, 25.0);
             game.server.players.get_mut(key).unwrap().common.inventory[0] =
                 Some(ItemStack::new("minecraft:snowball", 4));
 
@@ -1165,9 +1176,11 @@ mod tests {
                 game.lan_guest_packet(lp, 1, decoded);
 
                 let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                assert_eq!(guest.yaw, want_yaw, "sequence {sequence}");
-                assert_eq!(guest.pitch, want_pitch, "sequence {sequence}");
-                let held = game.server.players.get(guest.player).unwrap().view();
+                let record = game.server.players.get(guest.player).unwrap();
+                let body = record.body_view();
+                assert_eq!(body.yaw, want_yaw, "sequence {sequence}");
+                assert_eq!(body.pitch, want_pitch, "sequence {sequence}");
+                let held = record.view();
                 assert_eq!(
                     held.items.inventory[0].as_ref().map(|s| s.count),
                     Some(want_count),

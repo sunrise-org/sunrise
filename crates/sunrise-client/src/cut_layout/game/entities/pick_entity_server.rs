@@ -181,9 +181,14 @@ pub(crate) mod tests {
                             hub.guests.update(at, |g| g.player = key);
                         }
                         let key = hub.guests[gi].player;
+                        game.server
+                            .players
+                            .get_mut(key)
+                            .unwrap()
+                            .body_parts()
+                            .seed([0.5, 65.0, 0.5]);
                         hub.guests.update(gi, |g| {
                             g.game_mode = 1;
-                            g.position = [0.5, 65.0, 0.5];
                             g.placed = true;
                             g.dimension = "minecraft:overworld".into();
                         });

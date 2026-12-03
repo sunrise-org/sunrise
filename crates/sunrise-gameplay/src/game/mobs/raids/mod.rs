@@ -934,17 +934,26 @@ impl crate::game::ServerGame<'_> {
                 }
                 continue;
             }
-            if let Some((i, conn)) = self.server.lan.as_ref().and_then(|host| {
-                host.hub.guests.iter().enumerate().find_map(|(i, g)| {
-                    (g.uuid == uuid
-                        && host.hub.here(g)
-                        && g.loaded
-                        && !g.dead
-                        && g.health > 0.0
-                        && !g.spectator())
-                    .then_some((i, g.conn))
+            let hero_guest = {
+                let players = crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
+                self.server.lan.as_ref().and_then(|host| {
+                    host.hub.guests.iter().enumerate().find_map(|(i, g)| {
+                        let g = sunrise_sim::lan::GuestRead::of(g, &players)?;
+                        (g.uuid == uuid
+                            && host.hub.here(&g)
+                            && g.loaded
+                            && !g.body.death.dead
+                            && g.body.body.health() > 0.0
+                            && !g.spectator())
+                        .then_some((i, g.conn))
+                    })
                 })
-            }) {
+            };
+            if let Some((i, conn)) = hero_guest {
                 let _ = self.as_player_at(lp, i, conn, &mut reward);
             }
         }
@@ -968,11 +977,19 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let dim = host.hub.config.dimension.clone();
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         let spotted: Vec<(u32, [f64; 3], bool)> = host
             .hub
             .guests
             .iter()
-            .map(|g| (g.conn, g.position, g.placed && g.dimension == dim))
+            .filter_map(|g| {
+                let g = sunrise_sim::lan::GuestRead::of(g, &players)?;
+                Some((g.conn, g.position(), g.placed && g.dimension == dim))
+            })
             .collect();
         let neutral = sunrise_level::sim_settings::SOUND_SOURCES
             .iter()

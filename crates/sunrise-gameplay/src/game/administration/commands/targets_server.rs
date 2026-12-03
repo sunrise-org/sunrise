@@ -13,7 +13,7 @@ pub(in crate::game) fn with_server_entity_projection<R>(
     visit: impl FnOnce(&dyn EntityProjection) -> R,
 ) -> Option<R> {
     match target {
-        Target::Guest(conn) => game.command_guest(conn).map(|g| visit(g)),
+        Target::Guest(conn) => game.command_guest_read(lp, conn).map(|g| visit(&g)),
         Target::Other(id) => lp.lv.others.0.iter().find(|o| o.id == id).map(|o| visit(o)),
         Target::Hook(id) => game.fishing_hook_by_id(lp, id).map(|(h, _)| visit(h)),
         Target::DragonPart(id) => game

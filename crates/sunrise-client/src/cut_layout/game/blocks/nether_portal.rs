@@ -280,10 +280,18 @@ pub(crate) mod tests {
                         (true, Some(-10), 300),
                     ] {
                         let expected = if by_class { 10 } else { by_rider };
-                        game.server.lan.as_mut().unwrap().hub.update_guest(12, |g| {
-                            g.vehicle = player.then_some(vehicle);
-                            g.vehicle_order = 0;
-                        });
+                        let key = game
+                            .server
+                            .lan
+                            .as_ref()
+                            .unwrap()
+                            .hub
+                            .guest(12)
+                            .unwrap()
+                            .player;
+                        let body = game.server.players.get_mut(key).unwrap().body_parts();
+                        *body.vehicle = player.then_some(vehicle);
+                        body.presence.vehicle_order = 0;
                         lp.common.lv.entities.mobs[0].extra.mount = mob_order.map(|_| vehicle);
                         lp.common.lv.entities.mobs[0].extra.vehicle_order =
                             mob_order.unwrap_or_default();
@@ -542,15 +550,18 @@ pub(crate) mod tests {
                     lp.common.lv.entities.mobs.push(mob);
                 }
                 for (conn, order) in [(12, 30), (13, 10)] {
-                    game.server
+                    let key = game
+                        .server
                         .lan
-                        .as_mut()
+                        .as_ref()
                         .unwrap()
                         .hub
-                        .update_guest(conn, |g| {
-                            g.vehicle = Some(101);
-                            g.vehicle_order = order;
-                        });
+                        .guest(conn)
+                        .unwrap()
+                        .player;
+                    let body = game.server.players.get_mut(key).unwrap().body_parts();
+                    *body.vehicle = Some(101);
+                    body.presence.vehicle_order = order;
                 }
                 assert!(game.entity_may_travel(lp, 101, Dim::Nether, TravelCause::Teleport));
                 assert_eq!(

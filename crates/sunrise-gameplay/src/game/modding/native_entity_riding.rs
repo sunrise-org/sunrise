@@ -74,12 +74,12 @@ impl crate::game::ServerGame<'_> {
                     lp.common.pl.player.as_ref()?,
                 )),
                 Target::Guest(conn) => {
-                    let guest = self.command_guest(conn)?;
+                    let guest = self.command_guest_read(lp, conn)?;
                     Some(self.player_dismount_from_lent_mob(
                         lp,
                         mount,
-                        guest.yaw,
-                        guest.motion.as_deref()?,
+                        guest.body.yaw,
+                        guest.body.body.motion()?,
                     ))
                 }
                 _ => None,
@@ -251,8 +251,8 @@ impl crate::game::ServerGame<'_> {
                 self.player_dismount_point(lp, id, lp.common.pl.yaw, lp.common.pl.player.as_ref()?)
             }
             Target::Guest(conn) => {
-                let guest = self.command_guest(conn)?;
-                self.player_dismount_point(lp, id, guest.yaw, guest.motion.as_deref()?)
+                let guest = self.command_guest_read(lp, conn)?;
+                self.player_dismount_point(lp, id, guest.body.yaw, guest.body.body.motion()?)
             }
             _ => return None,
         };
@@ -1360,13 +1360,7 @@ pub mod tests {
                 lp.common.lv.entities.mobs[1].extra.rider = Some(42);
                 lp.common.lv.entities.mobs[3].extra.mount = Some(44);
                 add_riding_guest(game, lp);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| guest.vehicle = Some(44));
+                set_guest_vehicle(game, 1, Some(44));
                 events.lock().unwrap().clear();
                 let rider = game.entity(lp, 40).unwrap();
                 for id in [41, 44] {
@@ -1423,13 +1417,7 @@ pub mod tests {
                 // Capacity counts real player bodies, not an unbound `riding` pointer.
                 let player = add_riding_guest(game, lp);
                 let player_id = player.entity().id() as i32;
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| guest.vehicle = Some(70));
+                set_guest_vehicle(game, 1, Some(70));
                 assert!(game.start_riding_target(lp, Target::Mob(73), Target::Mob(70), false));
                 assert!(game.start_riding_target(lp, Target::Mob(74), Target::Mob(70), false));
                 assert!(!game.start_riding_target(lp, Target::Mob(75), Target::Mob(70), false));
@@ -1443,13 +1431,7 @@ pub mod tests {
                 game.dismount_mob(lp, 73);
                 game.dismount_mob(lp, 74);
                 game.dismount_mob(lp, 75);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| guest.vehicle = None);
+                set_guest_vehicle(game, 1, None);
                 for vehicle in [70, 71, 72] {
                     let capacity = if vehicle == 72 { 4 } else { 3 };
                     // Entity.removePassenger sets a 60-tick boarding cooldown. Fresh
@@ -1620,6 +1602,12 @@ pub mod tests {
         );
         guest.placed = true;
         guest
+    }
+
+    fn set_guest_vehicle(game: &mut ServerGame<'_>, conn: u32, vehicle: Option<u32>) {
+        crate::game::native_guest_turn_tests::with_guest_body(game, conn, |body| {
+            *body.vehicle = vehicle
+        });
     }
 
     /// Opens a fixture LAN host with one placed guest (UUID 123, conn 1).
@@ -2060,9 +2048,9 @@ pub mod tests {
                 hub.guests.push(guest, &mut game.server.players);
                 for conn in [1, 2] {
                     let motion = PlayerMotion::new(game.motion, at);
-                    let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                    hub.update_guest(conn, |g| g.motion = Some(Box::new(motion)))
-                        .unwrap();
+                    crate::game::native_guest_turn_tests::give_guest_body(
+                        game, conn, motion, false,
+                    );
                 }
                 let two = game.player(lp, 456).unwrap().entity();
                 let ghast = add_mob(game, lp, 140, "minecraft:happy_ghast", at);
@@ -2161,13 +2149,7 @@ pub mod tests {
                 assert_eq!(boat.controlling_passenger(&game.at_ref(lp)), None);
                 let pig = add_mob(game, lp, 96, "minecraft:pig", Vec3::ZERO);
                 let ride = |game: &mut crate::game::ServerGame<'_>, vehicle| {
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .update_guest(conn, |g| g.vehicle = Some(vehicle))
-                        .unwrap();
+                    set_guest_vehicle(game, conn, Some(vehicle));
                 };
                 ride(game, 95);
                 assert_eq!(
@@ -2307,12 +2289,7 @@ pub mod tests {
                 // Neither does `Entity.dropAllLeashConnections`, which calls it for a player's mobs.
                 let player = add_riding_guest(game, lp).entity();
                 let motion = PlayerMotion::new(game.motion, at);
-                let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                hub.update_guest(1, |g| {
-                    g.motion = Some(Box::new(motion));
-                    g.position = [at.x, at.y, at.z];
-                })
-                .unwrap();
+                crate::game::native_guest_turn_tests::give_guest_body(game, 1, motion, false);
                 assert!(cow.leash_to(&mut game.at(lp), player));
                 let dropped = game.as_player(lp, 1, |game, lp| game.drop_all_leash_connections(lp));
                 assert_eq!(dropped, Some(true));
@@ -2424,9 +2401,7 @@ pub mod tests {
                 let at = Vec3::new(0.5, 64.0, 0.5);
                 let player = add_riding_guest(game, lp).entity();
                 let motion = PlayerMotion::new(game.motion, at);
-                let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                hub.update_guest(1, |g| g.motion = Some(Box::new(motion)))
-                    .unwrap();
+                crate::game::native_guest_turn_tests::give_guest_body(game, 1, motion, false);
 
                 // Animal searches neighbouring block centres, then the other side past a wall.
                 let cow = add_mob(game, lp, 120, "minecraft:cow", at);
@@ -2477,12 +2452,10 @@ pub mod tests {
                 let at = Vec3::new(0.5, 64.0, 0.5);
                 let player = add_riding_guest(game, lp).entity();
                 let motion = PlayerMotion::new(game.motion, at);
-                let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                hub.update_guest(1, |g| {
-                    g.motion = Some(Box::new(motion));
-                    g.yaw = 45.0;
-                })
-                .unwrap();
+                crate::game::native_guest_turn_tests::give_guest_body(game, 1, motion, false);
+                crate::game::native_guest_turn_tests::with_guest_body(game, 1, |body| {
+                    *body.yaw = 45.0
+                });
                 // Boarding turns the player to the vehicle, so it faces the same way.
                 let mut boat = Boat::new(150, "oak".into(), at, 45.0);
                 boat.previous_yaw = 45.0;
@@ -2677,9 +2650,7 @@ pub mod tests {
                     assert!(!player.leash_to(&mut game.at(lp), cow));
                     assert_eq!(player.leash_holder(&game.at_ref(lp)), None);
                     let motion = PlayerMotion::new(game.motion, at);
-                    let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                    hub.update_guest(1, |g| g.motion = Some(Box::new(motion)))
-                        .unwrap();
+                    crate::game::native_guest_turn_tests::give_guest_body(game, 1, motion, false);
                     assert!(cow.detach_leash(&mut game.at(lp), false));
                     game.as_player(lp, 1, |game, lp| {
                         assert!(cow.leash_to(&mut game.at(lp), player));

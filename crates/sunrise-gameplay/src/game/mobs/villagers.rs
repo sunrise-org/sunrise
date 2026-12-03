@@ -606,7 +606,13 @@ impl ServerGame<'_> {
         {
             let direct = cause.filter(|_| super::combat::melee(source.kind));
             let kind = sunrise_gameplay_common::game::creatures::source_damage_type(source);
-            host.hub.damage_event(id as i32, kind, cause, direct, at);
+            let players = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            host.hub
+                .damage_event(id as i32, kind, cause, direct, at, &players);
         }
         for villager::HurtSound(name, at, volume, pitch) in sounds.into_iter().flatten() {
             let name = full_id(name);

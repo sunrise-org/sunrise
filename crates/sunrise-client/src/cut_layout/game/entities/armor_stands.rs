@@ -87,6 +87,7 @@ pub(crate) mod pumpkin_equippable_use_tests {
             );
             guest.dimension = "minecraft:overworld".into();
             guest.placed = true;
+            game.server.players.get_mut(guest_key).unwrap().body_parts().seed([8.5, 200.0, 8.5]);
             guest.loaded = true;
             guest.permission = 2;
             game.server.lan.as_mut().unwrap().hub.guests.push(guest, &mut game.server.players);

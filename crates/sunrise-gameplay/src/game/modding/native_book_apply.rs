@@ -143,10 +143,16 @@ impl ServerGame<'_> {
             .guests
             .connection_index(conn)
             .ok_or(R::Unavailable)?;
-        let guest = &host.hub.guests[gi];
-        if !host.hub.here(guest)
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
+        let guest = sunrise_sim::lan::GuestRead::of(&host.hub.guests[gi], &players)
+            .ok_or(R::Unavailable)?;
+        if !host.hub.here(&guest)
             || guest.spectator()
-            || guest.dead
+            || guest.body.death.dead
             || !self.guest_menu_still_valid(lp, conn)
         {
             return Err(R::Unavailable);

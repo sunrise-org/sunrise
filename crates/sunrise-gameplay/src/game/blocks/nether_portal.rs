@@ -923,11 +923,21 @@ impl crate::game::ServerGame<'_> {
             // `Entity.teleportCrossDimension` carries the passengers: a
             // vehicle server players ride takes them along.
             if self.server.lan.as_ref().is_some_and(|host| {
-                host.hub.guests.iter().any(|guest| {
-                    guest
-                        .vehicle
-                        .is_some_and(|mount| self.vehicle_tree_contains_mount(lp, id, mount))
-                })
+                let players = crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
+                host.hub
+                    .guests
+                    .iter()
+                    .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &players))
+                    .any(|guest| {
+                        guest
+                            .body
+                            .vehicle
+                            .is_some_and(|mount| self.vehicle_tree_contains_mount(lp, id, mount))
+                    })
             }) {
                 let cooldown = lp
                     .lv
@@ -1289,7 +1299,11 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let ridden = if only.is_none() {
-            self.guest_vehicles()
+            self.guest_vehicles(&crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            ))
         } else {
             Vec::new()
         };

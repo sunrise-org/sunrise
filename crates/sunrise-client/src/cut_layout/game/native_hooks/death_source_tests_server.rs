@@ -22,6 +22,14 @@ fn guest_player_bow_death_keeps_the_connected_shooter_without_a_local_player() {
                     lp.common.pl.player = None;
                     sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
                     game.server.next_entity = 100;
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    game.server
+                        .players
+                        .get_mut(key)
+                        .unwrap()
+                        .body_parts()
+                        .body
+                        .set_position([4.5, 80.0, 4.5]);
                     game.server
                         .lan
                         .as_mut()
@@ -29,7 +37,6 @@ fn guest_player_bow_death_keeps_the_connected_shooter_without_a_local_player() {
                         .hub
                         .guests
                         .update(0, |guest| {
-                            guest.position = [4.5, 80.0, 4.5];
                             guest.loaded = true;
                             guest.load_timeout = 0;
                         });

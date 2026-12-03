@@ -207,7 +207,7 @@ fn credits_respawn_is_not_subject_to_the_end_travel_veto() {
             assert!(!player.won_game);
             assert!(player.placed);
             assert_eq!(player.dimension, Dim::Nether.id());
-            assert_eq!(player.position, [4.5, 98.0, 4.5]);
+            assert_eq!(guest_at(game), [4.5, 98.0, 4.5]);
             assert_eq!(
                 *heard.lock().unwrap(),
                 [
@@ -292,12 +292,12 @@ fn ordinary_end_exit(available: bool, veto: Option<Dim>, spectator: bool) {
             let mut expected = vec![EndHook::Travel("end_portal".into(), dim.id().into())];
             if veto == Some(dim) {
                 assert_eq!(player.dimension, Dim::End.id());
-                assert_eq!(player.position, [0.5, 100.0, 0.5]);
+                assert_eq!(guest_at(game), [0.5, 100.0, 0.5]);
                 assert!(transitions.is_empty());
                 assert_eq!((positions, unavailable), (0, 0));
             } else {
                 assert_eq!(player.dimension, dim.id());
-                assert_eq!(player.position, at);
+                assert_eq!(guest_at(game), at);
                 assert_eq!(
                     transitions,
                     [(dim.id().to_owned(), 3)],
@@ -387,7 +387,7 @@ fn a_cold_end_exit_keeps_ticking_the_source_player_before_the_fallback_veto() {
             );
             let player = game.command_guest(2).unwrap();
             assert_eq!(player.dimension, Dim::End.id());
-            assert_eq!(player.position, [0.5, 100.0, 0.5]);
+            assert_eq!(guest_at(game), [0.5, 100.0, 0.5]);
             assert!(!received_packets(rx).any(|packet| matches!(
                 packet,
                 C::Respawn(_)
@@ -410,8 +410,15 @@ fn cold_legacy_end_exit(point: [f64; 3], floor: [i32; 3], landing: [f64; 3]) {
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.respawn_elsewhere = None;
                 g.spawn = Some(point);
-                (g.yaw, g.pitch) = (-67.0, 27.0);
             });
+            let host = game.server.lan.as_ref().unwrap();
+            let body = game
+                .server
+                .players
+                .by_conn_mut(host, 2)
+                .unwrap()
+                .body_parts();
+            (*body.yaw, *body.pitch) = (-67.0, 27.0);
 
             game.handle_server_portal(lp, 2);
             assert_eq!(game.command_guest(2).unwrap().dimension, Dim::End.id());
@@ -433,8 +440,11 @@ fn cold_legacy_end_exit(point: [f64; 3], floor: [i32; 3], landing: [f64; 3]) {
 
             let player = game.command_guest(2).unwrap();
             assert_eq!(player.dimension, Dim::Overworld.id());
-            assert_eq!(player.position, landing);
-            assert_eq!([player.yaw, player.pitch], [-67.0, 27.0]);
+            assert_eq!(guest_at(game), landing);
+            assert_eq!(
+                guest_view(game, |body| [body.yaw, body.pitch]),
+                [-67.0, 27.0]
+            );
             let packets: Vec<_> = received_packets(rx).collect();
             assert_eq!(
                 packets
@@ -494,8 +504,8 @@ fn an_end_exit_to_a_point_in_the_end_sends_no_respawn_packet() {
             });
             game.handle_server_portal(lp, 2);
             assert!(!game.on_server_trip(2));
-            let player = game.command_guest(2).unwrap();
-            assert_eq!(player.position, [9.5, 102.0, 9.5]);
+            game.command_guest(2).unwrap();
+            assert_eq!(guest_at(game), [9.5, 102.0, 9.5]);
             assert_eq!(
                 *heard.lock().unwrap(),
                 [EndHook::Travel("end_portal".into(), Dim::End.id().into())]
@@ -511,7 +521,7 @@ fn an_end_exit_to_a_point_in_the_end_sends_no_respawn_packet() {
                 }
             }
             assert_eq!(positions, [([9.5, 102.0, 9.5], 30.0, 90.0)]);
-            assert_eq!(player.pitch, 90.0);
+            assert_eq!(guest_view(game, |body| body.pitch), 90.0);
         });
     });
 }
@@ -590,6 +600,18 @@ impl Hooks for AnchorRules {
     }
 }
 
+fn guest_view<R>(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    read: impl FnOnce(sunrise_sim::lan::BodyPartsRef<'_>) -> R,
+) -> R {
+    let host = game.server.lan.as_ref().unwrap();
+    read(game.server.players.by_conn(host, 2).unwrap().body_view())
+}
+
+fn guest_at(game: &sunrise_gameplay::game::ServerGame<'_>) -> [f64; 3] {
+    guest_view(game, |body| body.body.position())
+}
+
 fn with_anchor_death(
     rules: AnchorRules,
     test: impl FnOnce(
@@ -640,6 +662,12 @@ fn with_anchor_death(
                     },
                 )
                 .unwrap();
+                game.server
+                    .players
+                    .get_mut(bystander.player)
+                    .unwrap()
+                    .body_parts()
+                    .seed([11.5, 101.0, 10.5]);
                 let server = &mut game.server;
                 server
                     .lan
@@ -649,10 +677,15 @@ fn with_anchor_death(
                     .guests
                     .push(bystander, &mut server.players);
                 game.enter_level(lp, Dim::Overworld).unwrap();
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.dead = true;
-                    g.health = 0.0;
-                });
+                let host = game.server.lan.as_ref().unwrap();
+                let mut body = game
+                    .server
+                    .players
+                    .by_conn_mut(host, 2)
+                    .unwrap()
+                    .body_parts();
+                body.death.dead = true;
+                body.body.set_health(0.0);
                 if matches!(rules, AnchorRules::EditOriginal) {
                     let player = game
                         .player(lp, game.command_guest(2).unwrap().uuid)
@@ -713,13 +746,18 @@ fn a_forced_spawnpoint_on_a_respawn_anchor_still_depletes_with_its_sound() {
             let expected = (Dim::Nether.id().to_owned(), ANCHOR, 0.0, 0.0, true);
             let hub = &mut game.server.lan.as_mut().unwrap().hub;
             assert_eq!(hub.guests[0].respawn_elsewhere.as_ref(), Some(&expected));
-            hub.update_guest(2, |g| {
-                g.dead = true;
-                g.health = 0.0;
-            });
+            let host = game.server.lan.as_ref().unwrap();
+            let mut body = game
+                .server
+                .players
+                .by_conn_mut(host, 2)
+                .unwrap()
+                .body_parts();
+            body.death.dead = true;
+            body.body.set_health(0.0);
             game.guest_respawn(lp, 2);
-            let guest = game.command_guest(2).unwrap();
-            assert!(!guest.dead);
+            let guest = game.command_guest_read(&*lp, 2).unwrap();
+            assert!(!guest.body.death.dead);
             assert_eq!(guest.dimension, Dim::Nether.id());
             assert_eq!(guest.respawn_elsewhere.as_ref(), Some(&expected));
             let sounds = anchor_sounds(&*game, &rx);
@@ -741,7 +779,7 @@ fn redirected_respawn_sends_the_anchor_sound_only_to_its_player() {
     with_anchor_death(AnchorRules::Redirect, |game, rx, other| {
         let player = &game.server.lan.as_ref().unwrap().hub.guests[0];
         assert_eq!(player.dimension, Dim::Overworld.id());
-        assert_eq!(player.position, REDIRECTED);
+        assert_eq!(guest_at(game), REDIRECTED);
         let sounds = anchor_sounds(game, rx);
         assert_eq!(sounds.len(), 1);
         let sound = &sounds[0];
@@ -762,7 +800,7 @@ fn vetoing_the_spawn_copy_keeps_the_clone_point_and_suppresses_anchor_sound() {
     with_anchor_death(AnchorRules::VetoCopy, |game, rx, other| {
         let player = &game.server.lan.as_ref().unwrap().hub.guests[0];
         assert_eq!(player.dimension, Dim::Nether.id());
-        assert_eq!(player.position, [10.5, 101.0, 10.5]);
+        assert_eq!(guest_at(game), [10.5, 101.0, 10.5]);
         assert_eq!(
             player
                 .respawn_elsewhere
@@ -804,7 +842,7 @@ fn the_dead_original_can_change_the_point_copied_to_the_replacement() {
         let player = game.command_guest(2).unwrap();
         assert_eq!(player.dimension, Dim::Nether.id());
         assert_eq!(
-            player.position,
+            guest_at(game),
             [10.5, 101.0, 10.5],
             "this respawn's destination was already found"
         );

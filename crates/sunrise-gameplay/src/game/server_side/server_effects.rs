@@ -228,15 +228,18 @@ impl ServerGame<'_> {
         } else {
             [1.0; 3]
         };
-        self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-            dimension: lp.common.lv.dim().id(),
-            particle,
-            at,
-            spread: velocity,
-            speed,
-            count: 0,
-            randomization: 0,
-            except: None,
-        });
+        self.server_send_particles(
+            sunrise_sim::lan::server_effects::ServerQueuedParticle {
+                dimension: lp.common.lv.dim().id(),
+                particle,
+                at,
+                spread: velocity,
+                speed,
+                count: 0,
+                randomization: 0,
+                except: None,
+            },
+            lp,
+        );
     }
 }

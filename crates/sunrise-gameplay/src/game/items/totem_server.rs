@@ -101,10 +101,15 @@ impl ServerGame<'_> {
         if let Some(protection) = hit.protection {
             self.apply_totem(lp, entity, protection);
         } else if let Some(index) = self.server.lan.as_ref().and_then(|host| {
-            host.hub
-                .guests
-                .connection_index(conn)
-                .filter(|&i| !host.hub.guests[i].dead)
+            let records = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            host.hub.guests.connection_index(conn).filter(|&i| {
+                sunrise_sim::lan::GuestRead::of(&host.hub.guests[i], &records)
+                    .is_some_and(|g| !g.body.death.dead)
+            })
         }) {
             // The killing blow and its weapon must reach the combat tracker before die reads it.
             // Packet and motion events still belong to the normal turn drain.

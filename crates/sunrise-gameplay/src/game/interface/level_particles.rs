@@ -74,8 +74,13 @@ impl ServerGame<'_> {
             return;
         }
         if let Some(host) = self.server.lan.as_ref() {
+            let players = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
             host.hub
-                .global_level_event(lp.common.lv.dim().id(), id, pos, data);
+                .global_level_event(lp.common.lv.dim().id(), id, pos, data, &players);
         } else if self.server.audio_capture_active {
             self.server
                 .lan_global_events
@@ -137,7 +142,12 @@ impl ServerGame<'_> {
                 host.broken
                     .push([f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])]);
             }
-            host.hub.level_event(id, pos, data, None);
+            let players = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            host.hub.level_event(id, pos, data, None, &players);
         } else {
             lp.lv.lan_events.extend(recorded);
         }

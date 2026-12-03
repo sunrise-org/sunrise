@@ -385,7 +385,7 @@ impl ServerGame<'_> {
             let motion = match player {
                 CombatPlayer::InPlace => lp.common.pl.player.as_deref(),
                 CombatPlayer::Spare(spare) => spare.common.player.as_deref(),
-                CombatPlayer::Parked(guest) => guest.motion.as_deref(),
+                CombatPlayer::Parked(guest) => guest.body.body.motion(),
             };
             return Some(EnchantmentActor {
                 id,
@@ -442,7 +442,7 @@ impl ServerGame<'_> {
                     .as_mut()?
                     .hub
                     .guests
-                    .motion_mut(conn)
+                    .motion_mut(conn, &mut self.server.players)
                     .map(|p| effect(&mut p.random));
             }
             None => {}
@@ -525,7 +525,7 @@ impl ServerGame<'_> {
                 return spare.common.player.as_deref().map(|p| copy(&p.random));
             }
             Some(CombatPlayer::Parked(guest)) => {
-                return guest.motion.as_deref().map(|p| copy(&p.random));
+                return guest.body.body.motion().map(|p| copy(&p.random));
             }
             None => {}
         }
@@ -1841,7 +1841,16 @@ impl ServerGame<'_> {
                                     return;
                                 };
                                 if let Some(lan) = game.server.lan.as_mut() {
-                                    super::lan_particles::send_soul_particle(lan, at, velocity);
+                                    super::lan_particles::send_soul_particle(
+                                        lan,
+                                        at,
+                                        velocity,
+                                        &crate::game::server_side::players::ServerPlayersRef::new(
+                                            &game.server.players,
+                                            &lp.common.pl,
+                                            &lp.pl,
+                                        ),
+                                    );
                                 }
                             }
                             _ => game.apply_post_attack(

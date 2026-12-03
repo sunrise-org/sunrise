@@ -71,16 +71,31 @@ mod tests {
                 let (tx_near, near) = mpsc::channel();
                 let (tx_far, far) = mpsc::channel();
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                hub.update_guest(12, |guest| {
-                    guest.sender = PlayerSender::new(tx_near, Arc::default());
-                    guest.position = [0.9, 64.1, 0.9];
-                })
-                .unwrap();
-                hub.update_guest(13, |guest| {
-                    guest.sender = PlayerSender::new(tx_far, Arc::default());
-                    guest.position = [63.9, 64.1, 0.9];
-                })
-                .unwrap();
+                let near_key = hub
+                    .update_guest(12, |guest| {
+                        guest.sender = PlayerSender::new(tx_near, Arc::default());
+                        guest.player
+                    })
+                    .unwrap();
+                let far_key = hub
+                    .update_guest(13, |guest| {
+                        guest.sender = PlayerSender::new(tx_far, Arc::default());
+                        guest.player
+                    })
+                    .unwrap();
+                let players = &mut game.server.players;
+                players
+                    .get_mut(near_key)
+                    .unwrap()
+                    .body_parts()
+                    .body
+                    .set_position([0.9, 64.1, 0.9]);
+                players
+                    .get_mut(far_key)
+                    .unwrap()
+                    .body_parts()
+                    .body
+                    .set_position([63.9, 64.1, 0.9]);
                 let heart_id = hub
                     .registry_id("minecraft:particle_type", "minecraft:heart")
                     .unwrap();
@@ -109,7 +124,7 @@ mod tests {
                 // E is less than 32 blocks from the first guest's position, but exactly 32
                 // from the centre of that guest's block. Only the second guest receives E.
                 assert!(send(game, lp, &[B, A, E, C, A]));
-                game.flush_lan_particles();
+                game.flush_lan_particles(lp);
                 assert_eq!(packets(&near), [particle(A), particle(C), particle(A)]);
                 assert_eq!(packets(&far), [particle(B), particle(E)]);
 
@@ -122,7 +137,7 @@ mod tests {
                 assert!(!send(game, lp, &[A, [f64::NAN, 64.5, 0.5]]));
                 let block = ParticleOptions::simple(particle_named_key("minecraft:block").unwrap());
                 assert!(!send_at(game, lp, level, &block, &[A]));
-                game.flush_lan_particles();
+                game.flush_lan_particles(lp);
                 assert!(packets(&near).is_empty());
                 assert!(packets(&far).is_empty());
 
@@ -188,23 +203,31 @@ mod tests {
                     }),
                     Err("outer abort")
                 );
-                game.flush_lan_particles();
+                game.flush_lan_particles(lp);
                 assert!(packets(&near).is_empty());
                 assert!(packets(&far).is_empty());
 
                 // Both guests are now in range, but only one is in the requested dimension.
                 game.enter_level(lp, Dim::Nether).unwrap();
                 game.enter_level(lp, Dim::Overworld).unwrap();
-                game.server
+                let far_key = game
+                    .server
                     .lan
                     .as_mut()
                     .unwrap()
                     .hub
                     .update_guest(13, |guest| {
-                        guest.position = [0.9, 64.1, 0.9];
                         guest.dimension = "minecraft:the_nether".to_owned();
+                        guest.player
                     })
                     .unwrap();
+                game.server
+                    .players
+                    .get_mut(far_key)
+                    .unwrap()
+                    .body_parts()
+                    .body
+                    .set_position([0.9, 64.1, 0.9]);
                 let nether = game.level(lp, "minecraft:the_nether").unwrap();
                 packets(&near);
                 packets(&far);

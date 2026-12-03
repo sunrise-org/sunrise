@@ -6,27 +6,31 @@ use sunrise_gameplay::game::native_guest_turn_tests::with_guests;
 use sunrise_gameplay::game::server_side::ServerAt;
 
 fn set_dead(game: &mut sunrise_gameplay::game::ServerGame<'_>, conn: u32, dead: bool) {
-    game.server
-        .lan
-        .as_mut()
-        .unwrap()
-        .hub
-        .guests
-        .update_connection(conn, |g| {
-            g.dead = dead;
-            g.health = if dead { 0.0 } else { 20.0 };
-        });
-}
-
-fn is_dead(game: &sunrise_gameplay::game::ServerGame<'_>, conn: u32) -> bool {
-    game.server
+    let key = game
+        .server
         .lan
         .as_ref()
         .unwrap()
         .hub
         .guest(conn)
         .unwrap()
-        .dead
+        .player;
+    let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+    body.death.dead = dead;
+    body.body.set_health(if dead { 0.0 } else { 20.0 });
+}
+
+fn is_dead(game: &sunrise_gameplay::game::ServerGame<'_>, conn: u32) -> bool {
+    let key = game
+        .server
+        .lan
+        .as_ref()
+        .unwrap()
+        .hub
+        .guest(conn)
+        .unwrap()
+        .player;
+    game.server.players.get(key).unwrap().body_view().death.dead
 }
 
 /// Records each `player_respawned`.

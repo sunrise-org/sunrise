@@ -1,9 +1,31 @@
 use super::*;
+use crate::game::server_side::lan_crafting::NO_RECORD;
 use crate::game::server_side::levels::{LevelGone, Return};
-use crate::game::server_side::players::ServerPlayers;
+use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
 use crate::game::{commands::Target, server_travel::SpawnAction};
+use sunrise_sim::lan::{GuestRead, PlayerBodies as _};
 
 impl crate::game::ServerGame<'_> {
+    /// Where a guest stands and whether it sneaks, from its record.
+    fn guest_stance(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        g: &sunrise_sim::lan::guest::Guest,
+    ) -> ([f64; 3], bool) {
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let body = players.body_view(g.player).expect(NO_RECORD);
+        (body.body.position(), body.presence.sneaking)
+    }
+    /// Whether a living guest's health has run out, from its record.
+    fn guest_dying(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        g: &sunrise_sim::lan::guest::Guest,
+    ) -> bool {
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let body = players.body_view(g.player).expect(NO_RECORD);
+        !body.death.dead && body.body.health() <= 0.0
+    }
     /// `handleClientCommand(PERFORM_RESPAWN)` calls PlayerList, not ServerPlayer.teleport.
     pub(in crate::game) fn commit_player_respawn(
         &mut self,
@@ -13,10 +35,12 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let Some((end_conquered, dead)) = host.hub.update_guest(conn, |guest| {
+            let dead = players.body_view(guest.player).expect(NO_RECORD).death.dead;
             (
                 std::mem::take(&mut guest.won_game),
-                guest.dead && !guest.respawning,
+                dead && !guest.respawning,
             )
         }) else {
             return;
@@ -77,7 +101,7 @@ impl crate::game::ServerGame<'_> {
         let view = sunrise_sim::advancements::EntityView {
             kind: "minecraft:player".into(),
             position: at,
-            sneaking: g.sneaking,
+            sneaking: self.guest_stance(lp, g).1,
             input_sneak: g.input & 32 != 0,
             gamemode: Some(
                 match g.game_mode {
@@ -107,12 +131,15 @@ impl crate::game::ServerGame<'_> {
                     .guests
                     .iter()
                     .find(|g| g.entity_id as u32 == id)
-                    .map(|g| sunrise_sim::advancements::EntityView {
-                        kind: "minecraft:player".into(),
-                        position: g.position,
-                        sneaking: g.sneaking,
-                        input_sneak: g.input & 32 != 0,
-                        ..Default::default()
+                    .map(|g| {
+                        let (position, sneaking) = self.guest_stance(lp, g);
+                        sunrise_sim::advancements::EntityView {
+                            kind: "minecraft:player".into(),
+                            position,
+                            sneaking,
+                            input_sneak: g.input & 32 != 0,
+                            ..Default::default()
+                        }
                     })
                     .or_else(|| {
                         lp.common
@@ -285,26 +312,13 @@ impl crate::game::ServerGame<'_> {
         let guest = &host.hub.guests[gi];
         let id = guest.entity_id;
         let acting = lp.pl.lan_acting == Some(conn);
-        let dying = |lp: &crate::game::server_side::ServerTurn,
-                     guest: &sunrise_sim::lan::guest::Guest| {
-            !guest.dead
-                && if acting {
-                    lp.common
-                        .pl
-                        .player
-                        .as_ref()
-                        .is_some_and(|body| body.health.health() <= 0.0)
-                } else {
-                    guest.health <= 0.0
-                }
-        };
-        if !dying(lp, guest) {
+        if !self.guest_dying(lp, guest) {
             return;
         }
         // The fatal source, for the death hooks.
         let fatal =
             (!mod_api::__private::mods().is_empty()).then(|| self.guest_fatal_source(lp, gi, conn));
-        if self.guest_death_canceled(lp, gi, conn, fatal.as_ref()) {
+        if self.guest_death_canceled(lp, gi, fatal.as_ref()) {
             return;
         }
         // A dead player carries no mob a mod seated on it.
@@ -313,8 +327,8 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let g = &host.hub.guests[gi];
-        if dying(lp, g) {
-            let (uuid, name) = (g.uuid, g.name.clone());
+        if self.guest_dying(lp, g) {
+            let (uuid, name, player) = (g.uuid, g.name.clone(), g.player);
             let here = host.hub.here(g);
             let (at, eye, xp, spectator) = if acting {
                 let Some(body) = lp.common.pl.player.as_ref() else {
@@ -327,9 +341,11 @@ impl crate::game::ServerGame<'_> {
                     self.common.spectator(&lp.common),
                 )
             } else {
+                let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+                let read = GuestRead::of(g, &players).expect(NO_RECORD);
                 (
-                    g.position,
-                    g.eye_height(),
+                    read.body.body.position(),
+                    read.eye_height(),
                     Experience {
                         level: g.xp_level,
                         progress: g.xp_progress,
@@ -367,9 +383,11 @@ impl crate::game::ServerGame<'_> {
                         })
                 })
             };
-            if let Some(host) = self.server.lan.as_mut() {
-                host.hub.guests.update(gi, |g| g.dead = true);
-            }
+            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl)
+                .body_parts(player)
+                .expect(NO_RECORD)
+                .death
+                .dead = true;
             // ServerPlayer.die opens with `gameEvent(ENTITY_DIE)` at the player:
             // sculk sensors and wardens hear the death.
             if here {
@@ -570,8 +588,8 @@ impl crate::game::ServerGame<'_> {
             }
             Some(CombatPlayer::Parked(g)) => Some(EntityView {
                 kind: "minecraft:player".into(),
-                position: g.position,
-                sneaking: g.sneaking,
+                position: g.body.body.position(),
+                sneaking: g.body.presence.sneaking,
                 input_sneak: g.input & 32 != 0,
                 ..Default::default()
             }),
@@ -663,31 +681,40 @@ impl crate::game::ServerGame<'_> {
             conn,
             to.dim,
             was_death,
-            |g, player| {
-                let previous = g.motion.take();
+            |g, player, body| {
+                let previous = body.body.take();
                 let food = (!was_death)
-                    .then(|| previous.as_ref().map(|body| body.health.food))
+                    .then(|| previous.as_ref().map(|old| old.health.food))
                     .flatten();
                 // Entity's constructor starts it at the origin; snapTo follows clone and copy.
-                g.place([0.0; 3]);
-                (g.yaw, g.pitch) = (0.0, 0.0);
-                let body = g.build_motion(motion, [0.0; 3]);
+                g.place(body, [0.0; 3]);
+                (*body.yaw, *body.pitch) = (0.0, 0.0);
+                let entity_id = g.entity_id;
+                let made = body.body.install(|_| {
+                    let at = sunrise_core::geometry::Vec3::new(0.0, 0.0, 0.0);
+                    let mut made = sunrise_sim::motion::PlayerMotion::new(motion, at);
+                    made.entity_id = entity_id;
+                    made.random = sunrise_core::random::EntityRandom::own(
+                        sunrise_sim::mobs::entity_random(entity_id as u32, at),
+                    );
+                    Box::new(made)
+                });
                 if let Some(previous) = previous {
-                    body.apply_saved_attributes(Some(&previous.carried_attributes(!was_death)));
-                    (body.hurt_log, body.attack_log) = (previous.hurt_log, previous.attack_log);
+                    made.apply_saved_attributes(Some(&previous.carried_attributes(!was_death)));
+                    (made.hurt_log, made.attack_log) = (previous.hurt_log, previous.attack_log);
                 }
                 if was_death {
                     // ServerPlayer.restoreFrom: max health after copying the old base attributes.
-                    g.health = body.max_health();
+                    let max_health = made.max_health();
+                    body.body.set_health(max_health);
                 }
                 g.spawn = None;
                 g.respawn_elsewhere = None;
                 if was_death {
-                    g.dead = false;
-                    g.death_canceled = false;
-                    g.death_time = 0;
-                    g.food = 20;
-                    g.saturation = 5.0;
+                    body.death.dead = false;
+                    body.death.death_canceled = false;
+                    body.death.death_time = 0;
+                    body.body.set_food(20, 5.0);
                     let mut xp = Experience {
                         level: g.xp_level,
                         progress: g.xp_progress,
@@ -708,16 +735,17 @@ impl crate::game::ServerGame<'_> {
                     (g.xp_level, g.xp_progress, g.xp_total) = (xp.level, xp.progress, xp.total);
                 }
                 if let Some(food) = food {
-                    (g.food, g.saturation) = (food.food, food.saturation);
+                    body.body.set_food(food.food, food.saturation);
                 }
-                g.apply_loaded_motion(false);
-                if let Some(body) = g.motion.as_mut() {
+                g.apply_loaded_motion(body, false);
+                if let Some(motion) = body.body.motion_mut() {
                     if let Some(food) = food {
-                        body.health.food = food;
+                        // Exhaustion and the heal timer ride along; food and saturation are already set.
+                        motion.health.food = food;
                     }
                     if !was_death {
                         for effect in &g.effects.list {
-                            body.write_effect_modifiers(
+                            motion.write_effect_modifiers(
                                 effect.registry_index,
                                 Some(effect.amplifier),
                             );
@@ -905,11 +933,14 @@ impl crate::game::ServerGame<'_> {
                 && to != from
                 && let Some(host) = self.server.lan.as_mut()
             {
+                let mut players =
+                    ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
                 host.hub.set_game_mode(
                     conn,
                     to.id(),
                     &lp.common.lv.world,
                     Some(self.common.collision),
+                    &mut players,
                 );
             }
         }
@@ -952,7 +983,10 @@ impl crate::game::ServerGame<'_> {
         if let Some(host) = self.server.lan.as_mut()
             && let Some(i) = host.hub.guests.connection_index(conn)
         {
-            host.hub.remove_player_for_respawn(i);
+            host.hub.remove_player_for_respawn(
+                i,
+                &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
+            );
             if let Some(map) = host.hub.guests.attachments_mut(conn) {
                 map.retire();
                 map.unbind_index();

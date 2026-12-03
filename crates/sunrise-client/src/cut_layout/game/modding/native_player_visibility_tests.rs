@@ -607,6 +607,21 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
             .unwrap();
     }
 
+    fn set_guest_y(game: &mut sunrise_gameplay::game::ServerGame<'_>, conn: u32, y: f64) {
+        let key = game
+            .server
+            .lan
+            .as_ref()
+            .unwrap()
+            .hub
+            .guest(conn)
+            .unwrap()
+            .player;
+        let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+        let [x, _, z] = body.body.view().position();
+        body.body.set_position([x, y, z]);
+    }
+
     with_guests(|game| {
         game.with_turn(|game, lp| {
             lp.lv
@@ -614,7 +629,14 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
                 .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
             setup(game, lp);
             let player = game.player(lp, 12).unwrap();
-            assert!(game.command_guest(12).unwrap().motion.is_none());
+            assert!(
+                game.command_guest_read(lp, 12)
+                    .unwrap()
+                    .body
+                    .body
+                    .motion()
+                    .is_none()
+            );
             assert_eq!(
                 player.supporting_block(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -638,13 +660,7 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
                     }),
                 Some([3, 63, 5])
             );
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .update_guest(12, |guest| guest.position[1] = 64.1)
-                .unwrap();
+            set_guest_y(game, 12, 64.1);
             assert_eq!(
                 player.on_block(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -727,13 +743,7 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
                     Some([1, block_y, 0])
                 );
             }
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .update_guest(12, |guest| guest.position[1] = 66.1)
-                .unwrap();
+            set_guest_y(game, 12, 66.1);
             assert_eq!(
                 player.on_block(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,

@@ -936,15 +936,14 @@ fn step_on_edits_grounded_bodies_before_inside_effects_and_settle() {
                         lp.pl.lan_acting_name = Some("boat_step".into());
                         bind_acting_guest(game, lp);
                         lp.pl.lan_acting = None;
-                        game.server
-                            .lan
-                            .as_mut()
+                        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                        *game
+                            .server
+                            .players
+                            .get_mut(key)
                             .unwrap()
-                            .hub
-                            .guests
-                            .update(0, |guest| {
-                                guest.vehicle = Some(79);
-                            });
+                            .body_parts()
+                            .vehicle = Some(79);
                         let mut boat = sunrise_gameplay_common::game::boats_common::Boat::new(
                             79,
                             "oak".into(),

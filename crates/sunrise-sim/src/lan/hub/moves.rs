@@ -6,9 +6,15 @@ impl Hub {
     /// `ServerGamePacketListenerImpl.tickPlayer`'s flying check: a player the
     /// last move left hovering for more than `getMaximumFlyingTicks` ticks is
     /// kicked.
-    pub(super) fn tick_floating(&mut self, i: usize, events: &mut Vec<HostEvent>) {
+    pub(super) fn tick_floating(
+        &mut self,
+        i: usize,
+        events: &mut Vec<HostEvent>,
+        players: &mut impl PlayerBodies,
+    ) {
+        let body = self.body_of(i, players);
         let kick = self.guests.update(i, |g| {
-            if g.client_is_floating && !g.sleeping && g.vehicle.is_none() && !g.dead {
+            if g.client_is_floating && !g.sleeping && body.vehicle.is_none() && !body.death.dead {
                 g.above_ground_ticks += 1;
                 if g.above_ground_ticks > maximum_flying_ticks(PLAYER_GRAVITY) {
                     events.push(HostEvent::Warn(format!(
@@ -28,7 +34,7 @@ impl Hub {
         }
         // The vehicle the player drives, by its own gravity: a boat may hover 160 ticks, a horse 80.
         let kick = self.guests.update(i, |g| {
-            if g.vehicle_floating && g.vehicle.is_some() {
+            if g.vehicle_floating && body.vehicle.is_some() {
                 g.above_ground_vehicle_ticks += 1;
                 if g.above_ground_vehicle_ticks > maximum_flying_ticks(g.vehicle_gravity) {
                     events.push(HostEvent::Warn(format!(
@@ -70,8 +76,8 @@ impl Hub {
     // ---- incoming ------------------------------------------------------
 
     /// The squared movement past 1.0E-5F (handlePlayerKnownMovement).
-    fn moved_far(&self, i: usize, to: [f64; 3]) -> bool {
-        let from = self.guests[i].position;
+    fn moved_far(&self, i: usize, to: [f64; 3], players: &impl PlayerBodies) -> bool {
+        let from = self.body_of(i, players).body.position();
         let d: f64 = (0..3).map(|k| (to[k] - from[k]).powi(2)).sum();
         d > f64::from(1.0E-5_f32)
     }
@@ -79,13 +85,12 @@ impl Hub {
     /// handlePlayerCommand's START_SPRINTING and STOP_SPRINTING: `setSprinting`, whose movement
     /// speed modifier the attributes then sync to the client (which takes the modifiers as sent:
     /// one without it would slow a sprinting client to a walk).
-    fn set_sprinting(&mut self, i: usize, sprinting: bool) {
-        self.guests.update(i, |g| {
-            g.sprinting = sprinting;
-            if let Some(m) = g.motion.as_mut() {
-                let _ = m.set_sprint_modifier(sprinting);
-            }
-        });
+    fn set_sprinting(&mut self, i: usize, sprinting: bool, players: &mut impl PlayerBodies) {
+        let mut body = players.body_parts(self.guests[i].player).expect(NO_RECORD);
+        body.body.set_sprinting(sprinting);
+        if let Some(m) = body.body.motion_mut() {
+            let _ = m.set_sprint_modifier(sprinting);
+        }
     }
 
     pub(super) fn process_inbox(
@@ -96,14 +101,15 @@ impl Hub {
         begin: bool,
         held: &mut bool,
         spectator_source: &mut Option<String>,
-        players: &impl PlayerRecords,
+        players: &mut impl PlayerBodies,
     ) -> bool {
         let mut credits = Vec::new();
         // ServerGamePacketListenerImpl.tickPlayer ran between the last
         // tick's packets and these: resetPosition, and the moves it counted.
         if begin {
+            let position = self.body_of(i, players).body.position();
             self.guests.update(i, |g| {
-                g.first_good = g.position;
+                g.first_good = position;
                 g.known_moves = g.received_moves;
                 // ServerPlayer.tick: tickClientLoadTimeout.
                 g.load_timeout = g.load_timeout.saturating_sub(1);
@@ -114,7 +120,7 @@ impl Hub {
         // the action is still handled with it, as vanilla handles both in this tick
         // (the swing starts the attack strength again, #7817).
         loop {
-            if self.discard_closed_input(i) || self.holds_for_move(i) {
+            if self.discard_closed_input(i) || self.holds_for_move(i, players) {
                 if self.pause_for_move(i, &mut credits, events) {
                     return true;
                 }
@@ -164,12 +170,12 @@ impl Hub {
                 | S::PingRequest(_)
                 | S::UseItem(_) => false,
                 S::MovePlayerPos(p) => {
-                    !self.guests[i].won_game && self.moved_far(i, [p.x, p.y, p.z])
+                    !self.guests[i].won_game && self.moved_far(i, [p.x, p.y, p.z], players)
                 }
                 S::MovePlayerPosRot(p) => {
-                    !self.guests[i].won_game && self.moved_far(i, [p.x, p.y, p.z])
+                    !self.guests[i].won_game && self.moved_far(i, [p.x, p.y, p.z], players)
                 }
-                S::PlayerInput(_) => self.guests[i].client_loaded(),
+                S::PlayerInput(_) => self.guests[i].client_loaded(self.body_of(i, players)),
                 _ => true,
             };
             if acted {
@@ -191,7 +197,7 @@ impl Hub {
                 | S::Interact(_)
                 | S::SpectatorAction(_)
                 | S::PlayerCommand(_)
-                    if !self.guests[i].client_loaded() => {}
+                    if !self.guests[i].client_loaded(self.body_of(i, players)) => {}
                 // handleAcceptTeleportPacket.
                 S::AcceptTeleportation(p) => {
                     let g = &self.guests[i];
@@ -211,8 +217,12 @@ impl Hub {
                             self.kick(conn, invalid_movement());
                             continue;
                         }
+                        players
+                            .body_parts(self.guests[i].player)
+                            .expect(NO_RECORD)
+                            .body
+                            .set_position(at);
                         self.guests.update(i, |g| {
-                            g.position = at;
                             g.awaiting_teleport = None;
                             g.pending_travel_velocity = None;
                         });
@@ -323,12 +333,13 @@ impl Hub {
                 S::Punch(p) => events.push(HostEvent::Packet(conn, Box::new(S::Punch(p)))),
                 S::ClientTickEnd(_) => {
                     // handleClientTickEnd: no move this tick, no known movement.
-                    self.guests.update(i, |g| {
-                        if !g.position_this_tick {
-                            g.known_movement = [0.0; 3];
-                        }
-                        g.position_this_tick = false;
-                    });
+                    if !self.guests[i].position_this_tick {
+                        *players
+                            .body_parts(self.guests[i].player)
+                            .expect(NO_RECORD)
+                            .known_movement = sunrise_core::geometry::Vec3::ZERO;
+                    }
+                    self.guests.update(i, |g| g.position_this_tick = false);
                 }
                 // ServerGamePacketListenerImpl.handleRecipeBookSeenRecipePacket:
                 // the display the player looked at stops being a new one, so
@@ -415,9 +426,10 @@ impl Hub {
                     }
                 }
                 S::PlayerInput(p) => {
+                    let body = players.body_parts(self.guests[i].player).expect(NO_RECORD);
                     self.guests.update(i, |g| {
                         g.input = p.flags;
-                        if g.client_loaded() {
+                        if g.client_loaded(body.view()) {
                             // The events only tell the mods: nothing is queued with none loaded.
                             let listening = self.mods_loaded;
                             if listening {
@@ -427,8 +439,8 @@ impl Hub {
                                 });
                             }
                             let sneaking = p.flags & 32 != 0;
-                            if g.sneaking != sneaking {
-                                g.sneaking = sneaking;
+                            if body.presence.sneaking != sneaking {
+                                body.presence.sneaking = sneaking;
                                 if listening {
                                     events.push(HostEvent::Sneak { conn, sneaking });
                                 }
@@ -453,8 +465,8 @@ impl Hub {
                 S::PlayerCommand(p) => match p.action {
                     1 | 2 => {
                         let sprinting = p.action == 1;
-                        let changed = self.guests[i].sprinting != sprinting;
-                        self.set_sprinting(i, sprinting);
+                        let changed = self.body_of(i, players).body.sprinting() != sprinting;
+                        self.set_sprinting(i, sprinting, players);
                         // The game tells the mods of a change.
                         if changed {
                             events.push(HostEvent::Packet(conn, Box::new(S::PlayerCommand(p))));
@@ -574,7 +586,7 @@ impl Hub {
         flags: u8,
         ctx: &TickCtx,
         events: &mut Vec<HostEvent>,
-        players: &impl PlayerRecords,
+        players: &mut impl PlayerBodies,
     ) {
         let conn = self.guests[i].conn;
         // containsInvalidValues, on the packet's values (0 where it has none).
@@ -600,42 +612,37 @@ impl Hub {
             return;
         }
         let g = &self.guests[i];
+        let body = self.body_of(i, players);
         // handleMovePlayer checks packet validity (including repeated positions) even
         // during the credits, but does not apply any part of a valid move then.
-        if g.won_game || g.landing || !g.client_loaded() {
+        if g.won_game || g.landing || !g.client_loaded(body) {
             return;
         }
-        let rot = rot.unwrap_or((g.yaw, g.pitch));
-        if self.update_awaiting_teleport(i) {
+        let rot = rot.unwrap_or((body.yaw, body.pitch));
+        if self.update_awaiting_teleport(i, players) {
             // Resend with the old look, then snap the report's angles (the player's
             // current angles for a look-less packet) with Entity.absSnapRotationTo.
-            self.guests.update(i, |g| {
-                (g.yaw, g.pitch) = (wrap_degrees(rot.0), wrap_degrees(rot.1).clamp(-90.0, 90.0));
-            });
+            let body = players.body_parts(self.guests[i].player).expect(NO_RECORD);
+            (*body.yaw, *body.pitch) =
+                (wrap_degrees(rot.0), wrap_degrees(rot.1).clamp(-90.0, 90.0));
             return;
         }
-        let to = pos.unwrap_or(self.guests[i].position);
+        let to = pos.unwrap_or_else(|| self.body_of(i, players).body.position());
         self.position_change(i, to, rot, flags, Hearing::Heard, ctx, events, players);
         // handleMovePlayer's `ServerChunkCache.move`: the view follows the accepted move at once.
-        self.follow_view(i, &*ctx.world, ctx.streaming, ctx.ticking.as_ref());
+        self.follow_view(i, &*ctx.world, ctx.streaming, ctx.ticking.as_ref(), players);
     }
 
     /// `ServerGamePacketListenerImpl.updateAwaitingTeleport`: while waiting for an ack,
     /// resend the correction once more than 20 server ticks have elapsed.
-    pub fn update_awaiting_teleport(&mut self, i: usize) -> bool {
+    pub fn update_awaiting_teleport(&mut self, i: usize, players: &mut impl PlayerBodies) -> bool {
         let guest = &self.guests[i];
         let Some((_, at)) = guest.awaiting_teleport else {
             return false;
         };
         if self.ticks - guest.teleport_tick > 20 {
-            self.send_position_correction(
-                i,
-                Some(at),
-                0,
-                [0.0; 3],
-                0.0,
-                guest.pending_travel_velocity,
-            );
+            let velocity = guest.pending_travel_velocity;
+            self.send_position_correction(i, Some(at), 0, [0.0; 3], 0.0, velocity, players);
         }
         true
     }
@@ -650,7 +657,7 @@ impl Hub {
         hearing: Hearing,
         ctx: &TickCtx,
         events: &mut Vec<HostEvent>,
-        players: &impl PlayerRecords,
+        players: &mut impl PlayerBodies,
     ) {
         let (frozen, (check, elytra_check)) = (self.ticking.1, self.movement_checks);
         let to = [
@@ -661,14 +668,15 @@ impl Hub {
         let (yaw, pitch) = (wrap_degrees(yaw), wrap_degrees(pitch));
         // A carried player's report is measured in the collider's frame, and judged in it.
         let plan = (hearing != Hearing::Confirmation)
-            .then(|| self.carry_plan(i, to))
+            .then(|| self.carry_plan(i, to, &*players))
             .flatten();
         let reference = self.carry_speed_delta(i, to, plan.as_ref());
+        let body = players.body_parts(self.guests[i].player).expect(NO_RECORD);
         let begin = self.guests.update(i, |g| {
             let owner = self.singleplayer_owner == Some(g.uuid);
             // A passenger only turns: its vehicle carries it (absSnapTo where it is).
-            if g.vehicle.is_some() {
-                (g.yaw, g.pitch) = (yaw, pitch);
+            if body.vehicle.is_some() {
+                (*body.yaw, *body.pitch) = (yaw, pitch);
                 g.release_tickets();
                 return std::ops::ControlFlow::Break(false);
             }
@@ -676,7 +684,7 @@ impl Hub {
             let moved = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
             if g.sleeping {
                 if moved > 1.0 {
-                    (g.yaw, g.pitch) = (yaw, pitch);
+                    (*body.yaw, *body.pitch) = (yaw, pitch);
                     return std::ops::ControlFlow::Break(true);
                 }
                 return std::ops::ControlFlow::Break(false);
@@ -690,12 +698,13 @@ impl Hub {
                     packets = 1;
                 }
                 // shouldCheckPlayerMovement (never the single-player owner).
-                if !owner && check && (!g.fall_flying || elytra_check) {
-                    let limit = if g.fall_flying { 300.0 } else { 100.0 };
+                let fall_flying = body.body.view().fall_flying();
+                if !owner && check && (!fall_flying || elytra_check) {
+                    let limit = if fall_flying { 300.0 } else { 100.0 };
                     // `movedDist - expectedDist` (getDeltaMovement): the velocity
                     // the server last simulated for the guest is expected
                     // movement, not a violation — a landing glide keeps its speed.
-                    let expected = g.motion.as_ref().map_or(0.0, |m| {
+                    let expected = body.body.motion().map_or(0.0, |m| {
                         let v = m.velocity;
                         v.x * v.x + v.y * v.y + v.z * v.z
                     });
@@ -711,7 +720,7 @@ impl Hub {
                     }
                 }
             }
-            std::ops::ControlFlow::Continue(g.position)
+            std::ops::ControlFlow::Continue(body.body.view().position())
         });
         let start = match begin {
             std::ops::ControlFlow::Continue(start) => start,
@@ -725,7 +734,7 @@ impl Hub {
                     }
                     let back = self.guests[i].carry_correction;
                     self.guests.update(i, |g| g.carry_correction = None);
-                    self.resend_teleport(i, back);
+                    self.resend_teleport(i, back, players);
                     self.keep_carried(i, carried, back);
                 }
                 return;
@@ -743,12 +752,13 @@ impl Hub {
             events.push(HostEvent::Warn(line));
         }
         if refused {
-            self.guests.update(i, |g| (g.yaw, g.pitch) = (yaw, pitch));
+            let body = players.body_parts(self.guests[i].player).expect(NO_RECORD);
+            (*body.yaw, *body.pitch) = (yaw, pitch);
             // A carried player goes back to where the server has it on its collider now.
             let back = self.guests[i].carry_correction.unwrap_or(start);
             self.guests.update(i, |g| g.carry_correction = None);
             let carried = self.guests[i].on_collider;
-            self.resend_teleport(i, Some(back));
+            self.resend_teleport(i, Some(back), players);
             self.keep_carried(i, carried, Some(back));
             return;
         }
@@ -763,24 +773,25 @@ impl Hub {
         // levitation, gliding, riptide).
         let floating = ctx.collision.is_some() && {
             let g = &self.guests[i];
-            to[1] - g.position[1] >= -0.03125
+            let body = self.body_of(i, players);
+            to[1] - body.body.position()[1] >= -0.03125
                 && !stands
                 && !g.spectator()
                 && !self.config.allow_flight
                 && !g.creative()
                 && g.effects.get("levitation").is_none()
-                && !g.fall_flying
-                && !g
-                    .motion
-                    .as_ref()
+                && !body.body.fall_flying()
+                && !body
+                    .body
+                    .motion()
                     .is_some_and(|m| m.auto_spin_attack_ticks > 0)
-                && self.no_blocks_around(i, to, ctx.world)
+                && self.no_blocks_around(i, to, ctx.world, &*players)
         };
         // handlePlayerPositionChange: a client that says it is on the ground while the last move
         // the server resolved came down onto nothing is sent the blocks under it again, so a
         // client that missed a block change cannot stand on air for good.
         if flags & 1 != 0 && !self.guests[i].rests_on_ground {
-            self.force_send_player_support_blocks(i, ctx);
+            self.force_send_player_support_blocks(i, ctx, players);
         }
         let accepted = Accepted {
             to,
@@ -790,7 +801,7 @@ impl Hub {
             stands,
             floating,
         };
-        self.accept_move(i, accepted, hearing, events);
+        self.accept_move(i, accepted, hearing, events, players);
     }
 
     /// `ServerGamePacketListenerImpl.noBlocksAround`: every block of the
@@ -798,8 +809,14 @@ impl Hub {
     /// loads a chunk it reads; a chunk not loaded here yet (a player's first
     /// move after joining, before the spawn chunks are generated) is not
     /// known to be air, so it never makes the player float.
-    pub(super) fn no_blocks_around(&self, i: usize, at: [f64; 3], world: &World) -> bool {
-        let d = self.guests[i].dimensions();
+    pub(super) fn no_blocks_around(
+        &self,
+        i: usize,
+        at: [f64; 3],
+        world: &World,
+        players: &impl PlayerBodies,
+    ) -> bool {
+        let d = self.guests[i].dimensions(self.body_of(i, players));
         let half = f64::from(d.width) / 2.0 + 0.0625;
         let lo = [at[0] - half, at[1] - 0.0625 - 0.55, at[2] - half];
         let hi = [
@@ -826,7 +843,12 @@ impl Hub {
     /// the block entity's update tag where it has one, `BlockEntity.getUpdatePacket`). No more
     /// than once every 200 ticks of the connection, so a client that stands on air for good is
     /// not sent four packets four times a second.
-    pub(super) fn force_send_player_support_blocks(&mut self, i: usize, ctx: &TickCtx) {
+    pub(super) fn force_send_player_support_blocks(
+        &mut self,
+        i: usize,
+        ctx: &TickCtx,
+        players: &mut impl PlayerBodies,
+    ) {
         let tick = self.ticks.saturating_sub(self.guests[i].joined_tick);
         if tick < self.guests[i].support_blocks_sent.saturating_add(200) {
             return;
@@ -837,10 +859,10 @@ impl Hub {
                 .update(i, |guest| guest.support_blocks_sent = value);
         }
         let conn = self.guests[i].conn;
-        let g = &self.guests[i];
-        let d = g.dimensions();
+        let body = self.body_of(i, players);
+        let d = self.guests[i].dimensions(body);
         let half = f64::from(d.width) / 2.0;
-        let at = g.position;
+        let at = body.body.position();
         // `box.minY - 9.999999747378752E-6`, which is (double) 1.0E-5f.
         let y = at[1] - f64::from(1.0E-5_f32);
         let cell = |v: f64| v.floor() as i32;

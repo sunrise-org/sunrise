@@ -873,7 +873,7 @@ fn stock_menu_data_sync_round_trips_above_255_and_enforces_signed_short_boundary
                     let (tx, rx) = std::sync::mpsc::channel();
                     let mut slab = sunrise_sim::lan::TestSlab::new();
                     let mut guest = Guest::new(
-                        slab.alloc(),
+                        slab.alloc_at([17.5, 64.0, -8.5]),
                         Joined {
                             conn: 1,
                             uuid: 1,

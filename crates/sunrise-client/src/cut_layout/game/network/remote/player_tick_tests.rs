@@ -98,9 +98,6 @@ fn guest_ticks_before_player_loaded_and_after_its_timeout() {
                 open_to_lan(game, lp);
                 let mut g = guest(1);
                 assert!(!g.loaded);
-                assert!(!g.client_loaded());
-                g.food = 10;
-                g.saturation = 5.0;
                 g.effects
                     .add(sunrise_level::effects::EffectInstance::new("speed", 10, 0));
                 let mut motion = sunrise_sim::motion::PlayerMotion::new(
@@ -108,18 +105,24 @@ fn guest_ticks_before_player_loaded_and_after_its_timeout() {
                     sunrise_core::geometry::Vec3::ZERO,
                 );
                 motion.health.food.exhaustion = 5.0;
-                g.motion = Some(Box::new(motion));
                 crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(
                     game, g,
                 );
                 let host = game.server.lan.as_ref().unwrap();
-                game.server
-                    .players
-                    .by_conn_mut(host, 1)
-                    .unwrap()
+                let record = game.server.players.by_conn_mut(host, 1).unwrap();
+                let mut body = record.body_parts();
+                body.body.install(|_| Box::new(motion));
+                body.body.set_food(10, 5.0);
+                record
                     .common
                     .cooldowns
                     .add("minecraft:ender_pearl".into(), 3);
+                let read = sunrise_sim::lan::GuestRead::of(
+                    &game.server.lan.as_ref().unwrap().hub.guests[0],
+                    &game.server.players,
+                )
+                .unwrap();
+                assert!(!read.client_loaded());
 
                 // A new join/respawn waits 60 ticks. A dimension change preserves
                 // the connection's load timer, including an already elapsed one.
@@ -144,12 +147,16 @@ fn guest_ticks_before_player_loaded_and_after_its_timeout() {
                     assert_eq!(observations[0].cooldown, Some(cooldown + 1));
                     assert_eq!(observations[1].cooldown, Some(cooldown));
                     let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                    let read = sunrise_sim::lan::GuestRead::of(g, &game.server.players).unwrap();
                     assert!(!g.loaded);
                     assert_eq!(g.load_timeout, timeout);
-                    assert_eq!(g.client_loaded(), timeout == 0);
-                    assert_eq!(g.position, [0.0; 3]);
+                    assert_eq!(read.client_loaded(), timeout == 0);
+                    assert_eq!(read.body.body.position(), [0.0; 3]);
                     assert_eq!(g.effects.get("speed").unwrap().duration, effect_ticks);
-                    assert_eq!((g.food, g.saturation), (10, 4.0));
+                    assert_eq!(
+                        (read.body.body.food(), read.body.body.saturation()),
+                        (10, 4.0)
+                    );
                 }
             })
         });
@@ -176,7 +183,6 @@ fn guest_tick_brackets_sleep_cooldowns_pickups_and_death() {
                 g.sleep_timer = 4;
                 let mut other = guest(2);
                 other.loaded = true;
-                other.position = [50.0, 0.0, 50.0];
                 crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(
                     game, g,
                 );
@@ -184,6 +190,12 @@ fn guest_tick_brackets_sleep_cooldowns_pickups_and_death() {
                     game, other,
                 );
                 let host = game.server.lan.as_ref().unwrap();
+                game.server
+                    .players
+                    .by_conn_mut(host, 2)
+                    .unwrap()
+                    .body_parts()
+                    .seed([50.0, 0.0, 50.0]);
                 game.server
                     .players
                     .by_conn_mut(host, 1)
@@ -242,10 +254,15 @@ fn guest_tick_brackets_sleep_cooldowns_pickups_and_death() {
                 heard.lock().unwrap().clear();
                 // A real zero-health death-screen tick still gets both endpoints,
                 // without use/cooldown/pickup work re-enabled.
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.dead = true;
-                    g.health = 0.0;
-                });
+                let host = game.server.lan.as_ref().unwrap();
+                let mut body = game
+                    .server
+                    .players
+                    .by_conn_mut(host, 1)
+                    .unwrap()
+                    .body_parts();
+                body.death.dead = true;
+                body.body.set_health(0.0);
                 game.spawn_item(lp, diamond, [0.0; 3], [0.0; 3], 0);
                 assert!(game.level_award_experience(lp, level, 0.0, 0.0, 0.0, 7));
                 game.tick_guests(lp);

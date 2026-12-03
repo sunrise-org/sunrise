@@ -1,4 +1,7 @@
 use super::*;
+use crate::game::server_side::lan_crafting::NO_RECORD;
+use crate::game::server_side::players::ServerPlayersRef;
+use sunrise_sim::lan::PlayerBodies as _;
 
 impl crate::game::ServerGame<'_> {
     /// Guest `conn` (at `gi`) breaks the block at `pos` at once, as a fake player's `BreakBlock`
@@ -17,7 +20,10 @@ impl crate::game::ServerGame<'_> {
             return Err(ActionRefused::Stale);
         };
         let context = &host.hub.loop_context;
-        if !host.hub.guests[gi].within_interaction_range(context, pos, 1.0) {
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let guest = &host.hub.guests[gi];
+        let body = players.body_view(guest.player).expect(NO_RECORD);
+        if !guest.within_interaction_range(context, body, pos, 1.0) {
             return Err(ActionRefused::OutOfReach);
         }
         let (min_y, max_y) = (
@@ -115,6 +121,7 @@ impl crate::game::ServerGame<'_> {
                 progress: progress as u8,
             }),
             Some(conn),
+            &self.server.players,
         );
     }
 }

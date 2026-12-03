@@ -660,6 +660,12 @@ pub(crate) mod tests {
             guest.placed = true;
             guest.loaded = true;
             game.server
+                .players
+                .get_mut(guest_key)
+                .unwrap()
+                .body_parts()
+                .seed([8.5, 200.0, 8.5]);
+            game.server
                 .lan
                 .as_mut()
                 .unwrap()
@@ -723,8 +729,15 @@ pub(crate) mod tests {
             for spectate in [true, false] {
                 game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                     g.game_mode = if spectate { 3 } else { 0 };
-                    g.dead = !spectate;
                 });
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                game.server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .body_parts()
+                    .death
+                    .dead = !spectate;
                 let mut stack = ItemStack::new("minecraft:iron_helmet", 1);
                 assert!(!game.dispense_equipment(lp, (8, 201, 8), Direction::Down, &mut stack));
                 assert_eq!(stack.count, 1);

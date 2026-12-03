@@ -31,7 +31,6 @@ pub(in crate::game) fn observer(
     guest.placed = true;
     guest.loaded = true;
     guest.dimension = dimension.into();
-    guest.on_ground = true;
     (guest, rx)
 }
 

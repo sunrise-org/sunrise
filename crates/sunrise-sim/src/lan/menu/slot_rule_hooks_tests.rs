@@ -4,7 +4,7 @@
 //! menu model does not have to name the server side of the house.
 use super::{Menu, Slots, asks_still_valid, tests::guest};
 use crate::items::ItemStack;
-use crate::lan::{GuestView, TestRecord};
+use crate::lan::{GuestRead, TestRecord};
 use crate::menu::{Input, Kind, tests::bare_env_in};
 use std::sync::Arc;
 use sunrise_world::native_load_context::{
@@ -345,7 +345,8 @@ fn installed_slot_rules_change_mod_menu_placement() {
                 .insert(k, crate::containers::BlockEntity::Chest(vec![None; 27]));
         }
         let guest = guest();
-        let record = TestRecord::new();
+        let mut record = TestRecord::new();
+        record.body_parts().seed([0.0, 64.0, 0.0]);
         let menu = Menu {
             window: 1,
             active_chest: None,
@@ -374,9 +375,10 @@ fn installed_slot_rules_change_mod_menu_placement() {
         menu.still_valid(
             context,
             &world,
-            GuestView {
+            GuestRead {
                 row: &guest,
                 player,
+                body: record.body_view(),
             },
         )
     };
@@ -425,7 +427,8 @@ fn installed_slot_rules_change_mod_menu_placement() {
     let blockless = |context: &LoopContext| {
         let world = crate::world::World::new(sunrise_world::registry::BlockStateId(0), 0);
         let guest = guest();
-        let record = TestRecord::new();
+        let mut record = TestRecord::new();
+        record.body_parts().seed([0.0, 64.0, 0.0]);
         let menu = Menu {
             window: 1,
             active_chest: None,
@@ -454,9 +457,10 @@ fn installed_slot_rules_change_mod_menu_placement() {
         menu.still_valid(
             context,
             &world,
-            GuestView {
+            GuestRead {
                 row: &guest,
                 player,
+                body: record.body_view(),
             },
         )
     };

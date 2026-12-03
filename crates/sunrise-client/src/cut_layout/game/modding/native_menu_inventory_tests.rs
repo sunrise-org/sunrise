@@ -115,20 +115,29 @@ fn exercise(reopen: bool) {
                                 player_uuid: Some(playerdata::uuid_ints(g.uuid)),
                                 ..Default::default()
                             };
-                            playerdata::store(g, record.view(), &mut level, None);
+                            playerdata::store(
+                                g,
+                                record.view(),
+                                record.body_view(),
+                                &mut level,
+                                None,
+                            );
                             level.write(root.path(), &Default::default()).unwrap();
                             playerdata::save_now(
                                 g,
                                 record.view(),
+                                record.body_view(),
                                 root.path(),
                                 &Default::default(),
                             )
                             .unwrap();
                             record.common.inventory.fill(None);
                             let reopened = sunrise_sim::save::Level::read(root.path()).unwrap();
+                            let (parts, mut body) = record.both();
                             assert!(playerdata::load_owner(
                                 g,
-                                record.parts(),
+                                parts,
+                                &mut body,
                                 root.path(),
                                 Some(&reopened)
                             ));

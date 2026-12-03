@@ -140,7 +140,9 @@ impl crate::game::ServerGame<'_> {
                 .player
                 .as_ref()
                 .map_or(1.62, |p| f64::from(p.dimensions.eye_height)),
-            Target::Guest(conn) => self.command_guest(conn).map_or(1.62, |g| g.eye_height()),
+            Target::Guest(conn) => self
+                .command_guest_read(lp, conn)
+                .map_or(1.62, |g| g.eye_height()),
             Target::Mob(id) => lp
                 .common
                 .lv

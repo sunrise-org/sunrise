@@ -71,7 +71,8 @@ impl crate::game::ServerGame<'_> {
                 .hub
                 .guests
                 .iter()
-                .any(|guest| guest.vehicle == Some(id))
+                .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &self.server.players))
+                .any(|guest| guest.body.vehicle == Some(id))
         })
     }
     /// Every boat but the ridden one (which ticks with its rider).
@@ -88,7 +89,12 @@ impl crate::game::ServerGame<'_> {
         let ticking = self.entity_ticking_area(lp);
         let mut round = self.native_tick_round(lp);
         // A server player's boat is driven by its client (lan_vehicles.rs).
-        let driven = self.guest_vehicles();
+        let driven =
+            self.guest_vehicles(&crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            ));
         // EntityTickEvent.Post comes once AbstractBoat.tick is over, after the
         // passes of `boat_server_passes` (lava, ejection, bubbles, contacts),
         // and before the next boat ticks, as `ServerLevel.tickNonPassenger`.
@@ -622,7 +628,7 @@ impl crate::game::ServerGame<'_> {
         for _ in 0..2 {
             for cell in &cells {
                 if let Some(velocity) = snowflake_velocity(known, &mut lp.common.lv.world.random) {
-                    self.lan_snowflake([x, f64::from(cell[1] + 1), z], velocity);
+                    self.lan_snowflake([x, f64::from(cell[1] + 1), z], velocity, lp);
                 }
             }
         }

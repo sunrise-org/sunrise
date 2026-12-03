@@ -34,6 +34,7 @@ use sunrise_protocol::{
         status,
     },
 };
+use sunrise_sim::lan::PlayerBodies;
 use sunrise_world::registry::BlockStateId;
 #[path = "../../sunrise-core/src/prepared_test_root.rs"]
 mod prepared_test_root;
@@ -55,6 +56,21 @@ fn flat_world() -> World {
         }
     }
     world
+}
+
+fn body(s: &Server) -> sunrise_sim::lan::BodyPartsRef<'_> {
+    s.slab.body_view(s.hub.guests[0].player).unwrap()
+}
+
+fn body_mut(s: &mut Server) -> sunrise_sim::lan::BodyParts<'_> {
+    let key = s.hub.guests[0].player;
+    s.slab.body_parts(key).unwrap()
+}
+
+fn client_loaded(hub: &Hub, slab: &sunrise_sim::lan::TestSlab) -> bool {
+    sunrise_sim::lan::GuestRead::of(&hub.guests[0], slab)
+        .unwrap()
+        .client_loaded()
 }
 
 struct Bot {
@@ -439,6 +455,7 @@ fn recipe_settings_packets_update_only_the_players_book_and_survive_save() {
             sunrise_client::lan::playerdata::store(
                 guest,
                 s.slab.record(guest.player).unwrap().view(),
+                s.slab.record(guest.player).unwrap().body_view(),
                 &mut saved,
                 None,
             );
@@ -651,7 +668,7 @@ fn sprint_commands_survive_keyboard_input_changes() {
             None,
         ));
     s.tick(&[]);
-    assert!(s.hub.guests[0].sprinting);
+    assert!(body(&s).body.sprinting());
     // LocalPlayer keeps sprinting after Ctrl is released while W remains
     // down. Double-tap sprint also sends forward without the sprint key.
     for flags in [65, 1, 0, 33] {
@@ -666,11 +683,11 @@ fn sprint_commands_survive_keyboard_input_changes() {
         s.tick(&[]);
         let g = &s.hub.guests[0];
         assert!(
-            g.sprinting,
+            body(&s).body.sprinting(),
             "keyboard input {flags} cleared the sprint flag"
         );
         assert_eq!(g.input, flags);
-        assert_eq!(g.sneaking, flags & 32 != 0);
+        assert_eq!(body(&s).presence.sneaking, flags & 32 != 0);
     }
     s.hub
         .guests
@@ -685,7 +702,7 @@ fn sprint_commands_survive_keyboard_input_changes() {
             None,
         ));
     s.tick(&[]);
-    assert!(!s.hub.guests[0].sprinting);
+    assert!(!body(&s).body.sprinting());
     s.hub
         .guests
         .inbox_mut(0)
@@ -696,7 +713,7 @@ fn sprint_commands_survive_keyboard_input_changes() {
         ));
     s.tick(&[]);
     assert!(
-        !s.hub.guests[0].sprinting,
+        !body(&s).body.sprinting(),
         "keyboard input started a sprint"
     );
 }
@@ -716,7 +733,7 @@ fn a_move_behind_a_dig_and_its_swing_waits_for_the_next_tick() {
     }
     s.hub.guests.update(0, |g| g.loaded = true);
     s.hub.guests.update(0, |g| g.load_timeout = 0);
-    let at = s.hub.guests[0].position;
+    let at = body(&s).body.position();
     let below = [
         at[0].floor() as i32,
         at[1].floor() as i32 - 1,
@@ -748,7 +765,11 @@ fn a_move_behind_a_dig_and_its_swing_waits_for_the_next_tick() {
     // The game breaks the block after the hub's pass: the move waits, or it would be
     // checked against the block and sent back.
     let g = &s.hub.guests[0];
-    assert_eq!(g.position, at, "the move was handled before the dig");
+    assert_eq!(
+        body(&s).body.position(),
+        at,
+        "the move was handled before the dig"
+    );
     assert!(
         matches!(
             g.inbox.back(),
@@ -846,7 +867,7 @@ fn a_move_behind_a_use_on_a_block_and_its_swing_waits_for_the_next_tick() {
     s.hub.guests.update(0, |g| g.load_timeout = 0);
     // The join's teleport accepted: the hub takes moves.
     s.hub.guests.update(0, |g| g.awaiting_teleport = None);
-    let at = s.hub.guests[0].position;
+    let at = body(&s).body.position();
     let below = [
         at[0].floor() as i32,
         at[1].floor() as i32 - 1,
@@ -882,7 +903,11 @@ fn a_move_behind_a_use_on_a_block_and_its_swing_waits_for_the_next_tick() {
     // player where they clicked from, as their client's prediction did.
     assert_eq!(s.placed.len(), 1, "the use was not handled");
     let g = &s.hub.guests[0];
-    assert_eq!(g.position, at, "the move was handled before the use");
+    assert_eq!(
+        body(&s).body.position(),
+        at,
+        "the move was handled before the use"
+    );
     assert!(
         matches!(
             g.inbox.back(),
@@ -908,7 +933,7 @@ fn a_move_behind_an_attack_and_its_swing_waits_for_the_next_tick() {
     s.hub.guests.update(0, |g| g.loaded = true);
     s.hub.guests.update(0, |g| g.load_timeout = 0);
     s.hub.guests.update(0, |g| g.awaiting_teleport = None);
-    s.hub.guests.update(0, |g| g.on_ground = false);
+    body_mut(&mut s).body.set_on_ground(false);
     // A falling attack sharing a server tick with the landing move behind it:
     // the attack, the arm swing, then the landing move.
     let inbox = s.hub.guests.inbox_mut(0).unwrap();
@@ -922,7 +947,10 @@ fn a_move_behind_an_attack_and_its_swing_waits_for_the_next_tick() {
     // The game runs the attack after the hub's pass: the landing move waits so
     // critical_attack still sees the player off the ground.
     let g = &s.hub.guests[0];
-    assert!(!g.on_ground, "the landing move ran before the attack");
+    assert!(
+        !body(&s).body.on_ground(),
+        "the landing move ran before the attack"
+    );
     assert!(
         matches!(
             g.inbox.back(),
@@ -932,7 +960,10 @@ fn a_move_behind_an_attack_and_its_swing_waits_for_the_next_tick() {
     );
     s.tick(&[]);
     let g = &s.hub.guests[0];
-    assert!(g.on_ground, "the landing move did not run on the next tick");
+    assert!(
+        body(&s).body.on_ground(),
+        "the landing move did not run on the next tick"
+    );
     assert!(g.inbox.is_empty());
 }
 
@@ -1349,8 +1380,8 @@ fn a_spectators_container_click_is_taken_back() {
         thread::yield_now();
     }
     let conn = s.hub.guests[0].conn;
-    s.hub.set_game_mode(conn, 3, &s.world, None);
-    let at = s.hub.guests[0].position;
+    s.hub.set_game_mode(conn, 3, &s.world, None, &mut s.slab);
+    let at = body(&s).body.position();
     let key = (
         at[0].floor() as i32,
         at[1].floor() as i32,
@@ -1518,7 +1549,7 @@ fn a_click_past_the_menu_is_ignored() {
         thread::yield_now();
     }
     let conn = s.hub.guests[0].conn;
-    let at = s.hub.guests[0].position;
+    let at = body(&s).body.position();
     let key = (
         at[0].floor() as i32,
         at[1].floor() as i32,
@@ -1718,7 +1749,7 @@ fn a_respawned_guest_is_immune_until_its_client_loads_the_world() {
         thread::yield_now();
     }
     s.hub.guests.update(0, |g| g.load_timeout = 0);
-    assert!(s.hub.guests[0].client_loaded());
+    assert!(client_loaded(&s.hub, &s.slab));
     let border = sunrise_client::worldborder::WorldBorder::default();
     let at = [8.5, f64::from(MIN_Y + 5), 8.5];
     let ctx = TickCtx {
@@ -1746,7 +1777,7 @@ fn a_respawned_guest_is_immune_until_its_client_loads_the_world() {
         .send_commands(0, s.hub.commands_packet(s.hub.guests[0].permission));
     s.hub.finish_respawn(0, &mut s.slab);
     assert!(
-        !s.hub.guests[0].client_loaded(),
+        !client_loaded(&s.hub, &s.slab),
         "a respawn unloads the client"
     );
     // A level change does not clear it: vanilla resets the loaded state on death and respawn
@@ -1759,7 +1790,7 @@ fn a_respawned_guest_is_immune_until_its_client_loads_the_world() {
     s.hub
         .finish_level_change(0, change, false, &ctx, &mut s.slab);
     assert!(
-        !s.hub.guests[0].client_loaded(),
+        !client_loaded(&s.hub, &s.slab),
         "a level change keeps the cleared state from the respawn"
     );
     // The client's ServerboundPlayerLoadedPacket once the new level is in.
@@ -1769,10 +1800,7 @@ fn a_respawned_guest_is_immune_until_its_client_loads_the_world() {
         .unwrap()
         .push_back(InboxItem::Packet(S::PlayerLoaded(Empty), None));
     s.tick(&[]);
-    assert!(
-        s.hub.guests[0].client_loaded(),
-        "the packet marks it loaded"
-    );
+    assert!(client_loaded(&s.hub, &s.slab), "the packet marks it loaded");
 }
 
 /// `tickPlayer`'s vehicle check (BoatFly): the driver of a boat its last accepted move left hovering
@@ -1792,8 +1820,9 @@ fn a_boat_floating_too_long_kicks_its_driver() {
         thread::yield_now();
     }
     s.hub.guests.update(0, |g| {
-        (g.vehicle, g.vehicle_floating, g.vehicle_gravity) = (Some(7), true, 0.04);
+        (g.vehicle_floating, g.vehicle_gravity) = (true, 0.04);
     });
+    *body_mut(&mut s).vehicle = Some(7);
     for _ in 0..100 {
         s.tick(&[]);
     }

@@ -128,6 +128,12 @@ fn join_guest(game: &mut sunrise_gameplay::game::ServerGame<'_>, conn: u32) -> m
     guest.permission = 4;
     let server = &mut game.server;
     server
+        .players
+        .get_mut(key)
+        .unwrap()
+        .body_parts()
+        .seed([0.5, 64.0, 0.5]);
+    server
         .lan
         .as_mut()
         .unwrap()

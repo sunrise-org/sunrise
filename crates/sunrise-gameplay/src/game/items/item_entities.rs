@@ -1156,17 +1156,17 @@ impl crate::game::ServerGame<'_> {
             let Some(host) = self.server.lan.as_ref() else {
                 return false;
             };
-            let Some(guest) = host
-                .hub
-                .guests
-                .connection_index(conn)
-                .map(|gi| &host.hub.guests[gi])
-            else {
+            let records = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            let Some(guest) = host.hub.guest_read(conn, &records) else {
                 return false;
             };
             let (collector, position, uuid, name) = (
                 guest.entity_id,
-                guest.position,
+                guest.position(),
                 guest.uuid,
                 guest.name.clone(),
             );

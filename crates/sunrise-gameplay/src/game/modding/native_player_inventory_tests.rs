@@ -217,16 +217,18 @@ fn each_inventory_refusal_has_its_own_name_and_writes_nothing() {
                 b.with_inventory(&at_ref(game, lp), |view| view.iter().next().is_none()),
                 Some(true)
             );
-            game.server
+            let key = game
+                .server
                 .lan
-                .as_mut()
+                .as_ref()
                 .unwrap()
                 .hub
-                .guests
-                .update_connection(13, |g| {
-                    g.dead = true;
-                    g.health = 0.0;
-                });
+                .guest(13)
+                .unwrap()
+                .player;
+            let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+            body.death.dead = true;
+            body.body.set_health(0.0);
             assert_eq!(
                 b.set_inventory_slot(&mut at(game, lp), 40, Some(rock.clone())),
                 Ok(())

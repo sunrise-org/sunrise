@@ -377,21 +377,6 @@ pub(super) struct PlayerView<'a> {
     pub(super) guest: &'a Guest,
 }
 
-pub(super) struct PlayerWrite<'a> {
-    pub(super) guest: &'a mut Guest,
-}
-
-impl PlayerWrite<'_> {
-    #[inline(always)]
-    pub(super) fn update<R>(
-        guests: &mut GuestList,
-        slot: usize,
-        f: impl FnOnce(PlayerWrite<'_>) -> R,
-    ) -> R {
-        guests.update(slot, |guest| f(PlayerWrite { guest }))
-    }
-}
-
 #[cfg(test)]
 #[path = "state_seam/tests.rs"]
 pub(super) mod tests;

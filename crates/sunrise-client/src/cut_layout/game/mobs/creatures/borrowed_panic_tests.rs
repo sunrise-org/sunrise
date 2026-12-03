@@ -553,7 +553,10 @@ pub(crate) fn fixture_mob(
 
 pub(crate) fn guest_health(game: &sunrise_gameplay::game::ServerGame<'_>) -> [f32; 2] {
     let guests = &game.server.lan.as_ref().unwrap().hub.guests;
-    [guests[0].health, guests[1].health]
+    [0, 1].map(|at| {
+        let record = game.server.players.get(guests[at].player).unwrap();
+        record.body_view().body.health()
+    })
 }
 
 pub(crate) fn run_output(test: &str, family: Family, output: Output) {

@@ -1,7 +1,7 @@
 //! Guests' saved state: `players/data/<uuid>.dat` in the vanilla player
 //! compound, through the same code that saves the host.
 use super::{
-    ENDER_SLOTS, PlayerParts, PlayerPartsRef,
+    BodyParts, BodyPartsRef, ENDER_SLOTS, PlayerParts, PlayerPartsRef,
     guest::{Guest, SavedBody},
 };
 use crate::{
@@ -123,14 +123,19 @@ pub fn saved_position(world: &Path, uuid: u128, owner: Option<&Level>) -> SavedP
     }
 }
 
-pub fn load(guest: &mut Guest, player: PlayerParts<'_>, world: &Path) -> bool {
+pub fn load(
+    guest: &mut Guest,
+    player: PlayerParts<'_>,
+    body: &mut BodyParts<'_>,
+    world: &Path,
+) -> bool {
     let Some(tag) = read_saved(world, guest.uuid) else {
         return false;
     };
     let mut level = Level::default();
     level.read_player(&tag);
     level.player_extra = Some(tag);
-    apply_loaded(guest, player, &level);
+    apply_loaded(guest, player, body, &level);
     true
 }
 
@@ -145,18 +150,19 @@ pub fn load(guest: &mut Guest, player: PlayerParts<'_>, world: &Path) -> bool {
 pub fn load_owner(
     guest: &mut Guest,
     mut player: PlayerParts<'_>,
+    body: &mut BodyParts<'_>,
     world: &Path,
     saved: Option<&Level>,
 ) -> bool {
     if let Some(level) = saved.filter(|l| l.singleplayer_file) {
-        apply_loaded(guest, player, level);
+        apply_loaded(guest, player, body, level);
         return level.position.is_some();
     }
-    if load(guest, player.reborrow(), world) {
+    if load(guest, player.reborrow(), body, world) {
         return true;
     }
     saved.is_some_and(|level| {
-        apply_loaded(guest, player, level);
+        apply_loaded(guest, player, body, level);
         level.position.is_some()
     })
 }
@@ -167,17 +173,27 @@ pub fn load_owner(
 pub fn save_owner(
     guest: &Guest,
     player: PlayerPartsRef<'_>,
+    body: BodyPartsRef<'_>,
     level: &mut Level,
     world: &Path,
     items: &crate::items::Items,
 ) -> bool {
-    save_owner_with_context(guest, player, level, world, items, CodecContext::empty())
+    save_owner_with_context(
+        guest,
+        player,
+        body,
+        level,
+        world,
+        items,
+        CodecContext::empty(),
+    )
 }
 
 /// [`save_owner`] supplying the server's read-only attachment encode context.
 pub fn save_owner_with_context(
     guest: &Guest,
     player: PlayerPartsRef<'_>,
+    body: BodyPartsRef<'_>,
     level: &mut Level,
     world: &Path,
     items: &crate::items::Items,
@@ -187,7 +203,7 @@ pub fn save_owner_with_context(
     // — the server's own profile on every save, never the stale `singleplayer_uuid` a
     // world arrived with (a Realms download, a server world). The player file written is
     // then the owner's own, not another player's the world happened to name.
-    store_with_context(guest, player, level, None, encode_context);
+    store_with_context(guest, player, body, level, None, encode_context);
     level.player_uuid = Some(uuid_ints(guest.uuid));
     match level.write_player(world, items) {
         Ok(()) => true,
@@ -290,13 +306,18 @@ pub fn migrate_owner(
 
 /// A player new to the world faces the world spawn's angle (`PrepareSpawnTask`:
 /// the saved rotation, else `respawnData.yaw/pitch`).
-pub fn face_world_spawn(guest: &mut Guest, known: bool, [yaw, pitch]: [f32; 2]) {
+pub fn face_world_spawn(
+    _guest: &Guest,
+    body: &mut BodyParts<'_>,
+    known: bool,
+    [yaw, pitch]: [f32; 2],
+) {
     if known {
         return;
     }
-    guest.yaw = yaw;
-    guest.pitch = pitch;
-    guest.head_yaw = yaw;
+    *body.yaw = yaw;
+    *body.pitch = pitch;
+    body.presence.head_yaw = yaw;
 }
 
 fn saved_attachments(level: &Level) -> Option<&sunrise_core::nbt::Compound> {
@@ -311,13 +332,18 @@ fn saved_attachments(level: &Level) -> Option<&sunrise_core::nbt::Compound> {
 }
 
 /// `Entity.load` overlays entries from disk on the newly constructed player's attachments.
-fn apply_loaded(guest: &mut Guest, player: PlayerParts<'_>, level: &Level) {
-    apply_player_fields(guest, player, level);
+fn apply_loaded(
+    guest: &mut Guest,
+    player: PlayerParts<'_>,
+    body: &mut BodyParts<'_>,
+    level: &Level,
+) {
+    apply_player_fields(guest, player, body, level);
     if let Some(data) = saved_attachments(level) {
         guest.attachments.read_saved_over(data.clone());
     }
     if level.player_extra.is_some() {
-        draw_loaded_enchantment_seed(guest);
+        draw_loaded_enchantment_seed(guest, body);
     }
 }
 
@@ -325,50 +351,55 @@ fn apply_loaded(guest: &mut Guest, player: PlayerParts<'_>, level: &Level) {
 /// loads, from the player's own random, before anything can read the loaded player (#6705). A
 /// player with no saved data (no `player_extra`, as `load_owner` applies a new world's level)
 /// is never read and keeps 0. Without a body yet, the draw comes from
-/// the stream the first body will own, which [`Guest::loaded_random`] hands to it.
-fn draw_loaded_enchantment_seed(guest: &mut Guest) {
+/// the stream the first body will own, which `BodyCarry::loaded_random` hands to it.
+fn draw_loaded_enchantment_seed(guest: &mut Guest, body: &mut BodyParts<'_>) {
     use sunrise_core::random::{EntityRandom, RandomSource as _};
     if guest.xp_seed != 0 {
         return;
     }
-    if let Some(body) = guest.motion.as_mut() {
-        guest.xp_seed = body.random.next_int();
+    if let Some(motion) = body.body.motion_mut() {
+        guest.xp_seed = motion.random.next_int();
         return;
     }
-    let [x, y, z] = guest.position;
+    let [x, y, z] = body.body.view().position();
     let at = sunrise_core::geometry::Vec3::new(x, y, z);
-    let mut random = guest.loaded_random.take().unwrap_or_else(|| {
+    let mut random = body.carry.loaded_random.take().unwrap_or_else(|| {
         EntityRandom::own(crate::mobs::entity_random(guest.entity_id as u32, at))
     });
     guest.xp_seed = random.next_int();
-    guest.loaded_random = Some(random);
+    body.carry.loaded_random = Some(random);
 }
 
 /// Apply an imported player record, replacing the held player's attachment contents.
-pub fn apply(guest: &mut Guest, player: PlayerParts<'_>, level: &Level) {
-    apply_player_fields(guest, player, level);
+pub fn apply(guest: &mut Guest, player: PlayerParts<'_>, body: &mut BodyParts<'_>, level: &Level) {
+    apply_player_fields(guest, player, body, level);
     let attachments = saved_attachments(level).map_or_else(Default::default, |data| {
         sunrise_mod_runtime::attachments::Attachments::from_nbt(data.clone())
     });
     guest.attachments.replace_contents(attachments);
 }
 
-fn apply_player_fields(guest: &mut Guest, player: PlayerParts<'_>, level: &Level) {
+fn apply_player_fields(
+    guest: &mut Guest,
+    player: PlayerParts<'_>,
+    body: &mut BodyParts<'_>,
+    level: &Level,
+) {
+    body.body.stage();
     if let Some(p) = level.position {
-        guest.place(p);
+        guest.place(body, p);
     }
-    guest.yaw = level.rotation[0];
-    guest.pitch = level.rotation[1];
-    guest.head_yaw = guest.yaw;
-    guest.on_ground = level.on_ground;
+    *body.yaw = level.rotation[0];
+    *body.pitch = level.rotation[1];
+    body.presence.head_yaw = *body.yaw;
+    body.body.set_on_ground(level.on_ground);
     // LivingEntity.readAdditionalSaveData: a saved FallFlying sets shared
     // flag 7, so a player saved mid-glide (#11193) lands gliding; its next
     // `updateFallFlying` ends the glide if it can't go on.
-    guest.fall_flying = level.fall_flying;
-    guest.health = level.health;
-    guest.saved_absorption = Some(level.absorption);
-    guest.food = level.food;
-    guest.saturation = level.saturation;
+    body.body.set_fall_flying(level.fall_flying);
+    body.body.set_health(level.health);
+    body.carry.saved_absorption = Some(level.absorption);
+    body.body.set_food(level.food, level.saturation);
     guest.xp_level = level.xp_level;
     guest.xp_progress = level.xp_progress;
     guest.xp_total = level.xp_total;
@@ -408,7 +439,7 @@ fn apply_player_fields(guest: &mut Guest, player: PlayerParts<'_>, level: &Level
     };
     // Entity.load: a component of Motion over 10 blocks a tick reads as 0.
     let motion = level.motion.map(|v| if v.abs() > 10.0 { 0.0 } else { v });
-    guest.loaded_body = Some(SavedBody {
+    body.carry.loaded_body = Some(SavedBody {
         // Entity.load: `getShortOr("Fire", 0)` narrows; Air and TicksFrozen are ints.
         fire_ticks: i32::from(short("Fire", -20) as i16),
         air: short("Air", 300),
@@ -424,7 +455,7 @@ fn apply_player_fields(guest: &mut Guest, player: PlayerParts<'_>, level: &Level
             .is_some_and(|v| v != 0),
         invulnerable_time: short("invulnerable_time", 0),
     });
-    guest.saved_vehicle = level.root_vehicle;
+    body.carry.saved_vehicle = level.root_vehicle;
     guest.recipe_book = level.recipe_book.clone();
     guest.dimension = level.dimension.clone();
     if level.ender_items.len() == ENDER_SLOTS {
@@ -461,6 +492,7 @@ fn apply_player_fields(guest: &mut Guest, player: PlayerParts<'_>, level: &Level
 pub fn player_tag_with_context(
     guest: &Guest,
     player: PlayerPartsRef<'_>,
+    body: BodyPartsRef<'_>,
     items: &crate::items::Items,
     encode_context: CodecContext<'_>,
 ) -> Tag {
@@ -468,35 +500,42 @@ pub fn player_tag_with_context(
         player_uuid: Some(uuid_ints(guest.uuid)),
         ..Level::default()
     };
-    store_with_context(guest, player, &mut level, None, encode_context);
+    store_with_context(guest, player, body, &mut level, None, encode_context);
     level.player_tag(items)
 }
 
 /// The shared player compound for tests and callers without dynamic registry lookups.
-pub fn player_tag(guest: &Guest, player: PlayerPartsRef<'_>, items: &crate::items::Items) -> Tag {
-    player_tag_with_context(guest, player, items, CodecContext::empty())
+pub fn player_tag(
+    guest: &Guest,
+    player: PlayerPartsRef<'_>,
+    body: BodyPartsRef<'_>,
+    items: &crate::items::Items,
+) -> Tag {
+    player_tag_with_context(guest, player, body, items, CodecContext::empty())
 }
 
 /// Save a leaving guest, including its saved vehicle tree. Returns whether the file was replaced.
 pub fn save(
     guest: &Guest,
     player: PlayerPartsRef<'_>,
+    body: BodyPartsRef<'_>,
     world: &Path,
     items: &crate::items::Items,
 ) -> bool {
-    save_with_context(guest, player, world, items, CodecContext::empty())
+    save_with_context(guest, player, body, world, items, CodecContext::empty())
 }
 
 /// [`save`] supplying the server's read-only attachment encode context.
 pub fn save_with_context(
     guest: &Guest,
     player: PlayerPartsRef<'_>,
+    body: BodyPartsRef<'_>,
     world: &Path,
     items: &crate::items::Items,
     encode_context: CodecContext<'_>,
 ) -> bool {
     let file = path(world, guest.uuid);
-    let tag = player_tag_with_context(guest, player, items, encode_context);
+    let tag = player_tag_with_context(guest, player, body, items, encode_context);
     back_up_unreadable_player(&file);
     match write_dat(&file, tag) {
         Ok(()) => true,
@@ -512,22 +551,24 @@ pub fn save_with_context(
 pub fn save_now(
     guest: &Guest,
     player: PlayerPartsRef<'_>,
+    body: BodyPartsRef<'_>,
     world: &Path,
     items: &crate::items::Items,
 ) -> Result<(), String> {
-    save_now_with_context(guest, player, world, items, CodecContext::empty())
+    save_now_with_context(guest, player, body, world, items, CodecContext::empty())
 }
 
 /// [`save_now`] supplying the server's read-only attachment encode context.
 pub fn save_now_with_context(
     guest: &Guest,
     player: PlayerPartsRef<'_>,
+    body: BodyPartsRef<'_>,
     world: &Path,
     items: &crate::items::Items,
     encode_context: CodecContext<'_>,
 ) -> Result<(), String> {
     let file = path(world, guest.uuid);
-    let tag = player_tag_with_context(guest, player, items, encode_context);
+    let tag = player_tag_with_context(guest, player, body, items, encode_context);
     back_up_unreadable_player(&file);
     crate::save::write_dat_durable(&file, tag)
         .map_err(|e| format!("{} is not saved: {e}", file.display()))
@@ -578,22 +619,24 @@ impl Autosaves {
         &mut self,
         guest: &Guest,
         player: PlayerPartsRef<'_>,
+        body: BodyPartsRef<'_>,
         world: &Path,
         items: &crate::items::Items,
     ) {
-        self.enqueue_with_context(guest, player, world, items, CodecContext::empty());
+        self.enqueue_with_context(guest, player, body, world, items, CodecContext::empty());
     }
 
     pub fn enqueue_with_context(
         &mut self,
         guest: &Guest,
         player: PlayerPartsRef<'_>,
+        body: BodyPartsRef<'_>,
         world: &Path,
         items: &crate::items::Items,
         encode_context: CodecContext<'_>,
     ) {
         let file = path(world, guest.uuid);
-        let tag = player_tag_with_context(guest, player, items, encode_context);
+        let tag = player_tag_with_context(guest, player, body, items, encode_context);
         let snapshot = Snapshot {
             uuid: guest.uuid,
             name: guest.name.clone(),
@@ -723,6 +766,7 @@ impl Drop for Autosaves {
 pub fn store_with_context(
     guest: &Guest,
     player: PlayerPartsRef<'_>,
+    body: BodyPartsRef<'_>,
     level: &mut Level,
     vehicle: Option<Tag>,
     encode_context: CodecContext<'_>,
@@ -751,23 +795,18 @@ pub fn store_with_context(
     } else {
         None
     };
-    level.player_impulse_grace = guest.motion.as_ref().map(|p| p.impulse.reset_grace_time);
-    level.player_fall_particles = guest
-        .motion
-        .as_ref()
-        .map(|p| p.spawn_extra_particles_on_fall);
-    level.position = Some(guest.position);
+    let motion = body.body.motion();
+    level.player_impulse_grace = motion.map(|p| p.impulse.reset_grace_time);
+    level.player_fall_particles = motion.map(|p| p.spawn_extra_particles_on_fall);
+    level.position = Some(body.body.position());
     level.dimension = guest.dimension.clone();
-    level.rotation = [guest.yaw, guest.pitch];
-    level.health = guest.health;
-    level.absorption = guest
-        .motion
-        .as_ref()
-        .map_or(guest.saved_absorption.unwrap_or(0.0), |m| {
-            m.health.absorption()
-        });
-    level.food = guest.food;
-    level.saturation = guest.saturation;
+    level.rotation = [body.yaw, body.pitch];
+    level.health = body.body.health();
+    level.absorption = motion.map_or(body.carry.saved_absorption.unwrap_or(0.0), |m| {
+        m.health.absorption()
+    });
+    level.food = body.body.food();
+    level.saturation = body.body.saturation();
     level.xp_level = guest.xp_level;
     level.xp_progress = guest.xp_progress;
     level.xp_total = guest.xp_total;
@@ -785,9 +824,9 @@ pub fn store_with_context(
     level.selected_slot = player.selected as i32;
     level.spawn = guest.spawn.map(|s| [s[0] - 0.5, s[1], s[2] - 0.5]);
     level.respawn_elsewhere = guest.respawn_elsewhere.clone();
-    level.on_ground = guest.on_ground;
+    level.on_ground = body.body.on_ground();
     // LivingEntity.addAdditionalSaveData: FallFlying is isFallFlying().
-    level.fall_flying = guest.fall_flying;
+    level.fall_flying = body.body.fall_flying();
     level.seen_credits = guest.seen_credits;
     level.post_effects.clone_from(&guest.post_effects);
     level.last_death = guest.last_death.clone();
@@ -806,7 +845,7 @@ pub fn store_with_context(
     }
     // The vehicle the player rides (`ServerPlayer.saveParentVehicle`), or
     // the one its file names that has not come back yet (kept in `saved`).
-    level.root_vehicle = guest.saved_vehicle;
+    level.root_vehicle = body.carry.saved_vehicle;
     if let Some(vehicle) = vehicle {
         level.root_vehicle = uuid_from_tag(vehicle.get("Attach"));
         let extra = level
@@ -817,31 +856,27 @@ pub fn store_with_context(
     // The live body's fire, air, fall distance and motion
     // (Entity.saveWithoutId), or what the file had while the player has no
     // body yet.
-    let body = guest
-        .motion
-        .as_deref()
-        .map(SavedBody::of)
-        .or(guest.loaded_body);
-    if let Some(body) = body {
-        level.fall_distance = body.fall_distance;
-        level.motion = body.velocity;
+    let saved_body = motion.map(SavedBody::of).or(body.carry.loaded_body);
+    if let Some(saved_body) = saved_body {
+        level.fall_distance = saved_body.fall_distance;
+        level.motion = saved_body.velocity;
         // FoodData.addAdditionalSaveData: the exhaustion and the timer that
         // regenerates or starves the player go with the food level.
-        level.food_exhaustion = body.food_exhaustion;
-        level.food_tick_timer = body.food_tick_timer;
+        level.food_exhaustion = saved_body.food_exhaustion;
+        level.food_tick_timer = saved_body.food_tick_timer;
         let extra = level
             .player_extra
             .get_or_insert_with(|| sunrise_core::nbt::Tag::Compound(Default::default()));
         if let sunrise_core::nbt::Tag::Compound(map) = extra {
             let short = |v: i32| sunrise_core::nbt::Tag::Short(v.clamp(-32768, 32767) as i16);
-            map.insert("Fire".into(), short(body.fire_ticks));
-            map.insert("Air".into(), short(body.air));
+            map.insert("Fire".into(), short(saved_body.fire_ticks));
+            map.insert("Air".into(), short(saved_body.air));
             // Entity.saveWithoutId writes TicksFrozen only above 0, so a
             // count from the file the player thawed since does not come back.
-            if body.ticks_frozen > 0 {
+            if saved_body.ticks_frozen > 0 {
                 map.insert(
                     "TicksFrozen".into(),
-                    sunrise_core::nbt::Tag::Int(body.ticks_frozen),
+                    sunrise_core::nbt::Tag::Int(saved_body.ticks_frozen),
                 );
             } else {
                 map.remove(&"TicksFrozen".into());
@@ -850,12 +885,12 @@ pub fn store_with_context(
             // only while open, as the host's own save keeps them (#916).
             map.insert(
                 "Invulnerable".into(),
-                sunrise_core::nbt::Tag::Byte(i8::from(body.invulnerable)),
+                sunrise_core::nbt::Tag::Byte(i8::from(saved_body.invulnerable)),
             );
-            if body.invulnerable_time > 0 {
+            if saved_body.invulnerable_time > 0 {
                 map.insert(
                     "invulnerable_time".into(),
-                    sunrise_core::nbt::Tag::Int(body.invulnerable_time),
+                    sunrise_core::nbt::Tag::Int(saved_body.invulnerable_time),
                 );
             } else {
                 map.remove(&"invulnerable_time".into());
@@ -866,11 +901,9 @@ pub fn store_with_context(
     // or the list the file had while the player has no body yet.
     // A player between two bodies (a respawn, a change of level) saves what
     // the next one takes over.
-    let attributes = guest
-        .motion
-        .as_deref()
+    let attributes = motion
         .map(crate::motion::PlayerMotion::saved_attributes)
-        .or_else(|| guest.carried_attributes.clone());
+        .or_else(|| body.carry.carried_attributes.clone());
     if let Some(attributes) = attributes {
         let extra = level
             .player_extra
@@ -912,8 +945,14 @@ pub fn store_with_context(
 }
 
 /// Put a guest's state in `level`'s player fields without dynamic registry lookups.
-pub fn store(guest: &Guest, player: PlayerPartsRef<'_>, level: &mut Level, vehicle: Option<Tag>) {
-    store_with_context(guest, player, level, vehicle, CodecContext::empty());
+pub fn store(
+    guest: &Guest,
+    player: PlayerPartsRef<'_>,
+    body: BodyPartsRef<'_>,
+    level: &mut Level,
+    vehicle: Option<Tag>,
+) {
+    store_with_context(guest, player, body, level, vehicle, CodecContext::empty());
 }
 
 #[cfg(test)]
@@ -977,13 +1016,20 @@ mod tests {
 
     impl Held {
         fn save_to(&self, world: &Path) -> bool {
-            save(&self.guest, self.record.view(), world, &Default::default())
+            save(
+                &self.guest,
+                self.record.view(),
+                self.record.body_view(),
+                world,
+                &Default::default(),
+            )
         }
 
         fn save_owner_to(&self, level: &mut Level, world: &Path) -> bool {
             save_owner(
                 &self.guest,
                 self.record.view(),
+                self.record.body_view(),
                 level,
                 world,
                 &Default::default(),
@@ -991,27 +1037,43 @@ mod tests {
         }
 
         fn enqueue_to(&self, saves: &mut Autosaves, world: &Path) {
-            saves.enqueue(&self.guest, self.record.view(), world, &Default::default());
+            saves.enqueue(
+                &self.guest,
+                self.record.view(),
+                self.record.body_view(),
+                world,
+                &Default::default(),
+            );
         }
 
         fn store_in(&self, level: &mut Level, vehicle: Option<Tag>) {
-            store(&self.guest, self.record.view(), level, vehicle);
+            store(
+                &self.guest,
+                self.record.view(),
+                self.record.body_view(),
+                level,
+                vehicle,
+            );
         }
 
         fn load_from(&mut self, world: &Path) -> bool {
-            load(&mut self.guest, self.record.parts(), world)
+            let (player, mut body) = self.record.both();
+            load(&mut self.guest, player, &mut body, world)
         }
 
         fn load_owner_from(&mut self, world: &Path, saved: Option<&Level>) -> bool {
-            load_owner(&mut self.guest, self.record.parts(), world, saved)
+            let (player, mut body) = self.record.both();
+            load_owner(&mut self.guest, player, &mut body, world, saved)
         }
 
         fn apply_level(&mut self, level: &Level) {
-            apply(&mut self.guest, self.record.parts(), level);
+            let (player, mut body) = self.record.both();
+            apply(&mut self.guest, player, &mut body, level);
         }
 
         fn apply_loaded_level(&mut self, level: &Level) {
-            apply_loaded(&mut self.guest, self.record.parts(), level);
+            let (player, mut body) = self.record.both();
+            apply_loaded(&mut self.guest, player, &mut body, level);
         }
     }
 
@@ -1035,10 +1097,9 @@ mod tests {
             [0.0, 64.0, 0.0],
             8,
         );
-        Held {
-            guest,
-            record: TestRecord::new(),
-        }
+        let mut record = TestRecord::new();
+        record.body_parts().seed([0.0, 64.0, 0.0]);
+        Held { guest, record }
     }
 
     /// The saved player record `tag`, read as a load from the player's file reads it.
@@ -1091,7 +1152,12 @@ mod tests {
             let mut g = loaded(saved);
             let mut stream = body_stream();
             assert_eq!(g.xp_seed, stream.next_int(), "drawn as the data loads");
-            let mut handed = g.loaded_random.take().expect("the first body's stream");
+            let mut handed = g
+                .record
+                .carry
+                .loaded_random
+                .take()
+                .expect("the first body's stream");
             assert_eq!(
                 handed.next_int(),
                 stream.next_int(),
@@ -1103,7 +1169,10 @@ mod tests {
             ("XpSeed", Tag::Int(-123_456_789)),
         ]));
         assert_eq!(kept.xp_seed, -123_456_789);
-        assert!(kept.loaded_random.is_none(), "a saved seed draws nothing");
+        assert!(
+            kept.record.carry.loaded_random.is_none(),
+            "a saved seed draws nothing"
+        );
 
         // The table's three rows are vanilla's for the loaded seed.
         let (e, items) = (
@@ -1120,7 +1189,10 @@ mod tests {
         // A level without a player record (a new world's owner) is applied but loads nothing.
         let mut fresh = guest();
         fresh.apply_loaded_level(&Level::default());
-        assert_eq!((fresh.xp_seed, fresh.loaded_random.is_none()), (0, true));
+        assert_eq!(
+            (fresh.xp_seed, fresh.record.carry.loaded_random.is_none()),
+            (0, true)
+        );
 
         // An import (an inventory or experience restore) applies a record but loads nothing.
         let mut imported = guest();
@@ -1128,7 +1200,10 @@ mod tests {
         level.read_player(&Tag::compound([("XpSeed", Tag::Int(0))]));
         imported.apply_level(&level);
         assert_eq!(
-            (imported.xp_seed, imported.loaded_random.is_none()),
+            (
+                imported.xp_seed,
+                imported.record.carry.loaded_random.is_none()
+            ),
             (0, true)
         );
     }
@@ -1172,8 +1247,12 @@ mod tests {
     #[test]
     fn a_new_player_faces_the_world_spawn_angle() {
         let mut g = guest();
-        face_world_spawn(&mut g, false, [90.0, -15.0]);
-        assert_eq!((g.yaw, g.pitch, g.head_yaw), (90.0, -15.0, 90.0));
+        face_world_spawn(&g.guest, &mut g.record.body_parts(), false, [90.0, -15.0]);
+        let body = g.record.body_view();
+        assert_eq!(
+            (body.yaw, body.pitch, body.presence.head_yaw),
+            (90.0, -15.0, 90.0)
+        );
     }
 
     #[test]
@@ -1184,8 +1263,12 @@ mod tests {
             ..Level::default()
         };
         g.apply_level(&level);
-        face_world_spawn(&mut g, true, [90.0, -15.0]);
-        assert_eq!((g.yaw, g.pitch, g.head_yaw), (-135.0, 30.0, -135.0));
+        face_world_spawn(&g.guest, &mut g.record.body_parts(), true, [90.0, -15.0]);
+        let body = g.record.body_view();
+        assert_eq!(
+            (body.yaw, body.pitch, body.presence.head_yaw),
+            (-135.0, 30.0, -135.0)
+        );
     }
 
     #[test]
@@ -1244,7 +1327,7 @@ mod tests {
     fn holding(uuid: u128, item: &str, count: u32) -> Held {
         let mut g = guest();
         g.uuid = uuid;
-        g.position = [10.5, 70.0, -3.5];
+        g.record.body_parts().seed([10.5, 70.0, -3.5]);
         g.record.inventory[0] = Some(ItemStack {
             item: Arc::from(item),
             count,
@@ -1722,7 +1805,7 @@ mod tests {
         // A player saved burning in mid-fall (#1323, #1327): Entity.saveWithoutId's
         // Fire, Air and fall_distance, read back for the next body.
         let mut g = guest();
-        g.loaded_body = Some(SavedBody {
+        g.record.carry.loaded_body = Some(SavedBody {
             fire_ticks: 96,
             air: 250,
             fall_distance: 9.5,
@@ -1741,7 +1824,7 @@ mod tests {
         read.player_extra = Some(tag);
         let mut back = guest();
         back.apply_level(&read);
-        assert_eq!(back.loaded_body, g.loaded_body);
+        assert_eq!(back.record.carry.loaded_body, g.record.carry.loaded_body);
     }
 
     /// #916, coderabbit: a guest's `Invulnerable` flag and its window ride
@@ -1750,7 +1833,7 @@ mod tests {
     #[test]
     fn a_saved_flag_and_window_come_back() {
         let mut g = guest();
-        g.loaded_body = Some(SavedBody {
+        g.record.carry.loaded_body = Some(SavedBody {
             fire_ticks: -20,
             air: 300,
             fall_distance: 0.0,
@@ -1764,15 +1847,20 @@ mod tests {
         let (tag, back) = round_trip(&g);
         assert_eq!(tag.get("Invulnerable"), Some(&Tag::Byte(1)));
         assert_eq!(tag.get("invulnerable_time"), Some(&Tag::Int(41)));
-        assert_eq!(back.loaded_body, g.loaded_body);
+        assert_eq!(back.record.carry.loaded_body, g.record.carry.loaded_body);
         // Closed since the file was written: the window's key goes, the
         // flag stays.
         let mut g = back;
-        g.loaded_body.as_mut().unwrap().invulnerable_time = 0;
+        g.record
+            .carry
+            .loaded_body
+            .as_mut()
+            .unwrap()
+            .invulnerable_time = 0;
         let (tag, back) = round_trip(&g);
         assert_eq!(tag.get("invulnerable_time"), None);
         assert_eq!(tag.get("Invulnerable"), Some(&Tag::Byte(1)));
-        assert_eq!(back.loaded_body, g.loaded_body);
+        assert_eq!(back.record.carry.loaded_body, g.record.carry.loaded_body);
     }
 
     /// Store, write, read and apply a guest's file, as a server does between a
@@ -1795,13 +1883,13 @@ mod tests {
     #[test]
     fn a_saved_glide_comes_back() {
         let mut g = guest();
-        g.fall_flying = true;
+        g.record.body_parts().body.set_fall_flying(true);
         let (tag, back) = round_trip(&g);
         assert_eq!(tag.get("FallFlying"), Some(&Tag::Byte(1)));
-        assert!(back.fall_flying);
+        assert!(back.record.body_view().body.fall_flying());
         let (tag, back) = round_trip(&guest());
         assert_eq!(tag.get("FallFlying"), Some(&Tag::Byte(0)));
-        assert!(!back.fall_flying);
+        assert!(!back.record.body_view().body.fall_flying());
     }
 
     /// `getBooleanOr` takes any numeric tag: an int `FallFlying` from
@@ -1822,7 +1910,7 @@ mod tests {
         // Entity.saveWithoutId writes Motion, the delta movement, as it is;
         // Entity.load reads each component back, as 0 when it is over 10.
         let mut g = guest();
-        g.loaded_body = Some(SavedBody {
+        g.record.carry.loaded_body = Some(SavedBody {
             fire_ticks: -20,
             air: 300,
             fall_distance: 0.0,
@@ -1838,7 +1926,7 @@ mod tests {
         read.read_player(&tag);
         assert_eq!(read.motion, [0.25, -0.0784, 12.5]);
         assert_eq!(
-            back.loaded_body.expect("a body").velocity,
+            back.record.carry.loaded_body.expect("a body").velocity,
             [0.25, -0.0784, 0.0]
         );
     }
@@ -1854,7 +1942,10 @@ mod tests {
             };
             let mut g = guest();
             g.apply_level(&level);
-            assert_eq!(g.loaded_body.expect("a body").fire_ticks, expected);
+            assert_eq!(
+                g.record.carry.loaded_body.expect("a body").fire_ticks,
+                expected
+            );
         }
     }
 
@@ -1863,7 +1954,7 @@ mod tests {
         // FoodData.addAdditionalSaveData writes foodExhaustionLevel (a float)
         // and foodTickTimer (an int) with the food level and saturation.
         let mut g = guest();
-        g.loaded_body = Some(SavedBody {
+        g.record.carry.loaded_body = Some(SavedBody {
             fire_ticks: -20,
             air: 300,
             fall_distance: 0.0,
@@ -1880,7 +1971,7 @@ mod tests {
             Some(&Tag::Float(2.75f32.to_bits()))
         );
         assert_eq!(tag.get("foodTickTimer"), Some(&Tag::Int(37)));
-        let body = back.loaded_body.expect("a body");
+        let body = back.record.carry.loaded_body.expect("a body");
         assert_eq!((body.food_exhaustion, body.food_tick_timer), (2.75, 37));
     }
 
@@ -1921,17 +2012,23 @@ mod tests {
             invulnerable_time: 0,
         };
         let mut g = guest();
-        g.loaded_body = Some(frozen(120));
+        g.record.carry.loaded_body = Some(frozen(120));
         let (tag, back) = round_trip(&g);
         assert_eq!(tag.get("TicksFrozen"), Some(&Tag::Int(120)));
-        assert_eq!(back.loaded_body.expect("a body").ticks_frozen, 120);
+        assert_eq!(
+            back.record.carry.loaded_body.expect("a body").ticks_frozen,
+            120
+        );
         // Thawed since: the file the guest came from still says 120, and the
         // key goes.
         let mut g = back;
-        g.loaded_body = Some(frozen(0));
+        g.record.carry.loaded_body = Some(frozen(0));
         let (tag, back) = round_trip(&g);
         assert_eq!(tag.get("TicksFrozen"), None);
-        assert_eq!(back.loaded_body.expect("a body").ticks_frozen, 0);
+        assert_eq!(
+            back.record.carry.loaded_body.expect("a body").ticks_frozen,
+            0
+        );
     }
 
     #[test]
@@ -2010,14 +2107,15 @@ mod tests {
         let next = |g: &Held| {
             let mut m =
                 crate::motion::PlayerMotion::new(&resources, sunrise_core::geometry::Vec3::ZERO);
-            m.apply_saved_attributes(g.carried_attributes.as_ref());
+            m.apply_saved_attributes(g.record.carry.carried_attributes.as_ref());
             m
         };
         for (restore_all, step) in [(false, 0.6), (true, 1.0)] {
             let mut g = guest();
-            g.motion = Some(Box::new(small_body(&resources)));
-            g.new_body(restore_all);
-            assert!(g.motion.is_none());
+            g.record.body = Some(Box::new(small_body(&resources)));
+            g.record.bodyless = None;
+            g.record.body_parts().take_body(restore_all);
+            assert!(g.record.body.is_none());
             let mut m = next(&g);
             assert_eq!(m.attribute("minecraft:scale").unwrap(), 0.1);
             assert!((m.attribute("minecraft:step_height").unwrap() - step).abs() < 1e-9);
@@ -2028,8 +2126,8 @@ mod tests {
         }
         // No body before: nothing to hand over.
         let mut g = guest();
-        g.new_body(true);
-        assert!(g.carried_attributes.is_none());
+        g.record.body_parts().take_body(true);
+        assert!(g.record.carry.carried_attributes.is_none());
     }
 
     #[test]
@@ -2041,8 +2139,9 @@ mod tests {
             return;
         };
         let mut g = guest();
-        g.motion = Some(Box::new(small_body(&resources)));
-        g.new_body(false);
+        g.record.body = Some(Box::new(small_body(&resources)));
+        g.record.bodyless = None;
+        g.record.body_parts().take_body(false);
         let mut level = Level::default();
         g.store_in(&mut level, None);
         let tag = level.player_tag(&Default::default());
@@ -2068,7 +2167,8 @@ mod tests {
         let mut motion =
             crate::motion::PlayerMotion::new(&resources, sunrise_core::geometry::Vec3::ZERO);
         motion.air = 99;
-        g.motion = Some(Box::new(motion));
+        g.record.body = Some(Box::new(motion));
+        g.record.bodyless = None;
         let mut level = Level::default();
         g.store_in(&mut level, None);
         let tag = level.player_tag(&Default::default());
@@ -2077,7 +2177,7 @@ mod tests {
         read.player_extra = Some(tag);
         let mut back = guest();
         back.apply_level(&read);
-        assert_eq!(back.loaded_body.expect("a body").air, 99);
+        assert_eq!(back.record.carry.loaded_body.expect("a body").air, 99);
     }
 
     #[test]
@@ -2104,7 +2204,7 @@ mod tests {
         read.player_extra = Some(tag);
         let mut back = guest();
         back.apply_level(&read);
-        assert_eq!(back.saved_vehicle, Some(vehicle));
+        assert_eq!(back.record.carry.saved_vehicle, Some(vehicle));
         // Saved again before the horse is back, the file keeps it whole.
         let mut again = Level::default();
         back.store_in(&mut again, None);

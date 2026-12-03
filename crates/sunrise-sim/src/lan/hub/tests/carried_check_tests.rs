@@ -135,10 +135,10 @@ impl<'a> Guestside<'a> {
         walls: &[(i32, i32)],
         rtt_ms: i32,
     ) -> Self {
-        let (mut hub, _, slab) = hub_with_a_guest();
+        let (mut hub, _, mut slab) = hub_with_a_guest();
+        parts_of(&hub, &mut slab, 0).body.set_on_ground(true);
         hub.guests.update(0, |g| {
             g.latency.store(rtt_ms, Ordering::Relaxed);
-            g.on_ground = true;
             // The client has loaded: its moves are read.
             g.load_timeout = 0;
         });
@@ -186,7 +186,7 @@ impl<'a> Guestside<'a> {
             ticking: None,
         };
         let hub = &mut self.hub;
-        let slab = &self.slab;
+        let slab = &mut self.slab;
         rig.within(|| hub.drain_packets(&mut ctx, slab))
     }
 
@@ -243,7 +243,7 @@ impl<'a> Guestside<'a> {
         self.corrected = None;
         if refused {
             // A move while the correction is unanswered is ignored.
-            let before = self.hub.guests[0].position;
+            let before = self.position();
             self.hub.guests.update(0, |g| g.position_this_tick = false);
             self.tick(
                 rig,
@@ -254,7 +254,7 @@ impl<'a> Guestside<'a> {
                     flags: 1,
                 })],
             );
-            assert_eq!(self.hub.guests[0].position, before, "ignored while awaited");
+            assert_eq!(self.position(), before, "ignored while awaited");
             self.corrected = self.hub.guests[0].awaiting_teleport.map(|(_, at)| at);
             if self.answers {
                 self.confirm(rig);
@@ -266,9 +266,11 @@ impl<'a> Guestside<'a> {
 
     /// The client's answer to the server's teleport: it stands where the server put it.
     pub(super) fn confirm(&mut self, rig: &Rig) {
-        let g = &self.hub.guests[0];
-        let (id, at) = g.awaiting_teleport.expect("a teleport is awaited");
-        let (yaw, pitch) = (g.yaw, g.pitch);
+        let (id, at) = self.hub.guests[0]
+            .awaiting_teleport
+            .expect("a teleport is awaited");
+        let body = view_of(&self.hub, &self.slab, 0);
+        let (yaw, pitch) = (body.yaw, body.pitch);
         self.tick(
             rig,
             vec![S::AcceptTeleportation(play::AcceptTeleportation {
@@ -296,6 +298,16 @@ impl<'a> Guestside<'a> {
     pub(super) fn guest(&self) -> &Guest {
         &self.hub.guests[0]
     }
+
+    /// The position the guest's record holds.
+    pub(super) fn position(&self) -> [f64; 3] {
+        view_of(&self.hub, &self.slab, 0).body.position()
+    }
+
+    /// Puts the guest's record at `to`.
+    pub(super) fn set_position(&mut self, to: [f64; 3]) {
+        parts_of(&self.hub, &mut self.slab, 0).body.set_position(to);
+    }
 }
 
 /// Where an honest client puts its player: the deck as it saw it `age` ticks ago.
@@ -312,7 +324,7 @@ pub(super) fn first(fixture: &crate::test_fixtures::Vanilla) -> (Rig, Guestside<
         rig.tick(|_| along(ORIGIN[2]));
     }
     let to = honest(&rig, 4.0, Vec3::new(0.0, 0.0, 0.0));
-    side.hub.guests.update(0, |g| g.position = to);
+    side.set_position(to);
     (rig, side)
 }
 
@@ -349,7 +361,7 @@ fn an_honest_rider_at_train_speed_is_never_rejected() {
                     let jitter = (rng.unit() * 3.0).floor() - 1.0;
                     let to = honest(&rig, age + jitter, local);
                     if t == 25 {
-                        side.hub.guests.update(0, |g| g.position = to);
+                        side.set_position(to);
                     }
                     let began = std::time::Instant::now();
                     let (_, refused, stands) = side.report(&rig, to, None);
@@ -416,7 +428,7 @@ fn an_honest_rider_on_a_curve_is_never_rejected() {
                     let jitter = (rng.unit() * 3.0).floor() - 1.0;
                     let to = honest(&rig, age + jitter, local);
                     if t == 25 {
-                        side.hub.guests.update(0, |g| g.position = to);
+                        side.set_position(to);
                     }
                     let (_, refused, _) = side.report(&rig, to, None);
                     assert!(
@@ -455,7 +467,7 @@ fn jumping_onto_a_deck_at_two_blocks_a_tick_attaches_on_landing() {
         rig.tick(|_| along(ORIGIN[2] + 2.0 * f64::from(t)));
         let to = honest(&rig, age, Vec3::new(x, y, 0.0));
         if i == 0 {
-            side.hub.guests.update(0, |g| g.position = to);
+            side.set_position(to);
         }
         let (_, refused, _) = side.report(&rig, to, None);
         assert!(!refused, "step {i} at {to:?}");
@@ -486,11 +498,11 @@ fn a_refused_rider_is_corrected_under_the_transform_now_and_an_accepted_one_is_k
     }
     let local = Vec3::new(0.5, 0.0, 1.0);
     let to = honest(&rig, 4.0, local);
-    side.hub.guests.update(0, |g| g.position = to);
+    side.set_position(to);
     assert!(!side.report(&rig, to, None).1);
     // Accepted: the server has the player at its local position under the deck as it is now,
     // 8 blocks ahead of the position in the frame the client held.
-    let kept = side.guest().position;
+    let kept = side.position();
     let now = rig.frame(DECK, 0.0).to_world(local);
     assert!(
         (kept[0] - now.x).abs() < 0.01
@@ -508,7 +520,7 @@ fn a_refused_rider_is_corrected_under_the_transform_now_and_an_accepted_one_is_k
     let to = honest(&rig, 4.0, local);
     assert!(!side.report(&rig, to, None).1);
     let now = rig.frame(DECK, 0.0).to_world(local);
-    let kept = side.guest().position;
+    let kept = side.position();
     assert!((kept[2] - now.z).abs() < 0.01, "kept {kept:?} vs {now:?}");
     // A report inside the deck is refused: the player goes back to where the server last had it
     // on the deck, under the deck as it is now.
@@ -528,7 +540,7 @@ fn a_refused_rider_is_corrected_under_the_transform_now_and_an_accepted_one_is_k
     assert_eq!(side.guest().carry_rejects, 1);
     assert!(side.guest().on_collider.is_some(), "still carried");
     // The player's confirmed position is the correction, and it rides on from there.
-    assert_eq!(side.guest().position, corrected);
+    assert_eq!(side.position(), corrected);
     rig.tick(|_| along(ORIGIN[2] + 2.0 * 43.0));
     let to = honest(&rig, 4.0, Vec3::new(0.5, 0.0, 1.2));
     assert!(
@@ -554,7 +566,7 @@ fn a_changing_age_cannot_hide_a_large_local_move_behind_a_small_world_one() {
         }
         let local = Vec3::new(0.0, 0.0, -6.0);
         let to = honest(&rig, 2.0, local);
-        side.hub.guests.update(0, |g| g.position = to);
+        side.set_position(to);
         assert!(!side.report(&rig, to, Some(0)).1, "attached");
         rig.tick(|_| along(ORIGIN[2] + 2.0 * 41.0));
         // The honest report of this tick, as the client's copy of age 2 puts it; the cheat tells
@@ -621,14 +633,14 @@ fn walking_from_one_box_into_another_is_a_new_collision_even_when_already_inside
             let p = rig.frame(id, 0.0).to_world(Vec3::new(x, 0.0, 0.0));
             [p.x, p.y, p.z]
         };
-        side.hub.guests.update(0, |g| g.position = at(-1.2));
+        side.set_position(at(-1.2));
         // Staying inside it, or leaving into the open, is allowed: the gap between the boxes is 2.
         assert!(
             !side.send(&rig, at(-1.0), None, true).1,
             "other={other}: stays"
         );
         // Walking on into the second box: a collision with something new, refused.
-        side.hub.guests.update(0, |g| g.position = at(-0.5));
+        side.set_position(at(-0.5));
         assert!(
             side.send(&rig, at(0.95), None, true).1,
             "other={other}: into the next box"
@@ -666,7 +678,7 @@ fn an_attached_jump_across_a_grid_cell_boundary_stays_carried() {
         rig.tick(|_| along(ORIGIN[2] + 2.0 * f64::from(t)));
         let to = honest(&rig, 4.0, Vec3::new(0.0, y, 0.0));
         if y == 3.9 && t == 31 {
-            side.hub.guests.update(0, |g| g.position = to);
+            side.set_position(to);
         }
         assert!(!side.send(&rig, to, None, ground).1, "y {y}");
         assert!(side.guest().on_collider.is_some(), "carried at y {y}");
@@ -688,7 +700,7 @@ fn a_refused_rider_is_not_counted_toward_the_flying_kick() {
         rig.tick(|_| along(ORIGIN[2] + 2.0 * f64::from(t)));
     }
     let to = honest(&rig, 4.0, Vec3::new(0.0, 0.0, 0.0));
-    side.hub.guests.update(0, |g| g.position = to);
+    side.set_position(to);
     assert!(!side.send(&rig, to, None, true).1);
     // A jump: above the deck, no step up, nothing but air around: floating.
     rig.tick(|_| along(ORIGIN[2] + 2.0 * 31.0));
@@ -706,7 +718,7 @@ fn a_refused_rider_is_not_counted_toward_the_flying_kick() {
     );
     let mut events = Vec::new();
     for _ in 0..120 {
-        side.hub.tick_floating(0, &mut events);
+        side.hub.tick_floating(0, &mut events, &mut side.slab);
     }
     assert!(
         events.is_empty(),
@@ -769,11 +781,11 @@ fn an_honest_rider_on_a_rising_pitching_and_rolling_deck_is_never_refused() {
             let lift = Vec3::new(local.x, 0.3 * 5.0_f64.to_radians().tan() + 0.002, local.z);
             let to = honest(&rig, 4.0, lift);
             if t == 20 {
-                side.hub.guests.update(0, |g| g.position = to);
+                side.set_position(to);
             }
             let (_, refused, _) = side.report(&rig, to, None);
             assert!(!refused, "rise {rise} pitch {pitch} roll {roll} tick {t}");
-            let kept = side.guest().position;
+            let kept = side.position();
             let now = rig.frame(DECK, 0.0).to_world(lift);
             assert!(
                 (kept[0] - now.x).abs() < 0.02
@@ -825,7 +837,7 @@ fn stepping_between_colliders_hands_the_player_over_each_way() {
     };
     // On the first deck.
     let to = on(&rig, DECK, 4.0, Vec3::new(1.0, 0.0, 0.0));
-    side.hub.guests.update(0, |g| g.position = to);
+    side.set_position(to);
     assert!(!side.report(&rig, to, None).1);
     assert_eq!(side.guest().on_collider.map(|c| c.collider), Some(DECK));
     // Walks east off its edge (the margin ends at local x 1.8): airborne between the decks,
@@ -892,7 +904,7 @@ fn braking_a_stall_with_a_burst_and_a_wrong_estimate_still_pass() {
         if t >= 20 {
             let to = honest(&rig, 4.0, local);
             if t == 20 {
-                side.hub.guests.update(0, |g| g.position = to);
+                side.set_position(to);
             }
             assert!(!side.report(&rig, to, None).1, "braking tick {t}");
         }
@@ -905,7 +917,7 @@ fn braking_a_stall_with_a_burst_and_a_wrong_estimate_still_pass() {
         rig.tick(|_| along(ORIGIN[2] + 2.0 * f64::from(t)));
     }
     let to = honest(&rig, 4.0, local);
-    side.hub.guests.update(0, |g| g.position = to);
+    side.set_position(to);
     assert!(!side.report(&rig, to, None).1);
     for stalled in 1..=3u8 {
         let t = 40 + u32::from(stalled);
@@ -927,7 +939,7 @@ fn braking_a_stall_with_a_burst_and_a_wrong_estimate_still_pass() {
             if t >= 20 {
                 let to = honest(&rig, 4.0 + f64::from(off), local);
                 if t == 20 {
-                    side.hub.guests.update(0, |g| g.position = to);
+                    side.set_position(to);
                 }
                 assert!(!side.report(&rig, to, None).1, "off {off} tick {t}");
             }
@@ -958,7 +970,8 @@ fn a_disassembled_collider_and_a_teleport_let_the_rider_go() {
     let to = honest(&rig, 4.0, Vec3::new(0.0, 0.0, 0.0));
     assert!(!side.report(&rig, to, None).1);
     assert!(side.guest().on_collider.is_some());
-    side.hub.resend_teleport(0, Some([50.5, 5.0, 50.5]));
+    side.hub
+        .resend_teleport(0, Some([50.5, 5.0, 50.5]), &mut side.slab);
     assert!(side.guest().on_collider.is_none());
 }
 
@@ -983,7 +996,7 @@ fn walls_beside_the_track_and_the_deck_itself_still_stop_an_honest_rider() {
                 Vec3::new(1.0 - 0.02 * f64::from(t % 10), 0.0, 0.0),
             );
             if t == 20 {
-                side.hub.guests.update(0, |g| g.position = to);
+                side.set_position(to);
             }
             assert!(!side.report(&rig, to, None).1, "the tunnel, tick {t}");
         }
@@ -1002,7 +1015,7 @@ fn walls_beside_the_track_and_the_deck_itself_still_stop_an_honest_rider() {
         rig.tick(|_| along(ORIGIN[2]));
     }
     let on = honest(&rig, 4.0, Vec3::new(0.0, 0.0, 0.0));
-    side.hub.guests.update(0, |g| g.position = on);
+    side.set_position(on);
     assert!(!side.report(&rig, on, None).1);
     let inside = honest(&rig, 4.0, Vec3::new(0.0, -0.6, 0.0));
     assert!(side.report(&rig, inside, None).1, "inside the deck");
@@ -1024,7 +1037,7 @@ fn past_a_second_of_round_trip_the_rider_is_no_longer_carried() {
     // The truth is 3 s: the client's copy is 62 ticks old, and the server holds 26.
     let at = along(ORIGIN[2] + 70.0 - 62.0).to_world(Vec3::new(0.0, 0.0, 0.0));
     let to = [at.x, at.y, at.z];
-    side.hub.guests.update(0, |g| g.position = to);
+    side.set_position(to);
     side.report(&rig, to, None);
     assert!(side.guest().on_collider.is_none());
 }
@@ -1088,28 +1101,26 @@ fn the_costly_paths_are_timed_on_a_collider_at_the_box_cap() {
     // Attached, and the report is 25 blocks along the lump's length: over nothing at any age.
     time("fits no age", &mut |side, rig| {
         let to = honest(rig, 4.0, Vec3::new(0.0, 0.0, 25.0));
-        side.hub.guests.update(0, |g| {
-            g.position = honest(rig, 4.0, on);
-            g.on_collider = Some(held(on));
-        });
+        side.set_position(honest(rig, 4.0, on));
+        side.hub
+            .guests
+            .update(0, |g| g.on_collider = Some(held(on)));
         side.report(rig, to, None);
     });
     // Attached, and the report is inside the lump: refused and corrected.
     time("refused and corrected", &mut |side, rig| {
         let to = honest(rig, 4.0, Vec3::new(0.0, -3.0, 0.0));
-        side.hub.guests.update(0, |g| {
-            g.position = honest(rig, 4.0, on);
-            g.on_collider = Some(held(on));
-        });
+        side.set_position(honest(rig, 4.0, on));
+        side.hub
+            .guests
+            .update(0, |g| g.on_collider = Some(held(on)));
         side.report(rig, to, None);
     });
     // Not attached, beside the lump, on nothing.
     time("walking beside it", &mut |side, rig| {
         let to = honest(rig, 4.0, Vec3::new(16.8, 0.0, 0.0));
-        side.hub.guests.update(0, |g| {
-            g.position = honest(rig, 4.0, Vec3::new(16.7, 0.0, 0.0));
-            g.on_collider = None;
-        });
+        side.set_position(honest(rig, 4.0, Vec3::new(16.7, 0.0, 0.0)));
+        side.hub.guests.update(0, |g| g.on_collider = None);
         side.report(rig, to, None);
     });
 }
@@ -1134,7 +1145,7 @@ fn a_commit_stopped_by_a_wall_in_the_current_frame_is_what_a_correction_returns_
     }
     let on = Vec3::new(0.0, 0.0, 0.0);
     let to = honest(&rig, 4.0, on);
-    side.hub.guests.update(0, |g| g.position = to);
+    side.set_position(to);
     assert!(!side.report(&rig, to, None).1);
     assert!(side.guest().on_collider.is_some(), "attached");
     // The deck moves on to z 72; the report in the age the client saw is clear of the wall.
@@ -1142,7 +1153,7 @@ fn a_commit_stopped_by_a_wall_in_the_current_frame_is_what_a_correction_returns_
     let to = honest(&rig, 4.0, on);
     assert!(to[2] < 70.0, "{to:?} is before the wall in the aged frame");
     assert!(!side.report(&rig, to, None).1);
-    let kept = side.guest().position;
+    let kept = side.position();
     assert!(
         kept[2] < 71.0,
         "stopped at the wall, not through it: {kept:?}"
@@ -1181,7 +1192,7 @@ fn a_second_position_report_in_a_tick_is_refused_by_the_real_guard() {
         rig.tick(|_| along(ORIGIN[2] + 2.0 * f64::from(t)));
     }
     let to = honest(&rig, 4.0, Vec3::new(0.0, 0.0, 0.0));
-    side.hub.guests.update(0, |g| g.position = to);
+    side.set_position(to);
     assert!(!side.report(&rig, to, None).1);
     rig.tick(|_| along(ORIGIN[2] + 2.0 * 31.0));
     let hint = |ticks| {
@@ -1255,10 +1266,10 @@ fn an_attaching_player_is_stopped_by_another_collider_across_its_path() {
         });
     }
     let to = honest(&rig, 4.0, Vec3::new(0.0, 0.0, 0.0));
-    side.hub.guests.update(0, |g| g.position = to);
+    side.set_position(to);
     assert!(!side.report(&rig, to, None).1);
     assert!(side.guest().on_collider.is_some(), "attached");
-    let kept = side.guest().position;
+    let kept = side.position();
     assert!(
         kept[2] < 71.0,
         "stopped by the other collider, not through it: {kept:?}"

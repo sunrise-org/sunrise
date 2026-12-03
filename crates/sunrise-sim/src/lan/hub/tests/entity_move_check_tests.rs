@@ -39,7 +39,7 @@ fn a_reported_move_through_a_shulker_is_moved_wrongly_and_one_that_stops_at_its_
         return;
     };
     let mut world = floor(fixture);
-    let (mut hub, _rx, slab) = hub_with_a_guest();
+    let (mut hub, _rx, mut slab) = hub_with_a_guest();
     let mut next_entity = 2;
     let border = crate::worldborder::WorldBorder::default();
     let ctx = TickCtx {
@@ -62,10 +62,11 @@ fn a_reported_move_through_a_shulker_is_moved_wrongly_and_one_that_stops_at_its_
         streaming: None,
         ticking: None,
     };
-    hub.guests.update(0, |g| {
-        g.position = [20.5, 5.0, 20.5];
-        g.on_ground = true;
-    });
+    {
+        let mut body = parts_of(&hub, &mut slab, 0).body;
+        body.set_position([20.5, 5.0, 20.5]);
+        body.set_on_ground(true);
+    }
     // The player's half width is 0.3: stopped by the boat, it stands at x 21.7.
     let through = [23.0, 5.0, 20.5];
     let beside = [21.7, 5.0, 20.5];
@@ -97,12 +98,12 @@ fn a_reported_move_through_a_shulker_is_moved_wrongly_and_one_that_stops_at_its_
 }
 
 /// Runs `test` with a hub whose guest 0 stands at (20.5, 5, 20.5) on the floor, and its tick context.
-fn with_rig(test: impl FnOnce(&mut Hub, &mut TickCtx, &crate::lan::TestSlab)) {
+fn with_rig(test: impl FnOnce(&mut Hub, &mut TickCtx, &mut crate::lan::TestSlab)) {
     let Some(fixture) = crate::test_fixtures::vanilla() else {
         return;
     };
     let mut world = floor(fixture);
-    let (mut hub, _rx, slab) = hub_with_a_guest();
+    let (mut hub, _rx, mut slab) = hub_with_a_guest();
     let mut next_entity = 2;
     let border = crate::worldborder::WorldBorder::default();
     let mut ctx = TickCtx {
@@ -125,11 +126,12 @@ fn with_rig(test: impl FnOnce(&mut Hub, &mut TickCtx, &crate::lan::TestSlab)) {
         streaming: None,
         ticking: None,
     };
-    hub.guests.update(0, |g| {
-        g.position = [20.5, 5.0, 20.5];
-        g.on_ground = true;
-    });
-    test(&mut hub, &mut ctx, &slab);
+    {
+        let mut body = parts_of(&hub, &mut slab, 0).body;
+        body.set_position([20.5, 5.0, 20.5]);
+        body.set_on_ground(true);
+    }
+    test(&mut hub, &mut ctx, &mut slab);
 }
 
 #[test]
@@ -176,7 +178,7 @@ fn an_accepted_move_still_yields_when_it_logs_moved_wrongly() {
             matches!(&events[..], [HostEvent::Warn(_), HostEvent::AcceptedMove(_, movement), HostEvent::InputCredits(_)] if movement.horizontal_collision)
         );
         let guest = &hub.guests[0];
-        assert_eq!(guest.position, [24.5, 5.0, 20.5]);
+        assert_eq!(view_of(hub, slab, 0).body.position(), [24.5, 5.0, 20.5]);
         assert!(matches!(
             guest.inbox.front(),
             Some(InboxItem::Packet(S::MovePlayerRot(_), _))
@@ -193,7 +195,7 @@ fn a_report_ending_inside_a_new_solid_entity_is_refused_however_small_or_creativ
     with_rig(|hub, ctx, slab| {
         hub.move_solids = vec![shulker()];
         // 0.2 into the shulker's west face: under the distance threshold.
-        let (wrongly, refused, _) = hub.collide(0, [21.9, 5.0, 20.5], ctx, slab);
+        let (wrongly, refused, _) = hub.collide(0, [21.9, 5.0, 20.5], ctx, &*slab);
         assert!(
             !wrongly && refused,
             "a small penetration: {wrongly} {refused}"
@@ -201,14 +203,14 @@ fn a_report_ending_inside_a_new_solid_entity_is_refused_however_small_or_creativ
 
         hub.guests
             .update(0, |g| g.game_mode = crate::lan::guest::CREATIVE);
-        let (wrongly, refused, _) = hub.collide(0, [23.0, 5.0, 20.5], ctx, slab);
+        let (wrongly, refused, _) = hub.collide(0, [23.0, 5.0, 20.5], ctx, &*slab);
         assert!(!wrongly && refused, "creative: {wrongly} {refused}");
         hub.guests
             .update(0, |g| g.game_mode = crate::lan::guest::SURVIVAL);
 
         // Already overlapping it: a small move within it adds nothing new.
-        hub.guests.update(0, |g| g.position = [22.3, 5.0, 20.5]);
-        let (wrongly, refused, _) = hub.collide(0, [22.4, 5.0, 20.5], ctx, slab);
+        parts_of(hub, slab, 0).body.set_position([22.3, 5.0, 20.5]);
+        let (wrongly, refused, _) = hub.collide(0, [22.4, 5.0, 20.5], ctx, &*slab);
         assert!(!wrongly && !refused, "already inside: {wrongly} {refused}");
     });
 }
@@ -231,19 +233,20 @@ fn a_happy_ghast_is_solid_to_a_reported_move_only_while_held_still() {
         // server lets a ghast that is not held still be fallen through.
         let above = [23.0, 9.0, 20.5];
         let into = [23.0, 5.0, 20.5];
-        hub.guests.update(0, |g| {
-            g.position = above;
-            g.on_ground = false;
-        });
+        {
+            let mut body = parts_of(hub, slab, 0).body;
+            body.set_position(above);
+            body.set_on_ground(false);
+        }
         hub.move_solids = vec![ghast(false)];
-        let (wrongly, refused, _) = hub.collide(0, into, ctx, slab);
+        let (wrongly, refused, _) = hub.collide(0, into, ctx, &*slab);
         assert!(!wrongly && !refused, "not held still: {wrongly} {refused}");
         hub.move_solids = vec![ghast(true)];
-        let (_, refused, _) = hub.collide(0, into, ctx, slab);
+        let (_, refused, _) = hub.collide(0, into, ctx, &*slab);
         assert!(refused, "held still, dropped into: {refused}");
         // From the side, held still, through it.
-        hub.guests.update(0, |g| g.position = [20.5, 5.0, 20.5]);
-        let (wrongly, refused, _) = hub.collide(0, [23.0, 5.0, 20.5], ctx, slab);
+        parts_of(hub, slab, 0).body.set_position([20.5, 5.0, 20.5]);
+        let (wrongly, refused, _) = hub.collide(0, [23.0, 5.0, 20.5], ctx, &*slab);
         assert!(wrongly && refused, "held still: {wrongly} {refused}");
     });
 }

@@ -1414,7 +1414,9 @@ impl crate::game::ServerGame<'_> {
                 .player
                 .as_ref()
                 .is_some_and(|p| p.health.health() > 0.0),
-            Target::Guest(conn) => self.command_guest(conn).is_some_and(|g| !g.dead),
+            Target::Guest(conn) => self
+                .command_guest_read(lp, conn)
+                .is_some_and(|g| !g.body.death.dead),
             Target::Mob(id) => lp
                 .common
                 .lv

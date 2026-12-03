@@ -276,6 +276,24 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                     if dead {
                         body.set_health(0.0, false).unwrap();
                     }
+                    let key = game
+                        .server
+                        .lan
+                        .as_ref()
+                        .unwrap()
+                        .hub
+                        .guest(88)
+                        .unwrap()
+                        .player;
+                    {
+                        let mut parts = game.server.players.get_mut(key).unwrap().body_parts();
+                        parts.body.take();
+                        parts.body.install(|_| body);
+                        if dead {
+                            parts.body.set_health(0.0);
+                        }
+                        parts.death.dead = dead;
+                    }
                     game.server
                         .lan
                         .as_mut()
@@ -283,8 +301,6 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                         .hub
                         .guests
                         .update_connection(88, |guest| {
-                            guest.motion = Some(body);
-                            guest.dead = dead;
                             guest.loaded = dead;
                             guest.loading = !dead;
                         })

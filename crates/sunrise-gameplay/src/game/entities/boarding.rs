@@ -8,7 +8,11 @@ use std::ops::ControlFlow;
 use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::entity_memory::OffLevel;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt2 as _;
-use sunrise_sim::{join_seq::JoinList, lan::guest::Guest, mobs::Mob};
+use sunrise_sim::{
+    join_seq::JoinList,
+    lan::{GuestRead, PlayerBodies as _},
+    mobs::Mob,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::game) struct SeatedPassenger {
@@ -37,7 +41,7 @@ fn visit_player_seat_sources<'a, D: Iterator<Item = (i64, u32)>>(
     acting: Option<u32>,
     riding: Option<u32>,
     has_player: bool,
-    sources: (impl Iterator<Item = &'a Guest>, impl FnOnce() -> D),
+    sources: (impl Iterator<Item = GuestRead<'a>>, impl FnOnce() -> D),
     riding_player: impl FnOnce() -> Option<(u32, i64)>,
     mut matches: impl FnMut(i64, u32) -> bool,
 ) -> bool {
@@ -48,9 +52,9 @@ fn visit_player_seat_sources<'a, D: Iterator<Item = (i64, u32)>>(
             acting_listed = true;
             riding
         } else {
-            g.vehicle
+            g.body.vehicle
         };
-        if rides == Some(vehicle) && matches(g.vehicle_order, g.entity_id as u32) {
+        if rides == Some(vehicle) && matches(g.body.presence.vehicle_order, g.entity_id as u32) {
             return true;
         }
     }
@@ -70,7 +74,7 @@ fn visit_seat_sources_lazy<'g, 'l, PG, G, DP, D, RP, RM, R, OM, O, GP, P, B, BI>
 ) -> bool
 where
     PG: FnOnce() -> G,
-    G: Iterator<Item = &'g Guest>,
+    G: Iterator<Item = GuestRead<'g>>,
     DP: FnOnce() -> D,
     D: Iterator<Item = (i64, u32)>,
     RP: FnOnce() -> Option<(u32, i64)>,
@@ -180,13 +184,18 @@ fn visit_game_passenger_seats(
     lent_mobs: Option<&JoinList<Mob>>,
     matches: impl FnMut(SeatedPassenger) -> bool,
 ) -> bool {
+    let records = crate::game::server_side::players::ServerPlayersRef::new(
+        &game.server.players,
+        &lp.common.pl,
+        &lp.pl,
+    );
     visit_seat_sources_lazy(
         vehicle,
         LazySeatSources {
             acting: lp.pl.lan_acting.filter(|_| lp.common.pl.player.is_some()),
             riding: lp.common.pl.riding,
             has_player: lp.common.pl.player.is_some(),
-            placed_guests: || game.placed_seat_guests(lp),
+            placed_guests: || game.placed_seat_guests(lp, &records),
             displaced_player_seats: || displaced_player_seats(game, vehicle),
             riding_player: || game.riding_player(lp),
             resident_mobs: || {
@@ -393,12 +402,17 @@ impl ServerGame<'_> {
         vehicle: u32,
         matches: impl FnMut(i64, u32) -> bool,
     ) -> bool {
+        let records = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         visit_player_seat_sources(
             vehicle,
             lp.pl.lan_acting.filter(|_| lp.common.pl.player.is_some()),
             lp.common.pl.riding,
             lp.common.pl.player.is_some(),
-            (self.placed_seat_guests(lp), || {
+            (self.placed_seat_guests(lp, &records), || {
                 displaced_player_seats(self, vehicle)
             }),
             || self.riding_player(lp),
@@ -406,15 +420,17 @@ impl ServerGame<'_> {
         )
     }
 
-    fn placed_seat_guests(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-    ) -> impl Iterator<Item = &Guest> {
+    fn placed_seat_guests<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        records: &'a crate::game::server_side::players::ServerPlayersRef<'a>,
+    ) -> impl Iterator<Item = GuestRead<'a>> {
         self.server
             .lan
             .iter()
             .flat_map(|h| h.hub.guests.iter())
             .filter(move |g| g.placed && g.dimension == lp.common.lv.dim().id())
+            .filter_map(move |g| GuestRead::of(g, records))
     }
 
     /// The parent behind a boarded seat. A displaced player's handle can be hidden during a
@@ -429,11 +445,16 @@ impl ServerGame<'_> {
         {
             return lp.common.pl.riding;
         }
+        let records = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         if let Some(guest) = self
-            .placed_seat_guests(lp)
+            .placed_seat_guests(lp, &records)
             .find(|g| g.entity_id as u32 == rider)
         {
-            return guest.vehicle;
+            return guest.body.vehicle;
         }
         if let Some(spare) = self.outer_boxes(0).filter(|spare| {
             spare
@@ -549,7 +570,13 @@ impl ServerGame<'_> {
         let Some(i) = host.hub.guests.connection_index(conn) else {
             return;
         };
-        host.hub.teleport_rider(i, seat, [false; 3], true);
+        let mut players = crate::game::server_side::players::ServerPlayers::new(
+            &mut self.server.players,
+            &mut lp.common.pl,
+            &mut lp.pl,
+        );
+        host.hub
+            .teleport_rider(i, seat, [false; 3], true, &mut players);
         for e in &effects {
             host.hub.send_entity_effect(i, vehicle as i32, e, false);
         }
@@ -643,8 +670,21 @@ impl ServerGame<'_> {
         match (lp.pl.lan_acting, lp.pl.lan_acting_entity) {
             (Some(conn), Some(me)) => {
                 let order = self.boarding_order(lp, vehicle, me, true);
-                if let Some(host) = self.server.lan.as_mut() {
-                    host.hub.update_guest(conn, |g| g.vehicle_order = order);
+                let key = self
+                    .server
+                    .lan
+                    .as_ref()
+                    .and_then(|host| host.hub.guest(conn))
+                    .map(|g| g.player);
+                if let Some(key) = key {
+                    let mut players = crate::game::server_side::players::ServerPlayers::new(
+                        &mut self.server.players,
+                        &mut lp.common.pl,
+                        &mut lp.pl,
+                    );
+                    if let Some(body) = players.body_parts(key) {
+                        body.presence.vehicle_order = order;
+                    }
                 }
             }
             (None, _) => {
@@ -694,9 +734,50 @@ mod tests {
     };
     use sunrise_core::geometry::Vec3;
     use sunrise_protocol::packets::configuration::ClientInformation;
-    use sunrise_sim::lan::{Joined, PlayerSender};
+    use sunrise_sim::lan::{Joined, PlayerKey, PlayerSender, guest::Guest};
 
-    fn test_guest(conn: u32, entity_id: i32, vehicle: Option<u32>, order: i64) -> Guest {
+    /// Guests with their records: each row's seat lives in the record it names.
+    struct SeatGuests {
+        rows: Vec<Guest>,
+        slab: sunrise_sim::lan::TestSlab,
+    }
+
+    impl SeatGuests {
+        fn new(specs: &[(u32, i32, Option<u32>, i64)]) -> Self {
+            let mut slab = sunrise_sim::lan::TestSlab::new();
+            let rows = specs
+                .iter()
+                .map(|&(conn, entity_id, vehicle, order)| {
+                    let mut guest = test_guest(conn, entity_id);
+                    guest.player = slab.alloc();
+                    let body = slab.body_parts(guest.player).unwrap();
+                    *body.vehicle = vehicle;
+                    body.presence.vehicle_order = order;
+                    guest
+                })
+                .collect();
+            Self { rows, slab }
+        }
+
+        fn iter(&self) -> impl Iterator<Item = GuestRead<'_>> {
+            self.rows
+                .iter()
+                .map(|g| GuestRead::of(g, &self.slab).unwrap())
+        }
+    }
+
+    fn seat_guest(
+        players: &mut crate::game::server_side::players::Players,
+        key: PlayerKey,
+        vehicle: Option<u32>,
+        order: i64,
+    ) {
+        let body = players.body_parts(key).unwrap();
+        *body.vehicle = vehicle;
+        body.presence.vehicle_order = order;
+    }
+
+    fn test_guest(conn: u32, entity_id: i32) -> Guest {
         let (tx, _rx) = std::sync::mpsc::channel();
         let mut guest = Guest::new(
             sunrise_sim::lan::TestSlab::new().alloc(),
@@ -718,8 +799,6 @@ mod tests {
         );
         guest.placed = true;
         guest.dimension = "minecraft:overworld".to_owned();
-        guest.vehicle = vehicle;
-        guest.vehicle_order = order;
         guest
     }
 
@@ -794,11 +873,11 @@ mod tests {
         let other = 999;
 
         // Acting guest rides `vehicle` through `riding`, overriding its stale hub vehicle.
-        let guests = [
-            test_guest(1, 101, Some(other), 0),
-            test_guest(2, 102, Some(vehicle), 0),
-            test_guest(3, 103, Some(other), 0),
-        ];
+        let guests = SeatGuests::new(&[
+            (1, 101, Some(other), 0),
+            (2, 102, Some(vehicle), 0),
+            (3, 103, Some(other), 0),
+        ]);
         let resident_mobs = [
             test_mob(201, Some(vehicle), 0, false),
             test_mob(202, Some(vehicle), 0, true),
@@ -932,10 +1011,7 @@ mod tests {
     #[test]
     fn ordered_passengers_sorts_mixed_and_tied_places_across_sources() {
         let vehicle = 600;
-        let guests = [
-            test_guest(1, 101, Some(vehicle), 2),
-            test_guest(2, 102, Some(vehicle), 0),
-        ];
+        let guests = SeatGuests::new(&[(1, 101, Some(vehicle), 2), (2, 102, Some(vehicle), 0)]);
         let resident_mobs = [
             test_mob(201, Some(vehicle), 2, false),
             test_mob(202, Some(vehicle), -1, false),
@@ -1070,8 +1146,7 @@ mod tests {
                     lp.common.pl.riding = Some(vehicle);
                     game.server.riding_order = 0;
 
-                    let guest_index = game.server.lan.as_ref().unwrap().hub.guests.len();
-                    let mut guest = test_guest(1, 510, Some(vehicle), 0);
+                    let mut guest = test_guest(1, 510);
                     guest.player = sunrise_sim::lan::PlayerSlab::allocate(
                         &mut game.server.players,
                         sunrise_sim::lan::ActorIdentity {
@@ -1083,8 +1158,10 @@ mod tests {
                         },
                     )
                     .unwrap();
+                    let guest_key = guest.player;
                     let lan = game.server.lan.as_mut().unwrap();
                     lan.hub.guests.push(guest, &mut game.server.players);
+                    seat_guest(&mut game.server.players, guest_key, Some(vehicle), 0);
                     let mob_index = lp.common.lv.entities.mobs.len();
                     lp.common
                         .lv
@@ -1144,13 +1221,7 @@ mod tests {
 
                     // Reassign places with mixed and equal orders across sources.
                     game.server.riding_order = 1;
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(guest_index, |g| g.vehicle_order = 1);
+                    seat_guest(&mut game.server.players, guest_key, Some(vehicle), 1);
                     lp.common
                         .lv
                         .entities
@@ -1193,62 +1264,65 @@ mod tests {
         use std::cell::Cell;
 
         let vehicle = 700;
-        let guests = [test_guest(1, 710, Some(vehicle), 0)];
+        let guests = SeatGuests::new(&[(1, 710, Some(vehicle), 0)]);
+        let none = SeatGuests::new(&[]);
         let resident_mobs = [test_mob(720, Some(vehicle), 0, false)];
         let general = [(0, 730)];
         let bolts = [(Some(vehicle), 0, 740)];
 
-        let run =
-            |guest_slice: &[Guest], has_own: bool, mob_slice: &[Mob], gen_slice: &[(i64, u32)]| {
-                let rp = Cell::new(0usize);
-                let rm = Cell::new(0usize);
-                let om = Cell::new(0usize);
-                let gp = Cell::new(0usize);
-                let bl = Cell::new(0usize);
-                let hit = visit_seat_sources_lazy(
-                    vehicle,
-                    LazySeatSources {
-                        acting: None,
-                        riding: has_own.then_some(vehicle),
-                        has_player: has_own,
-                        placed_guests: || guest_slice.iter(),
-                        displaced_player_seats: std::iter::empty,
-                        riding_player: || {
-                            rp.set(rp.get() + 1);
-                            has_own.then_some((711, 0))
-                        },
-                        resident_mobs: || {
-                            rm.set(rm.get() + 1);
-                            mob_slice.iter()
-                        },
-                        lent_mobs: &[],
-                        off_level_mobs: || {
-                            om.set(om.get() + 1);
-                            std::iter::empty()
-                        },
-                        general_passengers: || {
-                            gp.set(gp.get() + 1);
-                            gen_slice.iter().copied()
-                        },
-                        bolts: || {
-                            bl.set(bl.get() + 1);
-                            bolts.iter().copied()
-                        },
+        let run = |guest_slice: &SeatGuests,
+                   has_own: bool,
+                   mob_slice: &[Mob],
+                   gen_slice: &[(i64, u32)]| {
+            let rp = Cell::new(0usize);
+            let rm = Cell::new(0usize);
+            let om = Cell::new(0usize);
+            let gp = Cell::new(0usize);
+            let bl = Cell::new(0usize);
+            let hit = visit_seat_sources_lazy(
+                vehicle,
+                LazySeatSources {
+                    acting: None,
+                    riding: has_own.then_some(vehicle),
+                    has_player: has_own,
+                    placed_guests: || guest_slice.iter(),
+                    displaced_player_seats: std::iter::empty,
+                    riding_player: || {
+                        rp.set(rp.get() + 1);
+                        has_own.then_some((711, 0))
                     },
-                    |_| true,
-                );
-                assert!(hit);
-                (rp.get(), rm.get(), om.get(), gp.get(), bl.get())
-            };
+                    resident_mobs: || {
+                        rm.set(rm.get() + 1);
+                        mob_slice.iter()
+                    },
+                    lent_mobs: &[],
+                    off_level_mobs: || {
+                        om.set(om.get() + 1);
+                        std::iter::empty()
+                    },
+                    general_passengers: || {
+                        gp.set(gp.get() + 1);
+                        gen_slice.iter().copied()
+                    },
+                    bolts: || {
+                        bl.set(bl.get() + 1);
+                        bolts.iter().copied()
+                    },
+                },
+                |_| true,
+            );
+            assert!(hit);
+            (rp.get(), rm.get(), om.get(), gp.get(), bl.get())
+        };
 
         assert_eq!(
             run(&guests, true, &resident_mobs, &general),
             (0, 0, 0, 0, 0)
         );
-        assert_eq!(run(&[], true, &resident_mobs, &general), (1, 0, 0, 0, 0));
-        assert_eq!(run(&[], false, &resident_mobs, &general), (1, 1, 0, 0, 0));
-        assert_eq!(run(&[], false, &[], &general), (1, 1, 1, 1, 0));
-        assert_eq!(run(&[], false, &[], &[]), (1, 1, 1, 1, 1));
+        assert_eq!(run(&none, true, &resident_mobs, &general), (1, 0, 0, 0, 0));
+        assert_eq!(run(&none, false, &resident_mobs, &general), (1, 1, 0, 0, 0));
+        assert_eq!(run(&none, false, &[], &general), (1, 1, 1, 1, 0));
+        assert_eq!(run(&none, false, &[], &[]), (1, 1, 1, 1, 1));
     }
 
     #[test]
@@ -1310,13 +1384,17 @@ mod tests {
                     lp.common.pl.riding = Some(vehicle);
                     game.server.riding_order = 0;
 
-                    let hub_guest = test_guest(1, 811, Some(vehicle), 0);
+                    let hub_guest = test_guest(1, 811);
                     // Placed guest in another dimension: excluded from same-dimension seat scans.
-                    let mut nether_guest = test_guest(2, 812, Some(vehicle), 0);
+                    let mut nether_guest = test_guest(2, 812);
                     nether_guest.dimension = "minecraft:the_nether".to_owned();
                     // Guest whose hub vehicle differs from `common.riding` when acting.
-                    let acting_guest = test_guest(3, 813, Some(hub_vehicle), 0);
-                    for mut guest in [hub_guest, nether_guest, acting_guest] {
+                    let acting_guest = test_guest(3, 813);
+                    for (mut guest, seat) in [
+                        (hub_guest, vehicle),
+                        (nether_guest, vehicle),
+                        (acting_guest, hub_vehicle),
+                    ] {
                         guest.player = sunrise_sim::lan::PlayerSlab::allocate(
                             &mut game.server.players,
                             sunrise_sim::lan::ActorIdentity {
@@ -1328,8 +1406,10 @@ mod tests {
                             },
                         )
                         .unwrap();
+                        let key = guest.player;
                         let lan = game.server.lan.as_mut().unwrap();
                         lan.hub.guests.push(guest, &mut game.server.players);
+                        seat_guest(&mut game.server.players, key, Some(seat), 0);
                     }
 
                     // Resident mobs, bolt, and armor stand with a vehicle link.

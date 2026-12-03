@@ -138,8 +138,10 @@ fn game<'a>(
         guest.placed = true;
         guest.loaded = true;
         // Its view, as the client sent it: straight down.
-        guest.pitch = 90.0;
         let server = &mut game.server;
+        let mut body = server.players.get_mut(key).unwrap().body_parts();
+        body.seed([12.5, 100.0, 10.5]);
+        *body.pitch = 90.0;
         server
             .lan
             .as_mut()

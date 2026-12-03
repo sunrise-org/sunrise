@@ -395,15 +395,26 @@ impl crate::game::ServerGame<'_> {
             out.push((p.bounds(), Target::Player, self.own_entity_id(lp) as u32));
         }
         if let Some(host) = self.server.lan.as_ref() {
-            for g in host.hub.guests.iter().filter(|g| {
-                Some(g.conn) != lp.pl.lan_acting
-                    && host.hub.here(g)
-                    && g.loaded
-                    && !g.dead
-                    && !g.spectator()
-                    && g.vehicle != Some(id)
-            }) {
-                out.push((guest_bounds(g), Target::Guest(g.conn), g.entity_id as u32));
+            let records = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            for g in host
+                .hub
+                .guests
+                .iter()
+                .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
+                .filter(|g| {
+                    Some(g.conn) != lp.pl.lan_acting
+                        && host.hub.here(g)
+                        && g.loaded
+                        && !g.body.death.dead
+                        && !g.spectator()
+                        && g.body.vehicle != Some(id)
+                })
+            {
+                out.push((g.bounds(), Target::Guest(g.conn), g.entity_id as u32));
             }
         }
         out

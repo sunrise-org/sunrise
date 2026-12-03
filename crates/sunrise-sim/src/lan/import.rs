@@ -22,7 +22,7 @@
 //! What the record holds that no part names (the compound's keys Sunrise does not
 //! model) is taken when every part is.
 use super::{
-    PlayerParts, PlayerPartsRef, PlayerRecords,
+    BodyParts, BodyPartsRef, PlayerBodies, PlayerParts, PlayerPartsRef,
     guest::{Guest, SavedBody},
     hub::Hub,
     player_parts::NO_RECORD,
@@ -375,7 +375,7 @@ struct Kept {
 }
 
 impl Kept {
-    fn of(g: &Guest, player: PlayerPartsRef<'_>, parts: &[&str]) -> Self {
+    fn of(g: &Guest, player: PlayerPartsRef<'_>, body: BodyPartsRef<'_>, parts: &[&str]) -> Self {
         let has = |p: &str| parts.contains(&p);
         let all = parts.len() == PARTS.len();
         Kept {
@@ -396,12 +396,12 @@ impl Kept {
                 g.xp_seed,
             )),
             health: (!has("health")).then_some((
-                g.health,
-                g.motion
-                    .as_deref()
-                    .map_or(g.saved_absorption, |body| Some(body.health.absorption())),
-                g.food,
-                g.saturation,
+                body.body.health(),
+                body.body
+                    .motion()
+                    .map_or(body.carry.saved_absorption, |m| Some(m.health.absorption())),
+                body.body.food(),
+                body.body.saturation(),
             )),
             effects: (!has("effects")).then(|| g.effects.clone()),
             game_mode: (!has("game_mode")).then_some(GameMode {
@@ -410,17 +410,21 @@ impl Kept {
                 abilities: g.abilities,
             }),
             position: (!has("position")).then_some((
-                g.position,
-                g.previous_position,
-                g.yaw,
-                g.pitch,
-                g.head_yaw,
-                g.on_ground,
-                g.saved_vehicle,
+                body.body.position(),
+                body.presence.previous_position,
+                body.yaw,
+                body.pitch,
+                body.presence.head_yaw,
+                body.body.on_ground(),
+                body.carry.saved_vehicle,
             )),
             spawn: (!has("spawn_point")).then(|| (g.spawn, g.respawn_elsewhere.clone())),
             recipes: (!has("recipe_book")).then(|| g.recipe_book.clone()),
-            body: g.motion.as_deref().map(SavedBody::of).or(g.loaded_body),
+            body: body
+                .body
+                .motion()
+                .map(SavedBody::of)
+                .or(body.carry.loaded_body),
             other: (!all).then(|| {
                 (
                     g.saved.clone(),
@@ -436,7 +440,13 @@ impl Kept {
     }
 
     /// Puts back what the import must not have changed.
-    fn restore(self, g: &mut Guest, player: PlayerParts<'_>, parts: &[&str]) {
+    fn restore(
+        self,
+        g: &mut Guest,
+        player: PlayerParts<'_>,
+        body: &mut BodyParts<'_>,
+        parts: &[&str],
+    ) {
         let has = |p: &str| parts.contains(&p);
         if let Some((inventory, armor, offhand, selected)) = self.inventory {
             (
@@ -456,8 +466,9 @@ impl Kept {
             (g.xp_level, g.xp_progress, g.xp_total, g.xp_seed) = (level, progress, total, seed);
         }
         if let Some((health, absorption, food, saturation)) = self.health {
-            (g.health, g.saved_absorption, g.food, g.saturation) =
-                (health, absorption, food, saturation);
+            body.body.set_health(health);
+            body.carry.saved_absorption = absorption;
+            body.body.set_food(food, saturation);
         }
         if let Some(effects) = self.effects {
             g.effects = effects;
@@ -468,11 +479,12 @@ impl Kept {
             g.abilities = mode.abilities;
         }
         if let Some((position, previous, yaw, pitch, head, ground, vehicle)) = self.position {
-            g.place(position); // loaded before `addEntity`: the tickets start there
-            g.previous_position = previous;
-            (g.yaw, g.pitch, g.head_yaw, g.on_ground) = (yaw, pitch, head, ground);
+            g.place(body, position); // loaded before `addEntity`: the tickets start there
+            body.presence.previous_position = previous;
+            (*body.yaw, *body.pitch, body.presence.head_yaw) = (yaw, pitch, head);
+            body.body.set_on_ground(ground);
             // The vehicle the player rode goes with where it stands.
-            g.saved_vehicle = vehicle;
+            body.carry.saved_vehicle = vehicle;
         }
         if let Some((spawn, elsewhere)) = self.spawn {
             (g.spawn, g.respawn_elsewhere) = (spawn, elsewhere);
@@ -483,7 +495,7 @@ impl Kept {
         // The body mixes the two: its fall and motion go with the position, its air, fire,
         // freezing and food exhaustion and timer with the health. What a part does not take
         // is put back value by value.
-        match (self.body, g.loaded_body.as_mut()) {
+        match (self.body, body.carry.loaded_body.as_mut()) {
             (Some(mine), Some(imported)) => {
                 if !has("position") {
                     imported.fall_distance = mine.fall_distance;
@@ -497,7 +509,7 @@ impl Kept {
                     imported.food_tick_timer = mine.food_tick_timer;
                 }
             }
-            (Some(mine), None) => g.loaded_body = Some(mine),
+            (Some(mine), None) => body.carry.loaded_body = Some(mine),
             (None, _) => {}
         }
         if let Some((saved, death, score, credits, post, attachments)) = self.other {
@@ -531,7 +543,7 @@ pub fn import_player(
     uuid: u128,
     request: &Value,
     in_place: Option<super::hub::LevelNow<'_>>,
-    players: &mut impl PlayerRecords,
+    players: &mut impl PlayerBodies,
 ) -> Result<Imported, String> {
     if hub.transfers.as_ref().is_some_and(|t| t.stopping) {
         return Err(super::arrivals::STOPPING.into());
@@ -586,6 +598,7 @@ pub fn import_player(
     let kept = Kept::of(
         guest,
         players.view(guest.player).expect(NO_RECORD),
+        players.body_view(guest.player).expect(NO_RECORD),
         &request.parts,
     );
     // `apply` fills the slots a record holds and leaves the others as they are, which is right
@@ -596,7 +609,7 @@ pub fn import_player(
     hub.guests.update(i, |g| {
         let previous_effects =
             (!whole && request.parts.contains(&"effects")).then(|| std::mem::take(&mut g.effects));
-        let mut player = players.parts(g.player).expect(NO_RECORD);
+        let (mut player, mut body) = players.both(g.player).expect(NO_RECORD);
         if request.parts.contains(&"inventory") {
             player
                 .items
@@ -610,44 +623,40 @@ pub fn import_player(
         if request.parts.contains(&"ender_chest") {
             player.ender.iter_mut().for_each(|slot| *slot = None);
         }
-        playerdata::apply(g, player.reborrow(), &level);
-        kept.restore(g, player, &request.parts);
+        playerdata::apply(g, player.reborrow(), &mut body, &level);
+        kept.restore(g, player, &mut body, &request.parts);
         // What the request says of where the player stands wins over the record.
         let a = &request.arrival;
         if let Some(p) = a.position {
-            g.place(p);
+            g.place(&mut body, p);
         }
         if let Some([yaw, pitch]) = a.rotation {
-            g.yaw = yaw;
-            g.pitch = pitch;
-            g.head_yaw = yaw;
+            *body.yaw = yaw;
+            *body.pitch = pitch;
+            body.presence.head_yaw = yaw;
         }
         if let Some(ground) = a.on_ground {
-            g.on_ground = ground;
+            body.body.set_on_ground(ground);
         }
         if let Some(velocity) = a.velocity
-            && let Some(body) = g.loaded_body.as_mut()
+            && let Some(saved) = body.carry.loaded_body.as_mut()
         {
-            body.velocity = velocity;
+            saved.velocity = velocity;
         }
         if let Some(previous) = previous_effects
-            && let Some(body) = g.motion.as_mut()
+            && let Some(motion) = body.body.motion_mut()
         {
             for effect in previous.list {
-                body.write_effect_modifiers(effect.registry_index, None);
+                motion.write_effect_modifiers(effect.registry_index, None);
             }
             for effect in &g.effects.list {
-                body.write_effect_modifiers(effect.registry_index, Some(effect.amplifier));
+                motion.write_effect_modifiers(effect.registry_index, Some(effect.amplifier));
             }
         }
-        if whole && let Some(body) = g.motion.as_mut() {
-            body.attributes.reset_to_supplier();
+        if whole && let Some(motion) = body.body.motion_mut() {
+            motion.attributes.reset_to_supplier();
         }
-        g.apply_loaded_motion(whole);
-        if whole && let Some(body) = g.motion.as_mut() {
-            // Before confirmation, save the clamped health of the replacement record.
-            g.health = body.health.health();
-        }
+        g.apply_loaded_motion(&mut body, whole);
     });
     // Everything the import changed reaches the client now, so that a proxy sees the
     // player as it will be; the player stays held until it is placed or dropped.

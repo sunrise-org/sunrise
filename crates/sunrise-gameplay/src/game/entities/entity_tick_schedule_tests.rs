@@ -33,6 +33,7 @@ use sunrise_level::spans;
 use sunrise_sim::{
     entities::ArmorStand,
     entity_nbt::mob_to_nbt,
+    lan::{BodyParts, PlayerBodies as _},
     mobs::{Mob, Seen},
     motion::PlayerMotion,
 };
@@ -1240,13 +1241,13 @@ fn check_parked_guest_view(
     let nested =
         sunrise_perf_format::counter("mob_guest_views", &[("path", "nested_building_cache")]);
     let attachments = sunrise_perf_format::counter("mob_guest_views", &[("path", "attachments")]);
-    building_cache(game.server.lan.as_ref());
+    building_cache(game.server.lan.as_ref(), &game.server.players);
     let n = GUEST_VIEW_LOANS.get();
     let cached = nested.get();
     assert_eq!(game.resume_guest_views(lp).len(), 1);
     assert_eq!(GUEST_VIEW_LOANS.get(), n + 1);
     assert_eq!(nested.get(), cached + 1);
-    building_cache(None);
+    building_cache(None, &game.server.players);
 
     game.bind_player_attachments(lp, 1, true);
     let host = game.server.lan.as_ref().unwrap();
@@ -1268,12 +1269,6 @@ fn check_parked_guest_view(
         .retire();
 
     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-        g.sneaking = true;
-        g.sprinting = true;
-        g.previous_position[0] -= 3.0;
-        g.position[2] += 1.0;
-        g.yaw += 30.0;
-        g.pitch -= 14.0;
         g.effects.add(sunrise_level::effects::EffectInstance::new(
             "invisibility",
             100,
@@ -1287,15 +1282,26 @@ fn check_parked_guest_view(
         g.bed = Some([4, 100, 70]);
         g.sleeping = true;
         g.sleep_timer = 26;
-        let motion = g.motion.as_mut().unwrap();
+    });
+    {
+        let mut body = guest_record(game, 0).body_parts();
+        body.presence.sneaking = true;
+        body.body.set_sprinting(true);
+        body.presence.previous_position[0] -= 3.0;
+        let mut at = body.body.view().position();
+        at[2] += 1.0;
+        body.body.set_position(at);
+        *body.yaw += 30.0;
+        *body.pitch -= 14.0;
+        let (yaw, pitch) = (*body.yaw, *body.pitch);
+        let motion = body.body.motion_mut().unwrap();
         motion.swimming = true;
-        motion.position = Vec3::new(g.position[0], g.position[1], g.position[2]);
-        motion.yaw = g.yaw;
-        motion.pitch = g.pitch;
+        motion.yaw = yaw;
+        motion.pitch = pitch;
         motion.main_hand = Some(Arc::from("minecraft:iron_pickaxe"));
         motion.health.invulnerable_time = 11;
         motion.health.last_hurt_mob = Some((1234, 15));
-    });
+    }
     let mut tool = ItemStack::new("minecraft:iron_pickaxe", 1);
     tool.damage = 7;
     let record = guest_record(game, 0);
@@ -1325,15 +1331,17 @@ fn check_parked_guest_view(
     assert!(game.as_console(lp, |g, lp| g.run_command(lp, "team add guest_team")));
     assert!(game.as_console(lp, |g, lp| g.run_command(lp, "team join guest_team guest1")));
     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-        use sunrise_sim::pose::Pose;
-        g.fall_flying = true;
         g.sleeping = false;
         g.bed = None;
-        let motion = g.motion.as_mut().unwrap();
-        motion.fall_flying = true;
+    });
+    {
+        use sunrise_sim::pose::Pose;
+        let mut body = guest_record(game, 0).body_parts();
+        body.body.set_fall_flying(true);
+        let motion = body.body.motion_mut().unwrap();
         motion.pose = Pose::FallFlying;
         motion.dimensions = motion.pose.dimensions(motion.scale);
-    });
+    }
     let n = GUEST_VIEW_LOANS.get();
     let gliding = game.resume_guest_views(lp);
     assert_eq!(GUEST_VIEW_LOANS.get(), n);
@@ -1452,26 +1460,28 @@ fn check_parked_guest_regressions() {
                     record.common.offhand = Some(ItemStack::new("minecraft:shield", 1));
                 }
                 let host = game.server.lan.as_mut().unwrap();
-                host.hub.guests.update(0, |g| {
-                    let p = g.motion.as_mut().unwrap();
-                    match case {
-                        "yaw" => {
-                            g.yaw = f32::NAN;
-                            p.yaw = g.yaw;
-                        }
-                        "pitch" => {
-                            g.pitch = f32::NAN;
-                            p.pitch = g.pitch;
-                        }
-                        "flying" => {
-                            g.abilities.flying_speed = f32::NAN;
-                            p.flying_speed = g.abilities.flying_speed;
-                        }
-                        "walking" => g.abilities.walking_speed = f32::NAN,
-                        "walking_finite" => g.abilities.walking_speed = 0.2,
-                        _ => {}
-                    }
+                let key = host.hub.guests[0].player;
+                host.hub.guests.update(0, |g| match case {
+                    "flying" => g.abilities.flying_speed = f32::NAN,
+                    "walking" => g.abilities.walking_speed = f32::NAN,
+                    "walking_finite" => g.abilities.walking_speed = 0.2,
+                    _ => {}
                 });
+                let mut body = game.server.players.body_parts(key).unwrap();
+                match case {
+                    "yaw" => {
+                        *body.yaw = f32::NAN;
+                        let yaw = *body.yaw;
+                        body.body.motion_mut().unwrap().yaw = yaw;
+                    }
+                    "pitch" => {
+                        *body.pitch = f32::NAN;
+                        let pitch = *body.pitch;
+                        body.body.motion_mut().unwrap().pitch = pitch;
+                    }
+                    "flying" => body.body.motion_mut().unwrap().flying_speed = f32::NAN,
+                    _ => {}
+                }
                 let g = &host.hub.guests[0];
                 let identity = g.residency.identity().unwrap();
                 if let Some(change) = match case {
@@ -1520,7 +1530,8 @@ fn check_parked_guest_regressions() {
                     u64::from(case == "remove")
                 );
                 let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                let body = g.motion.as_ref().unwrap();
+                let parts = game.server.players.get(g.player).unwrap().body_view();
+                let body = parts.body.motion().unwrap();
                 let packets = receivers[0]
                     .try_iter()
                     .flat_map(|packet| match packet {
@@ -1553,8 +1564,8 @@ fn check_parked_guest_regressions() {
                 let snapshot = (
                     format!("{views:?}"),
                     [
-                        g.yaw,
-                        g.pitch,
+                        parts.yaw,
+                        parts.pitch,
                         g.abilities.flying_speed,
                         g.abilities.walking_speed,
                         body.yaw,
@@ -1565,8 +1576,8 @@ fn check_parked_guest_regressions() {
                     (
                         g.teleport_counter,
                         g.awaiting_teleport,
-                        g.previous_position,
-                        g.position,
+                        parts.presence.previous_position,
+                        parts.body.position(),
                     ),
                     (
                         game.server.players.get(g.player).unwrap().common.selected,
@@ -2006,13 +2017,13 @@ fn install_bench_guests(
             guest.sender = PlayerSender::new(tx, Arc::default());
             guest.entity_id = 10_000 + conn as i32;
             guest.dimension = lp.common.lv.dim().id().to_owned();
-            guest.position = [f64::from(2 * conn) + 0.5, 100.0, 70.5];
-            guest.previous_position = guest.position;
-            guest.on_ground = true;
             guest.loaded = true;
             guest.loading = false;
             guest.load_timeout = 0;
             crate::game::server_side::native_guest_turn_tests::list_guest(game, guest);
+            let mut body = guest_record(game, conn as usize - 1).body_parts();
+            body.seed([f64::from(2 * conn) + 0.5, 100.0, 70.5]);
+            body.body.set_on_ground(true);
             rx
         })
         .collect()
@@ -2062,12 +2073,26 @@ fn equip_parked_guests(game: &mut ServerGame<'_>, lp: &mut crate::game::server_s
                 -1,
                 0,
             ));
-            if g.conn == 1 {
-                g.vehicle = Some(20_001);
-            } else {
-                g.sneaking = true;
-            }
         });
+    let seats: Vec<_> = game
+        .server
+        .lan
+        .as_ref()
+        .unwrap()
+        .hub
+        .guests
+        .as_slice()
+        .iter()
+        .map(|g| (g.conn, g.player))
+        .collect();
+    for (conn, key) in seats {
+        let body = game.server.players.body_parts(key).unwrap();
+        if conn == 1 {
+            *body.vehicle = Some(20_001);
+        } else {
+            body.presence.sneaking = true;
+        }
+    }
     game.guest_boarded(lp, 1, None);
 }
 
@@ -2539,7 +2564,8 @@ fn parked_guest_state(
     g: &sunrise_sim::lan::guest::Guest,
     record: &crate::game::server_side::PlayerRecord,
 ) -> String {
-    let motion = g.motion.as_deref().map(|p| {
+    let parts = record.body_view();
+    let motion = parts.body.motion().map(|p| {
         format!(
             "{:?}",
             (
@@ -2595,17 +2621,17 @@ fn parked_guest_state(
                 &g.dimension,
                 g.game_mode,
                 g.previous_game_mode,
-                g.dead,
+                parts.death.dead,
                 g.loaded,
                 g.placed
             ),
             (
-                g.position.map(f64::to_bits),
-                g.previous_position.map(f64::to_bits),
-                g.on_ground,
-                g.vehicle,
+                parts.body.position().map(f64::to_bits),
+                parts.presence.previous_position.map(f64::to_bits),
+                parts.body.on_ground(),
+                parts.vehicle,
                 g.vehicle_good,
-                g.collision_exclusions.boxes(),
+                parts.presence.collision_exclusions.boxes(),
                 &g.respawn_elsewhere,
                 g.bed,
                 g.sleeping,
@@ -2613,17 +2639,17 @@ fn parked_guest_state(
             ),
             (
                 [
-                    g.yaw,
-                    g.pitch,
-                    g.health,
-                    g.saturation,
+                    parts.yaw,
+                    parts.pitch,
+                    parts.body.health(),
+                    parts.body.saturation(),
                     g.abilities.flying_speed,
                     g.abilities.walking_speed
                 ]
                 .map(f32::to_bits),
                 g.abilities.flags(),
                 g.abilities.may_build,
-                g.food,
+                parts.body.food(),
                 g.teleport_counter,
                 g.awaiting_teleport
             ),
@@ -2912,7 +2938,15 @@ fn assert_guest_resume_pair(
             let guest = &host.hub.guests[0];
             if case == "teleported delta" {
                 assert_eq!(
-                    guest.motion.as_ref().unwrap().teleported_delta,
+                    game.server
+                        .players
+                        .get(guest.player)
+                        .unwrap()
+                        .body_view()
+                        .body
+                        .motion()
+                        .unwrap()
+                        .teleported_delta,
                     [false; 3],
                     "the real turn consumes pending teleport axes"
                 );
@@ -2954,7 +2988,16 @@ fn assert_guest_resume_pair(
             }
             if let "minecraft:entity_interaction_range" | "minecraft:block_interaction_range" = case
             {
-                let attrs = &guest.motion.as_ref().unwrap().attributes;
+                let attrs = &game
+                    .server
+                    .players
+                    .get(guest.player)
+                    .unwrap()
+                    .body_view()
+                    .body
+                    .motion()
+                    .unwrap()
+                    .attributes;
                 let handle = attrs.lookup(attrs.key_ref(case)).unwrap();
                 assert!(!attrs.instance(&handle).unwrap().is_dirty(), "{case} cache");
                 assert_eq!(attrs.cached_value_of(case).unwrap(), 8.0, "{case} reach");
@@ -3011,56 +3054,69 @@ fn assert_guest_resume_pair(
 fn parked_guest_fallback_edits_match_full_turns() {
     run_with_game_stack(|| {
         mod_platform::testing::with_mods(Arc::from([]), || {
-            type GuestEdit = fn(&mut sunrise_sim::lan::guest::Guest);
+            type GuestEdit = fn(&mut sunrise_sim::lan::guest::Guest, &mut BodyParts<'_>);
             let motion_edits: &[GuestEdit] = &[
-                |g| {
-                    g.motion.as_mut().unwrap().teleported_delta[0] = true;
+                |_, b| {
+                    b.body.motion_mut().unwrap().teleported_delta[0] = true;
                 },
-                |g| g.motion.as_mut().unwrap().health.indicated_dir = Some(5.0),
-                |g| g.motion.as_mut().unwrap().border = None,
-                |g| g.motion.as_mut().unwrap().ground.on_ground = !g.on_ground,
-                |g| g.motion.as_mut().unwrap().main_hand = Some(Arc::from("minecraft:stick")),
-                |g| g.motion.as_mut().unwrap().client_loaded = !g.client_loaded(),
-                |g| g.motion.as_mut().unwrap().position.x += 0.25,
-                |g| g.motion.as_mut().unwrap().entity_id = 0,
-                |g| g.motion.as_mut().unwrap().yaw = g.yaw + 1.0,
-                |g| g.motion.as_mut().unwrap().pitch = g.pitch + 1.0,
-                |g| g.motion.as_mut().unwrap().sprinting = true,
-                |g| g.motion.as_mut().unwrap().spectator = !g.spectator(),
-                |g| g.motion.as_mut().unwrap().local_spectator = !g.spectator(),
-                |g| g.motion.as_mut().unwrap().may_fly = !g.abilities.may_fly,
-                |g| g.motion.as_mut().unwrap().flying = !g.abilities.flying,
-                |g| g.motion.as_mut().unwrap().flying_speed = g.abilities.flying_speed * 2.0,
-                |g| g.motion.as_mut().unwrap().fall_flying = !g.fall_flying,
-                |g| g.motion.as_mut().unwrap().invulnerable = !g.abilities.invulnerable,
-                |g| g.motion.as_mut().unwrap().is_passenger = true,
-                |g| g.motion.as_mut().unwrap().health.food.food = g.food - 1,
-                |g| g.motion.as_mut().unwrap().health.food.saturation = g.saturation + 0.25,
-                |g| g.health -= 1.0,
-                |g| g.sleeping = g.bed.is_none(),
-                |g| g.vehicle_good = Some(g.position),
-                |g| g.previous_game_mode = Some(-42),
-                |g| g.game_mode = 42,
-                |g| g.residency.retire(),
-                |g| g.released = true,
-                |g| g.respawning = true,
-                |g| {
+                |_, b| b.body.motion_mut().unwrap().health.indicated_dir = Some(5.0),
+                |_, b| b.body.motion_mut().unwrap().border = None,
+                |_, b| b.body.stage(),
+                |_, b| b.body.motion_mut().unwrap().main_hand = Some(Arc::from("minecraft:stick")),
+                |g, b| {
+                    let loaded = !g.client_loaded(b.view());
+                    b.body.motion_mut().unwrap().client_loaded = loaded;
+                },
+                |_, b| b.body.motion_mut().unwrap().entity_id = 0,
+                |_, b| {
+                    let yaw = *b.yaw + 1.0;
+                    b.body.motion_mut().unwrap().yaw = yaw;
+                },
+                |_, b| {
+                    let pitch = *b.pitch + 1.0;
+                    b.body.motion_mut().unwrap().pitch = pitch;
+                },
+                |g, b| b.body.motion_mut().unwrap().spectator = !g.spectator(),
+                |g, b| b.body.motion_mut().unwrap().local_spectator = !g.spectator(),
+                |g, b| b.body.motion_mut().unwrap().may_fly = !g.abilities.may_fly,
+                |g, b| b.body.motion_mut().unwrap().flying = !g.abilities.flying,
+                |g, b| b.body.motion_mut().unwrap().flying_speed = g.abilities.flying_speed * 2.0,
+                |g, b| b.body.motion_mut().unwrap().invulnerable = !g.abilities.invulnerable,
+                |_, b| b.body.motion_mut().unwrap().is_passenger = true,
+                |_, b| {
+                    let food = b.body.view().food() - 1;
+                    b.body.motion_mut().unwrap().health.food.food = food;
+                },
+                |_, b| {
+                    let saturation = b.body.view().saturation() + 0.25;
+                    b.body.motion_mut().unwrap().health.food.saturation = saturation;
+                },
+                |g, _| g.sleeping = g.bed.is_none(),
+                |g, b| g.vehicle_good = Some(b.body.view().position()),
+                |g, _| g.previous_game_mode = Some(-42),
+                |g, _| g.game_mode = 42,
+                |g, _| g.residency.retire(),
+                |g, _| g.released = true,
+                |g, _| g.respawning = true,
+                |g, _| {
                     g.handover = Some(sunrise_sim::lan::arrivals::Handover {
                         id: 43,
                         since: 0,
                         record: serde_json::Value::Null,
                     })
                 },
-                |g| g.motion = None,
-                |g| g.motion.as_mut().unwrap().teleported = true,
-                |g| {
-                    g.motion.as_mut().unwrap().events.push(
+                |_, b| {
+                    b.body.take();
+                },
+                |_, b| b.body.motion_mut().unwrap().teleported = true,
+                |_, b| {
+                    b.body.motion_mut().unwrap().events.push(
                         sunrise_sim::motion::MotionEvent::FallDistanceReset(Vec3::ZERO),
                     )
                 },
-                |g| {
-                    g.motion
-                        .as_mut()
+                |_, b| {
+                    b.body
+                        .motion_mut()
                         .unwrap()
                         .border
                         .as_mut()
@@ -3068,9 +3124,9 @@ fn parked_guest_fallback_edits_match_full_turns() {
                         .set_center([2.0, 0.0])
                         .unwrap()
                 },
-                |g| {
-                    g.motion
-                        .as_mut()
+                |_, b| {
+                    b.body
+                        .motion_mut()
                         .unwrap()
                         .border
                         .as_mut()
@@ -3078,9 +3134,9 @@ fn parked_guest_fallback_edits_match_full_turns() {
                         .set_size(90.0)
                         .unwrap()
                 },
-                |g| {
-                    g.motion
-                        .as_mut()
+                |_, b| {
+                    b.body
+                        .motion_mut()
                         .unwrap()
                         .border
                         .as_mut()
@@ -3088,9 +3144,9 @@ fn parked_guest_fallback_edits_match_full_turns() {
                         .set_absolute_max(100)
                         .unwrap()
                 },
-                |g| {
-                    g.motion
-                        .as_mut()
+                |_, b| {
+                    b.body
+                        .motion_mut()
                         .unwrap()
                         .border
                         .as_mut()
@@ -3098,20 +3154,21 @@ fn parked_guest_fallback_edits_match_full_turns() {
                         .lerp_size_between(90.0, 100.0, 20)
                         .unwrap()
                 },
-                |g| {
-                    g.collision_exclusions
+                |_, b| {
+                    b.presence
+                        .collision_exclusions
                         .set(&[[1.0, 99.0, 70.0, 2.0, 100.0, 71.0]])
                         .unwrap()
                 },
-                |g| {
-                    g.motion
-                        .as_mut()
+                |_, b| {
+                    b.body
+                        .motion_mut()
                         .unwrap()
                         .collision_exclusions
                         .set(&[[1.0, 99.0, 70.0, 2.0, 100.0, 71.0]])
                         .unwrap()
                 },
-                |g| {
+                |g, _| {
                     g.respawn_elsewhere =
                         Some(("minecraft:the_nether".into(), [1, 80, 1], 0.0, 0.0, true))
                 },
@@ -3120,25 +3177,21 @@ fn parked_guest_fallback_edits_match_full_turns() {
                 "teleported delta",
                 "hurt direction",
                 "missing border",
-                "ground mirror",
+                "pending bodyless",
                 "held mirror",
                 "loaded mirror",
-                "position mirror",
                 "runtime id mirror",
                 "yaw mirror",
                 "pitch mirror",
-                "sprinting mirror",
                 "spectator mirror",
                 "local spectator mirror",
                 "may fly mirror",
                 "flying mirror",
                 "flying speed mirror",
-                "gliding mirror",
                 "invulnerability mirror",
                 "passenger mirror",
                 "food mirror",
                 "saturation mirror",
-                "health mirror",
                 "sleep mirror",
                 "vehicle good",
                 "invalid previous mode",
@@ -3161,7 +3214,15 @@ fn parked_guest_fallback_edits_match_full_turns() {
             assert_eq!(names.len(), motion_edits.len());
             for (case, edit) in names.into_iter().zip(motion_edits) {
                 assert_guest_resume_pair(case, 1, |game, _| {
-                    game.server.lan.as_mut().unwrap().hub.guests.update(0, edit);
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    let mut body = game.server.players.body_parts(key).unwrap();
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .update(0, |g| edit(g, &mut body));
                 });
             }
             type GameEdit = fn(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn);
@@ -3222,7 +3283,7 @@ fn parked_guest_fallback_edits_match_full_turns() {
                     *g.server
                         .players
                         .by_conn_mut(g.server.lan.as_ref().unwrap(), 1)
-                        .unwrap() = Default::default();
+                        .unwrap() = crate::game::server_side::players::PlayerRecord::for_guest();
                 }),
                 ("missing combat", |g, _| {
                     g.server
@@ -3344,22 +3405,21 @@ fn parked_guest_fallback_edits_match_full_turns() {
                 "minecraft:block_interaction_range",
             ] {
                 assert_guest_resume_pair(attribute, 1, |game, _| {
-                    game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                        let attributes = &mut g.motion.as_mut().unwrap().attributes;
-                        let handle = attributes
-                            .get_instance(attributes.key(attribute))
-                            .unwrap()
-                            .unwrap();
-                        attributes
-                            .edit(&handle, |instance, observer| {
-                                instance.set_base_value(8.0, observer)
-                            })
-                            .unwrap();
-                        assert!(
-                            attributes.instance(&handle).unwrap().is_dirty(),
-                            "{attribute}"
-                        );
-                    });
+                    let mut body = guest_record(game, 0).body_parts();
+                    let attributes = &mut body.body.motion_mut().unwrap().attributes;
+                    let handle = attributes
+                        .get_instance(attributes.key(attribute))
+                        .unwrap()
+                        .unwrap();
+                    attributes
+                        .edit(&handle, |instance, observer| {
+                            instance.set_base_value(8.0, observer)
+                        })
+                        .unwrap();
+                    assert!(
+                        attributes.instance(&handle).unwrap().is_dirty(),
+                        "{attribute}"
+                    );
                 });
             }
             assert_guest_resume_pair("interrupted turns", 1, |game, _| {
@@ -3416,29 +3476,40 @@ fn parked_guest_view_fields_match_full_turns() {
                     ));
                 }),
                 ("zero health", |game, _| {
-                    game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                        g.health = 0.0;
-                        let p = g.motion.as_mut().unwrap();
-                        p.set_health(0.0, false).unwrap();
-                        p.events.clear();
-                    });
+                    let mut body = guest_record(game, 0).body_parts();
+                    body.body.set_health(0.0);
+                    let p = body.body.motion_mut().unwrap();
+                    p.set_health(0.0, false).unwrap();
+                    p.events.clear();
                 }),
                 ("permanent immunity", |game, _| {
-                    game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                        g.motion.as_mut().unwrap().health.permanently_invulnerable = true;
-                    });
+                    guest_record(game, 0)
+                        .body_parts()
+                        .body
+                        .motion_mut()
+                        .unwrap()
+                        .health
+                        .permanently_invulnerable = true;
                 }),
                 ("ability immunity", |game, _| {
-                    game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                        g.abilities.invulnerable = true;
-                        g.motion.as_mut().unwrap().invulnerable = true;
-                    });
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .update(0, |g| g.abilities.invulnerable = true);
+                    guest_record(game, 0)
+                        .body_parts()
+                        .body
+                        .motion_mut()
+                        .unwrap()
+                        .invulnerable = true;
                 }),
                 ("missing vehicle", |game, _| {
-                    game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                        g.vehicle = Some(55_001);
-                        g.motion.as_mut().unwrap().is_passenger = true;
-                    });
+                    let mut body = guest_record(game, 0).body_parts();
+                    *body.vehicle = Some(55_001);
+                    body.body.motion_mut().unwrap().is_passenger = true;
                 }),
             ];
             for (case, kind) in [
@@ -3448,10 +3519,9 @@ fn parked_guest_view_fields_match_full_turns() {
             ] {
                 assert_guest_resume_pair(case, 0, |game, lp| {
                     let vehicle = id(summon(game, lp, kind, 2.5, 70.5, QUIET_MOB));
-                    game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                        g.vehicle = Some(vehicle);
-                        g.motion.as_mut().unwrap().is_passenger = true;
-                    });
+                    let mut body = guest_record(game, 0).body_parts();
+                    *body.vehicle = Some(vehicle);
+                    body.body.motion_mut().unwrap().is_passenger = true;
                 });
             }
             for (case, edit) in edits {
@@ -3498,8 +3568,8 @@ fn parked_guest_collection_reads_later_guests_after_the_earlier_turn() {
                     guests.update(2, |g| g.dimension = "minecraft:the_nether".to_owned());
                     guests.update(3, |g| g.kind = GuestKind::Fake);
                     guests.update(4, |g| g.loaded = false);
-                    guests.update(5, |g| g.dead = true);
                     guests.update(6, |g| g.placed = false);
+                    guest_record(game, 5).body_parts().death.dead = true;
                     assert_eq!(
                         game.lan_guest_views(lp)
                             .iter()

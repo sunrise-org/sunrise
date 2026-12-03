@@ -75,12 +75,13 @@ pub(crate) mod player_leave_tests {
             |game| {
                 if credits {
                     // ServerPlayer.showEndCredits: out of the level, still joined.
-                    game.server
+                    let server = &mut game.server;
+                    server
                         .lan
                         .as_mut()
                         .unwrap()
                         .hub
-                        .remove_player_for_respawn(0);
+                        .remove_player_for_respawn(0, &mut server.players);
                 }
             },
             |game, told| {
@@ -104,9 +105,11 @@ pub(crate) mod player_leave_tests {
                 let mut saved = guest(12);
                 saved.uuid = 12;
                 let mut record = sunrise_gameplay::game::server_side::PlayerRecord::for_guest();
+                let (parts, mut body) = record.both();
                 assert!(playerdata::load(
                     &mut saved,
-                    record.parts(),
+                    parts,
+                    &mut body,
                     &game.server.world_root
                 ));
                 let attachments = Tag::Compound(
@@ -124,7 +127,7 @@ pub(crate) mod player_leave_tests {
                     Some(&Tag::Int(77))
                 );
                 if !credits {
-                    assert_eq!(saved.health, 7.0);
+                    assert_eq!(record.body_view().body.health(), 7.0);
                 }
             },
         );

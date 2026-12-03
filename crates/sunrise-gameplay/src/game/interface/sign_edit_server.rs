@@ -355,8 +355,13 @@ impl crate::game::ServerGame<'_> {
             "lan_open_sign_editor called on Client role"
         );
         let pos = [edit.pos.0, edit.pos.1, edit.pos.2];
+        let records = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         let Some(guest_uuid) = self.server.lan.as_ref().and_then(|host| {
-            let g = host.hub.guest(conn)?;
+            let g = host.hub.guest_read(conn, &records)?;
             (g.placed && g.participates_online() && g.within_block_range(pos, 4.0))
                 .then_some(g.uuid)
         }) else {
@@ -560,10 +565,19 @@ impl crate::game::ServerGame<'_> {
             });
             return self.host_within_interaction_range(at, within);
         }
+        let records = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         self.server.lan.as_ref().is_some_and(|host| {
-            host.hub.guests.iter().any(|g| {
-                g.uuid == who && g.within_interaction_range(&self.common.loop_context, at, 4.0)
-            })
+            host.hub
+                .guests
+                .iter()
+                .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
+                .any(|g| {
+                    g.uuid == who && g.within_interaction_range(&self.common.loop_context, at, 4.0)
+                })
         })
     }
     /// `Player.getUUID` of the acting player: the one a sign remembers as its

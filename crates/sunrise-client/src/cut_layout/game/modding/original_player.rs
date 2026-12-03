@@ -22,6 +22,15 @@ mod tests {
     use sunrise_gameplay_common::game::GameGameExt1;
     use sunrise_mod_runtime::attachments::AttachmentType;
 
+    fn guest_dead(game: &sunrise_gameplay::game::ServerGame<'_>, conn: u32) -> bool {
+        let key = sunrise_gameplay::game::server_side::Players::key_of(
+            game.server.lan.as_ref().unwrap(),
+            conn,
+        )
+        .unwrap();
+        game.server.players.get(key).unwrap().body_view().death.dead
+    }
+
     const VALUE: AttachmentType<i32> = AttachmentType {
         namespace: "clone",
         name: "unsaved",
@@ -400,13 +409,14 @@ mod tests {
                         record.common.armor[3] = Some(ItemStack::new("minecraft:diamond_boots", 1));
                         record.common.offhand = Some(ItemStack::new("minecraft:apple", 2));
                     }
+                    let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+                    body.body.set_position([7.0, 64.0, -9.0]);
+                    body.death.dead = death;
+                    body.body.set_health(if death { 0.0 } else { 13.0 });
                     let host = game.server.lan.as_mut().unwrap();
                     host.hub.guests.update(0, |guest| {
                         guest.dimension = dimension.id().to_owned();
-                        guest.position = [7.0, 64.0, -9.0];
                         guest.spawn = Some([3.5, 64.0, 5.5]);
-                        guest.dead = death;
-                        guest.health = if death { 0.0 } else { 13.0 };
                         guest.xp_level = 7;
                         guest
                             .effects
@@ -698,13 +708,14 @@ mod tests {
                         let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                         game.server.players.get_mut(key).unwrap().server.craft2[0] =
                             Some(ItemStack::new("minecraft:oak_planks", 5));
+                        let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+                        body.body.set_position([0.5, 64.0, 0.5]);
+                        body.death.dead = death;
+                        body.body.set_health(if death { 0.0 } else { 20.0 });
                         let host = game.server.lan.as_mut().unwrap();
                         host.hub.guests.update(0, |guest| {
                             guest.dimension = dim.id().to_owned();
-                            guest.position = [0.5, 64.0, 0.5];
                             guest.spawn = Some([3.5, 64.0, 5.5]);
-                            guest.dead = death;
-                            guest.health = if death { 0.0 } else { 20.0 };
                         });
                         let attachments = host.hub.guests.attachments_mut(12).unwrap();
                         VALUE.set(attachments, Holder::Level, 19).unwrap();
@@ -771,10 +782,25 @@ mod tests {
                             assert_eq!(*cloned.lock().unwrap(), 0);
                             let guest = game.command_guest(12).unwrap();
                             assert!(!guest.placed && guest.respawning);
-                            let before = guest.motion.as_ref().map(|m| m.health.tick_count);
+                            let tick_count = |game: &sunrise_gameplay::game::ServerGame<'_>| {
+                                let key = sunrise_gameplay::game::server_side::Players::key_of(
+                                    game.server.lan.as_ref().unwrap(),
+                                    12,
+                                )
+                                .unwrap();
+                                game.server
+                                    .players
+                                    .get(key)
+                                    .unwrap()
+                                    .body_view()
+                                    .body
+                                    .motion()
+                                    .map(|m| m.health.tick_count)
+                            };
+                            let before = tick_count(game);
                             game.tick_guests(lp);
                             let guest = game.command_guest(12).unwrap();
-                            assert_eq!(guest.motion.as_ref().map(|m| m.health.tick_count), before);
+                            assert_eq!(tick_count(game), before);
                             assert!(!game.server.lan.as_ref().unwrap().hub.here(guest));
                             game.guest_respawn(lp, 12);
                         }
@@ -870,9 +896,11 @@ mod tests {
                                     }
                                 }
                             }
+                            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                            let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+                            body.death.dead = true;
+                            body.body.set_health(0.0);
                             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                                g.dead = true;
-                                g.health = 0.0;
                                 g.spawn = (!missing).then_some([7.5, 64.0, 5.5]);
                                 g.respawn_elsewhere = missing.then(|| {
                                     (Dim::Nether.id().to_owned(), [0, 100, 0], 0.0, 0.0, false)
@@ -911,15 +939,16 @@ mod tests {
                             assert_eq!(*heard.lock().unwrap(), [wanted.id().to_owned()]);
                             let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
                             assert_eq!(guest.dimension, wanted.id());
+                            let body = game.server.players.get(key).unwrap().body_view();
                             assert_eq!(
-                                guest.position,
+                                body.body.position(),
                                 if missing {
                                     [2.5, 90.0, 4.5]
                                 } else {
                                     [7.5, 64.0, 5.5]
                                 }
                             );
-                            assert!(!guest.dead);
+                            assert!(!body.death.dead);
                         });
                     })
                 });
@@ -1028,9 +1057,11 @@ mod tests {
                         game.with_turn(|game, lp| {
                             game.server.lan.as_mut().unwrap().hub.update_guest(12, |g| {
                                 g.spawn = Some([3.5, 64.0, 5.5]);
-                                g.dead = true;
-                                g.health = 0.0;
                             });
+                            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                            let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+                            body.death.dead = true;
+                            body.body.set_health(0.0);
                             let holder = Holder::Player(12);
                             issued(&RETAINED)
                                 .set(
@@ -1054,10 +1085,10 @@ mod tests {
                                     )
                                     .unwrap();
                                 game.guest_respawn(lp, 12);
-                                assert!(game.command_guest(12).unwrap().dead);
+                                assert!(guest_dead(game, 12));
                                 ((), false)
                             });
-                            assert!(game.command_guest(12).unwrap().dead);
+                            assert!(guest_dead(game, 12));
                             assert_eq!(
                                 issued(&RETAINED).get(
                                     &mut sunrise_gameplay::game::server_side::ServerAt {
@@ -1084,7 +1115,7 @@ mod tests {
                                 game.guest_respawn(lp, 12);
                                 ((), true)
                             });
-                            assert!(!game.command_guest(12).unwrap().dead);
+                            assert!(!guest_dead(game, 12));
                             assert_eq!(
                                 issued(&RETAINED).get(
                                     &mut sunrise_gameplay::game::server_side::ServerAt {
@@ -1250,10 +1281,12 @@ mod tests {
                 with_guests(|game| {
                     game.with_turn(|game, lp| {
                         game.options.dedicated = Some(Vec::new());
+                        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                        let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+                        body.death.dead = true;
+                        body.body.set_health(0.0);
                         let host = game.server.lan.as_mut().unwrap();
                         host.hub.guests.update(0, |guest| {
-                            guest.dead = true;
-                            guest.health = 0.0;
                             guest.spawn = Some([3.5, 64.0, 5.5]);
                         });
                         let attachments = host.hub.guests.attachments_mut(12).unwrap();

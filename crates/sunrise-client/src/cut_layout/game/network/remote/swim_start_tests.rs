@@ -234,11 +234,10 @@ fn swim_entry_reads_each_authoritative_guests_own_equipment() {
                         ] {
                             let mut body = guest(conn);
                             body.loaded = true;
-                            body.position = position;
-                            body.motion = Some(Box::new(PlayerMotion::new(
+                            let motion = PlayerMotion::new(
                                 game.motion,
                                 Vec3::new(position[0], position[1], position[2]),
-                            )));
+                            );
                             ids.push(body.entity_id as u32);
                             body.player = sunrise_sim::lan::PlayerSlab::allocate(
                                 &mut game.server.players,
@@ -251,12 +250,11 @@ fn swim_entry_reads_each_authoritative_guests_own_equipment() {
                                 },
                             )
                             .unwrap();
-                            game.server
-                                .players
-                                .get_mut(body.player)
-                                .unwrap()
-                                .common
-                                .armor[3] = Some(ItemStack::new(boots, 1));
+                            let record = game.server.players.get_mut(body.player).unwrap();
+                            let mut parts = record.body_parts();
+                            parts.seed(position);
+                            parts.body.install(|_| Box::new(motion));
+                            record.common.armor[3] = Some(ItemStack::new(boots, 1));
                             let server = &mut game.server;
                             server
                                 .lan
@@ -266,19 +264,21 @@ fn swim_entry_reads_each_authoritative_guests_own_equipment() {
                                 .guests
                                 .push(body, &mut server.players);
                             game.guest_server_tick(lp, conn, true);
+                            let host = game.server.lan.as_ref().unwrap();
                             game.server
-                                .lan
-                                .as_mut()
+                                .players
+                                .by_conn_mut(host, conn)
                                 .unwrap()
-                                .hub
-                                .update_guest(conn, |g| g.sprinting = true)
-                                .unwrap();
+                                .body_parts()
+                                .body
+                                .set_sprinting(true);
                         }
                         for (conn, swims) in [(1, false), (2, true)] {
                             game.guest_server_tick(lp, conn, true);
-                            let body = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
-                            assert_eq!(body.motion.as_ref().unwrap().swimming, swims);
-                            assert!(body.sprinting);
+                            let host = game.server.lan.as_ref().unwrap();
+                            let body = game.server.players.by_conn(host, conn).unwrap().body_view();
+                            assert_eq!(body.body.motion().unwrap().swimming, swims);
+                            assert!(body.body.sprinting());
                         }
                         assert_eq!(
                             std::mem::take(&mut *rules.0.lock().unwrap()),
@@ -298,8 +298,8 @@ fn swim_entry_reads_each_authoritative_guests_own_equipment() {
                             .player;
                         game.server.players.get_mut(key).unwrap().common.armor[3] = None;
                         game.guest_server_tick(lp, 1, true);
-                        let body = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-                        assert!(body.motion.as_ref().unwrap().swimming);
+                        let body = game.server.players.get(key).unwrap().body_view();
+                        assert!(body.body.motion().unwrap().swimming);
                     });
                 });
             });

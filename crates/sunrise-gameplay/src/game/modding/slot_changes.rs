@@ -1264,7 +1264,7 @@ mod tests {
             |slab: &mut sunrise_sim::lan::TestSlab, conn: u32, placed: bool, dim: &str| {
                 let (tx, _) = std::sync::mpsc::channel();
                 let mut g = Guest::new(
-                    slab.alloc(),
+                    slab.alloc_at([0.0, 64.0, 0.0]),
                     Joined {
                         conn,
                         uuid: u128::from(conn) + 500,

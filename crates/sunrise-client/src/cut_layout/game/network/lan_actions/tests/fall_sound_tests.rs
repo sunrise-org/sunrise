@@ -24,14 +24,11 @@ fn run(distance: f64, expected: usize) {
                     .unwrap();
                 lp.common.lv.world.set(1, 63, 1, stone).unwrap();
                 let mut landing = guest(1);
-                landing.position = [1.5, 64.0, 1.5];
                 landing.loaded = true;
-                landing.on_ground = true;
                 let (tx, own) = mpsc::channel();
                 landing.sender = PlayerSender::new(tx, Arc::default());
                 let mut landing = landing;
                 let mut observer = guest(2);
-                observer.position = landing.position;
                 observer.loaded = true;
                 let (tx, other) = mpsc::channel();
                 observer.sender = PlayerSender::new(tx, Arc::default());
@@ -47,6 +44,9 @@ fn run(distance: f64, expected: usize) {
                         },
                     )
                     .unwrap();
+                    let mut body = game.server.players.get_mut(g.player).unwrap().body_parts();
+                    body.seed([1.5, 64.0, 1.5]);
+                    body.body.set_on_ground(g.conn == 1);
                 }
                 let server = &mut game.server;
                 server

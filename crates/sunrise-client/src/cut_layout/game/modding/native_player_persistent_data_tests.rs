@@ -144,13 +144,22 @@ fn each_persistent_data_refusal_has_its_own_name_and_writes_nothing() {
                 Some(&kept)
             );
 
-            game.server
+            let dead_key = game
+                .server
                 .lan
-                .as_mut()
+                .as_ref()
                 .unwrap()
                 .hub
-                .guests
-                .update_connection(13, |g| g.dead = true);
+                .guest(13)
+                .unwrap()
+                .player;
+            game.server
+                .players
+                .get_mut(dead_key)
+                .unwrap()
+                .body_parts()
+                .death
+                .dead = true;
             let persisted = JavaString::from("PlayerPersisted");
             let persisted_value = Tag::compound([("dead_edit", Tag::Int(42))]);
             let _: Result<(), ()> = game.storage_transaction(lp, |host, lp, _| {
@@ -239,13 +248,22 @@ fn a_respawn_keeps_only_player_persisted() {
                 .unwrap();
             b.set_persistent_data_key(&mut ServerAt { g: game, lp }, &persisted, Some(&inside))
                 .unwrap();
-            game.server
+            let dead_key = game
+                .server
                 .lan
-                .as_mut()
+                .as_ref()
                 .unwrap()
                 .hub
-                .guests
-                .update_connection(13, |g| g.dead = true);
+                .guest(13)
+                .unwrap()
+                .player;
+            game.server
+                .players
+                .get_mut(dead_key)
+                .unwrap()
+                .body_parts()
+                .death
+                .dead = true;
             game.guest_respawn(lp, 13);
             let at = ServerAtRef { g: game, lp: &*lp };
             let after = b.persistent_data(&at).unwrap();

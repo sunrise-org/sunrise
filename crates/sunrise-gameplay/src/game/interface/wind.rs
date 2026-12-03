@@ -700,11 +700,17 @@ impl ServerGame<'_> {
         let mut pushed: Vec<_> = lp.pl.lan_acting.zip(own).into_iter().collect();
         if let Some(host) = self.server.lan.as_ref() {
             let combat = &lp.pl.combat.0;
+            let records = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
             let guests: Vec<u32> = host
                 .hub
                 .guests
                 .iter()
-                .filter(|g| host.hub.here(g) && g.loaded && !g.dead)
+                .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
+                .filter(|g| host.hub.here(g) && g.loaded && !g.body.death.dead)
                 .filter(|g| u32::try_from(g.entity_id).map_or(true, |id| combat.visits(id)))
                 .map(|g| g.conn)
                 .collect();
@@ -1042,7 +1048,7 @@ impl ServerGame<'_> {
                 * 0.7;
             self.server_play_sound(src.sound, center, 4.0, pitch);
         }
-        self.lan_wind_burst(center, radius, src.sound, block_count, &pushed);
+        self.lan_wind_burst(center, radius, src.sound, block_count, &pushed, lp);
         Ok(())
     }
     /// The bursts guests' turns put off.

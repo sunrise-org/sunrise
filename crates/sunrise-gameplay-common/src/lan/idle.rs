@@ -10,7 +10,7 @@
 //! as it is.
 
 use sunrise_level::fast_hash::FxHashMap;
-use sunrise_sim::lan::{hub::Hub, tracking};
+use sunrise_sim::lan::{GuestRead, PlayerBodies, hub::Hub, tracking};
 
 /// Per level, the idle entities the last pass noted (`Kept`).
 #[derive(Default)]
@@ -71,7 +71,12 @@ pub struct IdlePass<'a> {
 
 impl IdleStates {
     /// The level in place's idle entities, or None before its tracking ran.
-    pub fn pass(&mut self, hub: &Hub, percent: i32) -> Option<IdlePass<'_>> {
+    pub fn pass(
+        &mut self,
+        hub: &Hub,
+        percent: i32,
+        players: &impl PlayerBodies,
+    ) -> Option<IdlePass<'_>> {
         // A client viewing the level from another tracks it from its areas, not from a place:
         // every entity is described in full, so its pairing always sends it as it is.
         if hub.viewed_here() {
@@ -82,7 +87,12 @@ impl IdleStates {
             .guests
             .simulation_indexed_iter()
             .filter(|(_, g)| hub.watches(g))
-            .map(|(i, g)| (i, [g.position[0], g.position[2]], g.view_distance * 16))
+            .map(|(i, g)| {
+                let at = GuestRead::of(g, players)
+                    .expect("a listed guest row has a reachable player record")
+                    .position();
+                (i, [at[0], at[2]], g.view_distance * 16)
+            })
             .collect();
         let kept = self.levels.entry(hub.config.dimension.clone()).or_default();
         Some(IdlePass::new(kept, now, viewers, percent))

@@ -1,5 +1,8 @@
+use crate::game::server_side::lan_crafting::NO_RECORD;
+use crate::game::server_side::players::ServerPlayersRef;
 use sunrise_gameplay_common::game::lan_actions::attack_checks::arrow_attackable;
 use sunrise_protocol::text::translatable;
+use sunrise_sim::lan::GuestRead;
 
 impl crate::game::ServerGame<'_> {
     /// Whether a guest's attack on entity `id` ends before `Player.attack` (handleAttack).
@@ -21,8 +24,16 @@ impl crate::game::ServerGame<'_> {
         }
         let guest = &host.hub.guests[gi];
         let conn = guest.conn;
-        let target = if guest.entity_id == id {
-            Some(guest.bounds())
+        let (own_bounds, client_loaded) = {
+            let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+            let read = GuestRead::of(guest, &players).expect(NO_RECORD);
+            (
+                (guest.entity_id == id).then(|| read.bounds()),
+                read.client_loaded(),
+            )
+        };
+        let target = if let Some(own) = own_bounds {
+            Some(own)
         } else {
             self.level_entity(lp, id).and_then(|target| {
                 let refused = match target {
@@ -40,7 +51,7 @@ impl crate::game::ServerGame<'_> {
         let Some(target) = target else {
             return false;
         };
-        if !guest.client_loaded()
+        if !client_loaded
             || !self.inside_border(lp, &target)
             || self.as_player_at(lp, gi, conn, |g, lp| {
                 g.within_attack_range(&mut lp.common, &target) && !g.holds_piercing_weapon(lp)

@@ -781,16 +781,20 @@ impl crate::game::ServerGame<'_> {
         // integrated owner included (a server has no player of its own), its
         // client loaded or not (it joins the level at placeNewPlayer/respawn).
         if let Some(host) = &self.server.lan {
+            let players = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
             found.extend(
                 (host.hub.guests.iter())
-                    .filter(|g| host.hub.here(g) && !g.dead && !g.spectator())
+                    .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &players))
+                    .filter(|g| host.hub.here(g) && !g.body.death.dead && !g.spectator())
                     .filter(|g| overlaps(g.bounds(), block))
                     .map(|g| {
+                        let at = g.position();
                         (
-                            key(
-                                Vec3::new(g.position[0], g.position[1], g.position[2]),
-                                g.entity_id as u32,
-                            ),
+                            key(Vec3::new(at[0], at[1], at[2]), g.entity_id as u32),
                             Target::Guest(g.conn),
                         )
                     }),
@@ -1988,7 +1992,7 @@ impl crate::game::ServerGame<'_> {
             },
             false,
             |game, lp, _| {
-                game.mooshroom_shear_puff([at.x, at.y, at.z], height);
+                game.mooshroom_shear_puff(lp, [at.x, at.y, at.z], height);
                 let mut drops =
                     game.sequence_loot(lp, "minecraft:shearing/mooshroom", table, Some(tool));
                 game.native_use_drops(

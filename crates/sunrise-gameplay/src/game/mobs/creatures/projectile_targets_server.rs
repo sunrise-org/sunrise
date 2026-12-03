@@ -1,4 +1,4 @@
-use super::super::{commands::Target, entity::Entity as _, lan_mobs::guest_bounds};
+use super::super::{commands::Target, entity::Entity as _};
 use super::ProjWorld;
 use crate::game::server_side::minecarts_server::CartHit;
 use sunrise_core::{
@@ -178,7 +178,14 @@ impl<'r> crate::game::ServerGame<'r> {
                 .lan
                 .as_ref()
                 .and_then(|h| h.hub.guests.iter().find(|g| g.entity_id as u32 == id))
-                .and_then(|g| g.vehicle)
+                .and_then(|g| {
+                    let records = crate::game::server_side::players::ServerPlayersRef::new(
+                        &self.server.players,
+                        &lp.common.pl,
+                        &lp.pl,
+                    );
+                    sunrise_sim::lan::GuestRead::of(g, &records)?.body.vehicle
+                })
                 .or_else(|| {
                     lp.common
                         .lv
@@ -279,16 +286,26 @@ impl<'r> crate::game::ServerGame<'r> {
                 {
                     return Some(m.bounds());
                 }
+                let records = crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
                 if let Some(host) = self.server.lan.as_ref()
-                    && let Some(g) = host.hub.guests.iter().find(|g| {
-                        g.entity_id as u32 == id
-                            && host.hub.here(g)
-                            && g.loaded
-                            && !g.dead
-                            && !g.spectator()
-                    })
+                    && let Some(g) = host
+                        .hub
+                        .guests
+                        .iter()
+                        .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
+                        .find(|g| {
+                            g.entity_id as u32 == id
+                                && host.hub.here(g)
+                                && g.loaded
+                                && !g.body.death.dead
+                                && !g.spectator()
+                        })
                 {
-                    return Some(guest_bounds(g));
+                    return Some(g.bounds());
                 }
                 if let Some(c) = lp.common.lv.entities.crystals.iter().find(|c| c.id == id) {
                     return Some(c.bounds());
@@ -1072,8 +1089,18 @@ impl<'r> crate::game::ServerGame<'r> {
         if query.include_guests
             && let Some(host) = self.server.lan.as_ref()
         {
-            for g in &host.hub.guests {
-                if host.hub.here(g) && g.loaded && !g.dead && !g.spectator() {
+            let records = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            for g in host
+                .hub
+                .guests
+                .iter()
+                .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
+            {
+                if host.hub.here(&g) && g.loaded && !g.body.death.dead && !g.spectator() {
                     let who = Who::Mob(g.entity_id as u32);
                     if query
                         .arrow_friendly_fire
@@ -1081,10 +1108,11 @@ impl<'r> crate::game::ServerGame<'r> {
                     {
                         continue;
                     }
-                    let pos = Vec3::new(g.position[0], g.position[1], g.position[2]);
+                    let [x, y, z] = g.position();
+                    let pos = Vec3::new(x, y, z);
                     visit(TargetCandidate {
                         who,
-                        bounds: guest_bounds(g),
+                        bounds: g.bounds(),
                         position: pos,
                         order: TargetOrder::entity(pos, g.entity_id as u64),
                     });

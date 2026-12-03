@@ -473,12 +473,12 @@ pub(crate) mod tests {
                 );
                 let motion = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
                 game.server
-                    .lan
-                    .as_mut()
+                    .players
+                    .get_mut(key)
                     .unwrap()
-                    .hub
-                    .update_guest(20, |guest| guest.motion = Some(Box::new(motion)))
-                    .unwrap();
+                    .body_parts()
+                    .body
+                    .install(|_| Box::new(motion));
                 game.as_player(lp, 20, |game, lp| {
                     assert!(game.interact_leash(lp, 0, "minecraft:lead"));
                     assert_eq!(

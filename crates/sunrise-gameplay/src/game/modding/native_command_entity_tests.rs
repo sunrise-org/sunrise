@@ -118,12 +118,12 @@ fn set_rotation(game: &mut ServerGame<'_>, conn: u32, yaw: f32, pitch: f32) {
         .as_mut()
         .unwrap()
         .hub
-        .update_guest(conn, |guest| {
-            guest.yaw = yaw;
-            guest.pitch = pitch;
-            guest.permission = 4;
-        })
+        .update_guest(conn, |guest| guest.permission = 4)
         .unwrap();
+    super::native_guest_turn_tests::with_guest_body(game, conn, |body| {
+        *body.yaw = yaw;
+        *body.pitch = pitch;
+    });
 }
 
 /// The console and a player, forked through `as` (a player, a mob, a mob in another level)

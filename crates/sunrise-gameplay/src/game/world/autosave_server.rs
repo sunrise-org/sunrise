@@ -1,4 +1,5 @@
 use super::*;
+use sunrise_sim::lan::PlayerBodies as _;
 
 /// `computeNextAutosaveInterval`'s arithmetic: `Math.max(100, (int)(rate * 300.0F))`.
 pub fn autosave_interval(rate: f32) -> i64 {
@@ -148,9 +149,18 @@ impl crate::game::ServerGame<'_> {
                             lp,
                             g.player,
                         );
+                        let records = crate::game::server_side::players::ServerPlayersRef::new(
+                            &self.server.players,
+                            &lp.common.pl,
+                            &lp.pl,
+                        );
+                        let body = records
+                            .body_view(g.player)
+                            .expect(crate::game::lan_crafting::NO_RECORD);
                         self.server.session.0.autosaves.enqueue_with_context(
                             g,
                             player,
+                            body,
                             &self.server.world_root,
                             self.common.res.items(),
                             encode_context.as_ref(),

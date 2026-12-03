@@ -821,12 +821,10 @@ pub(crate) mod sweep_tests {
                 player.mod_fire_immune = true;
                 let mut guest = guest(1);
                 guest.loaded = true;
-                guest.position = [1.5, 100.0, 0.5];
                 guest.game_mode = 1;
                 guest.abilities.invulnerable = true;
-                guest.motion = Some(Box::new(player));
                 guest.moves.push(GuestMove {
-                    position: guest.position,
+                    position: [1.5, 100.0, 0.5],
                     delta: [1.0, 0.0, 0.0],
                     on_ground: false,
                     sneaking: false,
@@ -841,7 +839,11 @@ pub(crate) mod sweep_tests {
                         name: guest.name.as_str().into(),
                     },
                 ).unwrap();
+                let key = guest.player;
                 game.server.lan.as_mut().unwrap().hub.guests.push(guest, &mut game.server.players);
+                let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+                body.body.install(|_| Box::new(player));
+                body.seed([1.5, 100.0, 0.5]);
                 sunrise_sim::block_contact::in_level(
                     sunrise_sim::parallel::TickThread::mint(),
                     Some("minecraft:overworld"),

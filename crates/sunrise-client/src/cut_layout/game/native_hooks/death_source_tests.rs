@@ -14,6 +14,33 @@ use sunrise_sim::{
     projectiles::{Projectile, ProjectileKind},
 };
 
+fn read<'a>(
+    game: &'a sunrise_gameplay::game::ServerGame<'_>,
+    index: usize,
+) -> sunrise_sim::lan::GuestRead<'a> {
+    let host = game.server.lan.as_ref().unwrap();
+    host.hub
+        .guest_read(host.hub.guests[index].conn, &game.server.players)
+        .unwrap()
+}
+
+fn death_state(game: &sunrise_gameplay::game::ServerGame<'_>) -> (f32, u32, bool) {
+    let body = read(game, 0).body;
+    (
+        body.body.health(),
+        body.death.death_time,
+        body.death.death_canceled,
+    )
+}
+
+fn parts<'a>(
+    game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
+    index: usize,
+) -> sunrise_sim::lan::BodyParts<'a> {
+    let key = game.server.lan.as_ref().unwrap().hub.guests[index].player;
+    game.server.players.get_mut(key).unwrap().body_parts()
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::game) struct Hit {
     pub entity: u32,
@@ -443,6 +470,11 @@ pub(crate) fn cancelled_player(heal: bool) {
             let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
             game.server.players.get_mut(key).unwrap().common.inventory[0] =
                 Some(ItemStack::new("minecraft:diamond", 3));
+            {
+                let mut body = parts(game, 0);
+                body.body.set_health(0.0);
+                *body.vehicle = Some(99);
+            }
             game.server
                 .lan
                 .as_mut()
@@ -450,15 +482,13 @@ pub(crate) fn cancelled_player(heal: bool) {
                 .hub
                 .guests
                 .update(0, |guest| {
-                    guest.health = 0.0;
                     guest.loaded = true;
                     guest.load_timeout = 0;
-                    guest.vehicle = Some(99);
                 });
             game.guest_die(lp, 0, 1);
             assert_eq!(seen.lock().unwrap().deaths.len(), 1);
             assert_eq!(
-                game.server.lan.as_ref().unwrap().hub.guests[0].health,
+                read(game, 0).body.body.health(),
                 if heal { 5.0 } else { 0.0 }
             );
             let entity = game.server.lan.as_ref().unwrap().hub.guests[0].entity_id as u32;
@@ -477,21 +507,21 @@ pub(crate) fn cancelled_player(heal: bool) {
                     );
                 }
             }
-            let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-            assert_eq!(guest.health, if heal { 5.0 } else { 0.0 });
+            let guest = read(game, 0);
+            assert_eq!(guest.body.body.health(), if heal { 5.0 } else { 0.0 });
             assert_eq!(
                 game.server
                     .players
-                    .get(guest.player)
+                    .get(guest.row.player)
                     .unwrap()
                     .common
                     .inventory[0],
                 Some(ItemStack::new("minecraft:diamond", 3))
             );
             if !heal {
-                assert_eq!(guest.death_time, 20);
+                assert_eq!(guest.body.death.death_time, 20);
                 assert!(
-                    guest.vehicle.is_none(),
+                    guest.body.vehicle.is_none(),
                     "tickDeath removed the unhealed body from its vehicle"
                 );
                 let host: &dyn mod_api::Host =
@@ -501,8 +531,8 @@ pub(crate) fn cancelled_player(heal: bool) {
                     "tickDeath removed the body from entity lookup"
                 );
             } else {
-                assert!(!guest.dead);
-                assert_eq!(guest.death_time, 0);
+                assert!(!guest.body.death.dead);
+                assert_eq!(guest.body.death.death_time, 0);
             }
             assert_eq!(seen.lock().unwrap().deaths.len(), 1);
             assert!(lp.common.lv.entities.dropped.is_empty());
@@ -729,6 +759,7 @@ fn later_cancelled_player_revival_is_transactional_and_a_second_kill_drops_inven
                     let record = game.server.players.get_mut(key).unwrap();
                     record.common.inventory[0] = Some(ItemStack::new("minecraft:diamond", 3));
                     record.common.carried = Some(ItemStack::new("minecraft:diamond", 2));
+                    parts(game, 0).body.set_health(0.0);
                     game.server
                         .lan
                         .as_mut()
@@ -736,7 +767,6 @@ fn later_cancelled_player_revival_is_transactional_and_a_second_kill_drops_inven
                         .hub
                         .guests
                         .update(0, |guest| {
-                            guest.health = 0.0;
                             guest.loaded = true;
                             guest.load_timeout = 0;
                         });
@@ -753,18 +783,10 @@ fn later_cancelled_player_revival_is_transactional_and_a_second_kill_drops_inven
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                             5.0
                         ));
-                        let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                        assert_eq!(
-                            (guest.health, guest.death_time, guest.death_canceled),
-                            (5.0, 0, false)
-                        );
+                        assert_eq!(death_state(game), (5.0, 0, false));
                         ((), false)
                     });
-                    let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                    assert_eq!(
-                        (guest.health, guest.death_time, guest.death_canceled),
-                        (0.0, 1, true)
-                    );
+                    assert_eq!(death_state(game), (0.0, 1, true));
                     game.guest_die(lp, 0, 1);
                     assert_eq!(
                         seen.lock().unwrap().deaths.len(),
@@ -776,28 +798,24 @@ fn later_cancelled_player_revival_is_transactional_and_a_second_kill_drops_inven
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         5.0
                     ));
-                    let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                    assert_eq!(
-                        (guest.health, guest.death_time, guest.death_canceled),
-                        (5.0, 0, false)
-                    );
-                    assert!(!guest.motion.as_ref().unwrap().health.dead);
+                    assert_eq!(death_state(game), (5.0, 0, false));
+                    assert!(!read(game, 0).body.body.motion().unwrap().health.dead);
                     assert!(game.run_command(lp, "kill @a"));
                     game.guest_die(lp, 0, 1);
                     assert_eq!(seen.lock().unwrap().deaths.len(), 2);
-                    assert!(game.server.lan.as_ref().unwrap().hub.guests[0].dead);
+                    assert!(read(game, 0).body.death.dead);
                     // Inventory drops in die; the cursor belongs to tickDeath at the
                     // ordinary twentieth tick, not to the earlier cancelled attempt.
                     for tick in 1..20 {
                         game.level_data.game_time += 1;
                         game.tick_guests(lp);
-                        let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                        assert_eq!(guest.death_time, tick);
+                        let guest = read(game, 0);
+                        assert_eq!(guest.body.death.death_time, tick);
                         assert!(guest.body_present());
                         assert_eq!(
                             game.server
                                 .players
-                                .get(guest.player)
+                                .get(guest.row.player)
                                 .unwrap()
                                 .common
                                 .carried,
@@ -806,13 +824,13 @@ fn later_cancelled_player_revival_is_transactional_and_a_second_kill_drops_inven
                     }
                     game.level_data.game_time += 1;
                     game.tick_guests(lp);
-                    let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                    assert_eq!(guest.death_time, 20);
+                    let guest = read(game, 0);
+                    assert_eq!(guest.body.death.death_time, 20);
                     assert!(!guest.body_present());
                     assert!(
                         game.server
                             .players
-                            .get(guest.player)
+                            .get(guest.row.player)
                             .unwrap()
                             .common
                             .carried
@@ -891,6 +909,11 @@ pub(crate) fn standing_guest(
     let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
     game.server.players.get_mut(key).unwrap().common.inventory[0] =
         Some(ItemStack::new("minecraft:diamond", 3));
+    {
+        let mut body = parts(game, 0);
+        body.body.set_position(position);
+        body.body.set_health(health);
+    }
     game.server
         .lan
         .as_mut()
@@ -900,8 +923,6 @@ pub(crate) fn standing_guest(
         .update(0, |guest| {
             guest.loaded = true;
             guest.load_timeout = 0;
-            guest.position = position;
-            guest.health = health;
         });
     game.server.lan.as_ref().unwrap().hub.guests[0].entity_id as u32
 }
@@ -949,7 +970,7 @@ fn an_arrow_killed_guest_reports_the_arrow_to_living_drops() {
                     let id = standing_guest(game, lp, [6.0, 80.0, 4.5], 1.0);
                     skeleton_shot_at_guest(game, lp);
                     game.tick_projectiles(lp).unwrap();
-                    assert!(game.server.lan.as_ref().unwrap().hub.guests[0].health <= 0.0);
+                    assert!(read(game, 0).body.body.health() <= 0.0);
                     game.guest_die(lp, 0, 1);
                     let seen = seen.lock().unwrap();
                     assert_eq!(seen.deaths.len(), 1, "one death");
@@ -980,7 +1001,7 @@ fn a_guest_killed_after_a_hit_reports_generic_kill() {
                     let id = standing_guest(game, lp, [6.0, 80.0, 4.5], 20.0);
                     skeleton_shot_at_guest(game, lp);
                     game.tick_projectiles(lp).unwrap();
-                    let health = game.server.lan.as_ref().unwrap().hub.guests[0].health;
+                    let health = read(game, 0).body.body.health();
                     assert!(
                         health > 0.0 && health < 20.0,
                         "the arrow hurt the guest: {health}"

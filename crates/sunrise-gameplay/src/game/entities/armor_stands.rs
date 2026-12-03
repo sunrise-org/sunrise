@@ -1055,7 +1055,7 @@ impl crate::game::ServerGame<'_> {
             else {
                 continue;
             };
-            if self.drown_bubbles(at, v, bubbles) {
+            if self.drown_bubbles(lp, at, v, bubbles) {
                 self.lan_entity_event(
                     lp,
                     id as i32,
@@ -1648,9 +1648,9 @@ impl crate::game::ServerGame<'_> {
         if creative {
             let id = lp.common.lv.entities.armor_stands[i].core.id;
             let (width, height) = stand_box(&lp.common.lv.entities.armor_stands[i]);
-            if !self.remove_armor_stand_after(lp, id, |game, _lp| {
+            if !self.remove_armor_stand_after(lp, id, |game, lp| {
                 game.server_play_sound("minecraft:entity.armor_stand.break", at, 1.0, 1.0);
-                game.show_breaking_particles(at, f64::from(width), f64::from(height));
+                game.show_breaking_particles(lp, at, f64::from(width), f64::from(height));
             }) {
                 return false;
             }
@@ -1685,7 +1685,7 @@ impl crate::game::ServerGame<'_> {
                 ];
                 game.spawn_item(lp, stack, center, v, 10);
             }
-            game.show_breaking_particles(at, f64::from(width), f64::from(height));
+            game.show_breaking_particles(lp, at, f64::from(width), f64::from(height));
         });
         if removed {
             self.stand_game_event(lp, "minecraft:entity_die", at, by);
@@ -1695,6 +1695,7 @@ impl crate::game::ServerGame<'_> {
     /// `ArmorStand.showBreakingParticles`: ten oak plank crumbs sent via `server_level_particles`.
     pub(in crate::game::server_side) fn show_breaking_particles(
         &mut self,
+        lp: &crate::game::server_side::ServerTurn,
         at: [f64; 3],
         width: f64,
         height: f64,
@@ -1719,6 +1720,7 @@ impl crate::game::ServerGame<'_> {
             spread,
             0.05,
             10,
+            lp,
         );
     }
 }

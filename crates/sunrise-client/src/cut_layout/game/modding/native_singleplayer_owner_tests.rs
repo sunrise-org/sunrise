@@ -125,6 +125,12 @@ fn join(
         },
     )
     .unwrap();
+    game.server
+        .players
+        .get_mut(key)
+        .unwrap()
+        .body_parts()
+        .seed([3.0, 64.0, 5.0]);
     let mut guest = Guest::new(
         key,
         Joined {

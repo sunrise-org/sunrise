@@ -214,18 +214,21 @@ pub(crate) mod world_spawn_sync_tests {
                 host.hub.guests.update(0, |guest| {
                     guest.dimension = "minecraft:overworld".into();
                     guest.spawn = Some(guest_personal);
-                    guest.health = 0.0;
-                    guest.dead = true;
                     guest.loaded = true;
                 });
+                let key = host.hub.guests[0].player;
                 game.server.lan = Some(host);
+                let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+                body.body.set_health(0.0);
+                body.death.dead = true;
                 game.guest_respawn(lp, 1);
-                let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                let body = game.server.players.get(key).unwrap().body_view();
                 assert_eq!(
-                    guest.position, guest_personal,
+                    body.body.position(),
+                    guest_personal,
                     "the guest's landing stays personal"
                 );
-                assert!(!guest.dead);
+                assert!(!body.death.dead);
                 assert_eq!(lp.common.pl.spawn, Some(host_personal));
                 let sent = spawns(&rx);
                 assert_eq!(sent.len(), 2, "respawn and level info both send world data");
@@ -271,13 +274,21 @@ pub(crate) mod world_spawn_join_tests {
                 let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
                 guests.update(0, |g| {
                     g.dimension = "example:gone".into();
-                    g.position = [40.5, 70.0, -12.5];
-                    g.yaw = 135.0;
-                    g.pitch = -20.0;
                 });
+                let mut body = game
+                    .server
+                    .players
+                    .get_mut(guests[0].player)
+                    .unwrap()
+                    .body_parts();
+                body.body.set_position([40.5, 70.0, -12.5]);
+                *body.yaw = 135.0;
+                *body.pitch = -20.0;
+                let record = game.server.players.get(guests[0].player).unwrap();
                 sunrise_sim::lan::playerdata::save(
                     &guests[0],
-                    game.server.players.get(guests[0].player).unwrap().view(),
+                    record.view(),
+                    record.body_view(),
                     &game.server.world_root,
                     &Default::default(),
                 );
@@ -285,8 +296,9 @@ pub(crate) mod world_spawn_join_tests {
                 game.lan_guest_joined(lp, 12, &[], [0.5, 64.0, 0.5], None);
                 let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
                 assert_eq!(g.dimension, "minecraft:the_nether");
-                assert_eq!(g.position, [40.5, 70.0, -12.5]);
-                assert_eq!((g.yaw, g.pitch), (135.0, -20.0));
+                let body = game.server.players.get(g.player).unwrap().body_view();
+                assert_eq!(body.body.position(), [40.5, 70.0, -12.5]);
+                assert_eq!((body.yaw, body.pitch), (135.0, -20.0));
             });
         });
     }
@@ -362,6 +374,12 @@ pub(crate) mod mob_pickup_sync_tests {
             2,
         );
         guest.placed = true;
+        game.server
+            .players
+            .get_mut(key)
+            .unwrap()
+            .body_parts()
+            .seed(at);
         let server = &mut game.server;
         server
             .lan
@@ -500,6 +518,12 @@ pub(crate) mod mob_swing_sync_tests {
             2,
         );
         guest.placed = true;
+        game.server
+            .players
+            .get_mut(key)
+            .unwrap()
+            .body_parts()
+            .seed(at);
         let server = &mut game.server;
         server
             .lan

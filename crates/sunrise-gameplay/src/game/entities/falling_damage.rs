@@ -102,17 +102,23 @@ impl crate::game::ServerGame<'_> {
                     kind,
                 );
                 if let Some(host) = self.server.lan.as_ref() {
+                    let players = crate::game::server_side::players::ServerPlayersRef::new(
+                        &self.server.players,
+                        &lp.common.pl,
+                        &lp.pl,
+                    );
                     let conns = host
                         .hub
                         .guests
                         .iter()
+                        .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &players))
                         .filter(|g| {
                             host.hub.here(g)
                                 && g.loaded
-                                && !g.dead
+                                && !g.body.death.dead
                                 && !g.creative()
                                 && !g.spectator()
-                                && bounds.intersects(super::lan_mobs::guest_bounds(g))
+                                && bounds.intersects(g.bounds())
                         })
                         .map(|g| g.conn)
                         .collect::<Vec<_>>();

@@ -148,6 +148,6 @@ pub fn omen_of(
 }
 
 /// A guest's bounding box, by its pose (`Avatar.POSES`).
-pub fn guest_bounds(g: &sunrise_sim::lan::guest::Guest) -> Aabb {
+pub fn guest_bounds(g: sunrise_sim::lan::GuestRead<'_>) -> Aabb {
     g.bounds()
 }

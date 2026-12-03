@@ -1,6 +1,27 @@
 #![cfg(any(test, feature = "parity-fixtures"))]
+/// Gives guest `conn`'s record `body`, replacing the one it has.
+fn put_body(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    conn: u32,
+    body: sunrise_sim::motion::PlayerMotion,
+) {
+    let host = game.server.lan.as_ref().unwrap();
+    let mut parts = game
+        .server
+        .players
+        .by_conn_mut(host, conn)
+        .unwrap()
+        .body_parts();
+    if let Some(old) = parts.body.motion_mut() {
+        *old = body;
+    } else {
+        parts.body.install(|_| Box::new(body));
+    }
+}
+
 #[cfg(any(test, feature = "parity-fixtures"))]
 pub(crate) mod arrow_hit_sound_tests {
+    use super::put_body;
     use std::fmt::Write as _;
     use std::path::PathBuf;
     use std::sync::{Arc, atomic::AtomicUsize, mpsc};
@@ -150,11 +171,9 @@ pub(crate) mod arrow_hit_sound_tests {
                     .as_mut()
                     .unwrap()
                     .hub
-                    .update_guest(victim, |g| {
-                        g.motion = Some(Box::new(body));
-                        g.load_timeout = 0;
-                    })
+                    .update_guest(victim, |g| g.load_timeout = 0)
                     .unwrap();
+                put_body(game, victim, body);
                 assert!(game.ui.rules.set("pvp", Value::Bool(case.pvp)));
                 game.as_player(lp, victim, |g, lp| {
                     g.set_game_mode(lp, GameMode::Creative);
@@ -169,15 +188,15 @@ pub(crate) mod arrow_hit_sound_tests {
                 for rx in &receivers {
                     while rx.try_recv().is_ok() {}
                 }
+                let host = game.server.lan.as_ref().unwrap();
                 let health_before = game
                     .server
-                    .lan
-                    .as_ref()
+                    .players
+                    .by_conn(host, victim)
                     .unwrap()
-                    .hub
-                    .guest(victim)
-                    .unwrap()
-                    .health;
+                    .body_view()
+                    .body
+                    .health();
                 let mut arrow = Projectile::new(
                     ProjectileKind::Arrow {
                         base_damage: 2.0,
@@ -204,15 +223,15 @@ pub(crate) mod arrow_hit_sound_tests {
                 };
                 game.projectile_hits_player(lp, &arrow, hit, Victim::Guest(victim))
                     .unwrap();
+                let host = game.server.lan.as_ref().unwrap();
                 let health_after = game
                     .server
-                    .lan
-                    .as_ref()
+                    .players
+                    .by_conn(host, victim)
                     .unwrap()
-                    .hub
-                    .guest(victim)
-                    .unwrap()
-                    .health;
+                    .body_view()
+                    .body
+                    .health();
                 for g in &game.server.lan.as_ref().unwrap().hub.guests {
                     g.sender.flush();
                 }
@@ -255,6 +274,7 @@ pub(crate) mod arrow_hit_sound_tests {
 
 #[cfg(test)]
 mod tests {
+    use super::put_body;
     use sunrise_command::args::GameMode;
     use sunrise_core::geometry::{Aabb, Vec3};
     use sunrise_game_data::gamerules::Value;
@@ -317,11 +337,11 @@ mod tests {
             .unwrap()
             .hub
             .update_guest(conn, |g| {
-                g.motion = Some(Box::new(body));
                 g.load_timeout = 0;
                 g.loaded = true;
             })
             .unwrap();
+        put_body(game, conn, body);
         game.as_player(lp, conn, |g, lp| {
             g.set_game_mode(lp, GameMode::Creative);
             g.set_game_mode(lp, GameMode::Survival);
@@ -371,10 +391,9 @@ mod tests {
                     ));
                     let bystander_health = lp.common.lv.entities.mobs[0].health;
                     assert!(game.pvp_land(lp, Victim::Guest(13), &strike).is_some());
-                    let victim = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
                     // CombatRules.getDamageAfterAbsorb: full diamond blocks 0.75 of a 5-point
                     // hit; Breach IV subtracts 0.60 from that fraction, leaving 4.25 damage.
-                    assert_eq!(victim.health, 15.75);
+                    assert_eq!(guest_health(game, 13), 15.75);
                     assert_eq!(lp.common.lv.entities.mobs[0].health, bystander_health);
                 });
             });
@@ -424,8 +443,10 @@ mod tests {
                         Victim::Guest(13),
                     )
                     .unwrap();
-                    let victim = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
-                    assert!(victim.health < 20.0, "the arrow did not hurt the guest");
+                    assert!(
+                        guest_health(game, 13) < 20.0,
+                        "the arrow did not hurt the guest"
+                    );
                     let host = lp.common.pl.player.as_ref().unwrap();
                     assert_eq!(host.entity_id, 77);
                     assert!(
@@ -437,13 +458,21 @@ mod tests {
         });
     }
 
+    fn guest_health(game: &sunrise_gameplay::game::ServerGame<'_>, conn: u32) -> f32 {
+        let host = game.server.lan.as_ref().unwrap();
+        let record = game.server.players.by_conn(host, conn).unwrap();
+        record.body_view().body.health()
+    }
+
     fn health(game: &sunrise_gameplay::game::ServerGame<'_>, conn: u32) -> f32 {
         let host = game.server.lan.as_ref().unwrap();
-        host.hub
-            .guest(conn)
+        game.server
+            .players
+            .by_conn(host, conn)
             .unwrap()
-            .motion
-            .as_ref()
+            .body_view()
+            .body
+            .motion()
             .unwrap()
             .health
             .health()

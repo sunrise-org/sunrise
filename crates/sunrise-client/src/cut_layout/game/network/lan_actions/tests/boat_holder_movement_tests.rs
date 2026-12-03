@@ -17,18 +17,24 @@ pub(in crate::game) struct Snapshot {
     pub(in crate::game) pitch: f32,
     pub(in crate::game) hand: Option<ItemStack>,
 }
+pub(in crate::game) fn guest_read<'a>(
+    g: &'a sunrise_gameplay::game::ServerGame<'_>,
+) -> sunrise_sim::lan::GuestRead<'a> {
+    let h = g.server.lan.as_ref().unwrap();
+    h.hub.guest_read(1, &g.server.players).unwrap()
+}
 pub(in crate::game) fn snapshot(g: &sunrise_gameplay::game::ServerGame<'_>) -> Snapshot {
     let h = g.server.lan.as_ref().unwrap();
-    let p = &h.hub.guests[0];
+    let p = guest_read(g);
     Snapshot {
-        known: p.known_movement,
-        previous: p.previous_position,
-        position: p.position,
+        known: p.body.known_movement.components(),
+        previous: p.body.presence.previous_position,
+        position: p.body.body.position(),
         moved: p.position_this_tick,
         using: g.server.players.by_conn(h, 1).and_then(|p| p.common.using),
-        yaw: p.yaw,
-        pitch: p.pitch,
-        hand: g.server.players.get(p.player).unwrap().common.inventory[0].clone(),
+        yaw: p.body.yaw,
+        pitch: p.body.pitch,
+        hand: g.server.players.get(p.row.player).unwrap().common.inventory[0].clone(),
     }
 }
 pub(in crate::game) fn group(
@@ -54,10 +60,7 @@ pub(in crate::game) fn group(
     assert!(before.hand.is_none(), "original lead was consumed");
     assert!(before.using.is_none());
 
-    let (yaw, pitch) = (
-        g.server.lan.as_ref().unwrap().hub.guests[0].yaw,
-        g.server.lan.as_ref().unwrap().hub.guests[0].pitch,
-    );
+    let (yaw, pitch) = (guest_read(g).body.yaw, guest_read(g).body.pitch);
     g.lan_guest_packet(
         lp,
         1,
@@ -122,10 +125,7 @@ pub(in crate::game) fn walk_stop(assert_trajectory: bool) {
                 ],
                 tick + 1,
             );
-            assert_eq!(
-                g.server.lan.as_ref().unwrap().hub.guests[0].position,
-                [x, 100.0, 0.5]
-            );
+            assert_eq!(guest_read(g).body.body.position(), [x, 100.0, 0.5]);
             g.tick_boats(lp);
         }
         for tick in 1..=10 {
@@ -135,10 +135,7 @@ pub(in crate::game) fn walk_stop(assert_trajectory: bool) {
                 vec![S::ClientTickEnd(sunrise_protocol::packets::Empty)],
                 31 + tick,
             );
-            assert_eq!(
-                g.server.lan.as_ref().unwrap().hub.guests[0].known_movement,
-                [0.; 3]
-            );
+            assert_eq!(guest_read(g).body.known_movement.components(), [0.; 3]);
             g.tick_boats(lp);
         }
         assert!(lp.common.lv.entities.boats[0].leash.is_some());

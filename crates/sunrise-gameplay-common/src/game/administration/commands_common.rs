@@ -759,6 +759,18 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
         crate::game::side_ops::player::SideOps::side_command_guest(self.side_state(), conn)
     }
 
+    /// The guest `conn`'s row with its record's items and body.
+    fn command_guest_read<'l>(
+        &'l self,
+        lp: &'l crate::game::Turn<Self::TurnSide>,
+        conn: u32,
+    ) -> Option<sunrise_sim::lan::GuestRead<'l>>
+    where
+        '__sg: 'l,
+    {
+        crate::game::side_ops::player::SideOps::side_command_guest_view(self.side_state(), lp, conn)
+    }
+
     /// `Entity.getYRot` and `getXRot`: the entity's angles, not the direction its model faces.
     fn target_rotation(&self, lp: &crate::game::Turn<Self::TurnSide>, t: Target) -> [f32; 2] {
         use crate::game::entity::{EntityProjection, with_common_entity_projection};
@@ -774,8 +786,8 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
         match t {
             Target::Player => [lp.common.pl.yaw, lp.common.pl.pitch],
             Target::Guest(conn) => self
-                .command_guest(conn)
-                .and_then(EntityProjection::projected_rotation)
+                .command_guest_read(lp, conn)
+                .and_then(|guest| guest.projected_rotation())
                 .unwrap_or([0.0; 2]),
             Target::Painting(id) => lp
                 .common

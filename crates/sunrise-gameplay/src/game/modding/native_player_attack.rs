@@ -26,7 +26,7 @@ impl ServerGame<'_> {
         Some(match read {
             PlayerRead::Acting { .. } => return self.attack_strength_scale_at(lp, partial),
             PlayerRead::Guest(guest) => {
-                let (ticks, speed) = self.guest_attack_charge(guest.row)?;
+                let (ticks, speed) = self.guest_attack_charge(guest)?;
                 ((ticks as f32 + partial) / delay(speed)).clamp(0.0, 1.0)
             }
         })
@@ -40,7 +40,7 @@ impl ServerGame<'_> {
     ) -> Option<f32> {
         Some(delay(match self.player_handle_read(lp, player)? {
             PlayerRead::Acting { .. } => self.main_hand_attack_speed(lp),
-            PlayerRead::Guest(guest) => self.guest_attack_charge(guest.row)?.1,
+            PlayerRead::Guest(guest) => self.guest_attack_charge(guest)?.1,
         }))
     }
 
@@ -56,7 +56,7 @@ impl ServerGame<'_> {
         }
         Some(match self.player_handle_read(lp, player)? {
             PlayerRead::Acting { .. } => lp.pl.attack_ticks,
-            PlayerRead::Guest(guest) => self.guest_attack_charge(guest.row)?.0,
+            PlayerRead::Guest(guest) => self.guest_attack_charge(guest)?.0,
         })
     }
 
@@ -134,7 +134,7 @@ impl ServerGame<'_> {
 
     /// A guest between turns: its attack ticker and its attack speed with the main-hand item of
     /// its last tick.
-    fn guest_attack_charge(&self, guest: &sunrise_sim::lan::guest::Guest) -> Option<(i32, f64)> {
+    fn guest_attack_charge(&self, guest: sunrise_sim::lan::GuestRead<'_>) -> Option<(i32, f64)> {
         let host = self.server.lan.as_ref()?;
         let (ticks, item) = self
             .server
@@ -150,12 +150,13 @@ impl ServerGame<'_> {
 /// modifiers.
 fn guest_attack_speed(
     game: &crate::game::ServerGame<'_>,
-    guest: &sunrise_sim::lan::guest::Guest,
+    guest: sunrise_sim::lan::GuestRead<'_>,
     item: Option<&str>,
 ) -> f64 {
     let base = guest
-        .motion
-        .as_ref()
+        .body
+        .body
+        .motion()
         .and_then(|player| {
             let key = player.attributes.key("minecraft:attack_speed")?;
             let handle = player.attributes.lookup(Some(&key))?;
@@ -251,10 +252,11 @@ pub(in crate::game) mod tests {
                 let mut sword = ItemStack::new("minecraft:diamond_sword", 1);
                 sword.enchant("minecraft:knockback", 2);
                 sword.enchant("minecraft:fire_aspect", 1);
-                let host = game.server.lan.as_mut().unwrap();
+                let host = game.server.lan.as_ref().unwrap();
                 let key = host.hub.guest(conn).unwrap().player;
-                host.hub.update_guest(conn, |g| g.on_ground = false);
-                let record = game.server.players.get_mut(key).unwrap().parts();
+                let record = game.server.players.get_mut(key).unwrap();
+                record.body_parts().body.set_on_ground(false);
+                let record = record.parts();
                 let slot = *record.selected;
                 record.items.inventory[slot] = Some(sword);
                 game.as_player(lp, conn, |g, lp| {

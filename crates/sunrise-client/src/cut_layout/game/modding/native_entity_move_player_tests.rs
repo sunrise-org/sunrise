@@ -129,6 +129,12 @@ fn a_cancelled_player_packet_sends_the_guest_a_correction() {
             guest.dimension = "minecraft:overworld".into();
             let server = &mut game.server;
             server
+                .players
+                .get_mut(key)
+                .unwrap()
+                .body_parts()
+                .seed([0.5, 100.0, 0.5]);
+            server
                 .lan
                 .as_mut()
                 .unwrap()
@@ -138,7 +144,14 @@ fn a_cancelled_player_packet_sends_the_guest_a_correction() {
             game.sync_tick_chunks(lp);
             game.server.ticked_entities_through = game.server.next_entity;
             // The guest walks two blocks east; the listener cancels every move.
-            let before = game.server.lan.as_ref().unwrap().hub.guests[0].position;
+            let before = game
+                .server
+                .players
+                .get(key)
+                .unwrap()
+                .body_view()
+                .body
+                .position();
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.inbox.push_back(InboxItem::Packet(
                     S::MovePlayerPos(sunrise_protocol::packets::play::MovePlayerPos {
@@ -156,7 +169,14 @@ fn a_cancelled_player_packet_sends_the_guest_a_correction() {
             // The cancelled move left the guest where it was, and the correction
             // (a teleport the client must acknowledge) is pending.
             assert_eq!(
-                g.position, before,
+                game.server
+                    .players
+                    .get(key)
+                    .unwrap()
+                    .body_view()
+                    .body
+                    .position(),
+                before,
                 "the cancelled packet did not move the guest"
             );
             assert!(
@@ -295,9 +315,12 @@ fn a_cancelled_vehicle_packet_sends_the_guest_a_correction() {
             guest.dimension = "minecraft:overworld".into();
             // Seated as the driver (the first seat, `vehicle_order` 1), its
             // client the one that drives the boat.
-            (guest.vehicle, guest.vehicle_order) = (Some(boat), 1);
             guest.vehicle_good = Some([start.x, start.y, start.z]);
             let server = &mut game.server;
+            let mut body = server.players.get_mut(key).unwrap().body_parts();
+            body.seed([start.x, start.y, start.z]);
+            *body.vehicle = Some(boat);
+            body.presence.vehicle_order = 1;
             server
                 .lan
                 .as_mut()

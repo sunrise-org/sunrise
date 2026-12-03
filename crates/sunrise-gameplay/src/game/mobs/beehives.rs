@@ -491,12 +491,18 @@ impl crate::game::ServerGame<'_> {
             players.push(None);
         }
         if let Some(host) = self.server.lan.as_ref() {
+            let records = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
             players.extend(
                 host.hub
                     .guests
                     .iter()
-                    .filter(|g| host.hub.here(g) && g.loaded && !g.dead && !g.is_fake())
-                    .filter(|g| super::lan_mobs::guest_bounds(g).intersects(area))
+                    .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
+                    .filter(|g| host.hub.here(g) && g.loaded && !g.body.death.dead && !g.is_fake())
+                    .filter(|g| g.bounds().intersects(area))
                     .map(|g| Some(g.conn)),
             );
         }

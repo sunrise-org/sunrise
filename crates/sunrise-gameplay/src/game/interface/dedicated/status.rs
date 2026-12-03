@@ -167,12 +167,18 @@ impl ServerGame<'_> {
             let i = ((samples.len() as f64 * q) as usize).min(samples.len().saturating_sub(1));
             samples.get(i).copied().map_or(0.0, millis)
         };
+        let records = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         let (players, max_players) = self.server.lan.as_ref().map_or((Vec::new(), 0), |h| {
             let players = h
                 .hub
                 .guests
                 .iter()
                 .filter(|g| g.participates_online())
+                .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
                 .map(|g| {
                     let mut status = player_status(
                         &g.name,
@@ -180,7 +186,7 @@ impl ServerGame<'_> {
                         g.ip_address(),
                         g.latency.load(Ordering::Relaxed),
                         &g.dimension,
-                        g.position,
+                        g.position(),
                     );
                     // Charged bytes held for transmission, including packet bookkeeping.
                     status["pending_send_bytes"] = json!(g.sender.pending.load(Ordering::Relaxed));

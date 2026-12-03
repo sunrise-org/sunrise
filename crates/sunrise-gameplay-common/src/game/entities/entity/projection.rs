@@ -21,7 +21,7 @@ use crate::leash_knot::Knot;
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_sim::{
     entities::{ArmorStand, Cushion, ExperienceOrb, ItemEntity, ItemFrame, Painting},
-    lan::guest::Guest,
+    lan::GuestRead,
     mobs::Mob,
     motion::PlayerMotion,
     projectiles::Projectile,
@@ -336,14 +336,15 @@ impl EntityProjection for PlayerMotion {
     }
 }
 
-impl EntityProjection for Guest {
+impl EntityProjection for GuestRead<'_> {
     #[inline(always)]
     fn projected_position(&self) -> Vec3 {
-        Vec3::new(self.position[0], self.position[1], self.position[2])
+        let [x, y, z] = self.position();
+        Vec3::new(x, y, z)
     }
     #[inline(always)]
     fn projected_rotation(&self) -> Option<[f32; 2]> {
-        Some([self.yaw, self.pitch])
+        Some([self.body.yaw, self.body.pitch])
     }
     #[inline(always)]
     fn projected_bounds(&self) -> Option<Aabb> {
@@ -1121,20 +1122,27 @@ mod tests {
 
     #[test]
     fn guest_projection_matches_body() {
-        let (mut guest, _rx) =
+        let (guest, _rx) =
             crate::game::server_side::server_travel::credits_respawn_tests::placed_guest(
                 217,
                 crate::game::Dim::Overworld,
                 [11.0, 64.0, -12.0],
             );
-        guest.yaw = 170.0;
-        guest.pitch = 15.0;
-        assert_eq!(
-            guest.projected_position(),
-            Vec3::new(guest.position[0], guest.position[1], guest.position[2])
-        );
-        assert_eq!(guest.projected_rotation(), Some([guest.yaw, guest.pitch]));
-        assert_eq!(guest.projected_bounds(), Some(guest.bounds()));
+        let mut record = sunrise_sim::lan::TestRecord::new();
+        {
+            let mut body = record.body_parts();
+            body.seed([11.0, 64.0, -12.0]);
+            *body.yaw = 170.0;
+            *body.pitch = 15.0;
+        }
+        let read = GuestRead {
+            row: &guest,
+            player: record.view(),
+            body: record.body_view(),
+        };
+        assert_eq!(read.projected_position(), Vec3::new(11.0, 64.0, -12.0));
+        assert_eq!(read.projected_rotation(), Some([170.0, 15.0]));
+        assert_eq!(read.projected_bounds(), Some(read.bounds()));
     }
 
     #[test]

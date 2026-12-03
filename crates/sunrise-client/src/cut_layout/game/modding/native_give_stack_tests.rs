@@ -278,13 +278,22 @@ fn a_dead_player_is_given_nothing() {
             }
             .server_players()[1];
             let rock = api_item(game, lp, r#"{id:"minecraft:stone",count:3}"#).unwrap();
-            game.server
+            let key = game
+                .server
                 .lan
-                .as_mut()
+                .as_ref()
                 .unwrap()
                 .hub
-                .guests
-                .update_connection(13, |g| g.dead = true);
+                .guest(13)
+                .unwrap()
+                .player;
+            game.server
+                .players
+                .get_mut(key)
+                .unwrap()
+                .body_parts()
+                .death
+                .dead = true;
             let before = lp.common.lv.entities.dropped.len();
             assert_eq!(
                 b.give_stack(&mut ServerAt { g: game, lp }, rock),

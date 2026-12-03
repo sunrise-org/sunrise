@@ -19,9 +19,11 @@ mod tests {
 
     fn guest_boxes(game: &sunrise_gameplay::game::ServerGame<'_>, conn: u32) -> usize {
         let host = game.server.lan.as_ref().unwrap();
-        host.hub
-            .guest(conn)
-            .unwrap()
+        let key = host.hub.guest(conn).unwrap().player;
+        let record = game.server.players.get(key).unwrap();
+        record
+            .body_view()
+            .presence
             .collision_exclusions
             .boxes()
             .len()
@@ -66,9 +68,19 @@ mod tests {
                     Ok(())
                 );
                 assert_eq!(guest_boxes(game, 12), 65);
-                let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
-                assert!(guest.collision_exclusions.spares(BlockPos::new(2, 64, 5)));
-                assert!(!guest.collision_exclusions.spares(BlockPos::new(2, 66, 5)));
+                let key = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(12)
+                    .unwrap()
+                    .player;
+                let record = game.server.players.get(key).unwrap();
+                let exclusions = &record.body_view().presence.collision_exclusions;
+                assert!(exclusions.spares(BlockPos::new(2, 64, 5)));
+                assert!(!exclusions.spares(BlockPos::new(2, 66, 5)));
                 assert_eq!(
                     entity.set_collision_exclusions(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },

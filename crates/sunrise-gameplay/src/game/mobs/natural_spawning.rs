@@ -1726,15 +1726,24 @@ impl<'a> crate::game::ServerGame<'a> {
         &'b self,
         lp: &'b crate::game::server_side::ServerTurn,
     ) -> impl Iterator<Item = LevelPlayer> + 'b {
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         self.local_level_player(lp)
             .into_iter()
-            .chain(self.level_guests(lp).map(|g| LevelPlayer {
-                uuid: g.uuid,
-                position: Vec3::new(g.position[0], g.position[1], g.position[2]),
-                bounds: super::lan_mobs::guest_bounds(g),
-                alive: !g.dead,
-                creative: g.creative(),
-                spectator: g.spectator(),
+            .chain(self.level_guests(lp).filter_map(move |g| {
+                let g = sunrise_sim::lan::GuestRead::of(g, &players)?;
+                let [x, y, z] = g.position();
+                Some(LevelPlayer {
+                    uuid: g.uuid,
+                    position: Vec3::new(x, y, z),
+                    bounds: g.bounds(),
+                    alive: !g.body.death.dead,
+                    creative: g.creative(),
+                    spectator: g.spectator(),
+                })
             }))
     }
     fn local_level_player(&self, lp: &crate::game::server_side::ServerTurn) -> Option<LevelPlayer> {
@@ -1813,9 +1822,17 @@ impl<'a> crate::game::ServerGame<'a> {
         {
             return true;
         }
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         self.level_guests(lp).any(|g| {
-            let [px, py, pz] = g.position;
-            !g.dead
+            let Some(g) = sunrise_sim::lan::GuestRead::of(g, &players) else {
+                return false;
+            };
+            let [px, py, pz] = g.position();
+            !g.body.death.dead
                 && !g.spectator()
                 && (range < 0.0
                     || (px - x).powi(2) + (py - y).powi(2) + (pz - z).powi(2) < range * range)

@@ -8,6 +8,16 @@ use sunrise_level::chunk::Chunk;
 use sunrise_protocol::packets::play::{self, Serverbound as S};
 use sunrise_sim::lan::menu::Slots;
 
+fn give_body(game: &mut crate::game::ServerGame<'_>, motion: sunrise_sim::motion::PlayerMotion) {
+    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+    let at = [motion.position.x, motion.position.y, motion.position.z];
+    let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+    body.body.take();
+    body.seed(at);
+    body.body.install(|_| Box::new(motion));
+    body.body.settle(sunrise_sim::lan::HealthApply::Always);
+}
+
 const MENUS_CASE: &str = "SUNRISE_LIVE_BLOCK_REACH_MENUS_CASE";
 const MENUS_TEST: &str = "game::server_side::lan_actions_server::packets::live_block_reach_tests::issue_6828_menus_follow_the_live_block_range";
 const PICK_CASE: &str = "SUNRISE_LIVE_BLOCK_REACH_PICK_CASE";
@@ -55,23 +65,26 @@ fn issue_6828_menus_follow_the_live_block_range() {
         let motion = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
             g.dimension = "minecraft:overworld".into();
-            g.position = [0.5, 64.0, 0.5];
-            g.motion = Some(Box::new(motion));
         });
+        give_body(game, motion);
         let set_range = |game: &mut crate::game::ServerGame<'_>, amount: f64| {
-            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.motion
-                    .as_mut()
-                    .unwrap()
-                    .set_modifier(
-                        "minecraft:block_interaction_range",
-                        "sunrise:test",
-                        amount,
-                        "add_value",
-                        true,
-                    )
-                    .unwrap();
-            });
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+            game.server
+                .players
+                .get_mut(key)
+                .unwrap()
+                .body_parts()
+                .body
+                .motion_mut()
+                .unwrap()
+                .set_modifier(
+                    "minecraft:block_interaction_range",
+                    "sunrise:test",
+                    amount,
+                    "add_value",
+                    true,
+                )
+                .unwrap();
         };
         let open_chest = |game: &mut crate::game::ServerGame<'_>,
                           lp: &mut crate::game::server_side::ServerTurn| {
@@ -278,10 +291,9 @@ fn issue_6828_pick_accepts_the_strict_boundary() {
                 true,
             )
             .unwrap();
+        give_body(game, motion);
         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
             g.dimension = "minecraft:overworld".into();
-            g.position = [eye_x, 64.0, 0.5];
-            g.motion = Some(Box::new(motion));
             g.game_mode = sunrise_sim::lan::guest::CREATIVE;
         });
         game.lan_guest_packet(

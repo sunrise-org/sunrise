@@ -827,6 +827,7 @@ pub(crate) mod builtin_component_delivery_tests {
             guest.placed = true;
             guest.loaded = true;
             guest.permission = 2;
+            game.server.players.get_mut(guest_key).unwrap().body_parts().seed([8.5, 200.0, 8.5]);
             game.server.players.get_mut(guest_key).unwrap().common.selected = 1;
             game.server.lan.as_mut().unwrap().hub.guests.push(guest, &mut game.server.players);
             let clock = game.level_data.game_time;
@@ -955,28 +956,16 @@ pub(crate) mod builtin_component_delivery_tests {
                     game.server.lan.as_ref().unwrap().hub.guest(2).unwrap().uuid,
                     283
                 );
-                assert_eq!(
-                    game.server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .hub
-                        .guest(2)
-                        .unwrap()
-                        .health,
-                    20.0
-                );
-                assert_eq!(
-                    game.server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .hub
-                        .guest(2)
-                        .unwrap()
-                        .position,
-                    [8.5, 200.0, 8.5]
-                );
+                let read = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest_read(2, &game.server.players)
+                    .unwrap();
+                assert_eq!(read.body.body.health(), 20.0);
+                assert_eq!(read.position(), [8.5, 200.0, 8.5]);
                 assert_eq!(game.level_data.game_time, clock);
             }
             assert!(

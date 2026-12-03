@@ -22,15 +22,23 @@ impl mod_api::Hooks for Log {
     }
 }
 
-/// A loaded guest at `x` in chunk row z = 0 with 100 ticks of luck. `guest`
-/// gives connection `conn` the UUID `conn + 122`.
-pub(crate) fn placed(conn: u32, x: f64, game_mode: i32) -> sunrise_sim::lan::guest::Guest {
+/// A loaded guest with 100 ticks of luck, UUID `conn + 122`; `seed_at` stands its record.
+pub(crate) fn placed(conn: u32, game_mode: i32) -> sunrise_sim::lan::guest::Guest {
     let mut g = guest(conn);
     g.loaded = true;
-    g.position = [x, 64.0, 8.5];
     g.game_mode = game_mode;
     g.effects.add(EffectInstance::new("luck", 100, 0));
     g
+}
+
+/// Puts the record of connection `conn` at `x` in chunk row z = 0.
+pub(crate) fn seed_at(game: &mut sunrise_gameplay::game::ServerGame<'_>, conn: u32, x: f64) {
+    game.server
+        .players
+        .by_conn_mut(game.server.lan.as_ref().unwrap(), conn)
+        .unwrap()
+        .body_parts()
+        .seed([x, 64.0, 8.5]);
 }
 
 pub(crate) fn luck_left(game: &sunrise_gameplay::game::ServerGame<'_>) -> Vec<i32> {
@@ -84,15 +92,18 @@ fn a_spectator_touching_an_unloaded_chunk_skips_its_tick_and_its_hooks() {
                 assert!(!lp.common.lv.world.chunks.contains_key(&(1, 0)));
                 // Box half-width 0.3, inflated by 1: x 7.2..9.8 stays in chunk 0,
                 // while x 14.2..16.8 (Mth.ceil 17) reaches chunk 1.
-                let survivor = placed(1, 8.5, 0);
-                let watcher = placed(2, 8.5, SPECTATOR);
-                let edge = placed(3, 15.5, SPECTATOR);
+                let survivor = placed(1, 0);
+                let watcher = placed(2, SPECTATOR);
+                let edge = placed(3, SPECTATOR);
                 // A survival player touching the same unloaded chunk still ticks.
-                let survivor_at_edge = placed(4, 15.5, 0);
+                let survivor_at_edge = placed(4, 0);
                 for guest in [survivor, watcher, edge, survivor_at_edge] {
                     crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(
                         game, guest,
                     );
+                }
+                for (conn, x) in [(1, 8.5), (2, 8.5), (3, 15.5), (4, 15.5)] {
+                    seed_at(game, conn, x);
                 }
                 for conn in 1..=4 {
                     game.server
@@ -169,15 +180,9 @@ fn a_dead_spectator_touching_an_unloaded_chunk_does_not_tick_its_death() {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let dead = |conn, x| {
-                    let mut g = placed(conn, x, SPECTATOR);
-                    g.health = 0.0;
-                    g.dead = true;
-                    g
-                };
-                let mut first = dead(1, 8.5);
-                let mut second = dead(2, 15.5);
-                for g in [&mut first, &mut second] {
+                let mut first = placed(1, SPECTATOR);
+                let mut second = placed(2, SPECTATOR);
+                for (g, x) in [(&mut first, 8.5), (&mut second, 15.5)] {
                     g.player = sunrise_sim::lan::PlayerSlab::allocate(
                         &mut game.server.players,
                         sunrise_sim::lan::ActorIdentity {
@@ -189,6 +194,10 @@ fn a_dead_spectator_touching_an_unloaded_chunk_does_not_tick_its_death() {
                         },
                     )
                     .unwrap();
+                    let mut body = game.server.players.get_mut(g.player).unwrap().body_parts();
+                    body.seed([x, 64.0, 8.5]);
+                    body.body.set_health(0.0);
+                    body.death.dead = true;
                 }
                 let server = &mut game.server;
                 server
@@ -200,7 +209,19 @@ fn a_dead_spectator_touching_an_unloaded_chunk_does_not_tick_its_death() {
                     .extend([first, second], &mut server.players);
                 let death_times = |game: &sunrise_gameplay::game::ServerGame<'_>| -> Vec<u32> {
                     let host = game.server.lan.as_ref().unwrap();
-                    host.hub.guests.iter().map(|g| g.death_time).collect()
+                    host.hub
+                        .guests
+                        .iter()
+                        .map(|g| {
+                            game.server
+                                .players
+                                .get(g.player)
+                                .unwrap()
+                                .body_view()
+                                .death
+                                .death_time
+                        })
+                        .collect()
                 };
 
                 game.tick_guests(lp);
@@ -242,14 +263,18 @@ fn guest_body_projects_spectator_flags_on_init_and_hub_mode_change() {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let spectator = placed(1, 8.5, SPECTATOR);
-                let switcher = placed(2, 8.5, 0);
-                assert!(spectator.motion.is_none());
-                assert!(switcher.motion.is_none());
+                let spectator = placed(1, SPECTATOR);
+                let switcher = placed(2, 0);
                 for guest in [spectator, switcher] {
                     crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(
                         game, guest,
                     );
+                }
+                for conn in [1, 2] {
+                    seed_at(game, conn, 8.5);
+                    let host = game.server.lan.as_ref().unwrap();
+                    let record = game.server.players.by_conn(host, conn).unwrap();
+                    assert!(record.body_view().body.motion().is_none());
                 }
 
                 // Initialized from a spectator join without priming motion flags by hand.
@@ -257,8 +282,9 @@ fn guest_body_projects_spectator_flags_on_init_and_hub_mode_change() {
                     let p = lp.common.pl.player.as_ref().unwrap();
                     assert!(p.spectator && p.local_spectator);
                 });
-                let g1 = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-                let m1 = g1.motion.as_ref().unwrap();
+                let host = game.server.lan.as_ref().unwrap();
+                let record = game.server.players.by_conn(host, 1).unwrap();
+                let m1 = record.body_view().body.motion().unwrap();
                 assert!(m1.spectator && m1.local_spectator);
 
                 // Switcher initializes as survival, then hub switches it to spectator and back.
@@ -273,6 +299,7 @@ fn guest_body_projects_spectator_flags_on_init_and_hub_mode_change() {
                     SPECTATOR,
                     world,
                     Some(collision),
+                    &mut game.server.players,
                 );
                 game.as_player(lp, 2, |_g, lp| {
                     let p = lp.common.pl.player.as_ref().unwrap();
@@ -280,12 +307,13 @@ fn guest_body_projects_spectator_flags_on_init_and_hub_mode_change() {
                 });
                 let world = &lp.common.lv.world;
                 let collision = game.collision;
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .set_game_mode(2, 0, world, Some(collision));
+                game.server.lan.as_mut().unwrap().hub.set_game_mode(
+                    2,
+                    0,
+                    world,
+                    Some(collision),
+                    &mut game.server.players,
+                );
                 game.as_player(lp, 2, |_g, lp| {
                     let p = lp.common.pl.player.as_ref().unwrap();
                     assert!(!p.spectator && !p.local_spectator);

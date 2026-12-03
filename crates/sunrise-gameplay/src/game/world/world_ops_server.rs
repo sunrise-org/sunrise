@@ -1,8 +1,11 @@
 //! Server-side implementations of `side_ops::world` and server-only world/save/control helpers.
 use super::*;
+use crate::game::lan_crafting::NO_RECORD;
 use crate::game::native_hooks::fire;
+use crate::game::server_side::players::ServerPlayers;
 use serde_json::{Value, json};
 use sunrise_gameplay_common::game::transactions::LevelKey;
+use sunrise_sim::lan::PlayerBodies as _;
 
 impl crate::game::ServerGame<'_> {
     #[inline(always)]
@@ -37,7 +40,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         self.flush_spill(lp);
         if self.server.lan.is_some() {
-            self.flush_lan_particles();
+            self.flush_lan_particles(lp);
             self.flush_native_sounds(lp);
         }
     }
@@ -435,6 +438,7 @@ impl crate::game::ServerGame<'_> {
     /// (0..=9, anything else takes it away), for every player within 64 blocks.
     pub(in crate::game) fn server_destroy_block_progress(
         &mut self,
+        lp: &crate::game::server_side::ServerTurn,
         breaker: i32,
         pos: [i32; 3],
         progress: i32,
@@ -455,6 +459,11 @@ impl crate::game::ServerGame<'_> {
                     },
                 ),
                 None,
+                &crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                ),
             );
         }
     }
@@ -656,16 +665,19 @@ impl crate::game::ServerGame<'_> {
         if let Some(p) = lp.common.pl.player.as_mut() {
             players.push(drain("host", &mut p.hurt_log, &mut p.attack_log));
         }
-        if let Some(host) = self.server.lan.as_mut() {
-            host.hub.guests.update_all(|g| {
-                let name = g.name.clone();
-                if let Some(m) = g.motion.as_mut() {
-                    players.push(drain(&name, &mut m.hurt_log, &mut m.attack_log));
-                } else if let Some((mut hurts, mut attacks)) = g.logs_kept.take() {
+        let acting = lp.pl.lan_acting;
+        if let Some(host) = self.server.lan.as_ref() {
+            let mut records =
+                ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+            for g in host.hub.guests.iter().filter(|g| acting != Some(g.conn)) {
+                let mut body = records.body_parts(g.player).expect(NO_RECORD);
+                if let Some(m) = body.body.motion_mut() {
+                    players.push(drain(&g.name, &mut m.hurt_log, &mut m.attack_log));
+                } else if let Some((mut hurts, mut attacks)) = body.carry.logs_kept.take() {
                     // Dead, not yet respawned: what its last body logged.
-                    players.push(drain(&name, &mut hurts, &mut attacks));
+                    players.push(drain(&g.name, &mut hurts, &mut attacks));
                 }
-            });
+            }
         }
         json!({ "ok": true, "players": players })
     }

@@ -1,6 +1,9 @@
 //! Player bodies as owned objects: an exact identity per body, the old body that a listener still holds
 //! across a respawn, and the listener's own link to its current body.
-use super::guest::{Guest, GuestKind};
+use super::{
+    BodyPartsRef,
+    guest::{Guest, GuestKind},
+};
 use crate::{fast_hash::FxHashMap, join_seq::JoinSeq};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -54,10 +57,10 @@ pub struct BodyPose {
 }
 
 impl BodyPose {
-    pub fn of(body: &Guest) -> Self {
+    pub fn of(body: BodyPartsRef<'_>) -> Self {
         Self {
-            position: body.position,
-            previous_position: body.previous_position,
+            position: body.body.position(),
+            previous_position: body.presence.previous_position,
             yaw: body.yaw,
             pitch: body.pitch,
         }
@@ -112,12 +115,9 @@ impl BodyDirectory {
     }
 
     /// Takes the body in `row` out of its level: the listener keeps it and the row starts a fresh body.
-    pub(super) fn retain(&mut self, row: &mut Guest) -> PlayerBodyId {
+    pub(super) fn retain(&mut self, row: &mut Guest, pose: BodyPose) -> PlayerBodyId {
         let id = PlayerBodyId::of(row);
-        self.retained.push(RetainedBody {
-            id,
-            pose: BodyPose::of(row),
-        });
+        self.retained.push(RetainedBody { id, pose });
         row.body = BodySeq::next();
         id
     }

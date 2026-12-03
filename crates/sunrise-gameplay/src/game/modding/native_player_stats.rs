@@ -38,8 +38,9 @@ impl crate::game::ServerGame<'_> {
                     return None;
                 };
                 self.outer_depth(guest.conn)?;
-                (guest.uuid == player.uuid())
-                    .then_some(Some(&self.server.players.get(guest.player)?.common.stats))
+                (guest.uuid == player.uuid()).then_some(Some(
+                    &self.server.players.get(guest.row.player)?.common.stats,
+                ))
             }
         }
     }
@@ -97,11 +98,11 @@ impl crate::game::ServerGame<'_> {
                 };
                 self.outer_depth(guest.conn)?;
                 if guest.uuid != player.uuid()
-                    || !self.server.players.get(guest.player)?.common.adv_loaded
+                    || !self.server.players.get(guest.row.player)?.common.adv_loaded
                 {
                     return None;
                 }
-                Some(&guest.advancements)
+                Some(&guest.row.advancements)
             }
         }
     }
@@ -311,7 +312,7 @@ impl crate::game::ServerGame<'_> {
         match self.player_handle_read(lp, player) {
             None => false,
             Some(PlayerRead::Acting { .. }) => true,
-            Some(PlayerRead::Guest(g)) => !g.dead,
+            Some(PlayerRead::Guest(g)) => !g.body.death.dead,
         }
     }
 

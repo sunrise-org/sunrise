@@ -34,12 +34,16 @@ fn glide(hand: usize, creative: bool, components: Option<&str>) -> u32 {
                     .hub
                     .update_guest(12, |g| {
                         g.game_mode = if creative { 1 } else { 0 };
-                        g.on_ground = false;
-                        g.fall_flying = true;
-                        g.motion = Some(Box::new(body));
                         g.player
                     })
                     .unwrap();
+                {
+                    let mut parts = game.server.players.get_mut(key).unwrap().body_parts();
+                    parts.body.take();
+                    parts.body.install(|_| Box::new(body));
+                    parts.body.set_on_ground(false);
+                    parts.body.set_fall_flying(true);
+                }
                 let common = &mut game.server.players.get_mut(key).unwrap().common;
                 common.armor = Default::default();
                 if elytra {

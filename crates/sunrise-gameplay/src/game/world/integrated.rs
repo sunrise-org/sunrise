@@ -929,8 +929,17 @@ impl crate::game::ServerGame<'_> {
                 .find(|g| g.uuid == owner)
                 .map(|g| g.conn)
         {
-            host.hub
-                .set_game_mode(conn, mode, &lp.common.lv.world, Some(self.common.collision));
+            host.hub.set_game_mode(
+                conn,
+                mode,
+                &lp.common.lv.world,
+                Some(self.common.collision),
+                &mut crate::game::server_side::players::ServerPlayers::new(
+                    &mut self.server.players,
+                    &mut lp.common.pl,
+                    &mut lp.pl,
+                ),
+            );
         }
     }
     /// `IntegratedServer.setWorldAllowCommands`: the owner is an operator

@@ -6,7 +6,7 @@
 #[path = "menu/backing.rs"]
 mod backing;
 use super::{
-    GuestView, PlayerParts,
+    GuestRead, GuestView, PlayerParts,
     guest::{Guest, LiveGuestView},
 };
 use crate::menu::linked::{linked_stacks, shown};
@@ -273,7 +273,7 @@ impl Menu {
     /// block passes `None` even if its opener supplied a screen position.
     /// Vanilla menu types, vehicles and menus without an answering part are
     /// not asked. A menu whose backing block entities are gone closes without asking.
-    pub fn still_valid(&self, context: &LoopContext, world: &World, guest: GuestView<'_>) -> bool {
+    pub fn still_valid(&self, context: &LoopContext, world: &World, guest: GuestRead<'_>) -> bool {
         self.still_valid_for(context, world, &LiveGuestView::from_guest(guest))
     }
 
@@ -4766,7 +4766,8 @@ pub(crate) mod tests {
             .expect("the ender chest's entity");
         let context = crate::test_resources::server_loop_context();
         let mut g = guest();
-        let rec = TestRecord::new();
+        let mut rec = TestRecord::new();
+        rec.body_parts().seed([0.0, 64.0, 0.0]);
         g.menu = Some(Menu {
             window: 1,
             active_chest: Some(generation),
@@ -4795,9 +4796,10 @@ pub(crate) mod tests {
         assert!(menu.still_valid(
             context,
             &world,
-            GuestView {
+            GuestRead {
                 row: &g,
-                player: rec.view()
+                player: rec.view(),
+                body: rec.body_view(),
             }
         ));
         // Broken: the menu closes, as `activeChest.stillValid` does.
@@ -4805,9 +4807,10 @@ pub(crate) mod tests {
         assert!(!menu.still_valid(
             context,
             &world,
-            GuestView {
+            GuestRead {
                 row: &g,
-                player: rec.view()
+                player: rec.view(),
+                body: rec.body_view(),
             }
         ));
         // Replaced at the same position: a new entity, so still invalid.
@@ -4817,9 +4820,10 @@ pub(crate) mod tests {
         assert!(!menu.still_valid(
             context,
             &world,
-            GuestView {
+            GuestRead {
                 row: &g,
-                player: rec.view()
+                player: rec.view(),
+                body: rec.body_view(),
             }
         ));
         // A blockless ender chest stays valid without a block entity.
@@ -4829,9 +4833,10 @@ pub(crate) mod tests {
         assert!(blockless.still_valid(
             context,
             &world,
-            GuestView {
+            GuestRead {
                 row: &g,
-                player: rec.view()
+                player: rec.view(),
+                body: rec.body_view(),
             }
         ));
     }

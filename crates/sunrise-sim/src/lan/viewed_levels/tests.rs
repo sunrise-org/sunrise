@@ -3,7 +3,7 @@
 use super::areas::{ChunkArea, ChunkAreaMode, ChunkAreaRefusal, ChunkCap, ViewedCaps};
 use super::view::LINGER;
 use crate::lan::{
-    Out, TestSlab,
+    Out, PlayerBodies, TestSlab,
     data::SyncData,
     guest::Guest,
     hub::{Hub, HubConfig, TickCtx},
@@ -34,6 +34,13 @@ impl std::ops::Deref for Rig {
 impl std::ops::DerefMut for Rig {
     fn deref_mut(&mut self) -> &mut Hub {
         &mut self.hub
+    }
+}
+
+impl Rig {
+    fn set_position(&mut self, index: usize, at: [f64; 3]) {
+        let key = self.hub.guests[index].player;
+        self.slab.body_parts(key).unwrap().body.set_position(at);
     }
 }
 
@@ -118,7 +125,7 @@ fn hub_answered(uuids: &[u128], answer: Answer) -> (Rig, Vec<Receiver<Out>>) {
         let mut sender = crate::lan::PlayerSender::new(tx, std::sync::Arc::default());
         sender.viewed_levels = answer;
         let mut g = Guest::new(
-            slab.alloc(),
+            slab.alloc_at([0.5, 64.0, 0.5]),
             crate::lan::Joined {
                 conn: uuid as u32,
                 uuid,
@@ -484,7 +491,7 @@ fn an_area_is_not_a_player() {
     let g = &hub.guests[0];
     assert!(g.views_level("minecraft:overworld"));
     assert!(!hub.here(g) && !hub.watches(g) && !g.placed_in("minecraft:overworld"));
-    assert_eq!(hub.loading_chunks(|_| true).count(), 0);
+    assert_eq!(hub.hub.loading_chunks(|_| true, &hub.slab).count(), 0);
     assert_eq!(
         hub.viewed_tickets("minecraft:overworld"),
         vec![crate::ticket_levels::ViewedTicket {
@@ -955,10 +962,8 @@ fn wrapped_entities(got: &[Got], kind: i32) -> Vec<i32> {
 fn a_respawned_player_is_removed_from_a_view_and_added_again() {
     let (mut hub, rx) = hub_with(&[1, 2], 2);
     hub.set_viewed_areas(1, "test:portal", nether(1)).unwrap();
-    hub.guests.update(1, |g| {
-        g.dimension = NETHER.into();
-        g.position = [8.5, 64.0, 8.5];
-    });
+    hub.guests.update(1, |g| g.dimension = NETHER.into());
+    hub.set_position(1, [8.5, 64.0, 8.5]);
     hub.set_dimension(NETHER);
     let mut world = lit_columns(1);
     for _ in 0..2 {
@@ -1044,9 +1049,25 @@ fn a_viewed_sound_reaches_a_viewer_holding_its_chunk_within_its_distance() {
     }
     // Chunk (3, 0): 3 chunks, 48 blocks, from the centre of 1's square; 2 chunks from 2's.
     let at = [56.5, 64.0, 8.25];
-    hub.sound("minecraft:block.anvil.land", at, 1.0, 1.25, 4, None);
+    hub.hub.sound(
+        "minecraft:block.anvil.land",
+        at,
+        1.0,
+        1.25,
+        4,
+        None,
+        &hub.slab,
+    );
     assert_eq!(got(&rx[0]), [], "48 blocks is past 16 + 16");
-    hub.sound("minecraft:block.anvil.land", at, 2.0, 1.25, 4, None);
+    hub.hub.sound(
+        "minecraft:block.anvil.land",
+        at,
+        2.0,
+        1.25,
+        4,
+        None,
+        &hub.slab,
+    );
     let sent = got(&rx[0]);
     assert!(sent.iter().all(|g| !matches!(g, Got::Plain(_))), "{sent:?}");
     let sounds = wrapped_sounds(&sent);
@@ -1062,7 +1083,7 @@ fn a_viewed_sound_reaches_a_viewer_holding_its_chunk_within_its_distance() {
     assert_eq!(got(&rx[1]), [], "2 does not hold chunk (3, 0)");
     assert_eq!(got(&rx[2]), [], "3 answered revision 2");
     // A sound bound to an entity the view does not track is not sent to it.
-    hub.captured_sound(
+    hub.hub.captured_sound(
         &sunrise_game_data::sound_source::ServerSound {
             event: "minecraft:entity.goat.ram_impact".into(),
             position: [8.5, 64.0, 8.5],
@@ -1074,6 +1095,7 @@ fn a_viewed_sound_reaches_a_viewer_holding_its_chunk_within_its_distance() {
             seed: None,
         },
         None,
+        &hub.slab,
     );
     assert_eq!(got(&rx[0]), []);
 }
@@ -1706,7 +1728,7 @@ fn an_own_level_area_past_the_view_reaches_a_revision_5_client() {
     assert!(!hub.guests[1].tracks_chunk(OVERWORLD, (300, 0)));
 
     // The view moves two chunks east: what left it is forgotten, the area's columns are not.
-    hub.guests.update(0, |g| g.position = [40.5, 64.0, 0.5]);
+    hub.set_position(0, [40.5, 64.0, 0.5]);
     hub.ticks = 11;
     run_level(&mut hub, &mut world);
     let moved = got_own(&rx[0]);

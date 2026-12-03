@@ -228,9 +228,7 @@ fn scoped_host_resolves_other_real_players_from_the_game() {
                     10,
                 );
                 guest.placed = true;
-                if id == 13 {
-                    guest.vehicle = Some(9002);
-                    guest.vehicle_order = 0;
+                let body = (id == 13).then(|| {
                     let mut body = sunrise_sim::motion::PlayerMotion::new(
                         game.motion,
                         Vec3::new(f64::from(id), 64.0, 5.0),
@@ -244,9 +242,16 @@ fn scoped_host_resolves_other_real_players_from_the_game() {
                         true,
                     )
                     .unwrap();
-                    guest.motion = Some(Box::new(body));
-                }
+                    body
+                });
                 let server = &mut game.server;
+                let mut parts = server.players.get_mut(key).unwrap().body_parts();
+                parts.seed([f64::from(id), 64.0, 5.0]);
+                if let Some(body) = body {
+                    *parts.vehicle = Some(9002);
+                    parts.presence.vehicle_order = 0;
+                    parts.body.install(|_| Box::new(body));
+                }
                 server
                     .lan
                     .as_mut()
@@ -642,8 +647,22 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
                     385.0,
                 ),
             );
-            let hub = &mut game.server.lan.as_mut().unwrap().hub;
-            hub.update_guest(12, |g| g.vehicle = Some(51)).unwrap();
+            let key = game
+                .server
+                .lan
+                .as_ref()
+                .unwrap()
+                .hub
+                .guest(12)
+                .unwrap()
+                .player;
+            *game
+                .server
+                .players
+                .get_mut(key)
+                .unwrap()
+                .body_parts()
+                .vehicle = Some(51);
             game.guest_vehicle_tick(lp, 12);
             assert_eq!(
                 guest.body_yaw(&sunrise_gameplay::game::server_side::ServerAtRef {

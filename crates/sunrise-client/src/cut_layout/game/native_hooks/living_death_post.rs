@@ -252,14 +252,12 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::living_
                     game.server.players.get_mut(key).unwrap().common.inventory[0] =
                         Some(sunrise_items::items::ItemStack::new("minecraft:stone", 1));
                     game.server
-                        .lan
-                        .as_mut()
+                        .players
+                        .get_mut(key)
                         .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| {
-                            guest.health = 0.0;
-                        });
+                        .body_parts()
+                        .body
+                        .set_health(0.0);
                     let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
                     let (id, uuid) = (guest.entity_id as u32, guest.uuid);
 

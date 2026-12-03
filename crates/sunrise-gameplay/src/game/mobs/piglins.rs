@@ -593,12 +593,19 @@ impl ServerGame<'_> {
             .as_ref()
             .filter(|p| !p.health.dead_or_dying() && !self.common.spectator(&lp.common))
             .map(|p| [p.position.x, p.position.y, p.position.z]);
-        let guests = self.server.lan.iter().flat_map(|h| {
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
+        let players = &players;
+        let guests = self.server.lan.iter().flat_map(move |h| {
             h.hub
                 .guests
                 .iter()
-                .filter(|g| h.hub.here(g) && g.loaded && !g.dead && !g.spectator())
-                .map(|g| g.position)
+                .filter_map(move |g| sunrise_sim::lan::GuestRead::of(g, players))
+                .filter(move |g| h.hub.here(g) && g.loaded && !g.body.death.dead && !g.spectator())
+                .map(|g| g.position())
         });
         let d = |p: &[f64; 3]| at.distance_squared(Vec3::new(p[0], p[1], p[2]));
         let target = host
@@ -645,10 +652,24 @@ impl ServerGame<'_> {
             }
         }
         if let Some(h) = self.server.lan.as_ref() {
+            let players = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
             for g in &h.hub.guests {
-                if h.hub.here(g) && g.loaded && !g.dead && !g.spectator() && g.game_mode != 1 {
-                    let eye = [g.position[0], g.position[1] + 1.62, g.position[2]];
-                    let pos = Vec3::new(g.position[0], g.position[1], g.position[2]);
+                let Some(g) = sunrise_sim::lan::GuestRead::of(g, &players) else {
+                    continue;
+                };
+                if h.hub.here(&g)
+                    && g.loaded
+                    && !g.body.death.dead
+                    && !g.spectator()
+                    && g.game_mode != 1
+                {
+                    let at = g.position();
+                    let eye = [at[0], at[1] + 1.62, at[2]];
+                    let pos = Vec3::new(at[0], at[1], at[2]);
                     let d2 = m.distance_sqr(pos);
                     if d2 <= range * range
                         && self.can_see(lp, m.center(), eye)

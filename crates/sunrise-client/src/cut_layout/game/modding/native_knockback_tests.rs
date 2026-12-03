@@ -483,17 +483,26 @@ fn a_guest_blow_on_a_guest_names_the_attacker_and_the_sword() {
                 let mut victim =
                     sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(3.0, 64.0, 5.0));
                 victim.entity_id = 13;
-                game.server
+                let victim_key = game
+                    .server
                     .lan
                     .as_mut()
                     .unwrap()
                     .hub
                     .update_guest(13, |victim_guest| {
-                        victim_guest.motion = Some(Box::new(victim));
                         // The guest has finished loading in.
                         victim_guest.load_timeout = 0;
+                        victim_guest.player
                     })
                     .unwrap();
+                let mut victim_body = game
+                    .server
+                    .players
+                    .get_mut(victim_key)
+                    .unwrap()
+                    .body_parts();
+                victim_body.body.take();
+                victim_body.body.install(|_| Box::new(victim));
                 // A fresh body is a creative one: change the mode away and back so the survival
                 // abilities apply to it.
                 game.as_player(lp, 13, |g, lp| {

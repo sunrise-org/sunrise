@@ -195,7 +195,13 @@ impl ServerGame<'_> {
                 hub.guest(lp.pl.lan_acting?)?;
                 lp.common.pl.player.as_ref()?
             }
-            Target::Guest(conn) => hub.guest(conn)?.motion.as_deref()?,
+            Target::Guest(conn) => self
+                .server
+                .players
+                .get(hub.guest(conn)?.player)?
+                .body_view()
+                .body
+                .motion()?,
             _ => return None,
         };
         let mut random = player.random.clone();
@@ -528,11 +534,11 @@ impl ServerGame<'_> {
             // (`player_can_use_portal`, #943).
             Target::Player => Some(self.common.player_can_use_portal(&lp.common)),
             Target::Guest(conn) => {
-                let g = self.command_guest(conn)?;
-                let p = g.motion.as_deref()?;
+                let g = self.command_guest_read(lp, conn)?;
+                let p = g.body.body.motion()?;
                 Some(
                     self.common
-                        .can_use_portal_of(p, g.vehicle.is_some(), g.sleeping),
+                        .can_use_portal_of(p, g.body.vehicle.is_some(), g.sleeping),
                 )
             }
             Target::Mob(id) => {
@@ -705,17 +711,9 @@ impl ServerGame<'_> {
                         .as_mut()?
                         .set_health(health, false)
                         .ok()?;
-                    if revived
-                        && let Some(conn) = lp.pl.lan_acting
-                        && let Some(host) = g.server.lan.as_mut()
-                        && let Some(gi) =
-                            host.hub.guests.iter().position(|guest| guest.conn == conn)
-                        && host.hub.guests[gi].death_canceled
-                    {
-                        host.hub.guests.update(gi, |guest| {
-                            guest.death_canceled = false;
-                            guest.death_time = 0;
-                        });
+                    if revived && lp.pl.lan_acting.is_some() && lp.pl.death.death_canceled {
+                        lp.pl.death.death_canceled = false;
+                        lp.pl.death.death_time = 0;
                         lp.common.pl.player.as_mut()?.health.dead = false;
                     }
                     Some(())
@@ -921,10 +919,10 @@ impl ServerGame<'_> {
         match self.native_living_target(lp, living)? {
             Target::Player => lp.common.pl.player.as_ref()?.health.last_hurt_mob,
             Target::Guest(conn) => {
-                let guest = self.command_guest(conn)?;
-                match &guest.motion {
+                let guest = self.command_guest_read(lp, conn)?;
+                match guest.body.body.motion() {
                     Some(body) => body.health.last_hurt_mob,
-                    None => guest.carried_last_hurt_mob,
+                    None => guest.body.carry.carried_last_hurt_mob,
                 }
             }
             Target::Mob(id) => {

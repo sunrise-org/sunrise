@@ -114,13 +114,24 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 if let Some(host) = self.server.lan.as_ref() {
-                    for g in host.hub.guests.iter().filter(|g| {
-                        host.hub.here(g)
-                            && g.loaded
-                            && !g.dead
-                            && !g.spectator()
-                            && g.vehicle != Some(c.core.id)
-                    }) {
+                    let records = crate::game::server_side::players::ServerPlayersRef::new(
+                        &self.server.players,
+                        &lp.common.pl,
+                        &lp.pl,
+                    );
+                    for g in host
+                        .hub
+                        .guests
+                        .iter()
+                        .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
+                        .filter(|g| {
+                            host.hub.here(g)
+                                && g.loaded
+                                && !g.body.death.dead
+                                && !g.spectator()
+                                && g.body.vehicle != Some(c.core.id)
+                        })
+                    {
                         let p = player(g.bounds());
                         if solids.accepts(&p, || None) {
                             each(&p, None);

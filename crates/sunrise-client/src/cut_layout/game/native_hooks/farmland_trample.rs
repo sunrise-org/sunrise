@@ -311,15 +311,8 @@ pub(crate) mod tests {
                         // A real client has reported that it loaded the level.
                         // Otherwise ServerPlayer.isInvulnerableTo refuses fall damage.
                         player.load_timeout = 0;
-                        player.sneaking = sneaking;
                         let start = [1.5, LANDING_Y + 0.25, 1.5];
-                        player.place(start);
                         player.first_good = start;
-                        let mut body =
-                            PlayerMotion::new(game.motion, Vec3::new(start[0], start[1], start[2]));
-                        body.fall_distance = 6.0;
-                        player.motion = Some(Box::new(body));
-                        let health = player.health;
                         player.inbox.push_back(InboxItem::Packet(
                             S::MovePlayerPos(play::MovePlayerPos {
                                 x: 1.5,
@@ -349,6 +342,20 @@ pub(crate) mod tests {
                             },
                         )
                         .unwrap();
+                        let motion = game.motion;
+                        let mut parts = game
+                            .server
+                            .players
+                            .get_mut(player.player)
+                            .unwrap()
+                            .body_parts();
+                        parts.presence.sneaking = sneaking;
+                        player.place(&mut parts, start);
+                        let mut body =
+                            PlayerMotion::new(motion, Vec3::new(start[0], start[1], start[2]));
+                        body.fall_distance = 6.0;
+                        parts.body.install(|_| Box::new(body));
+                        let health = parts.view().body.health();
                         game.server
                             .lan
                             .as_mut()
@@ -402,14 +409,24 @@ pub(crate) mod tests {
                     let drops = lp.common.lv.entities.dropped.len();
                     if player {
                         game.tick_lan_packets(lp);
-                        let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
+                        let guest = game
+                            .server
+                            .lan
+                            .as_ref()
+                            .unwrap()
+                            .hub
+                            .guest_read(1, &game.server.players)
+                            .unwrap();
                         assert_eq!(
                             guest.moves.len(),
                             usize::from(!converted),
                             "only a committed lift discards the saved landing travel"
                         );
                         if matches!(later, Some(S::PlayerInput(_))) {
-                            assert!(!guest.sneaking, "the later release still runs");
+                            assert!(
+                                !guest.body.presence.sneaking,
+                                "the later release still runs"
+                            );
                         }
                         if matches!(later, Some(S::MovePlayerPos(_))) {
                             // ServerPlayer.teleportRelative lifts the player onto dirt. A
@@ -436,8 +453,15 @@ pub(crate) mod tests {
                         );
                     }
                     let (landing_y, health) = if player {
-                        let g = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-                        (g.position[1], g.health)
+                        let g = game
+                            .server
+                            .lan
+                            .as_ref()
+                            .unwrap()
+                            .hub
+                            .guest_read(1, &game.server.players)
+                            .unwrap();
+                        (g.body.body.position()[1], g.body.body.health())
                     } else {
                         let m = game.mob_object(&lp.common, LANDING).unwrap();
                         (m.core.position.y, m.health)

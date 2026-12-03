@@ -73,12 +73,20 @@ pub(crate) mod tests {
                     .as_mut()
                     .unwrap()
                     .hub
-                    .update_guest(12, |g| {
-                        g.dimension = dimension;
-                        g.vehicle = Some(vehicle);
-                        g.vehicle_order = order;
-                    })
+                    .update_guest(12, |g| g.dimension = dimension)
                     .unwrap();
+                let key = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(12)
+                    .unwrap()
+                    .player;
+                let body = game.server.players.get_mut(key).unwrap().body_parts();
+                *body.vehicle = Some(vehicle);
+                body.presence.vehicle_order = order;
                 let mut pig = Mob::new(rider, pig, Vec3::ZERO, 0.0);
                 pig.extra.mount = Some(vehicle);
                 lp.common.lv.entities.mobs.push(pig);
@@ -129,12 +137,20 @@ pub(crate) mod tests {
                     .as_mut()
                     .unwrap()
                     .hub
-                    .update_guest(12, |g| {
-                        g.dimension = dimension;
-                        g.vehicle = Some(vehicle);
-                        g.vehicle_order = order;
-                    })
+                    .update_guest(12, |g| g.dimension = dimension)
                     .unwrap();
+                let key = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(12)
+                    .unwrap()
+                    .player;
+                let body = game.server.players.get_mut(key).unwrap().body_parts();
+                *body.vehicle = Some(vehicle);
+                body.presence.vehicle_order = order;
                 let mut pig = Mob::new(rider, pig, Vec3::ZERO, 0.0);
                 pig.extra.mount = Some(vehicle);
                 lp.common.lv.entities.mobs.push(pig);

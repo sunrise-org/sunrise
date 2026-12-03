@@ -1168,6 +1168,12 @@ pub mod tests {
             },
         )
         .unwrap();
+        game.server
+            .players
+            .get_mut(guest.player)
+            .unwrap()
+            .body_parts()
+            .seed([3.0, 64.0, 5.0]);
         let window =
             guest.next_menu_window(&mut game.server.players.get_mut(guest.player).unwrap().parts());
         let lan = game.server.lan.as_mut().unwrap();

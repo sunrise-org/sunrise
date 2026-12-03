@@ -671,7 +671,8 @@ fn a_predicted_collider_shove_passes_the_server_move_check() {
                         guest.awaiting_teleport, None,
                         "the normal movement check did not correct it"
                     );
-                    assert_eq!(guest.position, to);
+                    let record = game.server.players.get(guest.player).unwrap();
+                    assert_eq!(record.body_view().body.position(), to);
                 });
             });
         },

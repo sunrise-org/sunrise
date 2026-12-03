@@ -143,13 +143,22 @@ fn scenario(interruption: Interruption) {
                     0.0,
                 ),
             );
-            game.server
+            let key = game
+                .server
                 .lan
-                .as_mut()
+                .as_ref()
                 .unwrap()
                 .hub
-                .update_guest(12, |guest| guest.vehicle = Some(boat))
-                .unwrap();
+                .guest(12)
+                .unwrap()
+                .player;
+            *game
+                .server
+                .players
+                .get_mut(key)
+                .unwrap()
+                .body_parts()
+                .vehicle = Some(boat);
 
             let panic = catch_unwind(AssertUnwindSafe(|| {
                 if matches!(interruption, Interruption::Nested) {

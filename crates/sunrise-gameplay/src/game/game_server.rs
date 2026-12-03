@@ -1024,20 +1024,26 @@ impl crate::game::ServerGame<'_> {
             .into_iter()
             .collect();
         if let Some(host) = self.server.lan.as_ref() {
+            let records = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
             followed.extend(
                 host.hub
                     .guests
                     .iter()
+                    .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
                     .filter(|g| {
                         g.placed
                             && g.participates_in_player_simulation()
                             && g.loaded
-                            && !g.dead
-                            && g.health > 0.0
+                            && !g.body.death.dead
+                            && g.body.body.health() > 0.0
                     })
                     .filter(|g| !g.spectator())
                     .map(|g| {
-                        let p = g.position;
+                        let p = g.position();
                         (
                             p,
                             [p[0], p[1] + g.eye_height() / 2.0, p[2]],
@@ -1371,6 +1377,11 @@ impl crate::game::ServerGame<'_> {
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::SPECTATORS_GENERATE_CHUNKS);
+        let records = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         let mut players: Vec<((i32, i32), bool)> =
             self.server.lan.as_ref().map_or_else(Vec::new, |h| {
                 h.hub
@@ -1378,6 +1389,7 @@ impl crate::game::ServerGame<'_> {
                     .iter()
                     .filter(|g| h.hub.here(g))
                     .filter(|g| !g.is_fake()) // fake players hold small forced tickets below
+                    .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
                     .map(|g| (g.ticket_chunk(), g.spectator()))
                     .collect()
             });
@@ -2383,7 +2395,12 @@ impl crate::game::ServerGame<'_> {
         {
             // The live turn may have changed its bed since entry.
             host.hub.guests.update(i, |guest| guest.bed = Some(head));
-            host.hub.wake(i, wake_immediately);
+            let mut records = crate::game::server_side::players::ServerPlayers::new(
+                &mut self.server.players,
+                &mut lp.common.pl,
+                &mut lp.pl,
+            );
+            host.hub.wake(i, wake_immediately, &mut records);
             // This live body applies the stand-up pose below, not the later
             // wake_woken_guests pass over stored guest bodies.
             host.hub.guests.update(i, |guest| guest.woke_from = None);
@@ -2592,12 +2609,23 @@ impl crate::game::ServerGame<'_> {
                     (b.min_position().components(), b.max_position().components())
                 })
                 .collect();
-            let guest_boxes = self.lan_block_trigger_boxes();
+            let guest_boxes = self.lan_block_trigger_boxes(
+                &crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                ),
+            );
             let building_player_boxes = lp
                 .pl
                 .lan_acting
                 .is_some()
                 .then(|| lp.pl.lan_building_boxes.0.boxes(lp.common.lv.dim()));
+            let records = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
             let fire_players: Vec<[f64; 3]> = lp
                 .common
                 .pl
@@ -2610,7 +2638,8 @@ impl crate::game::ServerGame<'_> {
                         .guests
                         .simulation_iter()
                         .filter(|g| h.hub.here(g) && !g.spectator())
-                        .map(|g| g.position)
+                        .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
+                        .map(|g| g.position())
                 }))
                 .collect();
             let mut trigger_hooks: Vec<(Aabb, bool)> = lp
@@ -2620,7 +2649,7 @@ impl crate::game::ServerGame<'_> {
                 .iter()
                 .map(|h| (h.bounds(), h.applies_block_effects()))
                 .collect();
-            self.lan_hook_triggers(&mut trigger_hooks);
+            self.lan_hook_triggers(&mut trigger_hooks, &records);
             // EntityType.LIGHTNING_BOLT: 0 x 0.
             let trigger_extras: Vec<Aabb> = lp
                 .common

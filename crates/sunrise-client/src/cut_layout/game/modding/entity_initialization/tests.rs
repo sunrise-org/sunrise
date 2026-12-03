@@ -588,13 +588,14 @@ fn server_players_initialize_on_join_and_new_respawn_but_not_rebind() {
                     calls.lock().unwrap().as_slice(),
                     &[(false, Holder::Player(12))]
                 );
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                 game.server
-                    .lan
-                    .as_mut()
+                    .players
+                    .get_mut(key)
                     .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| guest.dead = true);
+                    .body_parts()
+                    .death
+                    .dead = true;
                 game.guest_respawn(lp, 12);
                 assert_eq!(
                     value_key.get(
@@ -892,12 +893,22 @@ fn player_construction_precedes_disk_load_and_clone() {
                     let source = if death { Dim::Overworld } else { Dim::End };
                     game.enter_level(lp, source).unwrap();
                     let host = game.server.lan.as_mut().unwrap();
-                    host.hub.update_guest(12, |guest| {
-                        guest.dimension = source.id().to_owned();
-                        guest.spawn = Some([3.5, 64.0, 5.5]);
-                        guest.dead = death;
-                    });
+                    let key = host
+                        .hub
+                        .update_guest(12, |guest| {
+                            guest.dimension = source.id().to_owned();
+                            guest.spawn = Some([3.5, 64.0, 5.5]);
+                            guest.player
+                        })
+                        .unwrap();
                     host.hub.update_guest(12, |guest| guest.won_game = !death);
+                    game.server
+                        .players
+                        .get_mut(key)
+                        .unwrap()
+                        .body_parts()
+                        .death
+                        .dead = death;
                     game.guest_respawn(lp, 12);
                     assert_eq!(
                         notices.lock().unwrap().as_slice(),

@@ -12,12 +12,13 @@ pub(crate) mod tests {
         use sunrise_gameplay_common::game::minecarts::{CartKind, Minecart};
         use sunrise_sim::mobs::Mob;
         fn fake_fall<'a>(game: &'a mut sunrise_gameplay::game::ServerGame<'_>) -> &'a mut f64 {
-            let host = game.server.lan.as_mut().unwrap();
+            let server = &mut game.server;
+            let host = server.lan.as_mut().unwrap();
             let conn = host.hub.guests.iter().find(|g| g.uuid == 2).unwrap().conn;
             &mut host
                 .hub
                 .guests
-                .motion_mut(conn)
+                .motion_mut(conn, &mut server.players)
                 .expect("a fake has a motion")
                 .fall_distance
         }

@@ -60,7 +60,6 @@ pub mod fake_action_tests {
         };
         let (fake, real) = (conn(2), conn(1));
         host.hub.guests.update_all(|g| {
-            g.position = [0.5, 64.0, 0.5];
             g.game_mode = mode;
             g.abilities.update_for_mode(mode);
         });
@@ -70,12 +69,25 @@ pub mod fake_action_tests {
                 .server
                 .players
                 .get_mut(key)
-                .expect("a listed guest has a record at rest")
-                .parts();
+                .expect("a listed guest has a record at rest");
+            record.body_parts().body.set_position([0.5, 64.0, 0.5]);
+            let record = record.parts();
             let slot = *record.selected;
             record.items.inventory[slot] = item.map(|i| ItemStack::new(i, 1));
         }
         (player, fake, real)
+    }
+    /// `edit` on the body of every guest at rest.
+    #[cfg(test)]
+    pub(in crate::game) fn each_body(
+        game: &mut crate::game::ServerGame<'_>,
+        mut edit: impl FnMut(&mut sunrise_sim::lan::BodyParts<'_>),
+    ) {
+        let host = game.server.lan.as_ref().unwrap();
+        let keys: Vec<_> = host.hub.guests.iter().map(|g| g.player).collect();
+        for key in keys {
+            edit(&mut game.server.players.get_mut(key).unwrap().body_parts());
+        }
     }
     pub fn place(
         game: &mut crate::game::ServerGame<'_>,
@@ -155,15 +167,7 @@ pub mod fake_action_tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let (player, ..) = fake(game, lp, Some("minecraft:water_bucket"), 0);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update_all(|g| {
-                        g.pitch = 90.0;
-                    });
+                each_body(game, |body| *body.pitch = 90.0);
                 assert_eq!(
                     game.player_perform_action(lp, player, on_top([1, 63, 0])),
                     Ok(ActionOutcome::Passed)
@@ -243,15 +247,7 @@ pub mod fake_action_tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let (player, fake_conn, _) = fake(game, lp, None, 0);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update_all(|g| {
-                        g.yaw = -90.0;
-                    });
+                each_body(game, |body| *body.yaw = -90.0);
                 // A fist does 1 (the attack damage attribute's base), scaled by the attack strength
                 // of a player that hasn't waited (`getAttackStrengthScale(0.5)`: 0.5 of a 5-tick
                 // delay, 0.1, so 0.2 + 0.1² × 0.8 = 0.208), then by a zombie's 2 armour
@@ -345,15 +341,7 @@ pub mod fake_action_tests {
                     Some("minecraft:bedrock")
                 );
                 place(game, lp, [3, 64, 3], "minecraft:stone");
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update_all(|g| {
-                        g.position = [-6.5, 64.0, -6.5];
-                    });
+                each_body(game, |body| body.body.set_position([-6.5, 64.0, -6.5]));
                 assert_eq!(
                     game.player_perform_action(
                         lp,

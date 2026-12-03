@@ -188,28 +188,31 @@ impl crate::game::ServerGame<'_> {
                     .position = v;
                 self.server
                     .lan
-                    .as_mut()
-                    .ok_or(MoveWriteError::Unavailable)?
-                    .hub
-                    .update_guest(conn, |g| g.position = pos)
+                    .as_ref()
+                    .and_then(|host| host.hub.guest(conn))
                     .ok_or(MoveWriteError::Unavailable)?;
                 self.entity_section_moved_id(lp, entity.id());
                 self.tell_entity_sections(lp);
                 return Ok(());
             }
             Target::Guest(conn) => {
-                self.server
+                let key = self
+                    .server
                     .lan
-                    .as_mut()
+                    .as_ref()
+                    .and_then(|host| host.hub.guest(conn))
                     .ok_or(MoveWriteError::Unavailable)?
-                    .hub
-                    .update_guest(conn, |g| {
-                        g.position = pos;
-                        if let Some(m) = g.motion.as_deref_mut() {
-                            m.position = v;
-                        }
-                    })
-                    .ok_or(MoveWriteError::Unavailable)?;
+                    .player;
+                let mut players = crate::game::server_side::players::ServerPlayers::new(
+                    &mut self.server.players,
+                    &mut lp.common.pl,
+                    &mut lp.pl,
+                );
+                players
+                    .body_parts(key)
+                    .ok_or(MoveWriteError::Unavailable)?
+                    .body
+                    .set_position(pos);
                 if self.target_level(lp, t) == lp.common.lv.dim() {
                     self.entity_section_moved_id(lp, entity.id());
                     self.tell_entity_sections(lp);
@@ -454,8 +457,11 @@ impl crate::game::ServerGame<'_> {
         entity: EntityRef,
     ) -> Option<f32> {
         let t = self.native_entity_target(lp, entity)?;
-        if let Some(g) = self.native_target_guest(lp, t) {
-            return Some(g.head_yaw);
+        if let Some(g) = self
+            .native_target_conn(lp, t)
+            .and_then(|conn| self.command_guest_read(lp, conn))
+        {
+            return Some(g.body.presence.head_yaw);
         }
         match t {
             Target::Mob(id) => Some(
@@ -609,11 +615,15 @@ impl crate::game::ServerGame<'_> {
                     _ => None,
                 };
                 conn.and_then(|conn| {
-                    self.server
-                        .lan
-                        .as_mut()?
-                        .hub
-                        .update_guest(conn, |g| g.head_yaw = yaw)
+                    let key = self.server.lan.as_ref()?.hub.guest(conn)?.player;
+                    let mut players = crate::game::server_side::players::ServerPlayers::new(
+                        &mut self.server.players,
+                        &mut lp.common.pl,
+                        &mut lp.pl,
+                    );
+                    let parts = players.body_parts(key)?;
+                    parts.presence.head_yaw = yaw;
+                    Some(())
                 })
                 .is_some()
             }
@@ -763,11 +773,16 @@ impl crate::game::ServerGame<'_> {
             Target::Guest(conn) => Some(conn),
             _ => None,
         }?;
-        let host = self.server.lan.as_mut()?;
+        let key = self.server.lan.as_ref()?.hub.guest(conn)?.player;
         let motion = if target == Target::Player {
-            host.hub.guest(conn).and(lp.common.pl.player.as_deref_mut())
+            lp.common.pl.player.as_deref_mut()
         } else {
-            host.hub.guests.motion_mut(conn)
+            self.server
+                .players
+                .get_mut(key)?
+                .common
+                .player
+                .as_deref_mut()
         }?;
         Some((conn, motion))
     }
@@ -798,7 +813,7 @@ impl crate::game::ServerGame<'_> {
         if !delta.iter().all(|v| v.is_finite()) {
             return Err(MoveWriteError::NotFinite);
         }
-        let (from, spectator) = {
+        let (from, spectator, key) = {
             let host = self
                 .server
                 .lan
@@ -814,9 +829,18 @@ impl crate::game::ServerGame<'_> {
                     .position
                     .components()
             } else {
-                guest.position
+                let players = crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
+                players
+                    .body_view(guest.player)
+                    .ok_or(MoveWriteError::Stale)?
+                    .body
+                    .position()
             };
-            (from, guest.spectator())
+            (from, guest.spectator(), guest.player)
         };
         let delta = if !spectator && mover == MoverType::Piston {
             let time = self.level_data.game_time;
@@ -876,26 +900,17 @@ impl crate::game::ServerGame<'_> {
                 .as_mut()
                 .ok_or(MoveWriteError::Unavailable)?
                 .position = target;
-            self.server
-                .lan
-                .as_mut()
-                .ok_or(MoveWriteError::Unavailable)?
-                .hub
-                .update_guest(conn, |g| g.position = reached)
-                .ok_or(MoveWriteError::Unavailable)?;
         } else {
-            self.server
-                .lan
-                .as_mut()
+            let mut players = crate::game::server_side::players::ServerPlayers::new(
+                &mut self.server.players,
+                &mut lp.common.pl,
+                &mut lp.pl,
+            );
+            players
+                .body_parts(key)
                 .ok_or(MoveWriteError::Unavailable)?
-                .hub
-                .update_guest(conn, |g| {
-                    g.position = reached;
-                    if let Some(m) = g.motion.as_deref_mut() {
-                        m.position = target;
-                    }
-                })
-                .ok_or(MoveWriteError::Unavailable)?;
+                .body
+                .set_position(reached);
         }
         self.entity_section_moved_id(lp, entity_id);
         self.tell_entity_sections(lp);
@@ -908,6 +923,7 @@ impl crate::game::ServerGame<'_> {
 }
 
 use sunrise_gameplay_common::game::collision_source::CollisionSourceGameExt1 as _;
+use sunrise_sim::lan::PlayerBodies as _;
 
 use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 

@@ -1394,7 +1394,14 @@ pub struct ServerPlayer {
     pub ender_open: Option<(i32, i32, i32)>,
     /// The movement a guest's client reported this tick
     /// (`ServerPlayer.getKnownMovement`), for their turn.
-    pub(in crate::game::server_side) known_movement: Vec3,
+    pub(in crate::game) known_movement: Vec3,
+    /// A guest's body values while it has no body or one is being installed.
+    pub bodyless: Option<sunrise_sim::lan::Bodyless>,
+    /// The food level and saturation the mods last heard.
+    pub food_heard: (i32, f32),
+    pub presence: sunrise_sim::lan::PlayerPresence,
+    pub carry: sunrise_sim::lan::BodyCarry,
+    pub death: sunrise_sim::lan::DeathState,
     pub lan_acting: Option<u32>,
     /// The abilities of the server player whose turn it is (`as_player`): their record's
     /// copy, which the turn reads and writes and the put-back at the end of `guest_turn` stores. None outside a turn.
@@ -1622,6 +1629,11 @@ impl ServerState {
             inactive_inventory_carried: None,
             ender_open: None,
             known_movement: Vec3::ZERO,
+            bodyless: None,
+            food_heard: (0, 0.0),
+            presence: Default::default(),
+            carry: Default::default(),
+            death: Default::default(),
             lan_acting: None,
             acting_abilities: None,
             lan_acting_name: None,

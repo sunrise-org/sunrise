@@ -9,31 +9,37 @@ impl SideOps for crate::game::server_side::ServerState {
         &'a self,
         lp: &'a crate::game::server_side::ServerTurn,
         conn: u32,
-    ) -> Option<sunrise_sim::lan::GuestView<'a>> {
-        use sunrise_sim::lan::PlayerRecords as _;
+    ) -> Option<sunrise_sim::lan::GuestRead<'a>> {
+        use sunrise_sim::lan::{PlayerBodies as _, PlayerRecords as _};
         let row = self.lan.as_ref()?.hub.guest(conn)?;
-        let player = if self.players.actor() == Some(row.player) {
-            crate::game::server_side::players::turn_view(&lp.common.pl, &lp.pl)
+        let (player, body) = if self.players.actor() == Some(row.player) {
+            (
+                crate::game::server_side::players::turn_view(&lp.common.pl, &lp.pl),
+                crate::game::server_side::players::turn_body_view(&lp.common.pl, &lp.pl),
+            )
         } else {
-            self.players.view(row.player)?
+            (
+                self.players.view(row.player)?,
+                self.players.body_view(row.player)?,
+            )
         };
-        Some(sunrise_sim::lan::GuestView { row, player })
+        Some(sunrise_sim::lan::GuestRead { row, player, body })
     }
     fn side_command_guest_motion(&self, conn: u32) -> Option<&PlayerMotion> {
-        <Self as SideOps>::side_command_guest(self, conn)?
-            .motion
-            .as_deref()
+        use sunrise_sim::lan::PlayerBodies as _;
+        let key = <Self as SideOps>::side_command_guest(self, conn)?.player;
+        self.players.body_view(key)?.body.motion()
     }
     fn side_command_guest_tick_count(&self, conn: u32) -> Option<i32> {
+        use sunrise_sim::lan::PlayerBodies as _;
         let guest = <Self as SideOps>::side_command_guest(self, conn)?;
-        Some(
-            guest
-                .motion
-                .as_deref()
+        Some(self.players.body_view(guest.player).map_or(0, |body| {
+            body.body
+                .motion()
                 .map(|motion| motion.health.tick_count)
-                .or(guest.carried_tick_count)
-                .unwrap_or(0),
-        )
+                .or(body.carry.carried_tick_count)
+                .unwrap_or(0)
+        }))
     }
     fn side_other_entity_kind<'a>(
         &self,

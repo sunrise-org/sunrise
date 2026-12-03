@@ -143,6 +143,7 @@ pub(in crate::game) mod swing_echo_tests {
                 let record = game.server.players.get_mut(player).unwrap();
                 record.common.inventory[0] = Some(ItemStack::new("minecraft:stone", 16));
                 record.common.selected = 0;
+                record.body_parts().seed([4.5, 200.0, 4.5]);
             }
             let mut host = game.server.lan.take().unwrap();
             host.hub.guests.push(guest, &mut game.server.players);
@@ -334,6 +335,7 @@ let player = sunrise_sim::lan::PlayerSlab::allocate(
             let record = game.server.players.get_mut(player).unwrap();
             record.common.inventory[0] = Some(ItemStack::new("minecraft:stone", 16));
             record.common.selected = 0;
+            record.body_parts().seed([4.5, 200.0, 4.5]);
         }
 
         game.server

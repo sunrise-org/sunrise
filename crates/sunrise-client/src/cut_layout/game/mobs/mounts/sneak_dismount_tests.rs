@@ -185,12 +185,17 @@ fn a_kept_server_player_still_drives_and_sneaks() {
         game.with_turn(|game, lp| {
             let set_input = |game: &mut sunrise_gameplay::game::ServerGame<'_>, input: u8| {
                 let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-                guests.update(0, |g| {
-                    (g.vehicle, g.vehicle_order, g.input) = (Some(horse), 1, input);
+                let key = guests.update(0, |g| {
+                    g.input = input;
+                    g.player
                 });
+                let body = &mut game.server.players.get_mut(key).unwrap().body_parts();
+                *body.vehicle = Some(horse);
+                body.presence.vehicle_order = 1;
             };
             let vehicle = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                game.server.lan.as_ref().unwrap().hub.guests[0].vehicle
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                game.server.players.get(key).unwrap().body_view().vehicle
             };
             set_input(game, INPUT);
             game.guest_vehicle_tick(lp, 2);

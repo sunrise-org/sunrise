@@ -3,12 +3,15 @@
 //! when the entity dies, the player sneaks, is teleported or leaves
 //! spectator mode.
 use super::commands::Target;
+use super::lan_crafting::NO_RECORD;
 use crate::game::server_side::levels::{EntryLeg, Return};
+use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
 use sunrise_core::geometry::{Aabb, Vec3};
 pub(in crate::game) use sunrise_gameplay::lan::guest_rules::{
     CameraExtra, GuestCamera, camera_ends,
 };
 use sunrise_protocol::packets::play::{self, Clientbound as C};
+use sunrise_sim::lan::PlayerBodies as _;
 
 impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.isAlive` of the camera, with where it is and how it
@@ -26,7 +29,10 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .find(|g| g.entity_id == id && host.hub.here(g))
         {
-            return (!g.dead).then_some((g.position, [g.yaw, g.pitch]));
+            let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+            let state = players.body_view(g.player).expect(NO_RECORD);
+            return (!state.death.dead)
+                .then_some((state.body.position(), [state.yaw, state.pitch]));
         }
         if let Some(special) = self.camera_extra(lp, id) {
             return Some((special.position, special.rotation));
@@ -106,7 +112,9 @@ impl crate::game::ServerGame<'_> {
         };
         // Player.isPickable: not a spectator.
         if let Some(g) = host.hub.guests.iter().find(|g| g.entity_id == id) {
-            return !g.spectator() && !g.dead;
+            let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+            let dead = players.body_view(g.player).expect(NO_RECORD).death.dead;
+            return !g.spectator() && !dead;
         }
         if self.camera_extra(lp, id).is_some() {
             return true;
@@ -222,7 +230,11 @@ impl crate::game::ServerGame<'_> {
                 Some((position, _)) => position,
                 None => return,
             },
-            None => guest.position,
+            None => ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+                .body_view(guest.player)
+                .expect(NO_RECORD)
+                .body
+                .position(),
         };
         let back = lp.common.lv.dim();
         let origin = self.origin(lp);
@@ -240,13 +252,15 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             // ServerPlayer.broadcastToPlayer: a spectator with a camera is shown to nobody.
-            let Some(host) = g.server.lan.as_mut() else {
+            let Some(host) = g.server.lan.as_ref() else {
                 return;
             };
-            {
-                let value = camera.is_some();
-                host.hub.guests.update(gi, |guest| guest.watching = value);
-            }
+            let key = host.hub.guests[gi].player;
+            ServerPlayers::new(&mut g.server.players, &mut lp.common.pl, &mut lp.pl)
+                .body_parts(key)
+                .expect(NO_RECORD)
+                .presence
+                .watching = camera.is_some();
             // setCamera calls teleportTo before sending the camera packet: the player
             // dismounts, keeps its look, and zeroes its velocity in the same live body.
             g.as_player(lp, conn, |game, lp| {
@@ -334,23 +348,30 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let g = &host.hub.guests[gi];
+        let sneaking = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+            .body_view(g.player)
+            .expect(NO_RECORD)
+            .presence
+            .sneaking;
         let state = self.camera_state(lp, camera.id);
         if camera_ends(
             state.is_some(),
-            g.sneaking,
+            sneaking,
             g.spectator(),
             g.teleport_counter != camera.teleports,
         ) {
             self.guest_set_camera(lp, gi, None);
         } else if let Some((at, [yaw, pitch])) = state {
             // absSnapTo; the level's chunk source follows the player.
-            let Some(host) = self.server.lan.as_mut() else {
+            let Some(host) = self.server.lan.as_ref() else {
                 return;
             };
-            host.hub.guests.update(gi, |g| {
-                g.position = at;
-                (g.yaw, g.pitch) = (yaw, pitch);
-            });
+            let key = host.hub.guests[gi].player;
+            let mut players =
+                ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+            let mut body = players.body_parts(key).expect(NO_RECORD);
+            body.body.set_position(at);
+            (*body.yaw, *body.pitch) = (yaw, pitch);
         }
     }
 }

@@ -337,7 +337,7 @@ impl crate::game::ServerGame<'_> {
                 lp.common.pl.player.as_ref().map(|p| p.bounds())
             }
             Target::Guest(conn) => self
-                .command_guest(conn)
+                .command_guest_read(lp, conn)
                 .filter(|guest| {
                     guest.participates_in_player_simulation()
                         && guest.placed

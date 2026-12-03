@@ -331,9 +331,16 @@ fn with_pot_mod(
                 host.hub.guests.update(0, |guest| {
                     guest.menu.as_mut().unwrap().mod_type = Some(menu_type);
                     guest.sender = PlayerSender::new(tx, Arc::default());
-                    // Within reach, so the menu stays valid for `menu_quick_move`.
-                    guest.position = [1.5, 64.0, 2.5];
                 });
+                // Within reach, so the menu stays valid for `menu_quick_move`.
+                let key = host.hub.guests[0].player;
+                game.server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .body_parts()
+                    .body
+                    .set_position([1.5, 64.0, 2.5]);
                 rx
             });
             test(game, &rx);

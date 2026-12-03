@@ -146,12 +146,24 @@ fn add_guest(
     guest.loaded = true;
     guest.load_timeout = 0;
     game.server
+        .players
+        .get_mut(player)
+        .unwrap()
+        .body_parts()
+        .seed(at);
+    game.server
         .lan
         .as_mut()
         .unwrap()
         .hub
         .guests
         .push(guest, &mut game.server.players);
+}
+
+fn is_dead(game: &sunrise_gameplay::game::ServerGame<'_>, conn: u32) -> bool {
+    let host = game.server.lan.as_ref().unwrap();
+    let record = game.server.players.by_conn(host, conn).unwrap();
+    record.body_view().death.dead
 }
 
 enum Attacker {
@@ -181,7 +193,7 @@ fn kill(
             "the guest is hurt"
         );
         assert_eq!(lp.common.pl.player.as_ref().unwrap().health.health(), 0.0);
-        assert!(g.server.lan.as_ref().unwrap().hub.guest(CONN).unwrap().dead);
+        assert!(lp.pl.death.dead);
     })
     .unwrap();
 }
@@ -313,10 +325,30 @@ fn a_local_player_sweep_credits_the_secondary_kill() {
         lp.common.pl.player.as_mut().unwrap().position = Vec3::new(20.5, 100.0, 9.5);
         let primary = game.guest_index(KILLER_CONN).unwrap();
         let victim = game.guest_index(CONN).unwrap();
-        let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-        guests.update(victim, |g| g.health = 1.0);
-        guests.update(primary, |g| g.position = [21.5, 100.0, 9.5]);
-        let target = sunrise_gameplay::lan::mob_players::guest_bounds(&guests[primary]);
+        let host = game.server.lan.as_ref().unwrap();
+        let (victim_key, primary_key) = (
+            host.hub.guests[victim].player,
+            host.hub.guests[primary].player,
+        );
+        game.server
+            .players
+            .get_mut(victim_key)
+            .unwrap()
+            .body_parts()
+            .body
+            .set_health(1.0);
+        game.server
+            .players
+            .get_mut(primary_key)
+            .unwrap()
+            .body_parts()
+            .body
+            .set_position([21.5, 100.0, 9.5]);
+        let host = game.server.lan.as_ref().unwrap();
+        let target =
+            sunrise_sim::lan::GuestRead::of(&host.hub.guests[primary], &game.server.players)
+                .unwrap()
+                .bounds();
         game.sweep_damage(
             lp,
             target,
@@ -324,27 +356,8 @@ fn a_local_player_sweep_credits_the_secondary_kill() {
             1.0,
         );
 
-        assert!(
-            game.server
-                .lan
-                .as_ref()
-                .unwrap()
-                .hub
-                .guest(CONN)
-                .unwrap()
-                .dead
-        );
-        assert!(
-            !game
-                .server
-                .lan
-                .as_ref()
-                .unwrap()
-                .hub
-                .guest(KILLER_CONN)
-                .unwrap()
-                .dead
-        );
+        assert!(is_dead(game, CONN));
+        assert!(!is_dead(game, KILLER_CONN));
         assert_player_kill(&*game, PLAYER_NAME);
         assert_eq!(
             lp.common.pl.stats.get("custom", "minecraft:player_kills"),

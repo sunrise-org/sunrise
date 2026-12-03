@@ -937,12 +937,18 @@ fn integrated_shutdown_reopens_the_authoritative_owner_or_keeps_an_interrupted_s
                 host.hub
                     .update_guest(12, |guest| {
                         guest.dimension = "minecraft:the_nether".into();
-                        guest.position = [8.0, 90.0, -4.0];
                         guest.xp_level = 11;
                         guest.xp_total = 90;
                     })
                     .unwrap();
                 let key = host.hub.guest(12).unwrap().player;
+                game.server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .body_parts()
+                    .body
+                    .set_position([8.0, 90.0, -4.0]);
                 game.server.players.get_mut(key).unwrap().common.inventory[0] = Some(ItemStack {
                     item: "minecraft:diamond".into(),
                     count: 9,

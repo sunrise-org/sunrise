@@ -86,7 +86,7 @@ fn the_server_checks_a_guests_moves_through_the_same_exclusions_as_its_client() 
     assert_eq!(through, open);
     assert!(through.last().unwrap().0[0] > 23.3, "past the wall");
 
-    let (mut hub, _rx, slab) = hub_with_a_guest();
+    let (hub, _rx, mut slab) = hub_with_a_guest();
     let mut next_entity = 2;
     let border = crate::worldborder::WorldBorder::default();
     let ctx = TickCtx {
@@ -110,15 +110,17 @@ fn the_server_checks_a_guests_moves_through_the_same_exclusions_as_its_client() 
         ticking: None,
     };
     let start = ([20.5, 5.0, 20.5], true);
-    let place = |hub: &mut Hub, (at, on_ground): ([f64; 3], bool)| {
-        hub.guests.update(0, |g| {
-            (g.position, g.on_ground) = (at, on_ground);
-        });
+    let place = |hub: &Hub, slab: &mut crate::lan::TestSlab, (at, on_ground): ([f64; 3], bool)| {
+        let mut body = parts_of(hub, slab, 0).body;
+        body.set_position(at);
+        body.set_on_ground(on_ground);
     };
-    hub.guests
-        .update(0, |g| g.collision_exclusions.set(&OPENING))
+    parts_of(&hub, &mut slab, 0)
+        .presence
+        .collision_exclusions
+        .set(&OPENING)
         .unwrap();
-    place(&mut hub, start);
+    place(&hub, &mut slab, start);
     for &step in &through {
         let (wrongly, refused, _) = hub.collide(0, step.0, &ctx, &slab);
         assert_eq!(
@@ -127,15 +129,22 @@ fn the_server_checks_a_guests_moves_through_the_same_exclusions_as_its_client() 
             "accepted to {:?}",
             step.0
         );
-        place(&mut hub, step);
+        place(&hub, &mut slab, step);
     }
     // Without the boxes, the first move into the wall touches a block the body wasn't in.
-    hub.guests.update(0, |g| g.collision_exclusions.clear());
+    parts_of(&hub, &mut slab, 0)
+        .presence
+        .collision_exclusions
+        .clear();
     let into = through
         .iter()
         .position(|(at, _)| at[0] + 0.3 > 22.0)
         .unwrap();
-    place(&mut hub, if into == 0 { start } else { through[into - 1] });
+    place(
+        &hub,
+        &mut slab,
+        if into == 0 { start } else { through[into - 1] },
+    );
     let (wrongly, refused, _) = hub.collide(0, through[into].0, &ctx, &slab);
     assert_eq!((wrongly, refused), (false, true));
 }
@@ -166,21 +175,31 @@ fn a_change_of_level_and_a_respawn_clear_a_guests_exclusions() {
         streaming: None,
         ticking: None,
     };
-    let boxes = |hub: &Hub| hub.guests[0].collision_exclusions.boxes().len();
-    hub.guests
-        .update(0, |g| g.collision_exclusions.set(&OPENING))
+    let boxes = |hub: &Hub, slab: &crate::lan::TestSlab| {
+        view_of(hub, slab, 0)
+            .presence
+            .collision_exclusions
+            .boxes()
+            .len()
+    };
+    parts_of(&hub, &mut slab, 0)
+        .presence
+        .collision_exclusions
+        .set(&OPENING)
         .unwrap();
-    assert_eq!(boxes(&hub), 1);
+    assert_eq!(boxes(&hub, &slab), 1);
     let change = hub.begin_level_change(0, [100.5, 49.0, 0.5], 0.0, None, 0, &ctx, &mut slab);
     hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
     hub.finish_level_change(0, change, false, &ctx, &mut slab);
-    assert_eq!(boxes(&hub), 0, "a change of level");
-    hub.guests
-        .update(0, |g| g.collision_exclusions.set(&OPENING))
+    assert_eq!(boxes(&hub, &slab), 0, "a change of level");
+    parts_of(&hub, &mut slab, 0)
+        .presence
+        .collision_exclusions
+        .set(&OPENING)
         .unwrap();
-    hub.remove_player_for_respawn(0);
+    hub.remove_player_for_respawn(0, &mut slab);
     hub.begin_respawn(0, [0.5, 64.0, 0.5], None, false, &ctx, &mut slab);
     hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
     hub.finish_respawn(0, &mut slab);
-    assert_eq!(boxes(&hub), 0, "a respawn");
+    assert_eq!(boxes(&hub, &slab), 0, "a respawn");
 }

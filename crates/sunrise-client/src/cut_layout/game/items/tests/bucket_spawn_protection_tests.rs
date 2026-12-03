@@ -120,6 +120,12 @@ fn a_guest_without_build_rights_neither_empties_nor_fills_a_bucket_under_spawn_p
         guest.dimension = "minecraft:overworld".into();
         guest.placed = true;
         guest.loaded = true;
+        game.server
+            .players
+            .get_mut(guest_key)
+            .unwrap()
+            .body_parts()
+            .seed([8.5, 200.0, 8.5]);
         let host = game.server.lan.as_mut().unwrap();
         host.hub.guests.push(guest, &mut game.server.players);
         // `spawn-protection` in server.properties, and someone else is an
@@ -148,10 +154,12 @@ fn a_guest_without_build_rights_neither_empties_nor_fills_a_bucket_under_spawn_p
                 .inventory[0] = Some(ItemStack::new(item, 1));
         };
         let move_to = |game: &mut sunrise_gameplay::game::ServerGame<'_>, at: [f64; 3]| {
-            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.position = at;
-                g.previous_position = at;
-            });
+            game.server
+                .players
+                .get_mut(guest_key)
+                .unwrap()
+                .body_parts()
+                .seed(at);
         };
         let op = |game: &mut sunrise_gameplay::game::ServerGame<'_>, on: bool| {
             let ops = &mut game.server.lan.as_mut().unwrap().hub.ops;

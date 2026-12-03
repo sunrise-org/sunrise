@@ -25,9 +25,9 @@ fn respawn_target(
         Dim::Overworld,
         "the caller's level is back in place"
     );
-    let guest = game.command_guest(2).unwrap();
+    let guest = game.command_guest_read(&*lp, 2).unwrap();
     assert_eq!(guest.dimension, Dim::Overworld.id(), "the player stays");
-    assert_eq!(guest.position, [0.5, 100.0, 0.5], "the player stays");
+    assert_eq!(guest.position(), [0.5, 100.0, 0.5], "the player stays");
     answer
 }
 

@@ -1,6 +1,7 @@
 use crate::game::lan_actions::tick::spectator_body_tick_tests::luck_left;
 use crate::game::lan_actions::tick::spectator_body_tick_tests::pearl_left;
 use crate::game::lan_actions::tick::spectator_body_tick_tests::placed;
+use crate::game::lan_actions::tick::spectator_body_tick_tests::seed_at;
 use mod_api::HostSide;
 use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
@@ -23,12 +24,12 @@ fn leftover_sleep_countdown_waits_at_the_unloaded_edge_then_resumes() {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let mut loaded = placed(1, 8.5, SPECTATOR);
-                let mut edge = placed(2, 15.5, SPECTATOR);
+                let mut loaded = placed(1, SPECTATOR);
+                let mut edge = placed(2, SPECTATOR);
                 loaded.sleep_timer = 105;
                 edge.sleep_timer = 105;
                 assert!(loaded.bed.is_none() && edge.bed.is_none());
-                for g in [&mut loaded, &mut edge] {
+                for (g, x) in [(&mut loaded, 8.5), (&mut edge, 15.5)] {
                     g.player = sunrise_sim::lan::PlayerSlab::allocate(
                         &mut game.server.players,
                         sunrise_sim::lan::ActorIdentity {
@@ -40,6 +41,12 @@ fn leftover_sleep_countdown_waits_at_the_unloaded_edge_then_resumes() {
                         },
                     )
                     .unwrap();
+                    game.server
+                        .players
+                        .get_mut(g.player)
+                        .unwrap()
+                        .body_parts()
+                        .seed([x, 64.0, 8.5]);
                 }
                 let server = &mut game.server;
                 server
@@ -109,12 +116,11 @@ fn pre_teleport_to_unloaded_edge_keeps_the_resolved_body_tick() {
                     }
                     lp.common.lv.world.chunks.remove(&(1, 0));
                     assert!(!lp.common.lv.world.chunks.contains_key(&(1, 0)));
-                    let mut watcher = placed(1, 8.5, SPECTATOR);
+                    let mut watcher = placed(1, SPECTATOR);
                     let mut motion = PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5));
                     motion.spectator = true;
                     motion.local_spectator = true;
                     motion.health.food.exhaustion = 5.0;
-                    watcher.motion = Some(Box::new(motion));
                     watcher.saved = Some(sunrise_core::nbt::Tag::compound([(
                         "ShoulderEntityLeft",
                         sunrise_core::nbt::Tag::compound([
@@ -128,23 +134,41 @@ fn pre_teleport_to_unloaded_edge_keeps_the_resolved_body_tick() {
                     crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(
                         game, watcher,
                     );
-                    game.server
+                    seed_at(game, 1, 8.5);
+                    let record = game
+                        .server
                         .players
                         .by_conn_mut(game.server.lan.as_ref().unwrap(), 1)
-                        .unwrap()
+                        .unwrap();
+                    record.body_parts().body.install(|_| Box::new(motion));
+                    record
                         .common
                         .cooldowns
                         .add("minecraft:ender_pearl".into(), 5);
                     game.tick_guests(lp);
-                    let watcher = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-                    assert_eq!(watcher.position, [15.5, 64.0, 8.5]);
+                    let host = game.server.lan.as_ref().unwrap();
+                    let watcher = host.hub.guest(1).unwrap();
+                    let record = game.server.players.by_conn(host, 1).unwrap();
+                    assert_eq!(record.body_view().body.position(), [15.5, 64.0, 8.5]);
+                    let read =
+                        sunrise_sim::lan::GuestRead::of(watcher, &game.server.players).unwrap();
                     assert!(
-                        !game.guest_body_ticks(lp, watcher),
+                        !game.guest_body_ticks(lp, read),
                         "a fresh decision would skip the body"
                     );
                     assert_eq!(luck_left(game), [99]);
                     assert_eq!(pearl_left(game), [4]);
-                    assert_eq!(watcher.motion.as_ref().unwrap().health.food.exhaustion, 1.0);
+                    assert_eq!(
+                        record
+                            .body_view()
+                            .body
+                            .motion()
+                            .unwrap()
+                            .health
+                            .food
+                            .exhaustion,
+                        1.0
+                    );
                     assert!(
                         watcher
                             .saved
@@ -154,10 +178,21 @@ fn pre_teleport_to_unloaded_edge_keeps_the_resolved_body_tick() {
                             .is_none()
                     );
                     game.tick_guests(lp);
-                    let watcher = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
+                    let host = game.server.lan.as_ref().unwrap();
+                    let record = game.server.players.by_conn(host, 1).unwrap();
                     assert_eq!(luck_left(game), [99]);
                     assert_eq!(pearl_left(game), [4]);
-                    assert_eq!(watcher.motion.as_ref().unwrap().health.food.exhaustion, 1.0);
+                    assert_eq!(
+                        record
+                            .body_view()
+                            .body
+                            .motion()
+                            .unwrap()
+                            .health
+                            .food
+                            .exhaustion,
+                        1.0
+                    );
                 });
             });
         },

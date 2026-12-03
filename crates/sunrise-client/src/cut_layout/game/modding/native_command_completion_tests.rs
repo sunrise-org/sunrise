@@ -131,6 +131,12 @@ fn game_with_guest<'a>(
         guest.placed = true;
         let server = &mut game.server;
         server
+            .players
+            .get_mut(key)
+            .unwrap()
+            .body_parts()
+            .seed([4.5, 64.0, 4.5]);
+        server
             .lan
             .as_mut()
             .unwrap()

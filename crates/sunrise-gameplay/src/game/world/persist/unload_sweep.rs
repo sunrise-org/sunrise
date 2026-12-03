@@ -1,6 +1,7 @@
 //! The chunk-unload sweep: rows leave with their chunks independently
 //! of whether they wrote records to the world snapshot.
 use super::*;
+use sunrise_sim::lan::PlayerBodies as _;
 
 impl crate::game::ServerGame<'_> {
     /// Remove entities with the chunks in `keys`, except for a family's
@@ -22,13 +23,18 @@ impl crate::game::ServerGame<'_> {
         };
         let mut removed: Vec<u32> = Vec::new();
         let riding = lp.common.pl.riding;
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         let ridden_roots: HashSet<_> = self
             .server
             .lan
             .iter()
             .flat_map(|host| host.hub.guests.iter())
             .filter(|guest| guest.placed && guest.dimension == lp.common.lv.dim().id())
-            .filter_map(|guest| guest.vehicle)
+            .filter_map(|guest| players.body_view(guest.player)?.vehicle)
             .chain(riding)
             .filter_map(|vehicle| self.riding_root(lp, vehicle))
             .collect();

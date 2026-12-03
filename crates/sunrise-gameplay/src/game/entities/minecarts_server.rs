@@ -1360,10 +1360,25 @@ impl crate::game::ServerGame<'_> {
             pushers.push((p.position, p.bounds()));
         }
         if let Some(host) = self.server.lan.as_ref() {
-            for g in host.hub.guests.iter().filter(|g| {
-                host.hub.here(g) && g.loaded && !g.dead && !g.spectator() && g.vehicle.is_none()
-            }) {
-                let [x, y, z] = g.position;
+            let players = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            for g in host
+                .hub
+                .guests
+                .iter()
+                .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &players))
+                .filter(|g| {
+                    host.hub.here(g)
+                        && g.loaded
+                        && !g.body.death.dead
+                        && !g.spectator()
+                        && g.body.vehicle.is_none()
+                })
+            {
+                let [x, y, z] = g.position();
                 pushers.push((Vec3::new(x, y, z), g.bounds()));
             }
         }
@@ -1870,7 +1885,12 @@ impl crate::game::ServerGame<'_> {
         let ticking = self.entity_ticking_area(lp);
         let mut round = self.native_tick_round(lp);
         // A server player's minecart moves with its rider (lan_vehicles.rs).
-        let ridden = self.guest_vehicles();
+        let ridden =
+            self.guest_vehicles(&crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            ));
         // By id: an exploding cart can destroy or prime others mid-loop.
         let ids: Vec<u32> = lp
             .common

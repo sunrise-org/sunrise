@@ -1,6 +1,9 @@
 //! The locator bar of the players on a served world (lan/waypoints.rs): what
 //! each player looks like to their level's waypoint manager this tick.
 use super::commands::Target;
+use super::lan_crafting::NO_RECORD;
+use crate::game::server_side::players::ServerPlayersRef;
+use sunrise_sim::lan::PlayerBodies as _;
 use sunrise_sim::lan::waypoints::{self, PLAYER_RANGE};
 use sunrise_sim::motion::MotionEvent;
 
@@ -51,15 +54,13 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         g: &sunrise_sim::lan::guest::Guest,
     ) -> waypoints::Player {
-        let body = if lp.pl.lan_acting == Some(g.conn) {
-            lp.common.pl.player.as_deref()
-        } else {
-            g.motion.as_deref()
-        };
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let state = players.body_view(g.player).expect(NO_RECORD);
+        let body = state.body.motion();
         waypoints::Player {
             uuid: g.uuid,
             conn: Some(g.conn),
-            position: body.map_or(g.position, |p| p.position.components()),
+            position: body.map_or(state.body.position(), |p| p.position.components()),
             spectator: g.spectator(),
             transmit_range: body.map_or(PLAYER_RANGE, |p| {
                 p.attributes
@@ -143,7 +144,14 @@ impl crate::game::ServerGame<'_> {
         let players: Vec<_> = host
             .hub
             .online_players()
-            .map(|g| (g.dimension.clone(), g.dead, self.waypoint_player(lp, g)))
+            .map(|g| {
+                let dead = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+                    .body_view(g.player)
+                    .expect(NO_RECORD)
+                    .death
+                    .dead;
+                (g.dimension.clone(), dead, self.waypoint_player(lp, g))
+            })
             .collect();
         let Some(host) = self.server.lan.as_mut() else {
             return;

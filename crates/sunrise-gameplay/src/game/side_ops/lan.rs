@@ -3,9 +3,13 @@ impl SideOps for crate::game::server_side::ServerState {
     type Game<'g> = crate::game::ServerGame<'g>;
 
     fn side_guest_rides(&self, vehicle: u32) -> bool {
-        self.lan
-            .as_ref()
-            .is_some_and(|h| h.hub.guests.iter().any(|g| g.vehicle == Some(vehicle)))
+        self.lan.as_ref().is_some_and(|h| {
+            h.hub.guests.iter().any(|g| {
+                self.players
+                    .body_view(g.player)
+                    .is_some_and(|b| b.vehicle == Some(vehicle))
+            })
+        })
     }
     fn side_command_players(&self) -> impl Iterator<Item = &Guest> {
         self.lan.iter().flat_map(|h| h.hub.online_players())
@@ -20,4 +24,5 @@ impl SideOps for crate::game::server_side::ServerState {
     }
 }
 use sunrise_gameplay_common::game::side_ops::lan::SideOps;
+use sunrise_sim::lan::PlayerBodies as _;
 use sunrise_sim::lan::guest::Guest;

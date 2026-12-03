@@ -156,6 +156,12 @@ impl<'a> Edits<'a> {
                 guest.loaded = true;
                 guest.dimension = "minecraft:overworld".into();
                 game.server
+                    .players
+                    .get_mut(guest_key)
+                    .unwrap()
+                    .body_parts()
+                    .seed(at);
+                game.server
                     .lan
                     .as_mut()
                     .unwrap()
@@ -261,14 +267,14 @@ impl<'a> Edits<'a> {
     }
     /// Moves `conn`'s body to `at`.
     fn move_to(&mut self, conn: u32, at: [f64; 3]) {
-        self.host()
-            .hub
-            .guests
-            .update_connection(conn, |guest| {
-                guest.position = at;
-                guest.previous_position = at;
-            })
-            .unwrap();
+        let key = self.host().hub.guest(conn).unwrap().player;
+        self.game
+            .server
+            .players
+            .get_mut(key)
+            .unwrap()
+            .body_parts()
+            .seed(at);
     }
     /// Whether `conn`'s client was sent an `OpenSignEditor` since the last
     /// call.

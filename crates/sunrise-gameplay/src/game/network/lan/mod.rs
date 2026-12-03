@@ -12,7 +12,7 @@ pub(in crate::game) mod viewed_areas;
 
 use super::shield::OFFHAND_SLOT;
 use crate::game::server_side::levels::{EntryLeg, LevelGone, Return};
-use crate::game::server_side::players::{Players, ServerPlayers};
+use crate::game::server_side::players::{Players, ServerPlayers, ServerPlayersRef};
 use event_timings::{EventTimings, UseDetail, describe_burst, event_kind, note_event};
 use std::{
     collections::{HashMap, VecDeque},
@@ -41,7 +41,7 @@ use sunrise_protocol::{
 };
 use sunrise_sim::{
     lan::{
-        self, NetConfig, PlayerRecords as _,
+        self, NetConfig, PlayerBodies as _, PlayerRecords as _,
         chunks::ChunkEncoder,
         configuration_tasks::{Configured, PreparedSpawn},
         data::{BIOME_REGISTRY, SyncData},
@@ -231,6 +231,7 @@ pub(in crate::game::server_side) fn enforce_guest_game_mode(
     host: &mut LanHost,
     world: &World,
     collision: &BlockCollisionRegistry<'_>,
+    players: &mut impl sunrise_sim::lan::PlayerBodies,
 ) {
     if !host.hub.config.force_game_mode {
         return;
@@ -245,7 +246,8 @@ pub(in crate::game::server_side) fn enforce_guest_game_mode(
         .map(|g| g.conn)
         .collect();
     for conn in stale {
-        host.hub.set_game_mode(conn, mode, world, Some(collision));
+        host.hub
+            .set_game_mode(conn, mode, world, Some(collision), players);
     }
 }
 
@@ -284,6 +286,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
     ) -> serde_json::Value {
         use serde_json::json;
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         match &self.server.lan {
             Some(h) if self.open_to_others() => json!({
                 "open": true,
@@ -296,9 +299,11 @@ impl crate::game::ServerGame<'_> {
                     "chunks": lp.common.lv.world.chunks.len(),
                     "generated": lp.lv.streaming.generated_total,
                 },
-                "guests": h.hub.guests.iter().map(|g| json!({
+                "guests": h.hub.guests.iter().map(|g| {
+                    let body = players.body_view(g.player).expect("a listed guest has a record");
+                    json!({
                     "name": g.name,
-                    "position": g.position,
+                    "position": body.body.position(),
                     "placed": g.placed,
                     "loaded": g.loaded,
                     "game_mode": g.game_mode,
@@ -307,23 +312,24 @@ impl crate::game::ServerGame<'_> {
                     // The item the server has this guest using: its slot and ticks.
                     "using": self.server.players.get(g.player).and_then(|p| p.using())
                         .map(|(slot, ticks)| json!({ "slot": slot, "ticks": ticks })),
-                    "sneaking": g.sneaking,
+                    "sneaking": body.presence.sneaking,
                     // The server's Elytra glide (shared flag 7).
-                    "fall_flying": g.fall_flying,
+                    "fall_flying": body.body.fall_flying(),
                     "sleeping": g.bed,
-                    "health": g.health,
+                    "health": body.body.health(),
                     // The server's body: its air supply and golden hearts.
-                    "air": g.motion.as_ref().map(|m| m.air),
-                    "absorption": g.motion.as_ref().map(|m| m.health.absorption()),
+                    "air": body.body.motion().map(|m| m.air),
+                    "absorption": body.body.motion().map(|m| m.health.absorption()),
                     // FoodData: food level, saturation and exhaustion.
                     "food": [
-                        f64::from(g.food),
-                        f64::from(g.saturation),
-                        g.motion.as_ref().map_or(0.0, |m| f64::from(m.health.food.exhaustion)),
+                        f64::from(body.body.food()),
+                        f64::from(body.body.saturation()),
+                        body.body.motion().map_or(0.0, |m| f64::from(m.health.food.exhaustion)),
                     ],
                     "chunks": g.sent_chunks.len(),
                     "tracked": g.tracker.len(),
-                })).collect::<Vec<_>>(),
+                    })
+                }).collect::<Vec<_>>(),
             }),
             _ => json!({ "open": false }),
         }
@@ -723,6 +729,9 @@ impl crate::game::ServerGame<'_> {
                 let player = records
                     .view(guest.player)
                     .expect("a saved guest has a record");
+                let body = records
+                    .body_view(guest.player)
+                    .expect("a saved guest has a record");
                 if self
                     .server
                     .lan
@@ -733,6 +742,7 @@ impl crate::game::ServerGame<'_> {
                     playerdata::save_owner_with_context(
                         guest,
                         player,
+                        body,
                         &mut self.common.level,
                         &self.server.world_root,
                         self.common.res.items(),
@@ -742,6 +752,7 @@ impl crate::game::ServerGame<'_> {
                     playerdata::save_with_context(
                         guest,
                         player,
+                        body,
                         &self.server.world_root,
                         self.common.res.items(),
                         encode_context.as_ref(),
@@ -770,10 +781,16 @@ impl crate::game::ServerGame<'_> {
         but: Option<u128>,
         host: bool,
     ) -> Vec<u32> {
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let mut others: Vec<u32> = guests
             .iter()
             .filter(|g| g.placed && g.dimension == dim && Some(g.uuid) != but)
-            .filter_map(|g| g.vehicle)
+            .filter_map(|g| {
+                players
+                    .body_view(g.player)
+                    .expect("a listed guest has a record")
+                    .vehicle
+            })
             .collect();
         if host && super::Dim::from_id(dim) == lp.common.lv.dim() {
             others.extend(lp.common.pl.riding);
@@ -835,7 +852,14 @@ impl crate::game::ServerGame<'_> {
         if self.server.crash_save.excludes(guest.conn) {
             return;
         }
-        let Some(vehicle) = guest.vehicle.take() else {
+        let mut records =
+            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+        let Some(vehicle) = records
+            .body_parts(guest.player)
+            .expect("a leaving guest has a record")
+            .vehicle
+            .take()
+        else {
             return;
         };
         if !guest.placed {
@@ -856,7 +880,11 @@ impl crate::game::ServerGame<'_> {
         if let sunrise_core::nbt::Tag::Compound(p) = saved {
             p.insert("RootVehicle".into(), tag);
         }
-        guest.saved_vehicle = Some(attach);
+        ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl)
+            .body_parts(guest.player)
+            .expect("a leaving guest has a record")
+            .carry
+            .saved_vehicle = Some(attach);
     }
     /// `ServerPlayer.loadAndSpawnParentVehicle`: a guest whose file names the
     /// vehicle it rode rides it again, once the vehicle is in the world.
@@ -867,20 +895,30 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let waiting: Vec<(usize, [i32; 4])> = host
             .hub
             .guests
             .iter()
             .enumerate()
-            .filter_map(|(i, g)| Some((i, g.saved_vehicle?)))
+            .filter_map(|(i, g)| {
+                let body = players
+                    .body_view(g.player)
+                    .expect("a listed guest has a record");
+                Some((i, body.carry.saved_vehicle?))
+            })
             .filter(|(i, _)| {
                 let g = &host.hub.guests[*i];
+                let body = players
+                    .body_view(g.player)
+                    .expect("a listed guest has a record");
+                let position = body.body.position();
                 let chunk = (
-                    (g.position[0].floor() as i32).div_euclid(16),
-                    (g.position[2].floor() as i32).div_euclid(16),
+                    (position[0].floor() as i32).div_euclid(16),
+                    (position[2].floor() as i32).div_euclid(16),
                 );
                 g.placed
-                    && g.vehicle.is_none()
+                    && body.vehicle.is_none()
                     && g.dimension == lp.common.lv.dim().id()
                     && g.sent_chunks.contains(&chunk)
             })
@@ -891,6 +929,7 @@ impl crate::game::ServerGame<'_> {
             };
             let raw = host.hub.guests[i].saved.clone();
             let entity = host.hub.guests[i].entity_id as u32;
+            let key = host.hub.guests[i].player;
             let Some(id) = self.restore_saved_vehicle(lp, uuid, raw.as_ref()) else {
                 continue;
             };
@@ -902,12 +941,17 @@ impl crate::game::ServerGame<'_> {
                 if let Some(sunrise_core::nbt::Tag::Compound(p)) = &mut g.saved {
                     p.remove(&"RootVehicle".into());
                 }
-                g.vehicle = Some(id);
-                g.vehicle_order = order;
-                g.saved_vehicle = None;
                 // Pair the stationary restored entities before their passenger packet.
                 g.moved = true;
             });
+            let mut records =
+                ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+            let body = records
+                .body_parts(key)
+                .expect("a waiting guest has a record");
+            *body.vehicle = Some(id);
+            body.presence.vehicle_order = order;
+            body.carry.saved_vehicle = None;
         }
     }
     /// The file name of a player's advancements and statistics: an
@@ -1045,7 +1089,11 @@ impl crate::game::ServerGame<'_> {
                 g.uuid == uuid && !g.released && !self.server.crash_save.excludes(g.conn)
             })?;
             let others = self.ridden_by_others(lp, &h.hub.guests, &g.dimension, Some(uuid), true);
-            Some((g.conn, g.vehicle, g.dimension.clone(), others))
+            let riding = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+                .body_view(g.player)
+                .expect("a listed guest has a record")
+                .vehicle;
+            Some((g.conn, riding, g.dimension.clone(), others))
         })?;
         // The vehicle the owner rides (`ServerPlayer.saveParentVehicle`).
         let vehicle = self
@@ -1063,11 +1111,13 @@ impl crate::game::ServerGame<'_> {
             let records =
                 ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
             let player = records.view(key).expect("a stored guest has a record");
+            let body = records.body_view(key).expect("a stored guest has a record");
             host.hub.guests.update(i, |g| {
                 let held = live.map(|a| std::mem::replace(&mut g.attachments, a));
                 playerdata::store_with_context(
                     g,
                     player,
+                    body,
                     &mut self.common.level,
                     vehicle,
                     encode_context.as_ref(),
@@ -1096,7 +1146,12 @@ impl crate::game::ServerGame<'_> {
             host.hub.config.default_game_mode = mode;
             // `setWorldGameType` and `DefaultGameModeCommands.setMode`: a
             // world that forces its mode puts the guests online in it.
-            enforce_guest_game_mode(host, &lp.common.lv.world, self.common.collision);
+            enforce_guest_game_mode(
+                host,
+                &lp.common.lv.world,
+                self.common.collision,
+                &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
+            );
         }
     }
 
@@ -1109,7 +1164,12 @@ impl crate::game::ServerGame<'_> {
         if let Some(host) = self.server.lan.as_mut() {
             host.settings.force_game_mode = force;
             host.hub.config.force_game_mode = force;
-            enforce_guest_game_mode(host, &lp.common.lv.world, self.common.collision);
+            enforce_guest_game_mode(
+                host,
+                &lp.common.lv.world,
+                self.common.collision,
+                &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
+            );
         }
     }
 
@@ -1895,7 +1955,12 @@ impl crate::game::ServerGame<'_> {
                             g.uuid,
                             serde_json::json!({ "address": g.ip_address() }),
                         );
-                        let [x, y, z] = g.position;
+                        let [x, y, z] =
+                            ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+                                .body_view(g.player)
+                                .expect("a joined guest has a record")
+                                .body
+                                .position();
                         super::dedicated::log(
                             "INFO",
                             &format!(
@@ -2182,7 +2247,7 @@ impl crate::game::ServerGame<'_> {
                 );
             }
             events.extend(sunrise_level::spans::time("lan_drain", || {
-                host.hub.drain_packets(&mut ctx, &self.server.players)
+                host.hub.drain_packets(&mut ctx, &mut self.server.players)
             }));
             events
         };
@@ -2356,8 +2421,12 @@ impl crate::game::ServerGame<'_> {
             host.hub.broadcast_changes(&mut lp.common.lv.world);
             // `ChunkMap.tick` right after: each player's view follows it.
             let ticking = lp.lv.chunk_ticking.tickets.levels();
-            host.hub
-                .update_views(&lp.common.lv.world, Some(&lp.lv.streaming), Some(&ticking));
+            host.hub.update_views(
+                &lp.common.lv.world,
+                Some(&lp.lv.streaming),
+                Some(&ticking),
+                &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
+            );
         }
         lp.common.lv.world.block_log.as_ref().map(Vec::len)
     }
@@ -2451,8 +2520,15 @@ impl crate::game::ServerGame<'_> {
             self.lan_hook_states(&mut states);
             self.lan_entity_uuids(lp, &mut states);
             if let Some(host) = self.server.lan.as_mut() {
-                host.hub
-                    .note_joined(states.as_slice(), Some(&*self.common.entity_attachments));
+                host.hub.note_joined(
+                    states.as_slice(),
+                    Some(&*self.common.entity_attachments),
+                    &mut ServerPlayers::new(
+                        &mut self.server.players,
+                        &mut lp.common.pl,
+                        &mut lp.pl,
+                    ),
+                );
             }
         }
         if let Some(host) = self.server.lan.as_mut() {
@@ -2490,10 +2566,17 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         for m in &mut lp.common.lv.entities.mobs {
             if m.rider.is_some()
                 && lp.common.pl.riding != Some(m.core.id)
-                && !host.hub.guests.iter().any(|g| g.vehicle == Some(m.core.id))
+                && !host.hub.guests.iter().any(|g| {
+                    players
+                        .body_view(g.player)
+                        .expect("a listed guest has a record")
+                        .vehicle
+                        == Some(m.core.id)
+                })
             {
                 m.rider = None;
             }
@@ -2521,7 +2604,18 @@ impl crate::game::ServerGame<'_> {
             let Some(host) = self.server.lan.as_ref() else {
                 return;
             };
-            let ridden: Vec<u32> = host.hub.guests.iter().filter_map(|g| g.vehicle).collect();
+            let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+            let ridden: Vec<u32> = host
+                .hub
+                .guests
+                .iter()
+                .filter_map(|g| {
+                    players
+                        .body_view(g.player)
+                        .expect("a listed guest has a record")
+                        .vehicle
+                })
+                .collect();
             self.find_ridden_vehicle_portals(lp, &ridden);
         }
         // LevelChunk.registerAllBlockEntitiesAfterLevelLoad publishes saved data before
@@ -2546,11 +2640,17 @@ impl crate::game::ServerGame<'_> {
                 let Some(host) = self.server.lan.as_mut() else {
                     return;
                 };
+                let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
                 let mut guests: Vec<(i64, u32, i32)> = host
                     .hub
                     .guests
                     .iter()
-                    .filter_map(|g| Some((g.vehicle_order, g.vehicle?, g.entity_id)))
+                    .filter_map(|g| {
+                        let body = players
+                            .body_view(g.player)
+                            .expect("a listed guest has a record");
+                        Some((body.presence.vehicle_order, body.vehicle?, g.entity_id))
+                    })
                     .collect();
                 guests.sort_by_key(|&(order, ..)| order);
                 let guests: Vec<(u32, i32)> = guests
@@ -2577,7 +2677,11 @@ impl crate::game::ServerGame<'_> {
                     } else {
                         host.hub.entity_range_percent
                     };
-                    idle_states.pass(&host.hub, percent)
+                    idle_states.pass(
+                        &host.hub,
+                        percent,
+                        &ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl),
+                    )
                 } else {
                     None
                 };
@@ -2627,8 +2731,9 @@ impl crate::game::ServerGame<'_> {
             // before them (`lan_broadcast_changes`): the guest re-runs a
             // piston's `triggerEvent` on the blocks as they were before the
             // move, a base the last tick restored included.
+            let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
             for (pos, b0, b1, state) in std::mem::take(&mut lp.lv.lan_queues.block_events) {
-                host.hub.block_event(pos, b0, b1, state);
+                host.hub.block_event(pos, b0, b1, state, &players);
             }
             let entities = states.as_slice();
             self.lan_prepare_captured_sounds(entities);
@@ -2849,7 +2954,7 @@ impl crate::game::ServerGame<'_> {
         let _ = self.flush_wind_bursts(lp);
         self.flush_sweeps(lp);
         self.flush_hook_pulls(lp);
-        self.flush_lan_particles();
+        self.flush_lan_particles(lp);
         self.lan_flush_effects(lp);
         self.lan_living_flags();
     }
@@ -2902,9 +3007,18 @@ impl crate::game::ServerGame<'_> {
         }
         let motion = self.common.motion;
         if self
-            .install_guest_body(conn, |g, _| {
-                let at = prepared.map_or(g.position, |spawn| spawn.position);
-                g.health = g.build_motion(motion, at).health.health();
+            .install_guest_body(conn, |g, _, body| {
+                let at = prepared.map_or(body.body.view().position(), |spawn| spawn.position);
+                let position = sunrise_core::geometry::Vec3::new(at[0], at[1], at[2]);
+                let entity_id = g.entity_id;
+                body.body.install(|_| {
+                    let mut made = sunrise_sim::motion::PlayerMotion::new(motion, position);
+                    made.entity_id = entity_id;
+                    made.random = sunrise_core::random::EntityRandom::own(
+                        sunrise_sim::mobs::entity_random(entity_id as u32, position),
+                    );
+                    Box::new(made)
+                });
             })
             .is_none()
         {
@@ -2924,13 +3038,15 @@ impl crate::game::ServerGame<'_> {
         let owner = host.owner.as_mut();
         let mut records =
             ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-        let player = records.parts(key).expect("a joining guest has a record");
+        let (player, mut body) = records.both(key).expect("a joining guest has a record");
         let Some((known, name, cooldown)) = host.hub.update_guest(conn, |g| {
             // PlayerList.loadPlayerData: the owner gets the world's player file,
             // everyone else their own.
             let known = match owner.filter(|o| o.uuid == g.uuid) {
-                Some(o) => playerdata::load_owner(g, player, &root, o.saved.take().as_deref()),
-                None => playerdata::load(g, player, &root),
+                Some(o) => {
+                    playerdata::load_owner(g, player, &mut body, &root, o.saved.take().as_deref())
+                }
+                None => playerdata::load(g, player, &mut body, &root),
             };
             // `PrepareSpawnTask.start`: a saved level the world no longer has is the world
             // spawn's (the Overworld when that one is gone too); the saved position and
@@ -2940,12 +3056,13 @@ impl crate::game::ServerGame<'_> {
             }
             // PlayerEvent.LoadFromFile: the player's data is read and applied,
             // the player not yet placed.
-            g.apply_loaded_motion(true);
-            if let Some(body) = g.motion.as_mut()
+            g.apply_loaded_motion(&mut body, true);
+            let yaw = *body.yaw;
+            if let Some(motion) = body.body.motion_mut()
                 && g.saved.is_some()
             {
                 // Entity.load initializes body yaw from the saved view rotation.
-                body.body_yaw = g.yaw;
+                motion.body_yaw = yaw;
             }
             let cooldown = g
                 .saved
@@ -2964,18 +3081,31 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
+        let Some(key) = Players::key_of(host, conn) else {
+            return;
+        };
+        let mut records =
+            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+        let mut body = records
+            .body_parts(key)
+            .expect("a joining guest has a record");
         if host
             .hub
             .update_guest(conn, |g| {
                 // Ready.spawn loads the player data again, but snaps to the prepared place.
                 if let Some(prepared) = prepared {
                     g.dimension = prepared.level.id.to_owned();
-                    g.place(prepared.position);
-                    [g.yaw, g.pitch] = prepared.rotation;
-                    g.head_yaw = g.yaw;
+                    g.place(&mut body, prepared.position);
+                    [*body.yaw, *body.pitch] = prepared.rotation;
+                    body.presence.head_yaw = *body.yaw;
                 } else if !known {
                     g.dimension = spawn_level.id().to_owned();
-                    playerdata::face_world_spawn(g, false, self.common.level.world_spawn_angle);
+                    playerdata::face_world_spawn(
+                        g,
+                        &mut body,
+                        false,
+                        self.common.level.world_spawn_angle,
+                    );
                 }
                 if !known || force {
                     g.game_mode = default_mode;
@@ -2983,19 +3113,20 @@ impl crate::game::ServerGame<'_> {
                     g.abilities.update_for_mode(default_mode);
                 }
                 let spectator = g.spectator();
-                if let Some(body) = g.motion.as_mut() {
+                let (yaw, pitch) = (*body.yaw, *body.pitch);
+                if let Some(motion) = body.body.motion_mut() {
                     if let Some(prepared) = prepared {
                         let [x, y, z] = prepared.position;
-                        body.position = sunrise_core::geometry::Vec3::new(x, y, z);
+                        motion.position = sunrise_core::geometry::Vec3::new(x, y, z);
                     }
-                    body.yaw = g.yaw;
-                    body.pitch = g.pitch;
-                    body.spectator = spectator;
-                    body.local_spectator = spectator;
-                    body.may_fly = g.abilities.may_fly;
-                    body.flying = g.abilities.flying;
-                    body.flying_speed = g.abilities.flying_speed;
-                    body.invulnerable = g.abilities.invulnerable || g.handover.is_some();
+                    motion.yaw = yaw;
+                    motion.pitch = pitch;
+                    motion.spectator = spectator;
+                    motion.local_spectator = spectator;
+                    motion.may_fly = g.abilities.may_fly;
+                    motion.flying = g.abilities.flying;
+                    motion.flying_speed = g.abilities.flying_speed;
+                    motion.invulnerable = g.abilities.invulnerable || g.handover.is_some();
                 }
             })
             .is_none()
@@ -3253,6 +3384,7 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let critical_hits = std::mem::take(&mut lp.lv.lan_queues.critical_hits);
         let kinetic_hits = std::mem::take(&mut self.server.lan_kinetic_hits);
         for (state, at) in std::mem::take(&mut self.server.lan_cushion_breaks) {
@@ -3279,6 +3411,7 @@ impl crate::game::ServerGame<'_> {
                         randomization: 0,
                     }),
                     None,
+                    &players,
                 );
             }
         }
@@ -3300,26 +3433,28 @@ impl crate::game::ServerGame<'_> {
                     .find(|guest| guest.uuid == player.0)
                     .map(|guest| guest.conn)
             });
-            host.hub.level_event(kind, pos, data, except);
+            host.hub.level_event(kind, pos, data, except, &players);
         }
         // Level events 1010 and 1011: the guests' parrots dance or stop.
         for (pos, song) in std::mem::take(&mut self.server.lan_songs) {
             match song {
                 Some(name) => {
                     let id = host.hub.registry_id("minecraft:jukebox_song", &name);
-                    host.hub.level_event(1010, pos, id.unwrap_or(0), None);
+                    host.hub
+                        .level_event(1010, pos, id.unwrap_or(0), None, &players);
                 }
-                None => host.hub.level_event(1011, pos, 0, None),
+                None => host.hub.level_event(1011, pos, 0, None, &players),
             }
         }
         for (pos, b0, b1, state) in std::mem::take(&mut lp.lv.lan_queues.block_events) {
-            host.hub.block_event(pos, b0, b1, state);
+            host.hub.block_event(pos, b0, b1, state, &players);
         }
         for (id, event) in std::mem::take(&mut lp.lv.lan_queues.entity_events) {
             host.hub.entity_event(id, event);
         }
         for (level, kind, pos, data) in std::mem::take(&mut self.server.lan_global_events) {
-            host.hub.global_level_event(level, kind, pos, data);
+            host.hub
+                .global_level_event(level, kind, pos, data, &players);
         }
         self.lan_broadcast_effects(lp);
         let Some(host) = self.server.lan.as_mut() else {
@@ -3329,6 +3464,7 @@ impl crate::game::ServerGame<'_> {
             host.mob_state.clear();
             return;
         }
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         // Hurt and death animations of mobs.
         let mut seen = HashMap::new();
         for m in &lp.common.lv.entities.mobs {
@@ -3360,7 +3496,7 @@ impl crate::game::ServerGame<'_> {
                 // A projectile is the direct entity of its hit: not tracked here.
                 let direct = cause.filter(|_| super::combat::melee(source.kind));
                 host.hub
-                    .damage_event(m.core.id as i32, kind, cause, direct, at);
+                    .damage_event(m.core.id as i32, kind, cause, direct, at, &players);
             }
             if dead && !old.is_some_and(|o| o.1) {
                 host.hub.entity_event(m.core.id as i32, 3);
@@ -3373,8 +3509,13 @@ impl crate::game::ServerGame<'_> {
                 && !dead
                 && old.and_then(|o| o.2).is_none_or(|before| time < before)
             {
-                host.hub
-                    .swing(m.core.id as i32, i32::from(m.swing_is_off_hand()), at, None);
+                host.hub.swing(
+                    m.core.id as i32,
+                    i32::from(m.swing_is_off_hand()),
+                    at,
+                    None,
+                    &players,
+                );
             }
             seen.insert(m.core.id, (m.hurt_time, dead, swing));
         }
@@ -3390,7 +3531,8 @@ impl crate::game::ServerGame<'_> {
             if d.hurt_time > old.map_or(0, |o| o.0) && !dead {
                 let (kind, cause, direct) =
                     d.last_source.unwrap_or(("minecraft:generic", None, None));
-                host.hub.damage_event(id as i32, kind, cause, direct, at);
+                host.hub
+                    .damage_event(id as i32, kind, cause, direct, at, &players);
             }
             seen.insert(id, (d.hurt_time, dead, None));
         }
@@ -3430,11 +3572,13 @@ impl crate::game::ServerGame<'_> {
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::SPECTATORS_GENERATE_CHUNKS);
         // The held players are sent the level, so their chunks are kept as the placed ones'.
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         lp.lv.streaming.extra = host
             .hub
-            .loading_chunks(|g| {
-                sunrise_gameplay_common::game_modes::loads_chunks(rule, g.spectator())
-            })
+            .loading_chunks(
+                |g| sunrise_gameplay_common::game_modes::loads_chunks(rule, g.spectator()),
+                &players,
+            )
             .map(|chunk| (chunk, radius))
             .chain(
                 self.arrival_chunks(lp.common.lv.dim())
@@ -3465,9 +3609,13 @@ impl crate::game::ServerGame<'_> {
         }
         host.poses
             .retain(|conn, _| host.hub.guest(*conn).is_some_and(|g| g.placed));
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let mut changed = Vec::new();
         for g in host.hub.guests.iter().filter(|g| g.placed) {
-            let to = g.pose();
+            let body = players
+                .body_view(g.player)
+                .expect("a placed guest has a record");
+            let to = g.pose(body);
             let from = host.poses.insert(g.conn, to).unwrap_or_default();
             if from != to {
                 changed.push((g.uuid, g.name.clone(), from, to));
@@ -5193,6 +5341,9 @@ pub(in crate::game) mod tests {
                             [0.5, 64.0, 0.5],
                             2,
                         );
+                        sunrise_sim::lan::PlayerBodies::body_parts(&mut game.server.players, key)
+                            .expect("a fresh record")
+                            .seed([0.5, 64.0, 0.5]);
                         guest.placed = true;
                         let server = &mut game.server;
                         server
@@ -5579,6 +5730,9 @@ pub(in crate::game) mod tests {
                     [3.0, 64.0, 5.0],
                     10,
                 );
+                sunrise_sim::lan::PlayerBodies::body_parts(&mut game.server.players, key)
+                    .expect("a fresh record")
+                    .seed([3.0, 64.0, 5.0]);
                 guest.placed = true;
                 let mut faint_speed = EffectInstance::new("speed", 600, 0);
                 faint_speed.ambient = true;
@@ -5894,6 +6048,9 @@ pub mod world_spawn_sync_tests {
             [0.5, 80.0, 0.5],
             2,
         );
+        sunrise_sim::lan::PlayerBodies::body_parts(&mut game.server.players, key)
+            .expect("a fresh record")
+            .seed([0.5, 80.0, 0.5]);
         guest.placed = true;
         guest.dimension = "minecraft:the_nether".into();
         let server = &mut game.server;
@@ -5992,6 +6149,9 @@ mod late_pairing_tests {
                     [3.0, 64.0, 5.0],
                     10,
                 );
+                sunrise_sim::lan::PlayerBodies::body_parts(&mut game.server.players, key)
+                    .expect("a fresh record")
+                    .seed([3.0, 64.0, 5.0]);
                 guest.placed = true;
                 guest.dimension = lp.common.lv.dim().id().to_owned();
                 guest.sent_chunks.insert((0, 0));
@@ -6264,6 +6424,9 @@ pub(in crate::game) mod merchant_packet_tests {
                     [0.5, 4.0, 0.5],
                     8,
                 );
+                sunrise_sim::lan::PlayerBodies::body_parts(&mut game.server.players, key)
+                    .expect("a fresh record")
+                    .seed([0.5, 4.0, 0.5]);
                 guest.placed = true;
                 guest.dimension = "minecraft:overworld".into();
                 guest.sent_chunks.insert((0, 0));
@@ -6556,7 +6719,7 @@ pub(in crate::game) mod merchant_packet_tests {
                 let mut states = super::States::default();
                 game.lan_entities(lp, &mut states, false, 0, None);
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                hub.note_joined(states.as_slice(), None);
+                hub.note_joined(states.as_slice(), None, &mut game.server.players);
                 assert!(hub.guests[0].tracker.is_tracking(77));
                 rx.try_iter().for_each(drop);
 

@@ -5,6 +5,10 @@ use sunrise_gameplay_common::game::native_passages::{
 };
 use sunrise_protocol::passage_sync::Message;
 
+use crate::game::server_side::lan_crafting::NO_RECORD;
+use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
+use sunrise_sim::lan::PlayerBodies as _;
+
 impl crate::game::ServerGame<'_> {
     /// `LevelRef::register_passage`: checks `passage`, numbers it and keeps it under its
     /// chunk; the clients holding that chunk hear of it in `flush_passages`.
@@ -194,16 +198,22 @@ impl crate::game::ServerGame<'_> {
         };
         let from = crossing_source(cross.from);
         let decided = self.decide_passage_cross(lp, gi, id, from);
+        let mut players =
+            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
         let host = self
             .server
             .lan
             .as_mut()
             .expect("the guest was found in the hub");
         match decided {
-            Ok((p, to)) => host
-                .hub
-                .follow_passage(gi, to, passage_yaw_turn(&p), |v| passage_turned(&p, v)),
-            Err(why) => host.hub.refuse_passage(gi, cross.id, why),
+            Ok((p, to)) => host.hub.follow_passage(
+                gi,
+                to,
+                passage_yaw_turn(&p),
+                |v| passage_turned(&p, v),
+                &mut players,
+            ),
+            Err(why) => host.hub.refuse_passage(gi, cross.id, why, &mut players),
         }
     }
 
@@ -252,10 +262,17 @@ impl crate::game::ServerGame<'_> {
         use sunrise_sim::lan::hub::passage_cross::REACH;
         let host = self.server.lan.as_ref().ok_or(Refusal::UnknownPassage)?;
         let g = &host.hub.guests[gi];
-        if let Some(why) = host.hub.passage_refusal(gi) {
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        if let Some(why) = host.hub.passage_refusal(gi, &players) {
             return Err(why);
         }
-        if g.position != from {
+        if players
+            .body_view(g.player)
+            .expect(NO_RECORD)
+            .body
+            .position()
+            != from
+        {
             return Err(Refusal::MoveRefused);
         }
         let level = self

@@ -780,7 +780,7 @@ fn guest_strike_posts_before_returning_from_the_authoritative_death() {
                         sunrise_gameplay_common::game::creatures::KnownCause::None,
                         false
                     ));
-                    assert!(game.server.lan.as_ref().unwrap().hub.guests[0].dead);
+                    assert!(lp.pl.death.dead);
                     assert_eq!(trace.heard.lock().unwrap().last(), Some(&("post", entity)));
                 })
                 .unwrap();
@@ -960,10 +960,21 @@ fn mounted_fall_posts_before_the_next_rider() {
             game.with_turn(|game, lp| {
                 let (horse, _packets) = guest_horse_at_start_of_fall(game, lp);
                 lp.common.lv.entities.mobs[0].health = 0.5;
-                let rider = game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.health = 0.5;
-                    g.entity_id
-                });
+                let (rider, rider_key) = game
+                    .server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .update(0, |g| (g.entity_id, g.player));
+                game.server
+                    .players
+                    .get_mut(rider_key)
+                    .unwrap()
+                    .body_parts()
+                    .body
+                    .set_health(0.5);
                 for (y, on_ground) in [
                     (209.0, false),
                     (207.0, false),
@@ -997,7 +1008,8 @@ fn mounted_fall_posts_before_the_next_rider() {
                     ],
                     "the horse settles its own hurt before calling causeFallDamage on its rider",
                 );
-                assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].health, 5.0);
+                let rider_body = game.server.players.get(rider_key).unwrap().body_view();
+                assert_eq!(rider_body.body.health(), 5.0);
                 assert_eq!(lp.common.lv.entities.mobs[0].health, 5.0);
                 assert_eq!(lp.common.lv.entities.mobs[0].fall_distance, 0.0);
             });
@@ -1837,7 +1849,8 @@ fn guest_protection_consumes_the_item_and_posts_inside_the_hit() {
                     );
                 })
                 .unwrap();
-                assert!(!game.server.lan.as_ref().unwrap().hub.guests[0].dead);
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                assert!(!game.server.players.get(key).unwrap().body_view().death.dead);
             });
         });
     });
@@ -1865,19 +1878,17 @@ fn guest_burning_hit_posts_before_the_void_hurt_in_the_same_tick() {
                 let at = Vec3::new(1.0, lp.common.lv.world.below_world_y() - 1.0, 1.0);
                 let mut body = PlayerMotion::new(game.motion, at);
                 body.fire_ticks = 20;
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.loaded = true;
-                        guest.load_timeout = 0;
-                        guest.position = at.components();
-                        guest.health = 0.5;
-                        guest.motion = Some(Box::new(body));
-                    });
+                let server = &mut game.server;
+                let key = server.lan.as_ref().unwrap().hub.guests[0].player;
+                server.lan.as_mut().unwrap().hub.guests.update(0, |guest| {
+                    guest.loaded = true;
+                    guest.load_timeout = 0;
+                });
+                let mut parts = server.players.get_mut(key).unwrap().body_parts();
+                parts.body.take();
+                parts.body.install(|_| Box::new(body));
+                parts.body.set_position(at.components());
+                parts.body.set_health(0.5);
                 {
                     let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                     let common = &mut game.server.players.get_mut(key).unwrap().common;
@@ -2400,20 +2411,18 @@ fn guest_landing_posts_before_its_ground_hit() {
             let next = [16.5, landing.y, landing.z];
             let mut body = PlayerMotion::new(game.motion, start);
             body.fall_distance = 10.0;
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .update(0, |guest| {
-                    guest.loaded = true;
-                    guest.load_timeout = 0;
-                    guest.place(start.components());
-                    // Even honey's reduced hit kills this body.
-                    guest.health = 0.5;
-                    guest.motion = Some(Box::new(body));
-                });
+            let server = &mut game.server;
+            let key = server.lan.as_ref().unwrap().hub.guests[0].player;
+            let mut parts = server.players.get_mut(key).unwrap().body_parts();
+            parts.body.take();
+            parts.body.install(|_| Box::new(body));
+            server.lan.as_mut().unwrap().hub.guests.update(0, |guest| {
+                guest.loaded = true;
+                guest.load_timeout = 0;
+                guest.place(&mut parts, start.components());
+            });
+            // Even honey's reduced hit kills this body.
+            parts.body.set_health(0.5);
             let entity = game.server.lan.as_ref().unwrap().hub.guests[0].entity_id;
             game.entity_section_joined(lp, entity as u32, start.components());
             // Fall handling belongs to each accepted packet, not to the body tick's move history.
@@ -2421,16 +2430,17 @@ fn guest_landing_posts_before_its_ground_hit() {
                 (start.components(), landing.components(), true),
                 (landing.components(), next, false),
             ] {
-                game.server
+                let server = &mut game.server;
+                let key = server.lan.as_ref().unwrap().hub.guests[0].player;
+                let mut parts = server.players.get_mut(key).unwrap().body_parts();
+                server
                     .lan
                     .as_mut()
                     .unwrap()
                     .hub
                     .guests
-                    .update(0, |guest| {
-                        guest.accept_move(position);
-                        guest.on_ground = on_ground;
-                    });
+                    .update(0, |guest| guest.accept_move(&mut parts, position));
+                parts.body.set_on_ground(on_ground);
                 game.guest_accepted_move(
                     lp, 1,
                     CommittedMove {
@@ -2459,9 +2469,10 @@ fn guest_landing_posts_before_its_ground_hit() {
                 ],
                 "death sees the landing before its fall reset; the next move sees the finished tail",
             );
-            let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-            assert_eq!(guest.position, next);
-            assert_eq!(guest.motion.as_ref().unwrap().fall_distance, 0.0);
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+            let guest = game.server.players.get(key).unwrap().body_view().body;
+            assert_eq!(guest.position(), next);
+            assert_eq!(guest.motion().unwrap().fall_distance, 0.0);
         });
         });
     });
@@ -2506,19 +2517,17 @@ fn ordinary_guest_move_settles_fall_before_resuming() {
                 let landing = Vec3::new(1.5, 78.9375, 1.5);
                 let mut body = PlayerMotion::new(game.motion, start);
                 body.fall_distance = 10.0;
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.loaded = true;
-                        guest.load_timeout = 0;
-                        guest.place(start.components());
-                        guest.health = 0.5;
-                        guest.motion = Some(Box::new(body));
-                    });
+                let server = &mut game.server;
+                let key = server.lan.as_ref().unwrap().hub.guests[0].player;
+                let mut parts = server.players.get_mut(key).unwrap().body_parts();
+                parts.body.take();
+                parts.body.install(|_| Box::new(body));
+                server.lan.as_mut().unwrap().hub.guests.update(0, |guest| {
+                    guest.loaded = true;
+                    guest.load_timeout = 0;
+                    guest.place(&mut parts, start.components());
+                });
+                parts.body.set_health(0.5);
                 let entity = game.server.lan.as_ref().unwrap().hub.guests[0].entity_id;
                 game.as_player(lp, 1, |game, lp| {
                     let moved = game

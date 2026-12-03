@@ -23,6 +23,25 @@ use {
 };
 
 const CONN: u32 = 12;
+
+/// Edits the body parts of the resting guest `CONN`.
+fn parts<R>(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    edit: impl FnOnce(&mut sunrise_sim::lan::BodyParts<'_>) -> R,
+) -> R {
+    let host = game.server.lan.as_ref().unwrap();
+    let record = game.server.players.by_conn_mut(host, CONN).unwrap();
+    edit(&mut record.body_parts())
+}
+
+/// Reads the body parts of the resting guest `CONN`.
+fn view<R>(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    read: impl FnOnce(sunrise_sim::lan::BodyPartsRef<'_>) -> R,
+) -> R {
+    let host = game.server.lan.as_ref().unwrap();
+    read(game.server.players.by_conn(host, CONN).unwrap().body_view())
+}
 const UUID: u128 = 120;
 
 type Heard = Arc<Mutex<Vec<(String, String)>>>;
@@ -171,11 +190,17 @@ fn with_server_at(
             guest.dimension = "minecraft:overworld".into();
             guest.placed = true;
             guest.loaded = true;
-            guest.health = 20.0;
-            guest.motion = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                Vec3::new(3.5, 64.0, 5.5),
-            )));
+            let motion = game.motion;
+            let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+            body.seed([3.5, 64.0, 5.5]);
+            body.body.set_health(20.0);
+            body.body.install(|_| {
+                Box::new(sunrise_sim::motion::PlayerMotion::new(
+                    motion,
+                    Vec3::new(3.5, 64.0, 5.5),
+                ))
+            });
+            body.body.settle(sunrise_sim::lan::HealthApply::Always);
             let server = &mut game.server;
             server
                 .lan
@@ -279,20 +304,24 @@ fn deferred_end_entry_turns_the_server_and_client_motion_to_the_west_facing_arri
                 .hub
                 .update_guest(CONN, |g| {
                     g.sender = PlayerSender::new(tx, Arc::default());
-                    g.yaw = 0.0;
-                    g.pitch = 24.0;
-                    g.known_movement = [2.0, 0.5, 0.0];
-                    g.motion.as_mut().unwrap().velocity = Vec3::new(1.0, 0.25, 0.0);
                 })
                 .unwrap();
+            parts(game, |body| {
+                *body.yaw = 0.0;
+                *body.pitch = 24.0;
+                *body.known_movement = Vec3::new(2.0, 0.5, 0.0);
+                body.body.motion_mut().unwrap().velocity = Vec3::new(1.0, 0.25, 0.0);
+            });
             game.start_server_trip(lp, CONN, Dim::End, None);
             finish_trip(game, lp, Dim::End);
             let guest = game.server.lan.as_ref().unwrap().hub.guest(CONN).unwrap();
             assert_eq!(guest.dimension, Dim::End.id());
-            let body = guest.motion.as_deref().unwrap();
-            assert_eq!((guest.yaw, guest.pitch), (90.0, 24.0));
-            assert_eq!(body.velocity.y, 0.5);
-            assert_eq!(body.velocity.z, 2.0);
+            let (yaw, pitch, velocity) = view(game, |body| {
+                (body.yaw, body.pitch, body.body.motion().unwrap().velocity)
+            });
+            assert_eq!((yaw, pitch), (90.0, 24.0));
+            assert_eq!(velocity.y, 0.5);
+            assert_eq!(velocity.z, 2.0);
             let correction = rx
                 .try_iter()
                 .find_map(|out| {
@@ -377,9 +406,9 @@ fn prepare_end_exit(
         .hub
         .update_guest(CONN, |guest| {
             guest.dimension = Dim::End.id().to_owned();
-            guest.position = [3.5, 64.0, 5.5];
             guest.seen_credits = credits;
         });
+    parts(game, |body| body.body.set_position([3.5, 64.0, 5.5]));
 }
 
 fn heard_on(
@@ -424,9 +453,11 @@ fn cross_level_command_stops_and_native_teleport_keeps_the_motion_on_both_sides(
                     .hub
                     .update_guest(CONN, |g| {
                         g.sender = PlayerSender::new(tx, Arc::default());
-                        g.motion.as_mut().unwrap().velocity = entered;
                     })
                     .unwrap();
+                parts(game, |body| {
+                    body.body.motion_mut().unwrap().velocity = entered
+                });
                 if keep {
                     let entity = game.entity(lp, CONN).unwrap();
                     assert!(game.entity_teleport_to_level(
@@ -448,7 +479,8 @@ fn cross_level_command_stops_and_native_teleport_keeps_the_motion_on_both_sides(
                 let guest = game.server.lan.as_ref().unwrap().hub.guest(CONN).unwrap();
                 assert_eq!(guest.dimension, Dim::Nether.id());
                 let expected = if keep { entered } else { Vec3::ZERO };
-                assert_eq!(guest.motion.as_deref().unwrap().velocity, expected);
+                let velocity = view(game, |body| body.body.motion().unwrap().velocity);
+                assert_eq!(velocity, expected);
                 let correction = rx
                     .try_iter()
                     .filter_map(|out| {
@@ -843,14 +875,9 @@ fn player_tick_count_survives_teleports_and_deferred_arrivals() {
     with_server(ExecutionRole::DedicatedServer, |game| {
         game.with_turn(|game, lp| {
             let entity = game.entity(lp, CONN).unwrap();
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .update_guest(CONN, |guest| {
-                    guest.motion.as_mut().unwrap().health.tick_count = 17;
-                });
+            parts(game, |body| {
+                body.body.motion_mut().unwrap().health.tick_count = 17;
+            });
 
             run_as_player(
                 game,
@@ -1124,15 +1151,17 @@ fn credits_restore_live_food_and_reapply_speed_to_the_replacement() {
     with_prepared_server(ExecutionRole::DedicatedServer, |game| {
         game.with_turn(|game, lp| {
             prepare_end_exit(game, lp, false);
+            parts(game, |body| {
+                body.body.set_food(13, 2.5);
+                let food = &mut body.body.motion_mut().unwrap().health.food;
+                (food.exhaustion, food.timer) = (3.25, 19);
+            });
             game.server
                 .lan
                 .as_mut()
                 .unwrap()
                 .hub
                 .update_guest(CONN, |g| {
-                    let food = &mut g.motion.as_mut().unwrap().health.food;
-                    (food.food, food.saturation, food.exhaustion, food.timer) = (13, 2.5, 3.25, 19);
-                    (g.food, g.saturation) = (food.food, food.saturation);
                     // The active effect can come from a save without an explicit attribute modifier.
                     g.effects.add(EffectInstance::new("speed", 200, 1));
                 })
@@ -1141,7 +1170,9 @@ fn credits_restore_live_food_and_reapply_speed_to_the_replacement() {
             game.guest_respawn(lp, CONN);
             finish_trip(game, lp, Dim::Overworld);
             let g = game.server.lan.as_ref().unwrap().hub.guest(CONN).unwrap();
-            let body = g.motion.as_deref().unwrap();
+            let host = game.server.lan.as_ref().unwrap();
+            let record = game.server.players.by_conn(host, CONN).unwrap();
+            let body = record.body_view().body.motion().unwrap();
             let food = &body.health.food;
             assert_eq!(
                 (food.food, food.saturation, food.exhaustion, food.timer),
@@ -1284,12 +1315,7 @@ fn death_respawn_starts_a_new_player_tick_count() {
                 ),
                 Ok(true)
             );
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .update_guest(CONN, |guest| guest.dead = true);
+            parts(game, |body| body.death.dead = true);
             game.guest_respawn(lp, CONN);
             assert_eq!(
                 entity.tick_count(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -1323,15 +1349,7 @@ fn an_end_gateway_jump_within_the_level_is_not_heard_on_any_server() {
             // Not exact: the player waits for the exit's chunks, then lands near it.
             game.start_gateway_trip(lp, CONN, [3, 64, 5]);
             finish_trip(game, lp, Dim::Overworld);
-            let at = game
-                .server
-                .lan
-                .as_ref()
-                .unwrap()
-                .hub
-                .guest(CONN)
-                .unwrap()
-                .position;
+            let at = view(game, |body| body.body.position());
             assert!(
                 (at[0] - 40.5).hypot(at[2] - 40.5) < 16.0,
                 "{role:?}: the jump landed at {at:?}"

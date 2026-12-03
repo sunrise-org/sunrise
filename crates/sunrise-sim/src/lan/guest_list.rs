@@ -1,6 +1,6 @@
 //! Ordered guests with indexes for connection and exact player identity.
 use super::{
-    GuestLink, PlayerSlab,
+    GuestLink, PlayerBodies, PlayerSlab,
     bodies::{BodyDirectory, BodyPose, BodyResolution, PlayerBodyId},
     guest::Guest,
 };
@@ -123,11 +123,12 @@ impl GuestList {
         visible: impl Fn(&Guest) -> bool,
         outputs: impl IntoIterator<Item = &'a mut Vec<super::Body>>,
         take_moved: bool,
+        players: &impl PlayerBodies,
     ) -> (
         Vec<super::entity::Viewer<'a>>,
         crate::fast_hash::FxHashMap<i32, (u128, &'a sunrise_mod_runtime::attachments::Attachments)>,
     ) {
-        self.tracking_viewers_and_views(visible, outputs, take_moved, ("", &mut []))
+        self.tracking_viewers_and_views(visible, outputs, take_moved, ("", &mut []), players)
     }
 
     /// [`Self::tracking_viewers`], then the clients that view level `views.0` from another
@@ -140,6 +141,7 @@ impl GuestList {
         outputs: impl IntoIterator<Item = &'a mut Vec<super::Body>>,
         take_moved: bool,
         (dimension, views): (&str, &'a mut [Vec<super::Body>]),
+        players: &impl PlayerBodies,
     ) -> (
         Vec<super::entity::Viewer<'a>>,
         crate::fast_hash::FxHashMap<i32, (u128, &'a sunrise_mod_runtime::attachments::Attachments)>,
@@ -190,7 +192,11 @@ impl GuestList {
                 general_entity,
                 attachment_sender,
                 moved,
-                position: g.position,
+                position: players
+                    .body_view(g.player)
+                    .expect(super::player_parts::NO_RECORD)
+                    .body
+                    .position(),
                 view_distance: g.view_distance,
                 chunks,
                 sources,
@@ -234,9 +240,16 @@ impl GuestList {
     }
 
     /// Borrow a body without exposing the guest's indexed fields or row replacement.
-    pub fn motion_mut(&mut self, conn: u32) -> Option<&mut crate::motion::PlayerMotion> {
+    pub fn motion_mut<'a>(
+        &mut self,
+        conn: u32,
+        players: &'a mut impl PlayerBodies,
+    ) -> Option<&'a mut crate::motion::PlayerMotion> {
         let index = self.connection_index(conn)?;
-        self.rows[index].motion.as_deref_mut()
+        players
+            .body_parts(self.rows[index].player)?
+            .body
+            .into_motion_mut()
     }
 
     /// Borrow only advancement state; indexed identity and kind stay inaccessible.
@@ -285,8 +298,8 @@ impl GuestList {
     }
 
     /// `ServerLevel.removePlayerImmediately` for a respawn: the listener keeps the old body and the row starts a fresh one.
-    pub fn retain_body(&mut self, index: usize) -> PlayerBodyId {
-        let id = self.bodies.retain(&mut self.rows[index]);
+    pub fn retain_body(&mut self, index: usize, pose: BodyPose) -> PlayerBodyId {
+        let id = self.bodies.retain(&mut self.rows[index], pose);
         self.reindex();
         id
     }
@@ -622,7 +635,6 @@ mod tests {
 
         // Lent to its own continuation: where the payload sits does not change who it is.
         list[0].residency.extract();
-        list.update(0, |g| g.position = [1.0, 64.0, 1.0]);
         assert_eq!(list.resolve_body(resident), BodyResolution::Resident(0));
         list[0].residency.put_back();
 
@@ -632,8 +644,16 @@ mod tests {
 
         // Removed but retained by its listener: no roster row, a pose its listener's teleport writes.
         let wire_id = list[0].entity_id;
-        let died_at = list[0].position;
-        list.retain_body(0);
+        let died_at = [1.0, 64.0, 1.0];
+        list.retain_body(
+            0,
+            BodyPose {
+                position: died_at,
+                previous_position: died_at,
+                yaw: 0.0,
+                pitch: 0.0,
+            },
+        );
         let fresh = PlayerBodyId::of(&list[0]);
         assert_eq!(list[0].entity_id, wire_id, "the wire id is reused");
         assert_ne!(fresh, resident);
@@ -643,10 +663,6 @@ mod tests {
         assert_eq!(list.retained_pose(resident).unwrap().position, died_at);
         assert!(list.write_retained_pose(resident, |pose| pose.position = [9.0; 3]));
         assert_eq!(list.retained_pose(resident).unwrap().position, [9.0; 3]);
-        assert_eq!(
-            list[0].position, died_at,
-            "the fresh body is not written by it"
-        );
         assert_eq!(list.listener_body(list[0].conn), Some(resident));
 
         // Released: nothing answers to the old handle, and a late write has no body to land on.
@@ -932,7 +948,7 @@ mod tests {
         check(&list);
         list.update(0, |guest| {
             guest.placed = true;
-            guest.position[0] = 42.0;
+            guest.last_action_tick = 42;
         });
         check(&list);
         list.retain(|g| g.conn != 2);
@@ -1107,8 +1123,8 @@ mod tests {
         assert_eq!(list.connection_index(1), Some(0));
         list.replace(0, guest(4), &mut ThreadSlab);
         assert_eq!(list.connection_index(1), Some(1));
-        list.update_all(|row| row.position[0] += 1.0);
-        assert!(list.iter().all(|row| row.position[0] == 1.0));
+        list.update_all(|row| row.last_action_tick += 1);
+        assert!(list.iter().all(|row| row.last_action_tick == 1));
         assert_eq!(list.connection_index(1), Some(1));
     }
 

@@ -8,6 +8,7 @@ use sunrise_core::{
     random::RandomSource,
 };
 use sunrise_gameplay_common::game::{item_abilities::ability, mounts_common::steering_item};
+use sunrise_sim::lan::PlayerBodies;
 use sunrise_world::living_air::escape_vector;
 use {
     sunrise_items::blocks::Fluid, sunrise_items::items::EntityTypeTags,
@@ -870,13 +871,24 @@ impl ServerGame<'_> {
         match *e {
             MobEvent::Tamed { mob } => {
                 // tameWithName(player): the rider, a server's player in its turn.
-                let rider = self.server.lan.as_ref().and_then(|h| {
-                    h.hub
-                        .guests
-                        .iter()
-                        .find(|g| g.vehicle == Some(mob))
-                        .map(|g| g.conn)
-                });
+                let rider = {
+                    let players = crate::game::server_side::players::ServerPlayersRef::new(
+                        &self.server.players,
+                        &lp.common.pl,
+                        &lp.pl,
+                    );
+                    self.server.lan.as_ref().and_then(|h| {
+                        h.hub
+                            .guests
+                            .iter()
+                            .find(|g| {
+                                players
+                                    .body_view(g.player)
+                                    .is_some_and(|b| b.vehicle == Some(mob))
+                            })
+                            .map(|g| g.conn)
+                    })
+                };
                 if let Some(conn) = rider {
                     self.as_player(lp, conn, |g, lp| g.tame_mount(lp, mob));
                 } else {
@@ -889,13 +901,24 @@ impl ServerGame<'_> {
                 } else {
                     // ejectPassengers: a server's player gets off too
                     // (the put-back at the end of `guest_turn` tells their client).
-                    let rider = self.server.lan.as_ref().and_then(|h| {
-                        h.hub
-                            .guests
-                            .iter()
-                            .find(|g| g.vehicle == Some(mob))
-                            .map(|g| g.conn)
-                    });
+                    let rider = {
+                        let players = crate::game::server_side::players::ServerPlayersRef::new(
+                            &self.server.players,
+                            &lp.common.pl,
+                            &lp.pl,
+                        );
+                        self.server.lan.as_ref().and_then(|h| {
+                            h.hub
+                                .guests
+                                .iter()
+                                .find(|g| {
+                                    players
+                                        .body_view(g.player)
+                                        .is_some_and(|b| b.vehicle == Some(mob))
+                                })
+                                .map(|g| g.conn)
+                        })
+                    };
                     if let Some(conn) = rider {
                         self.as_player(lp, conn, |g, lp| g.dismount_mount(lp));
                     }
@@ -925,14 +948,25 @@ impl ServerGame<'_> {
                 if lp.common.pl.riding == Some(mob) {
                     self.stop_riding(lp);
                 }
-                let guests: Vec<u32> = self.server.lan.as_ref().map_or_else(Vec::new, |h| {
-                    h.hub
-                        .guests
-                        .iter()
-                        .filter(|g| g.vehicle == Some(mob))
-                        .map(|g| g.conn)
-                        .collect()
-                });
+                let guests: Vec<u32> = {
+                    let players = crate::game::server_side::players::ServerPlayersRef::new(
+                        &self.server.players,
+                        &lp.common.pl,
+                        &lp.pl,
+                    );
+                    self.server.lan.as_ref().map_or_else(Vec::new, |h| {
+                        h.hub
+                            .guests
+                            .iter()
+                            .filter(|g| {
+                                players
+                                    .body_view(g.player)
+                                    .is_some_and(|b| b.vehicle == Some(mob))
+                            })
+                            .map(|g| g.conn)
+                            .collect()
+                    })
+                };
                 for conn in guests {
                     self.as_player(lp, conn, |g, lp| g.stop_riding(lp));
                 }
@@ -991,13 +1025,25 @@ impl ServerGame<'_> {
                         .is_some_and(|p| p.entity_id as u32 == id)
                 {
                     self.rider_fall_damage(lp, distance, modifier);
-                } else if let Some(conn) = self.server.lan.as_ref().and_then(|host| {
-                    host.hub
-                        .guests
-                        .iter()
-                        .find(|g| g.entity_id as u32 == id && g.vehicle == Some(mob))
-                        .map(|g| g.conn)
-                }) {
+                } else if let Some(conn) = {
+                    let players = crate::game::server_side::players::ServerPlayersRef::new(
+                        &self.server.players,
+                        &lp.common.pl,
+                        &lp.pl,
+                    );
+                    self.server.lan.as_ref().and_then(|host| {
+                        host.hub
+                            .guests
+                            .iter()
+                            .find(|g| {
+                                g.entity_id as u32 == id
+                                    && players
+                                        .body_view(g.player)
+                                        .is_some_and(|b| b.vehicle == Some(mob))
+                            })
+                            .map(|g| g.conn)
+                    })
+                } {
                     self.guest_hit_by(lp, conn, |g, lp| {
                         g.rider_fall_damage(lp, distance, modifier)
                     });

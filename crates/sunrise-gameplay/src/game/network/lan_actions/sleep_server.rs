@@ -1,4 +1,7 @@
 use super::*;
+use crate::game::lan_crafting::NO_RECORD;
+use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
+use sunrise_sim::lan::PlayerBodies as _;
 
 impl crate::game::ServerGame<'_> {
     /// `PlayerList.broadcastSystemMessage` of the advancements guests made
@@ -138,6 +141,8 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
+        let key = host.hub.guests[gi].player;
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let (identity, bed, gone, uuid) = host.hub.guests.update(gi, |g| {
             let was_deep = g.sleep_timer >= 100;
             if body {
@@ -146,7 +151,13 @@ impl crate::game::ServerGame<'_> {
             }
             let deep_sleep = !was_deep && g.sleep_timer >= 100 && g.bed.is_some();
             let identity = deep_sleep.then(|| (g.uuid, g.name.clone()));
-            (identity, g.bed, g.dead || g.health <= 0.0, g.uuid)
+            let body = players.body_view(key).expect(NO_RECORD);
+            (
+                identity,
+                g.bed,
+                body.death.dead || body.body.health() <= 0.0,
+                g.uuid,
+            )
         });
         if let Some(head) = bed {
             let block = lp.common.lv.world.block(head[0], head[1], head[2]);
@@ -198,14 +209,16 @@ impl crate::game::ServerGame<'_> {
             }
             if !keep_sleeping {
                 self.wake_guest(lp, gi, wake_immediately, true);
-            } else if let Some(host) = self.server.lan.as_mut() {
+            } else if let Some(host) = self.server.lan.as_ref() {
                 // LivingEntity.tick: a sleeper's xRot is 0.
-                host.hub.guests.update(gi, |g| {
-                    g.pitch = 0.0;
-                    if let Some(m) = g.motion.as_mut() {
-                        m.pitch = 0.0;
-                    }
-                });
+                let key = host.hub.guests[gi].player;
+                let mut players =
+                    ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+                let mut body = players.body_parts(key).expect(NO_RECORD);
+                *body.pitch = 0.0;
+                if let Some(m) = body.body.motion_mut() {
+                    m.pitch = 0.0;
+                }
             }
         }
         if let Some((player, name)) = identity {
@@ -298,7 +311,9 @@ impl crate::game::ServerGame<'_> {
         let Some(gi) = host.hub.guests.connection_index(conn) else {
             return;
         };
-        host.hub.wake(gi, wake_immediately);
+        let mut players =
+            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+        host.hub.wake(gi, wake_immediately, &mut players);
         if host.hub.here(&host.hub.guests[gi])
             && let Some(head) = host.hub.guests.update(gi, |g| g.woke_from.take())
         {
@@ -317,7 +332,11 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        let yaw = host.hub.guests[gi].yaw;
+        let key = host.hub.guests[gi].player;
+        let yaw = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+            .body_view(key)
+            .expect(NO_RECORD)
+            .yaw;
         let Some((stand, yaw)) = self.bed_wake_pose(lp, head, yaw) else {
             return;
         };
@@ -325,23 +344,22 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
-        let alive = host.hub.guests.update(gi, |g| {
-            g.position = at;
-            g.previous_position = at;
-            g.yaw = yaw;
-            g.pitch = 0.0;
-            g.moves.clear();
-            if let Some(m) = g.motion.as_mut() {
-                m.position = stand;
-                m.velocity = Vec3::ZERO;
-                m.yaw = yaw;
-                m.pitch = 0.0;
-                let _ = m.set_sleeping(false);
-            }
-            !g.dead
-        });
+        host.hub.guests.update(gi, |g| g.moves.clear());
+        let mut players =
+            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+        let mut body = players.body_parts(key).expect(NO_RECORD);
+        body.seed(at);
+        *body.yaw = yaw;
+        *body.pitch = 0.0;
+        if let Some(m) = body.body.motion_mut() {
+            m.velocity = Vec3::ZERO;
+            m.yaw = yaw;
+            m.pitch = 0.0;
+            let _ = m.set_sleeping(false);
+        }
+        let alive = !body.death.dead;
         if alive {
-            host.hub.teleport(gi, Some(at));
+            host.hub.teleport(gi, Some(at), &mut players);
         }
     }
     /// `ServerLevel.wakeUpAllPlayers` for the guests.

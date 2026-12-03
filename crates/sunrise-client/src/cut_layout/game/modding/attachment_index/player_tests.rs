@@ -44,9 +44,11 @@ fn saved_placement_respawn_removal_and_reconnect_publish_player_rows() {
             VALUE
                 .set(guests.attachments_mut(12).unwrap(), Holder::Level, 31)
                 .unwrap();
+            let record = game.server.players.get(guests[0].player).unwrap();
             sunrise_sim::lan::playerdata::save(
                 &guests[0],
-                game.server.players.get(guests[0].player).unwrap().view(),
+                record.view(),
+                record.body_view(),
                 &game.server.world_root,
                 &Default::default(),
             );
@@ -65,13 +67,14 @@ fn saved_placement_respawn_removal_and_reconnect_publish_player_rows() {
                 .attachments
                 .registration()
                 .unwrap();
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
             game.server
-                .lan
-                .as_mut()
+                .players
+                .get_mut(key)
                 .unwrap()
-                .hub
-                .guests
-                .update(0, |g| g.dead = true);
+                .body_parts()
+                .death
+                .dead = true;
             game.guest_respawn(lp, 12);
             let current = game.server.lan.as_ref().unwrap().hub.guests[0]
                 .attachments

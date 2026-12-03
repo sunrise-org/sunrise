@@ -191,17 +191,34 @@ impl crate::game::ServerGame<'_> {
             else {
                 return 0;
             };
-            let (collector, position, uuid) = (
+            let position = {
+                use sunrise_sim::lan::PlayerBodies as _;
+                let players = crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
+                players
+                    .body_view(guest.player)
+                    .expect(crate::game::server_side::lan_crafting::NO_RECORD)
+                    .body
+                    .position()
+            };
+            let (collector, uuid) = (
                 guest.entity_id,
-                guest.position,
                 sunrise_sim::lan::playerdata::uuid_ints(guest.uuid),
             );
             let mut taken = Vec::new();
             self.native_guest_pickup(lp, conn, id, uuid, &mut taken);
             if let Some(host) = self.server.lan.as_ref() {
+                let players = crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
                 for &(item, count) in &taken {
                     host.hub
-                        .take_item(item as i32, collector, count as i32, position);
+                        .take_item(item as i32, collector, count as i32, position, &players);
                 }
             }
             return taken.iter().map(|&(_, count)| count).sum();

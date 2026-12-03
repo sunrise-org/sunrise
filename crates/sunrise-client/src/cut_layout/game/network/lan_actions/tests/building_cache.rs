@@ -134,6 +134,12 @@ pub(crate) fn game<'a>(
             guest.loaded = true;
             let server = &mut game.server;
             server
+                .players
+                .get_mut(key)
+                .unwrap()
+                .body_parts()
+                .seed([x, 100.0, 8.5]);
+            server
                 .lan
                 .as_mut()
                 .unwrap()
@@ -157,6 +163,7 @@ pub(crate) fn the_mover_changed_mid_tick(command: &str, turns: bool) -> (Boxes, 
     game.with_turn(|game, lp| {
         sunrise_gameplay::game::server_side::lan_actions_server::building_cache(
             game.server.lan.as_ref(),
+            &game.server.players,
         );
         let before = seen_by_builder(game, lp);
         assert!(game.run_command(lp, command), "{command}");
@@ -164,7 +171,10 @@ pub(crate) fn the_mover_changed_mid_tick(command: &str, turns: bool) -> (Boxes, 
             game.tick_guests_inner(lp);
         }
         let cached = seen_by_builder(game, lp);
-        sunrise_gameplay::game::server_side::lan_actions_server::building_cache(None);
+        sunrise_gameplay::game::server_side::lan_actions_server::building_cache(
+            None,
+            &game.server.players,
+        );
         let fresh = seen_by_builder(game, lp);
         (before, cached, fresh)
     })
@@ -214,9 +224,17 @@ fn a_guests_placement_is_refused_at_a_dead_guests_body_until_it_is_removed() {
     let mut game = game(&mut resources);
     let (floor, cell) = ([8, 99, 8], [8, 100, 8]);
     game.with_turn(|game, lp| {
-        let hub = &mut game.server.lan.as_mut().unwrap().hub;
-        hub.guests
-            .update(1, |builder| builder.position = [10.5, 100.0, 8.5]);
+        let keys = {
+            let guests = &game.server.lan.as_ref().unwrap().hub.guests;
+            [guests[0].player, guests[1].player]
+        };
+        game.server
+            .players
+            .get_mut(keys[1])
+            .unwrap()
+            .body_parts()
+            .body
+            .set_position([10.5, 100.0, 8.5]);
         let air = lp.common.lv.world.block(cell[0], cell[1], cell[2]);
         let hit = Hit {
             pos: floor,
@@ -225,17 +243,10 @@ fn a_guests_placement_is_refused_at_a_dead_guests_body_until_it_is_removed() {
             inside: false,
         };
         for death_time in [0, 19, 20] {
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .update(0, |mover| {
-                    mover.health = 0.0;
-                    mover.dead = true;
-                    mover.death_time = death_time;
-                });
+            let mut mover = game.server.players.get_mut(keys[0]).unwrap().body_parts();
+            mover.body.set_health(0.0);
+            mover.death.dead = true;
+            mover.death.death_time = death_time;
             game.as_player(lp, 3, |g, lp| {
                 lp.common.pl.using = None;
                 lp.common.pl.cooldowns = Default::default();

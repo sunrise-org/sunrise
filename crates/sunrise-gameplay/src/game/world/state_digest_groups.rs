@@ -1,5 +1,7 @@
 use super::{random_words, relative, vec3};
 use crate::game::ServerGame;
+use crate::game::network::lan_crafting::NO_RECORD;
+use crate::game::server_side::players::ServerPlayersRef;
 use std::{
     collections::BTreeSet,
     fmt::Write as _,
@@ -21,6 +23,7 @@ use sunrise_level::effects::{EffectInstance, PlayerEffects};
 use sunrise_sim::{
     entities::{ArmorStand, ExperienceOrb, ItemEntity},
     join_seq::{JoinSeq, Joined},
+    lan::GuestRead,
     mobs::{Mob, leash::Holder},
     motion::PlayerMotion,
     nether_portal::PortalState,
@@ -1552,20 +1555,23 @@ fn hash_guest(
     detail: Option<&mut String>,
 ) {
     let id = p.entity_id as u32;
+    let players = ServerPlayersRef::new(&game.server.players, &lp.common.pl, &lp.pl);
+    let read = GuestRead::of(p, &players).expect(NO_RECORD);
+    let body = read.body;
     let mut row = PlayerRow::new(h, detail, id, &p.name);
     row.value("uuid", p.uuid);
-    row.value("position", vec_bits(p.position));
-    row.value("rotation", rotation([p.yaw, p.pitch]));
+    row.value("position", vec_bits(body.body.position()));
+    row.value("rotation", rotation([body.yaw, body.pitch]));
     row.value(
         "vitals",
         (
-            p.health.to_bits(),
-            p.motion
-                .as_deref()
+            body.body.health().to_bits(),
+            body.body
+                .motion()
                 .map(|m| m.health.absorption().to_bits())
-                .or_else(|| p.saved_absorption.map(f32::to_bits)),
-            p.food,
-            p.saturation.to_bits(),
+                .or_else(|| body.carry.saved_absorption.map(f32::to_bits)),
+            body.body.food(),
+            body.body.saturation().to_bits(),
         ),
     );
     row.value(
@@ -1576,8 +1582,8 @@ fn hash_guest(
     row.value("vehicle", p.vehicle);
     row.value(
         "motion",
-        p.motion.as_deref().map(motion_values).or_else(|| {
-            p.loaded_body.map(|b| {
+        body.body.motion().map(motion_values).or_else(|| {
+            body.carry.loaded_body.map(|b| {
                 (
                     vec_bits(b.velocity),
                     b.fall_distance.to_bits(),
@@ -1615,11 +1621,11 @@ fn hash_guest(
     row.value(
         "movement_flags",
         (
-            p.sneaking,
-            p.sprinting,
-            p.fall_flying,
-            p.pose().id(),
-            p.dead,
+            body.presence.sneaking,
+            body.body.sprinting(),
+            body.body.fall_flying(),
+            read.pose().id(),
+            body.death.dead,
         ),
     );
     row.value(
@@ -1641,13 +1647,14 @@ fn hash_guest(
         ),
     );
     effects(&mut row, &p.effects);
-    let motion = p.motion.as_deref();
+    let motion = body.body.motion();
     row.component("body", |h| {
-        if let Some(body) = motion {
-            player_body(h, body);
+        if let Some(motion) = motion {
+            player_body(h, motion);
         } else {
-            optional_tag(h, p.carried_attributes.as_ref());
-            p.loaded_body
+            optional_tag(h, body.carry.carried_attributes.as_ref());
+            body.carry
+                .loaded_body
                 .map(|b| (b.ticks_frozen, b.invulnerable, b.invulnerable_time))
                 .hash(h);
         }
@@ -1700,17 +1707,17 @@ fn hash_guest(
             Shared {
                 fire: motion
                     .map(|m| m.fire_ticks)
-                    .or_else(|| p.loaded_body.map(|b| b.fire_ticks)),
+                    .or_else(|| body.carry.loaded_body.map(|b| b.fire_ticks)),
                 air: motion
                     .map(|m| m.air)
-                    .or_else(|| p.loaded_body.map(|b| b.air)),
+                    .or_else(|| body.carry.loaded_body.map(|b| b.air)),
                 active_portal: Some(
                     play.map_or_else(PortalState::default, |play| play.common.portal_player),
                 ),
                 invulnerable_time: motion.map(|m| m.health.invulnerable_time),
                 ticks_frozen: motion.map(|m| m.ticks_frozen),
                 size: motion.and_then(|m| m.size_answer),
-                ground: Some(p.on_ground),
+                ground: Some(body.body.on_ground()),
                 collisions: motion.map_or([None; 4], player_collisions),
                 ..Shared::default()
             },

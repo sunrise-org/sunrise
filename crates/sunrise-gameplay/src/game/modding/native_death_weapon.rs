@@ -14,7 +14,10 @@ impl crate::game::ServerGame<'_> {
         let target = self.native_living_target(lp, living)?;
         let motion = match target {
             Target::Player => lp.common.pl.player.as_deref(),
-            Target::Guest(conn) => self.command_guest(conn)?.motion.as_deref(),
+            Target::Guest(conn) => {
+                let key = self.command_guest(conn)?.player;
+                self.server.players.get(key)?.body_view().body.motion()
+            }
             _ => None,
         };
         if let Some(player) = motion.filter(|player| player.auto_spin_attack_ticks > 0)

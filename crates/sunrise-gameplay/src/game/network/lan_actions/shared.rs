@@ -152,6 +152,7 @@ pub mod tests {
                         Slots::Block(pos),
                         vec![None; 27],
                         None,
+                        &mut game.server.players,
                     );
                     host.hub.guests.update(0, |guest| {
                         let opened = guest.menu.as_mut().unwrap();
@@ -1075,6 +1076,7 @@ pub(in crate::game) mod respawn_position_tests {
     use mod_api::{Hooks, LevelDimension, ModEntry, PlayerRespawnPositionEvent, ServerHost};
     use std::sync::{Arc, Mutex};
     use sunrise_level::chunk::Chunk;
+    use sunrise_sim::lan::PlayerBodies as _;
     use {
         crate::game::server_side::native_item_places::tests::open_to_lan,
         sunrise_gameplay_common::game::server_side::native_item_places::tests::guest,
@@ -1139,7 +1141,11 @@ pub(in crate::game) mod respawn_position_tests {
                     .unwrap();
                     let mut player = guest(1);
                     player.player = key;
-                    player.dead = true;
+                    {
+                        let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+                        body.seed([0.5, 64.0, 0.5]);
+                        body.death.dead = true;
+                    }
                     player.spawn = Some([5.5, 64.0, 5.5]);
                     game.server
                         .lan
@@ -1158,9 +1164,13 @@ pub(in crate::game) mod respawn_position_tests {
                         (123, LevelDimension::Overworld, false)
                     );
                     let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                    assert!(!g.dead);
-                    assert_eq!(g.position, [original[0] + 10.0, original[1], original[2]]);
-                    assert_eq!(g.yaw, 180.0);
+                    let body = game.server.players.body_view(key).unwrap();
+                    assert!(!body.death.dead);
+                    assert_eq!(
+                        body.body.position(),
+                        [original[0] + 10.0, original[1], original[2]]
+                    );
+                    assert_eq!(body.yaw, 180.0);
                     assert_eq!((g.spawn, &g.respawn_elsewhere), (None, &None));
                 })
             });
@@ -1215,8 +1225,12 @@ pub(in crate::game) mod respawn_position_tests {
                     .unwrap();
                     let mut player = guest(1);
                     player.player = key;
-                    player.dead = true;
-                    (player.yaw, player.pitch) = (90.0, 30.0);
+                    {
+                        let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+                        body.seed([0.5, 64.0, 0.5]);
+                        body.death.dead = true;
+                        (*body.yaw, *body.pitch) = (90.0, 30.0);
+                    }
                     player.spawn = Some([5.5, 64.0, 5.5]);
                     game.server
                         .lan
@@ -1232,9 +1246,10 @@ pub(in crate::game) mod respawn_position_tests {
                     };
                     assert_eq!((yaw, pitch), (0.0, 0.0), "told the respawn facing");
                     let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                    assert!(!g.dead);
-                    assert_eq!(g.position, found);
-                    assert_eq!((g.yaw, g.pitch), (0.0, 0.0));
+                    let body = game.server.players.body_view(key).unwrap();
+                    assert!(!body.death.dead);
+                    assert_eq!(body.body.position(), found);
+                    assert_eq!((body.yaw, body.pitch), (0.0, 0.0));
                     assert_eq!(g.spawn, Some([5.5, 64.0, 5.5]));
                 })
             });
@@ -1373,7 +1388,12 @@ pub(in crate::game) mod pickup_xp_tests {
                 let mut g = guest(1);
                 g.player = key;
                 g.loaded = true;
-                g.position = [0.5, 70.0, 0.5];
+                game.server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .body_parts()
+                    .seed([0.5, 70.0, 0.5]);
                 game.server
                     .lan
                     .as_mut()
@@ -1418,8 +1438,13 @@ pub(in crate::game) mod pickup_xp_tests {
                     let mut g = guest(1);
                     g.player = key;
                     g.loaded = true;
-                    g.position = [0.5, 70.0, 0.5];
                     g.xp_total = initial_xp;
+                    game.server
+                        .players
+                        .get_mut(key)
+                        .unwrap()
+                        .body_parts()
+                        .seed([0.5, 70.0, 0.5]);
                     game.server
                         .lan
                         .as_mut()
@@ -1674,7 +1699,12 @@ pub(in crate::game) mod pickup_xp_tests {
                     let mut g = guest(1);
                     g.player = key;
                     g.loaded = true;
-                    g.position = [0.5, 70.0, 0.5];
+                    game.server
+                        .players
+                        .get_mut(key)
+                        .unwrap()
+                        .body_parts()
+                        .seed([0.5, 70.0, 0.5]);
                     game.server
                         .lan
                         .as_mut()

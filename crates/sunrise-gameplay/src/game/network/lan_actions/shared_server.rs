@@ -96,15 +96,19 @@ impl PlayerRecord {
     }
 }
 
-pub(in crate::game) fn building_player(g: &sunrise_sim::lan::guest::Guest) -> BuildingPlayer {
+pub(in crate::game) fn building_player(
+    g: &sunrise_sim::lan::guest::Guest,
+    players: &impl sunrise_sim::lan::PlayerBodies,
+) -> BuildingPlayer {
+    let read = sunrise_sim::lan::GuestRead::of(g, players);
     BuildingPlayer {
         conn: Some(g.conn),
         dimension: Dim::from_id(&g.dimension),
-        bounds: (g.participates_in_player_simulation()
-            && g.placed
-            && g.loaded
-            && g.blocks_building())
-        .then(|| g.bounds()),
+        bounds: read
+            .filter(|g| {
+                g.participates_in_player_simulation() && g.placed && g.loaded && g.blocks_building()
+            })
+            .map(|g| g.bounds()),
         borrowed: false,
     }
 }
@@ -120,7 +124,10 @@ thread_local! {
 
 /// The hub's current bodies, across dimensions. A borrowed ancestor's
 /// live body takes precedence over this saved state until its turn returns.
-pub(in crate::game) fn building_players(host: &LanHost) -> HubBodies {
+pub(in crate::game) fn building_players(
+    host: &LanHost,
+    players: &impl sunrise_sim::lan::PlayerBodies,
+) -> HubBodies {
     let kept = BUILDING_CACHE.with(|c| {
         c.borrow()
             .as_ref()
@@ -133,12 +140,26 @@ pub(in crate::game) fn building_players(host: &LanHost) -> HubBodies {
             })
             .cloned()
     });
-    kept.unwrap_or_else(|| shared(host.hub.guests.simulation_iter().map(building_player)))
+    kept.unwrap_or_else(|| {
+        shared(
+            host.hub
+                .guests
+                .simulation_iter()
+                .map(|g| building_player(g, players)),
+        )
+    })
 }
 
 /// Builds the hub's bodies once for the turns to come (`Some`), or drops them.
-pub fn building_cache(host: Option<&LanHost>) {
-    let bodies = host.map(|host| shared(host.hub.guests.simulation_iter().map(building_player)));
+pub fn building_cache(host: Option<&LanHost>, players: &impl sunrise_sim::lan::PlayerBodies) {
+    let bodies = host.map(|host| {
+        shared(
+            host.hub
+                .guests
+                .simulation_iter()
+                .map(|g| building_player(g, players)),
+        )
+    });
     BUILDING_CACHE.with(|c| *c.borrow_mut() = bodies);
 }
 
@@ -147,14 +168,18 @@ pub fn building_cache(host: Option<&LanHost>) {
 /// change another guest too (`/tp`, an attack, an explosion), and the turns
 /// after it must see that guest where it is now, as a list built afresh would.
 /// Copies into the shared cells, no allocation.
-pub(in crate::game) fn refresh_building_player(host: &LanHost, _conn: u32) {
+pub(in crate::game) fn refresh_building_player(
+    host: &LanHost,
+    _conn: u32,
+    players: &impl sunrise_sim::lan::PlayerBodies,
+) {
     BUILDING_CACHE.with(|c| {
         if let Some(list) = c.borrow().as_ref()
             && list.len() == host.hub.guests.simulation_iter().count()
         {
             for (p, g) in list.iter().zip(host.hub.guests.simulation_iter()) {
                 if p.get().conn == Some(g.conn) {
-                    p.set(building_player(g));
+                    p.set(building_player(g, players));
                 }
             }
         }

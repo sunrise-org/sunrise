@@ -2,11 +2,17 @@
 use super::PlayerKey;
 #[cfg(any(test, feature = "test-support"))]
 use super::{
-    ENDER_SLOTS, INVENTORY_SLOTS, ItemsMut, ItemsRef, PlayerParts, PlayerPartsRef, PlayerRecords,
+    BodyCarry, BodyCell, BodyParts, BodyPartsRef, Bodyless, DeathState, ENDER_SLOTS,
+    INVENTORY_SLOTS, ItemsMut, ItemsRef, PlayerBodies, PlayerParts, PlayerPartsRef, PlayerPresence,
+    PlayerRecords,
 };
 #[cfg(any(test, feature = "test-support"))]
 use crate::items::ItemStack;
+#[cfg(any(test, feature = "test-support"))]
+use crate::motion::PlayerMotion;
 use std::num::NonZeroU32;
+#[cfg(any(test, feature = "test-support"))]
+use sunrise_core::geometry::Vec3;
 #[cfg(any(test, feature = "test-support"))]
 use sunrise_items::equipment::Equipment;
 
@@ -41,7 +47,6 @@ pub trait PlayerSlab {
 
 /// A fixture player's item state, as a record lends it.
 #[cfg(any(test, feature = "test-support"))]
-#[derive(Clone, Debug)]
 pub struct TestRecord {
     pub inventory: Vec<Option<ItemStack>>,
     pub armor: [Option<ItemStack>; 4],
@@ -53,6 +58,44 @@ pub struct TestRecord {
     pub craft2_result: Option<ItemStack>,
     pub inactive_inventory_carried: Option<ItemStack>,
     pub ender: Vec<Option<ItemStack>>,
+    pub body: Option<Box<PlayerMotion>>,
+    pub bodyless: Option<Bodyless>,
+    pub food_heard: (i32, f32),
+    pub yaw: f32,
+    pub pitch: f32,
+    pub vehicle: Option<u32>,
+    pub known_movement: Vec3,
+    pub presence: PlayerPresence,
+    pub carry: BodyCarry,
+    pub death: DeathState,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl std::fmt::Debug for TestRecord {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TestRecord")
+            .field("inventory", &self.inventory)
+            .field("armor", &self.armor)
+            .field("offhand", &self.offhand)
+            .field("equipment", &self.equipment)
+            .field("carried", &self.carried)
+            .field("selected", &self.selected)
+            .field("craft2", &self.craft2)
+            .field("craft2_result", &self.craft2_result)
+            .field(
+                "inactive_inventory_carried",
+                &self.inactive_inventory_carried,
+            )
+            .field("ender", &self.ender)
+            .field("bodyless", &self.bodyless)
+            .field("food_heard", &self.food_heard)
+            .field("yaw", &self.yaw)
+            .field("pitch", &self.pitch)
+            .field("vehicle", &self.vehicle)
+            .field("presence", &self.presence)
+            .field("death", &self.death)
+            .finish_non_exhaustive()
+    }
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -70,6 +113,16 @@ impl TestRecord {
             craft2_result: None,
             inactive_inventory_carried: None,
             ender: vec![None; ENDER_SLOTS],
+            body: None,
+            bodyless: Some(Bodyless::at([0.0; 3])),
+            food_heard: (20, 5.0),
+            yaw: 0.0,
+            pitch: 0.0,
+            vehicle: None,
+            known_movement: Vec3::default(),
+            presence: PlayerPresence::default(),
+            carry: BodyCarry::default(),
+            death: DeathState::default(),
         }
     }
 
@@ -106,6 +159,61 @@ impl TestRecord {
             ender: &self.ender,
         }
     }
+
+    pub fn body_parts(&mut self) -> BodyParts<'_> {
+        BodyParts {
+            body: BodyCell::new(&mut self.body, &mut self.bodyless, &mut self.food_heard),
+            yaw: &mut self.yaw,
+            pitch: &mut self.pitch,
+            vehicle: &mut self.vehicle,
+            known_movement: &mut self.known_movement,
+            presence: &mut self.presence,
+            carry: &mut self.carry,
+            death: &mut self.death,
+        }
+    }
+
+    pub fn body_view(&self) -> BodyPartsRef<'_> {
+        BodyPartsRef {
+            body: super::BodyRef::new(self.body.as_deref(), self.bodyless.as_ref()),
+            yaw: self.yaw,
+            pitch: self.pitch,
+            vehicle: self.vehicle,
+            known_movement: self.known_movement,
+            presence: &self.presence,
+            carry: &self.carry,
+            death: self.death,
+        }
+    }
+
+    pub fn both(&mut self) -> (PlayerParts<'_>, BodyParts<'_>) {
+        (
+            PlayerParts {
+                items: ItemsMut {
+                    inventory: &mut self.inventory,
+                    armor: &mut self.armor,
+                    offhand: &mut self.offhand,
+                    equipment: &mut self.equipment,
+                    carried: &mut self.carried,
+                },
+                selected: &mut self.selected,
+                craft2: &mut self.craft2,
+                craft2_result: &mut self.craft2_result,
+                inactive_inventory_carried: &mut self.inactive_inventory_carried,
+                ender: &mut self.ender,
+            },
+            BodyParts {
+                body: BodyCell::new(&mut self.body, &mut self.bodyless, &mut self.food_heard),
+                yaw: &mut self.yaw,
+                pitch: &mut self.pitch,
+                vehicle: &mut self.vehicle,
+                known_movement: &mut self.known_movement,
+                presence: &mut self.presence,
+                carry: &mut self.carry,
+                death: &mut self.death,
+            },
+        )
+    }
 }
 
 /// A slab for fixtures: real generational keys, each with a [`TestRecord`].
@@ -124,6 +232,15 @@ impl TestSlab {
         self.0
             .insert((GuestLink::Detached, TestRecord::new()))
             .expect("a test slab never fills")
+    }
+
+    /// A fresh live key whose body values start at `position`.
+    pub fn alloc_at(&mut self, position: [f64; 3]) -> PlayerKey {
+        let key = self.alloc();
+        self.body_parts(key)
+            .expect("a fresh key is live")
+            .seed(position);
+        key
     }
 
     pub fn record(&self, key: PlayerKey) -> Option<&TestRecord> {
@@ -164,6 +281,21 @@ impl PlayerRecords for TestSlab {
 
     fn view(&self, key: PlayerKey) -> Option<PlayerPartsRef<'_>> {
         self.record(key).map(TestRecord::view)
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl PlayerBodies for TestSlab {
+    fn body_parts(&mut self, key: PlayerKey) -> Option<BodyParts<'_>> {
+        self.record_mut(key).map(TestRecord::body_parts)
+    }
+
+    fn body_view(&self, key: PlayerKey) -> Option<BodyPartsRef<'_>> {
+        self.record(key).map(TestRecord::body_view)
+    }
+
+    fn both(&mut self, key: PlayerKey) -> Option<(PlayerParts<'_>, BodyParts<'_>)> {
+        self.record_mut(key).map(TestRecord::both)
     }
 }
 

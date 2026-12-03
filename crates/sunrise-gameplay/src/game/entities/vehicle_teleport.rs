@@ -16,6 +16,7 @@ pub(in crate::game) use sunrise_gameplay::teleport_transition::{
     cart_known_movement, passenger_destination, passenger_rotation,
 };
 use sunrise_protocol::packets::play::{self, Clientbound as C};
+use sunrise_sim::lan::PlayerBodies as _;
 
 /// `Entity.teleportCrossDimension`'s transitions for the general rows of one tree that left their level: the root takes `transition`, each rider its own vehicle's.
 pub(in crate::game::server_side) fn transfer_general_tree(
@@ -627,15 +628,25 @@ impl ServerGame<'_> {
                 ));
             }
             if let Some(host) = game.server.lan.as_ref() {
-                for guest in &host.hub.guests {
+                let records = crate::game::server_side::players::ServerPlayersRef::new(
+                    &game.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
+                for guest in host
+                    .hub
+                    .guests
+                    .iter()
+                    .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
+                {
                     if Some(guest.conn) != lp.pl.lan_acting
-                        && guest.vehicle.is_some_and(|id| tree.contains(&id))
+                        && guest.body.vehicle.is_some_and(|id| tree.contains(&id))
                     {
                         players.push((
                             guest.conn,
-                            guest.position,
-                            [guest.yaw, guest.pitch],
-                            guest.vehicle.unwrap(),
+                            guest.position(),
+                            [guest.body.yaw, guest.body.pitch],
+                            guest.body.vehicle.unwrap(),
                         ));
                     }
                 }
@@ -927,13 +938,19 @@ impl ServerGame<'_> {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
+        let mut players = crate::game::server_side::players::ServerPlayers::new(
+            &mut self.server.players,
+            &mut lp.common.pl,
+            &mut lp.pl,
+        );
         let mut steps = Vec::new();
         for i in 0..host.hub.guests.len() {
             let conn = host.hub.guests[i].conn;
+            let key = host.hub.guests[i].player;
             let rides = if acting == Some(conn) {
                 seated
             } else {
-                host.hub.guests[i].vehicle
+                players.body_view(key).and_then(|b| b.vehicle)
             };
             if rides != Some(vehicle) {
                 continue;
@@ -942,23 +959,25 @@ impl ServerGame<'_> {
             if acting == Some(conn) {
                 continue;
             }
-            let [x, y, z] = host.hub.guests[i].position;
+            let Some(view) = players.body_view(key) else {
+                continue;
+            };
+            let [x, y, z] = view.body.position();
             let before = Vec3::new(x, y, z);
             let transition = transition.for_passenger(
                 from,
                 Pose {
                     position: before,
-                    rotation: [host.hub.guests[i].yaw, host.hub.guests[i].pitch],
+                    rotation: [view.yaw, view.pitch],
                 },
             );
-            if transition.rotation.is_some() {
-                host.hub.guests.update(i, |g| {
-                    if let Some([yaw, pitch]) = transition.rotation_for([g.yaw, g.pitch]) {
-                        g.yaw = yaw;
-                        g.head_yaw = yaw;
-                        g.pitch = pitch;
-                    }
-                });
+            if transition.rotation.is_some()
+                && let Some(body) = players.body_parts(key)
+                && let Some([yaw, pitch]) = transition.rotation_for([*body.yaw, *body.pitch])
+            {
+                *body.yaw = yaw;
+                body.presence.head_yaw = yaw;
+                *body.pitch = pitch;
             }
             let id = host.hub.guests[i].entity_id as u32;
             let at = transition.position_for(before);
@@ -967,12 +986,13 @@ impl ServerGame<'_> {
                 [at.x, at.y, at.z],
                 transition.delta,
                 transition.rotation.is_none(),
+                &mut players,
             );
-            host.hub.guests.update(i, |g| {
-                if let Some(m) = g.motion.as_mut() {
-                    m.velocity = transition.velocity_for(m.velocity);
-                }
-            });
+            if let Some(mut body) = players.body_parts(key)
+                && let Some(m) = body.body.motion_mut()
+            {
+                m.velocity = transition.velocity_for(m.velocity);
+            }
             steps.push((id, before, at));
         }
         for (id, from, to) in steps {

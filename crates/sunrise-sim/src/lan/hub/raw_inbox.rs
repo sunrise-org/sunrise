@@ -25,7 +25,7 @@ impl Hub {
     pub fn drain_packets(
         &mut self,
         ctx: &mut TickCtx,
-        players: &impl PlayerRecords,
+        players: &mut impl PlayerBodies,
     ) -> Vec<HostEvent> {
         let mut events = Vec::new();
         let mut pass = self.packet_drain.take().unwrap_or_else(|| PacketDrain {
@@ -70,7 +70,7 @@ impl Hub {
                     return events;
                 }
                 if !frozen && self.here(&self.guests[i]) {
-                    self.tick_floating(i, &mut events);
+                    self.tick_floating(i, &mut events, players);
                 }
             }
             pass.next += 1;

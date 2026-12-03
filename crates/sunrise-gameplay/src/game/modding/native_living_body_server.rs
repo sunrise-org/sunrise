@@ -131,6 +131,12 @@ mod issue_6336_tests {
                             },
                         )
                         .unwrap();
+                        game.server
+                            .players
+                            .get_mut(guest.player)
+                            .unwrap()
+                            .body_parts()
+                            .seed([3.0, 64.0, 5.0]);
                         let lan = game.server.lan.as_mut().unwrap();
                         lan.hub.guests.push(guest, &mut game.server.players);
                         game.reset_entity_residency(lp);

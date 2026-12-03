@@ -356,16 +356,16 @@ fn production_login_and_local_body_constructor_admit_profile_and_real_loan() {
                 },
             )
             .unwrap();
-            let mut guest = Guest::connectionless(
-                guest_key,
-                12,
-                12,
-                "SourceGuest".into(),
-                12,
-                [0.0; 3],
-                motion,
-            );
+            let mut guest =
+                Guest::connectionless(guest_key, 12, 12, "SourceGuest".into(), 12, [0.0; 3]);
             guest.placed = true;
+            game.server
+                .players
+                .get_mut(guest_key)
+                .unwrap()
+                .body_parts()
+                .body
+                .install(|_| Box::new(motion));
             game.server
                 .lan
                 .as_mut()

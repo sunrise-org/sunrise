@@ -145,10 +145,13 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
             guest.dimension = "minecraft:overworld".into();
             guest.placed = true;
             guest.loaded = true;
-            guest.health = 20.0;
             guest.game_mode = 0;
-            guest.yaw = 0.0;
-            guest.pitch = 0.0;
+            game.server
+                .players
+                .get_mut(guest_key)
+                .unwrap()
+                .body_parts()
+                .seed([4.5, 100.0, 4.5]);
             game.server
                 .lan
                 .as_mut()
@@ -161,12 +164,18 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
             let host = game.server.lan.as_ref().unwrap();
             assert!(host.owner.is_none());
             let guest = &host.hub.guests[0];
+            let record = game.server.players.get(guest.player).unwrap();
+            let body = record.body_view();
             assert_eq!(
-                (guest.uuid, guest.health, guest.game_mode, guest.position),
+                (
+                    guest.uuid,
+                    body.body.health(),
+                    guest.game_mode,
+                    body.body.position()
+                ),
                 (77, 20.0, 0, [4.5, 100.0, 4.5])
             );
-            let record = game.server.players.get(guest.player).unwrap();
-            let tag = playerdata::player_tag(guest, record.view(), &Default::default());
+            let tag = playerdata::player_tag(guest, record.view(), body, &Default::default());
             let respawn = tag
                 .get("respawn")
                 .expect("actual serialized personal configuration")
@@ -183,11 +192,14 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
             game.tick_lan(lp, false);
             let host = game.server.lan.take().unwrap();
             assert_eq!(host.hub.guests[0].uuid, 77);
-            assert_eq!(host.hub.guests[0].health, 0.0);
-            assert!(
-                host.hub.guests[0].dead,
-                "actual command death before request"
-            );
+            let body = game
+                .server
+                .players
+                .get(host.hub.guests[0].player)
+                .unwrap()
+                .body_view();
+            assert_eq!(body.body.health(), 0.0);
+            assert!(body.death.dead, "actual command death before request");
             for _ in rx.try_iter() {}
             game.server.lan = Some(host);
             game.lan_guest_packet(lp, 7, S::ClientCommand(play::ClientCommand { action: 0 }));
@@ -199,13 +211,14 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
             );
             let guest = &host.hub.guests[0];
             assert_eq!(guest.uuid, 77);
-            assert_eq!(guest.health, 20.0);
-            assert!(!guest.dead);
-            assert_eq!(guest.position, [12.5, 100.1, 12.5]);
+            let body = game.server.players.get(guest.player).unwrap().body_view();
+            assert_eq!(body.body.health(), 20.0);
+            assert!(!body.death.dead);
+            assert_eq!(body.body.position(), [12.5, 100.1, 12.5]);
             assert_eq!(game.level.world_spawn, Some([4, 100, 4]));
             assert_eq!(game.level.world_spawn_angle, [-30.0, -5.0]);
             assert_eq!(game.level_data.game_time, clock);
-            let physical = [guest.yaw.to_bits(), guest.pitch.to_bits()];
+            let physical = [body.yaw.to_bits(), body.pitch.to_bits()];
             let awaiting_id = guest
                 .awaiting_teleport
                 .expect("actual final arrival awaits its acknowledgement")

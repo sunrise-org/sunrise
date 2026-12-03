@@ -120,6 +120,12 @@ fn game_with_two_guests<'a>(
                 0,
             );
             guest.placed = true;
+            game.server
+                .players
+                .get_mut(guest_key)
+                .unwrap()
+                .body_parts()
+                .seed([8.5, 64.0, 8.5]);
             guest.loaded = true;
             game.server
                 .lan

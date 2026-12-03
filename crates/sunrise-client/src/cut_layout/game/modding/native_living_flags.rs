@@ -80,9 +80,22 @@ pub(crate) mod tests {
                 guest_server(game, lp, false, true);
                 let (guest, _rx) = guest(game, lp, 21);
                 assert!(game.living_start_gliding(lp, guest));
-                assert!(game.command_guest(21).unwrap().fall_flying);
+                assert!(
+                    game.command_guest_read(lp, 21)
+                        .unwrap()
+                        .body
+                        .body
+                        .fall_flying()
+                );
                 assert!(game.living_stop_gliding(lp, guest));
-                assert!(!game.command_guest(21).unwrap().fall_flying);
+                assert!(
+                    !game
+                        .command_guest_read(lp, 21)
+                        .unwrap()
+                        .body
+                        .body
+                        .fall_flying()
+                );
             });
         })
     }
@@ -335,6 +348,12 @@ pub(crate) mod tests {
             },
         )
         .unwrap();
+        game.server
+            .players
+            .get_mut(key)
+            .unwrap()
+            .body_parts()
+            .seed([3.0, 64.0, 5.0]);
         let mut g = Guest::new(
             key,
             Joined {
@@ -501,10 +520,11 @@ pub(crate) mod tests {
                     .unwrap();
                     assert!(
                         !game
-                            .command_guest(12)
+                            .command_guest_read(lp, 12)
                             .unwrap()
-                            .motion
-                            .as_ref()
+                            .body
+                            .body
+                            .motion()
                             .unwrap()
                             .jumping
                     );
@@ -512,9 +532,9 @@ pub(crate) mod tests {
                     bed(game, lp, "minecraft:red_bed", [5, 64, 5]);
                     let at = game.sleeping_position(lp, [5, 64, 5]).unwrap();
                     assert!(game.living_start_sleeping(lp, living, [5, 64, 5]));
-                    let g = game.command_guest(12).unwrap();
-                    assert_eq!(g.position, [at.x, at.y, at.z]);
-                    assert_eq!(g.motion.as_ref().unwrap().velocity, Vec3::ZERO);
+                    let g = game.command_guest_read(lp, 12).unwrap();
+                    assert_eq!(g.position(), [at.x, at.y, at.z]);
+                    assert_eq!(g.body.body.motion().unwrap().velocity, Vec3::ZERO);
                     assert_eq!(g.pose(), Pose::Sleeping);
                     assert_eq!(g.sleep_timer, 0);
                     assert_eq!(game.living_sleeping_pos(lp, living), Some([5, 64, 5]));
@@ -540,12 +560,12 @@ pub(crate) mod tests {
                         assert!(!lp.common.pl.player.as_ref().unwrap().sleeping);
                     })
                     .unwrap();
-                    let g = game.command_guest(12).unwrap();
+                    let g = game.command_guest_read(lp, 12).unwrap();
                     assert!(!g.sleeping && g.bed.is_none());
                     // Generic LivingEntity.stopSleeping uses stopSleepInBed(true, true).
                     assert_eq!(g.sleep_timer, 0);
                     assert_eq!(g.pose(), Pose::Standing);
-                    assert_ne!(g.position, [at.x, at.y, at.z]);
+                    assert_ne!(g.position(), [at.x, at.y, at.z]);
                     sync_guests(game, lp);
                     let sent = packets(&rx);
                     assert!(has_bed_packet(&sent, None));
@@ -567,15 +587,18 @@ pub(crate) mod tests {
                         Some("false")
                     );
 
-                    let before = game.command_guest(12).unwrap().position;
+                    let before = game.command_guest_read(lp, 12).unwrap().position();
                     // Raw set/clear change only the sleeping data/pose, not the
                     // position or occupancy. Exercise own-turn and outside writes.
                     game.as_player(lp, 12, |game, lp| {
                         assert!(game.living_set_sleeping_pos(lp, living, [6, 64, 6]));
                     })
                     .unwrap();
-                    assert_eq!(game.command_guest(12).unwrap().position, before);
-                    assert_eq!(game.command_guest(12).unwrap().pose(), Pose::Sleeping);
+                    assert_eq!(game.command_guest_read(lp, 12).unwrap().position(), before);
+                    assert_eq!(
+                        game.command_guest_read(lp, 12).unwrap().pose(),
+                        Pose::Sleeping
+                    );
                     sync_guests(game, lp);
                     assert!(has_bed_packet(&packets(&rx), Some([6, 64, 6])));
                     assert!(game.living_clear_sleeping_pos(lp, living));
@@ -584,7 +607,7 @@ pub(crate) mod tests {
                         assert!(!lp.common.pl.player.as_ref().unwrap().sleeping);
                     })
                     .unwrap();
-                    assert_eq!(game.command_guest(12).unwrap().position, before);
+                    assert_eq!(game.command_guest_read(lp, 12).unwrap().position(), before);
                     sync_guests(game, lp);
                     let sent = packets(&rx);
                     assert!(has_bed_packet(&sent, None));
@@ -603,7 +626,10 @@ pub(crate) mod tests {
                     .unwrap();
                     game.wake_woken_guests(lp);
                     assert_eq!(game.living_is_sleeping(lp, living), Some(false));
-                    assert_eq!(game.command_guest(12).unwrap().pose(), Pose::Standing);
+                    assert_eq!(
+                        game.command_guest_read(lp, 12).unwrap().pose(),
+                        Pose::Standing
+                    );
                     game.free_left_beds(lp);
                     assert_eq!(
                         game.pack
@@ -662,9 +688,9 @@ pub(crate) mod tests {
                     let _ = packets(&outer_rx);
                     let _ = packets(&foreign_rx);
                     let refuse = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
-                        let foreign_before = SleepState::guest(game, 13);
+                        let foreign_before = SleepState::guest(game, lp, 13);
                         let outer_before = SleepState::acting(game, lp);
-                        let outer_guest_before = SleepState::guest(game, 12);
+                        let outer_guest_before = SleepState::guest(game, lp, 12);
                         let foreign_bed = lp.common.lv.world.block(5, 64, 5);
                         let outer_bed = lp.common.lv.world.block(7, 64, 7);
                         let player_beds = game.server.player_beds.clone();
@@ -683,9 +709,9 @@ pub(crate) mod tests {
                             // No wake marker or bed cleanup may be queued for
                             // the current world by the refused foreign write.
                             assert_eq!(game.server.player_beds, player_beds);
-                            assert_eq!(SleepState::guest(game, 13), foreign_before);
+                            assert_eq!(SleepState::guest(game, lp, 13), foreign_before);
                             assert_eq!(SleepState::acting(game, lp), outer_before);
-                            assert_eq!(SleepState::guest(game, 12), outer_guest_before);
+                            assert_eq!(SleepState::guest(game, lp, 12), outer_guest_before);
                             assert_eq!(lp.common.lv.world.block(5, 64, 5), foreign_bed);
                             assert_eq!(lp.common.lv.world.block(7, 64, 7), outer_bed);
                             assert!(packets(&foreign_rx).is_empty());
@@ -706,12 +732,12 @@ pub(crate) mod tests {
                         refuse(game, lp);
                     }
                     // Level cleanup runs after the actor's turn, not in it.
-                    let foreign_before = SleepState::guest(game, 13);
+                    let foreign_before = SleepState::guest(game, lp, 13);
                     let foreign_bed = lp.common.lv.world.block(5, 64, 5);
                     let outer_bed = lp.common.lv.world.block(7, 64, 7);
                     game.wake_woken_guests(lp);
                     game.free_left_beds(lp);
-                    assert_eq!(SleepState::guest(game, 13), foreign_before);
+                    assert_eq!(SleepState::guest(game, lp, 13), foreign_before);
                     assert_eq!(lp.common.lv.world.block(5, 64, 5), foreign_bed);
                     assert_eq!(lp.common.lv.world.block(7, 64, 7), outer_bed);
                     assert!(game.server.lan_guest_swaps.is_empty());
@@ -720,6 +746,43 @@ pub(crate) mod tests {
                 });
             }
         }
+    }
+
+    #[cfg(test)]
+    fn set_fall_flying(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        conn: u32,
+        fall_flying: bool,
+    ) {
+        let key = game
+            .server
+            .lan
+            .as_ref()
+            .unwrap()
+            .hub
+            .guest(conn)
+            .unwrap()
+            .player;
+        game.server
+            .players
+            .get_mut(key)
+            .unwrap()
+            .body_parts()
+            .body
+            .set_fall_flying(fall_flying);
+    }
+
+    #[cfg(test)]
+    fn fall_flying(
+        game: &sunrise_gameplay::game::ServerGame<'_>,
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        conn: u32,
+    ) -> bool {
+        game.command_guest_read(lp, conn)
+            .unwrap()
+            .body
+            .body
+            .fall_flying()
     }
 
     /// Observable body, bed and pending wake/teleport state of a sleep write.
@@ -758,13 +821,18 @@ pub(crate) mod tests {
             }
         }
 
-        fn guest(game: &sunrise_gameplay::game::ServerGame<'_>, conn: u32) -> Self {
-            let g = game.command_guest(conn).unwrap();
+        fn guest(
+            game: &sunrise_gameplay::game::ServerGame<'_>,
+            lp: &sunrise_gameplay::game::server_side::ServerTurn,
+            conn: u32,
+        ) -> Self {
+            let g = game.command_guest_read(lp, conn).unwrap();
+            let [x, y, z] = g.position();
             Self {
-                position: Some(Vec3::new(g.position[0], g.position[1], g.position[2])),
-                velocity: g.motion.as_ref().map(|p| p.velocity),
+                position: Some(Vec3::new(x, y, z)),
+                velocity: g.body.body.motion().map(|p| p.velocity),
                 sleeping: g.sleeping,
-                jumping: g.motion.as_ref().map(|p| p.jumping),
+                jumping: g.body.body.motion().map(|p| p.jumping),
                 bed: g.bed,
                 timer: g.sleep_timer,
                 spawn: g.spawn.map(|p| Vec3::new(p[0], p[1], p[2])),
@@ -784,13 +852,7 @@ pub(crate) mod tests {
             guest_server(game, lp, false, true);
             let (living, _rx) = guest(game, lp, 12);
             let (_observer, observer_rx) = guest(game, lp, 13);
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .update_guest(12, |guest| guest.fall_flying = true)
-                .unwrap();
+            set_fall_flying(game, 12, true);
             let vine = game
                 .pack
                 .assets
@@ -817,8 +879,8 @@ pub(crate) mod tests {
                 assert_eq!(game.living_is_climbing(lp, living), Some(true));
             })
             .unwrap();
-            let g = game.command_guest(12).unwrap();
-            assert!(!g.fall_flying);
+            let g = game.command_guest_read(lp, 12).unwrap();
+            assert!(!g.body.body.fall_flying());
             assert_ne!(g.pose(), Pose::FallFlying);
             assert_eq!(game.living_is_gliding(lp, living), Some(false));
             assert_eq!(game.living_is_climbing(lp, living), Some(true));
@@ -875,8 +937,14 @@ pub(crate) mod tests {
                     },
                 )
                 .unwrap();
-                let mut fake =
-                    Guest::connectionless(key, 14, 14, "fake14".into(), 14, [0.0; 3], motion);
+                game.server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .body_parts()
+                    .body
+                    .install(|_| Box::new(motion));
+                let mut fake = Guest::connectionless(key, 14, 14, "fake14".into(), 14, [0.0; 3]);
                 fake.dimension = lp.common.lv.dim().id().to_owned();
                 game.server
                     .lan
@@ -887,13 +955,7 @@ pub(crate) mod tests {
                     .push(fake, &mut game.server.players);
                 let fake = game.living(lp, game.entity(lp, 14).unwrap()).unwrap();
                 for conn in [12, 13, 14] {
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .update_guest(conn, |guest| guest.fall_flying = true)
-                        .unwrap();
+                    set_fall_flying(game, conn, true);
                     game.as_player(lp, conn, |_game, lp| {
                         lp.common.pl.player.as_mut().unwrap().fall_fly_ticks = conn as i32
                     })
@@ -934,9 +996,9 @@ pub(crate) mod tests {
                     assert_eq!(lp.common.pl.player.as_ref().unwrap().position, outer_pos);
                 })
                 .unwrap();
-                assert!(game.command_guest(12).unwrap().fall_flying);
-                assert!(!game.command_guest(13).unwrap().fall_flying);
-                assert!(!game.command_guest(14).unwrap().fall_flying);
+                assert!(fall_flying(game, lp, 12));
+                assert!(!fall_flying(game, lp, 13));
+                assert!(!fall_flying(game, lp, 14));
                 assert_eq!(game.living_sleeping_pos(lp, inner), Some([5, 64, 5]));
                 assert_eq!(game.living_is_sleeping(lp, fake), Some(false));
                 assert!(game.server.lan_guest_swaps.is_empty());

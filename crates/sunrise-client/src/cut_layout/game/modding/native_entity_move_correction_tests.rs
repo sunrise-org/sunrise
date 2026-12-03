@@ -176,14 +176,16 @@ fn hosted_guest_starting<R>(
             guest.loaded = true;
             guest.load_timeout = 0;
             guest.dimension = "minecraft:overworld".into();
+            let server = &mut game.server;
+            let mut seat = server.players.get_mut(key).unwrap().body_parts();
+            seat.seed(at);
             if boat {
                 // Seated as the driver (the first seat, `vehicle_order` 1), its
                 // client the one that drives the boat.
-                (guest.vehicle, guest.vehicle_order) =
-                    (Some(lp.common.lv.entities.boats[0].core.id), 1);
+                *seat.vehicle = Some(lp.common.lv.entities.boats[0].core.id);
+                seat.presence.vehicle_order = 1;
                 guest.vehicle_good = Some(at);
             }
-            let server = &mut game.server;
             server
                 .lan
                 .as_mut()
@@ -206,6 +208,17 @@ fn hosted_guest_starting<R>(
     })
 }
 
+fn guest_position(game: &sunrise_gameplay::game::ServerGame<'_>) -> [f64; 3] {
+    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+    game.server
+        .players
+        .get(key)
+        .unwrap()
+        .body_view()
+        .body
+        .position()
+}
+
 /// The guest's client walks `by` blocks east: one `MovePlayerPos` in its
 /// inbox, through the hub's own packet tick.
 fn guest_walks(
@@ -213,7 +226,7 @@ fn guest_walks(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     by: f64,
 ) {
-    let from = game.server.lan.as_ref().unwrap().hub.guests[0].position;
+    let from = guest_position(game);
     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
         g.inbox.push_back(InboxItem::Packet(
             S::MovePlayerPos(sunrise_protocol::packets::play::MovePlayerPos {
@@ -235,7 +248,7 @@ fn driver_moves_vehicle(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     by: f64,
 ) {
-    let from = game.server.lan.as_ref().unwrap().hub.guests[0].position;
+    let from = guest_position(game);
     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
         g.inbox.push_back(InboxItem::Packet(
             S::MoveVehicle(sunrise_protocol::packets::play::MoveVehicleRequest {
@@ -304,9 +317,9 @@ fn a_cancelled_small_step_sends_the_guest_a_correction() {
         |game, _rx, at| {
             game.with_turn(|game, lp| {
                 guest_walks(game, lp, 0.2);
-                let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
                 assert_eq!(
-                    g.position, at,
+                    guest_position(game),
+                    at,
                     "the cancelled small step did not move the guest"
                 );
                 assert!(
@@ -330,9 +343,9 @@ fn a_replaced_small_step_sends_the_guest_a_correction() {
         |game, _rx, at| {
             game.with_turn(|game, lp| {
                 guest_walks(game, lp, 0.2);
-                let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
                 assert_eq!(
-                    g.position, at,
+                    guest_position(game),
+                    at,
                     "the replaced small step did not move the guest"
                 );
                 assert!(
@@ -363,9 +376,8 @@ fn a_replacement_equal_to_the_request_sends_no_correction() {
                     "nothing corrected the guest before its step"
                 );
                 guest_walks(game, lp, 0.125);
-                let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
                 assert_eq!(
-                    g.position,
+                    guest_position(game),
                     [at[0] + 0.125, at[1], at[2]],
                     "the equal replacement's step went through"
                 );
@@ -394,9 +406,8 @@ fn a_small_step_with_no_listener_sends_no_correction() {
                     "nothing corrected the guest before its step"
                 );
                 guest_walks(game, lp, 0.2);
-                let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
                 assert_eq!(
-                    g.position,
+                    guest_position(game),
                     [at[0] + 0.2, at[1], at[2]],
                     "the plain small step went through"
                 );
@@ -515,9 +526,9 @@ fn a_cancelled_move_of_a_creative_guest_sends_the_correction() {
         |game, _rx, at| {
             game.with_turn(|game, lp| {
                 guest_walks(game, lp, 0.2);
-                let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
                 assert_eq!(
-                    g.position, at,
+                    guest_position(game),
+                    at,
                     "the cancelled move of a creative guest did not move it"
                 );
                 assert!(
@@ -544,9 +555,9 @@ fn a_replaced_move_of_a_creative_guest_sends_the_correction() {
         |game, _rx, at| {
             game.with_turn(|game, lp| {
                 guest_walks(game, lp, 0.2);
-                let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
                 assert_eq!(
-                    g.position, at,
+                    guest_position(game),
+                    at,
                     "the replaced move of a creative guest did not move it"
                 );
                 assert!(
@@ -576,9 +587,9 @@ fn a_cancelled_move_from_an_obstructed_start_sends_the_correction() {
         |game, _rx, at| {
             game.with_turn(|game, lp| {
                 guest_walks(game, lp, 0.2);
-                let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
                 assert_eq!(
-                    g.position, at,
+                    guest_position(game),
+                    at,
                     "the cancelled move of a stuck guest did not move it"
                 );
                 assert!(
@@ -610,9 +621,8 @@ fn a_big_step_of_a_creative_guest_without_a_listener_sends_no_correction() {
                     "nothing corrected the guest before its step"
                 );
                 guest_walks(game, lp, 5.0);
-                let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
                 assert_eq!(
-                    g.position,
+                    guest_position(game),
                     [at[0] + 5.0, at[1], at[2]],
                     "the creative guest's big step went through, as vanilla allows"
                 );

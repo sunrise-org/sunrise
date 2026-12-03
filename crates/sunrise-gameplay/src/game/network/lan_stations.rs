@@ -1370,6 +1370,7 @@ mod enchant_turn_tests {
     use crate::game::server_side::native_guest_turn_tests::with_guests;
     use sunrise_gameplay_common::game::stations_common::{Kind as StationKind, Station};
     use sunrise_items::items::ItemStack;
+    use sunrise_sim::lan::PlayerBodies as _;
 
     /// #6716: an enchant whose guest turn is refused (here, the guest is already in a turn)
     /// commits nothing: the item, the lapis and the seed stay. Outside a turn the same click
@@ -1488,10 +1489,14 @@ mod enchant_turn_tests {
                             .load_slot(1, Some(ItemStack::new("minecraft:lapis_lazuli", 3)));
                         gs.menu.data[0] = 1;
                         let gi = game.guest_index(12).unwrap();
-                        let guest = &game.server.lan.as_ref().unwrap().hub.guests[gi];
-                        let mut own = guest
-                            .motion
-                            .as_ref()
+                        let key = game.server.lan.as_ref().unwrap().hub.guests[gi].player;
+                        let mut own = game
+                            .server
+                            .players
+                            .body_view(key)
+                            .unwrap()
+                            .body
+                            .motion()
                             .expect("the guest's body")
                             .random
                             .clone();
@@ -1504,7 +1509,16 @@ mod enchant_turn_tests {
                         );
                         let guest = &game.server.lan.as_ref().unwrap().hub.guests[gi];
                         assert_eq!(guest.xp_seed, expected, "the player's own next draw");
-                        let mut after = guest.motion.as_ref().unwrap().random.clone();
+                        let mut after = game
+                            .server
+                            .players
+                            .body_view(key)
+                            .unwrap()
+                            .body
+                            .motion()
+                            .unwrap()
+                            .random
+                            .clone();
                         assert_eq!(
                             after.next_int(),
                             own.next_int(),

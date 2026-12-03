@@ -86,6 +86,12 @@ fn game_with_guest<'a>(
         guest.dimension = "minecraft:overworld".into();
         guest.placed = true;
         game.server
+            .players
+            .get_mut(guest_key)
+            .unwrap()
+            .body_parts()
+            .seed([4.5, 64.0, 4.5]);
+        game.server
             .lan
             .as_mut()
             .unwrap()

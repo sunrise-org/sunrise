@@ -93,7 +93,9 @@ mod machine_recipe_placement_tests {
             guest.dimension = "minecraft:overworld".into();
             guest.placed = true;
             guest.loaded = true;
-            game.server.players.get_mut(key).unwrap().common.selected = 1;
+            let record = game.server.players.get_mut(key).unwrap();
+            record.body_parts().seed([8.5, 200.0, 8.5]);
+            record.common.selected = 1;
             guest.permission = 2;
             let server = &mut game.server;
             server.lan.as_mut().unwrap().hub.guests.push(guest, &mut server.players);
@@ -287,28 +289,10 @@ mod machine_recipe_placement_tests {
                     game.server.lan.as_ref().unwrap().hub.guest(2).unwrap().uuid,
                     234
                 );
-                assert_eq!(
-                    game.server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .hub
-                        .guest(2)
-                        .unwrap()
-                        .health,
-                    20.0
-                );
-                assert_eq!(
-                    game.server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .hub
-                        .guest(2)
-                        .unwrap()
-                        .position,
-                    [8.5, 200.0, 8.5]
-                );
+                let host = game.server.lan.as_ref().unwrap();
+                let body = game.server.players.by_conn(host, 2).unwrap().body_view();
+                assert_eq!(body.body.health(), 20.0);
+                assert_eq!(body.body.position(), [8.5, 200.0, 8.5]);
                 assert_eq!(game.level_data.game_time, clock);
                 game.guest_close_all(lp, 2);
             }
@@ -509,8 +493,9 @@ mod recipe_check_tests {
                 );
                 guest.placed = true;
                 guest.loaded = true;
-                game.server.players.get_mut(key).unwrap().common.inventory[0] =
-                    Some(ItemStack::new("minecraft:oak_planks", 2));
+                let record = game.server.players.get_mut(key).unwrap();
+                record.body_parts().seed([4.5, 201.0, 4.5]);
+                record.common.inventory[0] = Some(ItemStack::new("minecraft:oak_planks", 2));
                 guest.menu = Some(HubMenu {
                     window: WINDOW,
                     active_chest: None,
@@ -836,6 +821,7 @@ mod empty_ingredient_placement_tests {
                         guest.loaded = true;
                         {
                             let record = game.server.players.get_mut(key).unwrap();
+                            record.body_parts().seed([8.5, 200.0, 8.5]);
                             record.common.inventory[0] =
                                 Some(ItemStack::new("minecraft:stone", 16));
                             record.server.craft2[0] = Some(ItemStack::new("minecraft:dirt", 3));

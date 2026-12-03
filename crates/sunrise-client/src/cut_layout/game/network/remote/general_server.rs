@@ -156,11 +156,13 @@ pub(crate) mod tests {
                         .hub
                         .guests
                         .update(0, |guest| {
-                            guest.position = at.components();
                             guest.load_timeout = 0;
                             body.entity_id = guest.entity_id;
-                            guest.motion = Some(Box::new(body));
                         });
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    let mut parts = game.server.players.get_mut(key).unwrap().body_parts();
+                    parts.seed(at.components());
+                    parts.body.install(|_| Box::new(body));
                     game.reset_entity_residency(lp);
                     assert_eq!(
                         game.guest_interact(lp, 1, 0, id, Hand::Main, [0.0, 1.65, -0.25]),

@@ -77,13 +77,21 @@ fn same_mob_guest_attack_survives_movement_panic() {
                     (TARGET_GUEST, [1.5, 80.0, 0.5]),
                     (OTHER_GUEST, far.components()),
                 ] {
-                    host.hub
+                    let key = host
+                        .hub
                         .update_guest(conn, |guest| {
                             guest.loaded = true;
                             guest.load_timeout = 0;
-                            guest.position = position;
+                            guest.player
                         })
                         .unwrap();
+                    game.server
+                        .players
+                        .get_mut(key)
+                        .unwrap()
+                        .body_parts()
+                        .body
+                        .set_position(position);
                 }
                 let kind = game
                     .common
@@ -102,10 +110,14 @@ fn same_mob_guest_attack_survives_movement_panic() {
 
                 let health = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                     let hub = &game.server.lan.as_ref().unwrap().hub;
+                    let guest_health = |conn| {
+                        let key = hub.guest(conn).unwrap().player;
+                        game.server.players.get(key).unwrap().body_view().body.health()
+                    };
                     (
                         lp.common.pl.player.as_ref().unwrap().health.health(),
-                        hub.guest(TARGET_GUEST).unwrap().health,
-                        hub.guest(OTHER_GUEST).unwrap().health,
+                        guest_health(TARGET_GUEST),
+                        guest_health(OTHER_GUEST),
                     )
                 };
                 let (host_before, target_before, other_before) = health(game, lp);
@@ -132,16 +144,18 @@ fn same_mob_guest_attack_survives_movement_panic() {
                 // melee range without unloading the chunk and clear the hurt cooldown,
                 // so unchanged health cannot be explained by invulnerability.
                 lp.common.lv.entities.mobs[0].ground.on_ground = true;
-                game.server
+                let key = game
+                    .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
-                    .update_guest(TARGET_GUEST, |guest| {
-                        guest.position = far.components();
-                        guest.motion.as_mut().unwrap().health.invulnerable_time = 0;
-                    })
-                    .unwrap();
+                    .guest(TARGET_GUEST)
+                    .unwrap()
+                    .player;
+                let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+                body.body.set_position(far.components());
+                body.body.motion_mut().unwrap().health.invulnerable_time = 0;
                 game.tick_creature_entities(lp).unwrap();
                 assert!(healthy_calls.load(Ordering::SeqCst) > healthy_after_first);
                 assert_eq!(faulty_calls.load(Ordering::SeqCst), 1);

@@ -270,7 +270,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         &'a self,
         lp: &'a crate::game::Turn<Self::TurnSide>,
         conn: u32,
-    ) -> Option<sunrise_sim::lan::GuestView<'a>>;
+    ) -> Option<sunrise_sim::lan::GuestRead<'a>>;
     fn side_command_guest_motion(&self, conn: u32) -> Option<&PlayerMotion>;
     fn side_command_guest_tick_count(&self, conn: u32) -> Option<i32>;
     fn side_other_entity_kind<'__side_g>(

@@ -11,6 +11,7 @@ use {
 fn push_guest(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     mut guest: sunrise_sim::lan::guest::Guest,
+    at: [f64; 3],
 ) {
     let server = &mut game.server;
     guest.player = sunrise_sim::lan::PlayerSlab::allocate(
@@ -24,6 +25,12 @@ fn push_guest(
         },
     )
     .unwrap();
+    server
+        .players
+        .get_mut(guest.player)
+        .unwrap()
+        .body_parts()
+        .seed(at);
     server
         .lan
         .as_mut()
@@ -75,8 +82,7 @@ fn a_mod_keeps_one_stared_at_enderman_calm() {
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 let mut staring = guest(5);
                 staring.loaded = true;
-                staring.position = [8.0, 64.0, 2.0];
-                push_guest(game, staring);
+                push_guest(game, staring, [8.0, 64.0, 2.0]);
                 let views = game.lan_guest_views(lp);
                 let mut view = views[0].1.clone();
                 let kind = game
@@ -138,8 +144,7 @@ fn a_mod_says_whether_a_worn_head_item_masks_the_stare() {
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 let mut staring = guest(5);
                 staring.loaded = true;
-                staring.position = [8.0, 64.0, 2.0];
-                push_guest(game, staring);
+                push_guest(game, staring, [8.0, 64.0, 2.0]);
                 let views = game.lan_guest_views(lp);
                 let mut view = views[0].1.clone();
                 let kind = game

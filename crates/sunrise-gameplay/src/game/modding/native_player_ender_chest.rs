@@ -93,8 +93,8 @@ impl crate::game::ServerGame<'_> {
             return Err(OpenMenuError::PlayerUnavailable);
         }
         let conn = self
-            .online_player_record(lp, player)
-            .filter(|g| g.participates_online() && !g.dead && !g.disconnect_pending)
+            .online_player_read(lp, player)
+            .filter(|g| g.participates_online() && !g.body.death.dead && !g.disconnect_pending)
             .ok_or(OpenMenuError::PlayerUnavailable)?
             .conn;
         if self.menu_click_in_progress(conn) {
@@ -114,9 +114,12 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
         title: Text,
     ) -> Result<bool, OpenMenuError> {
-        self.online_player_record(lp, player)
+        self.online_player_read(lp, player)
             .filter(|g| {
-                g.conn == conn && g.participates_online() && !g.dead && !g.disconnect_pending
+                g.conn == conn
+                    && g.participates_online()
+                    && !g.body.death.dead
+                    && !g.disconnect_pending
             })
             .ok_or(OpenMenuError::PlayerUnavailable)?;
         Ok(self.request_ender_menu(lp, conn, component_nbt(&title.component())))
@@ -177,11 +180,8 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         const MENU: &str = "minecraft:generic_9x3";
         if self
-            .server
-            .lan
-            .as_ref()
-            .and_then(|host| host.hub.guest(conn))
-            .is_none_or(|g| g.dead)
+            .command_guest_read(lp, conn)
+            .is_none_or(|g| g.body.death.dead)
             || self.guest_may_open(lp, conn, MENU, None) != Some(true)
         {
             return false;
@@ -224,3 +224,5 @@ impl crate::game::ServerGame<'_> {
 }
 
 use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
+
+use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;

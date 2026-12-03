@@ -815,16 +815,10 @@ mod tests {
                         .unwrap();
                 let (dead_before, living_before) = (held(game, 12), held(game, 13));
 
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .update_guest(12, |g| {
-                        g.health = 0.0;
-                        g.dead = true;
-                    })
-                    .unwrap();
+                crate::game::native_guest_turn_tests::with_guest_body(game, 12, |body| {
+                    body.body.set_health(0.0);
+                    body.death.dead = true;
+                });
                 assert_eq!(
                     dead.touch_item(&mut game.at(lp), item),
                     Err(mod_api::PickupError::Stale)

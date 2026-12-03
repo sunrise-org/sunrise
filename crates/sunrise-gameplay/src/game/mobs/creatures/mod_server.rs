@@ -1910,7 +1910,13 @@ impl crate::game::ServerGame<'_> {
                     at,
                     count,
                     speed,
-                } => self.server_landing_dust(state, Vec3::new(at[0], at[1], at[2]), count, speed),
+                } => self.server_landing_dust(
+                    state,
+                    Vec3::new(at[0], at[1], at[2]),
+                    count,
+                    speed,
+                    lp,
+                ),
                 MobEvent::SquidCycle { mob, at } => self.lan_entity_event(lp, mob as i32, 19, at),
                 MobEvent::RabbitHop { mob, at } => self.lan_entity_event(lp, mob as i32, 1, at),
                 MobEvent::Drown { mob, at, bubbles } => self.mob_drown(lp, mob, at, bubbles),
@@ -1961,6 +1967,7 @@ impl crate::game::ServerGame<'_> {
                             spread,
                             speed,
                             count,
+                            lp,
                         );
                     }
                 }
@@ -1979,6 +1986,7 @@ impl crate::game::ServerGame<'_> {
                         spread,
                         speed,
                         count,
+                        lp,
                     );
                 }
                 MobEvent::Sound(name, at, volume, pitch) => {
@@ -3005,7 +3013,7 @@ impl crate::game::ServerGame<'_> {
                     self.native_entity_break_door(lp, mob, &kind, pos);
                 }
                 MobEvent::DestroyProgress { mob, pos, progress } => {
-                    self.server_destroy_block_progress(mob as i32, pos, progress);
+                    self.server_destroy_block_progress(lp, mob as i32, pos, progress);
                 }
                 MobEvent::LevelEvent { id, pos, data } => {
                     self.server_level_event_at(lp, id, pos, data)
@@ -3205,6 +3213,7 @@ impl crate::game::ServerGame<'_> {
                             self.lan_sonic_boom(
                                 &sunrise_sim::lan::server_effects::ServerParticle::simple(ty),
                                 at,
+                                lp,
                             );
                         }
                         // Count 0: one particle exactly there, at rest.
@@ -4767,16 +4776,19 @@ impl crate::game::ServerGame<'_> {
             let (spread, count) = ([0.5, 0.0, 0.5], if fresh { 4 } else { 2 });
             // shortcut: scalar speed models DEFAULT randomization; 26.3 sends
             // ALTERNATIVE_WITH_SPEED with a per-axis maximum speed.
-            self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-                dimension: lp.common.lv.dim().id(),
-                particle: sunrise_sim::lan::server_effects::ServerParticle::simple(ty),
-                at,
-                spread,
-                speed: [0.2; 3],
-                count,
-                randomization: 0,
-                except: None,
-            });
+            self.server_send_particles(
+                sunrise_sim::lan::server_effects::ServerQueuedParticle {
+                    dimension: lp.common.lv.dim().id(),
+                    particle: sunrise_sim::lan::server_effects::ServerParticle::simple(ty),
+                    at,
+                    spread,
+                    speed: [0.2; 3],
+                    count,
+                    randomization: 0,
+                    except: None,
+                },
+                lp,
+            );
         }
         // PlayerInteractTrigger: the item used on the mob, once the interaction took.
         if let Some(stack) = &held {
@@ -7239,12 +7251,19 @@ impl crate::game::ServerGame<'_> {
                         && matches!(p.kind, ProjectileKind::EnderPearl)
                         && p.owner == Some(Who::Player)
                         && match p.guest {
-                            Some(c) => self
-                                .server
-                                .lan
-                                .as_ref()
-                                .and_then(|h| h.hub.guest(c))
-                                .is_some_and(|g| g.dead),
+                            Some(c) => {
+                                let records =
+                                    crate::game::server_side::players::ServerPlayersRef::new(
+                                        &self.server.players,
+                                        &lp.common.pl,
+                                        &lp.pl,
+                                    );
+                                self.server
+                                    .lan
+                                    .as_ref()
+                                    .and_then(|h| h.hub.guest_read(c, &records))
+                                    .is_some_and(|g| g.body.death.dead)
+                            }
                             None => host_dead,
                         }
                     {
@@ -7635,7 +7654,7 @@ impl crate::game::ServerGame<'_> {
             }
             // ShulkerBullet.hurtServer: hurt sound (unless silent) and crits, discard, ENTITY_DAMAGE, then burn sound if lava.
             for (at, is_lava, silent, ctx) in bullet_hurts {
-                game.shulker_bullet_hurt(at, silent);
+                game.shulker_bullet_hurt(lp, at, silent);
                 game.post_game_event(lp, "minecraft:entity_damage", at, ctx);
                 if is_lava && !silent {
                     game.lava_hurt_sound(lp, at);
@@ -7965,6 +7984,7 @@ impl crate::game::ServerGame<'_> {
                 [0.0; 3],
                 1.0,
                 1,
+                lp,
             );
             self.server_level_particles(
                 &sunrise_sim::lan::server_effects::ServerParticle::simple(ParticleType::Bubble),
@@ -7972,12 +7992,18 @@ impl crate::game::ServerGame<'_> {
                 [0.0, 0.01, 0.0],
                 0.2,
                 1,
+                lp,
             );
         }
     }
 
     /// `MushroomCow.shear`'s explosion puff over a sheared mooshroom.
-    pub(in crate::game) fn mooshroom_shear_puff(&mut self, at: [f64; 3], height: f64) {
+    pub(in crate::game) fn mooshroom_shear_puff(
+        &mut self,
+        lp: &crate::game::server_side::ServerTurn,
+        at: [f64; 3],
+        height: f64,
+    ) {
         let at = [at[0], at[1] + 0.5 * height, at[2]];
         self.server_level_particles(
             &sunrise_sim::lan::server_effects::ServerParticle::simple(ParticleType::Explosion),
@@ -7985,6 +8011,7 @@ impl crate::game::ServerGame<'_> {
             [0.0; 3],
             0.0,
             1,
+            lp,
         );
     }
 
@@ -9315,12 +9342,18 @@ impl crate::game::ServerGame<'_> {
                 && matches!(p.kind, ProjectileKind::EnderPearl)
                 && p.owner == Some(Who::Player)
                 && match p.guest {
-                    Some(c) => self
-                        .server
-                        .lan
-                        .as_ref()
-                        .and_then(|h| h.hub.guest(c))
-                        .is_some_and(|g| g.dead),
+                    Some(c) => {
+                        let records = crate::game::server_side::players::ServerPlayersRef::new(
+                            &self.server.players,
+                            &lp.common.pl,
+                            &lp.pl,
+                        );
+                        self.server
+                            .lan
+                            .as_ref()
+                            .and_then(|h| h.hub.guest_read(c, &records))
+                            .is_some_and(|g| g.body.death.dead)
+                    }
                     None => self.player_view(lp).is_some_and(|pv| !pv.alive),
                 }
             {
@@ -9494,7 +9527,7 @@ impl crate::game::ServerGame<'_> {
                     owner_uuid: p.owner_uuid,
                     ..self.entity_event_context(lp, pid, None)
                 };
-                self.shulker_bullet_hurt(at, silent);
+                self.shulker_bullet_hurt(lp, at, silent);
                 crate::game::record_departure!(
                     lp.common.lv.dim(),
                     pid,

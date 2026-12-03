@@ -1,10 +1,11 @@
 use super::*;
+use crate::game::server_side::lan_crafting::NO_RECORD;
 use crate::game::server_side::levels::{LevelId, Switch};
-use crate::game::server_side::players::ServerPlayers;
+use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
 use sunrise_gameplay_common::game::lan_actions::packets::creative_count_bound;
 use sunrise_gameplay_common::game::lan_actions::packets::creative_count_exceeds;
 use sunrise_gameplay_common::game::lan_menu_data::ClickReply;
-use sunrise_sim::lan::PlayerRecords;
+use sunrise_sim::lan::{GuestRead, PlayerBodies as _, PlayerRecords};
 
 impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.sendBuildLimitMessage`: the red overlay with the limit.
@@ -274,7 +275,10 @@ impl crate::game::ServerGame<'_> {
         else {
             return true;
         };
-        if guest.dead || guest.disconnect_pending || guest.menu_generation != generation {
+        let dead = self
+            .command_guest_read(lp, conn)
+            .is_some_and(|g| g.body.death.dead);
+        if dead || guest.disconnect_pending || guest.menu_generation != generation {
             return true;
         }
         let Some(open) = guest.menu.as_ref().filter(|m| m.window == click.container) else {
@@ -355,7 +359,10 @@ impl crate::game::ServerGame<'_> {
         else {
             return true;
         };
-        if guest.dead
+        let dead = self
+            .command_guest_read(lp, conn)
+            .is_some_and(|g| g.body.death.dead);
+        if dead
             || guest.disconnect_pending
             || guest.menu_generation != generation
             || guest.menu.is_some()
@@ -564,6 +571,22 @@ impl crate::game::ServerGame<'_> {
             self.reply_menu_click(lp, conn, reply);
         }
     }
+    /// Whether guest `gi` is within block interaction range of `pos`.
+    fn guest_within_block_range(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        gi: usize,
+        pos: [i32; 3],
+        buffer: f64,
+    ) -> bool {
+        let Some(host) = self.server.lan.as_ref() else {
+            return false;
+        };
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let guest = &host.hub.guests[gi];
+        let body = players.body_view(guest.player).expect(NO_RECORD);
+        guest.within_interaction_range(&host.hub.loop_context, body, pos, buffer)
+    }
     pub(in crate::game::server_side) fn lan_guest_packet_inner(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -604,7 +627,8 @@ impl crate::game::ServerGame<'_> {
                         return;
                     }
                 };
-                let guest = &host.hub.guests[gi];
+                let records = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+                let guest = GuestRead::of(&host.hub.guests[gi], &records).expect(NO_RECORD);
                 if !guest.client_loaded() {
                     host.hub
                         .send_to(conn, &use_result(receipt, UseOnOutcome::default()));
@@ -617,7 +641,12 @@ impl crate::game::ServerGame<'_> {
         // A dead player acts no more, but the death screen still respawns and chats, and
         // `ServerGamePacketListenerImpl.handleContainerClose` closes without checking
         // `isDeadOrDying` (`handleChatCommand` likewise doesn't look at health).
-        if host.hub.guests[gi].dead
+        let dead = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+            .body_view(host.hub.guests[gi].player)
+            .expect(NO_RECORD)
+            .death
+            .dead;
+        if dead
             && !matches!(
                 packet,
                 S::ClientCommand(_)
@@ -677,8 +706,7 @@ impl crate::game::ServerGame<'_> {
                     if spectator {
                         return;
                     }
-                    let context = &host.hub.loop_context;
-                    if !host.hub.guests[gi].within_interaction_range(context, a.pos, 1.0) {
+                    if !self.guest_within_block_range(lp, gi, a.pos, 1.0) {
                         return;
                     }
                     // ServerPlayerGameMode.handleBlockBreakAction: no dig starts
@@ -829,8 +857,7 @@ impl crate::game::ServerGame<'_> {
                         return;
                     };
                     host.hub.ack(conn, a.sequence);
-                    let context = &host.hub.loop_context;
-                    if !host.hub.guests[gi].within_interaction_range(context, a.pos, 1.0) {
+                    if !self.guest_within_block_range(lp, gi, a.pos, 1.0) {
                         // Too far (handleBlockBreakAction's "too far"): the ack has the client
                         // undo its prediction, and the dig stays — `destroy_pos` and the ticks
                         // since its START stay, so a STOP for the same block after the guest
@@ -1127,15 +1154,12 @@ impl crate::game::ServerGame<'_> {
                 let _ = self.guest_attack(lp, conn, gi, p.id);
             }
             S::Interact(p) => {
-                self.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(gi, |g| {
-                        g.sneaking = p.secondary;
-                    });
+                let key = self.server.lan.as_ref().unwrap().hub.guests[gi].player;
+                let mut players =
+                    ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+                if let Some(body) = players.body_parts(key) {
+                    body.presence.sneaking = p.secondary;
+                }
                 let hand = if p.hand == 1 { Hand::Off } else { Hand::Main };
                 let _ = self.guest_interact(lp, conn, gi, p.id, hand, p.location);
             }

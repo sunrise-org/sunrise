@@ -390,13 +390,15 @@ impl crate::game::ServerGame<'_> {
         let host = self.server.lan.as_mut().expect("server host is present");
         let i = host.hub.imported_arrival(uuid, id)?;
         let g = host.hub.guests.take_for_save(i, &mut self.server.players);
+        let record = self
+            .server
+            .players
+            .get(g.player)
+            .expect("an arriving guest's record is at rest");
         let written = sunrise_sim::lan::playerdata::save_now_with_context(
             &g,
-            self.server
-                .players
-                .get(g.player)
-                .expect("an arriving guest's record is at rest")
-                .view(),
+            record.view(),
+            record.body_view(),
             &self.server.world_root,
             self.common.res.items(),
             encode_context.as_ref(),
@@ -450,7 +452,15 @@ impl crate::game::ServerGame<'_> {
         freeze: bool,
     ) -> Value {
         let host = self.server.lan.as_ref().expect("server host is present");
-        let i = match arrivals::check_exportable(&host.hub, uuid) {
+        let i = match arrivals::check_exportable(
+            &host.hub,
+            uuid,
+            &crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            ),
+        ) {
             Ok(i) => i,
             Err(why) => return json!({ "error": why }),
         };
@@ -570,6 +580,7 @@ mod tests {
         crypto::offline_uuid,
         packets::{Empty, configuration as cfg, handshake, login},
     };
+    use sunrise_sim::lan::PlayerBodies as _;
     use sunrise_sim::lan::{
         Joined, Out, PlayerSender,
         configuration_tasks::{PreparedSpawn, SpawnLevel, SpawnTask},
@@ -644,9 +655,15 @@ mod tests {
                 let source = hub.guests.iter().position(|g| g.uuid == 13).unwrap();
                 hub.guests.update(source, |g| {
                     g.uuid = HELD_UUID;
-                    g.position = [120.5, 64.0, 8.5];
                     g.dimension = NETHER.into();
                 });
+                game.server
+                    .players
+                    .get_mut(hub.guests[source].player)
+                    .unwrap()
+                    .body_parts()
+                    .body
+                    .set_position([120.5, 64.0, 8.5]);
                 let record = arrivals::export_record(
                     hub,
                     source,
@@ -679,6 +696,12 @@ mod tests {
                     },
                 )
                 .unwrap();
+                game.server
+                    .players
+                    .get_mut(held_key)
+                    .unwrap()
+                    .body_parts()
+                    .seed([8.5, 64.0, 8.5]);
                 let mut held = Guest::new(
                     held_key,
                     Joined {
@@ -787,13 +810,30 @@ mod tests {
 
     fn join_held_player(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
         write_saved_player(game, lp, UUID);
+        let key = game
+            .server
+            .lan
+            .as_ref()
+            .unwrap()
+            .hub
+            .guest(CONN)
+            .unwrap()
+            .player;
+        assert!(
+            game.server
+                .players
+                .body_view(key)
+                .unwrap()
+                .body
+                .motion()
+                .is_none()
+        );
         game.server
             .lan
             .as_mut()
             .unwrap()
             .hub
             .update_guest(CONN, |guest| {
-                assert!(guest.motion.is_none());
                 guest.placed = false;
                 guest.expected = true;
             })
@@ -1016,7 +1056,7 @@ mod tests {
                     loop {
                         game.server.level_pass = Default::default();
                         game.tick_lan_packets(lp);
-                        if let Some(guest) = game
+                        if let Some(key) = game
                             .server
                             .lan
                             .as_ref()
@@ -1025,9 +1065,11 @@ mod tests {
                             .guests
                             .iter()
                             .find(|g| g.uuid == player && g.placed)
+                            .map(|g| g.player)
                         {
-                            assert_eq!(guest.position, PREPARED);
-                            assert!(guest.motion.is_some(), "body already installed on join");
+                            let body = game.server.players.body_view(key).unwrap().body;
+                            assert_eq!(body.position(), PREPARED);
+                            assert!(body.motion().is_some(), "body already installed on join");
                             break;
                         }
                         assert!(
@@ -1063,18 +1105,18 @@ mod tests {
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
                 hub.transfers = Some(arrivals::Transfers::new(Default::default()));
                 let mut expected = LegacyRandom::new(816);
-                let identity = hub
-                    .update_guest(CONN, |guest| {
+                let key = hub
+                    .guest(CONN)
+                    .map(|guest| {
                         assert!(guest.held && !guest.placed);
-                        let body = guest
-                            .motion
-                            .as_deref_mut()
-                            .expect("held join, before any lend");
-                        body.random.set_seed(816);
-                        assert_eq!(body.random.next_long(), expected.next_long());
-                        std::ptr::from_ref(body)
+                        guest.player
                     })
                     .unwrap();
+                let mut parts = game.server.players.get_mut(key).unwrap().body_parts();
+                let body = parts.body.motion_mut().expect("held join, before any lend");
+                body.random.set_seed(816);
+                assert_eq!(body.random.next_long(), expected.next_long());
+                let identity = std::ptr::from_mut(body).cast_const();
 
                 let handover = arrivals::handover_text(1);
                 let uuid = sunrise_protocol::crypto::uuid_string(UUID);
@@ -1121,22 +1163,26 @@ mod tests {
                     .find(|a| text(a.get("id")).as_deref() == Some("minecraft:scale"))
                     .unwrap();
                 assert_eq!(float(scale.get("base")), Some(0.5));
-                game.server
+                let key = game
+                    .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
-                    .update_guest(CONN, |guest| {
+                    .guest(CONN)
+                    .map(|guest| {
                         assert!(guest.placed && !guest.held);
-                        let body = guest.motion.as_deref_mut().unwrap();
-                        assert_eq!(std::ptr::from_ref(body), identity);
-                        assert_eq!(
-                            body.position,
-                            Vec3::new(PREPARED[0], PREPARED[1], PREPARED[2])
-                        );
-                        assert_eq!(body.random.next_long(), expected.next_long());
+                        guest.player
                     })
                     .unwrap();
+                let mut parts = game.server.players.get_mut(key).unwrap().body_parts();
+                let body = parts.body.motion_mut().unwrap();
+                assert_eq!(std::ptr::from_ref(&*body), identity);
+                assert_eq!(
+                    body.position,
+                    Vec3::new(PREPARED[0], PREPARED[1], PREPARED[2])
+                );
+                assert_eq!(body.random.next_long(), expected.next_long());
             });
         });
     }

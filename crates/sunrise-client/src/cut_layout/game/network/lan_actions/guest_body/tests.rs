@@ -15,7 +15,10 @@ pub(crate) mod fall_reset;
 #[path = "tests/travel.rs"]
 pub(crate) mod travel;
 
-pub(crate) fn push_guest(game: &mut sunrise_gameplay::game::ServerGame<'_>, mut guest: Guest) {
+pub(crate) fn push_guest(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    mut guest: Guest,
+) -> sunrise_sim::lan::PlayerKey {
     guest.player = sunrise_sim::lan::PlayerSlab::allocate(
         &mut game.server.players,
         sunrise_sim::lan::ActorIdentity {
@@ -27,7 +30,9 @@ pub(crate) fn push_guest(game: &mut sunrise_gameplay::game::ServerGame<'_>, mut 
         },
     )
     .unwrap();
+    let (key, at) = (guest.player, guest.first_good);
     let server = &mut game.server;
+    server.players.get_mut(key).unwrap().body_parts().seed(at);
     server
         .lan
         .as_mut()
@@ -35,6 +40,13 @@ pub(crate) fn push_guest(game: &mut sunrise_gameplay::game::ServerGame<'_>, mut 
         .hub
         .guests
         .push(guest, &mut server.players);
+    key
+}
+
+pub(crate) fn record() -> sunrise_gameplay::game::server_side::PlayerRecord {
+    let mut record = sunrise_gameplay::game::server_side::PlayerRecord::for_guest();
+    record.body_parts().seed([0.5, 64.0, 0.5]);
+    record
 }
 
 pub(crate) fn guest(entity_id: i32) -> Guest {
@@ -78,12 +90,13 @@ fn the_enchanting_seed_is_drawn_at_load_from_the_players_own_random() {
         level.player_extra = Some(saved);
         level.singleplayer_file = true;
         let mut g = guest(entity_id);
-        let mut record = sunrise_gameplay::game::server_side::PlayerRecord::for_guest();
-        playerdata::load_owner(&mut g, record.parts(), world.path(), Some(&level));
+        let mut record = record();
+        let (player, mut body) = record.both();
+        playerdata::load_owner(&mut g, player, &mut body, world.path(), Some(&level));
         let seed_at_load = g.xp_seed;
-        initialize(&resources, &mut g);
+        initialize(&resources, &g, &mut body);
         assert_eq!(g.xp_seed, seed_at_load, "the first body draws no seed");
-        g
+        (g, record)
     };
     let stream = |entity_id: i32| {
         sunrise_sim::mobs::entity_random(entity_id as u32, Vec3::new(0.5, 64.0, 0.5))
@@ -96,34 +109,37 @@ fn the_enchanting_seed_is_drawn_at_load_from_the_players_own_random() {
         ])
     };
 
-    let mut zero = loaded(2, Tag::compound([("Pos", at()), ("XpSeed", Tag::Int(0))]));
+    let (zero, mut zero_record) =
+        loaded(2, Tag::compound([("Pos", at()), ("XpSeed", Tag::Int(0))]));
     let mut own = stream(2);
     assert_eq!(
         zero.xp_seed,
         own.next_int(),
         "drawn from the player's own stream"
     );
-    let body = &mut zero.motion.as_mut().unwrap().random;
+    let mut parts = zero_record.body_parts();
+    let body = &mut parts.body.motion_mut().unwrap().random;
     assert_eq!(
         body.next_int(),
         own.next_int(),
         "the body continues that stream"
     );
 
-    let mut kept = loaded(
+    let (kept, mut kept_record) = loaded(
         3,
         Tag::compound([("Pos", at()), ("XpSeed", Tag::Int(-123_456_789))]),
     );
     assert_eq!(kept.xp_seed, -123_456_789);
-    let body = &mut kept.motion.as_mut().unwrap().random;
+    let mut parts = kept_record.body_parts();
+    let body = &mut parts.body.motion_mut().unwrap().random;
     assert_eq!(
         body.next_int(),
         stream(3).next_int(),
         "nothing drew from it"
     );
 
-    let mut fresh = guest(5);
-    initialize(&resources, &mut fresh);
+    let fresh = guest(5);
+    initialize(&resources, &fresh, &mut record().body_parts());
     assert_eq!(fresh.xp_seed, 0);
 }
 
@@ -134,8 +150,8 @@ fn co_located_guests_own_distinct_streams_and_restore_the_saved_body() {
     let assets = Assets::load(&root).unwrap();
     let resources = MotionResources::load(&root, &assets).unwrap();
     let mut owner = PlayerMotion::new(&resources, Vec3::new(0.5, 64.0, 0.5));
-    let mut first = guest(2);
-    let mut second = guest(3);
+    let (first, mut first_record) = (guest(2), record());
+    let (second, mut second_record) = (guest(3), record());
     let saved = SavedBody {
         fire_ticks: 43,
         air: 173,
@@ -147,13 +163,20 @@ fn co_located_guests_own_distinct_streams_and_restore_the_saved_body() {
         invulnerable: true,
         invulnerable_time: 7,
     };
-    first.loaded_body = Some(saved);
-    initialize(&resources, &mut first);
-    initialize(&resources, &mut second);
-    assert!(first.loaded_body.is_none());
-    assert_eq!(SavedBody::of(first.motion.as_ref().unwrap()), saved);
-    let mut first_random = first.motion.as_ref().unwrap().random.clone();
-    let mut second_random = second.motion.as_ref().unwrap().random.clone();
+    first_record.body_parts().carry.loaded_body = Some(saved);
+    initialize(&resources, &first, &mut first_record.body_parts());
+    initialize(&resources, &second, &mut second_record.body_parts());
+    assert!(first_record.body_view().carry.loaded_body.is_none());
+    let first_body = first_record.body_view().body.motion().unwrap();
+    assert_eq!(SavedBody::of(first_body), saved);
+    let mut first_random = first_body.random.clone();
+    let mut second_random = second_record
+        .body_view()
+        .body
+        .motion()
+        .unwrap()
+        .random
+        .clone();
     let first_trace: Vec<_> = (0..4).map(|_| first_random.next_int()).collect();
     let second_trace: Vec<_> = (0..4).map(|_| second_random.next_int()).collect();
     let owner_trace: Vec<_> = (0..4).map(|_| owner.random.next_int()).collect();
@@ -161,9 +184,18 @@ fn co_located_guests_own_distinct_streams_and_restore_the_saved_body() {
     assert_ne!(first_trace, owner_trace);
     assert_ne!(second_trace, owner_trace);
     // Advancing one guest does not borrow or advance the other body.
-    first.motion.as_mut().unwrap().random.next_int();
+    first_record
+        .body_parts()
+        .body
+        .motion_mut()
+        .unwrap()
+        .random
+        .next_int();
     let unchanged: Vec<_> = (0..4)
-        .map(|_| second.motion.as_mut().unwrap().random.next_int())
+        .map(|_| {
+            let mut body = second_record.body_parts();
+            body.body.motion_mut().unwrap().random.next_int()
+        })
         .collect();
     assert_eq!(unchanged, second_trace);
 }
@@ -194,42 +226,44 @@ fn accepted_hit_moves_through_teleport_restore_but_not_respawn() {
     };
     let hit = Arc::new(AcceptedHit::capture(source, &attack, None));
     for restore_all in [true, false] {
-        let mut player = guest(2);
-        initialize(&resources, &mut player);
-        player.motion.as_mut().unwrap().health.accepted_hit = Some(hit.clone());
-        let previous = player.new_body(restore_all).unwrap();
+        let player = guest(2);
+        let mut record = record();
+        let mut body = record.body_parts();
+        initialize(&resources, &player, &mut body);
+        body.body.motion_mut().unwrap().health.accepted_hit = Some(hit.clone());
+        let previous = body.take_body(restore_all).unwrap();
         if restore_all {
             assert!(
                 previous.health.accepted_hit.is_none(),
                 "the record moved, not copied"
             );
-            assert!(Arc::ptr_eq(player.carried_hit.as_ref().unwrap(), &hit));
+            assert!(Arc::ptr_eq(body.carry.carried_hit.as_ref().unwrap(), &hit));
             assert!(
-                player.new_body(true).is_none(),
+                body.take_body(true).is_none(),
                 "a second teleport keeps the pending owner"
             );
         } else {
             assert!(
-                player.carried_hit.is_none(),
+                body.carry.carried_hit.is_none(),
                 "a new living identity inherits no accepted blow"
             );
         }
-        initialize(&resources, &mut player);
+        initialize(&resources, &player, &mut body);
         assert!(
-            player.carried_hit.is_none(),
+            body.carry.carried_hit.is_none(),
             "initialization consumes the pending owner once"
         );
-        let restored = player.motion.as_ref().unwrap().health.accepted_hit.as_ref();
+        let restored = body.body.motion().unwrap().health.accepted_hit.clone();
         if restore_all {
-            let restored = restored.unwrap();
+            let restored = restored.as_ref().unwrap();
             assert!(Arc::ptr_eq(restored, &hit));
             assert_eq!(restored.source(), source);
             assert_eq!(restored.weapon, Some(weapon.clone()));
-            player.new_body(true);
-            assert!(player.carried_hit.is_some());
-            player.new_body(false);
+            body.take_body(true);
+            assert!(body.carry.carried_hit.is_some());
+            body.take_body(false);
             assert!(
-                player.carried_hit.is_none(),
+                body.carry.carried_hit.is_none(),
                 "respawn clears even an unmaterialized teleport body"
             );
         } else {
@@ -245,21 +279,23 @@ fn entity_tick_count_moves_through_teleport_bodies_but_respawn_starts_at_zero() 
     let assets = Assets::load(&root).unwrap();
     let resources = MotionResources::load(&root, &assets).unwrap();
 
-    let mut guest = guest(2);
-    initialize(&resources, &mut guest);
-    guest.motion.as_mut().unwrap().health.tick_count = 123;
-    guest.new_body(true);
-    assert_eq!(guest.carried_tick_count, Some(123));
-    initialize(&resources, &mut guest);
-    assert_eq!(guest.motion.as_ref().unwrap().health.tick_count, 123);
+    let guest = guest(2);
+    let mut record = record();
+    let mut body = record.body_parts();
+    initialize(&resources, &guest, &mut body);
+    body.body.motion_mut().unwrap().health.tick_count = 123;
+    body.take_body(true);
+    assert_eq!(body.carry.carried_tick_count, Some(123));
+    initialize(&resources, &guest, &mut body);
+    assert_eq!(body.body.motion().unwrap().health.tick_count, 123);
 
-    guest.new_body(true);
-    assert_eq!(guest.carried_tick_count, Some(123));
-    assert!(guest.motion.is_none());
-    guest.new_body(false);
-    assert_eq!(guest.carried_tick_count, None);
-    initialize(&resources, &mut guest);
-    assert_eq!(guest.motion.as_ref().unwrap().health.tick_count, 0);
+    body.take_body(true);
+    assert_eq!(body.carry.carried_tick_count, Some(123));
+    assert!(body.body.motion().is_none());
+    body.take_body(false);
+    assert_eq!(body.carry.carried_tick_count, None);
+    initialize(&resources, &guest, &mut body);
+    assert_eq!(body.body.motion().unwrap().health.tick_count, 0);
 }
 
 #[test]
@@ -292,12 +328,11 @@ fn guest_equipment_changes_powder_snow_support_on_the_same_move() {
                     lp.common.lv.world.set(1, 63, 1, snow).unwrap();
                     let mut guest = online_guest(1);
                     guest.loaded = true;
-                    guest.position = [1.5, 64.0, 1.5];
-                    guest.motion = Some(Box::new(PlayerMotion::new(
-                        game.motion,
-                        Vec3::new(1.5, 64.0, 1.5),
-                    )));
-                    push_guest(game, guest);
+                    let key = push_guest(game, guest);
+                    let motion = PlayerMotion::new(game.motion, Vec3::new(1.5, 64.0, 1.5));
+                    let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+                    body.body.install(|_| Box::new(motion));
+                    body.seed([1.5, 64.0, 1.5]);
                     for boots in [true, false] {
                         let host = game.server.lan.as_ref().unwrap();
                         game.server
@@ -307,14 +342,12 @@ fn guest_equipment_changes_powder_snow_support_on_the_same_move() {
                             .common
                             .armor[3] = boots.then(|| ItemStack::new("minecraft:leather_boots", 1));
                         game.server
-                            .lan
-                            .as_mut()
+                            .players
+                            .get_mut(key)
                             .unwrap()
-                            .hub
-                            .update_guest(1, |guest| {
-                                guest.on_ground = true;
-                            })
-                            .unwrap();
+                            .body_parts()
+                            .body
+                            .set_on_ground(true);
                         game.guest_accepted_move(
                             lp,
                             1,
@@ -330,8 +363,8 @@ fn guest_equipment_changes_powder_snow_support_on_the_same_move() {
                                 },
                             },
                         );
-                        let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-                        let ground = &guest.motion.as_ref().unwrap().ground;
+                        let body = game.server.players.get(key).unwrap().body_view();
+                        let ground = &body.body.motion().unwrap().ground;
                         assert_eq!(ground.horizontal_collision, boots);
                         assert_eq!(
                             ground.supporting_block,
@@ -434,26 +467,31 @@ pub(crate) fn breathing_guest_tick(meddle: bool) -> (Option<String>, i32, i32) {
                         .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
                     let mut guest = online_guest(1);
                     guest.loaded = true;
-                    guest.position = [1.5, 64.0, 1.5];
-                    guest.motion = Some(Box::new(PlayerMotion::new(
-                        game.motion,
-                        Vec3::new(1.5, 64.0, 1.5),
-                    )));
-                    push_guest(game, guest);
+                    let key = push_guest(game, guest);
+                    let motion = PlayerMotion::new(game.motion, Vec3::new(1.5, 64.0, 1.5));
+                    let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+                    body.body.install(|_| Box::new(motion));
+                    body.seed([1.5, 64.0, 1.5]);
                     let host = game.server.lan.as_ref().unwrap();
                     let worn = game.server.players.by_conn_mut(host, 1).unwrap();
                     worn.common.armor[0] = Some(ItemStack::new("minecraft:turtle_helmet", 1));
                     worn.common.armor[1] = Some(ItemStack::new("minecraft:diamond_chestplate", 1));
+                    game.server
+                        .players
+                        .get_mut(key)
+                        .unwrap()
+                        .body_parts()
+                        .body
+                        .set_on_ground(true);
                     game.server
                         .lan
                         .as_mut()
                         .unwrap()
                         .hub
                         .update_guest(1, |guest| {
-                            guest.on_ground = true;
                             guest.moves_from_ground = false;
                             guest.moves.push(sunrise_sim::lan::guest::GuestMove {
-                                position: guest.position,
+                                position: [1.5, 64.0, 1.5],
                                 delta: [0.0, -0.25, 0.0],
                                 on_ground: true,
                                 sneaking: false,
@@ -462,10 +500,9 @@ pub(crate) fn breathing_guest_tick(meddle: bool) -> (Option<String>, i32, i32) {
                         .unwrap();
                     game.guest_server_tick(lp, 1, true);
                     let host = game.server.lan.as_ref().unwrap();
-                    let guest = host.hub.guest(1).unwrap();
                     let worn = game.server.players.by_conn(host, 1).unwrap();
                     left = (
-                        guest.motion.as_ref().unwrap().air,
+                        worn.body_view().body.motion().unwrap().air,
                         worn.common.armor[1].as_ref().unwrap().damage,
                     );
                 });

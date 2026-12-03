@@ -1,6 +1,6 @@
 use super::*;
 use sunrise_gameplay_common::game::game_mode_common::GameModeCommonGameExt1 as _;
-use sunrise_sim::lan::GuestView;
+use sunrise_sim::lan::GuestRead;
 use sunrise_sim::lan::guest::{Guest, LiveGuestView};
 
 impl crate::game::ServerGame<'_> {
@@ -11,17 +11,14 @@ impl crate::game::ServerGame<'_> {
         g: &'a Guest,
     ) -> LiveGuestView<'a> {
         if lp.pl.lan_acting != Some(g.conn) {
-            let player = self
-                .server
-                .players
-                .get(g.player)
-                .expect("a guest that is not acting has its record in its slot")
-                .view();
-            return LiveGuestView::from_guest(GuestView { row: g, player });
+            let read = GuestRead::of(g, &self.server.players)
+                .expect("a guest that is not acting has its record in its slot");
+            return LiveGuestView::from_guest(read);
         }
         let motion = lp.common.pl.player.as_ref();
+        let body = crate::game::server_side::players::turn_body_view(&lp.common.pl, &lp.pl);
         let (position, eye_height) = motion.map_or_else(
-            || (g.position, g.eye_height()),
+            || (body.body.position(), g.eye_height(body)),
             |p| {
                 (
                     [p.position.x, p.position.y, p.position.z],
@@ -254,11 +251,12 @@ impl crate::game::ServerGame<'_> {
     ) {
         let Some(dead) = self.server.lan.as_ref().and_then(|host| {
             let g = host.hub.guest(conn).filter(|g| host.hub.here(g))?;
-            let close = (g.dead
+            let dead = self.command_guest_read(lp, conn)?.body.death.dead;
+            let close = (dead
                 && super::super::native_menus::open_menu_of(host, &self.server.players, conn)
                     .is_some())
                 || !self.container_menu_valid(lp, g);
-            close.then_some(g.dead)
+            close.then_some(dead)
         }) else {
             return;
         };
@@ -290,3 +288,5 @@ impl crate::game::ServerGame<'_> {
         }
     }
 }
+
+use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;

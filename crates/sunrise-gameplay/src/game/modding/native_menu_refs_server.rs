@@ -722,7 +722,9 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
     ) -> Option<GuestView<'a>> {
         match self.player_handle_read(lp, player)? {
-            sunrise_gameplay_common::game::native_server::PlayerRead::Guest(guest) => Some(guest),
+            sunrise_gameplay_common::game::native_server::PlayerRead::Guest(guest) => {
+                Some(guest.view())
+            }
             sunrise_gameplay_common::game::native_server::PlayerRead::Acting { .. } => {
                 let row = self.server.lan.as_ref()?.hub.guest(lp.pl.lan_acting?)?;
                 Some(GuestView {

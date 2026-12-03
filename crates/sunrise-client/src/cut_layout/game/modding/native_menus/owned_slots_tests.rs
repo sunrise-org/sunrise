@@ -2062,10 +2062,19 @@ fn late_container_sync_invalidation_closes_in_its_original_level() {
                 .block_entities
                 .insert(pos, BlockEntity::Chest(vec![None; 27]));
             let hub = &mut game.server.lan.as_mut().unwrap().hub;
-            hub.update_guest(1, |guest| {
-                guest.dimension = Dim::Nether.id().into();
-                guest.position = [0.5, 64.0, 0.5];
-            });
+            let key = hub
+                .update_guest(1, |guest| {
+                    guest.dimension = Dim::Nether.id().into();
+                    guest.player
+                })
+                .unwrap();
+            game.server
+                .players
+                .get_mut(key)
+                .unwrap()
+                .body_parts()
+                .body
+                .set_position([0.5, 64.0, 0.5]);
             hub.open_container(
                 &lp.common.lv.world,
                 1,
@@ -4177,8 +4186,8 @@ fn processing_owned_menu_close_on_death_drops_inputs_unlike_live_close() {
             let record = rec(game, 0);
             record.common.inventory.fill(None);
             record.common.carried = None;
+            rec(game, 0).body_parts().death.dead = true;
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.dead = true;
                 g.native_menu = vec![stick(3), dirt(2), stone(2)];
             });
             lp.common.lv.entities.dropped.clear();
@@ -4205,9 +4214,7 @@ fn processing_owned_menu_close_on_death_drops_inputs_unlike_live_close() {
             // records drop_instead = true so inputs still drop even if g.dead clears before
             // run_native_menu_events runs.
             rec(game, 0).common.inventory.fill(None);
-            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.dead = false;
-            });
+            rec(game, 0).body_parts().death.dead = false;
             let _window = game
                 .as_player(lp, 1, |game, lp| {
                     player.open_mod_menu(
@@ -4218,8 +4225,8 @@ fn processing_owned_menu_close_on_death_drops_inputs_unlike_live_close() {
                 .unwrap()
                 .unwrap()
                 .unwrap();
+            rec(game, 0).body_parts().death.dead = true;
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.dead = true;
                 g.native_menu = vec![stick(5), dirt(4), stone(4)];
             });
             lp.common.lv.entities.dropped.clear();
@@ -4229,9 +4236,7 @@ fn processing_owned_menu_close_on_death_drops_inputs_unlike_live_close() {
                 .unwrap()
                 .hub
                 .close_container(1, &mut game.server.players);
-            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.dead = false;
-            });
+            rec(game, 0).body_parts().death.dead = false;
             game.run_native_menu_events(lp);
             assert_eq!(count_inv(rec(game, 0), "minecraft:stick"), 0);
             assert_eq!(count_inv(rec(game, 0), "minecraft:dirt"), 0);

@@ -269,10 +269,12 @@ fn spectator_touching_unloaded_chunk_skips_equipment_change_hook() {
             let helmet = ItemStack::new("minecraft:iron_helmet", 1);
             lp.common.lv.world.chunks.clear();
             record(game).common.armor[0] = Some(helmet.clone());
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+            let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+            body.body.set_position([8.5, 64.0, 8.5]);
             let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
             guests.update(0, |g| {
                 g.game_mode = SPECTATOR;
-                g.position = [8.5, 64.0, 8.5];
             });
 
             // Spectator touching an unloaded chunk skips `ServerPlayer.doTick`'s

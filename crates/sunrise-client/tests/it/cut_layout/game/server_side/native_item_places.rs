@@ -64,7 +64,16 @@ pub(crate) mod tests {
     /// Register `guest`'s record in the game's players and list the guest.
     fn push_guest(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        guest: sunrise_sim::lan::guest::Guest,
+    ) -> sunrise_sim::lan::PlayerKey {
+        push_guest_at(game, guest, [0.0; 3])
+    }
+
+    /// Lists `guest` with its record standing at `at`.
+    fn push_guest_at(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
         mut guest: sunrise_sim::lan::guest::Guest,
+        at: [f64; 3],
     ) -> sunrise_sim::lan::PlayerKey {
         guest.player = game
             .server
@@ -81,6 +90,12 @@ pub(crate) mod tests {
             )
             .unwrap();
         let key = guest.player;
+        game.server
+            .players
+            .get_mut(key)
+            .unwrap()
+            .body_parts()
+            .seed(at);
         let hub = &mut game.server.lan.as_mut().unwrap().hub;
         hub.guests.push(guest, &mut game.server.players);
         key
@@ -145,7 +160,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 open_to_lan(game, lp);
-                let mut player = guest(1);
+                let player = guest(1);
                 let player_key = push_guest(game, player);
                 game.server
                     .players
@@ -258,7 +273,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 open_to_lan(game, lp);
-                let mut player = guest(1);
+                let player = guest(1);
                 let player_key = push_guest(game, player);
                 game.server
                     .players
@@ -322,7 +337,7 @@ pub(crate) mod tests {
 
                 // From a different guest's turn, a hand still names the parked guest's
                 // selected slot. Neither editing it nor rolling it back needs a body.
-                let mut actor = guest(2);
+                let actor = guest(2);
                 let actor_key = push_guest(game, actor);
                 game.server
                     .players
@@ -341,9 +356,7 @@ pub(crate) mod tests {
                     hand: Hand::Main,
                 };
                 let has_body = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                    game.server.lan.as_ref().unwrap().hub.guests[0]
-                        .motion
-                        .is_some()
+                    guest_record(game, 0).body_view().body.motion().is_some()
                 };
                 game.as_player(lp, 2, |game, lp| {
                     let acting_before = lp.common.pl.inventory.clone();
@@ -428,7 +441,7 @@ pub(crate) mod tests {
                 let (a, b) = ([0, 64, 0], [2, 64, 0]);
                 set(game, lp, a, 3);
                 set(game, lp, b, 2);
-                let mut player = guest(1);
+                let player = guest(1);
                 let player_key = push_guest(game, player);
                 game.server
                     .players
@@ -513,7 +526,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 open_to_lan(game, lp);
-                let mut guest = guest(1);
+                let guest = guest(1);
                 let guest_key = push_guest(game, guest);
                 game.server
                     .players
@@ -603,12 +616,11 @@ pub(crate) mod tests {
                 let (tx, rx) = mpsc::channel();
                 let mut viewer = guest(1);
                 viewer.sender = PlayerSender::new(tx, Arc::default());
-                viewer.position = [0.5, 64.0, 1.5];
                 viewer.dimension = "minecraft:overworld".into();
                 viewer.loaded = true;
                 viewer.load_timeout = 0;
                 viewer.sent_chunks.insert((0, 0));
-                push_guest(game, viewer);
+                push_guest_at(game, viewer, [0.5, 64.0, 1.5]);
 
                 // With no tickets every chunk is entity-ticking; the zombie must lie outside that
                 // range for the tracker to describe it idle (`ChunkMap.tick`).
@@ -842,7 +854,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 open_to_lan(game, lp);
-                let mut player_guest = guest(1);
+                let player_guest = guest(1);
                 let player_guest_key = push_guest(game, player_guest);
                 game.server
                     .players
@@ -1440,10 +1452,9 @@ pub(crate) mod tests {
 
                 let (tx, rx) = mpsc::channel();
                 let mut player_guest = guest(1);
-                player_guest.position = [1.5, 64.0, 0.5];
                 player_guest.sender = PlayerSender::new(tx, Arc::default());
                 let plain_paper = Some(ItemStack::new("minecraft:paper", 4));
-                let player_guest_key = push_guest(game, player_guest);
+                let player_guest_key = push_guest_at(game, player_guest, [1.5, 64.0, 0.5]);
                 game.server
                     .players
                     .get_mut(player_guest_key)
@@ -1647,7 +1658,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 open_to_lan(game, lp);
-                let mut player = guest(1);
+                let player = guest(1);
                 let mut map = ItemStack::new("minecraft:filled_map", 1);
                 map.data_mut().map_id = Some(27);
                 map.data_mut().map_post_processing = Some(1);
@@ -1742,7 +1753,7 @@ pub(crate) mod tests {
                 open_to_lan(game, lp);
                 let banner = sunrise_sim::mobs::raider::ominous_banner();
                 let original = encode_extra_components(&banner).unwrap();
-                let mut player = guest(1);
+                let player = guest(1);
                 let player_key = push_guest(game, player);
                 game.server
                     .players
@@ -2523,7 +2534,7 @@ pub(crate) mod tests {
                 map.data_mut().map_id = Some(7);
                 let no_directive = ItemResource::of(&map.try_into_api().unwrap());
                 map.data_mut().map_post_processing = Some(0);
-                let mut player = guest(1);
+                let player = guest(1);
                 let player_key = push_guest(game, player);
                 game.server
                     .players
@@ -2634,7 +2645,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 open_to_lan(game, lp);
-                let mut player = guest(1);
+                let player = guest(1);
                 let mut helmet = ItemStack::new("minecraft:iron_helmet", 1);
                 helmet
                     .data_mut()
@@ -3318,10 +3329,14 @@ pub(crate) mod tests {
                         .unwrap()
                         .hub
                         .guests
-                        .update(0, |guest| {
-                            guest.sender = sender;
-                            guest.motion.as_mut().unwrap().health.indicated_dir = Some(90.0);
-                        });
+                        .update(0, |guest| guest.sender = sender);
+                    guest_record_mut(game, 0)
+                        .body_parts()
+                        .body
+                        .motion_mut()
+                        .unwrap()
+                        .health
+                        .indicated_dir = Some(90.0);
                     let menu = game
                         .player_container_menu(lp, game.player(lp, 12).unwrap())
                         .unwrap();
@@ -3539,7 +3554,7 @@ pub(crate) mod tests {
                     game.level_set_block(lp, level, [0, 64, 0], chest, flags),
                     Ok(true)
                 );
-                let mut player = guest(1);
+                let player = guest(1);
                 let player_key = push_guest(game, player);
                 game.server
                     .players
@@ -3600,7 +3615,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 open_to_lan(game, lp);
-                let mut player = guest(1);
+                let player = guest(1);
                 let player_key = push_guest(game, player);
                 game.server
                     .players
@@ -3864,7 +3879,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 open_to_lan(game, lp);
-                let mut player = guest(1);
+                let player = guest(1);
                 let player_key = push_guest(game, player);
                 game.server
                     .players
@@ -4234,11 +4249,17 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 open_to_lan(game, lp);
-                let mut player = guest(1);
+                let player = guest(1);
                 let paper = ItemStack::new("minecraft:paper", 3);
-                player.dead = true;
-                player.health = 0.0;
                 let player_key = push_guest(game, player);
+                let mut body = game
+                    .server
+                    .players
+                    .get_mut(player_key)
+                    .unwrap()
+                    .body_parts();
+                body.death.dead = true;
+                body.body.set_health(0.0);
                 game.server
                     .players
                     .get_mut(player_key)
@@ -4539,9 +4560,8 @@ pub(crate) mod tests {
                     .carts
                     .push(Minecart::new(500, CartKind::Chest, position));
                 // A guest standing in the same cell, and no pig anywhere.
-                let mut player = guest(1);
-                player.position = [0.5, 63.0, 0.5];
-                push_guest(game, player);
+                let player = guest(1);
+                push_guest_at(game, player, [0.5, 63.0, 0.5]);
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 let player = host.entity(20).unwrap();
@@ -5012,7 +5032,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 open_to_lan(game, lp);
-                let mut player = guest(1);
+                let player = guest(1);
                 let player_key = push_guest(game, player);
                 game.server
                     .players
@@ -5288,7 +5308,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let level = with_cauldron(game, lp);
-                let mut player = guest(1);
+                let player = guest(1);
                 let player_key = push_guest(game, player);
                 game.server
                     .players

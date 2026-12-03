@@ -144,15 +144,15 @@ pub(crate) mod tests {
                 let key = game
                     .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
-                    .update_guest(12, |guest| {
-                        guest.on_ground = true;
-                        guest.player
-                    })
-                    .unwrap();
-                let common = &mut game.server.players.get_mut(key).unwrap().common;
+                    .guest(12)
+                    .unwrap()
+                    .player;
+                let record = game.server.players.get_mut(key).unwrap();
+                record.body_parts().body.set_on_ground(true);
+                let common = &mut record.common;
                 common.inventory[common.selected] =
                     Some(ItemStack::new("minecraft:iron_pickaxe", 1));
                 let (rock, soil) = (6.0 / 1.5 / 30.0, 1.0 / 0.5 / 30.0);
@@ -384,15 +384,15 @@ pub(crate) mod tests {
                     let key = game
                         .server
                         .lan
-                        .as_mut()
+                        .as_ref()
                         .unwrap()
                         .hub
-                        .update_guest(12, |guest| {
-                            guest.on_ground = true;
-                            guest.player
-                        })
-                        .unwrap();
-                    let common = &mut game.server.players.get_mut(key).unwrap().common;
+                        .guest(12)
+                        .unwrap()
+                        .player;
+                    let record = game.server.players.get_mut(key).unwrap();
+                    record.body_parts().body.set_on_ground(true);
+                    let common = &mut record.common;
                     common.inventory[common.selected] =
                         Some(ItemStack::new("minecraft:iron_pickaxe", 1));
                     let player = game.player(lp, 12).unwrap();

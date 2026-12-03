@@ -4,6 +4,7 @@
 //! guest it targets until it lets go. What it then does to `Who::Player`
 //! (hits, pushes, fire, its projectiles) runs with that guest swapped in.
 use crate::game::ServerGame;
+use crate::game::server_side::players::ServerPlayersRef;
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_gameplay::lan::mob_players::guest_view;
 pub(in crate::game) use sunrise_gameplay::lan::mob_players::{
@@ -12,6 +13,7 @@ pub(in crate::game) use sunrise_gameplay::lan::mob_players::{
 use sunrise_gameplay_common::lan::mob_players::GuestViews;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::{
+    lan::{GuestRead, PlayerBodies},
     mobs::{MobEvent, PlayerView, Who},
     projectiles::{Hit, Projectile},
 };
@@ -84,13 +86,17 @@ impl ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return Vec::new();
         };
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let conns: Vec<(u32, u128, [f64; 3])> = host
             .hub
             .guests
             .iter()
-            .filter(|g| host.hub.here(g) && g.loaded && !g.dead && !g.is_fake())
+            .filter_map(|g| GuestRead::of(g, &players))
+            .filter(|g| host.hub.here(g) && g.loaded && !g.body.death.dead && !g.is_fake())
             .map(|g| {
-                let moved = [0, 1, 2].map(|k| g.position[k] - g.previous_position[k]);
+                let at = g.position();
+                let before = g.body.presence.previous_position;
+                let moved = [0, 1, 2].map(|k| at[k] - before[k]);
                 (g.conn, g.uuid, moved)
             })
             .collect();
@@ -173,7 +179,12 @@ impl ServerGame<'_> {
         if g.attachments.registration().is_some() {
             return Err(ViewLoan::Attachments);
         }
-        let p = g.motion.as_deref().ok_or(ViewLoan::Other)?;
+        let body = self
+            .server
+            .players
+            .body_view(g.player)
+            .ok_or(ViewLoan::Other)?;
+        let p = body.body.motion().ok_or(ViewLoan::Other)?;
         let play = self.server.players.get(g.player).ok_or(ViewLoan::Other)?;
         let combat = play.server.combat.0.record().ok_or(ViewLoan::Other)?;
         let member = g.residency.identity().ok_or(ViewLoan::Other)?;
@@ -197,7 +208,7 @@ impl ServerGame<'_> {
             || !host.hub.here(g)
             || !g.placed
             || !g.loaded
-            || g.dead
+            || body.death.dead
             || g.released
             || g.respawning
             || g.handover.is_some()
@@ -207,9 +218,9 @@ impl ServerGame<'_> {
             return Err(ViewLoan::Other);
         }
         // The acting copy can compare unequal to the parked values when they contain NaN.
-        let acting_rotation = [g.yaw, g.pitch];
+        let acting_rotation = [body.yaw, body.pitch];
         let acting_abilities = g.abilities;
-        if (g.vehicle.is_none() && acting_rotation != [g.yaw, g.pitch])
+        if (body.vehicle.is_none() && acting_rotation != [body.yaw, body.pitch])
             || acting_abilities != g.abilities
             || host
                 .hub
@@ -225,7 +236,7 @@ impl ServerGame<'_> {
             || !play.common.stats.events.is_empty()
             || g.respawn_elsewhere.is_some()
             || g.sleeping != g.bed.is_some()
-            || (g.vehicle.is_none() && g.vehicle_good.is_some())
+            || (body.vehicle.is_none() && g.vehicle_good.is_some())
             || self.server.rotation_forced
             || !self.server.teleport_notes.is_empty()
             || self.server.menu_publications.contains_key(&conn)
@@ -235,29 +246,25 @@ impl ServerGame<'_> {
             || p.health.indicated_dir.is_some()
             || p.teleported
             || p.teleported_delta != [false; 3]
+            || body.body.pending()
+            || play.server.food_heard.0 != p.health.food.food
+            || play.server.food_heard.1.to_bits() != p.health.food.saturation.to_bits()
         {
             return Err(ViewLoan::PendingEffect);
         }
-        if p.health.health().to_bits() != g.health.to_bits()
-            || p.health.food.food != g.food
-            || p.health.food.saturation.to_bits() != g.saturation.to_bits()
-            || p.position.components().map(f64::to_bits) != g.position.map(f64::to_bits)
-            || p.entity_id != g.entity_id
-            || p.ground.on_ground != g.on_ground
-            || p.yaw.to_bits() != g.yaw.to_bits()
-            || p.pitch.to_bits() != g.pitch.to_bits()
-            || p.sprinting
+        if p.entity_id != g.entity_id
+            || p.yaw.to_bits() != body.yaw.to_bits()
+            || p.pitch.to_bits() != body.pitch.to_bits()
             || p.spectator != g.spectator()
             || p.local_spectator != g.spectator()
             || p.may_fly != g.abilities.may_fly
             || p.flying != g.abilities.flying
             || p.flying_speed.to_bits() != g.abilities.flying_speed.to_bits()
-            || p.fall_flying != g.fall_flying
             || p.invulnerable != g.abilities.invulnerable
-            || p.client_loaded != g.client_loaded()
-            || p.is_passenger != g.vehicle.is_some()
+            || p.client_loaded != g.client_loaded(body)
+            || p.is_passenger != body.vehicle.is_some()
             || !p.collision_exclusions.is_empty()
-            || !g.collision_exclusions.is_empty()
+            || !body.presence.collision_exclusions.is_empty()
         {
             return Err(ViewLoan::Other);
         }
@@ -329,9 +336,9 @@ impl ServerGame<'_> {
                 || p.health.permanently_invulnerable
                 || p.health.invulnerable_time > 0,
             creative: g.creative() || g.spectator(),
-            sneaking: g.sneaking,
+            sneaking: body.presence.sneaking,
             swimming: p.swimming,
-            look: view_vector(g.yaw, g.pitch),
+            look: view_vector(body.yaw, body.pitch),
             main_hand: if self.common.hand == Hand::Off || play.common.selected == OFFHAND_SLOT {
                 play.common.offhand.as_ref()
             } else {
@@ -358,9 +365,9 @@ impl ServerGame<'_> {
             }),
             last_hurt: p.health.last_hurt_mob,
             velocity: Vec3::new(moved[0], moved[1], moved[2]),
-            yaw: g.yaw,
-            sprinting: g.sprinting,
-            riding: g.vehicle.is_some(),
+            yaw: body.yaw,
+            sprinting: body.body.sprinting(),
+            riding: body.vehicle.is_some(),
             hero: false,
             effects: g.effects.list.iter().map(|e| e.id).collect(),
             uuid: sunrise_sim::lan::playerdata::uuid_ints(uuid),
@@ -368,9 +375,9 @@ impl ServerGame<'_> {
             remote: true,
             sleeping: g.bed.is_some(),
             sleep_timer: g.sleep_timer,
-            passenger: g.vehicle.is_some(),
-            riding_vehicle: g.vehicle,
-            vehicle: g.vehicle.and_then(|id| self.mob_player_vehicle(lp, id)),
+            passenger: body.vehicle.is_some(),
+            riding_vehicle: body.vehicle,
+            vehicle: body.vehicle.and_then(|id| self.mob_player_vehicle(lp, id)),
         })
     }
 
@@ -408,11 +415,15 @@ impl ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let conns: Vec<u32> = host
             .hub
             .guests
             .iter()
-            .filter(|g| host.hub.here(g) && g.loaded && !g.dead && Some(g.conn) != except)
+            .filter_map(|g| GuestRead::of(g, &players))
+            .filter(|g| {
+                host.hub.here(g) && g.loaded && !g.body.death.dead && Some(g.conn) != except
+            })
             .map(|g| g.conn)
             .collect();
         for conn in conns {
@@ -464,14 +475,18 @@ impl ServerGame<'_> {
     /// tripwires, detector rails): `Entity.checkInsideBlocks` and
     /// `Level.getEntities` see every player in the level, but not spectators
     /// (`Entity.isIgnoringBlockTriggers`).
-    pub(in crate::game) fn lan_block_trigger_boxes(&self) -> Vec<([f64; 3], [f64; 3])> {
+    pub(in crate::game) fn lan_block_trigger_boxes(
+        &self,
+        players: &impl PlayerBodies,
+    ) -> Vec<([f64; 3], [f64; 3])> {
         let Some(host) = self.server.lan.as_ref() else {
             return Vec::new();
         };
         host.hub
             .guests
             .simulation_iter()
-            .filter(|g| host.hub.here(g) && g.loaded && !g.dead && !g.spectator())
+            .filter_map(|g| GuestRead::of(g, players))
+            .filter(|g| host.hub.here(g) && g.loaded && !g.body.death.dead && !g.spectator())
             .map(|g| {
                 let b = g.bounds();
                 let (lo, hi) = (b.min_position(), b.max_position());
@@ -480,7 +495,11 @@ impl ServerGame<'_> {
             .collect()
     }
     /// The same guests' cast fishing hooks, for `GameLevel::trigger_projectiles`.
-    pub(in crate::game::server_side) fn lan_hook_triggers(&self, out: &mut Vec<(Aabb, bool)>) {
+    pub(in crate::game::server_side) fn lan_hook_triggers(
+        &self,
+        out: &mut Vec<(Aabb, bool)>,
+        players: &impl PlayerBodies,
+    ) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
@@ -488,22 +507,28 @@ impl ServerGame<'_> {
             host.hub
                 .guests
                 .simulation_iter()
-                .filter(|g| host.hub.here(g) && g.loaded && !g.dead && !g.spectator())
+                .filter_map(|g| GuestRead::of(g, players))
+                .filter(|g| host.hub.here(g) && g.loaded && !g.body.death.dead && !g.spectator())
+                .map(|g| g.row)
                 .filter_map(|g| self.server.players.get(g.player)?.common.hook.as_ref())
                 .map(|hook| (hook.bounds(), hook.applies_block_effects())),
         );
     }
     /// The same guests' feet and whether they stand on the ground, for the
     /// blocks that also ask that (`BigDripleafBlock.canEntityTilt`).
-    pub(in crate::game::server_side) fn lan_guest_feet(&self) -> Vec<([f64; 3], bool)> {
+    pub(in crate::game::server_side) fn lan_guest_feet(
+        &self,
+        players: &impl PlayerBodies,
+    ) -> Vec<([f64; 3], bool)> {
         let Some(host) = self.server.lan.as_ref() else {
             return Vec::new();
         };
         host.hub
             .guests
             .iter()
-            .filter(|g| host.hub.here(g) && g.loaded && !g.dead && !g.spectator())
-            .map(|g| (g.position, g.on_ground))
+            .filter_map(|g| GuestRead::of(g, players))
+            .filter(|g| host.hub.here(g) && g.loaded && !g.body.death.dead && !g.spectator())
+            .map(|g| (g.position(), g.body.body.on_ground()))
             .collect()
     }
 
@@ -617,15 +642,18 @@ impl ServerGame<'_> {
 impl ServerGame<'_> {
     /// Every guest in the world (`ServerLevel.getPlayers` past the host).
     pub fn lan_present(&self, lp: &crate::game::server_side::ServerTurn) -> Vec<Present> {
-        let guests = self
-            .server
-            .lan
-            .iter()
-            .flat_map(|h| h.hub.guests.simulation_iter().filter(|g| h.hub.here(g)));
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let guests = self.server.lan.iter().flat_map(|h| {
+            h.hub
+                .guests
+                .simulation_iter()
+                .filter(|g| h.hub.here(g))
+                .filter_map(|g| GuestRead::of(g, &players))
+        });
         guests
             .filter(|g| g.loaded)
             .map(|g| {
-                let [x, y, z] = g.position;
+                let [x, y, z] = g.position();
                 // The acting guest's effects are on the game while their turn runs.
                 let effects = if lp.pl.lan_acting == Some(g.conn) {
                     &lp.common.pl.potion_effects
@@ -634,12 +662,12 @@ impl ServerGame<'_> {
                 };
                 Present {
                     uuid: sunrise_sim::lan::playerdata::uuid_ints(g.uuid),
-                    position: g.position,
+                    position: g.position(),
                     eye: [x, y + g.eye_height(), z],
                     height: g.dimensions().height,
                     creative: g.creative(),
                     spectator: g.spectator(),
-                    alive: !g.dead,
+                    alive: !g.body.death.dead,
                     omen: omen_of(effects),
                 }
             })

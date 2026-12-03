@@ -25,6 +25,34 @@ pub(crate) mod controller_tests {
             },
         )
         .unwrap();
+        game.server
+            .players
+            .get_mut(guest.player)
+            .unwrap()
+            .body_parts()
+            .seed([4.5, 200.0, 4.5]);
+    }
+
+    fn seat(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        key: sunrise_sim::lan::PlayerKey,
+        vehicle: Option<u32>,
+        order: i64,
+    ) {
+        let body = game.server.players.get_mut(key).unwrap().body_parts();
+        *body.vehicle = vehicle;
+        body.presence.vehicle_order = order;
+    }
+
+    fn rider_health(game: &sunrise_gameplay::game::ServerGame<'_>, index: usize) -> f32 {
+        let key = game.server.lan.as_ref().unwrap().hub.guests[index].player;
+        game.server
+            .players
+            .get(key)
+            .unwrap()
+            .body_view()
+            .body
+            .health()
     }
 
     fn guest(conn: u32, uuid: u128) -> Guest {
@@ -159,11 +187,11 @@ pub(crate) mod controller_tests {
             // The second seat's player joined the server first; the driver got
             // into the boat first.
             let (mut passenger, mut driver) = (guest(2, 21), guest(3, 22));
-            (driver.vehicle, driver.vehicle_order) = (Some(boat), 1);
-            (passenger.vehicle, passenger.vehicle_order) = (Some(boat), 2);
             let (passenger_id, driver_id) = (passenger.entity_id, driver.entity_id);
             rekey(game, &mut passenger);
             rekey(game, &mut driver);
+            seat(game, driver.player, Some(boat), 1);
+            seat(game, passenger.player, Some(boat), 2);
             host.hub.guests.push(passenger, &mut game.server.players);
             host.hub.guests.push(driver, &mut game.server.players);
 
@@ -171,7 +199,10 @@ pub(crate) mod controller_tests {
                 .hub
                 .guests
                 .iter()
-                .filter_map(|g| Some((g.vehicle_order, g.vehicle?, g.entity_id)))
+                .filter_map(|g| {
+                    let body = game.server.players.get(g.player)?.body_view();
+                    Some((body.presence.vehicle_order, body.vehicle?, g.entity_id))
+                })
                 .collect();
             seated.sort_by_key(|&(order, ..)| order);
             let guests: Vec<_> = seated
@@ -264,14 +295,12 @@ pub(crate) mod controller_tests {
             // This game's own player sits in the same order, and a guest's own turn, which holds it
             // out of place (`LanHost::local_player`), still sees it in every seat lookup. In first,
             // it drives, and a guest that gets in after it (its interact packet) sits behind it.
-            let host = game.server.lan.as_mut().unwrap();
-            for g in 0..host.hub.guests.len() {
-                host.hub.guests.update(g, |g| {
-                    g.vehicle = None;
-                    g.vehicle_order = 0;
-                });
-            }
+            let host = game.server.lan.as_ref().unwrap();
+            let keys: Vec<_> = host.hub.guests.iter().map(|g| g.player).collect();
             let driver_at = host.hub.guests.iter().position(|g| g.conn == 3).unwrap();
+            for key in keys {
+                seat(game, key, None, 0);
+            }
             let mut me = sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 lp.common.lv.entities.boats[0].core.position,
@@ -294,11 +323,20 @@ pub(crate) mod controller_tests {
             // Its client accepts the seat teleport boarding sent it (`handleAcceptTeleportPacket`);
             // until then the server ignores its vehicle moves.
             let host = game.server.lan.as_mut().unwrap();
+            let mut arrived = None;
             host.hub.guests.update(driver_at, |g| {
-                if let Some((_, seat)) = g.awaiting_teleport.take() {
-                    g.position = seat;
-                }
+                arrived = g.awaiting_teleport.take().map(|(_, at)| at);
             });
+            if let Some(at) = arrived {
+                let key = host.hub.guests[driver_at].player;
+                game.server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .body_parts()
+                    .body
+                    .set_position(at);
+            }
             let order = |game: &sunrise_gameplay::game::ServerGame<'_>,
                          lp: &sunrise_gameplay::game::server_side::ServerTurn,
                          vehicle: u32|
@@ -326,7 +364,15 @@ pub(crate) mod controller_tests {
             // Its rider tick (`positionRider`) puts it on the back seat: -0.6 along the boat's facing
             // (`getPassengerAttachmentPoint`), not in the middle as a lone rider.
             let guest_at = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                let p = game.server.lan.as_ref().unwrap().hub.guests[driver_at].position;
+                let key = game.server.lan.as_ref().unwrap().hub.guests[driver_at].player;
+                let p = game
+                    .server
+                    .players
+                    .get(key)
+                    .unwrap()
+                    .body_view()
+                    .body
+                    .position();
                 [p[0], p[2]]
             };
             game.guest_vehicle_tick(lp, 3);
@@ -365,11 +411,8 @@ pub(crate) mod controller_tests {
             // A chest boat seats one (`ChestBoat.getMaxPassengers`): with this game's player in it,
             // the guest's interact finds it full and doesn't get in.
             game.stop_riding(lp);
-            let host = game.server.lan.as_mut().unwrap();
-            host.hub.guests.update(driver_at, |g| {
-                g.vehicle = None;
-                g.vehicle_order = 0;
-            });
+            let key = game.server.lan.as_ref().unwrap().hub.guests[driver_at].player;
+            seat(game, key, None, 0);
             assert!(game.run_command(lp, "summon minecraft:oak_chest_boat 4.5 200 6.5"));
             let chest = lp
                 .common
@@ -468,8 +511,8 @@ pub(crate) mod controller_tests {
         .unwrap();
 
         let (mut rider, packets) = guest_with_packets(2, 21);
-        (rider.vehicle, rider.vehicle_order) = (Some(horse), 1);
         rekey(game, &mut rider);
+        seat(game, rider.player, Some(horse), 1);
         let server = &mut game.server;
         server
             .lan
@@ -527,7 +570,7 @@ pub(crate) mod controller_tests {
                 assert!(mob.extra.main_hand_stack().is_none());
                 assert!(!mob.has_effect("minecraft:poison"));
                 assert!(mob.has_effect("minecraft:regeneration"));
-                assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].health, 13.0);
+                assert_eq!(rider_health(game, 0), 13.0);
             });
         });
     }
@@ -615,11 +658,7 @@ pub(crate) mod controller_tests {
             );
             // propagateFallToPassengers: the rider's own causeFallDamage of the fall,
             // ceil((10 - 3) * 1) = 7.
-            assert_eq!(
-                game.server.lan.as_mut().unwrap().hub.guests[0].health,
-                13.0,
-                "the rider takes the fall too"
-            );
+            assert_eq!(rider_health(game, 0), 13.0, "the rider takes the fall too");
             // LivingEntity.checkFallDamage sends the landing's block crumbs to every
             // player near, the rider too.
             let dust = packets.try_iter().any(|out| match out {

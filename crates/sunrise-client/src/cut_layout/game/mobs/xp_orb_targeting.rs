@@ -69,7 +69,6 @@ mod tests {
                     for (conn, x) in [(1, 0.0), (2, 30.0)] {
                         let mut g = guest(conn);
                         g.loaded = true;
-                        g.position = [x, 64.0, 0.0];
                         g.player = sunrise_sim::lan::PlayerSlab::allocate(
                             &mut server.players,
                             sunrise_sim::lan::ActorIdentity {
@@ -81,6 +80,12 @@ mod tests {
                             },
                         )
                         .unwrap();
+                        server
+                            .players
+                            .get_mut(g.player)
+                            .unwrap()
+                            .body_parts()
+                            .seed([x, 64.0, 0.0]);
                         let guests = &mut server.lan.as_mut().unwrap().hub.guests;
                         guests.push(g, &mut server.players);
                     }
@@ -88,7 +93,9 @@ mod tests {
                         lp.common.lv.entities.orbs.push(orb(id, [1.0, 64.0, 0.0]));
                     }
                     let followed = game.orb_followed(lp);
-                    let half = game.server.lan.as_ref().unwrap().hub.guests[0].eye_height() / 2.0;
+                    let first = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                    let body = game.server.players.get(first.player).unwrap().body_view();
+                    let half = first.eye_height(body) / 2.0;
                     let eye = |x: f64| [x, 64.0 + half, 0.0];
                     let targets: Vec<_> =
                         (0..3).map(|i| game.orb_target(lp, i, &followed)).collect();

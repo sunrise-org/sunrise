@@ -17,7 +17,9 @@ pub(crate) mod tests {
             },
         )
         .unwrap();
+        let (key, at) = (guest.player, guest.first_good);
         let server = &mut game.server;
+        server.players.get_mut(key).unwrap().body_parts().seed(at);
         server
             .lan
             .as_mut()
@@ -753,6 +755,10 @@ pub(crate) mod tests {
                     (Some(20), cake, 20, item_uses + 1),
                 ] {
                     lp.common.lv.world.set(0, 64, 4, cake).unwrap();
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+                    let saturation = body.view().body.saturation();
+                    body.body.set_food(10, saturation);
                     game.server
                         .lan
                         .as_mut()
@@ -761,7 +767,6 @@ pub(crate) mod tests {
                         .guests
                         .update(0, |guest| {
                             guest.game_mode = 0;
-                            guest.food = 10;
                         });
                     *user.empty_food.lock().unwrap() = food_write;
                     game.lan_guest_packet(
@@ -777,7 +782,8 @@ pub(crate) mod tests {
                         }),
                     );
                     assert_eq!(lp.common.lv.world.block(0, 64, 4), expected);
-                    assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].food, food);
+                    let body = game.server.players.get(key).unwrap().body_view();
+                    assert_eq!(body.body.food(), food);
                     assert_eq!(user.item_uses.load(SeqCst), item_calls);
                 }
                 {
@@ -1065,9 +1071,11 @@ pub(crate) mod respawn_world_point_tests {
             guest.placed = true;
             guest.loaded = true;
             guest.spawn = Some(personal);
-            guest.health = 0.0;
-            guest.dead = true;
             let server = &mut game.server;
+            let mut body = server.players.get_mut(key).unwrap().body_parts();
+            body.seed([0.5, 100.0, 0.5]);
+            body.body.set_health(0.0);
+            body.death.dead = true;
             server
                 .lan
                 .as_mut()
@@ -1078,9 +1086,10 @@ pub(crate) mod respawn_world_point_tests {
             game.guest_respawn(lp, 2);
             let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
             assert_eq!(guest.uuid, 330);
-            assert_eq!(guest.position, personal);
-            assert_eq!(guest.health, 20.0);
-            assert!(!guest.dead);
+            let body = game.server.players.get(key).unwrap().body_view();
+            assert_eq!(body.body.position(), personal);
+            assert_eq!(body.body.health(), 20.0);
+            assert!(!body.death.dead);
             let mut packets = Vec::new();
             for out in rx.try_iter() {
                 match out {
@@ -1248,9 +1257,11 @@ pub(crate) mod guest_close_listener_tests {
             guest.placed = true;
             guest.loaded = true;
             guest.game_mode = if conn == 3 { 3 } else { 0 };
-            guest.on_ground = true;
-            assert_eq!(guest.health, 20.0);
             let server = &mut game.server;
+            let mut body = server.players.get_mut(key).unwrap().body_parts();
+            body.seed([4.5, 100.0, 4.5]);
+            body.body.set_on_ground(true);
+            assert_eq!(body.view().body.health(), 20.0);
             server
                 .lan
                 .as_mut()
@@ -1355,12 +1366,22 @@ pub(crate) mod guest_close_listener_tests {
         );
         let boat = game.entities.boats.last().unwrap().id;
         // Chest boats open for a sneaking guest; a plain empty-hand click boards.
-        game.server
+        let key = game
+            .server
             .lan
-            .as_mut()
+            .as_ref()
             .unwrap()
             .hub
-            .update_guest(1, |g| g.sneaking = true);
+            .guest(1)
+            .unwrap()
+            .player;
+        game.server
+            .players
+            .get_mut(key)
+            .unwrap()
+            .body_parts()
+            .presence
+            .sneaking = true;
         game.lan_guest_packet(
             1,
             S::Interact(play::Interact {
@@ -1399,8 +1420,9 @@ pub(crate) mod guest_close_listener_tests {
         assert_eq!(selected(&game).unwrap().pos, [6.5, 100.0, 4.5]);
         for guest in &game.server.lan.as_mut().unwrap().hub.guests {
             assert_eq!(guest.uuid, u128::from(guest.conn) + 11200);
-            assert_eq!(guest.health, 20.0);
-            assert_eq!(guest.position, [4.5, 100.0, 4.5]);
+            let body = game.server.players.get(guest.player).unwrap().body_view();
+            assert_eq!(body.body.health(), 20.0);
+            assert_eq!(body.body.position(), [4.5, 100.0, 4.5]);
         }
         assert_eq!(game.level_data.game_time, clock);
         assert!(

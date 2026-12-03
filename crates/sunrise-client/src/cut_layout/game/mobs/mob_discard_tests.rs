@@ -272,16 +272,18 @@ fn dead_guest_leaves_at_e_but_reaches_a_registered_selector() {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
             game.with_turn(|game, lp| {
                 game.build_registries();
-                game.server
+                let key = game
+                    .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
-                    .update_guest(13, |guest| {
-                        guest.health = 0.0;
-                        guest.dead = true;
-                    })
-                    .unwrap();
+                    .guest(13)
+                    .unwrap()
+                    .player;
+                let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+                body.body.set_health(0.0);
+                body.death.dead = true;
                 game.as_player(lp, 12, |game, lp| {
                     let selector = |token: Option<&str>| sunrise_command::args::Selector {
                         kind: 'e',

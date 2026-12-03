@@ -1139,14 +1139,29 @@ fn heard_with_targets(
             assert!(game.run_command(lp, "difficulty normal"));
             open_fixture_hub(game, lp);
             add_fixture_guests(game);
+            let key = game
+                .server
+                .lan
+                .as_ref()
+                .unwrap()
+                .hub
+                .guest(PLAYER)
+                .unwrap()
+                .player;
+            // Keep the ordinary blast in range but nonlethal for the player.
+            game.server
+                .players
+                .get_mut(key)
+                .unwrap()
+                .body_parts()
+                .body
+                .set_position([3.5, 80.0, 8.5]);
             game.server
                 .lan
                 .as_mut()
                 .unwrap()
                 .hub
                 .update_guest(PLAYER, |guest| {
-                    // Keep the ordinary blast in range but nonlethal for the player.
-                    guest.position = [3.5, 80.0, 8.5];
                     guest.loaded = true;
                     guest.load_timeout = 0;
                     if flying {

@@ -31,7 +31,13 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<bool> {
         match self.native_entity_target(lp, entity)? {
             Target::Player => Some(lp.common.pl.player.as_ref()?.spectator),
-            Target::Guest(conn) => Some(self.command_guest(conn)?.motion.as_deref()?.spectator),
+            Target::Guest(conn) => Some(
+                self.command_guest_read(lp, conn)?
+                    .body
+                    .body
+                    .motion()?
+                    .spectator,
+            ),
             Target::Mob(id) => Some(
                 lp.common
                     .lv

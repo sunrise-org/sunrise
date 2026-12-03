@@ -18,6 +18,22 @@ use sunrise_sim::{
     mobs::Mob,
 };
 
+fn resting_body<'a>(
+    game: &'a sunrise_gameplay::game::ServerGame<'_>,
+    conn: u32,
+) -> sunrise_sim::lan::BodyPartsRef<'a> {
+    let key = game
+        .server
+        .lan
+        .as_ref()
+        .unwrap()
+        .hub
+        .guest(conn)
+        .unwrap()
+        .player;
+    game.server.players.get(key).unwrap().body_view()
+}
+
 pub use sunrise_gameplay::game::native_guest_turn_tests::{
     expire_guest_damage_cooldown, level_uuids, place_host, register_test_menu, summon_stand,
     told_since, with_command_guests, with_guests, with_resident_guests,
@@ -384,7 +400,12 @@ fn move_by_moves_a_player_and_refuses_what_it_cannot() {
             );
             let hub = &game.server.lan.as_ref().unwrap().hub;
             let guest = hub.guest(13).unwrap();
-            assert_eq!(guest.position, now, "the hub's copy follows the body");
+            let held_body = game.server.players.get(guest.player).unwrap().body_view();
+            assert_eq!(
+                held_body.body.position(),
+                now,
+                "the hub's copy follows the body"
+            );
             assert!(
                 guest.awaiting_teleport.is_none(),
                 "in-place move_by sends no teleport packet"
@@ -795,17 +816,7 @@ fn another_guests_menu_and_push_work_during_a_turn() {
                 ))
             );
             assert_eq!(
-                game.server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .guest(13)
-                    .unwrap()
-                    .motion
-                    .as_ref()
-                    .unwrap()
-                    .velocity,
+                resting_body(game, 13).body.motion().unwrap().velocity,
                 Vec3::new(0.25, 0.5, -0.25)
             );
         });
@@ -950,7 +961,7 @@ fn velocity_writes_send_only_the_owning_player_the_replacement_motion() {
                 1.0,
                 [0.0, 1.0]
             ));
-            let b_body = game.command_guest(13).unwrap().motion.as_ref().unwrap();
+            let b_body = resting_body(game, 13).body.motion().unwrap();
             assert_eq!(b_body.velocity, Vec3::new(-1.0, 0.0, 0.0));
             assert_eq!(
                 lp.common.lv.dim(),
@@ -982,7 +993,7 @@ fn velocity_writes_send_only_the_owning_player_the_replacement_motion() {
                 1.0,
                 [0.0, 0.0]
             ));
-            let b_body = game.command_guest(13).unwrap().motion.as_ref().unwrap();
+            let b_body = resting_body(game, 13).body.motion().unwrap();
             let length = (x * x + z * z).sqrt();
             assert_eq!(
                 b_body.velocity,
@@ -1407,13 +1418,22 @@ fn another_guests_live_merchant_session_is_visible_during_a_turn() {
 fn another_guest_follows_a_vehicle_teleported_during_a_turn() {
     with_resident_guests(|game| {
         game.with_turn(|game, lp| {
-            game.server
+            let key13 = game
+                .server
                 .lan
-                .as_mut()
+                .as_ref()
                 .unwrap()
                 .hub
-                .update_guest(13, |guest| guest.vehicle = Some(42))
-                .unwrap();
+                .guest(13)
+                .unwrap()
+                .player;
+            *game
+                .server
+                .players
+                .get_mut(key13)
+                .unwrap()
+                .body_parts()
+                .vehicle = Some(42);
             let horse = game.res.mob_types().get("minecraft:horse").unwrap().clone();
             lp.common
                 .lv
@@ -1454,17 +1474,7 @@ fn another_guest_follows_a_vehicle_teleported_during_a_turn() {
                     }),
                     Some(after)
                 );
-                assert_eq!(
-                    game.server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .hub
-                        .guest(13)
-                        .unwrap()
-                        .vehicle,
-                    Some(42)
-                );
+                assert_eq!(resting_body(game, 13).vehicle, Some(42));
             })
             .unwrap();
         });
@@ -1493,13 +1503,22 @@ fn a_mounted_guests_turn_publishes_its_teleport_without_dismounting() {
                 (Some(42), true, [3.0, 64.84375, 5.0]),
                 (None, true, [10.0, 70.0, -4.0]),
             ] {
-                game.server
+                let key13 = game
+                    .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
-                    .update_guest(13, |guest| guest.vehicle = vehicle)
-                    .unwrap();
+                    .guest(13)
+                    .unwrap()
+                    .player;
+                *game
+                    .server
+                    .players
+                    .get_mut(key13)
+                    .unwrap()
+                    .body_parts()
+                    .vehicle = vehicle;
                 if vehicle.is_some() {
                     game.guest_boarded(lp, 13, None);
                 }
@@ -1525,7 +1544,7 @@ fn a_mounted_guests_turn_publishes_its_teleport_without_dismounting() {
                 })
                 .unwrap();
                 let guest = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
-                assert_eq!(guest.vehicle, vehicle);
+                assert_eq!(resting_body(game, 13).vehicle, vehicle);
                 let mut positions = Vec::new();
                 for packet in packets(&rx) {
                     match packet {
@@ -1541,7 +1560,7 @@ fn a_mounted_guests_turn_publishes_its_teleport_without_dismounting() {
                     assert_eq!(packet.delta, [0.0; 3]);
                     assert_eq!([packet.yaw, packet.pitch], [120.0, -15.0]);
                     assert_eq!(packet.relatives, relative::DELTA_X | relative::DELTA_Z);
-                    assert_eq!(guest.position, destination);
+                    assert_eq!(resting_body(game, 13).body.position(), destination);
                     assert_eq!(
                         guest.awaiting_teleport,
                         Some((packet.teleport, destination))
@@ -2295,15 +2314,9 @@ fn guest_damage_unwind_restores_and_next_same_connection_hit_lands() {
                 let outer = lp.pl.lan_acting;
                 let position = lp.common.pl.player.as_ref().map(|p| p.position);
                 let health = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                    game.server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .hub
-                        .guest(13)
-                        .unwrap()
-                        .motion
-                        .as_ref()
+                    resting_body(game, 13)
+                        .body
+                        .motion()
                         .unwrap()
                         .health
                         .health()
@@ -2501,14 +2514,7 @@ fn a_panic_in_a_turn_end_callback_still_restores_the_guest() {
                     })
                     .unwrap();
                 let food = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                    game.server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .hub
-                        .guest(13)
-                        .unwrap()
-                        .food
+                    resting_body(game, 13).body.food()
                 };
                 let before = food(game);
                 let outer = lp.pl.lan_acting;
@@ -2674,14 +2680,7 @@ fn run_command_runs_as_the_entity_from_where_it_is() {
             };
             let stand = summon_stand(game, lp);
             let guest = |game: &sunrise_gameplay::game::ServerGame<'_>, conn: u32| {
-                game.server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .guest(conn)
-                    .unwrap()
-                    .position
+                resting_body(game, conn).body.position()
             };
 
             assert!(stand.run_command(
@@ -2928,8 +2927,8 @@ fn run_command_runs_from_the_players_own_place_inside_an_outer_command() {
             let a = NativeServerGameExt1::player(game, lp, 12).unwrap().entity();
             let b = NativeServerGameExt1::player(game, lp, 13).unwrap().entity();
             let place = |game: &sunrise_gameplay::game::ServerGame<'_>, conn: u32| {
-                let g = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
-                (g.position, [g.yaw, g.pitch])
+                let body = resting_body(game, conn);
+                (body.body.position(), [body.yaw, body.pitch])
             };
             let (start, [yaw, pitch]) = place(game, 12);
             assert_eq!(place(game, 13), (start, [yaw, pitch]));
@@ -3009,17 +3008,20 @@ fn a_guest_leaving_a_vehicle_hears_who_still_rides_it() {
             let (tx12, rx12) = std::sync::mpsc::channel();
             let (tx13, rx13) = std::sync::mpsc::channel();
             for (conn, tx) in [(12, tx12), (13, tx13)] {
-                game.server
+                let key = game
+                    .server
                     .lan
                     .as_mut()
                     .unwrap()
                     .hub
                     .update_guest(conn, |g| {
                         g.sender = PlayerSender::new(tx, Arc::default());
-                        g.vehicle = Some(boat);
-                        g.vehicle_order = i64::from(conn);
+                        g.player
                     })
                     .unwrap();
+                let body = game.server.players.get_mut(key).unwrap().body_parts();
+                *body.vehicle = Some(boat);
+                body.presence.vehicle_order = i64::from(conn);
                 game.as_player(lp, conn, |_, _lp| {}).unwrap();
             }
             lp.common.pl.riding = Some(boat);
@@ -3029,13 +3031,22 @@ fn a_guest_leaving_a_vehicle_hears_who_still_rides_it() {
                 .unwrap();
             let alone = heard(&rx12, boat);
             // Both guests aboard, 12 acting and 13 getting out in its turn nested in 12's.
-            game.server
+            let key12 = game
+                .server
                 .lan
-                .as_mut()
+                .as_ref()
                 .unwrap()
                 .hub
-                .update_guest(12, |g| g.vehicle = Some(boat))
-                .unwrap();
+                .guest(12)
+                .unwrap()
+                .player;
+            *game
+                .server
+                .players
+                .get_mut(key12)
+                .unwrap()
+                .body_parts()
+                .vehicle = Some(boat);
             game.as_player(lp, 12, |game, lp| {
                 game.as_player(lp, 13, |_game, lp| lp.common.pl.riding = None)
                     .unwrap();

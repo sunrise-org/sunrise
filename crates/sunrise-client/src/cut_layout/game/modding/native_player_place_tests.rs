@@ -1240,13 +1240,22 @@ fn each_place_block_refusal_has_its_own_name_and_writes_nothing() {
                 Err(Refusal::Stale)
             );
             assert_eq!(lp.common.lv.world.block(3, 70, 3), empty, "nothing written");
-            game.server
+            let dead_key = game
+                .server
                 .lan
-                .as_mut()
+                .as_ref()
                 .unwrap()
                 .hub
-                .update_guest(13, |g| g.dead = true)
-                .unwrap();
+                .guest(13)
+                .unwrap()
+                .player;
+            game.server
+                .players
+                .get_mut(dead_key)
+                .unwrap()
+                .body_parts()
+                .death
+                .dead = true;
             assert_eq!(
                 b.place_block(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },

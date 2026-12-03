@@ -360,6 +360,12 @@ mod tests {
                         },
                     )
                     .unwrap();
+                    game.server
+                        .players
+                        .get_mut(key)
+                        .unwrap()
+                        .body_parts()
+                        .seed(at);
                     let mut guest = Guest::new(
                         key,
                         Joined {

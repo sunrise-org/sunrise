@@ -83,6 +83,11 @@ impl ServerGame<'_> {
             return;
         };
         if let Some(host) = self.server.lan.as_ref() {
+            let players = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
             host.hub.sound(
                 &heard.name,
                 at,
@@ -90,6 +95,7 @@ impl ServerGame<'_> {
                 heard.pitch,
                 heard.source as i32,
                 except,
+                &players,
             );
         }
     }

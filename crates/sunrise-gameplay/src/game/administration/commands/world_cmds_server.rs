@@ -994,7 +994,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<Target> {
         let id = match t {
             Target::Player => lp.common.pl.riding?,
-            Target::Guest(conn) => self.command_guest(conn)?.vehicle?,
+            Target::Guest(conn) => self.command_guest_read(lp, conn)?.body.vehicle?,
             Target::Mob(id) => {
                 lp.common
                     .lv

@@ -26,6 +26,7 @@ const PIG: &str = "00006093-0000-0000-0000-00000000000b";
 fn push_guest(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     mut guest: sunrise_sim::lan::guest::Guest,
+    at: [f64; 3],
 ) {
     let server = &mut game.server;
     guest.player = sunrise_sim::lan::PlayerSlab::allocate(
@@ -39,6 +40,12 @@ fn push_guest(
         },
     )
     .unwrap();
+    server
+        .players
+        .get_mut(guest.player)
+        .unwrap()
+        .body_parts()
+        .seed(at);
     server
         .lan
         .as_mut()
@@ -537,8 +544,11 @@ fn hoglin_broadcast_obeys_target_cancellation_and_redirection() {
                 for conn in [12, 13] {
                     let mut placed = guest(conn);
                     placed.loaded = true;
-                    placed.position = [if conn == 12 { 4.0 } else { 2.0 }, 64.0, 0.0];
-                    push_guest(game, placed);
+                    push_guest(
+                        game,
+                        placed,
+                        [if conn == 12 { 4.0 } else { 2.0 }, 64.0, 0.0],
+                    );
                 }
                 let attacker_id = game.guest_identity(12).unwrap().1;
                 let attacker = mod_api::LivingRef::new(mod_api::EntityRef::new(epoch, attacker_id));
@@ -806,6 +816,12 @@ fn host_with_guest(
     guest.placed = true;
     guest.loaded = true;
     let server = &mut game.server;
+    server
+        .players
+        .get_mut(key)
+        .unwrap()
+        .body_parts()
+        .seed(guest_at);
     server
         .lan
         .as_mut()

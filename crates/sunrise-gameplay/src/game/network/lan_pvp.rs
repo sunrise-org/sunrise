@@ -9,10 +9,12 @@ use super::{
     lan_mobs::guest_bounds, mace::Spared,
 };
 
+use crate::game::server_side::players::ServerPlayersRef;
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_game_data::{Result, text::Text};
 use sunrise_sim::{
     health::HurtSource,
+    lan::{GuestRead, PlayerBodies as _},
     mobs::Who,
     projectiles::{Hit, Projectile, ProjectileKind},
 };
@@ -148,7 +150,7 @@ impl crate::game::ServerGame<'_> {
             Victim::Guest(conn) => host
                 .hub
                 .guest(conn)
-                .and_then(|g| g.motion.as_deref())
+                .and_then(|g| self.server.players.body_view(g.player)?.body.motion())
                 .is_some_and(|p| p.ground.on_ground),
         }
     }
@@ -159,7 +161,16 @@ impl crate::game::ServerGame<'_> {
         host.hub
             .guests
             .iter()
-            .find(|g| g.entity_id == id && g.conn != conn && host.hub.here(g) && !g.dead)
+            .find(|g| {
+                g.entity_id == id
+                    && g.conn != conn
+                    && host.hub.here(g)
+                    && self
+                        .server
+                        .players
+                        .body_view(g.player)
+                        .is_some_and(|b| !b.death.dead)
+            })
             .map(|g| Victim::Guest(g.conn))
     }
 
@@ -511,7 +522,10 @@ impl crate::game::ServerGame<'_> {
                     .lan
                     .as_ref()
                     .and_then(|host| host.hub.guest(conn))
-                    .and_then(|g| g.motion.as_deref().map(|p| (g.entity_id, p))),
+                    .and_then(|g| {
+                        let motion = self.server.players.body_view(g.player)?.body.motion()?;
+                        Some((g.entity_id, motion))
+                    }),
             };
             if let Some((id, p)) = target {
                 let d = p.dimensions;
@@ -544,7 +558,8 @@ impl crate::game::ServerGame<'_> {
                         .lan
                         .as_ref()
                         .and_then(|host| host.hub.guest(conn));
-                    (g.map(guest_bounds), g.map_or(-1, |g| g.entity_id))
+                    let read = g.and_then(|g| GuestRead::of(g, &self.server.players));
+                    (read.map(guest_bounds), g.map_or(-1, |g| g.entity_id))
                 }
             };
             let target = area.map(|area| (area, Spared::Player(id)));
@@ -724,15 +739,21 @@ impl crate::game::ServerGame<'_> {
         };
         let from = Vec3::new(sweep.from[0], sweep.from[1], sweep.from[2]);
         let mut victims = Vec::new();
-        for g in &host.hub.guests {
-            if host.hub.here(g)
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        for g in host
+            .hub
+            .guests
+            .iter()
+            .filter_map(|g| GuestRead::of(g, &players))
+        {
+            let at = g.position();
+            if host.hub.here(&g)
                 && g.loaded
-                && !g.dead
+                && !g.body.death.dead
                 && !g.spectator()
                 && sweep.attacker != Some(g.conn)
                 && guest_bounds(g).intersects(sweep.hit_box)
-                && Vec3::new(g.position[0], g.position[1], g.position[2]).distance_squared(from)
-                    < 9.0
+                && Vec3::new(at[0], at[1], at[2]).distance_squared(from) < 9.0
             {
                 let team = self.common.score.board.players_team(&g.name).cloned();
                 victims.push((Victim::Guest(g.conn), g.entity_id, team));

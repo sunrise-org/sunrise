@@ -1336,11 +1336,13 @@ fn a_guest_riding_a_teleported_general_vehicle_is_carried_with_its_turn() {
             let ids = general_chain(game, lp, &[([0.0, 64.0, 0.0], [0.0, 0.0])], 6);
             let host = game.server.lan.as_mut().unwrap();
             let i = host.hub.guests.iter().position(|g| g.uuid == 1).unwrap();
-            host.hub.guests.update(i, |g| {
-                g.vehicle = Some(ids[0]);
-                g.position = [0.5, 64.5, 0.25];
-                g.yaw = 30.0;
-            });
+            let key = host.hub.guests[i].player;
+            {
+                let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+                *body.vehicle = Some(ids[0]);
+                body.body.set_position([0.5, 64.5, 0.25]);
+                *body.yaw = 30.0;
+            }
             game.teleport_to_in_level(
                 lp,
                 Target::General(ids[0]),
@@ -1350,9 +1352,10 @@ fn a_guest_riding_a_teleported_general_vehicle_is_carried_with_its_turn() {
                 true,
             );
             let guest = &game.server.lan.as_ref().unwrap().hub.guests[i];
-            assert_eq!(guest.position, [10.5, 70.5, -3.75]);
-            assert_eq!(guest.yaw, 120.0);
-            assert_eq!(guest.vehicle, Some(ids[0]));
+            let body = game.server.players.get(guest.player).unwrap().body_view();
+            assert_eq!(body.body.position(), [10.5, 70.5, -3.75]);
+            assert_eq!(body.yaw, 120.0);
+            assert_eq!(body.vehicle, Some(ids[0]));
         });
     });
 }
@@ -1378,11 +1381,13 @@ fn seat_guest_on_general_root(
     let (tx, rx) = std::sync::mpsc::channel();
     let hub = &mut game.server.lan.as_mut().unwrap().hub;
     hub.update_guest(13, |g| {
-        g.vehicle = Some(ids[0]);
-        g.yaw = 30.0;
         g.sender = sunrise_sim::lan::PlayerSender::new(tx, Default::default());
     })
     .unwrap();
+    let key = hub.guest(13).unwrap().player;
+    let body = game.server.players.get_mut(key).unwrap().body_parts();
+    *body.vehicle = Some(ids[0]);
+    *body.yaw = 30.0;
     game.guest_boarded(lp, 13, None);
     (ids[0], rx)
 }
@@ -1414,7 +1419,7 @@ fn a_seated_guest_hears_the_general_vehicles_real_pose_and_its_own_teleport_once
         game.with_turn(|game, lp| {
             let (root, rx) = seat_guest_on_general_root(game, lp);
             let _ = guest_teleport_packets(&rx);
-            let before = game
+            let key = game
                 .server
                 .lan
                 .as_ref()
@@ -1422,7 +1427,15 @@ fn a_seated_guest_hears_the_general_vehicles_real_pose_and_its_own_teleport_once
                 .hub
                 .guest(13)
                 .unwrap()
-                .position;
+                .player;
+            let before = game
+                .server
+                .players
+                .get(key)
+                .unwrap()
+                .body_view()
+                .body
+                .position();
             game.teleport_to_in_level(
                 lp,
                 Target::General(root),

@@ -73,15 +73,21 @@ impl crate::game::ServerGame<'_> {
             && let Some(conn) = r.guest
         {
             // A guest's rocket follows them and sweeps their motion (`FireworkRocketEntity.tick`).
+            let players = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
             let guest = self
                 .server
                 .lan
                 .as_ref()
-                .and_then(|host| host.hub.guests.iter().find(|g| g.conn == conn))
+                .and_then(|host| host.hub.guest_read(conn, &players))
                 .map(|g| {
+                    let [x, y, z] = g.position();
                     (
-                        Vec3::new(g.position[0], g.position[1], g.position[2]),
-                        g.motion.as_deref().map_or(Vec3::ZERO, |m| m.velocity),
+                        Vec3::new(x, y, z),
+                        g.body.body.motion().map_or(Vec3::ZERO, |m| m.velocity),
                     )
                 });
             if let Some((pos, vel)) = guest {
@@ -249,13 +255,24 @@ impl crate::game::ServerGame<'_> {
                 ));
             }
             if let Some(host) = self.server.lan.as_ref() {
-                for g in &host.hub.guests {
-                    if host.hub.here(g)
+                let players = crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
+                for g in host
+                    .hub
+                    .guests
+                    .iter()
+                    .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &players))
+                {
+                    if host.hub.here(&g)
                         && !g.spectator()
                         && Some(g.conn) != boosted
-                        && super::lan_mobs::guest_bounds(g).intersects(reach)
+                        && g.bounds().intersects(reach)
                     {
-                        let pos = Vec3::new(g.position[0], g.position[1], g.position[2]);
+                        let [x, y, z] = g.position();
+                        let pos = Vec3::new(x, y, z);
                         candidates.push((
                             sunrise_sim::projectiles::TargetOrder::entity(pos, g.entity_id as u64),
                             SplashTarget::Guest(g.conn),

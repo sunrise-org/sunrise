@@ -178,8 +178,6 @@ pub(crate) mod tests {
     #[cfg(test)]
     use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1;
     #[cfg(test)]
-    use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2;
-    #[cfg(test)]
     use sunrise_gameplay_common::game::game_mode_common::GameModeCommonGameExt1;
     #[cfg(test)]
     use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1;
@@ -2084,10 +2082,12 @@ pub(crate) mod tests {
                         10,
                     );
                     guest.placed = true;
+                    let mut parts = game.server.players.get_mut(key).unwrap().body_parts();
+                    parts.seed([3.0, 64.0, 5.0]);
                     if id == 12 {
                         // A player loaded from a file saved with a walking speed.
                         guest.abilities.walking_speed = 0.25;
-                        guest.loaded_body = Some(sunrise_sim::lan::guest::SavedBody {
+                        parts.carry.loaded_body = Some(sunrise_sim::lan::guest::SavedBody {
                             fire_ticks: 0,
                             air: 300,
                             fall_distance: 0.0,
@@ -2107,13 +2107,22 @@ pub(crate) mod tests {
                     game.motion,
                     sunrise_core::geometry::Vec3::new(3.0, 64.0, 5.0),
                 );
-                game.server
+                let key12 = game
+                    .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
-                    .update_guest(12, |guest| guest.motion = Some(Box::new(motion)))
-                    .unwrap();
+                    .guest(12)
+                    .unwrap()
+                    .player;
+                game.server
+                    .players
+                    .get_mut(key12)
+                    .unwrap()
+                    .body_parts()
+                    .body
+                    .install(|_| Box::new(motion));
                 let player = game.player(lp, 12).unwrap();
                 player
                     .with_inventory(
@@ -2140,12 +2149,12 @@ pub(crate) mod tests {
                 );
                 assert_eq!(guest_living.max_health(host), Some(20.0));
                 game.server
-                    .lan
-                    .as_mut()
+                    .players
+                    .get_mut(key12)
                     .unwrap()
-                    .hub
-                    .update_guest(12, |guest| guest.motion = None)
-                    .unwrap();
+                    .body_parts()
+                    .body
+                    .take();
                 // Body and saddle are stored on a guest like on a mob.
                 let living = game.living(lp, player.fields().entity).unwrap();
                 let saddle = ItemStack::new("minecraft:saddle", 1);
@@ -2435,9 +2444,11 @@ pub(crate) mod tests {
                         g.game_mode = 1;
                         g.abilities.update_for_mode(1);
                         assert!(g.abilities.may_fly && g.abilities.instabuild);
+                        let record = game.server.players.get(g.player).unwrap();
                         sunrise_sim::lan::playerdata::save(
                             g,
-                            game.server.players.get(g.player).unwrap().view(),
+                            record.view(),
+                            record.body_view(),
                             &root,
                             &Default::default(),
                         );
@@ -2482,9 +2493,15 @@ pub(crate) mod tests {
                 let guest = game.entity(lp, 12).unwrap();
                 let vehicle = game.entity(lp, 21).unwrap();
                 assert!(game.entity_start_riding(lp, guest, vehicle, true).is_ok());
-                assert_eq!(game.command_guest(12).unwrap().vehicle, Some(21));
+                assert_eq!(
+                    game.server.players.get(key12).unwrap().body_view().vehicle,
+                    Some(21)
+                );
                 assert!(game.entity_stop_riding(lp, guest));
-                assert_eq!(game.command_guest(12).unwrap().vehicle, None);
+                assert_eq!(
+                    game.server.players.get(key12).unwrap().body_view().vehicle,
+                    None
+                );
                 game.server
                     .lan
                     .as_mut()
@@ -2698,13 +2715,15 @@ pub(crate) mod tests {
                         sunrise_gameplay::game::server_side::PlayerRecord::for_guest(),
                     )
                     .unwrap();
-                let fake =
-                    Guest::connectionless(fake_key, fake_id, 2, "fake".into(), 2, [0.0; 3], motion);
-                assert!(fake.placed && fake.motion.is_some());
-                assert!(fake.loaded && fake.client_loaded());
+                let fake = Guest::connectionless(fake_key, fake_id, 2, "fake".into(), 2, [0.0; 3]);
+                let mut fake_body = game.server.players.get_mut(fake_key).unwrap().body_parts();
+                fake_body.body.install(|_| Box::new(motion));
+                let fake_view = fake_body.view();
+                assert!(fake.placed && fake_view.body.motion().is_some());
+                assert!(fake.loaded && fake.client_loaded(fake_view));
                 assert!(!fake.participates_online() && !fake.participates_in_player_simulation());
                 assert_eq!((fake.game_mode, fake.permission, fake.input), (0, 0, 0));
-                assert!(fake.vehicle.is_none() && fake.bed.is_none() && fake.menu.is_none());
+                assert!(fake_view.vehicle.is_none() && fake.bed.is_none() && fake.menu.is_none());
                 let (tx, rx) = std::sync::mpsc::channel();
                 let real_key = game
                     .server
@@ -2768,10 +2787,13 @@ pub(crate) mod tests {
                 .unwrap();
                 let host = game.server.lan.as_mut().unwrap();
                 host.hub.guests = std::mem::take(&mut hub.guests);
-                {
-                    let value = [1600.0, 64.0, 0.0];
-                    host.hub.guests.update(1, |guest| guest.position = value);
-                }
+                game.server
+                    .players
+                    .get_mut(fake_key)
+                    .unwrap()
+                    .body_parts()
+                    .body
+                    .set_position([1600.0, 64.0, 0.0]);
                 game.lan_update_streaming(lp);
                 assert!(
                     lp.lv

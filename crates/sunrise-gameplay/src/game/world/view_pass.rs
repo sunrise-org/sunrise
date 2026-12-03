@@ -251,6 +251,12 @@ pub mod tests {
             },
         )
         .unwrap();
+        game.server
+            .players
+            .get_mut(guest.player)
+            .unwrap()
+            .body_parts()
+            .seed([0.5, 80.0, 0.5]);
         let hub = &mut game.server.lan.as_mut().unwrap().hub;
         // Its client was told at Login the levels the server has now.
         guest.viewed.logged_in_with(hub.level_keys());

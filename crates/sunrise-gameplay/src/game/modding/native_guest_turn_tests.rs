@@ -129,12 +129,45 @@ pub fn add_fixture_guest(game: &mut crate::game::ServerGame<'_>, id: u32) {
     );
     guest.placed = true;
     game.server
+        .players
+        .get_mut(key)
+        .unwrap()
+        .body_parts()
+        .seed([3.0, 64.0, 5.0]);
+    game.server
         .lan
         .as_mut()
         .unwrap()
         .hub
         .guests
         .push(guest, &mut game.server.players);
+}
+
+/// Runs `edit` on the body parts of the resting guest `conn`.
+pub fn with_guest_body<R>(
+    game: &mut crate::game::ServerGame<'_>,
+    conn: u32,
+    edit: impl FnOnce(&mut sunrise_sim::lan::BodyParts<'_>) -> R,
+) -> R {
+    let host = game.server.lan.as_ref().unwrap();
+    let record = game.server.players.by_conn_mut(host, conn).unwrap();
+    edit(&mut record.body_parts())
+}
+
+/// Gives the resting guest `conn` the body `motion`, settled where `motion` stands.
+pub fn give_guest_body(
+    game: &mut crate::game::ServerGame<'_>,
+    conn: u32,
+    motion: sunrise_sim::motion::PlayerMotion,
+    on_ground: bool,
+) {
+    with_guest_body(game, conn, |parts| {
+        let at = motion.position.components();
+        parts.body.install(|_| Box::new(motion));
+        parts.body.set_position(at);
+        parts.body.set_on_ground(on_ground);
+        parts.body.settle(sunrise_sim::lan::HealthApply::IfChanged);
+    });
 }
 
 /// Lists `guest` under a fresh player record, replacing the key it carried.
@@ -350,7 +383,10 @@ fn a_guests_first_and_respawned_turns_start_from_fresh_values() {
             })
             .unwrap();
             // A new body clears what the body was given, and only that.
-            game.install_guest_body(12, |g, _| g.motion = None).unwrap();
+            game.install_guest_body(12, |_, _, body| {
+                body.body.take();
+            })
+            .unwrap();
             let host = game.server.lan.as_ref().unwrap();
             let play = game.server.players.by_conn(host, 12).unwrap();
             assert_fresh_body(&play.common, &play.server);
@@ -414,7 +450,10 @@ fn a_guests_combat_record_lives_in_its_boxes() {
             })
             .unwrap();
             assert_eq!(credit(game, lp), Some(7));
-            game.install_guest_body(12, |g, _| g.motion = None).unwrap();
+            game.install_guest_body(12, |_, _, body| {
+                body.body.take();
+            })
+            .unwrap();
             assert!(game.guest_combat_record(lp, 12).is_none());
             game.as_player(lp, 12, |_, lp| {
                 assert!(lp.pl.combat.0.player_credit(at).is_none())
@@ -459,44 +498,28 @@ fn a_nested_turn_puts_the_outer_player_in_its_own_place() {
             game.as_player(lp, 12, |game, lp| {
                 assert_eq!(lp.common.pl.inventory[0], stack("minecraft:dirt"));
                 assert_eq!(host_items(game), stack("minecraft:emerald"));
-                let before = game
-                    .server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .guest(12)
-                    .unwrap()
-                    .position;
+                let before = lp.common.pl.player.as_ref().unwrap().position.x;
                 lp.common.pl.player.as_mut().unwrap().position.x += 5.0;
                 game.as_player(lp, 13, |game, lp| {
-                    // Putting the guest aside writes nothing back to its row.
                     let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
-                    assert_eq!(guest.position, before);
-                    assert_eq!(guest.motion.as_ref().unwrap().position.x, before[0] + 5.0);
                     assert!(guest.awaiting_teleport.is_none());
                     assert_eq!(lp.common.pl.inventory[0], stack("minecraft:stone"));
-                    // The suspended guest's own boxes hold its own items, and its row its body.
+                    // The suspended guest's own boxes hold its own items and its body, as it moved.
                     assert_eq!(rested(game, 12), stack("minecraft:dirt"));
                     let host = game.server.lan.as_ref().unwrap();
-                    assert!(host.hub.guest(12).unwrap().motion.is_some());
+                    let aside = game.server.players.by_conn(host, 12).unwrap().body_view();
+                    assert!(aside.body.motion().is_some());
+                    assert_eq!(aside.body.position()[0], before + 5.0);
                     assert!(game.server.players.contains_conn(host, 12));
                     assert_eq!(host_items(game), stack("minecraft:emerald"));
                 })
                 .unwrap();
                 assert_eq!(lp.common.pl.inventory[0], stack("minecraft:dirt"));
                 assert_eq!(host_items(game), stack("minecraft:emerald"));
-                assert!(
-                    game.server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .hub
-                        .guest(12)
-                        .unwrap()
-                        .motion
-                        .is_none()
-                );
+                // The acting guest's body is back in the turn's boxes, out of every record.
+                assert!(lp.common.pl.player.is_some());
+                let host = game.server.lan.as_ref().unwrap();
+                assert!(game.server.players.by_conn(host, 12).is_none());
             })
             .unwrap();
             assert_eq!(lp.common.pl.inventory[0], stack("minecraft:emerald"));

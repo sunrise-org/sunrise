@@ -18,8 +18,10 @@
 //! the epochs spent, the view of the level entered is closed before the travel
 //! (`Hub::before_travel`), which then swaps nothing (`sunrise_protocol::viewed_levels`).
 use super::super::{
+    PlayerBodies,
     chunk_watch::ChunkWatchKind,
     hub::{AttachmentSnapshot, Hub, tracked},
+    player_parts::NO_RECORD,
     weather,
 };
 use super::view::View;
@@ -55,6 +57,7 @@ impl Hub {
         i: usize,
         left: &str,
         swap: Option<Level>,
+        players: &mut impl PlayerBodies,
     ) -> Option<weather::State> {
         let entered = self.config.dimension.clone();
         let watching = self.chunk_watches.recording();
@@ -86,7 +89,8 @@ impl Hub {
             let mut kept: Vec<_> = g.sent_chunks.iter().copied().collect();
             kept.sort_unstable();
             if watching {
-                let ((cx, cz), r) = (g.chunk(), g.view_distance);
+                let body = players.body_view(g.player).expect(NO_RECORD);
+                let ((cx, cz), r) = (g.chunk(body), g.view_distance);
                 for &key in kept.iter().filter(|&&(x, z)| tracked(cx, cz, r, x, z)) {
                     if g.watched.insert(key) {
                         self.chunk_watches.push(g, ChunkWatchKind::Watch, key);

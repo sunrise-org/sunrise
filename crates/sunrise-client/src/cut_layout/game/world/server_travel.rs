@@ -26,6 +26,32 @@ pub(crate) mod tests {
         )
     }
 
+    /// Stands guest `conn` at `at` with `body` (none leaves it body-less) and `health`.
+    fn stand(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        conn: u32,
+        at: [f64; 3],
+        body: Option<sunrise_sim::motion::PlayerMotion>,
+        health: f32,
+        vehicle: Option<u32>,
+    ) {
+        let host = game.server.lan.as_ref().unwrap();
+        let mut parts = game
+            .server
+            .players
+            .by_conn_mut(host, conn)
+            .unwrap()
+            .body_parts();
+        parts.body.take();
+        parts.body.set_health(health);
+        parts.body.set_position(at);
+        *parts.vehicle = vehicle;
+        if let Some(body) = body {
+            parts.body.install(|_| Box::new(body));
+            parts.body.settle(sunrise_sim::lan::HealthApply::Always);
+        }
+    }
+
     struct CooldownWitness(Arc<std::sync::Mutex<Vec<Option<i32>>>>);
     #[mod_api::__subscriptions]
     impl mod_api::Hooks for CooldownWitness {
@@ -55,9 +81,16 @@ pub(crate) mod tests {
                 // A player whose file was saved 7 ticks into its cooldown, before its first body.
                 let body =
                     sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
+                stand(game, 12, [3.0, 64.0, 5.0], None, 20.0, None);
+                let host = game.server.lan.as_ref().unwrap();
+                game.server
+                    .players
+                    .by_conn_mut(host, 12)
+                    .unwrap()
+                    .body_parts()
+                    .carry
+                    .loaded_body = Some(sunrise_sim::lan::guest::SavedBody::of(&body));
                 game.server.lan.as_mut().unwrap().hub.update_guest(12, |g| {
-                    g.motion = None;
-                    g.loaded_body = Some(sunrise_sim::lan::guest::SavedBody::of(&body));
                     g.saved = Some(sunrise_core::nbt::Tag::compound([(
                         "PortalCooldown",
                         sunrise_core::nbt::Tag::Int(7),
@@ -113,20 +146,27 @@ pub(crate) mod tests {
                     (true, true, false, false, false),
                     (false, false, false, false, false),
                 ] {
-                    game.server.lan.as_mut().unwrap().hub.update_guest(12, |g| {
-                        g.position = [3.5, 64.0, 5.5];
-                        g.sleeping = sleeping;
-                        g.vehicle = riding.then_some(99);
-                        g.motion = body.then(|| {
-                            Box::new(sunrise_sim::motion::PlayerMotion::new(
-                                game.common.motion,
-                                Vec3::new(3.5, 64.0, 5.5),
-                            ))
-                        });
-                        if dead {
-                            g.motion.as_mut().unwrap().set_health(0.0, false).unwrap();
-                        }
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .update_guest(12, |g| g.sleeping = sleeping);
+                    let motion = body.then(|| {
+                        sunrise_sim::motion::PlayerMotion::new(
+                            game.common.motion,
+                            Vec3::new(3.5, 64.0, 5.5),
+                        )
                     });
+                    let health = if dead { 0.0 } else { 20.0 };
+                    stand(
+                        game,
+                        12,
+                        [3.5, 64.0, 5.5],
+                        motion,
+                        health,
+                        riding.then_some(99),
+                    );
                     game.guest_portal(12).unwrap().process =
                         Some(sunrise_sim::nether_portal::Process {
                             entry: BlockPos::new(3, 64, 5),
@@ -143,14 +183,17 @@ pub(crate) mod tests {
                 }
                 // Marked inside last tick with the wait at its threshold, then mounted: handlePortal
                 // asks canUsePortal again, so the player stays and the wait does not grow.
-                game.server.lan.as_mut().unwrap().hub.update_guest(12, |g| {
-                    g.sleeping = false;
-                    g.vehicle = Some(99);
-                    g.motion = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                        game.common.motion,
-                        Vec3::new(3.5, 64.0, 5.5),
-                    )));
-                });
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .update_guest(12, |g| g.sleeping = false);
+                let motion = sunrise_sim::motion::PlayerMotion::new(
+                    game.common.motion,
+                    Vec3::new(3.5, 64.0, 5.5),
+                );
+                stand(game, 12, [3.5, 64.0, 5.5], Some(motion), 20.0, Some(99));
                 let threshold = game.ui.rules.int_at(
                     sunrise_game_data::gamerules::vanilla::PLAYERS_NETHER_PORTAL_DEFAULT_DELAY,
                 );
@@ -198,13 +241,11 @@ pub(crate) mod tests {
                         .default_state("minecraft:nether_portal")
                         .unwrap();
                     lp.common.lv.world.set(3, 64, 5, portal).unwrap();
-                    game.server.lan.as_mut().unwrap().hub.update_guest(12, |g| {
-                        g.position = [3.5, 64.0, 5.5];
-                        g.motion = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                            game.common.motion,
-                            Vec3::new(3.5, 64.0, 5.5),
-                        )));
-                    });
+                    let motion = sunrise_sim::motion::PlayerMotion::new(
+                        game.common.motion,
+                        Vec3::new(3.5, 64.0, 5.5),
+                    );
+                    stand(game, 12, [3.5, 64.0, 5.5], Some(motion), 20.0, None);
                     // A survival player whose wait reaches the portal's transition time this tick.
                     let threshold = game.ui.rules.int_at(
                         sunrise_game_data::gamerules::vanilla::PLAYERS_NETHER_PORTAL_DEFAULT_DELAY,
@@ -575,15 +616,14 @@ pub(crate) mod tests {
                 let root = game.load_mob(lp, tag, None).unwrap();
                 let held = game.mob_passenger_ids(lp, root)[0];
                 assert!(lp.common.lv.persist.off_level.contains_key(&held));
-                game.server
-                    .lan
-                    .as_mut()
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                *game
+                    .server
+                    .players
+                    .get_mut(key)
                     .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.vehicle = Some(held);
-                    });
+                    .body_parts()
+                    .vehicle = Some(held);
                 super::super::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
                     game,
                     lp,
@@ -641,8 +681,9 @@ pub(crate) mod tests {
                     game.mob_object(&lp.common, held).unwrap().extra.mount,
                     Some(root)
                 );
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0].vehicle,
+                    game.server.players.get(key).unwrap().body_view().vehicle,
                     Some(held)
                 );
             });
@@ -885,13 +926,14 @@ pub(crate) mod credits_respawn_tests {
                     ),
                 ]),
             )]));
-            g.health = 13.0;
-            g.food = 9;
-            g.saturation = 2.0;
         });
+        let mut body = game.server.players.by_conn_mut(host, 2).unwrap().body_parts();
+        body.body.set_health(13.0);
+        body.body.set_food(9, 2.0);
         host.hub.sync_guest_after_tick(2, &mut game.server.players);
         assert!(host.hub.guests[0].sent_health.is_some());
-        assert!(host.hub.guests[0].client_loaded());
+        let read = sunrise_sim::lan::GuestRead::of(&host.hub.guests[0], &game.server.players);
+        assert!(read.unwrap().client_loaded());
         rx.try_iter().for_each(drop);
 
         game.remove_old_player_for_clone(lp, 2, false);
@@ -919,7 +961,7 @@ pub(crate) mod credits_respawn_tests {
         assert!(!guest.won_game, "the credits are over");
         assert_eq!(guest.load_timeout, 60);
         assert!(guest.loading);
-        assert!(!guest.client_loaded());
+        assert!(!sunrise_sim::lan::GuestRead::of(guest, &game.server.players).unwrap().client_loaded());
         assert_eq!(
             guest.saved.as_ref().and_then(|tag| tag.get("NeoForgeData")),
             Some(&sunrise_core::nbt::Tag::compound([(
@@ -986,6 +1028,12 @@ pub(crate) mod credits_respawn_tests {
             .unwrap();
             let (mut guest, rx) = placed_guest(2, Dim::Overworld, [0.5, 100.0, 0.5]);
             guest.player = player;
+            game.server
+                .players
+                .get_mut(player)
+                .unwrap()
+                .body_parts()
+                .seed([0.5, 100.0, 0.5]);
             guest.respawn_elsewhere = Some((Dim::Nether.id().into(), ANCHOR, 0.0, 0.0, false));
             game.server
                 .lan
@@ -1033,11 +1081,15 @@ pub(crate) mod credits_respawn_tests {
             // RespawnAnchorBlock.findStandUpPosition: the block's top is the only
             // spot with a floor under it here (`DismountHelper.findSafeDismountLocation`).
             let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-            assert_eq!(
-                guest.position,
-                [10.5, 101.0, 10.5],
-                "the player stands on its anchor"
-            );
+            let at = game
+                .server
+                .players
+                .get(guest.player)
+                .unwrap()
+                .body_view()
+                .body
+                .position();
+            assert_eq!(at, [10.5, 101.0, 10.5], "the player stands on its anchor");
             assert_eq!(guest.dimension, "minecraft:the_nether");
             // PlayerList.respawn copies the point when its block resolved.
             assert_eq!(

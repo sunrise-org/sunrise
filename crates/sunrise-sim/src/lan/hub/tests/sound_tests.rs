@@ -22,7 +22,7 @@ fn a_trident_joining_after_tracking_is_paired_before_its_throw_sound() {
         "minecraft:entity_type".into(),
         sunrise_protocol::registry::Ids::from_names(vec!["minecraft:trident".into()]),
     );
-    let (mut hub, rx, slab) = hub_with_sync(sync);
+    let (mut hub, rx, mut slab) = hub_with_sync(sync);
     hub.sync_attachments = true;
     hub.guests.update(0, |g| g.sent_chunks.insert((0, 0)));
     let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
@@ -58,7 +58,7 @@ fn a_trident_joining_after_tracking_is_paired_before_its_throw_sound() {
         velocity: [0.25, 0.0, 0.0],
         ..EntityState::default()
     };
-    hub.note_joined(std::slice::from_ref(&trident), None);
+    hub.note_joined(std::slice::from_ref(&trident), None, &mut slab);
     hub.captured_sound(
         &sunrise_game_data::sound_source::ServerSound {
             event: "minecraft:item.trident.throw".into(),
@@ -71,6 +71,7 @@ fn a_trident_joining_after_tracking_is_paired_before_its_throw_sound() {
             seed: None,
         },
         None,
+        &slab,
     );
     let crate::lan::Out::Packets(pairing) = rx.try_recv().unwrap() else {
         panic!("expected one publication for late pairing");
@@ -106,7 +107,7 @@ fn a_trident_joining_after_tracking_is_paired_before_its_throw_sound() {
     );
     hub.native_tracking.clear();
     hub.attachment_snapshots.clear();
-    hub.note_joined(std::slice::from_ref(&trident), None);
+    hub.note_joined(std::slice::from_ref(&trident), None, &mut slab);
     hub.collect_tracking();
     assert!(hub.native_tracking.is_empty());
     assert!(hub.attachment_snapshots.is_empty());
@@ -169,10 +170,10 @@ fn a_captured_sound_reaches_the_client_before_its_emitter_is_removed() {
         seed: None,
     };
     let mut sounds = vec![sound];
-    hub.prepare_captured_sounds(&mut sounds, ctx.entities);
+    hub.prepare_captured_sounds(&mut sounds, ctx.entities, &slab);
     hub.track_entities(&mut ctx, None, &slab);
     for sound in sounds {
-        hub.captured_sound(&sound, None);
+        hub.captured_sound(&sound, None, &slab);
     }
     hub.finish_captured_sounds();
     let mut order = Vec::new();
@@ -283,11 +284,11 @@ fn a_new_pair_does_not_reorder_sounds_or_remove_an_old_emitter_early() {
             };
             let holding = batching.then(crate::lan::Holding::start);
             ctx.entities = &current;
-            hub.prepare_captured_sounds(&mut sounds, ctx.entities);
+            hub.prepare_captured_sounds(&mut sounds, ctx.entities, &slab);
             assert_eq!(sounds.len(), if new_first { 2 } else { 1 });
             hub.track_entities(&mut ctx, None, &slab);
             for sound in sounds {
-                hub.captured_sound(&sound, None);
+                hub.captured_sound(&sound, None, &slab);
             }
             hub.finish_captured_sounds();
             drop(holding);
@@ -366,7 +367,7 @@ fn a_new_pair_does_not_reorder_sounds_or_remove_an_old_emitter_early() {
 #[test]
 fn direct_removals_split_the_sound_emitters_and_do_not_leak_into_the_next_batch() {
     for targeted in [false, true] {
-        let (hub, rx, _slab) = hub_with_a_guest();
+        let (hub, rx, slab) = hub_with_a_guest();
         let sound = sunrise_game_data::sound_source::ServerSound {
             event: "fixture:bound".into(),
             position: [0.5, 64.0, 0.5],
@@ -388,7 +389,7 @@ fn direct_removals_split_the_sound_emitters_and_do_not_leak_into_the_next_batch(
             id: 38,
             ..EntityState::default()
         };
-        hub.prepare_captured_sounds(&mut sounds, std::slice::from_ref(&fresh));
+        hub.prepare_captured_sounds(&mut sounds, std::slice::from_ref(&fresh), &slab);
         let removal = C::RemoveEntities(play::RemoveEntities { ids: vec![37, 99] });
         if targeted {
             hub.send_to(1, &removal);
@@ -401,7 +402,7 @@ fn direct_removals_split_the_sound_emitters_and_do_not_leak_into_the_next_batch(
         assert_eq!(packet.ids, vec![99]);
         assert!(rx.try_recv().is_err(), "the sound emitter is held");
         for sound in sounds {
-            hub.captured_sound(&sound, None);
+            hub.captured_sound(&sound, None, &slab);
         }
         assert!(matches!(next_sent_packet(&rx),C::SoundEntity(p) if p.id==38));
         assert!(matches!(next_sent_packet(&rx),C::SoundEntity(p) if p.id==37));
@@ -422,7 +423,7 @@ fn direct_removals_split_the_sound_emitters_and_do_not_leak_into_the_next_batch(
 
 #[test]
 fn captured_entity_sound_routes_by_player_dimension_range_and_exclusion() {
-    let (mut hub, rx, _slab) = hub_with_a_guest();
+    let (mut hub, rx, mut slab) = hub_with_a_guest();
     *hub.sound_seeds.lock().unwrap() = LegacyRandom::new(0);
     let mut random = LegacyRandom::new(0);
     let mut sound = sunrise_game_data::sound_source::ServerSound {
@@ -435,10 +436,10 @@ fn captured_entity_sound_routes_by_player_dimension_range_and_exclusion() {
         except_entity: None,
         seed: None,
     };
-    hub.guests.update(0, |g| g.position = [0.0; 3]);
+    parts_of(&hub, &mut slab, 0).body.set_position([0.0; 3]);
     // The server broadcasts by distance even if this player does not track
     // the emitter; the receiving client decides whether it knows that id.
-    hub.captured_sound(&sound, None);
+    hub.captured_sound(&sound, None, &slab);
     let C::SoundEntity(packet) = next_sent_packet(&rx) else {
         panic!("expected entity sound")
     };
@@ -450,26 +451,24 @@ fn captured_entity_sound_routes_by_player_dimension_range_and_exclusion() {
     assert_eq!(packet.sound, (-1, Some(("fixture:bound".into(), None))));
 
     sound.except_entity = Some(hub.guests[0].entity_id as u32);
-    hub.captured_sound(&sound, None);
+    hub.captured_sound(&sound, None, &slab);
     random.next_long();
     assert!(rx.try_recv().is_err());
     sound.except_entity = None;
-    hub.captured_sound(&sound, Some(hub.guests[0].conn));
+    hub.captured_sound(&sound, Some(hub.guests[0].conn), &slab);
     random.next_long();
     assert!(rx.try_recv().is_err());
 
-    {
-        let value = [16.0, 0.0, 0.0];
-        hub.guests.update(0, |g| g.position = value);
-    }
-    hub.captured_sound(&sound, None);
+    parts_of(&hub, &mut slab, 0)
+        .body
+        .set_position([16.0, 0.0, 0.0]);
+    hub.captured_sound(&sound, None, &slab);
     random.next_long();
     assert!(rx.try_recv().is_err(), "the radius itself is excluded");
-    {
-        let value = [15.99, 0.0, 0.0];
-        hub.guests.update(0, |g| g.position = value);
-    }
-    hub.captured_sound(&sound, None);
+    parts_of(&hub, &mut slab, 0)
+        .body
+        .set_position([15.99, 0.0, 0.0]);
+    hub.captured_sound(&sound, None, &slab);
     let C::SoundEntity(packet) = next_sent_packet(&rx) else {
         panic!("expected entity sound")
     };
@@ -483,7 +482,7 @@ fn captured_entity_sound_routes_by_player_dimension_range_and_exclusion() {
         let value = "minecraft:the_nether".into();
         hub.guests.update(0, |g| g.dimension = value);
     }
-    hub.captured_sound(&sound, None);
+    hub.captured_sound(&sound, None, &slab);
     random.next_long();
     assert!(rx.try_recv().is_err());
     {
@@ -494,7 +493,7 @@ fn captured_entity_sound_routes_by_player_dimension_range_and_exclusion() {
         let value = false;
         hub.guests.update(0, |g| g.placed = value);
     }
-    hub.captured_sound(&sound, None);
+    hub.captured_sound(&sound, None, &slab);
     random.next_long();
     assert!(rx.try_recv().is_err());
     assert_eq!(hub.next_sound_seed(), random.next_long());
@@ -507,7 +506,7 @@ fn captured_and_direct_sounds_share_the_server_seed_stream_and_synced_registry()
         "minecraft:sound_event".into(),
         sunrise_protocol::registry::Ids::from_names(vec!["fixture:bound".into()]),
     );
-    let (hub, rx, _slab) = hub_with_sync(sync);
+    let (hub, rx, slab) = hub_with_sync(sync);
     *hub.sound_seeds.lock().unwrap() = LegacyRandom::new(0);
     let mut random = LegacyRandom::new(0);
     let sound = sunrise_game_data::sound_source::ServerSound {
@@ -520,18 +519,18 @@ fn captured_and_direct_sounds_share_the_server_seed_stream_and_synced_registry()
         except_entity: None,
         seed: None,
     };
-    hub.sound("fixture:bound", sound.position, 1.0, 1.0, 6, None);
+    hub.sound("fixture:bound", sound.position, 1.0, 1.0, 6, None, &slab);
     let C::Sound(packet) = next_sent_packet(&rx) else {
         panic!("expected positional sound")
     };
     assert_eq!(packet.seed, random.next_long());
-    hub.captured_sound(&sound, None);
+    hub.captured_sound(&sound, None, &slab);
     let C::SoundEntity(packet) = next_sent_packet(&rx) else {
         panic!("expected entity sound")
     };
     assert_eq!(packet.sound, (0, None));
     assert_eq!(packet.seed, random.next_long());
-    hub.sound("fixture:bound", sound.position, 1.0, 1.0, 6, None);
+    hub.sound("fixture:bound", sound.position, 1.0, 1.0, 6, None, &slab);
     let C::Sound(packet) = next_sent_packet(&rx) else {
         panic!("expected positional sound")
     };
@@ -546,14 +545,12 @@ fn global_event_sent_to(at: [f64; 3], dimension: &str) -> play::LevelEvent {
 
 /// `global_event_sent_to` with level `in_place` in place when the event is sent.
 fn global_event_sent_while(at: [f64; 3], dimension: &str, in_place: &str) -> play::LevelEvent {
-    let (mut hub, rx, _slab) = hub_with_a_guest();
+    let (mut hub, rx, mut slab) = hub_with_a_guest();
     hub.config.dimension = in_place.into();
-    hub.guests.update(0, |g| {
-        g.position = at;
-        g.dimension = dimension.into();
-    });
+    parts_of(&hub, &mut slab, 0).body.set_position(at);
+    hub.guests.update(0, |g| g.dimension = dimension.into());
     while rx.try_recv().is_ok() {}
-    hub.global_level_event("minecraft:overworld", 1038, [10, 64, -3], 0);
+    hub.global_level_event("minecraft:overworld", 1038, [10, 64, -3], 0, &slab);
     let C::LevelEvent(packet) = next_sent_packet(&rx) else {
         panic!("expected a level event")
     };
@@ -624,7 +621,7 @@ fn a_late_spawn_pairs_with_the_only_held_viewer_before_the_next_pass() {
         "minecraft:entity_type".into(),
         sunrise_protocol::registry::Ids::from_names(vec!["minecraft:trident".into()]),
     );
-    let (mut hub, _rx, _slab) = hub_with_sync(sync);
+    let (mut hub, _rx, mut slab) = hub_with_sync(sync);
     let transport = Transport::capture(Side::Server, crate::lan::PAYLOAD_RECORD_OVERHEAD).unwrap();
     transport
         .accept(transport.local.manifest.entries())
@@ -665,6 +662,7 @@ fn a_late_spawn_pairs_with_the_only_held_viewer_before_the_next_pass() {
         hub.note_joined(
             &[trident],
             Some(&[(37, store.attachments)].into_iter().collect()),
+            &mut slab,
         );
     });
 
@@ -704,7 +702,7 @@ fn late_pairing_is_one_publication_amid_concurrent_reliable_replies() {
         "minecraft:entity_type".into(),
         sunrise_protocol::registry::Ids::from_names(vec!["minecraft:trident".into()]),
     );
-    let (mut hub, _rx, _slab) = hub_with_sync(sync);
+    let (mut hub, _rx, mut slab) = hub_with_sync(sync);
     let transport = Transport::capture(Side::Server, crate::lan::PAYLOAD_RECORD_OVERHEAD).unwrap();
     transport
         .accept(transport.local.manifest.entries())
@@ -747,7 +745,7 @@ fn late_pairing_is_one_publication_amid_concurrent_reliable_replies() {
         });
         ready.wait();
         crate::lan::entity::with_synced_tags(&["test:flight"], || {
-            hub.note_joined(&[trident], Some(&maps)); // No Holding guard.
+            hub.note_joined(&[trident], Some(&maps), &mut slab); // No Holding guard.
         });
     });
     let queued: Vec<_> = inspect().iter().map(|body| decode_packet(body)).collect();

@@ -102,12 +102,20 @@ impl ServerGame<'_> {
                 return verdict(true);
             }
         } else if let Some(host) = self.server.lan.as_ref()
-            && host
-                .hub
-                .guests
-                .simulation_iter()
-                .filter(|g| g.dimension == dim_id && g.loaded && g.blocks_building())
-                .any(|g| obstructs(g.bounds()))
+            && {
+                let players = crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
+                host.hub
+                    .guests
+                    .simulation_iter()
+                    .filter(|g| g.dimension == dim_id && g.loaded)
+                    .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &players))
+                    .filter(|g| g.blocks_building())
+                    .any(|g| obstructs(g.bounds()))
+            }
         {
             return verdict(true);
         }

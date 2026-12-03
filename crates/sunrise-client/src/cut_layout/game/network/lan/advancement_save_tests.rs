@@ -335,20 +335,23 @@ pub(in crate::game) mod connected_advancement_preservation_tests {
             for excluded in ["unplaced", "released", "fake"] {
                 let original =
                     if excluded == "fake" {
-                        let motion = sunrise_sim::motion::PlayerMotion::new(
-                            game.motion,
-                            sunrise_core::geometry::Vec3::ZERO,
-                        );
                         let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
                         let g = &guests[0];
+                        let at = game
+                            .server
+                            .players
+                            .get(g.player)
+                            .unwrap()
+                            .body_view()
+                            .body
+                            .position();
                         let fake = sunrise_sim::lan::guest::Guest::connectionless(
                             g.player,
                             g.conn,
                             g.uuid,
                             g.name.clone(),
                             g.entity_id,
-                            g.position,
-                            motion,
+                            at,
                         );
                         Some(guests.replace(0, fake, &mut game.server.players))
                     } else {

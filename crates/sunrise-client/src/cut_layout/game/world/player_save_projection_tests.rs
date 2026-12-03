@@ -223,7 +223,9 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
         body.impulse.apply_grace_time(7);
         assert_eq!(body.impulse.reset_grace_time, 7);
         assert!(!body.spawn_extra_particles_on_fall);
-        guest.motion = Some(Box::new(body));
+        let mut parts = game.server.players.get_mut(key).unwrap().body_parts();
+        parts.seed([12.5, 200.0, 8.5]);
+        parts.body.install(|_| Box::new(body));
         let server = &mut game.server;
         server.lan.as_mut().unwrap().hub.guests.push(guest, &mut server.players);
         let guest_tag = game
@@ -271,9 +273,18 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
         );
         let mut saved_guest = sunrise_sim::save::Level::default();
         let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-        assert_eq!(guest.motion.as_ref().unwrap().impulse.reset_grace_time, 7);
         let record = game.server.players.get(guest.player).unwrap();
-        playerdata::store(guest, record.view(), &mut saved_guest, None);
+        assert_eq!(
+            record.body_view().body.motion().unwrap().impulse.reset_grace_time,
+            7
+        );
+        playerdata::store(
+            guest,
+            record.view(),
+            record.body_view(),
+            &mut saved_guest,
+            None,
+        );
         check(
             &saved_guest.player_tag(&Default::default()),
             7,

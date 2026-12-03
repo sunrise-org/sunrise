@@ -4,7 +4,7 @@
 //! guest's inventory, with vanilla's packets: OpenScreen, container clicks
 //! and their corrections, and the grid back into the inventory when the menu
 //! closes (`AbstractContainerMenu.clearContainer`).
-use crate::game::server_side::players::{Players, ServerPlayers, turn_view};
+use crate::game::server_side::players::{Players, ServerPlayers, ServerPlayersRef, turn_view};
 use sunrise_gameplay_common::game::lan_menu_data::{FurnaceMenuEffects, GuestMenuEffects};
 use sunrise_gameplay_common::game::{
     api_values::{project_stack, stack_read_metadata},
@@ -18,7 +18,7 @@ use sunrise_sim::lan::recipes;
 use sunrise_sim::{
     furnace::FurnaceCooking,
     lan::{
-        PlayerKey, PlayerParts, PlayerPartsRef, PlayerRecords,
+        PlayerBodies as _, PlayerKey, PlayerParts, PlayerPartsRef, PlayerRecords,
         guest::Guest,
         menu::{LinkedSlots, ModCraft, Slots, linked_slot_count, write_links},
     },
@@ -1081,10 +1081,15 @@ impl<'g> crate::game::ServerGame<'g> {
                     .as_ref()
                     .and_then(|host| host.hub.guest(conn))
             {
+                let at = ServerPlayersRef::new(&game.server.players, &lp.common.pl, &lp.pl)
+                    .body_view(guest.player)
+                    .expect(NO_RECORD)
+                    .body
+                    .position();
                 let effects = FurnaceMenuEffects {
                     uuid: guest.uuid,
                     pos,
-                    at: guest.position,
+                    at,
                     smelted,
                     award_recipes,
                 };
@@ -1453,7 +1458,14 @@ impl<'g> crate::game::ServerGame<'g> {
             let host = self.server.lan.as_ref()?;
             let gi = host.hub.guests.iter().position(|g| g.conn == conn)?;
             let g = &host.hub.guests[gi];
-            if !g.placed || !host.hub.here(g) || g.dead || g.health <= 0.0 || g.spectator() {
+            let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+            let state = players.body_view(g.player).expect(NO_RECORD);
+            if !g.placed
+                || !host.hub.here(g)
+                || state.death.dead
+                || state.body.health() <= 0.0
+                || g.spectator()
+            {
                 return None;
             }
             let (container, use_max) = match intent {
@@ -1560,8 +1572,8 @@ impl<'g> crate::game::ServerGame<'g> {
                 self.native_player_recipe_book_click(lp, player, &name, &id, use_max);
                 // The writable listener may have replaced the menu, moved the player or changed
                 // their mode: place only into the menu the click named, with the live mode.
-                let Some((gi, creative)) =
-                    self.recipe_click_menu_still_current(conn, container, generation, &dimension)
+                let Some((gi, creative)) = self
+                    .recipe_click_menu_still_current(lp, conn, container, generation, &dimension)
                 else {
                     return;
                 };
@@ -1577,7 +1589,7 @@ impl<'g> crate::game::ServerGame<'g> {
                             // The Part ran with the player swapped in: place only into the menu
                             // the click named, with the mode it left.
                             let Some((gi, creative)) = self.recipe_click_menu_still_current(
-                                conn, container, generation, &dimension,
+                                lp, conn, container, generation, &dimension,
                             ) else {
                                 return;
                             };
@@ -1591,7 +1603,9 @@ impl<'g> crate::game::ServerGame<'g> {
                 };
                 if placed == Some(PostPlace::Ghost)
                     && self
-                        .recipe_click_menu_still_current(conn, container, generation, &dimension)
+                        .recipe_click_menu_still_current(
+                            lp, conn, container, generation, &dimension,
+                        )
                         .is_some()
                     && let Some(host) = self.server.lan.as_mut()
                 {
@@ -1690,6 +1704,7 @@ impl<'g> crate::game::ServerGame<'g> {
     /// player may still place recipes.
     fn recipe_click_menu_still_current(
         &self,
+        lp: &crate::game::server_side::ServerTurn,
         conn: u32,
         container: i32,
         generation: u64,
@@ -1698,10 +1713,12 @@ impl<'g> crate::game::ServerGame<'g> {
         let host = self.server.lan.as_ref()?;
         let gi = host.hub.guests.iter().position(|g| g.conn == conn)?;
         let g = &host.hub.guests[gi];
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let state = players.body_view(g.player).expect(NO_RECORD);
         (g.placed
             && host.hub.here(g)
-            && !g.dead
-            && g.health > 0.0
+            && !state.death.dead
+            && state.body.health() > 0.0
             && !g.spectator()
             && g.menu_generation == generation
             && g.dimension == dimension
@@ -2739,6 +2756,13 @@ impl<'g> crate::game::ServerGame<'g> {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
+        let at = self
+            .server
+            .players
+            .body_view(g.player)
+            .expect(NO_RECORD)
+            .body
+            .position();
         // If the leaving level could not be opened for normal removal, put
         // its remaining cursors in the same fallback as the remaining inputs.
         let mut grid: Vec<_> = host.hub.take_closed_menu_cursors(g.conn).collect();
@@ -2770,7 +2794,7 @@ impl<'g> crate::game::ServerGame<'g> {
             }
         }
         for stack in dropped_processing {
-            self.spawn_item(lp, stack, g.position, [0.0, 0.1, 0.0], 40);
+            self.spawn_item(lp, stack, at, [0.0, 0.1, 0.0], 40);
         }
         if grid.is_empty() {
             return;
@@ -2793,7 +2817,7 @@ impl<'g> crate::game::ServerGame<'g> {
                 .parts(),
         );
         for stack in dropped {
-            self.spawn_item(lp, stack, g.position, [0.0, 0.1, 0.0], 40);
+            self.spawn_item(lp, stack, at, [0.0, 0.1, 0.0], 40);
         }
     }
     /// `RecipeCraftingHolder.awardUsedRecipes` for each take, in order: the `recipe_crafted`

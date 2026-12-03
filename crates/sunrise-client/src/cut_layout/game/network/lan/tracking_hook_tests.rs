@@ -146,7 +146,6 @@ pub(crate) fn with_two_items(
                     let mut g = guest(conn);
                     g.loaded = true;
                     g.load_timeout = 0;
-                    g.position = [8.5, 64.0, 2.5 + f64::from(conn)];
                     let (sender, out) =
                         PlayerSender::payload_executor_test_sender(transport.clone());
                     g.sender = sender;
@@ -162,6 +161,12 @@ pub(crate) fn with_two_items(
                         },
                     )
                     .unwrap();
+                    game.server
+                        .players
+                        .get_mut(g.player)
+                        .unwrap()
+                        .body_parts()
+                        .seed([8.5, 64.0, 2.5 + f64::from(conn)]);
                     let server = &mut game.server;
                     server
                         .lan
@@ -225,7 +230,14 @@ pub(crate) fn tick_until_heard(
         .hub
         .guests
         .iter()
-        .map(|g| (g.conn, g.sent_chunks.len(), g.tracker.len(), g.position))
+        .map(|g| {
+            let at = game
+                .server
+                .players
+                .get(g.player)
+                .map(|r| r.body_view().body.position());
+            (g.conn, g.sent_chunks.len(), g.tracker.len(), at)
+        })
         .collect();
     panic!("nothing heard in 20 ticks: (conn, chunks sent, tracked, position) {guests:?}");
 }
@@ -292,13 +304,14 @@ fn starts_and_stops_are_heard_at_their_packets() {
             }
 
             // The first guest leaves everyone's range, and the near item leaves the level.
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
             game.server
-                .lan
-                .as_mut()
+                .players
+                .get_mut(key)
                 .unwrap()
-                .hub
-                .guests
-                .update(0, |g| g.position = [4000.5, 64.0, 8.5]);
+                .body_parts()
+                .body
+                .set_position([4000.5, 64.0, 8.5]);
             let index = lp
                 .common
                 .lv

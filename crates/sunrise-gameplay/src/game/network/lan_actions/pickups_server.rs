@@ -1,4 +1,5 @@
 use super::*;
+use crate::game::server_side::players::ServerPlayersRef;
 use sunrise_gameplay_common::game::GameGameExt3 as _;
 
 impl crate::game::ServerGame<'_> {
@@ -8,21 +9,28 @@ impl crate::game::ServerGame<'_> {
     /// (`handleTakeItemEntity`).
     pub fn guest_arrows(&mut self, lp: &mut crate::game::server_side::ServerTurn, gi: usize) {
         use sunrise_sim::entities::arrows::Touch;
-        let Some(host) = self.server.lan.as_ref() else {
+        let Some(conn) = self
+            .server
+            .lan
+            .as_ref()
+            .map(|host| host.hub.guests[gi].conn)
+        else {
             return;
         };
-        let (conn, id, at, creative, unable, dims, player, name) = {
-            let g = &host.hub.guests[gi];
-            (
-                g.conn,
-                g.entity_id,
-                g.position,
-                g.creative(),
-                g.spectator() || g.dead || g.health <= 0.0,
-                g.dimensions(),
-                g.uuid,
-                g.name.clone(),
-            )
+        let Some((id, at, creative, unable, dims, player, name)) =
+            self.command_guest_read(lp, conn).map(|g| {
+                (
+                    g.entity_id,
+                    g.position(),
+                    g.creative(),
+                    g.spectator() || g.body.death.dead || g.body.body.health() <= 0.0,
+                    g.dimensions(),
+                    g.uuid,
+                    g.name.clone(),
+                )
+            })
+        else {
+            return;
         };
         if unable || lp.common.lv.entities.projectiles.is_empty() {
             return;
@@ -88,27 +96,34 @@ impl crate::game::ServerGame<'_> {
                 );
             }
             if let Some(host) = self.server.lan.as_ref() {
-                host.hub.take_item(shot.core.id as i32, id, 1, at);
+                let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+                host.hub.take_item(shot.core.id as i32, id, 1, at, &players);
             }
         }
     }
     /// `Player.tick`'s takeXpDelay and `Player.aiStep`'s touch of experience orbs.
     pub fn guest_orbs(&mut self, lp: &mut crate::game::server_side::ServerTurn, gi: usize) {
-        let Some(host) = self.server.lan.as_ref() else {
+        let Some(conn) = self
+            .server
+            .lan
+            .as_ref()
+            .map(|host| host.hub.guests[gi].conn)
+        else {
             return;
         };
-        let g = &host.hub.guests[gi];
+        let Some(g) = self.command_guest_read(lp, conn) else {
+            return;
+        };
         let own = g.bounds();
-        let vehicle = g.vehicle;
-        let (conn, key, id, at, player, name) = (
-            g.conn,
-            g.player,
+        let vehicle = g.body.vehicle;
+        let (key, id, at, player, name) = (
+            g.row.player,
             g.entity_id,
-            g.position,
+            g.position(),
             g.uuid,
             g.name.clone(),
         );
-        let unable = g.spectator() || g.dead || g.health <= 0.0;
+        let unable = g.spectator() || g.body.death.dead || g.body.body.health() <= 0.0;
         let Some(play) = self.server.players.get_mut(key) else {
             return;
         };
@@ -237,7 +252,8 @@ impl crate::game::ServerGame<'_> {
         }
         self.native_player_exp_cooldown_change(lp, player, name, 2);
         if let Some(host) = self.server.lan.as_ref() {
-            host.hub.take_item(orb_id as i32, id, 1, at);
+            let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+            host.hub.take_item(orb_id as i32, id, 1, at, &players);
         }
         let mut random = sunrise_level::random_source::create();
         let pitch = (random.next_float() - random.next_float()) * 0.35 + 0.9;
@@ -268,18 +284,23 @@ impl crate::game::ServerGame<'_> {
     /// Dropped items touching a guest go into their inventory
     /// (`ItemEntity.playerTouch`, then `ServerPlayer.onItemPickup`).
     pub fn guest_pickups(&mut self, lp: &mut crate::game::server_side::ServerTurn, gi: usize) {
-        let Some(host) = self.server.lan.as_ref() else {
+        let Some(conn) = self
+            .server
+            .lan
+            .as_ref()
+            .map(|host| host.hub.guests[gi].conn)
+        else {
             return;
         };
-        let (conn, mode, position, id, uuid) = {
-            let g = &host.hub.guests[gi];
+        let Some((mode, position, id, uuid)) = self.command_guest_read(lp, conn).map(|g| {
             (
-                g.conn,
                 g.game_mode,
-                g.position,
+                g.position(),
                 g.entity_id,
                 sunrise_sim::lan::playerdata::uuid_ints(g.uuid),
             )
+        }) else {
+            return;
         };
         if mode == SPECTATOR || lp.common.lv.entities.dropped.is_empty() {
             return;
@@ -330,8 +351,10 @@ impl crate::game::ServerGame<'_> {
         // Entity.take: the clients play the pickup sound themselves
         // (handleTakeItemEntity).
         if let Some(host) = self.server.lan.as_ref() {
+            let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
             for (item, count) in taken {
-                host.hub.take_item(item as i32, id, count as i32, position);
+                host.hub
+                    .take_item(item as i32, id, count as i32, position, &players);
             }
         }
     }
@@ -342,3 +365,5 @@ use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 use sunrise_gameplay_common::game::native_hooks::ModGameExt1 as _;
 
 use sunrise_gameplay_common::game::GameGameExt1 as _;
+
+use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;

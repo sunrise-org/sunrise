@@ -1,5 +1,6 @@
 //! Server-side piston, shulker lid, block-push-up, and forced entity move passes.
 use super::move_gate::MoveWho;
+use crate::game::lan_crafting::NO_RECORD;
 use crate::game::server_side::minecarts_server::CartHit;
 use sunrise_core::geometry::{
     Aabb, Axis, COLLISION_EPSILON, Direction, ShapeOp, Vec3, entity_collision_bounds,
@@ -14,6 +15,7 @@ use sunrise_gameplay_common::game::piston_push::{
 use sunrise_level::collisions::{SceneCollisions, with_piston_noclip};
 use sunrise_sim::entity_rules::EntityRules;
 use sunrise_sim::join_seq::Joined;
+use sunrise_sim::lan::PlayerBodies as _;
 use sunrise_sim::motion::MotionWorld;
 use sunrise_world::{
     entity_move::MoverType, level::data::PushReaction, move_gate::MoveGate, piston_push,
@@ -369,7 +371,11 @@ impl crate::game::ServerGame<'_> {
         let vehicle_root = |v: u32| self.native_root_vehicle_id(lp, v, Named::Mob(v));
         match target {
             MoveWho::Player => lp.common.pl.riding.and_then(vehicle_root),
-            MoveWho::Guest(conn) => self.command_guest(conn)?.vehicle.and_then(vehicle_root),
+            MoveWho::Guest(conn) => self
+                .command_guest_read(lp, conn)?
+                .body
+                .vehicle
+                .and_then(vehicle_root),
             MoveWho::Entity(handle) => {
                 let (id, named) = with_entity!(lp.common, handle, entity => (entity.id(), entity.selector_target()));
                 match named {
@@ -780,15 +786,22 @@ impl crate::game::ServerGame<'_> {
             .and_then(|p| p.attribute("minecraft:step_height").ok())
             .map_or(0.6, |v| v as f32);
         let mut guests = std::collections::HashMap::new();
-        if let Some(host) = self.server.lan.as_mut() {
-            host.hub.guests.update_all(|g| {
-                let step = g
-                    .motion
-                    .as_mut()
+        if let Some(host) = self.server.lan.as_ref() {
+            let mut players = crate::game::server_side::players::ServerPlayers::new(
+                &mut self.server.players,
+                &mut lp.common.pl,
+                &mut lp.pl,
+            );
+            for g in host.hub.guests.iter() {
+                let step = players
+                    .body_parts(g.player)
+                    .expect(NO_RECORD)
+                    .body
+                    .motion_mut()
                     .and_then(|m| m.attribute("minecraft:step_height").ok())
                     .map_or(0.6, |v| v as f32);
                 guests.insert(g.conn, step);
-            });
+            }
         }
         StepHeights { player, guests }
     }
@@ -799,11 +812,17 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
     ) -> impl Iterator<Item = MoveWho> + use<> {
         let player = lp.common.pl.player.is_some().then_some(MoveWho::Player);
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         let guests: Vec<MoveWho> = self.server.lan.as_ref().map_or_else(Vec::new, |host| {
             host.hub
                 .guests
                 .iter()
-                .filter(|g| host.hub.here(g) && g.loaded && !g.dead)
+                .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &players))
+                .filter(|g| host.hub.here(g) && g.loaded && !g.body.death.dead)
                 .map(|g| MoveWho::Guest(g.conn))
                 .collect()
         });
@@ -857,20 +876,29 @@ impl crate::game::ServerGame<'_> {
             }
             MoveWho::Guest(conn) => {
                 let host = self.server.lan.as_ref()?;
-                let g = host.hub.guests.iter().find(|g| g.conn == conn)?;
-                if g.dead || g.game_mode == 3 {
+                let players = crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
+                let g = sunrise_sim::lan::GuestRead::of(
+                    host.hub.guests.iter().find(|g| g.conn == conn)?,
+                    &players,
+                )?;
+                if g.body.death.dead || g.game_mode == 3 {
                     return None;
                 }
-                let p = g.position;
+                let p = g.position();
                 Some(Body {
                     bounds: g.dimensions().bounds(Vec3::new(p[0], p[1], p[2])),
                     position: Vec3::new(p[0], p[1], p[2]),
-                    on_ground: g.on_ground,
+                    on_ground: g.body.body.on_ground(),
                     step_height: steps.guests.get(&conn).copied().unwrap_or(0.6),
                     piston_reaction: PushReaction::PushPull,
                     supported: g
-                        .motion
-                        .as_ref()
+                        .body
+                        .body
+                        .motion()
                         .is_some_and(|m| pos.is_some() && m.ground.supporting_block == pos),
                 })
             }
@@ -1038,9 +1066,14 @@ impl crate::game::ServerGame<'_> {
             MoveWho::Guest(conn) => {
                 let time = self.level_data.game_time;
                 let host = self.server.lan.as_mut()?;
+                let mut players = crate::game::server_side::players::ServerPlayers::new(
+                    &mut self.server.players,
+                    &mut lp.common.pl,
+                    &mut lp.pl,
+                );
                 host.hub
                     .guests
-                    .motion_mut(conn)?
+                    .motion_mut(conn, &mut players)?
                     .piston
                     .limit(movement, || Ok::<i64, ()>(time))
                     .ok()
@@ -1070,16 +1103,20 @@ impl crate::game::ServerGame<'_> {
                 }
                 u32::try_from(self.own_entity_id(lp)).ok()
             }
-            MoveWho::Guest(conn) => self.server.lan.as_mut().and_then(|host| {
-                host.hub.update_guest(conn, |g| {
-                    for (slot, delta) in g.position.iter_mut().zip(movement.components()) {
-                        *slot += delta;
-                    }
-                    if let Some(m) = g.motion.as_deref_mut() {
-                        m.position = m.position.add_vector(movement);
-                    }
-                    g.entity_id as u32
-                })
+            MoveWho::Guest(conn) => self.server.lan.as_ref().and_then(|host| {
+                let g = host.hub.guest(conn)?;
+                let mut players = crate::game::server_side::players::ServerPlayers::new(
+                    &mut self.server.players,
+                    &mut lp.common.pl,
+                    &mut lp.pl,
+                );
+                let mut body = players.body_parts(g.player)?;
+                let mut at = body.body.view().position();
+                for (slot, delta) in at.iter_mut().zip(movement.components()) {
+                    *slot += delta;
+                }
+                body.body.set_position(at);
+                Some(g.entity_id as u32)
             }),
             MoveWho::Entity(handle) => {
                 let id = with_entity_mut!(lp.common, handle, entity => {
@@ -1109,8 +1146,13 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             MoveWho::Guest(conn) => {
+                let mut players = crate::game::server_side::players::ServerPlayers::new(
+                    &mut self.server.players,
+                    &mut lp.common.pl,
+                    &mut lp.pl,
+                );
                 if let Some(host) = self.server.lan.as_mut()
-                    && let Some(motion) = host.hub.guests.motion_mut(conn)
+                    && let Some(motion) = host.hub.guests.motion_mut(conn, &mut players)
                 {
                     motion.velocity = piston_push::bounce_velocity(movement, motion.velocity);
                 }
@@ -1145,11 +1187,17 @@ impl crate::game::ServerGame<'_> {
                 let own = (lp.common.pl.riding == Some(mob.core.id))
                     .then(|| self.riding_player(lp))
                     .flatten();
+                let records = crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
                 let guests = self.server.lan.as_ref().into_iter().flat_map(|host| {
                     host.hub
                         .guests
                         .iter()
-                        .filter(|g| host.hub.here(g) && g.vehicle == Some(mob.core.id))
+                        .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
+                        .filter(|g| host.hub.here(g) && g.body.vehicle == Some(mob.core.id))
                 });
                 let mut players = guests
                     .map(|g| (g.entity_id as u32, Target::Guest(g.conn)))
@@ -1550,6 +1598,11 @@ impl crate::game::ServerGame<'_> {
         let Some(bounds) = added.bounds() else {
             return write(self, lp);
         };
+        let records = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         let mut lift: Vec<_> = self
             .push_targets(lp)
             .filter_map(|target| {
@@ -1559,14 +1612,12 @@ impl crate::game::ServerGame<'_> {
                         (p.bounds(), p.entity_id as u32, None)
                     }
                     MoveWho::Guest(conn) if Some(conn) != lp.pl.lan_acting => {
-                        let g = self
-                            .server
-                            .lan
-                            .as_ref()?
-                            .hub
-                            .guest(conn)
-                            .filter(|g| !g.spectator())?;
-                        let [x, y, z] = g.position;
+                        let g = sunrise_sim::lan::GuestRead::of(
+                            self.server.lan.as_ref()?.hub.guest(conn)?,
+                            &records,
+                        )
+                        .filter(|g| !g.spectator())?;
+                        let [x, y, z] = g.position();
                         (
                             g.dimensions().bounds(Vec3::new(x, y, z)),
                             g.entity_id as u32,
@@ -1591,8 +1642,17 @@ impl crate::game::ServerGame<'_> {
             let body = match target {
                 MoveWho::Player => lp.common.pl.player.as_ref().unwrap().bounds(),
                 MoveWho::Guest(conn) => {
-                    let g = self.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
-                    let [x, y, z] = g.position;
+                    let records = crate::game::server_side::players::ServerPlayersRef::new(
+                        &self.server.players,
+                        &lp.common.pl,
+                        &lp.pl,
+                    );
+                    let g = sunrise_sim::lan::GuestRead::of(
+                        self.server.lan.as_ref().unwrap().hub.guest(conn).unwrap(),
+                        &records,
+                    )
+                    .expect(NO_RECORD);
+                    let [x, y, z] = g.position();
                     g.dimensions().bounds(Vec3::new(x, y, z))
                 }
                 MoveWho::Entity(handle) => {
@@ -1600,44 +1660,47 @@ impl crate::game::ServerGame<'_> {
                 }
             };
             let dy = 1.0 + added.collide(Axis::Y, body.move_by(Vec3::new(0.0, 1.0, 0.0)), -1.0);
-            let (from, motion_y) = match target {
+            let from = match target {
                 MoveWho::Player => {
                     let p = lp.common.pl.player.as_mut().unwrap();
                     let from = p.position;
                     p.position.y += dy;
-                    (from, None)
+                    from
                 }
-                MoveWho::Guest(conn) => self
-                    .server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .update_guest(conn, |g| {
-                        let [x, y, z] = g.position;
-                        g.position[1] += dy;
-                        let motion_y = g.motion.as_mut().map(|m| {
-                            let y = m.position.y;
-                            m.position.y += dy;
-                            y
-                        });
-                        (Vec3::new(x, y, z), motion_y)
-                    })
-                    .unwrap(),
+                MoveWho::Guest(conn) => {
+                    let key = self
+                        .server
+                        .lan
+                        .as_ref()
+                        .unwrap()
+                        .hub
+                        .guest(conn)
+                        .unwrap()
+                        .player;
+                    let mut players = crate::game::server_side::players::ServerPlayers::new(
+                        &mut self.server.players,
+                        &mut lp.common.pl,
+                        &mut lp.pl,
+                    );
+                    let mut body = players.body_parts(key).expect(NO_RECORD);
+                    let [x, y, z] = body.body.view().position();
+                    body.body.set_position([x, y + dy, z]);
+                    Vec3::new(x, y, z)
+                }
                 MoveWho::Entity(handle) => with_entity_mut!(lp.common, handle, entity => {
                     let pos = entity.position_mut();
                     let from = *pos;
                     pos.y += dy;
-                    (from, None)
+                    from
                 }),
             };
             let to = [from.x, from.y + dy, from.z];
-            *moved = Some((from, to, motion_y));
+            *moved = Some((from, to));
             self.entity_section_moved_id(lp, id);
         }
         if write(self, lp) {
             for (_, id, _, moved) in lift {
-                if let Some((from, to, _)) = moved {
+                if let Some((from, to)) = moved {
                     self.common
                         .entity_section_entered(id, from.components(), to);
                 }
@@ -1645,7 +1708,7 @@ impl crate::game::ServerGame<'_> {
             return true;
         }
         for (target, id, join, moved) in lift.into_iter().rev() {
-            let Some((from, _, motion_y)) = moved else {
+            let Some((from, _)) = moved else {
                 continue;
             };
             let Some(target) = self.resolve_push_target(
@@ -1661,17 +1724,25 @@ impl crate::game::ServerGame<'_> {
             match target {
                 MoveWho::Player => lp.common.pl.player.as_mut().unwrap().position = from,
                 MoveWho::Guest(conn) => {
-                    self.server
+                    let key = self
+                        .server
                         .lan
-                        .as_mut()
+                        .as_ref()
                         .unwrap()
                         .hub
-                        .update_guest(conn, |g| {
-                            g.position = from.components();
-                            if let (Some(m), Some(y)) = (&mut g.motion, motion_y) {
-                                m.position.y = y;
-                            }
-                        });
+                        .guest(conn)
+                        .unwrap()
+                        .player;
+                    let mut players = crate::game::server_side::players::ServerPlayers::new(
+                        &mut self.server.players,
+                        &mut lp.common.pl,
+                        &mut lp.pl,
+                    );
+                    players
+                        .body_parts(key)
+                        .expect(NO_RECORD)
+                        .body
+                        .set_position(from.components());
                 }
                 MoveWho::Entity(handle) => with_entity_mut!(lp.common, handle, entity => {
                     *entity.position_mut() = from;

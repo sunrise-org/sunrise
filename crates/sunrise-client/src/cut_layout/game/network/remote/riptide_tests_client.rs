@@ -72,10 +72,7 @@ fn riptide_ground_release_keeps_launch_velocity() {
                                     g.sender = PlayerSender::new(tx.clone(), Arc::default());
                                     g.load_timeout = 0;
                                     g.permission = 4;
-                                    g.position = start.components();
-                                    g.on_ground = grounded;
                                     g.rests_on_ground = grounded;
-                                    g.motion = None;
                                 })
                                 .unwrap();
                                 let key = server
@@ -87,8 +84,11 @@ fn riptide_ground_release_keeps_launch_velocity() {
                                     .guest(OWNER)
                                     .unwrap()
                                     .player;
-                                server.server.players.get_mut(key).unwrap().common.inventory[0] =
-                                    Some(stack.clone());
+                                let record = server.server.players.get_mut(key).unwrap();
+                                let mut parts = record.body_parts();
+                                parts.body.set_position(start.components());
+                                parts.body.set_on_ground(grounded);
+                                record.common.inventory[0] = Some(stack.clone());
                                 server
                                     .as_player(lp, OWNER, |game, lp| {
                                         assert!(
@@ -123,17 +123,13 @@ fn riptide_ground_release_keeps_launch_velocity() {
                                 };
                                 assert_eq!(body.position.y, y_after_lift);
                                 assert!(!body.ground.on_ground);
-                                let guest = server
-                                    .server
-                                    .lan
-                                    .as_ref()
-                                    .unwrap()
-                                    .hub
-                                    .guest(OWNER)
-                                    .unwrap();
-                                assert_eq!(guest.position, body.position.components());
-                                assert_eq!(guest.motion.as_ref().unwrap().velocity, body.velocity);
-                                assert!(!guest.on_ground && !guest.rests_on_ground);
+                                let host = server.server.lan.as_ref().unwrap();
+                                let guest = host.hub.guest(OWNER).unwrap();
+                                let guest_body =
+                                    server.server.players.get(key).unwrap().body_view().body;
+                                assert_eq!(guest_body.position(), body.position.components());
+                                assert_eq!(guest_body.motion().unwrap().velocity, body.velocity);
+                                assert!(!guest_body.on_ground() && !guest.rests_on_ground);
 
                                 for tick in 0..2 {
                                     let z_before =
@@ -156,16 +152,10 @@ fn riptide_ground_release_keeps_launch_velocity() {
                                     if tick == 0 && !roof {
                                         assert_eq!(body.position.z, START.z + 3.0);
                                     }
-                                    let guest = server
-                                        .server
-                                        .lan
-                                        .as_ref()
-                                        .unwrap()
-                                        .hub
-                                        .guest(OWNER)
-                                        .unwrap();
-                                    assert_eq!(guest.position, body.position.components());
-                                    assert_eq!(guest.on_ground, body.ground.on_ground);
+                                    let guest_body =
+                                        server.server.players.get(key).unwrap().body_view().body;
+                                    assert_eq!(guest_body.position(), body.position.components());
+                                    assert_eq!(guest_body.on_ground(), body.ground.on_ground);
                                 }
                             }
 

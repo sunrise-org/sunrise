@@ -1,5 +1,7 @@
 use super::*;
+use crate::game::server_side::players::ServerPlayers;
 use sunrise_core::position::BlockPos;
+use sunrise_sim::lan::PlayerBodies as _;
 
 impl crate::game::ServerGame<'_> {
     /// `Player.canGlide`: not flying, airborne, not riding, no levitation, and
@@ -9,8 +11,8 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
     ) -> Option<bool> {
-        let g = self.server.lan.as_ref()?.hub.guest(conn)?;
-        if g.abilities.flying || g.on_ground || g.vehicle.is_some() {
+        let g = self.command_guest_read(lp, conn)?;
+        if g.abilities.flying || g.body.body.on_ground() || g.body.vehicle.is_some() {
             return Some(false);
         }
         self.as_player(lp, conn, |game, lp| {
@@ -28,31 +30,39 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         fell: f64,
     ) {
-        let Some(creative) = self.server.lan.as_mut().and_then(|host| {
-            host.hub
-                .update_guest(conn, |g| {
-                    if !g.fall_flying {
-                        if let Some(m) = g.motion.as_mut() {
-                            m.fall_fly_ticks = 0;
-                        }
-                        return None;
-                    }
-                    let creative = g.creative();
-                    if let Some(m) = g.motion.as_mut()
-                        && fell > -0.5
-                        && m.fall_distance > 1.0
-                    {
-                        m.fall_distance = 1.0;
-                    }
-                    Some(creative)
-                })
-                .flatten()
-        }) else {
+        let Some((key, creative)) = self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|host| host.hub.guest(conn))
+            .map(|g| (g.player, g.creative()))
+        else {
             return;
         };
+        {
+            let mut players =
+                ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+            let Some(mut body) = players.body_parts(key) else {
+                return;
+            };
+            if !body.body.view().fall_flying() {
+                if let Some(m) = body.body.motion_mut() {
+                    m.fall_fly_ticks = 0;
+                }
+                return;
+            }
+            if let Some(m) = body.body.motion_mut()
+                && fell > -0.5
+                && m.fall_distance > 1.0
+            {
+                m.fall_distance = 1.0;
+            }
+        }
         if self.guest_can_glide(lp, conn) != Some(true) {
-            if let Some(host) = self.server.lan.as_mut() {
-                let _ = host.hub.update_guest(conn, |g| g.fall_flying = false);
+            let mut players =
+                ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+            if let Some(mut body) = players.body_parts(key) {
+                body.body.set_fall_flying(false);
             }
             return;
         }
@@ -90,13 +100,14 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         let y = (at[1] + f64::from(body.eye_height)).floor() as i32;
         let [xs, zs] = eye_columns(at, body);
-        let guest = self
-            .server
-            .lan
-            .as_ref()
-            .and_then(|host| host.hub.guest(conn));
+        let guest = self.command_guest_read(lp, conn);
         let spared = |x: i32, z: i32| {
-            guest.is_some_and(|g| g.collision_exclusions.spares(BlockPos::new(x, y, z)))
+            guest.is_some_and(|g| {
+                g.body
+                    .presence
+                    .collision_exclusions
+                    .spares(BlockPos::new(x, y, z))
+            })
         };
         let in_block = xs.into_iter().any(|x| {
             zs.clone().any(|z| {
@@ -143,15 +154,10 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
     ) {
-        let Some(g) = self
-            .server
-            .lan
-            .as_ref()
-            .and_then(|host| host.hub.guest(conn))
-        else {
+        let Some(g) = self.command_guest_read(lp, conn) else {
             return;
         };
-        let start = !g.fall_flying && self.guest_can_glide(lp, conn) == Some(true);
+        let start = !g.body.body.fall_flying() && self.guest_can_glide(lp, conn) == Some(true);
         let in_liquid = self
             .as_player(lp, conn, |_game, lp| {
                 lp.common
@@ -163,10 +169,15 @@ impl crate::game::ServerGame<'_> {
             .unwrap_or(true);
         let mut changed = None;
         if let Some(host) = self.server.lan.as_mut() {
+            let mut players =
+                ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
             let _ = host.hub.update_guest(conn, |g| {
+                let Some(mut body) = players.body_parts(g.player) else {
+                    return;
+                };
                 let gliding = start && !in_liquid;
-                if g.fall_flying != gliding {
-                    g.fall_flying = gliding;
+                if body.body.view().fall_flying() != gliding {
+                    body.body.set_fall_flying(gliding);
                     changed = Some((g.uuid, g.name.clone(), gliding));
                 } else if !gliding {
                     g.sent_shared ^= -128;
@@ -215,3 +226,5 @@ impl crate::game::ServerGame<'_> {
         }
     }
 }
+
+use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;

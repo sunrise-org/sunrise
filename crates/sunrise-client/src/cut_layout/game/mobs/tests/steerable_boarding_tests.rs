@@ -92,11 +92,8 @@ fn scene(
         guest
     };
     let mut guest = make_guest(CONN, PLAYER, "BoardingPlayer", [0.5, 100.0, 0.5]);
-    let guest_rider = (passenger == Passenger::Guest).then(|| {
-        let mut rider = make_guest(CONN + 1, OTHER_PLAYER, "SeatedPlayer", [at.x, at.y, at.z]);
-        rider.vehicle = Some(VEHICLE);
-        rider
-    });
+    let guest_rider = (passenger == Passenger::Guest)
+        .then(|| make_guest(CONN + 1, OTHER_PLAYER, "SeatedPlayer", [at.x, at.y, at.z]));
     // PlayerInput and Interact agree about secondary use. Interact's handling
     // of stale PlayerInput is a different packet-parity problem.
     for packet in [
@@ -132,7 +129,9 @@ fn scene(
     )
     .unwrap();
     {
-        let common = &mut server.players.get_mut(guest.player).unwrap().common;
+        let record = server.players.get_mut(guest.player).unwrap();
+        record.body_parts().seed([0.5, 100.0, 0.5]);
+        let common = &mut record.common;
         common.inventory[common.selected] = held.map(|item| ItemStack::new(item, 1));
     }
     if let Some(rider) = guest_rider.as_mut() {
@@ -147,6 +146,9 @@ fn scene(
             },
         )
         .unwrap();
+        let mut body = server.players.get_mut(rider.player).unwrap().body_parts();
+        body.seed([at.x, at.y, at.z]);
+        *body.vehicle = Some(VEHICLE);
     }
     let guests = &mut server.lan.as_mut().unwrap().hub.guests;
     guests.clear();
@@ -175,13 +177,11 @@ fn scene(
         })
         .collect::<Vec<_>>();
     seats.sort_unstable();
-    let held = {
-        let common = &game.server.players.get(guest.player).unwrap().common;
-        common.inventory[common.selected]
-            .as_ref()
-            .map_or(0, |stack| stack.count)
-    };
-    json!({"seats": seats, "riding": guest.vehicle == Some(VEHICLE),
+    let record = game.server.players.get(guest.player).unwrap();
+    let held = record.common.inventory[record.common.selected]
+        .as_ref()
+        .map_or(0, |stack| stack.count);
+    json!({"seats": seats, "riding": record.body_view().vehicle == Some(VEHICLE),
            "held": held,
            "saddled": game.mob_object(&lp.common, VEHICLE).unwrap().saddle_item().is_some()})
 }

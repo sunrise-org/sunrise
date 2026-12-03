@@ -146,29 +146,33 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         let host = self.server.lan.as_ref()?;
-        let g = host.hub.guests.iter().find(|g| {
-            g.placed
-                && !g.dead
+        let (g, record) = host.hub.guests.iter().find_map(|g| {
+            let record = self
+                .server
+                .players
+                .get(g.player)
+                .expect("a guest outside any turn has its record at rest");
+            let view = record.body_view();
+            (g.placed
+                && !view.death.dead
                 && g.uuid == uuid
                 && g.dimension == lp.common.lv.dim().id()
-                && g.vehicle.is_none()
-                && !g.spectator()
+                && view.vehicle.is_none()
+                && !g.spectator())
+            .then_some((g, record))
         })?;
-        let mut body = g.motion.as_deref()?.clone();
-        body.position = Vec3::new(g.position[0], g.position[1], g.position[2]);
-        body.ground.on_ground = g.on_ground;
-        body.yaw = g.yaw;
-        body.pitch = g.pitch;
-        body.sprinting = g.sprinting;
+        let view = record.body_view();
+        let mut body = view.body.motion()?.clone();
+        let [x, y, z] = view.body.position();
+        body.position = Vec3::new(x, y, z);
+        body.ground.on_ground = view.body.on_ground();
+        body.yaw = view.yaw;
+        body.pitch = view.pitch;
+        body.sprinting = view.body.sprinting();
         body.may_fly = g.creative();
         body.flying = g.abilities.flying;
         body.flying_speed = g.abilities.flying_speed;
-        body.fall_flying = g.fall_flying;
-        let record = self
-            .server
-            .players
-            .get(g.player)
-            .expect("a guest outside any turn has its record at rest");
+        body.fall_flying = view.body.fall_flying();
         let items = record.view().items;
         body.glider = glide_wear::gliding_slots(
             self.common.res.items(),
@@ -289,15 +293,13 @@ mod tests {
                     .unwrap();
                 lp.common.lv.world.set(1, 63, 1, stone).unwrap();
                 let mut guest = guest(1);
-                guest.position = [1.5, 64.0, 1.5];
-                guest.on_ground = true;
                 guest.loaded = true;
-                guest.motion = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(1.5, 64.0, 1.5),
-                )));
                 let uuid = guest.uuid;
                 crate::game::server_side::native_guest_turn_tests::list_guest(game, guest);
+                let body = PlayerMotion::new(game.motion, Vec3::new(1.5, 64.0, 1.5));
+                crate::game::server_side::native_guest_turn_tests::give_guest_body(
+                    game, 1, body, true,
+                );
                 let host = game.server.lan.as_ref().unwrap();
                 game.server
                     .players
@@ -325,16 +327,14 @@ mod tests {
 
                 game.as_player(lp, 1, |_game, lp| lp.common.pl.using = None)
                     .unwrap();
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .update_guest(1, |guest| {
-                        guest.position[1] = 80.0;
-                        guest.on_ground = false;
-                    })
-                    .unwrap();
+                crate::game::server_side::native_guest_turn_tests::with_guest_body(
+                    game,
+                    1,
+                    |parts| {
+                        parts.body.set_position([1.5, 80.0, 1.5]);
+                        parts.body.set_on_ground(false);
+                    },
+                );
                 let jump =
                     |game: &mut crate::game::ServerGame<'_>,
                      lp: &mut crate::game::server_side::ServerTurn| {
@@ -354,8 +354,9 @@ mod tests {
                 let glide = jump(game, lp);
                 assert_eq!(fall.velocity[2], 0.0);
                 assert!(glide.velocity[2] > 0.0 && glide.velocity[1] > fall.velocity[1]);
-                let live = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-                assert!(!live.motion.as_ref().unwrap().fall_flying);
+                let host = game.server.lan.as_ref().unwrap();
+                let live = game.server.players.by_conn(host, 1).unwrap().body_view();
+                assert!(!live.body.motion().unwrap().fall_flying);
             });
         });
     }
@@ -401,14 +402,14 @@ mod tests {
                         lp.common.lv.world.set(1, 63, 1, magma).unwrap();
                         let at = Vec3::new(1.5, 64.0, 1.5);
                         let mut guest = guest(1);
-                        guest.position = [at.x, at.y, at.z];
-                        guest.on_ground = true;
                         guest.loaded = true;
                         let mut body = PlayerMotion::new(game.motion, at);
                         body.entity_id = guest.entity_id;
-                        guest.motion = Some(Box::new(body));
                         let uuid = guest.uuid;
                         crate::game::server_side::native_guest_turn_tests::list_guest(game, guest);
+                        crate::game::server_side::native_guest_turn_tests::give_guest_body(
+                            game, 1, body, true,
+                        );
                         let player = game.player(lp, uuid).unwrap();
                         game.damage_hooks = DamageHooks {
                             post: Some(|_, _, _| HITS.with(|hits| hits.set(hits.get() + 1))),
@@ -476,15 +477,13 @@ mod tests {
                     .streaming
                     .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
                 let mut guest = guest(1);
-                guest.position = [1.5, 64.0, 1.5];
-                guest.on_ground = false;
                 guest.loaded = true;
-                guest.motion = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(1.5, 64.0, 1.5),
-                )));
                 let uuid = guest.uuid;
                 crate::game::server_side::native_guest_turn_tests::list_guest(game, guest);
+                let body = PlayerMotion::new(game.motion, Vec3::new(1.5, 64.0, 1.5));
+                crate::game::server_side::native_guest_turn_tests::give_guest_body(
+                    game, 1, body, false,
+                );
                 let player = game.player(lp, uuid).unwrap();
 
                 let plain = game

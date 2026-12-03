@@ -399,6 +399,7 @@ impl crate::game::ServerGame<'_> {
                         randomization: 0,
                         except: None,
                     },
+                    lp,
                 );
             }
             let sound = if crit {
@@ -612,18 +613,21 @@ impl crate::game::ServerGame<'_> {
         // the offset is the one from the player to the particle.
         let origin = from.unwrap_or(at);
         let spread = [at[0] - origin[0], 0.0, at[2] - origin[2]];
-        self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-            dimension: lp.common.lv.dim().id(),
-            particle: sunrise_sim::lan::server_effects::ServerParticle::simple(
-                sunrise_level::particle_options::ParticleType::SweepAttack,
-            ),
-            at,
-            spread,
-            speed: [0.0; 3],
-            count: 0,
-            randomization: 0,
-            except: None,
-        });
+        self.server_send_particles(
+            sunrise_sim::lan::server_effects::ServerQueuedParticle {
+                dimension: lp.common.lv.dim().id(),
+                particle: sunrise_sim::lan::server_effects::ServerParticle::simple(
+                    sunrise_level::particle_options::ParticleType::SweepAttack,
+                ),
+                at,
+                spread,
+                speed: [0.0; 3],
+                count: 0,
+                randomization: 0,
+                except: None,
+            },
+            lp,
+        );
     }
 }
 

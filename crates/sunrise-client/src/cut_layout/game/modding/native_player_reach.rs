@@ -51,13 +51,22 @@ mod tests {
                 // it: give one, as a joined player's record keeps.
                 let body =
                     sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(3.0, 64.0, 5.0));
-                game.server
+                let holder = game
+                    .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
-                    .update_guest(12, |guest| guest.motion = Some(Box::new(body)))
-                    .unwrap();
+                    .guest(12)
+                    .unwrap()
+                    .player;
+                game.server
+                    .players
+                    .get_mut(holder)
+                    .unwrap()
+                    .body_parts()
+                    .body
+                    .install(|_| Box::new(body));
                 let player = game.player(lp, 12).unwrap();
                 let reach = |game: &sunrise_gameplay::game::ServerGame<'_>,
                              lp: &sunrise_gameplay::game::server_side::ServerTurn,
@@ -184,6 +193,12 @@ mod tests {
                     },
                 )
                 .unwrap();
+                game.server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .body_parts()
+                    .seed([0.0, 64.0, 0.0]);
                 let mut guest = Guest::new(
                     key,
                     Joined {

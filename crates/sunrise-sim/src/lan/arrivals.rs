@@ -413,22 +413,29 @@ pub fn check_freeze(hub: &Hub, i: usize, now: Instant) -> Result<(), &'static st
 
 /// Why the connected player `uuid` cannot be exported now, or the index of its
 /// guest. A held player is not exportable: it has no state of its own yet.
-pub fn check_exportable(hub: &Hub, uuid: u128) -> Result<usize, &'static str> {
+pub fn check_exportable(
+    hub: &Hub,
+    uuid: u128,
+    players: &impl super::PlayerBodies,
+) -> Result<usize, &'static str> {
     let Some(i) = hub.guests.iter().position(|g| g.uuid == uuid) else {
         return Err("that player is not connected to this server");
     };
     let g = &hub.guests[i];
+    let body = players
+        .body_view(g.player)
+        .expect(super::player_parts::NO_RECORD);
     if g.held {
         Err("that player is held: it has not been handed over yet")
     } else if !g.placed {
         Err("that player has not finished joining")
     } else if !g.left_reason.is_empty() {
         Err("that player is leaving")
-    } else if g.vehicle.is_some() {
+    } else if body.vehicle.is_some() {
         Err("that player is riding")
     } else if g.sleeping {
         Err("that player is asleep")
-    } else if g.dead {
+    } else if body.death.dead {
         Err("that player is dead")
     } else {
         Ok(i)
@@ -456,7 +463,7 @@ pub fn export_record(
     i: usize,
     freeze: bool,
     records: Records,
-    players: &mut impl super::PlayerRecords,
+    players: &mut impl super::PlayerBodies,
 ) -> Result<serde_json::Value, String> {
     use sunrise_core::nbt::{Limits, NamedTag, write_named};
     if let Some(h) = &hub.guests[i].handover {
@@ -464,11 +471,15 @@ pub fn export_record(
     }
     let id = freeze.then(new_handover_id).transpose()?;
     let g = &hub.guests[i];
+    let body = players
+        .body_view(g.player)
+        .expect(super::player_parts::NO_RECORD);
     let tag = super::playerdata::player_tag_with_context(
         g,
         players
             .view(g.player)
             .expect(super::player_parts::NO_RECORD),
+        body,
         &hub.encoder.items,
         hub.attachment_codec_context.as_ref(),
     );
@@ -480,9 +491,9 @@ pub fn export_record(
         Limits::saved(),
     )
     .map_err(|e| e.to_string())?;
-    let velocity = g
-        .motion
-        .as_ref()
+    let velocity = body
+        .body
+        .motion()
         .map_or([0.0; 3], |m| [m.velocity.x, m.velocity.y, m.velocity.z]);
     let record = serde_json::json!({
         "version": RECORD_VERSION,
@@ -491,8 +502,8 @@ pub fn export_record(
         "uuid": sunrise_protocol::crypto::uuid_string(g.uuid),
         "name": g.name,
         "dimension": g.dimension,
-        "position": g.position,
-        "rotation": [g.yaw, g.pitch],
+        "position": body.body.position(),
+        "rotation": [body.yaw, body.pitch],
         "velocity": velocity,
         "game_mode": g.game_mode,
         "player": super::base64(&bytes),
@@ -818,7 +829,7 @@ pub fn confirm_args(hub: &Hub, args: &str) -> Result<(u128, u128), String> {
 pub fn release_request(
     hub: &mut Hub,
     args: &str,
-    slab: &mut (impl super::PlayerSlab + super::PlayerRecords),
+    slab: &mut (impl super::PlayerSlab + super::PlayerBodies),
 ) -> serde_json::Value {
     let mut parts = args.split_whitespace();
     let Some(uuid) = parts.next().and_then(parse_uuid) else {
@@ -853,7 +864,7 @@ pub fn release_request(
             Err(why) => error(why),
         };
     }
-    match hub.handover_of(uuid, id) {
+    match hub.handover_of(uuid, id, slab) {
         Ok(i) => {
             hub.guests.update(i, |g| g.handover = None);
             serde_json::json!({ "ok": true, "released": "abort" })
@@ -870,7 +881,7 @@ mod tests;
 #[cfg(test)]
 mod hub_tests {
     use crate::lan::{
-        Joined, Lan, NetConfig, Out, PlayerSender, TestSlab,
+        Joined, Lan, NetConfig, Out, PlayerBodies, PlayerSender, TestSlab,
         chunks::ChunkEncoder,
         data,
         guest::Guest,
@@ -973,7 +984,7 @@ mod hub_tests {
         fn guest(&mut self, conn: u32, uuid: u128, name: &str) -> (Guest, Receiver<Out>) {
             let (tx, rx) = channel();
             let mut g = Guest::new(
-                self.slab.alloc(),
+                self.slab.alloc_at([0.5, 64.0, 0.5]),
                 Joined {
                     conn,
                     uuid,
@@ -1023,16 +1034,66 @@ mod hub_tests {
             super::export_record(&mut self.hub, index, freeze, records, &mut self.slab)
         }
 
+        fn exportable(&self, uuid: u128) -> Result<usize, &'static str> {
+            super::check_exportable(&self.hub, uuid, &self.slab)
+        }
+
         /// The record a guest's items are in.
         fn record(&mut self, index: usize) -> &mut crate::lan::TestRecord {
             let key = self.hub.guests[index].player;
             self.slab.record_mut(key).unwrap()
         }
 
+        /// The body state of the guest at `index`.
+        fn body(&mut self, index: usize) -> crate::lan::BodyParts<'_> {
+            let key = self.hub.guests[index].player;
+            self.slab.body_parts(key).unwrap()
+        }
+
+        /// The body state of `guest`, read.
+        fn body_of(&self, guest: &Guest) -> crate::lan::BodyPartsRef<'_> {
+            self.slab.body_view(guest.player).unwrap()
+        }
+
+        /// Installs and settles a fresh body for the guest at `index`, as the loader builds one.
+        fn build_body(
+            &mut self,
+            index: usize,
+            resources: &crate::motion::MotionResources,
+        ) -> &mut crate::motion::PlayerMotion {
+            let entity_id = self.hub.guests[index].entity_id;
+            let mut parts = self.body(index);
+            let [x, y, z] = parts.view().body.position();
+            let at = sunrise_core::geometry::Vec3::new(x, y, z);
+            parts.body.install(|_| {
+                let mut body = crate::motion::PlayerMotion::new(resources, at);
+                body.entity_id = entity_id;
+                body.random = sunrise_core::random::EntityRandom::own(crate::mobs::entity_random(
+                    entity_id as u32,
+                    at,
+                ));
+                Box::new(body)
+            });
+            parts.body.settle(crate::lan::HealthApply::Always);
+            parts
+                .body
+                .into_motion_mut()
+                .expect("the body was installed")
+        }
+
+        fn position(&self, index: usize) -> [f64; 3] {
+            self.body_of(&self.hub.guests[index]).body.position()
+        }
+
         /// The compound a save would write for `guest`.
         fn tag_of(&self, guest: &Guest) -> sunrise_core::nbt::Tag {
             let record = self.slab.record(guest.player).unwrap();
-            crate::lan::playerdata::player_tag(guest, record.view(), &Default::default())
+            crate::lan::playerdata::player_tag(
+                guest,
+                record.view(),
+                record.body_view(),
+                &Default::default(),
+            )
         }
     }
 
@@ -1378,9 +1439,9 @@ mod hub_tests {
             .unwrap();
         login_starts(&mut hub, 2);
         place(&mut hub, 2);
-        let before = hub.guests.update(0, |g| {
+        let before = hub.position(0);
+        hub.guests.update(0, |g| {
             g.unacknowledged = 3;
-            let before = g.position;
             g.inbox.push_back(crate::lan::guest::InboxItem::uncredited(
                 Serverbound::MovePlayerPos(MovePlayerPos {
                     x: before[0] + 40.0,
@@ -1394,15 +1455,14 @@ mod hub_tests {
                     chunks_per_tick: 12.0,
                 }),
             ));
-            before
         });
         let mut world = crate::world::World::new(sunrise_world::registry::BlockStateId(0), 0);
         let border = crate::worldborder::WorldBorder::default();
         let mut next = 100;
         let mut ctx = tick_context(&mut world, &border, &mut next);
-        hub.hub.drain_packets(&mut ctx, &hub.slab);
+        hub.hub.drain_packets(&mut ctx, &mut hub.slab);
         let g = &hub.guests[0];
-        assert_eq!(g.position, before, "a held player does not move");
+        assert_eq!(hub.position(0), before, "a held player does not move");
         assert_eq!(g.unacknowledged, 2, "its acknowledgement was handled");
         assert_eq!(g.chunks_per_tick, 12.0);
     }
@@ -1786,11 +1846,14 @@ mod hub_tests {
         let mut hub = hub();
         let (mut g, _rx) = hub.guest(5, UUID_N, "Alex");
         g.placed = true;
-        g.position = [10.5, 70.0, -3.25];
-        g.yaw = 90.0;
-        g.pitch = 15.0;
-        g.health = 14.0;
-        g.food = 12;
+        {
+            let mut body = hub.slab.body_parts(g.player).unwrap();
+            body.body.set_position([10.5, 70.0, -3.25]);
+            *body.yaw = 90.0;
+            *body.pitch = 15.0;
+            body.body.set_health(14.0);
+            body.body.set_food(12, 5.0);
+        }
         g.xp_level = 7;
         g.game_mode = 1;
         g.abilities.update_for_mode(g.game_mode);
@@ -1818,7 +1881,7 @@ mod hub_tests {
     #[test]
     fn a_player_who_cannot_be_exported_is_refused_with_the_reason() {
         let mut hub = hub();
-        let expect = |hub: &Rig| super::check_exportable(hub, UUID_N);
+        let expect = |hub: &Rig| hub.exportable(UUID_N);
         assert_eq!(
             expect(&hub),
             Err("that player is not connected to this server")
@@ -1831,15 +1894,9 @@ mod hub_tests {
             hub.guests.update(0, |g| g.placed = value);
         }
         assert_eq!(expect(&hub), Ok(0));
-        {
-            let value = Some(77);
-            hub.guests.update(0, |g| g.vehicle = value);
-        }
+        *hub.body(0).vehicle = Some(77);
         assert_eq!(expect(&hub), Err("that player is riding"));
-        {
-            let value = None;
-            hub.guests.update(0, |g| g.vehicle = value);
-        }
+        *hub.body(0).vehicle = None;
         {
             let value = true;
             hub.guests.update(0, |g| g.sleeping = value);
@@ -1849,15 +1906,9 @@ mod hub_tests {
             let value = false;
             hub.guests.update(0, |g| g.sleeping = value);
         }
-        {
-            let value = true;
-            hub.guests.update(0, |g| g.dead = value);
-        }
+        hub.body(0).death.dead = true;
         assert_eq!(expect(&hub), Err("that player is dead"));
-        {
-            let value = false;
-            hub.guests.update(0, |g| g.dead = value);
-        }
+        hub.body(0).death.dead = false;
         {
             let value = false;
             hub.guests.update(0, |g| g.placed = value);
@@ -1932,7 +1983,7 @@ mod hub_tests {
             record["handover"].as_str(),
             Some(super::handover_text(handover.id).as_str())
         );
-        let before = hub.guests[i].position;
+        let before = hub.position(i);
         hub.guests.update(i, |g| {
             g.unacknowledged = 2;
             g.inbox.push_back(crate::lan::guest::InboxItem::uncredited(
@@ -1953,11 +2004,8 @@ mod hub_tests {
         let border = crate::worldborder::WorldBorder::default();
         let mut next = 100;
         let mut ctx = tick_context(&mut world, &border, &mut next);
-        hub.hub.drain_packets(&mut ctx, &hub.slab);
-        assert_eq!(
-            hub.guests[i].position, before,
-            "a frozen player does not move"
-        );
+        hub.hub.drain_packets(&mut ctx, &mut hub.slab);
+        assert_eq!(hub.position(i), before, "a frozen player does not move");
         assert_eq!(
             hub.guests[i].unacknowledged, 1,
             "its acknowledgement was handled"
@@ -1989,10 +2037,12 @@ mod hub_tests {
         let since = hub.guests[i].handover.as_ref().unwrap().since;
         hub.ticks += 50;
         {
-            let value = 3.0;
-            hub.guests.update(i, |g| g.health = value);
+            let mut body = hub.body(i);
+            body.body.set_health(3.0);
+            let mut at = body.view().body.position();
+            at[0] += 4.0;
+            body.body.set_position(at);
         }
-        hub.guests.update(i, |g| g.position[0] += 4.0);
         for freeze in [true, false] {
             let again = hub.export(i, freeze, Default::default()).unwrap();
             assert_eq!(
@@ -2027,7 +2077,7 @@ mod hub_tests {
         let mut next = 100;
         let mut ctx = tick_context(&mut world, &border, &mut next);
         for _ in 0..200 {
-            hub.hub.drain_packets(&mut ctx, &hub.slab);
+            hub.hub.drain_packets(&mut ctx, &mut hub.slab);
         }
         assert_eq!(hub.guests[i].above_ground_ticks, 0);
         assert!(hub.guests[i].left_reason.is_empty(), "not kicked");
@@ -2249,10 +2299,7 @@ mod hub_tests {
     #[test]
     fn a_player_who_died_while_frozen_cannot_be_released_as_moved() {
         let (mut hub, _seen, _mine, h) = frozen_with_a_watcher();
-        {
-            let value = true;
-            hub.guests.update(1, |g| g.dead = value);
-        }
+        hub.body(1).death.dead = true;
         let reply = hub.release(&format!("{UUID} {h} moved"));
         assert!(reply["error"].as_str().unwrap().contains("died"), "{reply}");
         assert_eq!(hub.guests.len(), 2);
@@ -2271,33 +2318,41 @@ mod hub_tests {
     #[test]
     fn the_world_is_loaded_around_the_players_placed_and_the_held_ones_only() {
         let mut hub = hub();
-        let overworld = |mut g: Guest, at: [f64; 3]| {
-            g.position = at;
+        let overworld = |hub: &mut Rig, g: Guest, at: [f64; 3]| {
+            hub.slab.body_parts(g.player).unwrap().body.set_position(at);
             g
         };
         // Placed in the level in place.
         let (mut placed, _a) = hub.guest(1, 1, "Placed");
         placed.placed = true;
-        hub.push(overworld(placed, [8.0, 64.0, 8.0]));
+        let placed = overworld(&mut hub, placed, [8.0, 64.0, 8.0]);
+        hub.push(placed);
         // Held: sent the level too, so the level must be loaded around it.
         let (mut held, _b) = hub.guest(2, 2, "Held");
         held.held = true;
-        hub.push(overworld(held, [100.5, 64.0, -3.0]));
+        let held = overworld(&mut hub, held, [100.5, 64.0, -3.0]);
+        hub.push(held);
         // Neither (still logging in): nothing to load for it.
         let (idle, _c) = hub.guest(3, 3, "Idle");
-        hub.push(overworld(idle, [500.0, 64.0, 500.0]));
+        let idle = overworld(&mut hub, idle, [500.0, 64.0, 500.0]);
+        hub.push(idle);
         // Placed in another level.
         let (mut elsewhere, _d) = hub.guest(4, 4, "Elsewhere");
         elsewhere.placed = true;
         elsewhere.dimension = "minecraft:the_nether".into();
-        hub.push(overworld(elsewhere, [900.0, 64.0, 900.0]));
+        let elsewhere = overworld(&mut hub, elsewhere, [900.0, 64.0, 900.0]);
+        hub.push(elsewhere);
         assert_eq!(
-            hub.loading_chunks(|_| true).collect::<Vec<_>>(),
+            hub.hub
+                .loading_chunks(|_| true, &hub.slab)
+                .collect::<Vec<_>>(),
             vec![(0, 0), (6, -1)]
         );
         // The caller can leave a player out (a spectator that may not load chunks).
         assert_eq!(
-            hub.loading_chunks(|g| g.name != "Held").collect::<Vec<_>>(),
+            hub.hub
+                .loading_chunks(|g| g.name != "Held", &hub.slab)
+                .collect::<Vec<_>>(),
             vec![(0, 0)]
         );
     }
@@ -2520,19 +2575,16 @@ mod hub_tests {
                 }
             });
             let record = source.export(i, true, Default::default()).unwrap();
-            hub.guests.update(1, |g| {
-                let at = g.position;
-                let body = g.build_motion(&motion, at);
-                let scale = Tag::List(vec![Tag::compound([
-                    ("id", string("minecraft:scale")),
-                    ("base", Tag::Double(0.5f64.to_bits())),
-                ])]);
-                body.apply_saved_attributes(Some(&scale));
-                if !add {
-                    body.write_effect_modifiers(Some(index), Some(0));
-                    g.effects.add(speed.clone());
-                }
-            });
+            let body = hub.build_body(1, &motion);
+            let scale = Tag::List(vec![Tag::compound([
+                ("id", string("minecraft:scale")),
+                ("base", Tag::Double(0.5f64.to_bits())),
+            ])]);
+            body.apply_saved_attributes(Some(&scale));
+            if !add {
+                body.write_effect_modifiers(Some(index), Some(0));
+                hub.guests.update(1, |g| g.effects.add(speed.clone()));
+            }
             let done = crate::lan::import::import_player(
                 &mut hub.hub,
                 motion.attributes(),
@@ -2543,9 +2595,11 @@ mod hub_tests {
             )
             .unwrap();
             let i = hub.imported_arrival(UUID_N, done.handover).unwrap();
+            let record = hub.slab.record(hub.guests[i].player).unwrap();
             playerdata::save_now(
                 &hub.guests[i],
-                hub.slab.record(hub.guests[i].player).unwrap().view(),
+                record.view(),
+                record.body_view(),
                 world.path(),
                 &crate::items::Items::default(),
             )
@@ -2595,16 +2649,15 @@ mod hub_tests {
         let motion = crate::test_fixtures::prepared_motion();
         let (record, mut hub, _seen, _mine) = held_in_a_second_hub();
         assert!(compound_of(&record).get("attributes").is_none());
-        let body = hub.guests.update(1, |g| {
-            let at = g.position;
-            let body = g.build_motion(&motion, at);
+        let body = {
+            let body = hub.build_body(1, &motion);
             body.apply_saved_attributes(Some(&Tag::List(vec![Tag::compound([
                 ("id", string("minecraft:scale")),
                 ("base", Tag::Double(0.5f64.to_bits())),
             ])])));
             assert_eq!(body.attribute("minecraft:scale").unwrap(), 0.5);
             std::ptr::from_ref(body)
-        });
+        };
         let done = crate::lan::import::import_player(
             &mut hub.hub,
             motion.attributes(),
@@ -2615,15 +2668,15 @@ mod hub_tests {
         )
         .unwrap();
         let i = hub.imported_arrival(UUID_N, done.handover).unwrap();
-        hub.guests.update(i, |g| {
-            let arrived = g.motion.as_deref_mut().unwrap();
-            assert_eq!(std::ptr::from_ref(arrived), body);
-            assert_eq!(arrived.attribute("minecraft:scale").unwrap(), 1.0);
-        });
+        let arrived = hub.body(i).body.into_motion_mut().unwrap();
+        assert_eq!(std::ptr::from_ref(arrived), body);
+        assert_eq!(arrived.attribute("minecraft:scale").unwrap(), 1.0);
         let world = tempfile::tempdir().unwrap();
+        let record = hub.slab.record(hub.guests[i].player).unwrap();
         playerdata::save_now(
             &hub.guests[i],
-            hub.slab.record(hub.guests[i].player).unwrap().view(),
+            record.view(),
+            record.body_view(),
             world.path(),
             &crate::items::Items::default(),
         )
@@ -2650,9 +2703,10 @@ mod hub_tests {
         assert!(g.placed && !g.held && g.handover.is_none());
         // The whole player: the compound a save would write is the same one.
         assert_eq!(hub.tag_of(g), source.tag_of(&source.guests[i]));
-        assert_eq!(g.position, [10.5, 70.0, -3.25]);
+        assert_eq!(hub.position(1), [10.5, 70.0, -3.25]);
         let selected = hub.slab.record(g.player).unwrap().selected;
-        assert_eq!((g.xp_level, g.food, g.game_mode, selected), (7, 12, 1, 3));
+        let food = hub.body_of(g).body.food();
+        assert_eq!((g.xp_level, food, g.game_mode, selected), (7, 12, 1, 3));
         // The player already there is told it has come, as for a login.
         let told = ids(&seen);
         assert!(told.contains(&id::SYSTEM_CHAT), "{told:?}");
@@ -2676,8 +2730,8 @@ mod hub_tests {
     fn a_part_that_is_not_asked_for_keeps_what_the_held_player_has() {
         let (record, mut hub, _seen, _mine) = held_in_a_second_hub();
         let before = (
-            hub.guests[1].position,
-            hub.guests[1].health,
+            hub.position(1),
+            hub.body_of(&hub.guests[1]).body.health(),
             hub.guests[1].xp_level,
             hub.guests[1].game_mode,
         );
@@ -2687,7 +2741,8 @@ mod hub_tests {
         assert_eq!(done.parts, vec!["inventory", "ender_chest"]);
         let g = &hub.guests[1];
         // Only the inventory came; the position, health, experience and mode are the held player's own.
-        assert_eq!((g.position, g.health, g.xp_level, g.game_mode), before);
+        let health = hub.body_of(g).body.health();
+        assert_eq!((hub.position(1), health, g.xp_level, g.game_mode), before);
         let record = hub.slab.record(g.player).unwrap();
         assert!(
             record.inventory[0].is_some(),
@@ -2786,7 +2841,7 @@ mod hub_tests {
         // Held in the pocket itself, it takes the position.
         hub.guests.update(1, |g| g.dimension = "test:pocket".into());
         import_player(&mut hub, UUID_N, &request).unwrap();
-        assert_eq!(hub.guests[1].position, [10.5, 70.0, -3.25]);
+        assert_eq!(hub.position(1), [10.5, 70.0, -3.25]);
         assert_eq!(hub.guests[1].dimension, "test:pocket");
     }
 
@@ -2860,7 +2915,12 @@ mod hub_tests {
         let g = &hub.guests[1];
         assert!(g.held && !g.placed && g.imported && g.arrival_announce);
         assert_eq!(
-            (g.xp_level, g.food, g.game_mode, g.position),
+            (
+                g.xp_level,
+                hub.body_of(g).body.food(),
+                g.game_mode,
+                hub.position(1)
+            ),
             (7, 12, 1, [10.5, 70.0, -3.25])
         );
         assert_eq!(
@@ -3218,18 +3278,18 @@ mod hub_tests {
     fn record_with_a_body() -> serde_json::Value {
         use sunrise_core::nbt::Tag;
         let (mut source, i) = exported_guest();
+        source.body(i).carry.loaded_body = Some(crate::lan::guest::SavedBody {
+            fire_ticks: 100,
+            air: 40,
+            fall_distance: 2.5,
+            velocity: [0.25, 0.0, -0.125],
+            food_exhaustion: 1.5,
+            food_tick_timer: 33,
+            ticks_frozen: 60,
+            invulnerable: false,
+            invulnerable_time: 0,
+        });
         source.guests.update(i, |g| {
-            g.loaded_body = Some(crate::lan::guest::SavedBody {
-                fire_ticks: 100,
-                air: 40,
-                fall_distance: 2.5,
-                velocity: [0.25, 0.0, -0.125],
-                food_exhaustion: 1.5,
-                food_tick_timer: 33,
-                ticks_frozen: 60,
-                invulnerable: false,
-                invulnerable_time: 0,
-            });
             let mut extra = Tag::Compound(Default::default());
             if let Tag::Compound(map) = &mut extra {
                 map.insert("SunriseTest".into(), Tag::Int(7));
@@ -3254,7 +3314,7 @@ mod hub_tests {
         let (mut hub, _seen, _mine) = held_for(&record);
         import_player(&mut hub, UUID_N, &serde_json::json!({ "record": record })).unwrap();
         let g = &hub.guests[1];
-        let body = g.loaded_body.unwrap();
+        let body = hub.body_of(g).carry.loaded_body.unwrap();
         assert_eq!(
             (body.air, body.fire_ticks, body.ticks_frozen),
             (40, 100, 60)
@@ -3288,17 +3348,11 @@ mod hub_tests {
             invulnerable: false,
             invulnerable_time: 0,
         };
-        {
-            let value = Some(mine);
-            hub.guests.update(1, |g| g.loaded_body = value);
-        }
-        {
-            let value = Some([1, 2, 3, 4]);
-            hub.guests.update(1, |g| g.saved_vehicle = value);
-        }
+        hub.body(1).carry.loaded_body = Some(mine);
+        hub.body(1).carry.saved_vehicle = Some([1, 2, 3, 4]);
         let request = serde_json::json!({ "record": record, "parts": ["health"], "place": false });
         import_player(&mut hub, UUID_N, &request).unwrap();
-        let body = hub.guests[1].loaded_body.unwrap();
+        let body = hub.body_of(&hub.guests[1]).carry.loaded_body.unwrap();
         assert_eq!(
             (body.air, body.fire_ticks, body.ticks_frozen),
             (40, 100, 60)
@@ -3309,23 +3363,30 @@ mod hub_tests {
             (0.0, [0.0; 3]),
             "not the position's"
         );
-        assert_eq!(hub.guests[1].saved_vehicle, Some([1, 2, 3, 4]));
+        assert_eq!(
+            hub.body_of(&hub.guests[1]).carry.saved_vehicle,
+            Some([1, 2, 3, 4])
+        );
     }
 
     /// Values no player can have are refused before the held player is touched.
     #[test]
     fn a_record_with_impossible_values_is_refused() {
-        let cases: [(&str, fn(&mut crate::lan::guest::Guest)); 7] = [
-            ("dead", |g| g.health = 0.0),
-            ("health not a number", |g| g.health = f32::NAN),
-            ("out of the world", |g| g.position = [4.0e7, 64.0, 0.0]),
-            ("height out of the world", |g| {
-                g.position = [0.0, 3.0e7, 0.0]
+        let cases: [(&str, fn(&mut crate::lan::BodyParts<'_>)); 7] = [
+            ("dead", |b| b.body.set_health(0.0)),
+            ("health not a number", |b| b.body.set_health(f32::NAN)),
+            ("out of the world", |b| {
+                b.body.set_position([4.0e7, 64.0, 0.0])
             }),
-            ("rotation not a number", |g| g.yaw = f32::INFINITY),
-            ("health past max_health's 1024", |g| g.health = 2000.0),
-            ("food exhaustion past 40", |g| {
-                g.loaded_body = Some(crate::lan::guest::SavedBody {
+            ("height out of the world", |b| {
+                b.body.set_position([0.0, 3.0e7, 0.0])
+            }),
+            ("rotation not a number", |b| *b.yaw = f32::INFINITY),
+            ("health past max_health's 1024", |b| {
+                b.body.set_health(2000.0)
+            }),
+            ("food exhaustion past 40", |b| {
+                b.carry.loaded_body = Some(crate::lan::guest::SavedBody {
                     fire_ticks: -20,
                     air: 300,
                     fall_distance: 0.0,
@@ -3340,7 +3401,7 @@ mod hub_tests {
         ];
         for (what, spoil) in cases {
             let (mut source, i) = exported_guest();
-            source.guests.update(i, spoil);
+            spoil(&mut source.body(i));
             let record = source.export(i, true, Default::default()).unwrap();
             let (_, mut hub, seen, _mine) = held_in_a_second_hub();
             let before = hub.tag_of(&hub.guests[1]);
@@ -3359,14 +3420,14 @@ mod hub_tests {
     #[test]
     fn a_record_past_vanillas_health_imports_where_the_bounds_are_widened() {
         let (mut source, i) = exported_guest();
-        source.guests.update(i, |g| g.health = 5000.0);
+        source.body(i).body.set_health(5000.0);
         let record = source.export(i, true, Default::default()).unwrap();
         let request = serde_json::json!({ "record": record });
         let (_, mut hub, _seen, _mine) = held_in_a_second_hub();
         assert!(import_player(&mut hub, UUID_N, &request).is_err());
         let (_, mut hub, _seen, _mine) = held_in_a_second_hub();
         import_player_with(&mut hub, 1e6, UUID_N, &request, None).unwrap();
-        assert_eq!(hub.guests[1].health, 5000.0);
+        assert_eq!(hub.body_of(&hub.guests[1]).body.health(), 5000.0);
     }
 
     /// The record must be a hand-over's, and the held player takes one hand-over's record.
@@ -3489,15 +3550,20 @@ mod hub_tests {
         at: [f64; 3],
         center: Option<(i32, i32)>,
     ) -> (serde_json::Value, Rig, Receiver<Out>) {
-        held_with_a_record_of(|g| g.position = at, center)
+        held_with_a_record_of(|_, body| body.body.set_position(at), center)
     }
 
     fn held_with_a_record_of(
-        source_player: impl FnOnce(&mut Guest),
+        source_player: impl FnOnce(&mut Guest, &mut crate::lan::BodyParts<'_>),
         center: Option<(i32, i32)>,
     ) -> (serde_json::Value, Rig, Receiver<Out>) {
         let (mut source, i) = exported_guest();
-        source.guests.update(i, source_player);
+        {
+            let Rig { hub, slab } = &mut source;
+            let key = hub.guests[i].player;
+            let mut body = slab.body_parts(key).unwrap();
+            hub.guests.update(i, |g| source_player(g, &mut body));
+        }
         let record = source.export(i, true, Default::default()).unwrap();
         let mut hub = hub();
         assert_eq!(
@@ -3598,8 +3664,8 @@ mod hub_tests {
         let _ = world.chunks.take_send_ready();
         // Chunk (7, 0) after: x 120.5 is block 120, chunk 7.
         let (record, mut hub, mine) = held_with_a_record_of(
-            |g| {
-                g.position = [120.5, 64.0, 8.5];
+            |g, body| {
+                body.body.set_position([120.5, 64.0, 8.5]);
                 g.dimension = dimension.into();
             },
             Some((0, 0)),
@@ -3689,9 +3755,9 @@ mod hub_tests {
     #[test]
     fn a_named_position_is_refused_for_a_record_with_a_vehicle_to_restore() {
         let (record, mut hub, _mine) = held_with_a_record_of(
-            |g| {
-                g.position = [10.5, 70.0, -3.25];
-                g.saved_vehicle = Some([1, 2, 3, 4]);
+            |_, body| {
+                body.body.set_position([10.5, 70.0, -3.25]);
+                body.carry.saved_vehicle = Some([1, 2, 3, 4]);
             },
             Some((0, 0)),
         );
@@ -3703,8 +3769,11 @@ mod hub_tests {
         assert!(!hub.guests[0].imported);
         let plain = serde_json::json!({ "record": record, "place": false });
         import_player(&mut hub, UUID_N, &plain).unwrap();
-        assert_eq!(hub.guests[0].position, [10.5, 70.0, -3.25]);
-        assert_eq!(hub.guests[0].saved_vehicle, Some([1, 2, 3, 4]));
+        assert_eq!(hub.position(0), [10.5, 70.0, -3.25]);
+        assert_eq!(
+            hub.body_of(&hub.guests[0]).carry.saved_vehicle,
+            Some([1, 2, 3, 4])
+        );
     }
 
     #[test]
@@ -3742,10 +3811,14 @@ mod hub_tests {
         });
         let done = import_player(&mut hub, UUID_N, &request).unwrap();
         let g = &hub.guests[0];
-        assert_eq!(g.position, [300.5, 64.0, 300.5]);
-        assert_eq!(g.previous_position, [300.5, 64.0, 300.5]);
-        assert_eq!((g.yaw, g.pitch, g.head_yaw), (90.0, 20.0, 90.0));
-        assert!(!g.on_ground);
+        let body = hub.body_of(g);
+        assert_eq!(body.body.position(), [300.5, 64.0, 300.5]);
+        assert_eq!(body.presence.previous_position, [300.5, 64.0, 300.5]);
+        assert_eq!(
+            (body.yaw, body.pitch, body.presence.head_yaw),
+            (90.0, 20.0, 90.0)
+        );
+        assert!(!body.body.on_ground());
         // The chunk is the one of the request's position, not the record's.
         assert!(done.recentered);
         assert_eq!(g.center, Some((18, 18)));
@@ -3762,7 +3835,7 @@ mod hub_tests {
             &serde_json::json!({ "record": record, "place": false }),
         )
         .unwrap();
-        assert_eq!(hub.guests[0].position, [10.5, 70.0, -3.25]);
+        assert_eq!(hub.position(0), [10.5, 70.0, -3.25]);
         assert_eq!(position_sent(&mine).0, [10.5, 70.0, -3.25]);
     }
 
@@ -3780,11 +3853,8 @@ mod hub_tests {
             let request =
                 serde_json::json!({ "record": record, "place": false, "rotation": asked });
             import_player(&mut hub, UUID_N, &request).unwrap();
-            assert_eq!(
-                (hub.guests[0].yaw, hub.guests[0].pitch),
-                (yaw, pitch),
-                "{asked:?}"
-            );
+            let body = hub.body_of(&hub.guests[0]);
+            assert_eq!((body.yaw, body.pitch), (yaw, pitch), "{asked:?}");
         }
     }
 
@@ -3793,7 +3863,7 @@ mod hub_tests {
     fn a_place_that_is_not_one_is_refused_and_nothing_changes() {
         let (record, mut hub, mine) = held_with_a_record_at([10.5, 70.0, -3.25], Some((0, 0)));
         let before = hub.tag_of(&hub.guests[0]);
-        let place = hub.guests[0].position;
+        let place = hub.position(0);
         let with = |extra: serde_json::Value| {
             let mut r = serde_json::json!({ "record": record.clone(), "place": false });
             for (k, v) in extra.as_object().unwrap() {
@@ -3848,7 +3918,7 @@ mod hub_tests {
                 g.held && !g.imported,
                 "{what}: the player must still be held and not imported"
             );
-            assert_eq!(g.position, place, "{what}");
+            assert_eq!(hub.position(0), place, "{what}");
             assert_eq!(hub.tag_of(g), before, "{what}: nothing may change");
         }
         assert_eq!(
@@ -3883,7 +3953,7 @@ mod hub_tests {
             "velocity": [0.25, -0.0784, 12.0],
         });
         import_player(&mut hub, UUID_N, &request).unwrap();
-        let body = hub.guests[0].loaded_body.unwrap();
+        let body = hub.body_of(&hub.guests[0]).carry.loaded_body.unwrap();
         assert_eq!(body.velocity, [0.25, -0.0784, 0.0]);
         let alone = serde_json::json!({
             "record": record,

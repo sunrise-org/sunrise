@@ -11,15 +11,17 @@ use super::nether_portal::Plan;
 use super::respawn_anchor::RespawnConfig;
 use super::respawn_position::Respawn;
 use super::{Dim, Mob, lan::LanHost, minecarts};
+use crate::game::lan_crafting::NO_RECORD;
 use crate::game::server_side::levels::{EntryLeg, LevelGone, LevelId, Return};
-use crate::game::server_side::players::ServerPlayers;
-use crate::game::state_seam::{ActorInLevel, PlayerId, PlayerWrite, active_views};
+use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
+use crate::game::state_seam::{ActorInLevel, PlayerId, active_views};
 use std::ops::ControlFlow;
 use sunrise_core::{geometry::Vec3, position::BlockPos};
 use sunrise_gameplay_common::game::end_state::GatewayJob;
 use sunrise_gameplay_common::game::entity_memory::OffLevel;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::join_seq::JoinSeq;
+use sunrise_sim::lan::PlayerBodies as _;
 use sunrise_sim::nether_portal::PLAYER_DELAY;
 use sunrise_sim::{lan::hub::TickCtx, world_spawn::PlayerSpawnFinder};
 
@@ -367,6 +369,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let level = lp.common.lv.dim().id();
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let moved: Vec<(u32, Vec3)> = self
             .server
             .server_trips
@@ -374,7 +377,8 @@ impl crate::game::ServerGame<'_> {
             .filter(|t| t.hold && t.dim == lp.common.lv.dim())
             .filter_map(|t| {
                 let g = host.hub.guests.iter().find(|g| g.conn == t.conn)?;
-                let at = Vec3::new(g.position[0], g.position[1], g.position[2]);
+                let [x, y, z] = players.body_view(g.player)?.body.position();
+                let at = Vec3::new(x, y, z);
                 (g.dimension == level && at != t.target).then_some((t.conn, at))
             })
             .collect();
@@ -456,11 +460,17 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let conns: Vec<u32> = host
             .hub
             .guests
             .iter()
-            .filter(|g| host.hub.here(g) && g.loaded && !g.dead && !g.spectator())
+            .filter(|g| {
+                host.hub.here(g)
+                    && g.loaded
+                    && players.body_view(g.player).is_some_and(|b| !b.death.dead)
+                    && !g.spectator()
+            })
             .map(|g| g.conn)
             .collect();
         for conn in conns {
@@ -524,7 +534,12 @@ impl crate::game::ServerGame<'_> {
         let Some(g) = self.server.lan.as_ref().map(|host| &host.hub.guests[gi]) else {
             return false;
         };
-        let at = Vec3::new(g.position[0], g.position[1], g.position[2]);
+        let [x, y, z] = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+            .body_view(g.player)
+            .expect(NO_RECORD)
+            .body
+            .position();
+        let at = Vec3::new(x, y, z);
         let seen_credits = g.seen_credits;
         let actor = if name == "end_portal" {
             LevelId::loaded(lp, self, lp.common.lv.dim()).map(|level| ActorInLevel {
@@ -791,19 +806,22 @@ impl crate::game::ServerGame<'_> {
         let Some(g) = host.hub.guest(conn) else {
             return;
         };
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let state = players.body_view(g.player).expect(NO_RECORD);
+        let [x, y, z] = state.body.position();
         let (at, invulnerable, sleeping, riding, seen_credits) = (
-            Vec3::new(g.position[0], g.position[1], g.position[2]),
+            Vec3::new(x, y, z),
             g.creative(),
             g.sleeping,
-            g.vehicle.is_some(),
+            state.vehicle.is_some(),
             g.seen_credits,
         );
         // `LivingEntity.canUsePortal` (#943): alive, not a passenger — its vehicle
         // goes through and carries it (`carry_riders_through_portals`) — and
         // not asleep. `handlePortal` and `setAsInsidePortal` both ask it this tick.
-        let usable = g
-            .motion
-            .as_deref()
+        let usable = state
+            .body
+            .motion()
             .is_some_and(|p| self.common.can_use_portal_of(p, riding, sleeping));
         // Entity.checkInsideBlocks: the Nether portal blocks the box is in.
         let inside = usable.then(|| self.nether_portal_inside(lp, at)).flatten();
@@ -935,12 +953,15 @@ impl crate::game::ServerGame<'_> {
             let Some(host) = self.server.lan.as_ref() else {
                 return;
             };
+            let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
             let riders: Vec<u32> = host
                 .hub
                 .guests
                 .iter()
                 .filter(|g| {
-                    g.vehicle
+                    players
+                        .body_view(g.player)
+                        .and_then(|b| b.vehicle)
                         .is_some_and(|mount| self.vehicle_tree_contains_mount(lp, vehicle, mount))
                         && !self.has_pending_travel(g.conn)
                 })
@@ -965,15 +986,19 @@ impl crate::game::ServerGame<'_> {
             // point out of the End).
             let (target, plan) = (plan.dim, (!plan.end).then_some(plan));
             for conn in riders {
+                let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
                 if !self
                     .server
                     .lan
                     .as_ref()
                     .and_then(|h| h.hub.guest(conn))
                     .is_some_and(|g| {
-                        g.vehicle.is_some_and(|mount| {
-                            self.vehicle_tree_contains_mount(lp, vehicle, mount)
-                        })
+                        players
+                            .body_view(g.player)
+                            .and_then(|b| b.vehicle)
+                            .is_some_and(|mount| {
+                                self.vehicle_tree_contains_mount(lp, vehicle, mount)
+                            })
                     })
                 {
                     continue;
@@ -1046,13 +1071,16 @@ impl crate::game::ServerGame<'_> {
         let Some(g) = host.hub.guest(conn) else {
             return;
         };
-        let from = Vec3::new(g.position[0], g.position[1], g.position[2]);
-        let yaw = g.yaw;
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let state = players.body_view(g.player).expect(NO_RECORD);
+        let [x, y, z] = state.body.position();
+        let from = Vec3::new(x, y, z);
+        let yaw = state.yaw;
         // The vehicle the player rides travels with it: the player is its
         // passenger, and the vehicle is recreated in the other dimension,
         // where they ride it again (`Entity.teleportCrossDimension`). It
         // keeps its entity id, so the ride is never broken.
-        let direct_vehicle = g.vehicle;
+        let direct_vehicle = state.vehicle;
         let vehicle = direct_vehicle.filter(|id| {
             self.common
                 .mob_object(&lp.common, *id)
@@ -1408,10 +1436,13 @@ impl crate::game::ServerGame<'_> {
                 SpawnAction::EndExit => {
                     // EndPortalBlock returns DO_NOTHING; ServerPlayer.teleport sees only this
                     // resolved transition, including when the saved block was missing.
+                    let players =
+                        ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
                     if self.server.lan.as_ref().is_some_and(|host| {
-                        host.hub
-                            .guest(trip.conn)
-                            .is_some_and(|g| host.hub.here(g) && !g.dead)
+                        host.hub.guest(trip.conn).is_some_and(|g| {
+                            host.hub.here(g)
+                                && players.body_view(g.player).is_some_and(|b| !b.death.dead)
+                        })
                     }) && self.server_player_travel_allowed(
                         lp,
                         trip.conn,
@@ -1472,7 +1503,11 @@ impl crate::game::ServerGame<'_> {
         let at = [destination.x, destination.y, destination.z];
         // Relative.union(DELTA, ROTATION).
         if let Some(host) = self.server.lan.as_mut() {
-            host.hub.teleport_keeping_motion(i, at);
+            host.hub.teleport_keeping_motion(
+                i,
+                at,
+                &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
+            );
         }
         if let GatewayJob::Known { exact: true, .. } = job {
             return;
@@ -1557,7 +1592,10 @@ impl crate::game::ServerGame<'_> {
             else {
                 return;
             };
-            let source_yaw = player.guest.yaw;
+            let source_yaw = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+                .body_view(player.guest.player)
+                .expect(NO_RECORD)
+                .yaw;
             let (position, yaw) = if let Some(job) = trip.gateway {
                 match self.resolve_gateway(lp, job, trip.target) {
                     Ok(at) => (at, source_yaw),
@@ -1585,11 +1623,15 @@ impl crate::game::ServerGame<'_> {
                             self.place_portal_ticket(lp, level, Self::chunk_of(at));
                         }
                         if let Some(pitch) = tilted
-                            && let Some(host) = self.server.lan.as_mut()
+                            && let Some(key) =
+                                self.server.lan.as_ref().map(|h| h.hub.guests[slot].player)
                         {
-                            PlayerWrite::update(&mut host.hub.guests, slot, |view| {
-                                view.guest.pitch = pitch
-                            });
+                            let mut players = ServerPlayers::new(
+                                &mut self.server.players,
+                                &mut lp.common.pl,
+                                &mut lp.pl,
+                            );
+                            *players.body_parts(key).expect(NO_RECORD).pitch = pitch;
                         }
                         (at, turned.unwrap_or(source_yaw))
                     }
@@ -1650,17 +1692,29 @@ impl crate::game::ServerGame<'_> {
                     // The End exit uses the player's absolute respawn transition.
                     0
                 };
-                host.hub.land(slot, at, yaw, relatives);
+                host.hub.land(
+                    slot,
+                    at,
+                    yaw,
+                    relatives,
+                    &mut ServerPlayers::new(
+                        &mut self.server.players,
+                        &mut lp.common.pl,
+                        &mut lp.pl,
+                    ),
+                );
             } else {
-                PlayerWrite::update(&mut host.hub.guests, slot, |view| {
-                    let g = view.guest;
-                    g.yaw = yaw;
-                    if let Some(body) = g.motion.as_mut() {
-                        body.yaw = yaw;
-                        body.position = position;
-                    }
-                });
-                host.hub.teleport(slot, Some(at));
+                let mut players =
+                    ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+                let mut body = players
+                    .body_parts(host.hub.guests[slot].player)
+                    .expect(NO_RECORD);
+                *body.yaw = yaw;
+                if let Some(motion) = body.body.motion_mut() {
+                    motion.yaw = yaw;
+                    motion.position = position;
+                }
+                host.hub.teleport(slot, Some(at), &mut players);
             }
             self.tell_mods_changed_dimension(lp, trip.conn, trip.left, trip.dim);
         }
@@ -1911,9 +1965,13 @@ impl crate::game::ServerGame<'_> {
             }
             return;
         };
-        let guest = &host.hub.guests[i];
-        let [yaw, pitch] = t.rotation.unwrap_or([guest.yaw, guest.pitch]);
-        let origin = guest.position;
+        let key = host.hub.guests[i].player;
+        let (current_look, origin) = {
+            let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+            let view = players.body_view(key).expect(NO_RECORD);
+            ([view.yaw, view.pitch], view.body.position())
+        };
+        let [yaw, pitch] = t.rotation.unwrap_or(current_look);
         let cooldown = self
             .server
             .players
@@ -1939,7 +1997,9 @@ impl crate::game::ServerGame<'_> {
                 &ctx,
                 &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
             );
-            host.hub.guests.update(i, |g| g.vehicle = t.vehicle);
+            let mut players =
+                ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+            *players.body_parts(key).expect(NO_RECORD).vehicle = t.vehicle;
         }
         self.bind_player_attachments(lp, t.conn, false);
         if let Some(hold) = menu_hold {

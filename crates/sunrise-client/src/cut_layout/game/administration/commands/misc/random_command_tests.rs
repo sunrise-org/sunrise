@@ -129,6 +129,12 @@ pub(crate) fn server_with_guests<'a>(
                 2,
             );
             guest.placed = true;
+            game.server
+                .players
+                .get_mut(guest_key)
+                .unwrap()
+                .body_parts()
+                .seed([8.5, 200.0, 8.5]);
             guest.loaded = true;
             guest.permission = 2;
             game.server

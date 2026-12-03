@@ -256,6 +256,12 @@ fn failed_join_placement_does_not_populate_user_cache() {
                     },
                 )
                 .unwrap();
+                game.server
+                    .players
+                    .get_mut(guest.player)
+                    .unwrap()
+                    .body_parts()
+                    .seed([3.0, 64.0, 5.0]);
                 let lan = game.server.lan.as_mut().unwrap();
                 lan.hub.guests.push(guest, &mut game.server.players);
 

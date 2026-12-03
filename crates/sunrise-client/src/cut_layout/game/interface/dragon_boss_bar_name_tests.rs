@@ -88,9 +88,40 @@ fn the_dragon_boss_bar_takes_the_dragons_custom_name() {
                 Vec::new(),
                 None,
             );
+        for (at, position) in [[0.5, 128.0, 0.5], [100.0, 64.0, 100.0]]
+            .into_iter()
+            .enumerate()
+        {
+            let (conn, uuid, entity_id, name) = {
+                let g = &hub.guests[at];
+                (g.conn, g.uuid, g.entity_id, g.name.as_str().into())
+            };
+            let key = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn,
+                    uuid,
+                    entity_id,
+                    fake: false,
+                    name,
+                },
+            )
+            .unwrap();
+            sunrise_sim::lan::PlayerSlab::set_link(
+                &mut game.server.players,
+                key,
+                sunrise_sim::lan::GuestLink::Listed,
+            );
+            hub.guests.update(at, |g| g.player = key);
+            game.server
+                .players
+                .get_mut(key)
+                .unwrap()
+                .body_parts()
+                .seed(position);
+        }
         hub.guests.update(0, |guest| {
             guest.dimension = "minecraft:the_end".into();
-            guest.position = [0.5, 128.0, 0.5];
             guest.loaded = true;
         });
         game.server.lan = Some(sunrise_gameplay::game::lan::LanHost::for_test(hub));

@@ -697,9 +697,10 @@ impl<'g> ServerGame<'g> {
             PlayerRead::Acting { .. } if lp.common.lv.dim().key() == level.dimension() => {
                 (lp.common.pl.offhand.as_ref(), self.server_acting_sneak(lp))
             }
-            PlayerRead::Guest(guest) if guest.dimension == level.dimension_id() => {
-                (guest.player.items.offhand.as_ref(), guest.sneaking)
-            }
+            PlayerRead::Guest(guest) if guest.dimension == level.dimension_id() => (
+                guest.player.items.offhand.as_ref(),
+                guest.body.presence.sneaking,
+            ),
             _ => return None,
         };
         let blocking = !sneaking && offhand.is_some_and(|s| self.blocks_attacks(lp, s).is_some());

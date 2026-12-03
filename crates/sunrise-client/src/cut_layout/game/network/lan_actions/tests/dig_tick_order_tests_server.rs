@@ -87,10 +87,16 @@ fn advancement_criteria_straddle_the_player_body_even_with_entity_cancel() {
                         let mut player = guest(conn);
                         player.dimension = lp.common.lv.dim().id().into();
                         player.loaded = true;
-                        player.position = [5.5 + f64::from(conn), 64.0, 8.5];
                         crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(
                             game, player,
                         );
+                        let host = game.server.lan.as_ref().unwrap();
+                        game.server
+                            .players
+                            .by_conn_mut(host, conn)
+                            .unwrap()
+                            .body_parts()
+                            .seed([5.5 + f64::from(conn), 64.0, 8.5]);
                         game.as_player(lp, conn, |_g, lp| {
                             lp.common.pl.player.as_mut().unwrap().health.tick_count = ticks;
                             lp.common
@@ -180,10 +186,8 @@ fn player_tick_hooks_observe_advanced_dig_progress_and_skipped_body_still_ticks_
                             player.loaded = true;
                             let spec = conn == 3;
                             let x = if spec { 15 } else { 5 + conn as i32 };
-                            player.position = [f64::from(x) + 0.5, 64.0, 8.5];
                             if spec {
                                 player.game_mode = SPECTATOR;
-                                assert!(!game.guest_body_ticks(lp, &player));
                             }
                             let pos = [x, 63, 8];
                             lp.common
@@ -193,6 +197,19 @@ fn player_tick_hooks_observe_advanced_dig_progress_and_skipped_body_still_ticks_
                                 .unwrap();
                             crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(game, player);
                             let host = game.server.lan.as_ref().unwrap();
+                            game.server
+                                .players
+                                .by_conn_mut(host, conn)
+                                .unwrap()
+                                .body_parts()
+                                .seed([f64::from(x) + 0.5, 64.0, 8.5]);
+                            if spec {
+                                let guest = host.hub.guest(conn).unwrap();
+                                let read =
+                                    sunrise_sim::lan::GuestRead::of(guest, &game.server.players)
+                                        .unwrap();
+                                assert!(!game.guest_body_ticks(lp, read));
+                            }
                             let play = game.server.players.by_conn_mut(host, conn).unwrap();
                             if spec {
                                 play.server.destroy_delay = 5;
@@ -218,11 +235,13 @@ fn player_tick_hooks_observe_advanced_dig_progress_and_skipped_body_still_ticks_
                     let host = game.server.lan.as_ref().unwrap();
                     for (conn, count) in [(1, 11), (2, 11), (3, 11), (4, 10)] {
                         assert_eq!(
-                            host.hub
-                                .guest(conn)
+                            game.server
+                                .players
+                                .by_conn(host, conn)
                                 .unwrap()
-                                .motion
-                                .as_ref()
+                                .body_view()
+                                .body
+                                .motion()
                                 .unwrap()
                                 .health
                                 .tick_count,

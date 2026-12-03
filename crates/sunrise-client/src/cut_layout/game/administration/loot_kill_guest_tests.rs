@@ -143,6 +143,12 @@ fn game(
         );
         guest.placed = true;
         guest.loaded = true;
+        game.server
+            .players
+            .get_mut(guest_key)
+            .unwrap()
+            .body_parts()
+            .seed([22.5, 101.0, 9.5]);
         // Its own weapon: a diamond sword with Looting III.
         let mut sword = ItemStack::new("minecraft:diamond_sword", 1);
         sword.data_mut().enchantments = vec![("minecraft:looting".into(), 3)];
@@ -335,11 +341,10 @@ fn an_empty_handed_guest_is_the_killer_and_a_missing_one_is_not() {
             ([p.x, p.y, p.z], lp.common.lv.dim()),
             ([4.5, 100.0, 4.5], Dim::Overworld)
         );
-        let g = first.server.lan.as_ref().unwrap().hub.guest(2).unwrap();
         let record = first.server.players.get(guest_key).unwrap();
         assert_eq!(
             (
-                g.position,
+                record.body_view().body.position(),
                 record.common.selected,
                 record.common.inventory[0].is_none()
             ),

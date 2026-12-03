@@ -116,6 +116,12 @@ pub(crate) fn host(
         1,
     );
     guest.placed = true;
+    game.server
+        .players
+        .get_mut(guest_key)
+        .unwrap()
+        .body_parts()
+        .seed([12.5, 201.0, 4.5]);
     guest.loaded = true;
     game.server
         .lan

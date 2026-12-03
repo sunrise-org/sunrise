@@ -7,6 +7,7 @@
 //! (`attackVisualEffects`, `itemAttackInteraction`, `damageStatsAndHearts`,
 //! the exhaustion, and the hit's feedback) follows as the attacker again.
 use sunrise_core::geometry::{Aabb, Vec3};
+use sunrise_sim::lan::PlayerBodies as _;
 use {
     sunrise_game_data::text::Text, sunrise_sim::health::HurtSource, sunrise_sim::spear_sim::Kinetic,
 };
@@ -94,18 +95,22 @@ impl crate::game::ServerGame<'_> {
             return Vec::new();
         };
         let own_team = board.players_team(&attacker.name);
-        let own_vehicle = attacker.vehicle;
+        let players = &self.server.players;
+        let Some(own_vehicle) = players.body_view(attacker.player).map(|b| b.vehicle) else {
+            return Vec::new();
+        };
         host.hub
             .guests
             .iter()
+            .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, players))
             .filter(|g| {
                 g.conn != actor
                     && host.hub.here(g)
                     && g.placed
                     && g.loaded
-                    && !g.dead
+                    && !g.body.death.dead
                     && !g.spectator()
-                    && (own_vehicle.is_none() || g.vehicle != own_vehicle)
+                    && (own_vehicle.is_none() || g.body.vehicle != own_vehicle)
                     && self.player_may_harm(
                         attacker.entity_id,
                         g.entity_id,
@@ -113,14 +118,11 @@ impl crate::game::ServerGame<'_> {
                         board.players_team(&g.name),
                     )
             })
-            .map(|g| {
-                let [x, y, z] = g.known_movement;
-                StabPlayer {
-                    conn: g.conn,
-                    entity_id: g.entity_id,
-                    bounds: g.bounds(),
-                    movement: Vec3::new(x, y, z),
-                }
+            .map(|g| StabPlayer {
+                conn: g.conn,
+                entity_id: g.entity_id,
+                bounds: g.bounds(),
+                movement: g.body.known_movement,
             })
             .collect()
     }
@@ -249,7 +251,15 @@ impl crate::game::ServerGame<'_> {
         s: &PlayerStab,
     ) -> Option<Landed> {
         let host = self.server.lan.as_ref()?;
-        let g = host.hub.guest(s.victim).filter(|g| !g.dead)?;
+        let records = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
+        let g = host
+            .hub
+            .guest_read(s.victim, &records)
+            .filter(|g| !g.body.death.dead)?;
         let id = g.entity_id;
         let (attacker_id, attacker_name) = host
             .hub

@@ -38,15 +38,16 @@ fn a_respawn_writes_the_old_body_then_the_listener_adopts_the_fresh_one() {
     let border = crate::worldborder::WorldBorder::default();
     let ctx = respawn_ctx(&mut world, &mut next_entity, &border);
     let died_at = [40.5, 70.0, -12.5];
-    hub.guests.update(0, |g| {
-        g.place(died_at);
-        g.yaw = 90.0;
-    });
+    {
+        let mut body = parts_of(&hub, &mut slab, 0);
+        hub.guests.update(0, |g| g.place(&mut body, died_at));
+        *body.yaw = 90.0;
+    }
     let conn = hub.guests[0].conn;
     let old = PlayerBodyId::of(&hub.guests[0]);
     assert_eq!(hub.guests.listener_body(conn), Some(old));
 
-    hub.remove_player_for_respawn(0);
+    hub.remove_player_for_respawn(0, &mut slab);
     let fresh = PlayerBodyId::of(&hub.guests[0]);
     assert_ne!(fresh, old, "a respawn makes a new body");
     assert_eq!(hub.guests.resolve_body(old), BodyResolution::Retained);
@@ -59,7 +60,7 @@ fn a_respawn_writes_the_old_body_then_the_listener_adopts_the_fresh_one() {
     assert_eq!(hub.guests.listener_body(conn), Some(old));
     let held = hub.guests.retained_pose(old).unwrap();
     assert_eq!((held.position, held.yaw, held.pitch), (at, 30.0, 5.0));
-    assert_eq!(hub.guests[0].position, at);
+    assert_eq!(view_of(&hub, &slab, 0).body.position(), at);
     assert_eq!(
         hub.guests[0].awaiting_teleport.map(|(_, from)| from),
         Some(at)
@@ -81,7 +82,7 @@ fn a_roster_rebuild_between_removal_and_adoption_leaves_the_listener_on_the_old_
     let (mut hub, _rx, mut slab) = hub_with_a_guest();
     let conn = hub.guests[0].conn;
     let old = PlayerBodyId::of(&hub.guests[0]);
-    hub.remove_player_for_respawn(0);
+    hub.remove_player_for_respawn(0, &mut slab);
     hub.guests.reverse();
     hub.guests.swap(0, 0);
     assert_eq!(hub.guests.listener_body(conn), Some(old));

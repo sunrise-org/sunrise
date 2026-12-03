@@ -191,6 +191,12 @@ pub(crate) fn fixture(
             guest.load_timeout = 0;
             guest.last_action_tick = 7;
             game.server
+                .players
+                .get_mut(guest_key)
+                .unwrap()
+                .body_parts()
+                .seed([0.5, 80.0, 0.5]);
+            game.server
                 .lan
                 .as_mut()
                 .unwrap()
@@ -402,14 +408,22 @@ fn dead_guest_play_ping_is_transport_not_an_action() {
     let (mut server_fixture, receivers) = fixture(&mut resources);
     let game = server_fixture.game_mut();
     game.with_turn(|game, lp| {
-        game.server
+        let key = game
+            .server
             .lan
-            .as_mut()
+            .as_ref()
             .unwrap()
             .hub
-            .guests
-            .update_connection(1, |guest| guest.dead = true)
-            .unwrap();
+            .guest(1)
+            .unwrap()
+            .player;
+        game.server
+            .players
+            .get_mut(key)
+            .unwrap()
+            .body_parts()
+            .death
+            .dead = true;
         pass(game, lp, 1, S::PingRequest(status::Ping { time: i64::MIN }));
         let packets = output(&receivers[0]);
         assert!(matches!(packets.as_slice(), [C::PongResponse(p)] if p.time == i64::MIN));

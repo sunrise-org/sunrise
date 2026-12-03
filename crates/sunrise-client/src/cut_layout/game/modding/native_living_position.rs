@@ -397,6 +397,12 @@ pub(crate) mod tests {
                     },
                 )
                 .unwrap();
+                game.server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .body_parts()
+                    .seed([3.0, 64.0, 5.0]);
                 let mut guest = Guest::new(
                     key,
                     Joined {
@@ -418,7 +424,13 @@ pub(crate) mod tests {
                 guest.placed = true;
                 let motion =
                     sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(3.0, 64.0, 5.0));
-                guest.motion = Some(Box::new(motion));
+                game.server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .body_parts()
+                    .body
+                    .install(|_| Box::new(motion));
                 game.server
                     .lan
                     .as_mut()

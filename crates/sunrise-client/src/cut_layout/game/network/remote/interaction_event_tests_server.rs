@@ -1615,6 +1615,12 @@ pub(crate) fn setup_interaction_guest(
     );
     guest.placed = true;
     guest.game_mode = 1;
+    game.server
+        .players
+        .get_mut(key)
+        .unwrap()
+        .body_parts()
+        .seed([0.5, 64.0, 3.5]);
     let server = &mut game.server;
     server
         .lan

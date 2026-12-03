@@ -69,7 +69,7 @@ fn players_receive_another_players_initial_main_hand_and_changes() {
             false,
             &mut false,
             &mut None,
-            &slab,
+            &mut slab,
         );
         hub.track_entities(&mut ctx, None, &slab);
         assert_eq!(received(), expected);

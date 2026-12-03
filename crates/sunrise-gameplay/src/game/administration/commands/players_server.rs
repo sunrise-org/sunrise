@@ -83,13 +83,22 @@ impl crate::game::ServerGame<'_> {
             || s.delta.iter().any(Option::is_some);
         let here = lp.common.lv.dim().id();
         let in_place = lp.pl.lan_acting.filter(|_| lp.common.pl.player.is_some());
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         self.server
             .lan
             .iter()
             .flat_map(|h| h.hub.online_players())
             .filter(|g| self.native_command_player_available(lp, g))
             .filter(|g| !limited || g.dimension == here || Some(g.conn) == in_place)
-            .filter(|g| !alive_only || (!g.dead && g.health > 0.0))
+            .filter(|g| {
+                !alive_only
+                    || sunrise_sim::lan::GuestRead::of(g, &players)
+                        .is_some_and(|g| !g.body.death.dead && g.body.body.health() > 0.0)
+            })
             .map(|g| {
                 if Some(g.conn) == in_place {
                     Target::Player

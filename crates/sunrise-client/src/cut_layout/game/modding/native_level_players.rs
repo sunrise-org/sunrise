@@ -277,9 +277,14 @@ mod tests {
 
                 let host = game.server.lan.as_mut().unwrap();
                 let far = host.hub.guests.connection_index(13).unwrap();
-                host.hub
-                    .guests
-                    .update(far, |g| g.position = [900.0, 64.0, 0.0]);
+                let far_key = host.hub.guests[far].player;
+                game.server
+                    .players
+                    .get_mut(far_key)
+                    .unwrap()
+                    .body_parts()
+                    .body
+                    .set_position([900.0, 64.0, 0.0]);
                 for _ in 0..10 {
                     game.tick_lan(lp, false);
                 }
@@ -292,9 +297,14 @@ mod tests {
                 );
                 let host = game.server.lan.as_mut().unwrap();
                 let last = host.hub.guests.connection_index(12).unwrap();
-                host.hub
-                    .guests
-                    .update(last, |g| g.position = [900.0, 64.0, 0.0]);
+                let last_key = host.hub.guests[last].player;
+                game.server
+                    .players
+                    .get_mut(last_key)
+                    .unwrap()
+                    .body_parts()
+                    .body
+                    .set_position([900.0, 64.0, 0.0]);
                 for _ in 0..10 {
                     game.tick_lan(lp, false);
                 }

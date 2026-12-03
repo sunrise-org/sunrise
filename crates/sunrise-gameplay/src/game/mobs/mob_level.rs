@@ -16,6 +16,7 @@ impl crate::game::ServerGame<'_> {
                     item.core.position.y,
                     item.core.position.z,
                 ],
+                &self.server.players,
             );
         }
     }

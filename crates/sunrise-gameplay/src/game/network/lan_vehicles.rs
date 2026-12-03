@@ -9,7 +9,9 @@
 //! here with the rider's input (`ServerPlayer.getLastClientMoveIntent`).
 //! Sneaking gets out (`Player.rideTick`: `wantsToStopRiding`), and the client
 //! is teleported where the player lands (`ServerPlayer.dismountTo`).
+use super::lan_crafting::NO_RECORD;
 use super::{Dim, Keys, lan::LanHost};
+use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
 use sunrise_core::geometry::{Axis, Vec3};
 use sunrise_gameplay_common::game::minecarts::player_cart_seat;
 use sunrise_level::collisions::SceneCollisions;
@@ -17,6 +19,7 @@ use sunrise_protocol::{
     packets::play::{self, Clientbound as C},
     text::translatable,
 };
+use sunrise_sim::lan::PlayerBodies;
 use sunrise_sim::lan::hub::no_blocks_in;
 use sunrise_sim::mobs::equine;
 use sunrise_world::entity_move::MoverType;
@@ -80,11 +83,12 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let riders: Vec<(u32, u32, u128)> = self.server.lan.as_ref().map_or_else(Vec::new, |h| {
             h.hub
                 .guests
                 .iter()
-                .filter_map(|g| Some((g.vehicle?, g.conn, g.uuid)))
+                .filter_map(|g| Some((players.body_view(g.player)?.vehicle?, g.conn, g.uuid)))
                 .collect()
         });
         if riders.is_empty() && self.server.watched_vehicles.is_empty() {
@@ -159,10 +163,36 @@ impl crate::game::ServerGame<'_> {
 
     /// The vehicles the server's players ride: they move with their riders,
     /// not in `tick_boats` and `tick_carts`.
-    pub(in crate::game) fn guest_vehicles(&self) -> Vec<u32> {
+    pub(in crate::game) fn guest_vehicles(&self, players: &impl PlayerBodies) -> Vec<u32> {
         self.server.lan.as_ref().map_or_else(Vec::new, |h| {
-            h.hub.guests.iter().filter_map(|g| g.vehicle).collect()
+            h.hub
+                .guests
+                .iter()
+                .filter_map(|g| players.body_view(g.player)?.vehicle)
+                .collect()
         })
+    }
+
+    /// Seats guest `gi`'s body at `at`, keeping the place it left as its previous position.
+    fn seat_guest_body(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        gi: usize,
+        at: [f64; 3],
+        off_ground: bool,
+    ) {
+        let Some(host) = self.server.lan.as_ref() else {
+            return;
+        };
+        let key = host.hub.guests[gi].player;
+        let mut players =
+            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+        let mut body = players.body_parts(key).expect(NO_RECORD);
+        body.presence.previous_position = body.body.view().position();
+        body.body.set_position(at);
+        if off_ground {
+            body.body.set_on_ground(false);
+        }
     }
 
     /// Whether a server player other than the one acting rides `vehicle`.
@@ -171,11 +201,14 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         vehicle: u32,
     ) -> bool {
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         self.server.lan.as_ref().is_some_and(|h| {
-            h.hub
-                .guests
-                .iter()
-                .any(|g| Some(g.conn) != lp.pl.lan_acting && g.vehicle == Some(vehicle))
+            h.hub.guests.iter().any(|g| {
+                Some(g.conn) != lp.pl.lan_acting
+                    && players
+                        .body_view(g.player)
+                        .is_some_and(|b| b.vehicle == Some(vehicle))
+            })
         })
     }
 
@@ -189,7 +222,9 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let g = &host.hub.guests[gi];
-        let Some(vehicle) = g.vehicle.filter(|_| host.hub.here(g)) else {
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let state = players.body_view(g.player).expect(NO_RECORD);
+        let Some(vehicle) = state.vehicle.filter(|_| host.hub.here(g)) else {
             return;
         };
         if lp.common.lv.persist.removed_vehicles.contains_key(&vehicle) {
@@ -198,7 +233,10 @@ impl crate::game::ServerGame<'_> {
             self.as_player(lp, conn, |game, lp| game.stop_riding(lp));
             return;
         }
-        let (keys, dead) = (input_keys(g.input), g.dead || g.health <= 0.0);
+        let (keys, dead) = (
+            input_keys(g.input),
+            state.death.dead || state.body.health() <= 0.0,
+        );
         let boat = lp
             .common
             .lv
@@ -234,9 +272,11 @@ impl crate::game::ServerGame<'_> {
         // The vehicle is gone (broken, in another level) or the rider died:
         // its client drops it with the entity or the death screen.
         if dead || (boat.is_none() && !cart && !mount && !cushion && !seat) {
-            host.hub.guests.update(gi, |g| {
-                (g.vehicle, g.vehicle_good) = (None, None);
-            });
+            let key = host.hub.guests[gi].player;
+            let mut players =
+                ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+            let mut body = players.body_parts(key).expect(NO_RECORD);
+            host.hub.guests.update(gi, |g| g.stop_riding(&mut body));
             return;
         }
         let mut ejected = false;
@@ -313,13 +353,8 @@ impl crate::game::ServerGame<'_> {
             let p = lp.common.pl.player.as_ref()?.position;
             Some([p.x, p.y, p.z])
         });
-        if let Some(Some(at)) = seat
-            && let Some(host) = self.server.lan.as_mut()
-        {
-            host.hub.guests.update(gi, |g| {
-                g.previous_position = g.position;
-                g.position = at;
-            });
+        if let Some(Some(at)) = seat {
+            self.seat_guest_body(lp, gi, at, false);
         }
     }
 
@@ -338,7 +373,11 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let guest = &host.hub.guests[gi];
-        let Some(vehicle) = guest.vehicle.filter(|_| host.hub.here(guest)) else {
+        let riding = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+            .body_view(guest.player)
+            .expect(NO_RECORD)
+            .vehicle;
+        let Some(vehicle) = riding.filter(|_| host.hub.here(guest)) else {
             return;
         };
         let at = lp
@@ -379,7 +418,11 @@ impl crate::game::ServerGame<'_> {
         let Some(gi) = host.hub.guests.iter().position(|g| g.conn == conn) else {
             return;
         };
-        let Some(vehicle) = host.hub.guests[gi].vehicle else {
+        let Some(vehicle) = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+            .body_view(host.hub.guests[gi].player)
+            .expect(NO_RECORD)
+            .vehicle
+        else {
             return;
         };
         if before == Some(vehicle) {
@@ -425,12 +468,10 @@ impl crate::game::ServerGame<'_> {
             let Some(host) = self.server.lan.as_mut() else {
                 return;
             };
-            host.hub.guests.update(gi, |g| {
-                g.vehicle_good = Some([p.x, p.y, p.z]);
-                g.previous_position = g.position;
-                g.position = [seat.x, seat.y, seat.z];
-                g.on_ground = false;
-            });
+            host.hub
+                .guests
+                .update(gi, |g| g.vehicle_good = Some([p.x, p.y, p.z]));
+            self.seat_guest_body(lp, gi, [seat.x, seat.y, seat.z], true);
             return;
         }
         // An animal: the rider sits where `positionRider` puts it.
@@ -442,14 +483,8 @@ impl crate::game::ServerGame<'_> {
                 .as_ref()
                 .map(|p| [p.position.x, p.position.y, p.position.z])
         });
-        if let Some(Some(at)) = seat
-            && let Some(host) = self.server.lan.as_mut()
-        {
-            host.hub.guests.update(gi, |g| {
-                g.previous_position = g.position;
-                g.position = at;
-                g.on_ground = false;
-            });
+        if let Some(Some(at)) = seat {
+            self.seat_guest_body(lp, gi, at, true);
         }
     }
 
@@ -484,13 +519,21 @@ impl crate::game::ServerGame<'_> {
         }
         // Unlike MovePlayer, this checks for a resend even before the client has loaded,
         // and does not apply the packet's rotation while awaiting the teleport.
-        if host.hub.update_awaiting_teleport(gi) || !host.hub.guests[gi].client_loaded() {
+        let mut players =
+            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+        if host.hub.update_awaiting_teleport(gi, &mut players) {
+            return;
+        }
+        let state = players
+            .body_view(host.hub.guests[gi].player)
+            .expect(NO_RECORD);
+        if !host.hub.guests[gi].client_loaded(state) {
             return;
         }
         let g = &host.hub.guests[gi];
         let owner = host.hub.singleplayer_owner == Some(g.uuid);
         let allow_flight = host.hub.config.allow_flight;
-        let (vehicle, good) = (g.vehicle, g.vehicle_good);
+        let (vehicle, good) = (state.vehicle, g.vehicle_good);
         // Only the vehicle's controlling passenger moves it: the move of a
         // player in a boat's second seat is ignored (#11541).
         if vehicle.is_some_and(|v| !self.guest_controls_vehicle(lp, conn, v)) {
@@ -765,6 +808,7 @@ impl crate::game::ServerGame<'_> {
                             Vec3::new(at[0], at[1], at[2]),
                             count,
                             speed,
+                            lp,
                         );
                     }
                 }
@@ -831,13 +875,7 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .map_or(u32::MAX, |h| h.hub.guests[gi].entity_id as u32);
         let seat = self.server_boat_seat_of(lp, i, rider);
-        let Some(host) = self.server.lan.as_mut() else {
-            return;
-        };
-        host.hub.guests.update(gi, |g| {
-            g.previous_position = g.position;
-            g.position = [seat.x, seat.y, seat.z];
-        });
+        self.seat_guest_body(lp, gi, [seat.x, seat.y, seat.z], false);
     }
 
     /// `Entity.getControllingPassenger` of a vehicle a server player rides: its first
@@ -875,12 +913,13 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let vehicle = host
             .hub
             .guests
             .iter()
             .find(|g| g.conn == conn)
-            .and_then(|g| g.vehicle);
+            .and_then(|g| players.body_view(g.player)?.vehicle);
         let Some(vehicle) = vehicle.filter(|&v| self.guest_controls_vehicle(lp, conn, v)) else {
             return;
         };

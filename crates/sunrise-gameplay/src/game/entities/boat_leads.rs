@@ -74,6 +74,11 @@ impl ServerGame<'_> {
         match holder {
             Holder::Player => {
                 let want = player.or(self.common.level.player_uuid);
+                let records = crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
                 // A server's guest (single player's window included) first.
                 let guest = self.server.lan.as_ref().and_then(|host| {
                     let g =
@@ -83,18 +88,21 @@ impl ServerGame<'_> {
                     Some((host, g))
                 });
                 if let Some((host, g)) = guest {
-                    if !host.hub.here(g) || !g.loaded {
+                    let g = sunrise_sim::lan::GuestRead::of(g, &records)
+                        .expect(crate::game::lan_crafting::NO_RECORD);
+                    if !host.hub.here(&g) || !g.loaded {
                         return Held::Elsewhere;
                     }
-                    if g.dead || g.spectator() {
+                    if g.body.death.dead || g.spectator() {
                         return Held::Gone;
                     }
                     let bounds = g.bounds();
                     let (lo, hi) = (bounds.min_position(), bounds.max_position());
-                    let moved = g.known_movement;
+                    let moved = g.body.known_movement;
+                    let at = g.position();
                     return Held::At(
                         HolderState {
-                            position: Vec3::new(g.position[0], g.position[1], g.position[2]),
+                            position: Vec3::new(at[0], at[1], at[2]),
                             center: Vec3::new(
                                 (lo.x + hi.x) / 2.0,
                                 (lo.y + hi.y) / 2.0,
@@ -102,8 +110,8 @@ impl ServerGame<'_> {
                             ),
                             width: hi.x - lo.x,
                             height: hi.y - lo.y,
-                            yaw: g.yaw,
-                            velocity: Vec3::new(moved[0], moved[1], moved[2]),
+                            yaw: g.body.yaw,
+                            velocity: moved,
                         },
                         false,
                     );

@@ -2352,18 +2352,21 @@ impl crate::game::ServerGame<'_> {
                 f64::from(pos[1] + 1),
                 f64::from(pos[2]) + r.next_double(),
             ];
-            self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-                dimension: lp.common.lv.dim().id(),
-                particle: sunrise_sim::lan::server_effects::ServerParticle::simple(
-                    ParticleType::Splash,
-                ),
-                at,
-                spread: [0.0; 3],
-                speed: [1.0; 3],
-                count: 1,
-                randomization: 0,
-                except: None,
-            });
+            self.server_send_particles(
+                sunrise_sim::lan::server_effects::ServerQueuedParticle {
+                    dimension: lp.common.lv.dim().id(),
+                    particle: sunrise_sim::lan::server_effects::ServerParticle::simple(
+                        ParticleType::Splash,
+                    ),
+                    at,
+                    spread: [0.0; 3],
+                    speed: [1.0; 3],
+                    count: 1,
+                    randomization: 0,
+                    except: None,
+                },
+                lp,
+            );
         }
         self.server_play_sound("minecraft:item.bottle.empty", centre, 1.0, 1.0);
         self.post_block_game_event(lp, "minecraft:fluid_place", pos, None, None);

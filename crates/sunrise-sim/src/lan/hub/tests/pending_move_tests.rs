@@ -73,19 +73,33 @@ impl std::ops::DerefMut for Standing {
     }
 }
 
+impl Standing {
+    /// The position the guest's record holds.
+    pub(super) fn position(&self) -> [f64; 3] {
+        view_of(&self.hub, &self.slab, 0).body.position()
+    }
+
+    pub(super) fn resolve_move(&mut self, conn: u32, commit: bool) -> Option<CommittedMove> {
+        self.hub.resolve_move(conn, commit, &mut self.slab)
+    }
+}
+
 /// A hub at tick 10 whose guest 0 stands at `(0, 64, 0)`, entered its level at tick 0 and listens (or not).
 pub(super) fn standing(listened: bool, inbox: Vec<S>) -> Standing {
-    let (mut hub, _rx, slab) = hub_with_a_guest();
+    let (mut hub, _rx, mut slab) = hub_with_a_guest();
     hub.moves_listened = listened;
     // Long after the guest entered its level (tick 0): its first tick there is long past.
     hub.ticks = 10;
+    {
+        let mut body = parts_of(&hub, &mut slab, 0);
+        body.seed([0.0, 64.0, 0.0]);
+        *body.yaw = 0.0;
+        *body.pitch = 0.0;
+    }
     hub.guests.update(0, |g| {
         g.load_timeout = 0;
-        g.position = [0.0, 64.0, 0.0];
-        g.first_good = g.position;
-        g.yaw = 0.0;
-        g.pitch = 0.0;
-        g.last_reported = (g.position, [0.0, 0.0]);
+        g.first_good = [0.0, 64.0, 0.0];
+        g.last_reported = ([0.0, 64.0, 0.0], [0.0, 0.0]);
         g.ticks = 1;
         g.inbox.extend(inbox.into_iter().map(InboxItem::uncredited));
     });
@@ -93,7 +107,7 @@ pub(super) fn standing(listened: bool, inbox: Vec<S>) -> Standing {
 }
 
 pub(super) fn drain(hub: &mut Standing) -> Vec<HostEvent> {
-    with_input_context(|ctx| hub.hub.drain_packets(ctx, &hub.slab))
+    with_input_context(|ctx| hub.hub.drain_packets(ctx, &mut hub.slab))
 }
 
 pub(super) fn moves(events: &[HostEvent]) -> Vec<u32> {
@@ -111,8 +125,9 @@ pub(super) fn tick_end() -> S {
 }
 
 /// The guest's accepted look as `[yaw, pitch]`.
-fn look(hub: &Hub) -> [f32; 2] {
-    [hub.guests[0].yaw, hub.guests[0].pitch]
+fn look(hub: &Standing) -> [f32; 2] {
+    let body = view_of(&hub.hub, &hub.slab, 0);
+    [body.yaw, body.pitch]
 }
 
 #[test]
@@ -132,7 +147,7 @@ fn loading_blocks_movement_and_attacks_until_the_load_timeout_expires() {
             accepted
         );
         assert_eq!(
-            hub.guests[0].position,
+            hub.position(),
             [if accepted { 1.0 } else { 0.0 }, 64.0, 0.0]
         );
         assert!(!hub.guests[0].loaded);
@@ -211,7 +226,7 @@ fn the_end_of_the_client_tick_and_the_next_report_keep_their_order_behind_a_held
         !g.disconnect_pending,
         "the tick end was read before the report, so it is not a second position in one client tick"
     );
-    assert_eq!(g.position, [0.5, 64.0, 0.0]);
+    assert_eq!(hub.position(), [0.5, 64.0, 0.0]);
     let second = hub.pending_move_report(conn).unwrap();
     assert_eq!(
         (second.from, second.to),
@@ -227,7 +242,11 @@ fn a_veto_drops_the_report_and_corrects_the_client() {
     let counter = hub.guests[0].teleport_counter;
     hub.resolve_move(conn, false);
     let g = &hub.guests[0];
-    assert_eq!(g.position, [0.0, 64.0, 0.0], "the report is not applied");
+    assert_eq!(
+        hub.position(),
+        [0.0, 64.0, 0.0],
+        "the report is not applied"
+    );
     assert_eq!(
         g.teleport_counter,
         counter + 1,
@@ -268,7 +287,7 @@ fn with_no_listener_the_report_is_committed_in_place_and_nothing_is_held() {
     let events = drain(&mut hub);
     assert!(moves(&events).is_empty());
     let g = &hub.guests[0];
-    assert_eq!(g.position, [0.5, 64.0, 0.0]);
+    assert_eq!(hub.position(), [0.5, 64.0, 0.0]);
     assert!(g.pending_move.is_none());
     assert!(g.inbox.is_empty());
 }

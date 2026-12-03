@@ -1,7 +1,7 @@
 //! Entities that join a level between tracking passes (`ChunkMap.addEntity`): paired as they
 //! joined, before their first tick.
 use super::{Hub, entity_type, take_tracking, tracking_pass};
-use crate::lan::{entity::EntityState, guest::Guest};
+use crate::lan::{PlayerBodies, entity::EntityState, guest::Guest};
 
 impl Hub {
     /// Fresh entities that joined during the current tick before the tracking pass:
@@ -29,6 +29,7 @@ impl Hub {
         entity_attachments: Option<
             &crate::fast_hash::FxHashMap<u32, sunrise_mod_runtime::attachments::Attachments>,
         >,
+        players: &mut impl PlayerBodies,
     ) {
         if entities.is_empty() {
             return;
@@ -43,7 +44,7 @@ impl Hub {
             .collect();
         let (mut viewers, player_attachments) =
             self.guests
-                .tracking_viewers(watches, outs.iter_mut(), false);
+                .tracking_viewers(watches, outs.iter_mut(), false, &*players);
         let attachment_lookup = |e: &EntityState| {
             if e.kind == "minecraft:player" {
                 player_attachments.get(&e.id).map(|&(uuid, map)| {

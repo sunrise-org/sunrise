@@ -79,12 +79,10 @@ pub(crate) fn scene<'a>(
         )
         .unwrap();
         let mut guest = guest(1);
-        guest.position = [12.5, 110.0, 12.5];
         guest.placed = true;
         guest.loaded = true;
         guest.dimension = "minecraft:overworld".into();
         guest.game_mode = 0;
-        guest.on_ground = false;
         guest.load_timeout = 0;
         guest.player = sunrise_sim::lan::PlayerSlab::allocate(
             &mut g.server.players,
@@ -97,6 +95,12 @@ pub(crate) fn scene<'a>(
             },
         )
         .unwrap();
+        g.server
+            .players
+            .get_mut(guest.player)
+            .unwrap()
+            .body_parts()
+            .seed([12.5, 110.0, 12.5]);
         let server = &mut g.server;
         server
             .lan

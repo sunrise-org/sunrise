@@ -1142,13 +1142,24 @@ impl crate::game::ServerGame<'_> {
             });
         }
         if let Some(h) = self.server.lan.as_ref() {
-            for g in h.hub.guests.iter().filter(|g| h.hub.here(g) && g.loaded) {
-                let [x, y, z] = g.position;
+            let records = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            for g in h
+                .hub
+                .guests
+                .iter()
+                .filter(|g| h.hub.here(g) && g.loaded)
+                .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
+            {
+                let [x, y, z] = g.position();
                 out.push(FightPlayer {
                     who: FightWho::Guest(g.conn),
                     position: Vec3::new(x, y, z),
-                    bounds: super::lan_mobs::guest_bounds(g),
-                    alive: !g.dead,
+                    bounds: g.bounds(),
+                    alive: !g.body.death.dead,
                     creative: g.creative(),
                     spectator: g.spectator(),
                 });
@@ -1196,11 +1207,19 @@ impl crate::game::ServerGame<'_> {
                         .unwrap_or_else(|| self.acting_uuid(lp)),
                 )
             });
+        let records = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         let guests = self.server.lan.as_ref().into_iter().flat_map(|h| {
             h.hub
                 .guests
                 .iter()
-                .filter(|g| g.placed_in(level.id()) && g.loaded && !g.dead && near(g.position))
+                .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
+                .filter(|g| {
+                    g.placed_in(level.id()) && g.loaded && !g.body.death.dead && near(g.position())
+                })
                 .map(|g| g.uuid)
         });
         host.into_iter().chain(guests).collect()

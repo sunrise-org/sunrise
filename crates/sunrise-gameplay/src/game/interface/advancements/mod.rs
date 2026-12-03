@@ -18,6 +18,7 @@ use sunrise_level::effects::PlayerEffects;
 use sunrise_protocol::packets::play::Clientbound as C;
 use sunrise_sim::{
     advancements::{self as adv, EntityView, Frame, ItemView, Progress, Tree},
+    lan::PlayerBodies as _,
     motion::PlayerMotion,
 };
 
@@ -367,12 +368,12 @@ impl crate::game::ServerGame<'_> {
                 .unwrap_or_default(),
             // A server's player: what its last `ServerboundPlayerInputPacket`
             // held (shift 32) and its game mode.
-            Target::Guest(conn) if self.command_guest(conn).is_some() => {
-                let g = self.command_guest(conn).expect("checked");
+            Target::Guest(conn) if self.command_guest_read(lp, conn).is_some() => {
+                let g = self.command_guest_read(lp, conn).expect("checked");
                 EntityView {
                     kind: self.target_type(lp, t),
-                    position: g.position,
-                    sneaking: g.sneaking,
+                    position: g.position(),
+                    sneaking: g.body.presence.sneaking,
                     input_sneak: g.input & 32 != 0,
                     team: self
                         .common
@@ -532,12 +533,15 @@ impl crate::game::ServerGame<'_> {
         else {
             return adv::PlayerFacts::default();
         };
+        let Some(body) = self.server.players.body_view(g.player) else {
+            return adv::PlayerFacts::default();
+        };
         let stats =
             (self.server.players.get(g.player).map(|p| &p.common.stats)).filter(|s| s.loaded);
         adv::PlayerFacts {
             level: asked.level.then_some(g.xp_level),
             // The guest's food as last written back from its body.
-            food: Some((g.food, g.saturation)),
+            food: Some((body.body.food(), body.body.saturation())),
             stats: stats.filter(|_| asked.stats).map(|s| s.values.clone()),
             advancements: asked
                 .advancements
@@ -899,10 +903,16 @@ impl crate::game::ServerGame<'_> {
             && m.rider.is_none()
             && lp.common.pl.riding != Some(m.core.id)
             && self.server.lan.as_ref().is_none_or(|host| {
-                host.hub
-                    .guests
-                    .iter()
-                    .all(|guest| guest.vehicle != Some(m.core.id))
+                let players = crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
+                host.hub.guests.iter().all(|guest| {
+                    players
+                        .body_view(guest.player)
+                        .is_none_or(|body| body.vehicle != Some(m.core.id))
+                })
             }))
         .then_some(adv::MovementView {
             per_tick: [m.core.velocity.x, m.core.velocity.y, m.core.velocity.z],

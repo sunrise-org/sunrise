@@ -103,7 +103,12 @@ fn server<'a>(
         guest.placed = true;
         guest.loaded = true;
         guest.load_timeout = 0;
-        guest.health = 20.0;
+        game.server
+            .players
+            .get_mut(key)
+            .unwrap()
+            .body_parts()
+            .seed([0.5, 100.0, 0.5]);
         let hub = &mut game.server.lan.as_mut().unwrap().hub;
         hub.guests.push(guest, &mut game.server.players);
         rx
@@ -115,6 +120,39 @@ fn landing(host: &LanHost) -> bool {
     host.hub.guests[0].landing
 }
 
+fn edit<R>(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    edit: impl FnOnce(&mut sunrise_sim::lan::BodyParts<'_>) -> R,
+) -> R {
+    let host = game.server.lan.as_ref().unwrap();
+    let record = game.server.players.by_conn_mut(host, CONN).unwrap();
+    edit(&mut record.body_parts())
+}
+
+fn view<R>(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    read: impl FnOnce(sunrise_sim::lan::BodyPartsRef<'_>) -> R,
+) -> R {
+    let host = game.server.lan.as_ref().unwrap();
+    read(game.server.players.by_conn(host, CONN).unwrap().body_view())
+}
+
+fn guest_at(game: &sunrise_gameplay::game::ServerGame<'_>) -> [f64; 3] {
+    view(game, |body| body.body.position())
+}
+
+fn guest_health(game: &sunrise_gameplay::game::ServerGame<'_>) -> f32 {
+    view(game, |body| body.body.health())
+}
+
+fn guest_dead(game: &sunrise_gameplay::game::ServerGame<'_>) -> bool {
+    view(game, |body| body.death.dead)
+}
+
+fn move_guest(game: &mut sunrise_gameplay::game::ServerGame<'_>, to: [f64; 3]) {
+    edit(game, |body| body.body.set_position(to));
+}
+
 #[test]
 #[ignore = "daily"]
 fn a_hold_ignores_the_clients_moves_until_a_tp_to_lit_land_replaces_it() {
@@ -122,13 +160,7 @@ fn a_hold_ignores_the_clients_moves_until_a_tp_to_lit_land_replaces_it() {
     let (mut fixture, _rx) = server(&mut resources);
     let game = fixture.game_mut();
     game.with_turn(|game, lp| {
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(0, |g| g.position = [FAR, 150.0, FAR]);
+        move_guest(game, [FAR, 150.0, FAR]);
         game.hold_for_chunks(lp, CONN, Vec3::new(FAR, 150.0, FAR));
         game.tick_server_travel(lp);
         assert!(
@@ -136,13 +168,7 @@ fn a_hold_ignores_the_clients_moves_until_a_tp_to_lit_land_replaces_it() {
             "held while the far chunks are not lit"
         );
         // A second `tp`, to land that is lit, ends the wait: the moves are heard again.
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(0, |g| g.position = [0.5, 100.0, 0.5]);
+        move_guest(game, [0.5, 100.0, 0.5]);
         game.hold_for_chunks(lp, CONN, Vec3::new(0.5, 100.0, 0.5));
         game.tick_server_travel(lp);
         assert!(!game.on_server_trip(CONN));
@@ -160,13 +186,7 @@ fn a_hold_ended_by_a_trip_elsewhere_hears_the_client_again() {
     let (mut fixture, _rx) = server(&mut resources);
     let game = fixture.game_mut();
     game.with_turn(|game, lp| {
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(0, |g| g.position = [FAR, 150.0, FAR]);
+        move_guest(game, [FAR, 150.0, FAR]);
         game.hold_for_chunks(lp, CONN, Vec3::new(FAR, 150.0, FAR));
         game.tick_server_travel(lp);
         assert!(landing(game.server.lan.as_ref().unwrap()));
@@ -184,13 +204,7 @@ fn a_hold_places_the_player_once_the_chunks_are_lit() {
     let (mut fixture, _rx) = server(&mut resources);
     let game = fixture.game_mut();
     game.with_turn(|game, lp| {
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(0, |g| g.position = [FAR, 150.0, FAR]);
+        move_guest(game, [FAR, 150.0, FAR]);
         game.hold_for_chunks(lp, CONN, Vec3::new(FAR, 150.0, FAR));
         game.tick_server_travel(lp);
         assert!(landing(game.server.lan.as_ref().unwrap()));
@@ -199,7 +213,7 @@ fn a_hold_places_the_player_once_the_chunks_are_lit() {
         let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
         assert!(!game.on_server_trip(CONN));
         assert!(!guest.landing);
-        assert_eq!(guest.position, [FAR, 150.0, FAR]);
+        assert_eq!(guest_at(game), [FAR, 150.0, FAR]);
         // A `tp` inside a level sets no portal cooldown.
         assert_eq!(
             game.server
@@ -221,22 +235,10 @@ fn a_hold_follows_the_destination_a_mod_chose() {
     let (mut fixture, _rx) = server(&mut resources);
     let game = fixture.game_mut();
     game.with_turn(|game, lp| {
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(0, |g| g.position = [FAR, 150.0, FAR]);
+        move_guest(game, [FAR, 150.0, FAR]);
         game.hold_for_chunks(lp, CONN, Vec3::new(FAR, 150.0, FAR));
         // A mod redirected the move to another unlit place: the hub put the player there, and the wait is for it.
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(0, |g| g.position = [-FAR, 150.0, 0.5]);
+        move_guest(game, [-FAR, 150.0, 0.5]);
         game.tick_server_travel(lp);
         let trips: Vec<_> = game
             .server
@@ -247,13 +249,7 @@ fn a_hold_follows_the_destination_a_mod_chose() {
         assert_eq!(trips.len(), 1);
         assert_eq!(trips[0].target, Vec3::new(-FAR, 150.0, 0.5));
         // A mod canceled it: the player stays on lit land, so there is nothing to wait for.
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(0, |g| g.position = [0.5, 100.0, 0.5]);
+        move_guest(game, [0.5, 100.0, 0.5]);
         game.tick_server_travel(lp);
         game.tick_server_travel(lp);
         assert!(!game.on_server_trip(CONN));
@@ -268,7 +264,7 @@ fn drain_packets(
 ) {
     let mut host = game.server.lan.take().unwrap();
     let (mut ctx, players) = game.server_ctx_and_players(lp);
-    host.hub.drain_packets(&mut ctx, &*players);
+    host.hub.drain_packets(&mut ctx, &mut *players);
     game.server.lan = Some(host);
 }
 
@@ -329,7 +325,7 @@ fn a_command_arrival_holds_movement_until_lit_then_ticks_damage_again() {
         });
         drain_packets(game, lp);
         assert_eq!(
-            game.server.lan.as_ref().unwrap().hub.guests[0].position,
+            guest_at(game),
             at,
             "a pending arrival cannot be left behind"
         );
@@ -386,23 +382,20 @@ fn a_command_arrival_holds_movement_until_lit_then_ticks_damage_again() {
                 .push_back(InboxItem::Packet(S::MovePlayerPos(step), None));
         });
         drain_packets(game, lp);
-        assert_eq!(
-            game.server.lan.as_ref().unwrap().hub.guests[0].position,
-            [at[0] + 1.0, at[1], at[2]]
-        );
+        assert_eq!(guest_at(game), [at[0] + 1.0, at[1], at[2]]);
 
         let hit = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                    lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
             game.mob_hits_player(lp, 6.0, at, "minecraft:player_attack")
         };
         assert_eq!(game.as_player(lp, CONN, hit), Some(true));
-        let health = game.server.lan.as_ref().unwrap().hub.guests[0].health;
+        let health = guest_health(game);
         for _ in 0..20 {
             game.tick_guests(lp);
         }
         assert_eq!(game.as_player(lp, CONN, hit), Some(true));
         assert!(
-            game.server.lan.as_ref().unwrap().hub.guests[0].health < health,
+            guest_health(game) < health,
             "the same melee hit hurts again after its cooldown"
         );
     });
@@ -435,12 +428,14 @@ fn respawn_arrivals_hold_movement_then_resume_damage_and_pickups() {
                     .hub
                     .guests
                     .update(0, |guest| {
-                        guest.dead = true;
-                        guest.health = 0.0;
                         if let Some(elsewhere) = elsewhere {
                             guest.respawn_elsewhere = Some(elsewhere);
                         }
                     });
+                edit(game, |body| {
+                    body.death.dead = true;
+                    body.body.set_health(0.0);
+                });
                 // The client can render its immediate surroundings before all 5x5 arrival chunks are lit.
                 for x in chunk - 1..=chunk + 1 {
                     for z in chunk - 1..=chunk + 1 {
@@ -456,7 +451,7 @@ fn respawn_arrivals_hold_movement_then_resume_damage_and_pickups() {
                     landing(game.server.lan.as_ref().unwrap()),
                     "respawn must hold movement while loading"
                 );
-                let at = game.server.lan.as_ref().unwrap().hub.guests[0].position;
+                let at = guest_at(game);
                 game.server
                     .lan
                     .as_mut()
@@ -477,9 +472,13 @@ fn respawn_arrivals_hold_movement_then_resume_damage_and_pickups() {
                         ));
                     });
                 drain_packets(game, lp);
-                let guest = game.command_guest(CONN).unwrap();
+                let guest = game.command_guest_read(&*lp, CONN).unwrap();
                 assert!(guest.left_reason.is_empty());
-                assert_eq!(guest.position, at, "cannot abandon the respawn destination");
+                assert_eq!(
+                    guest.position(),
+                    at,
+                    "cannot abandon the respawn destination"
+                );
                 // A second pass must preserve the respawn search, even if its eventual stand-up spot
                 // differs from the original target; it must not turn into an ordinary teleport hold.
                 game.tick_server_travel(lp);
@@ -489,17 +488,20 @@ fn respawn_arrivals_hold_movement_then_resume_damage_and_pickups() {
                 assert!(!game.on_server_trip(CONN));
                 assert!(!landing(game.server.lan.as_ref().unwrap()));
                 if personal {
-                    let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                    assert_eq!(guest.position, [FAR, 150.1, FAR]);
-                    assert_eq!([guest.yaw, guest.pitch], [93.0, 12.0]);
+                    assert_eq!(guest_at(game), [FAR, 150.1, FAR]);
+                    assert_eq!(view(game, |body| [body.yaw, body.pitch]), [93.0, 12.0]);
                 }
+                let [x, y, z] = guest_at(game);
+                let (yaw, pitch) = view(game, |body| (body.yaw, body.pitch));
+                let host = game.server.lan.as_ref().unwrap();
+                let read =
+                    sunrise_sim::lan::GuestRead::of(&host.hub.guests[0], &game.server.players);
+                assert!(
+                    !read.unwrap().client_loaded(),
+                    "PlayerList respawn restarts the client load timer"
+                );
                 let host = game.server.lan.as_mut().unwrap();
-                let at = host.hub.guests.update(0, |g| {
-                    assert!(
-                        !g.client_loaded(),
-                        "PlayerList respawn restarts the client load timer"
-                    );
-                    let [x, y, z] = g.position;
+                host.hub.guests.update(0, |g| {
                     let (id, _) = g.awaiting_teleport.expect("the replacement was placed");
                     for packet in [
                         S::AcceptTeleportation(play::AcceptTeleportation {
@@ -507,17 +509,17 @@ fn respawn_arrivals_hold_movement_then_resume_damage_and_pickups() {
                             x,
                             y,
                             z,
-                            yaw: g.yaw,
-                            pitch: g.pitch,
+                            yaw,
+                            pitch,
                         }),
                         S::PlayerLoaded(sunrise_protocol::packets::Empty),
                     ] {
                         g.inbox.push_back(InboxItem::Packet(packet, None));
                     }
-                    g.position
                 });
+                let at = [x, y, z];
                 game.tick_lan_packets(lp);
-                let guest = game.command_guest(CONN).unwrap();
+                let guest = game.command_guest_read(&*lp, CONN).unwrap();
                 assert!(guest.awaiting_teleport.is_none());
                 assert!(guest.client_loaded());
                 let hit =
@@ -526,7 +528,7 @@ fn respawn_arrivals_hold_movement_then_resume_damage_and_pickups() {
                         game.mob_hits_player(lp, 6.0, at, "minecraft:player_attack")
                     };
                 assert_eq!(game.as_player(lp, CONN, hit), Some(true));
-                let health = game.server.lan.as_ref().unwrap().hub.guests[0].health;
+                let health = guest_health(game);
                 game.add_item_entity(
                     lp,
                     ItemStack::new("minecraft:stick", 1),
@@ -555,7 +557,7 @@ fn respawn_arrivals_hold_movement_then_resume_damage_and_pickups() {
                 );
                 assert_eq!(game.as_player(lp, CONN, hit), Some(true));
                 assert!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0].health < health,
+                    guest_health(game) < health,
                     "the damage cooldown must expire"
                 );
             });
@@ -577,15 +579,10 @@ fn a_world_spawn_search_keeps_movement_held_between_candidate_chunks() {
         let spawn = [16, 100, 16];
         game.with_turn(|game, lp| {
             game.level.world_spawn = Some(spawn);
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .update_guest(CONN, |g| {
-                    g.dead = true;
-                    g.health = 0.0;
-                });
+            edit(game, |body| {
+                body.death.dead = true;
+                body.body.set_health(0.0);
+            });
             game.guest_respawn(lp, CONN);
             // A deterministic search starts at (-48, -48), outside the newly lit square.
             // This is the search state an arrival pass keeps when a candidate is missing.
@@ -600,7 +597,7 @@ fn a_world_spawn_search_keeps_movement_held_between_candidate_chunks() {
                     "waiting for a candidate must not release movement"
                 );
                 assert!(
-                    host.hub.guests[0].dead,
+                    guest_dead(game),
                     "the replacement must wait for the actual spawn"
                 );
             }
@@ -617,7 +614,7 @@ fn a_world_spawn_search_keeps_movement_held_between_candidate_chunks() {
             assert!(!game.on_server_trip(CONN));
             let host = game.server.lan.as_ref().unwrap();
             assert!(!landing(host));
-            assert!(!host.hub.guests[0].dead);
+            assert!(!guest_dead(game));
         });
     });
 }

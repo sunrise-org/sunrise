@@ -42,6 +42,18 @@ pub(crate) mod player_bed_leave_tests {
         });
     }
 
+    fn parts<'a>(
+        game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
+        conn: u32,
+    ) -> sunrise_sim::lan::BodyParts<'a> {
+        let key = sunrise_gameplay::game::server_side::Players::key_of(
+            game.server.lan.as_ref().unwrap(),
+            conn,
+        )
+        .unwrap();
+        game.server.players.get_mut(key).unwrap().body_parts()
+    }
+
     fn in_bed(game: &mut sunrise_gameplay::game::ServerGame<'_>, conn: u32) {
         game.server
             .lan
@@ -52,14 +64,15 @@ pub(crate) mod player_bed_leave_tests {
                 g.bed = Some([5, 64, 5]);
                 g.sleeping = true;
                 g.sleep_timer = 10;
-                g.dead = false;
-                g.health = 20.0;
-                g.death_time = 0;
-                if let Some(motion) = g.motion.as_mut() {
-                    motion.health.dead = false;
-                }
             })
             .unwrap();
+        let mut body = parts(game, conn);
+        body.death.dead = false;
+        body.body.set_health(20.0);
+        body.death.death_time = 0;
+        if let Some(motion) = body.body.motion_mut() {
+            motion.health.dead = false;
+        }
     }
 
     /// The morning wake is `(false, false)` and the Leave Bed packet
@@ -168,16 +181,11 @@ pub(crate) mod player_bed_leave_tests {
 
                     lp.common.lv.world.set(5, 64, 5, bed).unwrap();
                     in_bed(game, 12);
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .update_guest(12, |g| {
-                            g.dead = true;
-                            g.health = 0.0;
-                        })
-                        .unwrap();
+                    {
+                        let mut body = parts(game, 12);
+                        body.death.dead = true;
+                        body.body.set_health(0.0);
+                    }
                     game.guest_sleep_tick(lp, game.guest_index(12).unwrap(), true);
                     assert_eq!(
                         std::mem::take(&mut *heard.lock().unwrap()),

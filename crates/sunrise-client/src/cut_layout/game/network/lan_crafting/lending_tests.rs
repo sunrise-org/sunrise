@@ -164,6 +164,12 @@ fn setup(
     );
     guest.placed = true;
     guest.loaded = true;
+    game.server
+        .players
+        .get_mut(key)
+        .unwrap()
+        .body_parts()
+        .seed([4.5, 201.0, 4.5]);
     guest.menu = Some(HubMenu {
         window: WINDOW,
         active_chest: None,

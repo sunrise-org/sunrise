@@ -5,8 +5,9 @@ use sunrise_gameplay_common::game::CommonPlayer;
 use sunrise_items::{equipment::Equipment, items::ItemStack};
 pub use sunrise_sim::lan::PlayerKey;
 use sunrise_sim::lan::{
-    ActorIdentity, ENDER_SLOTS, GuestLink, INVENTORY_SLOTS, ItemsMut, ItemsRef, PlayerParts,
-    PlayerPartsRef, PlayerRecords, PlayerSlab, SlabFull,
+    ActorIdentity, BodyCell, BodyParts, BodyPartsRef, BodyRef, Bodyless, ENDER_SLOTS, GuestLink,
+    INVENTORY_SLOTS, ItemsMut, ItemsRef, PlayerBodies, PlayerParts, PlayerPartsRef, PlayerRecords,
+    PlayerSlab, SlabFull,
 };
 
 /// A player's two boxes: in its slot between actions, in the turn while it acts.
@@ -22,6 +23,8 @@ impl PlayerRecord {
         let mut record = Self::default();
         record.common.inventory.resize(INVENTORY_SLOTS, None);
         record.server.ender_items.resize(ENDER_SLOTS, None);
+        record.server.bodyless = Some(Bodyless::at([0.0; 3]));
+        record.server.food_heard = (20, 5.0);
         record
     }
 
@@ -32,6 +35,88 @@ impl PlayerRecord {
     pub fn view(&self) -> PlayerPartsRef<'_> {
         turn_view(&self.common, &self.server)
     }
+
+    pub fn body_parts(&mut self) -> BodyParts<'_> {
+        turn_body_parts(&mut self.common, &mut self.server)
+    }
+
+    pub fn body_view(&self) -> BodyPartsRef<'_> {
+        turn_body_view(&self.common, &self.server)
+    }
+
+    pub fn both(&mut self) -> (PlayerParts<'_>, BodyParts<'_>) {
+        turn_both(&mut self.common, &mut self.server)
+    }
+}
+
+/// A player's body state out of its two boxes, wherever they are.
+pub fn turn_body_parts<'a>(
+    common: &'a mut CommonPlayer,
+    server: &'a mut ServerPlayer,
+) -> BodyParts<'a> {
+    BodyParts {
+        body: BodyCell::new(
+            &mut common.player,
+            &mut server.bodyless,
+            &mut server.food_heard,
+        ),
+        yaw: &mut common.yaw,
+        pitch: &mut common.pitch,
+        vehicle: &mut common.riding,
+        known_movement: &mut server.known_movement,
+        presence: &mut server.presence,
+        carry: &mut server.carry,
+        death: &mut server.death,
+    }
+}
+
+pub fn turn_body_view<'a>(common: &'a CommonPlayer, server: &'a ServerPlayer) -> BodyPartsRef<'a> {
+    BodyPartsRef {
+        body: BodyRef::new(common.player.as_deref(), server.bodyless.as_ref()),
+        yaw: common.yaw,
+        pitch: common.pitch,
+        vehicle: common.riding,
+        known_movement: server.known_movement,
+        presence: &server.presence,
+        carry: &server.carry,
+        death: server.death,
+    }
+}
+
+/// A player's item and body state at once, from disjoint fields of its two boxes.
+pub fn turn_both<'a>(
+    common: &'a mut CommonPlayer,
+    server: &'a mut ServerPlayer,
+) -> (PlayerParts<'a>, BodyParts<'a>) {
+    let items = PlayerParts {
+        items: ItemsMut {
+            inventory: &mut common.inventory,
+            armor: &mut common.armor,
+            offhand: &mut common.offhand,
+            equipment: &mut common.equipment,
+            carried: &mut common.carried,
+        },
+        selected: &mut common.selected,
+        craft2: &mut server.craft2,
+        craft2_result: &mut server.craft2_result,
+        inactive_inventory_carried: &mut server.inactive_inventory_carried,
+        ender: &mut server.ender_items,
+    };
+    let body = BodyParts {
+        body: BodyCell::new(
+            &mut common.player,
+            &mut server.bodyless,
+            &mut server.food_heard,
+        ),
+        yaw: &mut common.yaw,
+        pitch: &mut common.pitch,
+        vehicle: &mut common.riding,
+        known_movement: &mut server.known_movement,
+        presence: &mut server.presence,
+        carry: &mut server.carry,
+        death: &mut server.death,
+    };
+    (items, body)
 }
 
 /// A player's item state out of its two boxes, wherever they are.
@@ -847,6 +932,20 @@ impl PlayerRecords for Players {
     }
 }
 
+impl PlayerBodies for Players {
+    fn body_parts(&mut self, key: PlayerKey) -> Option<BodyParts<'_>> {
+        self.get_mut(key).map(PlayerRecord::body_parts)
+    }
+
+    fn body_view(&self, key: PlayerKey) -> Option<BodyPartsRef<'_>> {
+        self.get(key).map(PlayerRecord::body_view)
+    }
+
+    fn both(&mut self, key: PlayerKey) -> Option<(PlayerParts<'_>, BodyParts<'_>)> {
+        self.get_mut(key).map(PlayerRecord::both)
+    }
+}
+
 /// Every record, the acting one through the turn boxes.
 pub struct ServerPlayers<'a> {
     players: &'a mut Players,
@@ -908,6 +1007,29 @@ impl PlayerRecords for ServerPlayers<'_> {
     }
 }
 
+impl PlayerBodies for ServerPlayers<'_> {
+    fn body_parts(&mut self, key: PlayerKey) -> Option<BodyParts<'_>> {
+        match &mut self.actor {
+            Some((actor, common, server)) if *actor == key => Some(turn_body_parts(common, server)),
+            _ => self.players.body_parts(key),
+        }
+    }
+
+    fn body_view(&self, key: PlayerKey) -> Option<BodyPartsRef<'_>> {
+        match &self.actor {
+            Some((actor, common, server)) if *actor == key => Some(turn_body_view(common, server)),
+            _ => self.players.body_view(key),
+        }
+    }
+
+    fn both(&mut self, key: PlayerKey) -> Option<(PlayerParts<'_>, BodyParts<'_>)> {
+        match &mut self.actor {
+            Some((actor, common, server)) if *actor == key => Some(turn_both(common, server)),
+            _ => self.players.both(key),
+        }
+    }
+}
+
 /// Every record for reading, the acting one through the turn boxes; it lends no mutable parts.
 pub struct ServerPlayersRef<'a> {
     players: &'a Players,
@@ -932,6 +1054,23 @@ impl PlayerRecords for ServerPlayersRef<'_> {
             Some((actor, common, server)) if *actor == key => Some(turn_view(common, server)),
             _ => self.players.view(key),
         }
+    }
+}
+
+impl PlayerBodies for ServerPlayersRef<'_> {
+    fn body_parts(&mut self, _key: PlayerKey) -> Option<BodyParts<'_>> {
+        None
+    }
+
+    fn body_view(&self, key: PlayerKey) -> Option<BodyPartsRef<'_>> {
+        match &self.actor {
+            Some((actor, common, server)) if *actor == key => Some(turn_body_view(common, server)),
+            _ => self.players.body_view(key),
+        }
+    }
+
+    fn both(&mut self, _key: PlayerKey) -> Option<(PlayerParts<'_>, BodyParts<'_>)> {
+        None
     }
 }
 

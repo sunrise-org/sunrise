@@ -39,10 +39,12 @@ impl crate::game::ServerGame<'_> {
         entity: EntityRef,
     ) -> Option<[f64; 3]> {
         let t = self.native_entity_target(lp, entity)?;
-        if let Some(g) = self.native_target_guest(lp, t) {
-            return Some(std::array::from_fn(|i| {
-                g.position[i] - g.previous_position[i]
-            }));
+        if let Some(g) = self
+            .native_target_conn(lp, t)
+            .and_then(|conn| self.command_guest_read(lp, conn))
+        {
+            let (at, before) = (g.position(), g.body.presence.previous_position);
+            return Some(std::array::from_fn(|i| at[i] - before[i]));
         }
         let v = match self.common.native_walk_entity(&lp.common, entity.id()) {
             Some(h) => with_entity!(lp.common, h, e => e.velocity()),
@@ -62,9 +64,11 @@ impl crate::game::ServerGame<'_> {
         entity: EntityRef,
     ) -> Option<Vec3> {
         let t = self.native_entity_target(lp, entity)?;
-        if let Some(g) = self.native_target_guest(lp, t) {
-            let [x, y, z] = g.known_movement;
-            return Some(Vec3::new(x, y, z));
+        if let Some(g) = self
+            .native_target_conn(lp, t)
+            .and_then(|conn| self.command_guest_read(lp, conn))
+        {
+            return Some(g.body.known_movement);
         }
         if matches!(t, Target::Player) {
             return Some(self.known_player_movement(lp));
@@ -159,7 +163,13 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<f64> {
         match self.native_entity_target(lp, entity)? {
             Target::Player => Some(lp.common.pl.player.as_ref()?.fall_distance),
-            Target::Guest(conn) => Some(self.command_guest(conn)?.motion.as_ref()?.fall_distance),
+            Target::Guest(conn) => Some(
+                self.command_guest_read(lp, conn)?
+                    .body
+                    .body
+                    .motion()?
+                    .fall_distance,
+            ),
             _ => Some(
                 self.common
                     .native_walk_entity(&lp.common, entity.id())
@@ -271,23 +281,21 @@ impl crate::game::ServerGame<'_> {
         let Some(body) = self.native_player_body(lp, target) else {
             return Err(MoveWriteError::Unavailable);
         };
-        let (world, position, bounds, descending, held, armor, conn) = match target {
+        let (world, position, bounds, descending, held, armor) = match target {
             Target::Player => (
                 &lp.common.lv.world,
                 body.position,
                 body.bounds(),
-                // PlayerInput updates the guest row before the sneak callback and the body tick.
+                // PlayerInput updates the presence before the sneak callback and the body tick.
                 lp.pl
                     .lan_acting
-                    .and_then(|conn| self.command_guest(conn))
-                    .map_or(body.shift_key_down, |guest| guest.sneaking),
+                    .map_or(body.shift_key_down, |_| lp.pl.presence.sneaking),
                 lp.common
                     .pl
                     .inventory
                     .get(lp.common.pl.selected)
                     .and_then(Option::as_ref),
                 &lp.common.pl.armor,
-                lp.pl.lan_acting,
             ),
             Target::Guest(conn) => {
                 let Some(guest) = self.command_guest(conn) else {
@@ -302,21 +310,20 @@ impl crate::game::ServerGame<'_> {
                         .parked_world_of(&guest.dimension)
                         .ok_or(MoveWriteError::Unavailable)?
                 };
-                let [x, y, z] = guest.position;
-                let view = self
+                let record = self
                     .server
                     .players
                     .get(guest.player)
-                    .expect("a parked guest's record is at rest")
-                    .view();
+                    .expect("a parked guest's record is at rest");
+                let (view, parts) = (record.view(), record.body_view());
+                let [x, y, z] = parts.body.position();
                 (
                     world,
                     Vec3::new(x, y, z),
-                    guest.bounds(),
-                    guest.sneaking,
+                    guest.bounds(parts),
+                    parts.presence.sneaking,
                     view.main_hand(),
                     view.items.armor,
-                    Some(conn),
                 )
             }
             _ => return Err(MoveWriteError::Unavailable),
@@ -346,10 +353,6 @@ impl crate::game::ServerGame<'_> {
             return Err(MoveWriteError::Unavailable);
         };
         body.ground = ground;
-        if let Some((conn, host)) = conn.zip(self.server.lan.as_mut()) {
-            host.hub
-                .update_guest(conn, |guest| guest.on_ground = on_ground);
-        }
         scan.map_err(|_| MoveWriteError::Unavailable)
     }
 
@@ -364,7 +367,10 @@ impl crate::game::ServerGame<'_> {
         entity: EntityRef,
     ) -> Option<[[f64; 3]; 2]> {
         let t = self.native_entity_target(lp, entity)?;
-        if let Some(g) = self.native_target_guest(lp, t) {
+        if let Some(g) = self
+            .native_target_conn(lp, t)
+            .and_then(|conn| self.command_guest_read(lp, conn))
+        {
             return Some(corners(g.bounds()));
         }
         if let Some(h) = self.common.native_walk_entity(&lp.common, entity.id()) {
@@ -425,11 +431,12 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<BlockPos> {
         match t {
             Target::Player => return lp.common.pl.player.as_ref()?.ground.supporting_block,
-            Target::Guest(_) => {
+            Target::Guest(conn) => {
                 return self
-                    .native_target_guest(lp, t)?
-                    .motion
-                    .as_ref()?
+                    .command_guest_read(lp, conn)?
+                    .body
+                    .body
+                    .motion()?
                     .ground
                     .supporting_block;
             }
@@ -480,8 +487,11 @@ impl crate::game::ServerGame<'_> {
                     .head_yaw;
             }
             Target::Player | Target::Guest(_) => {
-                if let Some(guest) = self.native_target_guest(lp, target) {
-                    yaw = guest.head_yaw;
+                if let Some(guest) = self
+                    .native_target_conn(lp, target)
+                    .and_then(|conn| self.command_guest_read(lp, conn))
+                {
+                    yaw = guest.body.presence.head_yaw;
                 }
             }
             _ => {}
@@ -547,7 +557,6 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 #[cfg(test)]
 pub(in crate::game) mod tests {
     use sunrise_gameplay_common::game::SideGame as _;
-    use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
     use sunrise_gameplay_common::game::native_entity_motion_values::NativeEntityMotionValuesGameExt1 as _;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
     use sunrise_gameplay_common::game::server_side::native_entity_motion::tests::assert_near;
@@ -1061,14 +1070,9 @@ pub(in crate::game) mod tests {
                     "no body yet"
                 );
                 game.as_player(lp, 12, |_, _| {}).unwrap();
-                // The hub has the latest position; the parked motion still sits elsewhere.
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .update_guest(12, |guest| guest.position = [0.9, 65.0, 0.5])
-                    .unwrap();
+                crate::game::native_guest_turn_tests::with_guest_body(game, 12, |body| {
+                    body.body.set_position([0.9, 65.0, 0.5])
+                });
                 lp.common.lv.world.set(1, 64, 0, stone).unwrap();
                 game.enter_level(lp, Dim::Nether).unwrap();
                 // This level has no support at the guest's coordinates. The parked
@@ -1088,25 +1092,13 @@ pub(in crate::game) mod tests {
                         assert_eq!(entity.on_block(&game.at_ref(lp)), Some([1, 64, 0]));
                         assert_eq!(entity.set_on_ground(&mut game.at(lp), false), Ok(()));
                         assert_eq!(entity.on_ground(&game.at_ref(lp)), Some(false));
-                        // The sneak callback runs after assigning the hub flag, before the body tick.
+                        // The sneak callback runs after assigning the presence flag, before the body tick.
                         lp.common.lv.world.set(1, 64, 0, scaffolding).unwrap();
                         assert!(!lp.common.pl.player.as_ref().unwrap().shift_key_down);
-                        game.server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .hub
-                            .update_guest(12, |guest| guest.sneaking = true)
-                            .unwrap();
+                        lp.pl.presence.sneaking = true;
                         assert_eq!(entity.set_on_ground(&mut game.at(lp), true), Ok(()));
                         assert_eq!(entity.on_block(&game.at_ref(lp)), Some([0, 64, 0]));
-                        game.server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .hub
-                            .update_guest(12, |guest| guest.sneaking = false)
-                            .unwrap();
+                        lp.pl.presence.sneaking = false;
                         assert_eq!(entity.set_on_ground(&mut game.at(lp), true), Ok(()));
                         assert_eq!(entity.on_block(&game.at_ref(lp)), Some([1, 64, 0]));
                         assert_eq!(entity.set_on_ground(&mut game.at(lp), false), Ok(()));
@@ -1133,10 +1125,12 @@ pub(in crate::game) mod tests {
                 assert_eq!(hook.on_block(&game.at_ref(lp)), Some([0, 64, 0]));
                 assert_eq!(entity.on_ground(&game.at_ref(lp)), Some(false));
                 assert_eq!(entity.on_block(&game.at_ref(lp)), Some([0, 64, 0]));
-                let guest = game.command_guest(12).unwrap();
-                assert!(!guest.on_ground);
-                assert!(!guest.motion.as_ref().unwrap().ground.on_ground);
-                assert_eq!(guest.motion.as_ref().unwrap().ground.supporting_block, None);
+                let host = game.server.lan.as_ref().unwrap();
+                let view = game.server.players.by_conn(host, 12).unwrap().body_view();
+                assert!(!view.body.on_ground());
+                let ground = &view.body.motion().unwrap().ground;
+                assert!(!ground.on_ground);
+                assert_eq!(ground.supporting_block, None);
             });
         });
     }

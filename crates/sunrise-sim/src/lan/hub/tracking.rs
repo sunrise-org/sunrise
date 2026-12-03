@@ -11,14 +11,14 @@ impl Hub {
     pub fn tick(
         &mut self,
         ctx: &mut TickCtx,
-        slab: &mut (impl PlayerSlab + PlayerRecords),
+        slab: &mut (impl PlayerSlab + PlayerBodies),
     ) -> Vec<HostEvent> {
         let mut events = self.poll(ctx, slab);
         events.extend(self.drain_packets(ctx, slab));
         // A caller that consumes raw events must resume the inbox before
         // running level/maintenance work. Game uses the split methods.
         if !self.packets_paused() {
-            self.sync_initial_health_data();
+            self.sync_initial_health_data(slab);
             for i in 0..self.guests.len() {
                 if self.here(&self.guests[i]) {
                     self.sync_progress(i);
@@ -37,12 +37,12 @@ impl Hub {
     pub fn poll(
         &mut self,
         ctx: &mut TickCtx,
-        slab: &mut (impl PlayerSlab + PlayerRecords),
+        slab: &mut (impl PlayerSlab + PlayerBodies),
     ) -> Vec<HostEvent> {
         self.ticks += 1;
         let mut events = std::mem::take(&mut self.pending_kicks);
         self.finish_fake_kicks(&mut events, slab);
-        self.expire_arrivals(&mut events);
+        self.expire_arrivals(&mut events, slab);
         let mut credits = Vec::new();
         for receipt in self.lan.poll() {
             let (event, credit) = receipt.into_parts();
@@ -210,7 +210,7 @@ impl Hub {
         entity_attachments: Option<
             &crate::fast_hash::FxHashMap<u32, sunrise_mod_runtime::attachments::Attachments>,
         >,
-        players: &mut impl PlayerRecords,
+        players: &mut impl PlayerBodies,
     ) -> Vec<HostEvent> {
         self.tick_level_inner(ctx, entity_attachments, true, players)
     }
@@ -222,7 +222,7 @@ impl Hub {
         entity_attachments: Option<
             &crate::fast_hash::FxHashMap<u32, sunrise_mod_runtime::attachments::Attachments>,
         >,
-        players: &mut impl PlayerRecords,
+        players: &mut impl PlayerBodies,
     ) -> Vec<HostEvent> {
         self.tick_level_inner(ctx, entity_attachments, false, players)
     }
@@ -234,7 +234,7 @@ impl Hub {
             &crate::fast_hash::FxHashMap<u32, sunrise_mod_runtime::attachments::Attachments>,
         >,
         publish_players: bool,
-        players: &mut impl PlayerRecords,
+        players: &mut impl PlayerBodies,
     ) -> Vec<HostEvent> {
         if !self.guests.simulation_iter().any(|g| self.watches(g)) {
             // ServerTickRateManager broadcasts a change to the players there
@@ -277,7 +277,7 @@ impl Hub {
             ctx.world.light_log = Some(Default::default());
         }
         crate::spans::time("lan_sync_world", || self.sync_world(ctx));
-        crate::spans::time("lan_chunks", || self.update_chunks(ctx));
+        crate::spans::time("lan_chunks", || self.update_chunks(ctx, players));
         crate::spans::time("lan_viewed_levels", || self.send_viewed(ctx));
         crate::spans::time("lan_block_changes", || {
             self.broadcast_light_changes(ctx.world);
@@ -311,7 +311,7 @@ impl Hub {
     }
 
     /// `ServerPlayer.doTick`'s health, food, experience and effects after a connection tick.
-    pub fn sync_guest_after_tick(&mut self, conn: u32, players: &mut impl PlayerRecords) {
+    pub fn sync_guest_after_tick(&mut self, conn: u32, players: &mut impl PlayerBodies) {
         if let Some(i) = self.guests.connection_index(conn)
             && self.here(&self.guests[i])
         {
@@ -321,7 +321,7 @@ impl Hub {
     }
 
     /// `ServerPlayer.doTick`'s health, food, experience and effects for the level's players.
-    pub(super) fn sync_players(&mut self, players: &mut impl PlayerRecords) {
+    pub(super) fn sync_players(&mut self, players: &mut impl PlayerBodies) {
         crate::spans::time("lan_player_state", || {
             for i in 0..self.guests.len() {
                 if self.here(&self.guests[i]) {
@@ -459,9 +459,9 @@ impl Hub {
         uuid: u128,
         id: u128,
         announce: bool,
-        slab: &mut (impl PlayerSlab + PlayerRecords),
+        slab: &mut (impl PlayerSlab + PlayerBodies),
     ) -> Result<(), &'static str> {
-        let i = self.handover_of(uuid, id)?;
+        let i = self.handover_of(uuid, id, &*slab)?;
         self.guests.update(i, |g| {
             g.quiet_leave = !announce;
             g.left_reason = "moved to another server".to_owned();
@@ -476,13 +476,20 @@ impl Hub {
     }
 
     /// The guest index of the player `uuid` while it is frozen for the hand-over `id`.
-    pub fn handover_of(&self, uuid: u128, id: u128) -> Result<usize, &'static str> {
+    pub fn handover_of(
+        &self,
+        uuid: u128,
+        id: u128,
+        players: &impl PlayerBodies,
+    ) -> Result<usize, &'static str> {
         let Some(i) = self.guests.iter().position(|g| g.uuid == uuid) else {
             return Err("that player is not connected to this server");
         };
         let g = &self.guests[i];
         match &g.handover {
-            _ if g.dead => Err("that player died during the hand-over"),
+            _ if self.body_of(i, players).death.dead => {
+                Err("that player died during the hand-over")
+            }
             None => Err("that player is not in a hand-over (or its freeze ran out)"),
             Some(h) if h.id != id => Err("that is not the player's current hand-over"),
             Some(_) => Ok(i),
@@ -588,12 +595,17 @@ impl Hub {
         world: &World,
         streaming: Option<&sunrise_level::chunk_streamer::ChunkState>,
         ticking: Option<&crate::ticket_levels::Levels>,
+        players: &mut impl PlayerBodies,
     ) {
         if !self.watches(&self.guests[i]) {
             return;
         }
         self.poll_ready(world, streaming, ticking);
-        self.update_view(i, Some(&|key| readiness(world, streaming, ticking, key)));
+        self.update_view(
+            i,
+            Some(&|key| readiness(world, streaming, ticking, key)),
+            players,
+        );
     }
 
     /// `ChunkMap.tick`'s `updateChunkTracking` for every player here, where `ServerChunkCache.tick`
@@ -604,11 +616,16 @@ impl Hub {
         world: &World,
         streaming: Option<&sunrise_level::chunk_streamer::ChunkState>,
         ticking: Option<&crate::ticket_levels::Levels>,
+        players: &mut impl PlayerBodies,
     ) {
         self.poll_ready(world, streaming, ticking);
         for i in 0..self.guests.len() {
             if self.watches(&self.guests[i]) {
-                self.update_view(i, Some(&|key| readiness(world, streaming, ticking, key)));
+                self.update_view(
+                    i,
+                    Some(&|key| readiness(world, streaming, ticking, key)),
+                    players,
+                );
             }
         }
     }
@@ -618,7 +635,7 @@ impl Hub {
     /// batches are chosen first, the columns in them encoded once each, their new sections and
     /// their light on the warm-up threads too (`ChunkEncoder::warm`, `bodies_with`), then sent:
     /// nothing changes the level in between, and each player's packets keep their order.
-    pub(super) fn update_chunks(&mut self, ctx: &TickCtx) {
+    pub(super) fn update_chunks(&mut self, ctx: &TickCtx, players: &mut impl PlayerBodies) {
         let mut laps = crate::spans::laps();
         let (streaming, ticking) = (ctx.streaming, ctx.ticking.as_ref());
         self.poll_ready(&*ctx.world, streaming, ticking);
@@ -629,8 +646,8 @@ impl Hub {
             if self.watches(&self.guests[i]) {
                 let ready = |key| readiness(world, streaming, ticking, key);
                 self.update_far(i, Some(&ready));
-                self.update_view(i, Some(&ready));
-                if let Some(batch) = self.next_batch(i, world, streaming, ticking) {
+                self.update_view(i, Some(&ready), players);
+                if let Some(batch) = self.next_batch(i, world, streaming, ticking, players) {
                     batches.push((i, batch));
                 }
             }
@@ -772,8 +789,10 @@ impl Hub {
         &mut self,
         i: usize,
         ready: Option<&dyn Fn((i32, i32)) -> Readiness>,
+        players: &mut impl PlayerBodies,
     ) {
-        let (cx, cz) = self.guests[i].chunk();
+        let body = self.body_of(i, players);
+        let (cx, cz) = self.guests[i].chunk(body);
         let r = self.guests[i].view_distance;
         self.guests.update(i, |g| {
             if g.center == Some((cx, cz)) && !g.view_dirty && g.tracked_view.is_some() {
@@ -812,7 +831,7 @@ impl Hub {
                     }
                 } else if !g.viewed.own.kept.contains(&key) {
                     // One an area keeps past the view stays (`viewed_levels::own`).
-                    drop_chunk(&mut self.chunk_watches, g, key);
+                    drop_chunk(&mut self.chunk_watches, g, body, key);
                 }
             }
             // A view that starts afresh while its client still holds chunks: a viewed level's,
@@ -828,7 +847,7 @@ impl Hub {
                     .collect();
                 past.sort_unstable();
                 for key in past {
-                    drop_chunk(&mut self.chunk_watches, g, key);
+                    drop_chunk(&mut self.chunk_watches, g, body, key);
                 }
             }
         });
@@ -911,6 +930,7 @@ impl Hub {
         world: &'w World,
         streaming: Option<&sunrise_level::chunk_streamer::ChunkState>,
         ticking: Option<&crate::ticket_levels::Levels>,
+        players: &mut impl PlayerBodies,
     ) -> Option<Vec<((i32, i32), &'w Chunk)>> {
         let budget = self.guests.update(i, |g| {
             if self.ticks <= g.placed_at + 1 || g.unacknowledged >= g.max_unacknowledged {
@@ -924,7 +944,7 @@ impl Hub {
         })?;
         let g = &self.guests[i];
         let memory = g.address() == super::super::conn::MEMORY_ADDRESS;
-        let (px, pz) = g.chunk();
+        let (px, pz) = g.chunk(self.body_of(i, players));
         // `ChunkPos.distanceSquared`, in int arithmetic.
         let near = |p: i64| {
             let (x, z) = unpack(p);

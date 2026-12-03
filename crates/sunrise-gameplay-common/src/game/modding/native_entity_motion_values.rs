@@ -46,6 +46,15 @@ impl crate::game::CommonGame<'_> {
 }
 
 pub trait NativeEntityMotionValuesGameExt1<'__sg>: crate::game::SideGame<'__sg> {
+    /// The connection of the guest a target names: the acting guest for the player in place.
+    fn native_target_conn(&self, lp: &crate::game::Turn<Self::TurnSide>, t: Target) -> Option<u32> {
+        match t {
+            Target::Player => crate::game::Side::lan_acting(self.side_state(), lp),
+            Target::Guest(conn) => Some(conn),
+            _ => None,
+        }
+    }
+
     /// The server's copy of the player a target names.
     fn native_target_guest<'a>(
         &'a self,
@@ -55,13 +64,7 @@ pub trait NativeEntityMotionValuesGameExt1<'__sg>: crate::game::SideGame<'__sg> 
     where
         '__sg: 'a,
     {
-        match t {
-            Target::Player => {
-                self.command_guest(crate::game::Side::lan_acting(self.side_state(), lp)?)
-            }
-            Target::Guest(conn) => self.command_guest(conn),
-            _ => None,
-        }
+        self.command_guest(self.native_target_conn(lp, t)?)
     }
 
     /// Whether the entity stands on a block (`Entity.onGround`). API 379.
@@ -76,8 +79,11 @@ pub trait NativeEntityMotionValuesGameExt1<'__sg>: crate::game::SideGame<'__sg> 
         {
             return Some(p.ground.on_ground);
         }
-        if let Some(g) = self.native_target_guest(lp, t) {
-            return Some(g.on_ground);
+        if let Some(g) = self
+            .native_target_conn(lp, t)
+            .and_then(|conn| self.command_guest_read(lp, conn))
+        {
+            return Some(g.body.body.on_ground());
         }
         if let Target::Hook(id) = t
             && let Some(on_ground) = self.side_fishing_hook_on_ground(lp, id)

@@ -141,7 +141,7 @@ impl ServerGame<'_> {
             owner_uuid,
             ..self.entity_event_context(lp, id, None)
         };
-        self.shulker_bullet_hurt(at, silent);
+        self.shulker_bullet_hurt(lp, at, silent);
         let p = self.remove_projectile_at(lp, i);
         self.post_game_event(lp, "minecraft:entity_damage", at, ctx);
         p
@@ -181,8 +181,13 @@ impl ServerGame<'_> {
         let (pitch, yaw) = match (owner?, guest) {
             (Who::Player, Some(conn)) => {
                 let lan = self.server.lan.as_ref()?;
-                let g = lan.hub.guests.iter().find(|g| g.conn == conn)?;
-                (g.pitch, g.yaw)
+                let records = crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
+                let g = lan.hub.guest_read(conn, &records)?;
+                (g.body.pitch, g.body.yaw)
             }
             (Who::Player, None) => {
                 lp.common.pl.player.as_ref()?;
@@ -265,7 +270,12 @@ impl ServerGame<'_> {
     }
     /// `ShulkerBullet.hurtServer`'s sound (unless silent) and fifteen crit particles
     /// (`sendParticles`, spread 0.2) at the bullet, before it is discarded.
-    pub(in crate::game) fn shulker_bullet_hurt(&mut self, at: [f64; 3], silent: bool) {
+    pub(in crate::game) fn shulker_bullet_hurt(
+        &mut self,
+        lp: &crate::game::server_side::ServerTurn,
+        at: [f64; 3],
+        silent: bool,
+    ) {
         if !silent {
             self.server_play_sound("minecraft:entity.shulker_bullet.hurt", at, 1.0, 1.0);
         }
@@ -276,6 +286,7 @@ impl ServerGame<'_> {
                 [0.2, 0.2, 0.2],
                 0.0,
                 15,
+                lp,
             );
         }
     }

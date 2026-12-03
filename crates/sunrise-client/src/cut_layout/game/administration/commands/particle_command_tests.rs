@@ -205,9 +205,40 @@ fn typed_particle_command_encoder_refusal_does_not_deliver_to_a_guest() {
     hub.guests.update_all(|g| {
         if g.conn == 1 {
             g.brand = "sunrise".into();
-            g.position = [0.5, 100.5, 0.5];
         }
     });
+    for (at, position) in [[0.5, 100.5, 0.5], [100.0, 64.0, 100.0]]
+        .into_iter()
+        .enumerate()
+    {
+        let (conn, uuid, entity_id, name) = {
+            let g = &hub.guests[at];
+            (g.conn, g.uuid, g.entity_id, g.name.as_str().into())
+        };
+        let key = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn,
+                uuid,
+                entity_id,
+                fake: false,
+                name,
+            },
+        )
+        .unwrap();
+        sunrise_sim::lan::PlayerSlab::set_link(
+            &mut game.server.players,
+            key,
+            sunrise_sim::lan::GuestLink::Listed,
+        );
+        hub.guests.update(at, |g| g.player = key);
+        game.server
+            .players
+            .get_mut(key)
+            .unwrap()
+            .body_parts()
+            .seed(position);
+    }
     game.with_turn(|game, lp| {
         game.server.lan = Some(sunrise_gameplay::game::lan::LanHost::for_test(hub));
         lp.pl.lan_acting = Some(1);

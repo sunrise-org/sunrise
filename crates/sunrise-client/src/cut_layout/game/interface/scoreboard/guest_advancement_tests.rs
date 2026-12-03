@@ -88,6 +88,12 @@ fn selector_reads_independent_host_and_guest_progress() {
             );
             guest.dimension = Dim::Overworld.id().into();
             guest.placed = true;
+            game.server
+                .players
+                .get_mut(guest_key)
+                .unwrap()
+                .body_parts()
+                .seed([20.5, 64.0, 0.5]);
             guest.loaded = true;
             game.server
                 .lan

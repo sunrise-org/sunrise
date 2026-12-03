@@ -140,7 +140,7 @@ pub(crate) mod tests {
             let trident = summoned(game, lp, "summon trident 5.5 200.5 3 {NoGravity:1b}");
             let (tx, rx) = mpsc::channel();
             let alloc = |game: &mut sunrise_gameplay::game::ServerGame<'_>, conn, entity_id| {
-                sunrise_sim::lan::PlayerSlab::allocate(
+                let key = sunrise_sim::lan::PlayerSlab::allocate(
                     &mut game.server.players,
                     sunrise_sim::lan::ActorIdentity {
                         conn,
@@ -150,7 +150,14 @@ pub(crate) mod tests {
                         name: "AttackGuest".into(),
                     },
                 )
-                .unwrap()
+                .unwrap();
+                game.server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .body_parts()
+                    .seed([4.5, 200.0, 4.5]);
+                key
             };
             let fresh_guest = |key, conn, entity_id| {
                 let mut guest = Guest::new(

@@ -1,5 +1,6 @@
 //! `player_move`: the game's half of a movement report the hub holds for the mods.
 use crate::game::ServerGame;
+use crate::game::server_side::players::ServerPlayers;
 use sunrise_sim::lan::hub::Hub;
 
 impl ServerGame<'_> {
@@ -34,11 +35,13 @@ impl ServerGame<'_> {
                 &mut cancel,
             );
         });
+        let mut players =
+            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
         if let Some(movement) = self
             .server
             .lan
             .as_mut()
-            .and_then(|host| host.hub.resolve_move(conn, !cancel))
+            .and_then(|host| host.hub.resolve_move(conn, !cancel, &mut players))
         {
             self.guest_accepted_move(lp, conn, movement);
         }

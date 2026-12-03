@@ -852,9 +852,10 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
+        let death = lp.pl.death;
         let guest = lp.pl.lan_acting.and_then(|conn| {
-            let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
-            Some((conn, guest.death_canceled, guest.death_time))
+            self.server.lan.as_ref()?.hub.guest(conn)?;
+            Some((conn, death.death_canceled, death.death_time))
         });
         entry.insert(KeptPlayerHealth {
             data: player.health.data.clone(),
@@ -2195,13 +2196,14 @@ impl crate::game::ServerGame<'_> {
                         player.health.dead = kept.dead;
                     }
                     if let Some((conn, canceled, time)) = kept.guest
-                        && let Some(host) = g.server.lan.as_mut()
-                        && let Some(gi) = host.hub.guests.connection_index(conn)
+                        && lp.pl.lan_acting == Some(conn)
+                        && g.server
+                            .lan
+                            .as_ref()
+                            .is_some_and(|host| host.hub.guests.connection_index(conn).is_some())
                     {
-                        host.hub.guests.update(gi, |guest| {
-                            guest.death_canceled = canceled;
-                            guest.death_time = time;
-                        });
+                        lp.pl.death.death_canceled = canceled;
+                        lp.pl.death.death_time = time;
                     }
                 });
             }
@@ -2476,7 +2478,7 @@ impl crate::game::ServerGame<'_> {
             }
             After::Capabilities(pos) => lp.common.lv.world.capability_generations.invalidate(pos),
             After::BreakProgress(breaker, pos, progress) => {
-                self.server_destroy_block_progress(breaker, pos, progress);
+                self.server_destroy_block_progress(lp, breaker, pos, progress);
             }
             After::Biome(key) => {
                 self.commit_biome_columns(lp, &std::collections::HashSet::from([key]), &[key]);

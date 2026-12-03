@@ -171,8 +171,19 @@ fn guest_beside_a_donkey<'a>(
         mob.extra.chested = true;
         lp.common.lv.entities.mobs.push(mob);
         let (tx, _rx) = mpsc::channel();
+        let key = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: 2,
+                uuid: 2,
+                entity_id: 2,
+                fake: false,
+                name: "ReachGuest".into(),
+            },
+        )
+        .unwrap();
         let mut guest = Guest::new(
-            sunrise_sim::lan::TestSlab::new().alloc(),
+            key,
             Joined {
                 conn: 2,
                 uuid: 2,
@@ -192,10 +203,33 @@ fn guest_beside_a_donkey<'a>(
         guest.dimension = "minecraft:overworld".into();
         guest.placed = true;
         guest.loaded = true;
-        guest.position = [box_face(&*game, lp) + gap, 64.0, 8.5];
+        let at = [box_face(&*game, lp) + gap, 64.0, 8.5];
+        game.server
+            .players
+            .get_mut(key)
+            .unwrap()
+            .body_parts()
+            .seed(at);
         guest
     });
     (fixture, guest)
+}
+
+/// Puts the guest's eyes `gap` blocks east of the donkey's box.
+fn move_guest(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    guest: &Guest,
+    gap: f64,
+) {
+    let at = [box_face(&*game, lp) + gap, 64.0, 8.5];
+    game.server
+        .players
+        .get_mut(guest.player)
+        .unwrap()
+        .body_parts()
+        .body
+        .set_position(at);
 }
 
 /// The east face of the donkey's box at `(8.5, 64, 8.5)`.
@@ -220,19 +254,19 @@ fn a_guests_mount_menu_holds_to_its_own_entity_interaction_range_plus_four() {
             game.lan_mount_valid(lp, &guest, DONKEY),
             "the menu closed 6.5 blocks from the donkey's box"
         );
-        guest.position[0] = box_face(game, lp) + 7.5;
+        move_guest(game, lp, &guest, 7.5);
         assert!(
             !game.lan_mount_valid(lp, &guest, DONKEY),
             "the menu stayed open 7.5 blocks from the donkey's box"
         );
         // Creative's entity interaction range is 5, so the menu holds to 9.
         guest.game_mode = 1;
-        guest.position[0] = box_face(game, lp) + 8.0;
+        move_guest(game, lp, &guest, 8.0);
         assert!(
             game.lan_mount_valid(lp, &guest, DONKEY),
             "a creative guest's menu closed 8 blocks from the donkey's box"
         );
-        guest.position[0] = box_face(game, lp) + 9.5;
+        move_guest(game, lp, &guest, 9.5);
         assert!(
             !game.lan_mount_valid(lp, &guest, DONKEY),
             "a creative guest's menu stayed open 9.5 blocks from the donkey's box"

@@ -68,6 +68,12 @@ fn third_guest(game: &mut sunrise_gameplay::game::ServerGame<'_>, position: [f64
         },
     )
     .unwrap();
+    game.server
+        .players
+        .get_mut(key)
+        .unwrap()
+        .body_parts()
+        .seed(position);
     let mut guest = Guest::new(
         key,
         Joined {

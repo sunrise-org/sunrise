@@ -76,14 +76,14 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<PlayerFacts> {
         match target {
             Target::Guest(conn) => {
-                let g = self.command_guest(conn)?;
+                let g = self.command_guest_read(lp, conn)?;
                 if g.is_fake() {
                     return None;
                 }
                 Some(PlayerFacts {
                     mode: g.game_mode,
-                    alive: !g.dead && g.health > 0.0,
-                    invulnerable: g.motion.as_ref().is_some_and(|p| {
+                    alive: !g.body.death.dead && g.body.body.health() > 0.0,
+                    invulnerable: g.body.body.motion().is_some_and(|p| {
                         p.invulnerable
                             || p.health.permanently_invulnerable
                             || p.health.invulnerable_time > 0
@@ -261,14 +261,14 @@ impl crate::game::ServerGame<'_> {
                 (target.bounds, self.mob_team(lp, id))
             }
             Target::Guest(conn) => {
-                let Some(g) = self.command_guest(conn) else {
+                let Some(g) = self.command_guest_read(lp, conn) else {
                     return false;
                 };
                 if g.dimension != lp.common.lv.dim().id()
-                    || g.dead
-                    || g.health <= 0.0
+                    || g.body.death.dead
+                    || g.body.body.health() <= 0.0
                     || matches!(g.game_mode, 1 | 3)
-                    || g.motion.as_ref().is_some_and(|p| {
+                    || g.body.body.motion().is_some_and(|p| {
                         p.health.permanently_invulnerable || p.health.invulnerable_time > 0
                     })
                 {

@@ -151,15 +151,21 @@ impl crate::game::ServerGame<'_> {
             _ => return Vec::new(),
         };
         let in_place = lp.common.pl.player.is_some() && lp.common.pl.riding == Some(id);
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         let guests = self.server.lan.iter().flat_map(|host| {
             host.hub
                 .guests
                 .iter()
+                .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &players))
                 .filter(move |g| {
                     g.placed
                         && Some(g.conn) != lp.pl.lan_acting
                         && host.hub.here(g)
-                        && g.vehicle == Some(id)
+                        && g.body.vehicle == Some(id)
                 })
                 .map(|g| Target::Guest(g.conn))
         });

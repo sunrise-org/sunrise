@@ -3,7 +3,7 @@
 use mod_api::{PlayerRef, PlayerWorldRefusal as Refusal};
 use sunrise_gameplay_common::game::native_server::PlayerRead;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
-use sunrise_sim::lan::{guest::Guest, player_shown::player_shown};
+use sunrise_sim::lan::{PlayerBodies as _, guest::Guest, player_shown::player_shown};
 use sunrise_world::registry::BlockStateId;
 
 /// `BlockPos.asLong` packs x and z in 26 signed bits and y in 12: a value outside wraps.
@@ -97,6 +97,7 @@ impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.broadcastToPlayer` of `target` for `viewer` (`lan::player_shown`).
     pub(in crate::game) fn player_sees(
         &self,
+        lp: &crate::game::server_side::ServerTurn,
         viewer: PlayerRef,
         target: PlayerRef,
     ) -> Result<bool, Refusal> {
@@ -112,11 +113,20 @@ impl crate::game::ServerGame<'_> {
             .lan
             .as_ref()
             .and_then(|lan| lan.hub.hidden.get(&t.uuid).copied());
+        let watching = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        )
+        .body_view(t.player)
+        .expect(crate::game::lan_crafting::NO_RECORD)
+        .presence
+        .watching;
         Ok(player_shown(
             v.spectator(),
             v.permission,
             t.spectator(),
-            t.watching,
+            watching,
             hidden,
         ))
     }

@@ -54,18 +54,21 @@ impl crate::game::ServerGame<'_> {
         self.award_custom_stat(lp, "damage_dealt", (actual * 10.0).round() as i32);
         if actual > 2.0 {
             // The players a server serves are sent them too (the window of the server thread).
-            self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-                dimension: lp.common.lv.dim().id(),
-                particle: sunrise_sim::lan::server_effects::ServerParticle::simple(
-                    sunrise_level::particle_options::ParticleType::DamageIndicator,
-                ),
-                at: [feet[0], feet[1] + height * 0.5, feet[2]],
-                spread: [0.1, 0.0, 0.1],
-                speed: [0.2; 3],
-                count: (actual * 0.5) as u32 as i32,
-                randomization: 0,
-                except: None,
-            });
+            self.server_send_particles(
+                sunrise_sim::lan::server_effects::ServerQueuedParticle {
+                    dimension: lp.common.lv.dim().id(),
+                    particle: sunrise_sim::lan::server_effects::ServerParticle::simple(
+                        sunrise_level::particle_options::ParticleType::DamageIndicator,
+                    ),
+                    at: [feet[0], feet[1] + height * 0.5, feet[2]],
+                    spread: [0.1, 0.0, 0.1],
+                    speed: [0.2; 3],
+                    count: (actual * 0.5) as u32 as i32,
+                    randomization: 0,
+                    except: None,
+                },
+                lp,
+            );
         }
     }
     /// `PiercingWeapon.attack` of the spear in the main hand, for a left

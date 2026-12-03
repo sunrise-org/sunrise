@@ -1,5 +1,6 @@
 //! Object-owned passenger memory and typed transfer loading.
 use super::*;
+use sunrise_sim::lan::PlayerBodies as _;
 
 impl crate::game::ServerGame<'_> {
     pub(super) fn mob_at<'a>(
@@ -1243,12 +1244,23 @@ impl crate::game::ServerGame<'_> {
                 links.entry(vehicle).or_default().push(mob.core.id);
             }
         }
-        for vehicle in lp.common.pl.riding.into_iter().chain(
-            self.server
-                .lan
-                .iter()
-                .flat_map(|host| host.hub.guests.iter().filter_map(|guest| guest.vehicle)),
-        ) {
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
+        for vehicle in lp
+            .common
+            .pl
+            .riding
+            .into_iter()
+            .chain(self.server.lan.iter().flat_map(|host| {
+                host.hub
+                    .guests
+                    .iter()
+                    .filter_map(|guest| players.body_view(guest.player)?.vehicle)
+            }))
+        {
             if lp.common.lv.persist.off_level.contains_key(&vehicle)
                 || lp.common.lv.persist.removed_vehicles.contains_key(&vehicle)
             {

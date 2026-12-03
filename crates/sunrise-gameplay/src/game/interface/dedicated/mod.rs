@@ -1608,11 +1608,19 @@ impl crate::game::ServerGame<'_> {
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::SPECTATORS_GENERATE_CHUNKS);
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         let guest = self.server.lan.as_ref().and_then(|h| {
             // A held player (arriving from another server) is sent the level too, so it
             // holds the world loaded around it as a placed player does.
             h.hub
-                .loading_chunks(|g| super::game_mode::loads_chunks(rule, g.spectator()))
+                .loading_chunks(
+                    |g| super::game_mode::loads_chunks(rule, g.spectator()),
+                    &players,
+                )
                 .next()
         });
         // The live setter and startup put the effective ChunkMap radius in settings;

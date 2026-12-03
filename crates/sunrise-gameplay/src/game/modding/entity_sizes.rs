@@ -24,6 +24,7 @@
 use super::entity::{Entity as _, with_entity, with_entity_mut};
 use crate::game::ServerGame;
 use mod_api::Pose;
+use sunrise_sim::lan::PlayerBodies;
 
 impl ServerGame<'_> {
     /// The server's mobs whose pose or size changed since they were last asked.
@@ -107,16 +108,21 @@ impl ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         let asked: Vec<_> = host
             .hub
             .guests
             .as_slice()
             .iter()
             .filter_map(|guest| {
-                let body = guest.motion.as_deref()?;
+                let body = players.body_view(guest.player)?.body.motion()?;
                 let answer = self.ask_body_size(lp, guest.entity_id as u32, body);
                 Some((
-                    guest.conn,
+                    guest.player,
                     answer,
                     self.body_fit_sizes(
                         lp,
@@ -127,12 +133,14 @@ impl ServerGame<'_> {
                 ))
             })
             .collect();
-        for (conn, answer, fit_sizes) in asked {
-            if let Some(body) = self
-                .server
-                .lan
-                .as_mut()
-                .and_then(|host| host.hub.guests.motion_mut(conn))
+        let mut players = crate::game::server_side::players::ServerPlayers::new(
+            &mut self.server.players,
+            &mut lp.common.pl,
+            &mut lp.pl,
+        );
+        for (key, answer, fit_sizes) in asked {
+            if let Some(mut parts) = players.body_parts(key)
+                && let Some(body) = parts.body.motion_mut()
             {
                 if let Some(answer) = answer {
                     sunrise_gameplay_common::game::CommonGame::apply_body_size(body, answer);

@@ -2749,6 +2749,7 @@ pub(in crate::game) mod forced_respawn_tests {
                         chat_common::ChatCommonGameExt1 as _,
                         commands_common::CommandsCommonGameExt2 as _,
                     };
+                    use sunrise_sim::lan::PlayerBodies as _;
                     game.build_registries();
                     for x in -2..=2 {
                         for z in -2..=2 {
@@ -2790,13 +2791,17 @@ pub(in crate::game) mod forced_respawn_tests {
                                 .unwrap();
                             assert!(config.forced);
                             assert_eq!(config.pos, [5, 64, 5]);
-                            game.server.lan.as_mut().unwrap().hub.update_guest(12, |g| {
-                                g.dead = true;
-                                g.health = 0.0;
-                            });
+                            let key = game.command_guest(12).unwrap().player;
+                            let mut records =
+                                crate::game::server_side::players::ServerPlayers::at_rest(
+                                    &mut game.server.players,
+                                );
+                            let mut body = records.body_parts(key).unwrap();
+                            body.death.dead = true;
+                            body.body.set_health(0.0);
                             game.guest_respawn(lp, 12);
-                            let guest = game.command_guest(12).unwrap();
-                            assert!(!guest.dead, "{block} at height {height}");
+                            let guest = game.command_guest_read(lp, 12).unwrap();
+                            assert!(!guest.body.death.dead, "{block} at height {height}");
                             assert_eq!(
                                 guest.respawn_elsewhere.is_some(),
                                 allowed,
@@ -2804,11 +2809,11 @@ pub(in crate::game) mod forced_respawn_tests {
                             );
                             assert_eq!(game.level.world_spawn, Some([0, 80, 0]));
                             if allowed {
-                                assert_eq!(guest.position, [5.5, 64.1, 5.5]);
-                                assert_eq!([guest.yaw, guest.pitch], [45.0, 10.0]);
+                                assert_eq!(guest.position(), [5.5, 64.1, 5.5]);
+                                assert_eq!([guest.body.yaw, guest.body.pitch], [45.0, 10.0]);
                             } else {
                                 // The missing point must not supply the fallback's facing.
-                                assert_eq!([guest.yaw, guest.pitch], [-30.0, -5.0]);
+                                assert_eq!([guest.body.yaw, guest.body.pitch], [-30.0, -5.0]);
                                 assert_eq!(game.level.world_spawn_angle, [-30.0, -5.0]);
                             }
                         }

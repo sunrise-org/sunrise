@@ -67,7 +67,7 @@ use sunrise_sim::{
         },
     },
     lan::{
-        ActorIdentity, Joined, NetConfig, PlayerSender,
+        ActorIdentity, Joined, NetConfig, PlayerBodies, PlayerSender,
         guest::{Guest, GuestKind},
         hub::HubConfig,
     },
@@ -1775,15 +1775,13 @@ fn make_fake_guest(
     motion: PlayerMotion,
 ) -> Guest {
     let player = guest_key(players, conn, entity_id, uuid, name, true);
-    Guest::connectionless(
-        player,
-        conn,
-        uuid,
-        name.to_owned(),
-        entity_id as i32,
-        at,
-        motion,
-    )
+    let mut body = players
+        .get_mut(player)
+        .expect("a fresh record")
+        .body_parts();
+    body.seed(at);
+    body.body.install(|_| Box::new(motion));
+    Guest::connectionless(player, conn, uuid, name.to_owned(), entity_id as i32, at)
 }
 
 #[inline(always)]
@@ -1796,6 +1794,11 @@ fn make_network_guest(
     at: [f64; 3],
 ) -> Guest {
     let player = guest_key(players, conn, entity_id, uuid, name, false);
+    players
+        .get_mut(player)
+        .expect("a fresh record")
+        .body_parts()
+        .seed(at);
     let (tx, _rx) = std::sync::mpsc::channel();
     let mut guest = Guest::new(
         player,
@@ -2782,9 +2785,14 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
         );
 
         let idle_guest = &game.server.lan.as_ref().unwrap().hub.guests;
+        let idle_key = idle_guest[idle_guest.connection_index(10).unwrap()].player;
         assert!(
-            idle_guest[idle_guest.connection_index(10).unwrap()]
-                .motion
+            game.server
+                .players
+                .body_view(idle_key)
+                .expect("an idle guest keeps its record")
+                .body
+                .motion()
                 .is_none()
         );
 

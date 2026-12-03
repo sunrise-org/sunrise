@@ -1,5 +1,7 @@
 //! Per-step entity state, turn and departure transcript to `SUNRISE_STATE_TRANSCRIPT`.
 use crate::game::ServerGame;
+use crate::game::network::lan_crafting::NO_RECORD;
+use crate::game::server_side::players::ServerPlayersRef;
 use std::{
     cell::{Cell, RefCell},
     fmt::Write as _,
@@ -13,7 +15,10 @@ use sunrise_gameplay_common::game::{
 };
 use sunrise_sim::{
     join_seq::{JoinSeq, Joined as _},
-    lan::playerdata::{ints_uuid, uuid_ints},
+    lan::{
+        PlayerBodies as _,
+        playerdata::{ints_uuid, uuid_ints},
+    },
     mobs::leash,
 };
 
@@ -534,20 +539,22 @@ fn passive_passengers(
     let acting = lp.pl.lan_acting.filter(|_| lp.common.pl.player.is_some());
     let mut acting_listed = false;
     if let Some(host) = game.server.lan.as_ref() {
+        let players = ServerPlayersRef::new(&game.server.players, &lp.common.pl, &lp.pl);
         for g in host
             .hub
             .guests
             .iter()
             .filter(|g| g.placed && g.dimension == dim_id)
         {
+            let body = players.body_view(g.player).expect(NO_RECORD);
             let rides = if acting == Some(g.conn) {
                 acting_listed = true;
                 lp.common.pl.riding
             } else {
-                g.vehicle
+                body.vehicle
             };
             if rides == Some(vehicle) {
-                seats.push((g.vehicle_order, g.entity_id as u32));
+                seats.push((body.presence.vehicle_order, g.entity_id as u32));
             }
         }
     }
@@ -751,6 +758,7 @@ fn collect_members(
     }
     let dim_id = lp.common.lv.dim().id();
     if let Some(host) = game.server.lan.as_ref() {
+        let players = ServerPlayersRef::new(&game.server.players, &lp.common.pl, &lp.pl);
         for g in host
             .hub
             .guests
@@ -761,27 +769,29 @@ fn collect_members(
             if local_player_id == Some(id) {
                 continue;
             }
-            let motion_ref = g.motion.as_deref();
+            let body = players.body_view(g.player).expect(NO_RECORD);
+            let motion_ref = body.body.motion();
+            let at = body.body.position();
             members.push(Member {
                 order: (0, 0, id),
                 id,
                 ty: "minecraft:player".to_owned(),
-                pos: Vec3::new(g.position[0], g.position[1], g.position[2]),
+                pos: Vec3::new(at[0], at[1], at[2]),
                 motion: motion_ref.map(|m| m.velocity),
-                rot: Some([g.yaw, g.pitch]),
-                ground: Some(g.on_ground),
+                rot: Some([body.yaw, body.pitch]),
+                ground: Some(body.body.on_ground()),
                 tick_count: motion_ref
                     .map(|m| m.health.tick_count)
-                    .or(g.carried_tick_count),
+                    .or(body.carry.carried_tick_count),
                 fall_distance: motion_ref.map(|m| m.fall_distance),
                 fire: motion_ref.map(|m| m.fire_ticks),
                 air: motion_ref.map(|m| m.air),
                 invulnerable_time: motion_ref.map(|m| m.health.invulnerable_time),
                 no_gravity: None,
-                vehicle: g.vehicle,
+                vehicle: body.vehicle,
                 passengers: passive_passengers(game, lp, id),
                 random: motion_ref.map(|m| random_pair(&m.random)),
-                health: Health::Living(motion_ref.map_or(g.health, |m| m.health.health())),
+                health: Health::Living(body.body.health()),
                 uuid: Some(g.uuid),
             });
         }

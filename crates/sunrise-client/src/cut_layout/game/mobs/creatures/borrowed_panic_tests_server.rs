@@ -287,16 +287,24 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                 game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
                 let host = game.server.lan.as_mut().unwrap();
                 for i in 0..host.hub.guests.len() {
-                    host.hub.guests.update(i, |g| {
+                    let (key, at) = host.hub.guests.update(i, |g| {
                         g.dimension = dim.id().to_owned();
-                        g.position = if g.conn == 12 {
+                        g.loaded = true;
+                        g.load_timeout = 0;
+                        let at = if g.conn == 12 {
                             [1.5, 80.0, 0.5]
                         } else {
                             [12.0, 80.0, 12.0]
                         };
-                        g.loaded = true;
-                        g.load_timeout = 0;
+                        (g.player, at)
                     });
+                    game.server
+                        .players
+                        .get_mut(key)
+                        .unwrap()
+                        .body_parts()
+                        .body
+                        .set_position(at);
                 }
                 assert_eq!(game.lan_guest_views(lp).len(), 2);
             }

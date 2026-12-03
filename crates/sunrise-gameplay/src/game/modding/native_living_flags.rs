@@ -49,6 +49,33 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
+    fn set_guest_fall_flying(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        fall_flying: bool,
+    ) -> bool {
+        use sunrise_sim::lan::PlayerBodies as _;
+        let Some(key) = self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|h| h.hub.guest(conn))
+            .map(|g| g.player)
+        else {
+            return false;
+        };
+        let mut players = crate::game::server_side::players::ServerPlayers::new(
+            &mut self.server.players,
+            &mut lp.common.pl,
+            &mut lp.pl,
+        );
+        players.body_parts(key).is_some_and(|mut parts| {
+            parts.body.set_fall_flying(fall_flying);
+            true
+        })
+    }
+
     /// `LivingEntity.startFallFlying`: sets the glide flag, so the next tick glides.
     /// The raw flag write: the caller owns the canGlide checks. True for a player, a
     /// guest or a mob; false for an armor stand or the dragon.
@@ -65,12 +92,7 @@ impl crate::game::ServerGame<'_> {
                 p.fall_flying = true;
                 true
             }
-            Some(Target::Guest(conn)) => self
-                .server
-                .lan
-                .as_mut()
-                .and_then(|h| h.hub.update_guest(conn, |g| g.fall_flying = true))
-                .is_some(),
+            Some(Target::Guest(conn)) => self.set_guest_fall_flying(lp, conn, true),
             Some(Target::Mob(id)) => {
                 let Some(m) = lp
                     .common
@@ -107,12 +129,7 @@ impl crate::game::ServerGame<'_> {
                 p.fall_flying = false;
                 true
             }
-            Some(Target::Guest(conn)) => self
-                .server
-                .lan
-                .as_mut()
-                .and_then(|h| h.hub.update_guest(conn, |g| g.fall_flying = false))
-                .is_some(),
+            Some(Target::Guest(conn)) => self.set_guest_fall_flying(lp, conn, false),
             Some(Target::Mob(id)) => {
                 let Some(m) = lp
                     .common

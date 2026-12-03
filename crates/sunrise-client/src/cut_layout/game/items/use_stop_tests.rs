@@ -79,8 +79,13 @@ fn guest_action(item: &str, action: u8) -> Vec<String> {
             let guest_uuid = 124;
             player.uuid = guest_uuid;
             player.permission = 4;
-            player.position = [21.5, 70.0, -8.25];
             let key = push_guest(game, player);
+            game.server
+                .players
+                .get_mut(key)
+                .unwrap()
+                .body_parts()
+                .seed([21.5, 70.0, -8.25]);
             game.server.players.get_mut(key).unwrap().common.inventory[0] =
                 Some(ItemStack::new(item, 1));
             game.as_player(lp, 1, |g, lp| assert!(g.start_using_item(lp)));
@@ -106,12 +111,12 @@ fn guest_action(item: &str, action: u8) -> Vec<String> {
                 }
                 3 => {
                     game.server
-                        .lan
-                        .as_mut()
+                        .players
+                        .get_mut(key)
                         .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| guest.health = 0.0);
+                        .body_parts()
+                        .body
+                        .set_health(0.0);
                     game.guest_die(lp, 0, 1);
                 }
                 4 => {
@@ -340,9 +345,14 @@ fn nether_portal_stops_use_in_target_level() {
                         .default_state("minecraft:nether_portal")
                         .unwrap();
                     lp.common.lv.world.set(8, 70, 8, portal).unwrap();
-                    let mut player = guest(1);
-                    player.position = [8.5, 70.0, 8.5];
+                    let player = guest(1);
                     let key = push_guest(game, player);
+                    game.server
+                        .players
+                        .get_mut(key)
+                        .unwrap()
+                        .body_parts()
+                        .seed([8.5, 70.0, 8.5]);
                     game.server.players.get_mut(key).unwrap().common.inventory[0] =
                         Some(ItemStack::new("minecraft:golden_apple", 1));
                     game.as_player(lp, 1, |g, lp| assert!(g.start_using_item(lp)))
@@ -358,7 +368,15 @@ fn nether_portal_stops_use_in_target_level() {
                     game.start_server_trip(lp, 1, Dim::Nether, Some(plan));
                     let player = &game.server.lan.as_ref().unwrap().hub.guests[0];
                     assert_eq!(player.dimension, "minecraft:the_nether");
-                    assert_eq!(player.position, [1.5, 70.0, 1.5]);
+                    let at = game
+                        .server
+                        .players
+                        .get(player.player)
+                        .unwrap()
+                        .body_view()
+                        .body
+                        .position();
+                    assert_eq!(at, [1.5, 70.0, 1.5]);
                     game.enter_level(lp, Dim::Nether).unwrap();
                     game.as_player(lp, 1, |_g, lp| assert!(lp.common.pl.using.is_none()))
                         .unwrap();

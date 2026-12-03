@@ -1,7 +1,6 @@
 //! Fishing: `FishingRodItem.use` (cast / reel in), the `FishingHook` (flight,
 //! bobbing, lure and bite timers, open water, hooking mobs, retrieving the
 //! `gameplay/fishing` loot) and `FishingHookRenderer` (bobber and line).
-use super::lan_mobs::guest_bounds;
 use crate::game::server_side::lan_entities::advance_entity_id_counter;
 use std::sync::Arc;
 use sunrise_core::{
@@ -1678,11 +1677,16 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let mut targets = Vec::new();
-        for g in &host.hub.guests {
-            if host.hub.here(g) && g.loaded && !g.dead && !g.spectator() {
+        for g in host
+            .hub
+            .guests
+            .iter()
+            .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &self.server.players))
+        {
+            if host.hub.here(&g) && g.loaded && !g.body.death.dead && !g.spectator() {
                 targets.push(HookTarget {
                     id: g.entity_id as u32,
-                    bounds: guest_bounds(g),
+                    bounds: g.bounds(),
                 });
             }
         }

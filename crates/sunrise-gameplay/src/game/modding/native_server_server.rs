@@ -35,7 +35,7 @@ use sunrise_gameplay_common::game::{GameGameExt1 as _, GameGameExt3 as _};
 use sunrise_items::items::ItemStack;
 use sunrise_level::world::World;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
-use sunrise_sim::lan::{ActorIdentity, GuestView, PlayerPartsRef};
+use sunrise_sim::lan::{ActorIdentity, GuestRead, PlayerPartsRef};
 use sunrise_sim::{
     lan::{
         abilities::PlayerAbilities, data::component_nbt, guest::Guest, scoreboard::SidebarContents,
@@ -239,8 +239,14 @@ impl crate::game::ServerGame<'_> {
             .players
             .allocate_with(identity, PlayerRecord::for_guest())
             .ok()?;
-        let mut guest =
-            Guest::connectionless(player, conn, uuid, name.into(), entity_id, [0.0; 3], motion);
+        self.server
+            .players
+            .get_mut(player)
+            .expect("a record just allocated is in its slot")
+            .body_parts()
+            .body
+            .install(|_| Box::new(motion));
+        let mut guest = Guest::connectionless(player, conn, uuid, name.into(), entity_id, [0.0; 3]);
         guest.dimension = level.dimension_id().to_owned();
         host.hub.guests.push(guest, &mut self.server.players);
         self.server.next_entity = id;
@@ -287,7 +293,7 @@ impl crate::game::ServerGame<'_> {
         // thread that owner is a guest too, whose state is theirs, not the `Game`'s own.
         let conn = self
             .native_player_holder(lp, uuid)
-            .filter(|g| !g.dead)
+            .filter(|g| !self.parked_guest_read(g).body.death.dead)
             .map(|g| g.conn);
         match conn {
             Some(conn) => self.as_player(lp, conn, f).is_some(),
@@ -361,7 +367,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 Some(PlayerTurn::Acting)
             }
-            PlayerRead::Guest(guest) if !require_living || !guest.dead => {
+            PlayerRead::Guest(guest) if !require_living || !guest.body.death.dead => {
                 Some(PlayerTurn::Parked(guest.conn))
             }
             PlayerRead::Guest(_) => None,
@@ -541,8 +547,10 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<PlayerRead<'a>> {
         if lp.pl.lan_acting_uuid != Some(uuid) {
             if let Some(guest) = self.native_player_holder(lp, uuid) {
-                return (!guest.dead && !self.server.lan_guest_swaps.contains(&guest.conn))
-                    .then(|| PlayerRead::Guest(self.parked_guest_view(guest)));
+                let read = self.parked_guest_read(guest);
+                return (!read.body.death.dead
+                    && !self.server.lan_guest_swaps.contains(&guest.conn))
+                .then_some(PlayerRead::Guest(read));
             }
             if lp.pl.lan_acting_uuid.is_some()
                 || self
@@ -889,9 +897,10 @@ impl crate::game::ServerGame<'_> {
             .expect("a validated fake keeps its record");
         // The fake's ender chest stays in reach of the action; it goes back with the record.
         std::mem::swap(&mut play.server.ender_items, &mut slot.server.ender_items);
-        host.hub
-            .guests
-            .update(gi, |guest| state.swap(guest, slot.parts()));
+        host.hub.guests.update(gi, |guest| {
+            let (parts, body) = slot.both();
+            state.swap(guest, parts, body);
+        });
         let menus = host.menus.insert(conn, Default::default());
         // This body is created with the setup's equipment and never reaches a body tick.
         // Install its modifiers before the first action or calculation of attack charge.
@@ -919,7 +928,7 @@ impl crate::game::ServerGame<'_> {
             .get_mut(player)
             .expect("a validated fake keeps its record");
         let (held, other, position) = host.hub.guests.update(gi, |guest| {
-            let parts = slot.parts();
+            let (parts, body) = slot.both();
             let held = parts
                 .items
                 .inventory
@@ -935,8 +944,8 @@ impl crate::game::ServerGame<'_> {
                 .filter_map(Option::take)
                 .filter(|s| s.count > 0)
                 .collect();
-            let position = guest.position;
-            state.swap(guest, parts);
+            let position = body.body.view().position();
+            state.swap(guest, parts, body);
             (held, other, position)
         });
         host.menus.remove(&conn);
@@ -1335,6 +1344,16 @@ impl crate::game::ServerGame<'_> {
             .then_some(guest)
     }
 
+    /// The online guest of `player` with its body, read through the turn when it acts.
+    pub(in crate::game) fn online_player_read<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+    ) -> Option<GuestRead<'a>> {
+        let conn = self.online_player_record(lp, player)?.conn;
+        self.command_guest_read(lp, conn)
+    }
+
     pub(in crate::game) fn online_player_record(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -1624,7 +1643,7 @@ impl crate::game::ServerGame<'_> {
                     && set
             }
             Some(PlayerRead::Guest(guest))
-                if !guest.dead
+                if !guest.body.death.dead
                     || self
                         .cloning_guest(guest.uuid)
                         .is_some_and(|original| original.conn == guest.conn) =>
@@ -2015,14 +2034,9 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// A guest that is not acting, read with the items of its record.
-    pub(in crate::game) fn parked_guest_view<'a>(&'a self, guest: &'a Guest) -> GuestView<'a> {
-        let player = self
-            .server
-            .players
-            .get(guest.player)
+    pub(in crate::game) fn parked_guest_read<'a>(&'a self, guest: &'a Guest) -> GuestRead<'a> {
+        GuestRead::of(guest, &self.server.players)
             .expect("a guest that is not acting has its record in its slot")
-            .view();
-        GuestView { row: guest, player }
     }
 
     pub(in crate::game) fn native_player_holder(
@@ -2434,7 +2448,7 @@ impl crate::game::ServerGame<'_> {
         {
             return None;
         }
-        Some(PlayerRead::Guest(self.parked_guest_view(guest)))
+        Some(PlayerRead::Guest(self.parked_guest_read(guest)))
     }
 
     pub(in crate::game) fn player_lookup<'a>(
@@ -2469,7 +2483,7 @@ impl crate::game::ServerGame<'_> {
             })
         }) {
             return Some((
-                PlayerRead::Guest(self.parked_guest_view(guest)),
+                PlayerRead::Guest(self.parked_guest_read(guest)),
                 guest.entity_id as u32,
             ));
         }
@@ -2519,6 +2533,7 @@ use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsComm
 #[cfg(test)]
 pub(in crate::game) mod fake_action_tests {
     use super::{ActionOutcome, PlayerAction};
+    use crate::game::native_server::fake_action_tests::each_body;
     use crate::game::native_server::fake_action_tests::fake;
     use crate::game::native_server::fake_action_tests::health;
     use crate::game::native_server::fake_action_tests::zombie;
@@ -2567,13 +2582,7 @@ pub(in crate::game) mod fake_action_tests {
                     assert!(guest.placed);
                     assert_eq!(guest.dimension, host.hub.config.dimension);
                     assert!(!guest.participates_online());
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update_all(|g| g.yaw = -90.0);
+                    each_body(game, |body| *body.yaw = -90.0);
                     let near = zombie(game, lp, 5000, [2.0, 64.0, 0.5]);
                     let full = health(game, lp, 5000);
                     game.as_player(lp, fake_conn, |_, lp| lp.pl.attack_ticks = 2)
@@ -2611,13 +2620,7 @@ pub(in crate::game) mod fake_action_tests {
             with_game(|game| {
                 game.with_turn(|game, lp| {
                     let (player, fake_conn, _) = fake(game, lp, None, 0);
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update_all(|g| g.yaw = -90.0);
+                    each_body(game, |body| *body.yaw = -90.0);
                     let near = zombie(game, lp, 5001, [2.0, 64.0, 0.5]);
                     let full = health(game, lp, 5001);
                     seen.lock().unwrap().clear();
@@ -2705,13 +2708,7 @@ pub(in crate::game) mod fake_action_tests {
             with_game(|game| {
                 game.with_turn(|game, lp| {
                     let (player, fake_conn, _) = fake(game, lp, None, 0);
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update_all(|g| g.yaw = -90.0);
+                    each_body(game, |body| *body.yaw = -90.0);
                     let near = zombie(game, lp, 5000, [2.0, 64.0, 0.5]);
                     let full = health(game, lp, 5000);
                     // A fist's cooldown is 5 ticks: a full ticker reads 1.0, and half of one

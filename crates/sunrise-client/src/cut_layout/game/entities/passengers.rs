@@ -1221,13 +1221,14 @@ pub(crate) mod nested_vehicle_discard_tests {
                     game.with_turn(|game, lp| {
                         lp.common.lv.entities.mobs.clear();
                         sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
-                        game.server
-                            .lan
-                            .as_mut()
+                        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                        *game
+                            .server
+                            .players
+                            .get_mut(key)
                             .unwrap()
-                            .hub
-                            .guests
-                            .update(0, |guest| guest.vehicle = Some(71));
+                            .body_parts()
+                            .vehicle = Some(71);
                         if cart {
                             game.hurt_cart(lp, 0, 5.0, false, false, CartHit::default());
                         } else {
@@ -1237,7 +1238,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                         game.guest_vehicle_tick(lp, 1);
                         assert_eq!(calls.load(Ordering::Relaxed), 2);
                         assert_eq!(
-                            game.server.lan.as_ref().unwrap().hub.guests[0].vehicle,
+                            game.server.players.get(key).unwrap().body_view().vehicle,
                             Some(71)
                         );
                         assert!(lp.common.lv.persist.removed_vehicles.contains_key(&71));
@@ -1245,7 +1246,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                         game.guest_vehicle_tick(lp, 1);
                         assert_eq!(calls.load(Ordering::Relaxed), 3);
                         assert_eq!(
-                            game.server.lan.as_ref().unwrap().hub.guests[0].vehicle,
+                            game.server.players.get(key).unwrap().body_view().vehicle,
                             None
                         );
                         assert!(!lp.common.lv.persist.removed_vehicles.contains_key(&71));

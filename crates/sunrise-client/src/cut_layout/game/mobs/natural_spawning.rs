@@ -99,11 +99,13 @@ pub(crate) mod tests {
                 );
                 guest.placed = true;
                 guest.loaded = true;
-                guest.dead = dead;
                 if spectator {
                     guest.game_mode = 3;
                 }
                 let server = &mut game.server;
+                let mut body = server.players.get_mut(key).unwrap().body_parts();
+                body.seed([x, 64.0, 0.5]);
+                body.death.dead = dead;
                 server
                     .lan
                     .as_mut()

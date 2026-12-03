@@ -186,13 +186,14 @@ mod tests {
     fn a_death_ejects_a_mob_riding_the_player() {
         ejected(|game, conn| {
             game.with_turn(|game, lp| {
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                 game.server
-                    .lan
-                    .as_mut()
+                    .players
+                    .get_mut(key)
                     .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |g| g.health = 0.0);
+                    .body_parts()
+                    .body
+                    .set_health(0.0);
                 game.guest_die(lp, 0, conn);
             });
         });
@@ -311,17 +312,25 @@ mod tests {
                 assert_eq!(game.entity_vehicle(lp, first), Some(player));
 
                 // The player riding the second pig: that pig can't ride the player.
-                game.server
-                    .lan
-                    .as_mut()
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                *game
+                    .server
+                    .players
+                    .get_mut(key)
                     .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| guest.vehicle = Some(81));
+                    .body_parts()
+                    .vehicle = Some(81);
                 assert_eq!(
                     game.entity_ride_player(lp, second, player, true),
                     Err(Refusal::Cycle)
                 );
+                *game
+                    .server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .body_parts()
+                    .vehicle = None;
                 game.server
                     .lan
                     .as_mut()
@@ -329,7 +338,6 @@ mod tests {
                     .hub
                     .guests
                     .update(0, |guest| {
-                        guest.vehicle = None;
                         guest.dimension = "minecraft:the_nether".into();
                     });
                 // The player left the level: its passenger gets off.

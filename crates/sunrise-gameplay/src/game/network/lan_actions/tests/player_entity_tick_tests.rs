@@ -6,7 +6,10 @@ use mod_api::{EntityTickPreEvent, HostSide, ModEntry, Mods};
 use std::sync::{Arc, Mutex};
 use sunrise_core::geometry::Vec3;
 use sunrise_level::{chunk::Chunk, containers::BlockEntity};
-use sunrise_sim::{lan::menu::Slots, mobs::Mob};
+use sunrise_sim::{
+    lan::{PlayerBodies as _, menu::Slots},
+    mobs::Mob,
+};
 
 /// A listener's calls, in order: the phase and the entities told.
 type Heard = Arc<Mutex<Vec<(&'static str, Vec<u32>)>>>;
@@ -57,6 +60,11 @@ impl mod_api::Hooks for Players {
     }
 }
 
+fn guest_position(game: &crate::game::ServerGame<'_>, gi: usize) -> [f64; 3] {
+    let key = game.server.lan.as_ref().unwrap().hub.guests[gi].player;
+    game.server.players.body_view(key).unwrap().body.position()
+}
+
 /// Both guests (12 and 13) with a chest open 20 blocks away, past reach, and the listener's
 /// cancel aimed at guest 12; returns their entity ids.
 fn far_chests(
@@ -71,7 +79,7 @@ fn far_chests(
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     let guests = &game.server.lan.as_ref().unwrap().hub.guests;
     let ids = [0, 1].map(|gi| guests[gi].entity_id as u32);
-    let eyes = [0, 1].map(|gi| guests[gi].position);
+    let eyes = [0, 1].map(|gi| guest_position(game, gi));
     for (gi, conn) in [(0, 12), (1, 13)] {
         let eye = eyes[gi];
         let far = (eye[0] as i32, eye[1] as i32, eye[2] as i32 + 20 + gi as i32);
@@ -185,18 +193,14 @@ fn a_player_riding_a_pig_is_told_its_own_tick_as_the_pig_is() {
             game.with_turn(|game, lp| {
                 let [rider, other] = far_chests(game, lp, &cancel);
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                let at = game.server.lan.as_ref().unwrap().hub.guests[0].position;
+                let at = guest_position(game, 0);
                 let mut pig = Mob::new(90, kind, Vec3::new(at[0] + 1.0, at[1], at[2]), 0.0);
                 pig.no_ai = true;
                 pig.no_gravity = true;
                 pig.ground.on_ground = true;
                 lp.common.lv.entities.mobs.push(pig);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .update_guest(12, |guest| guest.vehicle = Some(90));
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                *game.server.players.body_parts(key).unwrap().vehicle = Some(90);
                 game.as_player(lp, 12, |_, lp| {
                     lp.common
                         .pl
@@ -224,7 +228,7 @@ fn a_player_riding_a_pig_is_told_its_own_tick_as_the_pig_is() {
                         ("post", vec![other]),
                     ]
                 );
-                let seated = game.server.lan.as_ref().unwrap().hub.guests[0].position;
+                let seated = guest_position(game, 0);
                 assert_eq!(
                     seated[0],
                     at[0] + 1.0,
@@ -248,10 +252,7 @@ fn a_player_riding_a_pig_is_told_its_own_tick_as_the_pig_is() {
                     post_positions.lock().unwrap().contains(&(rider, seated)),
                     "the rider's Post still sees the old seat position"
                 );
-                assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0].position[0],
-                    at[0] + 2.0
-                );
+                assert_eq!(guest_position(game, 0)[0], at[0] + 2.0);
             })
         });
     });
