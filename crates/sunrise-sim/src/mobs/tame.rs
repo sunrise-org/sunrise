@@ -2904,7 +2904,7 @@ mod universal_anger_tests {
     fn an_anger_at_one_player_is_no_anger_at_another() {
         let (steve, alex) = ([1, 2, 3, 4], [5, 6, 7, 8]);
         assert!(
-            with_test_world(&[], |w, types| {
+            crate::mobs::world::with_prepared_test_world(&[], |w, types| {
                 for name in [
                     "minecraft:wolf",
                     "minecraft:iron_golem",
