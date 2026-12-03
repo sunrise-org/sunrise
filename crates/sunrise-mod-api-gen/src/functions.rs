@@ -340,7 +340,8 @@ impl FunctionIndex {
             lines: &lines,
         };
         let krate = function.module.split("::").next().unwrap_or_default();
-        let types = if krate == "sunrise_client" {
+        // As the index keyed it: only a method below the game is named by its type's module.
+        let types = if source.layout().domain(krate).is_some() {
             None
         } else {
             Some(source.owner_types(krate).map_err(stale)?)

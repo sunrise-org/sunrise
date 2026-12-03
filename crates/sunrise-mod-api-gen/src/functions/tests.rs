@@ -1086,3 +1086,60 @@ fn the_motion_tables_loader_is_replaceable() {
             .collect::<Vec<_>>()
     );
 }
+
+/// A gameplay crate's method whose type another module declares is found by the key the index
+/// gave it (#7085).
+#[test]
+fn a_gameplay_method_is_found_where_its_impl_is() {
+    const PART: crate::source::GameDomain = crate::source::GameDomain {
+        package: "sunrise-part",
+        key: "sunrise_part",
+    };
+    const LAYOUT: SourceLayout = SourceLayout {
+        runtime: PART,
+        domains: &[PART],
+        entry: None,
+    };
+    let root = fixture();
+    let src = root.path().join("crates/sunrise-part/src");
+    fs::create_dir_all(src.join("game")).unwrap();
+    fs::write(
+        root.path().join("crates/sunrise-part/Cargo.toml"),
+        "[package]
+name = 'sunrise-part'
+",
+    )
+    .unwrap();
+    fs::write(
+        src.join("lib.rs"),
+        "pub mod game;
+",
+    )
+    .unwrap();
+    fs::write(
+        src.join("game.rs"),
+        "pub mod ticks;
+pub struct Part { value: u32 }
+",
+    )
+    .unwrap();
+    fs::write(
+        src.join("game/ticks.rs"),
+        "use super::Part;
+impl Part {
+    pub fn tick(&mut self) {}
+}
+",
+    )
+    .unwrap();
+    let (index, _, _) = index_with_context(root.path(), LAYOUT, &BTreeSet::new()).unwrap();
+    let target = "sunrise_part::game::ticks::Part::tick";
+    assert!(
+        index.functions.contains_key(target),
+        "{:?}",
+        index.functions.keys()
+    );
+    let mut source = Source::new(root.path(), LAYOUT).unwrap();
+    let found = index.found(&mut source, target).unwrap();
+    assert_eq!(found.function.sig.ident, "tick");
+}

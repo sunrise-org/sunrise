@@ -288,6 +288,10 @@ impl Source {
             .map_or(self.layout.runtime.key, |domain| domain.key)
     }
 
+    pub(crate) fn layout(&self) -> SourceLayout {
+        self.layout
+    }
+
     /// The source root.
     pub(crate) fn root(&self) -> &Path {
         &self.root
