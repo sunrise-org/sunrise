@@ -1,5 +1,6 @@
 use super::GameLevel;
 use super::api_values::{TryIntoApi, TryIntoEngine};
+use crate::game::transactions::RemovedRow;
 use std::collections::HashMap;
 use sunrise_core::position::BlockPos;
 use sunrise_core::random::RandomSource;
@@ -739,6 +740,47 @@ pub enum RemovingBlockEntity {
     OwnTick,
 }
 
+/// Where the block entity being removed stands: in its cell, or taken out of it.
+enum RemovalRow<'a> {
+    Placed,
+    Detached(&'a mut RemovedRow),
+}
+
+impl RemovalRow<'_> {
+    fn row<'s>(
+        &'s self,
+        entities: &'s sunrise_level::block_entities::BlockEntities,
+        key: (i32, i32, i32),
+    ) -> Option<&'s BlockEntity> {
+        match self {
+            Self::Placed => entities.get(&key),
+            Self::Detached(removed) => Some(&*removed.row),
+        }
+    }
+
+    fn row_mut<'s>(
+        &'s mut self,
+        entities: &'s mut sunrise_level::block_entities::BlockEntities,
+        key: (i32, i32, i32),
+    ) -> Option<&'s mut BlockEntity> {
+        match self {
+            Self::Placed => entities.get_mut(&key),
+            Self::Detached(removed) => Some(&mut *removed.row),
+        }
+    }
+
+    fn generation(
+        &self,
+        entities: &sunrise_level::block_entities::BlockEntities,
+        key: (i32, i32, i32),
+    ) -> Option<u64> {
+        match self {
+            Self::Placed => entities.generation(&key),
+            Self::Detached(removed) => Some(removed.generation),
+        }
+    }
+}
+
 /// Admitted effects from the retiring row's Parts, in the order each phase will apply them.
 pub(in crate::game) struct RemovalEffects<'a> {
     items: &'a Items,
@@ -1202,12 +1244,40 @@ impl GameLevel<'_> {
         old: BlockStateId,
         side_effects: bool,
     ) -> RemovingBlockEntity {
+        self.pre_remove_row(pos, old, side_effects, RemovalRow::Placed)
+    }
+
+    /// `pre_remove_entity` for a row taken out of its cell: the row, and what stands at `pos` now, are never swapped.
+    pub fn pre_remove_detached(
+        &mut self,
+        pos: BlockPos,
+        old: BlockStateId,
+        side_effects: bool,
+        removed: &mut RemovedRow,
+    ) -> RemovingBlockEntity {
+        self.pre_remove_row(pos, old, side_effects, RemovalRow::Detached(removed))
+    }
+
+    fn pre_remove_row(
+        &mut self,
+        pos: BlockPos,
+        old: BlockStateId,
+        side_effects: bool,
+        mut from: RemovalRow<'_>,
+    ) -> RemovingBlockEntity {
         let key = (pos.x, pos.y, pos.z);
-        self.unpack_loot(super::container_loot_level::LootTarget::Block(key), None);
+        match &mut from {
+            RemovalRow::Placed => {
+                self.unpack_loot(super::container_loot_level::LootTarget::Block(key), None);
+            }
+            RemovalRow::Detached(removed) => self.unpack_removed_loot(key, removed),
+        }
         // `Containers.dropItemStack` splits the original stack before adding the item.
         // A saved-only row has no live slots to drain. Take its backing data here, so a
         // join listener that replaces this cell again cannot decode the same stack twice.
-        if let Some(tag) = self.take_saved_entity(pos) {
+        if matches!(from, RemovalRow::Placed)
+            && let Some(tag) = self.take_saved_entity(pos)
+        {
             self.positions.hoppers.remove(&key);
             if side_effects {
                 self.drop_saved_contents(pos, old, tag);
@@ -1216,12 +1286,12 @@ impl GameLevel<'_> {
         }
         // Sculk blocks and creaking hearts notice their removal on their own tick.
         if matches!(
-            self.world.block_entities.get(&key),
+            from.row(&self.world.block_entities, key),
             Some(BlockEntity::Sculk(_) | BlockEntity::CreakingHeart(_))
         ) {
             return RemovingBlockEntity::OwnTick;
         }
-        let generation = self.world.block_entities.generation(&key);
+        let generation = from.generation(&self.world.block_entities, key);
         // A mod's block entity answers its parts in place (its slot, so its
         // attachments, stay until `put`), as vanilla's override runs on `this`.
         let mut effects = RemovalEffects {
@@ -1233,25 +1303,48 @@ impl GameLevel<'_> {
         };
         if side_effects
             && matches!(
-                self.world.block_entities.get(&key),
+                from.row(&self.world.block_entities, key),
                 Some(BlockEntity::Mod(_))
             )
             && mod_api::__private::has_part_hook(mod_api::HookId::PreRemoveSideEffects)
-            && let Some((lease, BlockEntity::Mod(entity))) = self.world.block_entities.take(&key)
         {
-            let data =
-                super::native_hooks::block_entity_read::ResidentReadBlockEntity::stored(&entity);
-            self.native_pre_remove_side_effects(
-                pos,
-                old,
-                mod_api::BlockEntityDataView::new(&data),
-                &mut effects,
-            );
-            self.world
-                .block_entities
-                .put(lease, BlockEntity::Mod(entity));
+            match &mut from {
+                RemovalRow::Placed => {
+                    if let Some((lease, BlockEntity::Mod(entity))) =
+                        self.world.block_entities.take(&key)
+                    {
+                        let data =
+                            super::native_hooks::block_entity_read::ResidentReadBlockEntity::stored(
+                                &entity,
+                            );
+                        self.native_pre_remove_side_effects(
+                            pos,
+                            old,
+                            mod_api::BlockEntityDataView::new(&data),
+                            &mut effects,
+                        );
+                        self.world
+                            .block_entities
+                            .put(lease, BlockEntity::Mod(entity));
+                    }
+                }
+                RemovalRow::Detached(removed) => {
+                    if let BlockEntity::Mod(entity) = &*removed.row {
+                        let data =
+                            super::native_hooks::block_entity_read::ResidentReadBlockEntity::stored(
+                                entity,
+                            );
+                        self.native_pre_remove_side_effects(
+                            pos,
+                            old,
+                            mod_api::BlockEntityDataView::new(&data),
+                            &mut effects,
+                        );
+                    }
+                }
+            }
         }
-        let entity = self.world.block_entities.get(&key);
+        let entity = from.row(&self.world.block_entities, key);
         let name = self.facts.get(old).name.clone();
         // BaseContainerBlockEntity.preRemoveSideEffects: Containers.dropContents
         // visits every declared slot, even if its empty storage hasn't been materialized.
@@ -1270,10 +1363,8 @@ impl GameLevel<'_> {
             match kind {
                 PreRemove::Contents { slots, furnace } => {
                     for slot in 0..if effects.keep_contents { 0 } else { slots } {
-                        let stack = self
-                            .world
-                            .block_entities
-                            .get_mut(&key)
+                        let stack = from
+                            .row_mut(&mut self.world.block_entities, key)
                             .and_then(|row| row.slots_mut().get_mut(slot))
                             .and_then(Option::take);
                         self.drop_item_stack(pos, stack);
@@ -1281,7 +1372,8 @@ impl GameLevel<'_> {
                     // AbstractFurnaceBlockEntity.preRemoveSideEffects: then the
                     // experience of what it made, at the block's centre.
                     if furnace
-                        && let Some(BlockEntity::Furnace(f)) = self.world.block_entities.get(&key)
+                        && let Some(BlockEntity::Furnace(f)) =
+                            from.row(&self.world.block_entities, key)
                     {
                         let at = [
                             f64::from(pos.x) + 0.5,
@@ -1299,7 +1391,7 @@ impl GameLevel<'_> {
                     }
                 }
                 PreRemove::Campfire => {
-                    let items = match self.world.block_entities.get_mut(&key) {
+                    let items = match from.row_mut(&mut self.world.block_entities, key) {
                         Some(BlockEntity::Campfire(c)) => std::mem::take(&mut c.items),
                         _ => Default::default(),
                     };
@@ -1311,7 +1403,8 @@ impl GameLevel<'_> {
                     // popOutTheItem: removeTheItem stops a playing song (its
                     // events and a neighbour update), the record pops, and
                     // onSongChanged updates the neighbours again.
-                    if let Some(BlockEntity::Jukebox(j)) = self.world.block_entities.get_mut(&key)
+                    if let Some(BlockEntity::Jukebox(j)) =
+                        from.row_mut(&mut self.world.block_entities, key)
                         && let Some(record) = j.items[0].take()
                     {
                         if j.playing {
@@ -1336,7 +1429,7 @@ impl GameLevel<'_> {
                     };
                     if has_book
                         && let Some(BlockEntity::Lectern(l)) =
-                            self.world.block_entities.get_mut(&key)
+                            from.row_mut(&mut self.world.block_entities, key)
                         && let Some(book) = l.book.take()
                     {
                         self.spawn_removal_item(
@@ -1419,6 +1512,49 @@ impl GameLevel<'_> {
         if let Some(entity) = entity {
             self.spill.removed.push(([pos.x, pos.y, pos.z], entity));
         }
+        neighbour_updates
+    }
+    /// `finish_remove_entity` for a detached row: the cell keeps whatever row stands in it, and so its fields.
+    pub fn finish_remove_detached(
+        &mut self,
+        pos: BlockPos,
+        old: BlockStateId,
+        removal: RemovingBlockEntity,
+        removed: RemovedRow,
+    ) -> u8 {
+        let key = (pos.x, pos.y, pos.z);
+        // Headless levels cannot rely on a renderer to discard a replaced gateway.
+        if &*self.facts.get(old).name == "minecraft:end_gateway" {
+            self.positions.gateways.remove(&[pos.x, pos.y, pos.z]);
+        }
+        let (kind, neighbour_updates) = match removal {
+            RemovingBlockEntity::OwnTick | RemovingBlockEntity::Saved => return 0,
+            RemovingBlockEntity::Resident {
+                kind,
+                neighbor_updates,
+                ..
+            } => (kind, neighbor_updates),
+        };
+        // What sits by position belongs to the row standing there; with none, it was the removed row's.
+        if self.world.block_entities.get(&key).is_none() {
+            self.positions.hoppers.remove(&key);
+            self.world.block_names.remove(&key);
+            self.world.forget_block_entity_source(key);
+        }
+        match kind {
+            PreRemove::Jukebox => self.jukebox_stopped(pos, old),
+            PreRemove::Beacon => self.events.push(LevelEvent::Sound {
+                pos,
+                sound: "minecraft:block.beacon.deactivate".into(),
+                source: None,
+                volume: 1.0,
+                pitch: 1.0,
+            }),
+            _ => {}
+        }
+        self.spill
+            .removed
+            .push(([pos.x, pos.y, pos.z], *removed.row));
         neighbour_updates
     }
     /// `ItemEntity` with random or explicit velocity, followed by `setDefaultPickUpDelay`.

@@ -603,15 +603,7 @@ pub fn datapack_active_world_entities_unobstructed<'g, G: SideGame<'g>>(
             },
         )
         .map_err(|_| PlacementQueryError::Unavailable)?;
-    if mob_obstructs
-        || lp
-            .common
-            .lv
-            .entities
-            .dragon
-            .as_ref()
-            .is_some_and(|dragon| obstructs(dragon.body_bounds()))
-    {
+    if mob_obstructs {
         return Ok(false);
     }
     Ok(!obstruction_tail(&lp.common.lv.entities, obstructs))

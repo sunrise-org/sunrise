@@ -7,12 +7,13 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::{Arc, atomic::Ordering};
 use sunrise_core::fast_hash::{FxBuild, FxHashMap};
 use sunrise_core::position::BlockPos;
+use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::transactions::{
     After, AfterAt, BlockReplay, BlockStep, ClosingPhase, DeferredEffect, Frame, JournaledPlayer,
     Kept, KeptAttachments, KeptBlock, KeptClick, KeptEnergy, KeptEquipment, KeptMenus,
     KeptMobEffects, KeptMobHealth, KeptPlayer, KeptPlayerHealth, KeptSlot, LevelJournal, LevelKey,
-    MenuDataJournal, PlayerBodyKey, PlayerStorageHome, Pos, QuickMoveNotice, StorageSettlement,
-    Tagged, entities, entities::TellState, take_replay_row,
+    MenuDataJournal, PlayerBodyKey, PlayerStorageHome, Pos, QuickMoveNotice, RemovedRow,
+    StorageSettlement, Tagged, entities, entities::TellState,
 };
 use sunrise_items::items::ItemStack;
 use sunrise_level::{
@@ -37,19 +38,13 @@ impl Drop for Telling<'_, '_> {
     }
 }
 
-/// A block entity row taken out of its cell, kept for the removal effects its block's replacement runs.
-struct Detached {
-    row: Box<BlockEntity>,
-    generation: u64,
-}
-
 /// One level's share of a root commit: what finalizing settled and what publication has already done.
 struct LevelRun {
     key: LevelKey,
     blocks: indexmap::IndexMap<Pos, KeptBlock, FxBuild>,
     now: FxHashMap<Pos, BlockStateId>,
     absent: FxHashSet<Pos>,
-    detached: FxHashMap<Pos, Detached>,
+    detached: FxHashMap<Pos, RemovedRow>,
     clean_groups: Vec<(Pos, ConnectionCell)>,
     cells: HashSet<Pos>,
     told: HashSet<Result<Pos, Pos>>,
@@ -499,10 +494,12 @@ impl crate::game::ServerGame<'_> {
         transactions.abort_epoch = transactions.abort_epoch.wrapping_add(1);
     }
 
-    /// Publishes the retired attachment maps of each level nothing references any more.
+    /// Publishes the retired attachment maps of each level nothing references any more, held ones included.
     fn retire_levels(&mut self, lp: &mut crate::game::server_side::ServerTurn, keys: &[LevelKey]) {
         let installed = LevelKey::of(&lp.common.lv);
-        for key in keys.iter().copied().chain(std::iter::once(installed)) {
+        let held = self.common.transactions.held.clone();
+        let all = keys.iter().copied().chain(held);
+        for key in all.chain(std::iter::once(installed)) {
             self.retire_level(lp, key);
         }
     }
@@ -517,6 +514,7 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         }
+        transactions.held.retain(|held| *held != key);
         if let Some(PhysicalLevel { level, .. }) = self.server.levels.0.physical_level(lp, key) {
             level.world.block_entities.publish_retirement();
         }
@@ -1337,7 +1335,7 @@ impl crate::game::ServerGame<'_> {
         self.retire_levels(lp, &keys);
     }
 
-    /// Settles one level's storage metadata with no callback, and decides each cell's final row.
+    /// Settles one level's storage bookkeeping with no callback, and decides each cell's final row.
     fn finalize_level(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1346,6 +1344,7 @@ impl crate::game::ServerGame<'_> {
         let key = journal.key;
         let mut run = LevelRun::new(key);
         run.blocks = std::mem::take(&mut journal.blocks);
+        let watched = self.common.level_data.sculk_watched.clone();
         let b = self.common.res.behaviours();
         let Some(PhysicalLevel { level, .. }) = self.server.levels.0.physical_level(lp, key) else {
             log::error!("Sunrise: a level left a transaction before it committed");
@@ -1377,23 +1376,29 @@ impl crate::game::ServerGame<'_> {
             let Some(replay) = kept.replay else {
                 continue;
             };
+            let was = replay.state;
             if world.block_entities.get(&pos).is_none()
                 && journaled_removal
                 && journal.no_creation.contains(&pos)
             {
                 run.absent.insert(pos);
             }
-            let was = replay.state;
             let same = b.block(now) == b.block(was);
             let keeps = b.keeps_block_entity(was, now);
             if same || (replay.replay_removal && keeps) {
-                if let Some((row, generation)) = removed {
+                if let Some(RemovedRow {
+                    row, generation, ..
+                }) = removed
+                {
                     reinstate(world, pos, *row, generation);
                 }
             } else if replay.replay_removal
-                && let Some((row, generation)) = removed
+                && let Some(removed) = removed
             {
-                run.detached.insert(pos, Detached { row, generation });
+                run.detached.insert(pos, removed);
+            }
+            if now != was {
+                world.record_stored_write(pos, was, now, false, &watched);
             }
         }
         run
@@ -1520,45 +1525,25 @@ impl crate::game::ServerGame<'_> {
         if now == was && detached.is_none() {
             return;
         }
-        if now != was {
-            let watched = self.common.level_data.sculk_watched.clone();
-            (lp.common.lv.world).record_stored_write(pos, was, now, false, &watched);
-        }
         let at = BlockPos::new(pos.0, pos.1, pos.2);
         let removal_runs =
             flags & sunrise_world::level::flags::UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS == 0;
         let mut removal_updates = None;
-        if let Some(Detached { row, generation }) = detached
+        if let Some(mut removed) = detached
             && removal_runs
         {
             self.ensure_stateful_entity_table(lp);
-            let displaced = take_replay_row(&mut lp.common.lv.world, pos);
-            reinstate(&mut lp.common.lv.world, pos, *row, generation);
-            let outcome = catch_unwind(AssertUnwindSafe(|| {
-                self.with_level_access(lp, false, |_, level, _| {
-                    let spawn_start = level.spill.spawns.len();
-                    let orb_start = level.spill.orbs.len();
-                    let pre = level.pre_remove_entity(at, was, true);
-                    let updates = level.finish_remove_entity(at, was, pre);
-                    let spawns = level.spill.spawns.split_off(spawn_start);
-                    let orbs = level.spill.orbs.split_off(orb_start);
-                    (updates, spawns, orbs)
-                })
-            }));
-            let world = &mut lp.common.lv.world;
-            if world.block_entities.generation(&pos) == Some(generation) {
-                world.block_entities.remove(&pos);
-            }
-            if let Some((row, generation)) = displaced {
-                reinstate(world, pos, *row, generation);
-            }
-            match outcome {
-                Ok((updates, spawns, orbs)) => {
-                    removal_updates = Some(updates);
-                    self.publish_removal_spawns(lp, spawns, orbs);
-                }
-                Err(payload) => resume_unwind(payload),
-            }
+            let (updates, spawns, orbs) = self.with_level_access(lp, false, |_, level, _| {
+                let spawn_start = level.spill.spawns.len();
+                let orb_start = level.spill.orbs.len();
+                let pre = level.pre_remove_detached(at, was, true, &mut removed);
+                let updates = level.finish_remove_detached(at, was, pre, removed);
+                let spawns = level.spill.spawns.split_off(spawn_start);
+                let orbs = level.spill.orbs.split_off(orb_start);
+                (updates, spawns, orbs)
+            });
+            removal_updates = Some(updates);
+            self.publish_removal_spawns(lp, spawns, orbs);
         }
         self.with_level(lp, |b, level, ticks| {
             let changed = b.publish_committed_block(
@@ -1607,45 +1592,48 @@ impl crate::game::ServerGame<'_> {
             owed.push((commit.level, removals, commit.removed.clone()));
         }
         for (key, removals, removed) in owed {
-            let filed = self.in_level_key(lp, key, |game, lp| {
+            let resolved = self.in_level_key(lp, key, |game, lp| {
                 let filing =
                     catch_unwind(AssertUnwindSafe(|| game.file_unwound_joins(lp, &removed)));
                 if filing.is_err() {
                     log::error!("Sunrise: joins could not be filed after a commit unwound");
                 }
-                for removal in &removals {
-                    let settled = catch_unwind(AssertUnwindSafe(|| match *removal {
-                        entities::Removal::Mob { .. } => {}
-                        entities::Removal::Other(entity) => {
-                            if let Some(target) = game.native_entity_target(lp, entity) {
-                                game.remove_target_now(lp, entity, target);
-                            }
-                        }
-                        entities::Removal::Kill(entity) => {
-                            if let Some(target) = game.native_entity_target(lp, entity) {
-                                game.kill_target_in_level(lp, target);
-                            }
-                        }
-                    }));
-                    if settled.is_err() {
-                        log::error!("Sunrise: a removal failed while a commit unwound");
+                let entity = |removal: &entities::Removal| match *removal {
+                    entities::Removal::Mob { .. } => None,
+                    entities::Removal::Other(entity) | entities::Removal::Kill(entity) => {
+                        Some(entity)
                     }
-                }
+                };
+                let named = removals.iter().filter_map(entity);
+                named
+                    .filter_map(|entity| game.native_entity_target(lp, entity))
+                    .collect::<Vec<Target>>()
             });
-            if filed.is_none() {
+            if resolved.is_none() {
                 log::error!("Sunrise: a level left before its unwound commit settled");
             }
+            if (removals.iter()).any(|removal| matches!(removal, entities::Removal::Kill(_))) {
+                log::error!("Sunrise: a kill was settled as a removal while a commit unwound");
+            }
             let mobs = removals.iter().filter_map(|removal| match removal {
-                entities::Removal::Mob { id, .. } => Some(*id),
+                entities::Removal::Mob { id, .. } => Some(Target::Mob(*id)),
                 _ => None,
             });
+            let targets = mobs.chain(resolved.into_iter().flatten());
             let mut gone = Vec::new();
             if let Some(PhysicalLevel { level, .. }) = self.server.levels.0.physical_level(lp, key)
             {
-                for id in mobs {
-                    level.entities.mobs.retain(|m| m.core.id != id);
-                    super::persist::forget_entity_in_level(level, id);
-                    gone.push(id);
+                for target in targets {
+                    match target {
+                        Target::Mob(id) => {
+                            level.entities.mobs.retain(|m| m.core.id != id);
+                            super::persist::forget_entity_in_level(level, id);
+                            gone.push(id);
+                        }
+                        Target::Player | Target::Guest(_) | Target::DragonPart(_) => {}
+                        target if level.persist.removals.contains(&target) => {}
+                        target => level.persist.removals.push(target),
+                    }
                 }
             }
             for id in gone {
@@ -1719,8 +1707,8 @@ impl crate::game::ServerGame<'_> {
         self.restore_global(lp, &mut frame);
         self.common
             .restore_travelled(std::mem::take(&mut frame.travelled));
-        self.expire_armed_caches(&mut frame.armed_caches);
         let snapshot_panic = snapshot_journals.abort();
+        self.expire_armed_caches(&mut frame.armed_caches);
         let shapes = catch_unwind(AssertUnwindSafe(|| {
             for out in &restored {
                 if out.reshaped.is_empty() {

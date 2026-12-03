@@ -418,14 +418,35 @@ fn a_cache_without_a_listener_finds_nothing_once_its_level_is_closed() {
         |game, level| {
             game.with_turn(|game, lp| {
                 // Its chunk is not loaded, so no listener is armed and every ask is a fresh lookup.
-                let mut cache = BlockCapabilityCache::new(&COUNTED, level, [40, 64, 40], None);
+                let at = [40, 64, 40];
+                let mut cache = BlockCapabilityCache::new(&COUNTED, level, at, None);
+                assert!(!ask(game, lp, &mut cache).0);
+                let state = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:stone")
+                    .unwrap();
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((2, 2), Arc::new(Chunk::empty(2, 2)));
+                lp.common.lv.world.set(at[0], at[1], at[2], state).unwrap();
+                let holder = ModBlockEntity::new("cache_bench:holder".into(), Default::default());
+                lp.common.lv.world.block_entities.insert(
+                    (at[0], at[1], at[2]),
+                    BlockEntity::Mod(Box::new(holder)),
+                );
+                // A second cache arms itself, proving the position answers while the level is open.
+                let mut control = BlockCapabilityCache::new(&COUNTED, level, at, None);
+                assert!(ask(game, lp, &mut control).0, "open: the holder answers");
                 let start = ASKED.load(Ordering::Relaxed);
-                assert_eq!(ask(game, lp, &mut cache), (false, start));
                 game.close_loaded_levels_for_stop(lp);
                 assert_eq!(
                     ask(game, lp, &mut cache),
                     (false, start),
-                    "closed: still nothing, and no provider asked"
+                    "closed: the holder is still there, but the unarmed cache finds nothing and no provider is asked"
                 );
             });
         },

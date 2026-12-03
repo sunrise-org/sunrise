@@ -105,6 +105,8 @@ pub struct OpenTransactions {
     /// The root commits telling their joins and leaves, outermost first: a listener's command in
     /// another level can commit a transaction there while this level's commit is told.
     pub committing: Vec<entities::Committing>,
+    /// Every level whose retirement the open tree holds back, whether or not a frame wrote it.
+    pub held: Vec<LevelKey>,
     /// Active retained original-player attachment maps during `player_clone` dispatch,
     /// kept in sync with open transaction frames so mutations roll back on abort.
     pub(in crate::game) retained_original_attachments:
@@ -141,6 +143,18 @@ impl OpenTransactions {
         frame.lifetimes_mark = lifetimes_mark;
         frame.potions_mark = potions_mark;
         self.frames.push(frame);
+    }
+
+    /// Holds back the retirement of `entities`, the storage of `key`, until the root closes; once per level.
+    pub fn hold_retirement(
+        &mut self,
+        key: LevelKey,
+        entities: &mut sunrise_level::block_entities::BlockEntities,
+    ) {
+        if !entities.defers_retirement() {
+            entities.defer_retirement();
+            self.held.push(key);
+        }
     }
 
     pub fn push_retained_original(
@@ -386,15 +400,24 @@ pub struct KeptBlock {
     pub strict: bool,
 }
 
-pub type RemovedRow = (Box<BlockEntity>, u64);
+/// A block entity row taken out of its cell, with the generation it had and the loot roll it still owed.
+pub struct RemovedRow {
+    pub row: Box<BlockEntity>,
+    pub generation: u64,
+    pub pending_loot: Option<sunrise_level::chunk::PendingContainerLoot>,
+}
 
 pub fn take_replay_row(world: &mut World, pos: Pos) -> Option<RemovedRow> {
     let generation = world.block_entities.generation(&pos);
-    world
-        .block_entities
-        .remove(&pos)
-        .zip(generation)
-        .map(|(row, generation)| (Box::new(row), generation))
+    let (row, generation) = world.block_entities.remove(&pos).zip(generation)?;
+    let pending_loot = (world.chunks.get(&(pos.0 >> 4, pos.2 >> 4)))
+        .and_then(|chunk| chunk.saved.as_ref())
+        .and_then(|saved| saved.pending_loot.get(&pos).cloned());
+    Some(RemovedRow {
+        row: Box::new(row),
+        generation,
+        pending_loot,
+    })
 }
 
 /// Whether a block write staged the block entity its new state needs, before the commit publishes it.
@@ -799,9 +822,11 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     ) -> TransactionFrame {
         mod_api::__private::game::CallbackOwner::call_host(|| {
             let frame = self.transactions.next_frame();
-            if !lp.common.lv.world.block_entities.defers_retirement() {
-                lp.common.lv.world.block_entities.defer_retirement();
-            }
+            let level = LevelKey::of(&lp.common.lv);
+            let entities = &mut lp.common.lv.world.block_entities;
+            self.common_mut()
+                .transactions
+                .hold_retirement(level, entities);
             let mark = sunrise_sim::join_seq::JoinSeq::upcoming();
             let potions = self.potions.thrown.len();
             let common = self.common_mut();
@@ -1065,10 +1090,14 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
 
     /// A level the open transaction writes keeps its removed rows' attachment maps bound until the root settles.
     fn hold_level_retirement(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
-        let entities = &mut lp.common.lv.world.block_entities;
-        if !self.transactions.is_empty() && !entities.defers_retirement() {
-            entities.defer_retirement();
+        if self.transactions.is_empty() {
+            return;
         }
+        let level = LevelKey::of(&lp.common.lv);
+        let entities = &mut lp.common.lv.world.block_entities;
+        self.common_mut()
+            .transactions
+            .hold_retirement(level, entities);
     }
     /// Keeps the block entity at `pos` as it is if a transaction is open.
     fn journal_block_entity(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: Pos) {

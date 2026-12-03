@@ -119,23 +119,15 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
                 .journal_stage_block_entity(&mut *self.at.lp, key, entity);
         } else if replaces_entity {
             self.at.g.ensure_stateful_entity_table(&mut *self.at.lp);
-            if !self
+            let stateful = (self.at.lp.common.lv.world.block_entities).stateful_entity(state.0);
+            let entity = self
                 .at
-                .lp
-                .common
-                .lv
-                .world
-                .block_entities
-                .stateful_entity(state.0)
-                && self.at.g.res.facts().get(old).name != self.at.g.res.facts().get(state).name
-                && let Some(entity) = self
-                    .at
-                    .g
-                    .new_block_entity_for_state(&mut *self.at.lp, state)
-            {
+                .g
+                .new_block_entity_for_state(&mut *self.at.lp, state);
+            if stateful || entity.is_some() {
                 self.at
                     .g
-                    .journal_stage_block_entity(&mut *self.at.lp, key, Some(entity));
+                    .journal_stage_block_entity(&mut *self.at.lp, key, entity);
             }
         }
         true

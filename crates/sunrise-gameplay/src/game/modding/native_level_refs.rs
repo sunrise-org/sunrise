@@ -860,10 +860,7 @@ impl<'g> ServerGame<'g> {
         );
         true
     }
-    /// Register a push-invalidated validity flag pair `(pos_valid, session_valid)` for
-    /// `BlockCapabilityCache` at `at` when `at.level` is open, in place and loaded. Flipped to `false`
-    /// on block-state change, block-entity identity change, `invalidate_capabilities` commit,
-    /// chunk unload, level close, epoch reopen/retire, or level drop.
+    /// Register a push-invalidated `(pos_valid, session_valid)` flag pair for a `BlockCapabilityCache` at `at`, when its level is open, in place and loaded.
     pub(in crate::game) fn level_register_capability_listener(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

@@ -194,11 +194,13 @@ impl ServerGame<'_> {
             crate::game::server_side::dedicated::log("INFO", "Saving players");
         }
         // An unwound action can leave frames open; settle each before any player or world save.
+        let mut settlement_failed = false;
         while !self.common.transactions.is_empty() {
             let open = self.common.transactions.len();
             if let Err(payload) = catch_unwind(AssertUnwindSafe(|| {
                 self.abort_abandoned_transactions(lp, open - 1);
             })) {
+                settlement_failed = true;
                 self.server.levels.0.note_unwound();
                 if result.is_ok() {
                     result = Err(shutdown_panic(payload.as_ref()).into());
@@ -208,8 +210,9 @@ impl ServerGame<'_> {
                 break;
             }
         }
-        let unsettled =
-            !self.common.transactions.is_empty() || !self.common.transactions.committing.is_empty();
+        let unsettled = settlement_failed
+            || !self.common.transactions.is_empty()
+            || !self.common.transactions.committing.is_empty();
         if unsettled {
             log::error!("Sunrise: a transaction did not settle at server stop; nothing is saved");
             if result.is_ok() {

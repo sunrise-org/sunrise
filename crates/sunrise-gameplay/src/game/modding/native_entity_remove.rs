@@ -94,7 +94,9 @@ impl crate::game::ServerGame<'_> {
         {
             return Err(LevelWriteError::InTransaction);
         }
-        if self.common.transactions.is_empty() {
+        let telling = location.owner.dimension == lp.common.lv.dim().key()
+            && self.common.is_telling(&lp.common);
+        if self.common.transactions.is_empty() && !telling {
             return Ok(self.kill_target(lp, value));
         }
         if !self.can_kill_target_in_level(lp, value) {

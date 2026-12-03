@@ -287,13 +287,24 @@ impl crate::game::CommonGame<'_> {
         commit.queue.push(Step::Remove(vec![removal]));
         true
     }
-    /// Mark an admitted kill invisible now, leaving its effects to the root commit.
+    /// Mark an admitted kill invisible now, leaving its effects to the root commit or the commit being told.
     pub fn journal_kill(&mut self, lp: &mut crate::game::CommonTurn, entity: EntityRef) -> bool {
-        let Some(journal) = self.transactions.level_mut(LevelKey::of(&lp.lv)) else {
-            return false;
+        let key = LevelKey::of(&lp.lv);
+        let Some(journal) = self.transactions.level_mut(key) else {
+            let Some(commit) = committing_in(&mut self.transactions.committing, key) else {
+                return false;
+            };
+            commit.removed.push(entity.id());
+            commit.queue.push(Step::Remove(vec![Removal::Kill(entity)]));
+            return true;
         };
         journal.lifetimes.removals.push(Removal::Kill(entity));
         true
+    }
+
+    /// Whether a commit of the level in place still takes work, so a kill asked now waits behind its tell.
+    pub fn is_telling(&self, lp: &crate::game::CommonTurn) -> bool {
+        is_committing(&self.transactions.committing, LevelKey::of(&lp.lv))
     }
 }
 

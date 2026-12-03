@@ -189,15 +189,6 @@ impl super::GameLevel<'_> {
         let Some(pending) = take_block_pending(self.world, key) else {
             return;
         };
-        let Some(loot) = self.loot.as_ref() else {
-            return;
-        };
-        let biome = self.world.chunks.get(&(key.0 >> 4, key.2 >> 4)).map(|c| {
-            self.biomes
-                .get(c.biome(key.0 & 15, key.1, key.2 & 15))
-                .name
-                .clone()
-        });
         let Some(entity) = self.world.block_entities.get(&key) else {
             return;
         };
@@ -205,6 +196,49 @@ impl super::GameLevel<'_> {
             return;
         }
         let mut slots = entity.slots().to_vec();
+        if !self.fill_block_slots(key, &pending, &mut slots, player) {
+            return;
+        }
+        if let Some(entity) = self.world.block_entities.get_mut(&key) {
+            entity.replace_slots(&slots);
+        }
+    }
+
+    /// `unpack_loot` of a block entity taken out of its cell: the roll it still owed fills its own slots.
+    pub(in crate::game) fn unpack_removed_loot(
+        &mut self,
+        key: (i32, i32, i32),
+        removed: &mut crate::game::transactions::RemovedRow,
+    ) {
+        let Some(pending) = removed.pending_loot.take() else {
+            return;
+        };
+        if mixed_state_dropped(&removed.row) {
+            return;
+        }
+        let mut slots = removed.row.slots().to_vec();
+        if self.fill_block_slots(key, &pending, &mut slots, None) {
+            removed.row.replace_slots(&slots);
+        }
+    }
+
+    /// `LootTable.fill` of `pending` into the free `slots` of the container at `key`; false with no loot data.
+    fn fill_block_slots(
+        &mut self,
+        key: (i32, i32, i32),
+        pending: &PendingContainerLoot,
+        slots: &mut [Option<sunrise_items::items::ItemStack>],
+        player: Option<mod_api::PlayerRef>,
+    ) -> bool {
+        let Some(loot) = self.loot.as_ref() else {
+            return false;
+        };
+        let biome = self.world.chunks.get(&(key.0 >> 4, key.2 >> 4)).map(|c| {
+            self.biomes
+                .get(c.biome(key.0 & 15, key.1, key.2 & 15))
+                .name
+                .clone()
+        });
         let loot = loot.clone();
         let mut random = self.world.random.clone();
         let mut sequences = std::mem::take(self.rand_sequences);
@@ -220,7 +254,7 @@ impl super::GameLevel<'_> {
                 ..Default::default()
             };
             roll_fill(
-                &pending,
+                pending,
                 &loot,
                 &mut random,
                 &mut sequences,
@@ -229,10 +263,16 @@ impl super::GameLevel<'_> {
             )
         };
         if let Some((mut items, source)) = rolled {
-            self.container_fill_hook(&pending.table_id(), target, origin, player, &mut items);
+            self.container_fill_hook(
+                &pending.table_id(),
+                LootTarget::Block(key),
+                origin,
+                player,
+                &mut items,
+            );
             place_fill(
                 items,
-                &mut slots,
+                slots,
                 &loot,
                 source,
                 &mut random,
@@ -242,9 +282,7 @@ impl super::GameLevel<'_> {
         }
         self.world.random = random;
         *self.rand_sequences = sequences;
-        if let Some(entity) = self.world.block_entities.get_mut(&key) {
-            entity.replace_slots(&slots);
-        }
+        true
     }
 }
 

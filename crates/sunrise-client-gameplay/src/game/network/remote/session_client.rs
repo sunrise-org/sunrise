@@ -298,6 +298,7 @@ impl crate::game::ClientGame<'_> {
                 .constructing_level
                 .take()
                 .unwrap();
+            self.abort_abandoned_transactions(lp, 0);
             self.unload_client_level(lp);
             self.forget_all_remote_columns(lp);
             Some(level)
@@ -545,6 +546,15 @@ impl crate::game::ClientGame<'_> {
         streaming.remote = true;
         streaming.radius = self.client.settings.render_distance;
         self.client.streaming = streaming;
+        self.abort_abandoned_transactions(lp, 0);
+        lp.common.lv.entities.mobs.clear();
+        self.clear_remote_objects(lp);
+        self.clear_remote_projectiles(lp);
+        lp.common.lv.entities.projectiles.clear();
+        lp.common.lv.entities.dropped.clear();
+        self.clear_client_level_particles();
+        lp.common.lv.entities.orbs.clear();
+        lp.common.lv.entities.falling.clear();
         self.reset_client_world_in(lp, 0, Dim::Overworld);
         let group_count = sunrise_level::chunk_map::ConnectionGroupCount::default();
         lp.common
@@ -561,14 +571,6 @@ impl crate::game::ClientGame<'_> {
         self.remove_local_player_body(lp);
         lp.common.pl.spawn = None;
         self.common.level.world_spawn_dimension = None;
-        lp.common.lv.entities.mobs.clear();
-        self.clear_remote_objects(lp);
-        self.clear_remote_projectiles(lp);
-        lp.common.lv.entities.projectiles.clear();
-        lp.common.lv.entities.dropped.clear();
-        self.clear_client_level_particles();
-        lp.common.lv.entities.orbs.clear();
-        lp.common.lv.entities.falling.clear();
         self.set_client_mining(lp, None);
         lp.common.pl.container = None;
         lp.common.pl.carried = None;
@@ -666,6 +668,14 @@ impl crate::game::ClientGame<'_> {
         streaming.remote = true;
         streaming.radius = self.client.settings.render_distance;
         self.client.streaming = streaming;
+        self.abort_abandoned_transactions(lp, 0);
+        lp.common.lv.entities.mobs.clear();
+        self.clear_remote_objects(lp);
+        self.clear_remote_projectiles(lp);
+        lp.common.lv.entities.projectiles.clear();
+        lp.common.lv.entities.dropped.clear();
+        self.clear_client_level_particles();
+        lp.common.lv.entities.falling.clear();
         self.reset_client_world_in(lp, 0, Dim::Overworld);
         let group_count = sunrise_level::chunk_map::ConnectionGroupCount::default();
         lp.common
@@ -682,13 +692,6 @@ impl crate::game::ClientGame<'_> {
         self.remove_local_player_body(lp);
         lp.common.pl.spawn = None;
         self.common.level.world_spawn_dimension = None;
-        lp.common.lv.entities.mobs.clear();
-        self.clear_remote_objects(lp);
-        self.clear_remote_projectiles(lp);
-        lp.common.lv.entities.projectiles.clear();
-        lp.common.lv.entities.dropped.clear();
-        self.clear_client_level_particles();
-        lp.common.lv.entities.falling.clear();
         self.set_client_mining(lp, None);
         lp.common.pl.container = None;
         lp.common.pl.carried = None;
