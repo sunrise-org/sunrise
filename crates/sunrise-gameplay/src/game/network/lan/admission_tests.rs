@@ -128,9 +128,8 @@ fn stage(game: &ServerGame<'_>, event: impl Fn(&NetEvent) -> bool) {
 
 fn turn(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
     game.server.level_pass = Default::default();
+    let _holding = sunrise_sim::lan::Holding::start();
     game.tick_lan_packets(lp);
-    let guests = &game.server.lan.as_ref().unwrap().hub.guests;
-    sunrise_sim::lan::flush_all(guests.iter().map(|guest| &guest.sender));
 }
 
 fn login_packet(client: &mut Connection) -> login::Clientbound {
@@ -274,6 +273,7 @@ fn duplicate_login_waits_for_gameplay_leave_on_tcp_and_pipe() {
                 no_login_finished(&mut replacement);
                 if paused {
                     game.server.level_pass = Default::default();
+                    let _holding = sunrise_sim::lan::Holding::start();
                     game.tick_lan(lp, true);
                 } else {
                     turn(game, lp);

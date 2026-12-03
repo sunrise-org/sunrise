@@ -104,9 +104,10 @@ pub(in crate::game) mod swap_hands_tests {
                     .unwrap();
                 game.server.level_pass.first = false;
                 game.server.level_pass.packets_drained = false;
-                game.tick_lan_packets();
-                let hub = &game.server.lan.as_ref().unwrap().hub;
-                sunrise_sim::lan::flush_all(hub.guests.iter().map(|g| &g.sender));
+                {
+                    let _holding = sunrise_sim::lan::Holding::start();
+                    game.tick_lan_packets();
+                }
                 output(&receivers[0])
                     .into_iter()
                     .filter_map(|p| match p {

@@ -2620,14 +2620,19 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// Tick shared functions before levels, then player connections, between the server tick hooks.
     pub fn tick_server(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         paused: bool,
     ) -> Result<()> {
         let rng_tick = crate::rng_count::begin_tick();
+        let holding = sunrise_sim::lan::Holding::start();
         let result = self.with_residency_tick(lp, |game, lp| game.tick_server_body(lp, paused));
+        if self.server.lan.is_some() {
+            sunrise_level::spans::time("lan_handoff", || drop(holding));
+        } else {
+            drop(holding);
+        }
         if result.is_ok() {
             rng_tick.publish();
         }
@@ -2709,7 +2714,6 @@ impl crate::game::ServerGame<'_> {
             }
             let ServerTickPhase::Level(k, dim) = phase else {
                 if running.is_some() && self.server.lan.is_some() {
-                    let holding = sunrise_sim::lan::Holding::start();
                     result = sunrise_level::spans::time("lan_guest_connections", || {
                         crate::rng_count::in_consumer(
                             crate::rng_count::Consumer::LanGuestConnections,
@@ -2720,12 +2724,6 @@ impl crate::game::ServerGame<'_> {
                         && let Some(host) = self.server.lan.as_mut()
                     {
                         sunrise_level::spans::time("lan_end_tick", || host.hub.end_tick());
-                    }
-                    drop(holding);
-                    if let Some(host) = self.server.lan.as_ref() {
-                        sunrise_level::spans::time("lan_handoff", || {
-                            sunrise_sim::lan::flush_all(host.hub.guests.iter().map(|g| &g.sender));
-                        });
                     }
                 }
                 break;

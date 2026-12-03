@@ -21,16 +21,13 @@ use std::{
 };
 use sunrise_protocol::connection::{ConnReader, ConnWriter, Pipe, Socket};
 
-/// Packets queued for one network client beyond this many bytes disconnect it.
 pub(super) const MAX_PENDING: usize = 96 << 20;
-/// How often a thread looks at its connections' clocks: keep-alives,
-/// timeouts and the closes that wait for a disconnect's last bytes.
 const SWEEP: Duration = Duration::from_millis(100);
-/// Framed bytes a connection may hold unwritten before its thread stops
-/// taking more from its outbox: the rest wait there, counted in `pending`, so
-/// that a client which reads slowly has the hub hold its chunks back and, past [`MAX_PENDING`], is disconnected.
 const AHEAD: usize = 256 << 10;
-/// How long a disconnect's last bytes are given before the socket closes.
+pub(super) const HELD_FLUSH: usize = 4 * AHEAD;
+pub(super) const HELD_ALLOWANCE: usize = HELD_FLUSH;
+pub(super) const PENDING_CAP: usize = MAX_PENDING + HELD_ALLOWANCE;
+pub(super) const HELD_KEEP: usize = 4096;
 const LINGER: Duration = Duration::from_millis(50);
 const WAKER: Token = Token(usize::MAX);
 
@@ -217,81 +214,159 @@ impl Outbox {
     fn queue(&self) -> MutexGuard<'_, Queue> {
         self.queue.lock().unwrap_or_else(PoisonError::into_inner)
     }
-    /// Queue `bodies` (already counted in `pending`), then `end`. Nothing
-    /// follows an end, but a close overrides a disconnect still writing.
-    /// Past [`MAX_PENDING`] a capped connection closes. The thread to wake, if
-    /// this is the first news it has since it last looked.
-    pub(super) fn push(&self, bodies: Vec<Body>, end: Option<End>) -> Option<&Arc<Worker>> {
-        self.push_checked(bodies, end).ok().flatten()
+    fn queued_body(&self, body: Body) -> Queued {
+        Queued {
+            cost: body_charge(&body),
+            prepared: body.is_prepared(),
+            body,
+            pending: self.pending.clone(),
+        }
     }
-    // An accepted send may need no wake: its worker is already listed or not attached yet.
-    fn push_checked(
+    fn refund_drain(&self, bodies: &mut Vec<Body>) {
+        for body in bodies.drain(..) {
+            drop(self.queued_body(body));
+        }
+    }
+    fn finish_list(&self, mut q: MutexGuard<'_, Queue>) -> Option<&Arc<Worker>> {
+        let At::Slot(slot) = q.at else {
+            return None;
+        };
+        if std::mem::replace(&mut q.listed, true) {
+            return None;
+        }
+        drop(q);
+        self.worker
+            .post(|i| i.serve.push(slot))
+            .then_some(&self.worker)
+    }
+    fn push_drain_checked(
         &self,
-        bodies: Vec<Body>,
+        bodies: &mut Vec<Body>,
         end: Option<End>,
     ) -> Result<Option<&Arc<Worker>>, ()> {
-        let bodies = bodies
-            .into_iter()
-            .map(|body| Queued {
-                cost: body_charge(&body),
-                prepared: body.is_prepared(),
-                body,
-                pending: self.pending.clone(),
-            })
-            .collect::<Vec<_>>();
         let mut q = self.queue();
         match (q.at, q.end) {
-            (At::Closed, _) => return Err(()),
+            (At::Closed, _) => {
+                drop(q);
+                self.refund_drain(bodies);
+                return Err(());
+            }
             (_, None) => {
+                let count = bodies.len();
                 #[cfg(feature = "test-support")]
                 {
-                    q.test_published += bodies.len();
+                    q.test_published += count;
                 }
                 #[cfg(feature = "net-trace")]
                 if let Some(clock) = self.capture_clock.get() {
                     let tick = clock.load(Ordering::Relaxed);
-                    let new_len = q.trace.len() + bodies.len();
+                    let new_len = q.trace.len() + count;
                     q.trace.resize(new_len, tick);
                 }
-                if q.bodies.is_empty() {
-                    q.bodies = bodies;
-                } else {
-                    q.bodies.extend(bodies);
+                q.bodies.reserve(count);
+                for body in bodies.drain(..) {
+                    q.bodies.push(self.queued_body(body));
                 }
-                q.end = if self.capped && self.pending.load(Ordering::Relaxed) > MAX_PENDING {
+                q.end = if self.capped && self.pending.load(Ordering::Relaxed) > PENDING_CAP {
                     Some(End::Close)
                 } else {
                     end
                 };
             }
-            (_, Some(End::Disconnect)) if end == Some(End::Close) => q.end = end,
-            (_, Some(_)) => return Err(()),
+            (_, Some(End::Disconnect)) if end == Some(End::Close) => {
+                q.end = end;
+                let wake = self.finish_list(q);
+                self.refund_drain(bodies);
+                return Ok(wake);
+            }
+            (_, Some(_)) => {
+                drop(q);
+                self.refund_drain(bodies);
+                return Err(());
+            }
         }
-        let At::Slot(slot) = q.at else {
-            return Ok(None);
-        };
-        if std::mem::replace(&mut q.listed, true) {
-            return Ok(None);
+        Ok(self.finish_list(q))
+    }
+    fn push_one_checked(&self, body: Body, end: Option<End>) -> Result<Option<&Arc<Worker>>, ()> {
+        let mut q = self.queue();
+        match (q.at, q.end) {
+            (At::Closed, _) => {
+                drop(q);
+                drop(self.queued_body(body));
+                return Err(());
+            }
+            (_, None) => {
+                #[cfg(feature = "test-support")]
+                {
+                    q.test_published += 1;
+                }
+                #[cfg(feature = "net-trace")]
+                if let Some(clock) = self.capture_clock.get() {
+                    q.trace.push(clock.load(Ordering::Relaxed));
+                }
+                q.bodies.push(self.queued_body(body));
+                q.end = if self.capped && self.pending.load(Ordering::Relaxed) > PENDING_CAP {
+                    Some(End::Close)
+                } else {
+                    end
+                };
+            }
+            (_, Some(End::Disconnect)) if end == Some(End::Close) => {
+                q.end = end;
+                let wake = self.finish_list(q);
+                drop(self.queued_body(body));
+                return Ok(wake);
+            }
+            (_, Some(_)) => {
+                drop(q);
+                drop(self.queued_body(body));
+                return Err(());
+            }
         }
-        drop(q);
-        Ok(self
-            .worker
-            .post(|i| i.serve.push(slot))
-            .then_some(&self.worker))
+        Ok(self.finish_list(q))
     }
-    /// [`Self::push`], waking the thread at once.
-    pub(super) fn send(&self, bodies: Vec<Body>, end: Option<End>) {
-        self.try_send(bodies, end);
+    pub(super) fn push_drain_for_wake(
+        &self,
+        bodies: &mut Vec<Body>,
+        end: Option<End>,
+    ) -> Option<&Arc<Worker>> {
+        self.push_drain_checked(bodies, end).ok().flatten()
     }
-    /// Whether the already reserved bodies were admitted, independently of waking a worker.
-    pub(super) fn try_send(&self, bodies: Vec<Body>, end: Option<End>) -> bool {
-        let Ok(wake) = self.push_checked(bodies, end) else {
+    pub(super) fn push_drain(&self, bodies: &mut Vec<Body>, end: Option<End>) -> bool {
+        let Ok(wake) = self.push_drain_checked(bodies, end) else {
             return false;
         };
         if let Some(worker) = wake {
             worker.wake();
         }
         true
+    }
+    pub(super) fn push_one(&self, body: Body, end: Option<End>) -> bool {
+        let Ok(wake) = self.push_one_checked(body, end) else {
+            return false;
+        };
+        if let Some(worker) = wake {
+            worker.wake();
+        }
+        true
+    }
+    #[cfg(test)]
+    pub(super) fn push(&self, mut bodies: Vec<Body>, end: Option<End>) -> Option<&Arc<Worker>> {
+        self.push_drain_for_wake(&mut bodies, end)
+    }
+    #[cfg(test)]
+    pub(super) fn send(&self, mut bodies: Vec<Body>, end: Option<End>) {
+        self.push_drain(&mut bodies, end);
+    }
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(super) fn try_send(&self, mut bodies: Vec<Body>, end: Option<End>) -> bool {
+        self.push_drain(&mut bodies, end)
+    }
+    #[cfg(test)]
+    pub(super) fn test_recycle_take(&self, scratch: &mut ServeScratch) {
+        let guard = ScratchGuard(scratch);
+        let _ = self.take(true, guard.0);
     }
     #[cfg(any(test, feature = "test-payload-probe"))]
     pub(super) fn queued_contents(&self) -> Vec<Vec<u8>> {
@@ -391,31 +466,19 @@ impl Outbox {
         }));
         let _ = self.droppable.set(queue);
     }
-    /// What waits, for the thread.
-    /// What waits, for the thread: the bodies and the end after them with
-    /// `room` for them, else only a close. An end stays, so that nothing is
-    /// queued after it.
-    #[cfg(not(feature = "net-trace"))]
-    fn take(&self, room: bool) -> (Vec<Queued>, Option<End>) {
+    fn take(&self, room: bool, scratch: &mut ServeScratch) -> Option<End> {
+        debug_assert!(scratch.bodies.is_empty());
+        #[cfg(feature = "net-trace")]
+        debug_assert!(scratch.trace.is_empty());
         let mut q = self.queue();
         q.listed = false;
-        match room {
-            true => (std::mem::take(&mut q.bodies), q.end),
-            false => (Vec::new(), q.end.filter(|e| *e == End::Close)),
+        if !room {
+            return q.end.filter(|e| *e == End::Close);
         }
-    }
-    #[cfg(feature = "net-trace")]
-    fn take(&self, room: bool) -> (Vec<Queued>, Vec<i64>, Option<End>) {
-        let mut q = self.queue();
-        q.listed = false;
-        match room {
-            true => (
-                std::mem::take(&mut q.bodies),
-                std::mem::take(&mut q.trace),
-                q.end,
-            ),
-            false => (Vec::new(), Vec::new(), q.end.filter(|e| *e == End::Close)),
-        }
+        std::mem::swap(&mut q.bodies, &mut scratch.bodies);
+        #[cfg(feature = "net-trace")]
+        std::mem::swap(&mut q.trace, &mut scratch.trace);
+        q.end
     }
     fn attach(&self, slot: usize) {
         let mut q = self.queue();
@@ -531,11 +594,37 @@ pub(super) fn adopt(
     }
 }
 
+#[derive(Default)]
+pub(super) struct ServeScratch {
+    bodies: Vec<Queued>,
+    #[cfg(feature = "net-trace")]
+    trace: Vec<i64>,
+}
+
+struct ScratchGuard<'a>(&'a mut ServeScratch);
+
+impl Drop for ScratchGuard<'_> {
+    fn drop(&mut self) {
+        self.0.bodies.clear();
+        if self.0.bodies.capacity() > HELD_KEEP {
+            self.0.bodies = Vec::new();
+        }
+        #[cfg(feature = "net-trace")]
+        {
+            self.0.trace.clear();
+            if self.0.trace.capacity() > HELD_KEEP {
+                self.0.trace = Vec::new();
+            }
+        }
+    }
+}
+
 fn run(mut poll: Poll, worker: &Arc<Worker>) {
     let mut events = Events::with_capacity(1024);
     let mut conns: Vec<Option<Conn>> = Vec::new();
     let mut free: Vec<usize> = Vec::new();
     let mut touched: Vec<usize> = Vec::new();
+    let mut scratch = ServeScratch::default();
     let mut sweep_at = Instant::now() + SWEEP;
     loop {
         let wait = sweep_at.saturating_duration_since(Instant::now());
@@ -552,10 +641,10 @@ fn run(mut poll: Poll, worker: &Arc<Worker>) {
                 continue;
             };
             if event.is_readable() || event.is_read_closed() || event.is_error() {
-                c.read(now);
+                c.read(now, &mut scratch);
             }
             if event.is_writable() || event.is_write_closed() || event.is_error() {
-                c.serve(now);
+                c.serve(now, &mut scratch);
             }
             touched.push(i);
         }
@@ -569,8 +658,8 @@ fn run(mut poll: Poll, worker: &Arc<Worker>) {
             match Conn::register(adopted, poll.registry(), worker, i, now) {
                 Ok(mut c) => {
                     c.outbox.attach(i);
-                    c.read(now);
-                    c.serve(now);
+                    c.read(now, &mut scratch);
+                    c.serve(now, &mut scratch);
                     conns[i] = Some(c);
                     touched.push(i);
                 }
@@ -579,13 +668,13 @@ fn run(mut poll: Poll, worker: &Arc<Worker>) {
         }
         for i in inbox.read {
             if let Some(Some(c)) = conns.get_mut(i) {
-                c.memory_ready(now);
+                c.memory_ready(now, &mut scratch);
                 touched.push(i);
             }
         }
         for i in inbox.serve {
             if let Some(Some(c)) = conns.get_mut(i) {
-                c.serve(now);
+                c.serve(now, &mut scratch);
                 touched.push(i);
             }
         }
@@ -594,7 +683,7 @@ fn run(mut poll: Poll, worker: &Arc<Worker>) {
             touched.clear();
             for (i, slot) in conns.iter_mut().enumerate() {
                 if let Some(c) = slot {
-                    c.sweep(now);
+                    c.sweep(now, &mut scratch);
                     touched.push(i);
                 }
             }
@@ -673,10 +762,9 @@ struct Conn {
     write_error: bool,
 }
 impl Conn {
-    /// Pipe readiness covers incoming data and capacity returned by peer reads.
-    fn memory_ready(&mut self, now: Instant) {
-        self.read(now);
-        self.serve(now);
+    fn memory_ready(&mut self, now: Instant, scratch: &mut ServeScratch) {
+        self.read(now, scratch);
+        self.serve(now, scratch);
     }
 
     fn register(
@@ -761,8 +849,7 @@ impl Conn {
         self.close_at.is_some_and(|at| now >= at)
     }
 
-    /// Read and hand over every packet that arrived.
-    fn read(&mut self, now: Instant) {
+    fn read(&mut self, now: Instant, scratch: &mut ServeScratch) {
         loop {
             match self.reader.buffered() {
                 Ok(Some((id, payload))) => {
@@ -770,7 +857,7 @@ impl Conn {
                         match self.session.packet(id, payload) {
                             Verdict::Go => {}
                             Verdict::Close(reason) => return self.end(now, reason),
-                            Verdict::Kick(reason, body) => self.kick(now, reason, &body),
+                            Verdict::Kick(reason, body) => self.kick(now, reason, &body, scratch),
                         }
                     }
                     continue;
@@ -868,18 +955,9 @@ impl Conn {
         }
     }
 
-    /// Frame `bodies` into `out`, `queued` ones counted off `pending`: false
-    /// if one could not be.
-    fn frame(
-        &mut self,
-        now: Instant,
-        #[cfg(not(feature = "net-trace"))] bodies: Vec<Queued>,
-        #[cfg(feature = "net-trace")] mut bodies: Vec<Queued>,
-        #[cfg(feature = "net-trace")] trace: Vec<i64>,
-        _queued: bool,
-    ) -> bool {
+    fn frame_scratch(&mut self, now: Instant, scratch: &mut ServeScratch) -> bool {
         #[cfg(not(feature = "net-trace"))]
-        for body in &bodies {
+        for body in &scratch.bodies {
             if !self.frame_one(now, body) {
                 return false;
             }
@@ -888,8 +966,8 @@ impl Conn {
         }
         #[cfg(feature = "net-trace")]
         {
-            let mut ticks = trace.into_iter();
-            for body in &mut bodies {
+            let mut ticks = scratch.trace.iter().copied();
+            for body in &mut scratch.bodies {
                 let tick = ticks.next();
                 if !self.frame_one(now, body) {
                     return false;
@@ -903,67 +981,72 @@ impl Conn {
             }
         }
         #[cfg(feature = "test-support")]
-        if _queued && !bodies.is_empty() {
+        if !scratch.bodies.is_empty() {
             let mut q = self.outbox.queue();
             q.test_framed = (
-                q.test_framed.0 + bodies.len(),
+                q.test_framed.0 + scratch.bodies.len(),
                 self.reader.counters.sent.load(Ordering::Relaxed),
             );
         }
         true
     }
 
-    /// Send `disconnect` after everything queued, then close.
-    fn kick(&mut self, now: Instant, reason: String, disconnect: &[u8]) {
+    fn frame_untracked(&mut self, now: Instant, body: Vec<u8>) -> bool {
+        #[cfg_attr(not(feature = "net-trace"), allow(unused_mut))]
+        let mut queued = Queued {
+            body: body.into(),
+            prepared: false,
+            pending: self.outbox.pending.clone(),
+            cost: 0,
+        };
+        if !self.frame_one(now, &queued) {
+            return false;
+        }
+        #[cfg(feature = "net-trace")]
+        if let Some(capture) = &mut self.capture {
+            let tick = capture.current_tick();
+            Self::record_queued(capture, self.writer.framing(), tick, &mut queued);
+        }
+        #[cfg(any(test, feature = "test-payload-probe"))]
+        self.record_frame_probe();
+        true
+    }
+
+    fn kick(
+        &mut self,
+        now: Instant,
+        reason: String,
+        disconnect: &[u8],
+        scratch: &mut ServeScratch,
+    ) {
         self.left(reason);
         if !self.draining {
-            #[cfg(not(feature = "net-trace"))]
-            let (bodies, end) = self.outbox.take(true);
-            #[cfg(feature = "net-trace")]
-            let (bodies, trace, end) = self.outbox.take(true);
-            if end == Some(End::Close) {
-                return self.end(now, "Disconnected");
-            }
-            // The hub's own disconnect, if it was the last queued, does for this one.
-            let ours = (end.is_none()).then(|| Body::from(disconnect.to_vec()));
-            if !self.frame(
-                now,
-                bodies,
-                #[cfg(feature = "net-trace")]
-                trace,
-                true,
-            ) || !self.frame(
-                now,
-                ours.into_iter()
-                    .map(|body| Queued {
-                        body,
-                        prepared: false,
-                        pending: self.outbox.pending.clone(),
-                        cost: 0,
-                    })
-                    .collect(),
-                #[cfg(feature = "net-trace")]
-                Vec::new(),
-                false,
-            ) {
+            let ours = {
+                let guard = ScratchGuard(scratch);
+                let end = self.outbox.take(true, guard.0);
+                if end == Some(End::Close) {
+                    return self.end(now, "Disconnected");
+                }
+                if !self.frame_scratch(now, guard.0) {
+                    return;
+                }
+                end.is_none()
+            };
+            if ours && !self.frame_untracked(now, disconnect.to_vec()) {
                 return;
             }
             self.draining = true;
         }
-        self.serve(now);
+        self.serve(now, scratch);
     }
 
-    /// Write what is framed, and frame what the outbox holds, while the
-    /// client takes it.
-    fn serve(&mut self, now: Instant) {
+    fn serve(&mut self, now: Instant, scratch: &mut ServeScratch) {
         loop {
             if !self.flush(now) || self.close_at.is_some() {
                 return;
             }
             // A close is seen even while the client takes nothing.
             let room = !self.draining && self.out.len() - self.written <= AHEAD;
-            // Droppable sends go first while there is room: they are small, and late is
-            // worthless; vanilla's packets keep their own order.
             if room
                 && !self.bundling
                 && let Some(queue) = self.outbox.droppable.get().cloned()
@@ -995,25 +1078,18 @@ impl Conn {
                 }
                 continue;
             }
-            #[cfg(not(feature = "net-trace"))]
-            let (bodies, end) = self.outbox.take(room);
-            #[cfg(feature = "net-trace")]
-            let (bodies, trace, end) = self.outbox.take(room);
+            let guard = ScratchGuard(scratch);
+            let end = self.outbox.take(room, guard.0);
             if end == Some(End::Close) {
                 return self.end(now, "Disconnected");
             }
-            if bodies.is_empty() {
+            if guard.0.bodies.is_empty() {
                 break;
             }
-            if !self.frame(
-                now,
-                bodies,
-                #[cfg(feature = "net-trace")]
-                trace,
-                true,
-            ) {
+            if !self.frame_scratch(now, guard.0) {
                 return;
             }
+            drop(guard);
             self.draining = end == Some(End::Disconnect);
         }
         if self.draining && self.written == self.out.len() && self.close_at.is_none() {
@@ -1085,15 +1161,11 @@ impl Conn {
         true
     }
 
-    /// The connection's clocks: a keep-alive due, a network client that sent
-    /// nothing or took nothing for too long.
-    fn sweep(&mut self, now: Instant) {
+    fn sweep(&mut self, now: Instant, scratch: &mut ServeScratch) {
         if self.close_at.is_some() {
             return;
         }
-        // Only a network connection times out: `ServerConnectionListener.startTcpServerListener`
-        // puts a `ReadTimeoutHandler(30)` on its pipeline, while `startMemoryChannel`'s
-        // (`Connection.configureInMemoryPipeline`) has none.
+        // Only TCP connections time out; in-memory channels do not.
         if matches!(self.io, Io::Tcp(_)) {
             if self
                 .stalled
@@ -1107,20 +1179,9 @@ impl Conn {
         }
         if !self.draining
             && let Some(body) = self.session.tick(now)
-            && self.frame(
-                now,
-                vec![Queued {
-                    body: body.into(),
-                    prepared: false,
-                    pending: self.outbox.pending.clone(),
-                    cost: 0,
-                }],
-                #[cfg(feature = "net-trace")]
-                Vec::new(),
-                false,
-            )
+            && self.frame_untracked(now, body)
         {
-            self.serve(now);
+            self.serve(now, scratch);
         }
     }
 
@@ -1520,7 +1581,7 @@ mod tests {
             let mut client = Connection::local(a);
             let served = serve(Connection::local(b), quiet, Duration::from_secs(30));
             if overflow {
-                served.pending.store(MAX_PENDING, Ordering::Relaxed);
+                served.pending.store(PENDING_CAP, Ordering::Relaxed);
                 served.send(vec![body(3, 10)], None);
             } else {
                 served.send(Vec::new(), Some(End::Close));
@@ -1531,14 +1592,12 @@ mod tests {
         }
     }
 
-    /// A client in this process takes a join's whole first view at once: queued past the
-    /// limit, it is served and stays connected.
     #[test]
     fn an_uncapped_connection_outlasts_too_much_queued() {
         let (a, b) = Pipe::pair();
         let mut client = Connection::local(a);
         let served = serve_with(Connection::local(b), quiet, Duration::from_secs(30), false);
-        served.pending.store(MAX_PENDING, Ordering::Relaxed);
+        served.pending.store(PENDING_CAP, Ordering::Relaxed);
         served.send(vec![body(3, 10)], None);
         assert_eq!(client.recv().unwrap().0, 3);
         assert!(served.seen.try_recv().is_err());
@@ -2063,6 +2122,216 @@ mod tests {
         let manifest = std::fs::read_to_string(dir.path().join("manifest.tsv")).unwrap();
         assert!(manifest.contains("incomplete:unflushed_tail"), "{manifest}");
         assert!(manifest.ends_with("# end\t1\tincomplete\n"), "{manifest}");
+    }
+
+    fn detached_outbox(capped: bool) -> (Arc<Outbox>, Arc<AtomicUsize>, Arc<Worker>) {
+        let poll = Poll::new().unwrap();
+        let worker = Arc::new(Worker {
+            waker: Waker::new(poll.registry(), WAKER).unwrap(),
+            inbox: Mutex::default(),
+            load: AtomicUsize::new(0),
+        });
+        let pending = Arc::new(AtomicUsize::new(0));
+        let mut outbox = Outbox::new(pending.clone(), capped).unwrap();
+        Arc::get_mut(&mut outbox).unwrap().worker = worker.clone();
+        (outbox, pending, worker)
+    }
+
+    #[test]
+    fn push_drain_and_push_one_preserve_charge_ownership_across_states() {
+        let (outbox, pending, worker) = detached_outbox(true);
+        let b1 = Body::from(body(1, 8));
+        let b2 = Body::from(body(2, 12));
+        let c1 = body_charge(&b1);
+        let c2 = body_charge(&b2);
+        pending.fetch_add(c1 + c2, Ordering::Relaxed);
+        let mut batch = Vec::with_capacity(8);
+        batch.push(b1);
+        batch.push(b2);
+        // At::Coming accepts without posting to the worker inbox and preserves caller capacity.
+        assert!(outbox.push_drain(&mut batch, None));
+        assert!(batch.is_empty());
+        assert!(batch.capacity() >= 8);
+        assert_eq!(pending.load(Ordering::Relaxed), c1 + c2);
+        assert!(worker.inbox.lock().unwrap().serve.is_empty());
+        #[cfg(feature = "net-trace")]
+        assert!(outbox.queue().trace.is_empty());
+
+        // Attach to a slot: push_one lists once, and !room clears listed without touching bodies.
+        outbox.attach(7);
+        let b3 = Body::from(body(3, 6));
+        let c3 = body_charge(&b3);
+        pending.fetch_add(c3, Ordering::Relaxed);
+        assert!(outbox.push_one(b3, None));
+        assert_eq!(worker.inbox.lock().unwrap().serve, [7]);
+        assert!(outbox.queue().listed);
+        let mut scratch = ServeScratch::default();
+        assert_eq!(outbox.take(false, &mut scratch), None);
+        assert!(scratch.bodies.is_empty());
+        assert!(!outbox.queue().listed);
+        assert_eq!(outbox.queued(), 3);
+        worker.inbox.lock().unwrap().serve.clear();
+
+        // Transition to End::Disconnect, then override with End::Close and verify passed bodies refund.
+        let b4 = Body::from(body(4, 5));
+        let c4 = body_charge(&b4);
+        pending.fetch_add(c4, Ordering::Relaxed);
+        assert!(outbox.push_one(b4, Some(End::Disconnect)));
+        assert_eq!(worker.inbox.lock().unwrap().serve, [7]);
+        let before = pending.load(Ordering::Relaxed);
+        assert_eq!(before, c1 + c2 + c3 + c4);
+        outbox.queue().listed = false;
+        worker.inbox.lock().unwrap().serve.clear();
+
+        let extra = Body::from(body(5, 16));
+        let c_extra = body_charge(&extra);
+        pending.fetch_add(c_extra, Ordering::Relaxed);
+        batch.push(extra);
+        assert!(outbox.push_drain(&mut batch, Some(End::Close)));
+        assert!(batch.is_empty());
+        assert_eq!(pending.load(Ordering::Relaxed), before);
+        assert_eq!(outbox.queue().end, Some(End::Close));
+        assert_eq!(worker.inbox.lock().unwrap().serve, [7]);
+        worker.inbox.lock().unwrap().serve.clear();
+
+        // Existing End::Close rejects further pushes and refunds passed bodies.
+        let rej1 = Body::from(body(6, 10));
+        let c_rej1 = body_charge(&rej1);
+        pending.fetch_add(c_rej1, Ordering::Relaxed);
+        batch.push(rej1);
+        assert!(!outbox.push_drain(&mut batch, None));
+        assert_eq!(pending.load(Ordering::Relaxed), before);
+        assert!(worker.inbox.lock().unwrap().serve.is_empty());
+
+        let rej2 = Body::from(body(7, 10));
+        let c_rej2 = body_charge(&rej2);
+        pending.fetch_add(c_rej2, Ordering::Relaxed);
+        assert!(!outbox.push_one(rej2, None));
+        assert_eq!(pending.load(Ordering::Relaxed), before);
+
+        // Closing drops all queued bodies and refunds them; subsequent pushes refund and return false.
+        outbox.closed();
+        assert_eq!(pending.load(Ordering::Relaxed), 0);
+        let after_closed = Body::from(body(8, 10));
+        pending.fetch_add(body_charge(&after_closed), Ordering::Relaxed);
+        batch.push(after_closed);
+        assert!(!outbox.push_drain(&mut batch, None));
+        assert_eq!(pending.load(Ordering::Relaxed), 0);
+        let after_closed_one = Body::from(body(9, 10));
+        pending.fetch_add(body_charge(&after_closed_one), Ordering::Relaxed);
+        assert!(!outbox.push_one(after_closed_one, None));
+        assert_eq!(pending.load(Ordering::Relaxed), 0);
+    }
+
+    #[cfg(feature = "net-trace")]
+    #[test]
+    fn push_drain_and_push_one_pair_trace_only_when_capture_clock_attached() {
+        let (outbox, pending, _) = detached_outbox(false);
+        let clock = Arc::new(AtomicI64::new(11));
+        let _ = outbox.capture_clock.set(clock.clone());
+        let b1 = Body::from(body(1, 4));
+        let b2 = Body::from(body(2, 4));
+        pending.fetch_add(body_charge(&b1) + body_charge(&b2), Ordering::Relaxed);
+        let mut batch = vec![b1, b2];
+        assert!(outbox.push_drain(&mut batch, None));
+        clock.store(12, Ordering::Relaxed);
+        let b3 = Body::from(body(3, 4));
+        pending.fetch_add(body_charge(&b3), Ordering::Relaxed);
+        assert!(outbox.push_one(b3, None));
+        let q = outbox.queue();
+        assert_eq!(q.bodies.len(), 3);
+        assert_eq!(q.trace, [11, 11, 12]);
+        drop(q);
+        outbox.closed();
+        assert_eq!(pending.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn worker_scratch_refunds_on_close_frame_error_and_shrinks_high_water() {
+        let poll = Poll::new().unwrap();
+        let worker = Arc::new(Worker {
+            waker: Waker::new(poll.registry(), WAKER).unwrap(),
+            inbox: Mutex::default(),
+            load: AtomicUsize::new(1),
+        });
+        let (tx, _rx) = channel();
+        let make_conn = |tcp_framing: bool| {
+            let pending = Arc::new(AtomicUsize::new(0));
+            let mut outbox = Outbox::new(pending.clone(), false).unwrap();
+            Arc::get_mut(&mut outbox).unwrap().worker = worker.clone();
+            let (socket, reader, writer) = if tcp_framing {
+                let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                let port = listener.local_addr().unwrap().port();
+                let client =
+                    Connection::connect("127.0.0.1", port, Duration::from_secs(5)).unwrap();
+                let server = Connection::from_stream(listener.accept().unwrap().0).unwrap();
+                let parts = server.detach();
+                drop(client);
+                parts
+            } else {
+                let (a, b) = Pipe::pair();
+                let parts = Connection::local(b).detach();
+                drop(a);
+                parts
+            };
+            let conn = Conn::register(
+                Adopted {
+                    socket,
+                    reader,
+                    writer,
+                    outbox: outbox.clone(),
+                    session: Box::new(quiet(tx.clone())),
+                    timeout: Duration::from_secs(30),
+                },
+                poll.registry(),
+                &worker,
+                0,
+                Instant::now(),
+            )
+            .unwrap_or_else(|()| panic!("register failed"));
+            (conn, outbox, pending)
+        };
+
+        // End::Close refunds all taken bodies via ScratchGuard.
+        let mut scratch = ServeScratch::default();
+        let (mut conn, outbox, pending) = make_conn(false);
+        let mut batch = vec![Body::from(body(1, 16)), Body::from(body(2, 16))];
+        let total: usize = batch.iter().map(body_charge).sum();
+        pending.fetch_add(total, Ordering::Relaxed);
+        assert!(outbox.push_drain(&mut batch, Some(End::Close)));
+        conn.serve(Instant::now(), &mut scratch);
+        assert_eq!(pending.load(Ordering::Relaxed), 0);
+        assert!(scratch.bodies.is_empty());
+        assert!(conn.close_at.is_some());
+
+        // Frame error on the second body drops and refunds the entire taken batch.
+        let (mut conn, outbox, pending) = make_conn(true);
+        let oversized = vec![0u8; sunrise_protocol::frame::MAX_FRAME + 16];
+        let mut batch = vec![
+            Body::from(body(1, 8)),
+            Body::from(oversized),
+            Body::from(body(3, 8)),
+        ];
+        let total: usize = batch.iter().map(body_charge).sum();
+        pending.fetch_add(total, Ordering::Relaxed);
+        assert!(outbox.push_drain(&mut batch, None));
+        conn.serve(Instant::now(), &mut scratch);
+        assert_eq!(pending.load(Ordering::Relaxed), 0);
+        assert!(scratch.bodies.is_empty());
+        assert!(conn.close_at.is_some());
+
+        // Scratch keeps small capacities and drops capacities above HELD_KEEP.
+        let mut scratch = ServeScratch::default();
+        scratch.bodies.reserve(32);
+        {
+            let _guard = ScratchGuard(&mut scratch);
+        }
+        assert!(scratch.bodies.capacity() >= 32);
+        scratch.bodies.reserve(HELD_KEEP + 1);
+        {
+            let _guard = ScratchGuard(&mut scratch);
+        }
+        assert_eq!(scratch.bodies.capacity(), 0);
     }
 }
 

@@ -159,6 +159,7 @@ impl SceneTicks {
             }
         }
         sunrise_sim::lan::flush_all(guests().map(|g| &g.sender));
+        debug_assert!(guests().all(|g| g.sender.held_is_empty()));
         host.hub
             .lan
             .scene_wait_pongs(nonce, guests().map(|g| g.conn))?;

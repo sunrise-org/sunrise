@@ -157,7 +157,10 @@ fn wire_ack(
     sequence: i32,
 ) {
     let before = out().len();
-    game.tick_lan(lp, true);
+    {
+        let _holding = sunrise_sim::lan::Holding::start();
+        game.tick_lan(lp, true);
+    }
     let after = out();
     let ack = packet_index(
         &after,

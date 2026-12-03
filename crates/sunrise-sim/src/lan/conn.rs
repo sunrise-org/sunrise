@@ -20,7 +20,8 @@ use super::{
 use crate::raw_payloads::{Side, Transport};
 use mod_api::{PayloadFrameStage, PayloadId, PayloadSendError, VirtualHost};
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
+    marker::PhantomData,
     net::TcpStream,
     sync::{
         Arc, Mutex, PoisonError,
@@ -268,23 +269,261 @@ pub fn component_tag(v: &crate::server::json::Json) -> sunrise_core::nbt::Tag {
 
 pub use crate::offline_name::valid_name;
 
-thread_local! {
-    static HOLDING: Cell<bool> = const { Cell::new(false) };
+#[derive(Default)]
+struct Held {
+    bodies: Vec<Body>,
+    bytes: usize,
+    registered: bool,
 }
 
-/// While one is alive, the packets this thread sends to each player are held
-/// and handed to the player's network thread together by
-/// [`PlayerSender::flush`] or [`flush_all`]: one hand-over per player per tick
-/// rather than one per packet. The bytes and their order don't change.
-pub struct Holding(bool);
+#[derive(Default)]
+struct HeldSlot {
+    bytes: AtomicUsize,
+    inner: Mutex<Held>,
+}
+
+struct HeldFor {
+    held: Arc<HeldSlot>,
+    to: To,
+    pending: Arc<AtomicUsize>,
+}
+
+#[derive(Default)]
+struct HoldRegistry {
+    entries: Vec<HeldFor>,
+    wake: Vec<Arc<io_pool::Worker>>,
+}
+
+impl Drop for HoldRegistry {
+    fn drop(&mut self) {
+        let _ = HOLD_DEPTH.try_with(|d| d.set(0));
+        release_entries(&mut self.entries, &mut self.wake);
+    }
+}
+
+thread_local! {
+    static HOLD_DEPTH: Cell<u32> = const { Cell::new(0) };
+    static HOLD_REGISTRY: RefCell<HoldRegistry> = RefCell::new(HoldRegistry::default());
+    static SEND_STAGE: Cell<Vec<Body>> = const { Cell::new(Vec::new()) };
+}
+
+fn holding_active() -> bool {
+    HOLD_DEPTH.try_with(|d| d.get() > 0).unwrap_or(false)
+}
+
+fn shrink_held_if_oversized(held: &mut Held) {
+    if held.bodies.capacity() > io_pool::HELD_KEEP {
+        held.bodies = Vec::new();
+    }
+}
+
+fn publish_held_locked(held: &mut Held, held_bytes: &AtomicUsize, to: &To, pending: &AtomicUsize) {
+    if held.bodies.is_empty() {
+        held.bytes = 0;
+        held_bytes.store(0, Ordering::Relaxed);
+        shrink_held_if_oversized(held);
+        return;
+    }
+    let bytes = std::mem::take(&mut held.bytes);
+    held_bytes.store(0, Ordering::Relaxed);
+    match to {
+        To::Disabled => {
+            held.bodies.clear();
+            pending.fetch_sub(bytes, Ordering::Relaxed);
+        }
+        To::Channel(tx) => {
+            let out = unshared_drain(&mut held.bodies);
+            if tx.send(out).is_err() {
+                pending.fetch_sub(bytes, Ordering::Relaxed);
+            }
+        }
+        To::Pool(outbox, _) => {
+            outbox.push_drain(&mut held.bodies, None);
+        }
+    }
+    shrink_held_if_oversized(held);
+}
+
+fn publish_held_locked_for_wake(
+    held: &mut Held,
+    held_bytes: &AtomicUsize,
+    to: &To,
+    pending: &AtomicUsize,
+    wake: &mut Vec<Arc<io_pool::Worker>>,
+) {
+    if held.bodies.is_empty() {
+        held.bytes = 0;
+        held_bytes.store(0, Ordering::Relaxed);
+        shrink_held_if_oversized(held);
+        return;
+    }
+    let bytes = std::mem::take(&mut held.bytes);
+    held_bytes.store(0, Ordering::Relaxed);
+    match to {
+        To::Disabled => {
+            held.bodies.clear();
+            pending.fetch_sub(bytes, Ordering::Relaxed);
+        }
+        To::Channel(tx) => {
+            let out = unshared_drain(&mut held.bodies);
+            if tx.send(out).is_err() {
+                pending.fetch_sub(bytes, Ordering::Relaxed);
+            }
+        }
+        To::Pool(outbox, _) => {
+            if let Some(worker) = outbox.push_drain_for_wake(&mut held.bodies, None)
+                && !wake.iter().any(|w| Arc::ptr_eq(w, worker))
+            {
+                wake.push(Arc::clone(worker));
+            }
+        }
+    }
+    shrink_held_if_oversized(held);
+}
+
+fn release_entries(entries: &mut Vec<HeldFor>, wake: &mut Vec<Arc<io_pool::Worker>>) {
+    for entry in entries.iter() {
+        let mut held = entry
+            .held
+            .inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        held.registered = false;
+        publish_held_locked_for_wake(
+            &mut held,
+            &entry.held.bytes,
+            &entry.to,
+            &entry.pending,
+            wake,
+        );
+    }
+    entries.clear();
+    for worker in wake.drain(..) {
+        worker.wake();
+    }
+}
+
+fn release_held() {
+    let (mut entries, mut wake) = match HOLD_REGISTRY.try_with(|r| {
+        r.try_borrow_mut()
+            .map(|mut reg| {
+                (
+                    std::mem::take(&mut reg.entries),
+                    std::mem::take(&mut reg.wake),
+                )
+            })
+            .ok()
+    }) {
+        Ok(Some(taken)) => taken,
+        _ => return,
+    };
+    release_entries(&mut entries, &mut wake);
+    if entries.capacity() > io_pool::HELD_KEEP {
+        entries = Vec::new();
+    }
+    if wake.capacity() > io_pool::HELD_KEEP {
+        wake = Vec::new();
+    }
+    let _ = HOLD_REGISTRY.try_with(|r| {
+        if let Ok(mut reg) = r.try_borrow_mut() {
+            if reg.entries.is_empty() {
+                reg.entries = entries;
+            } else {
+                entries.append(&mut reg.entries);
+                reg.entries = entries;
+            }
+            if reg.wake.is_empty() {
+                reg.wake = wake;
+            }
+        }
+    });
+}
+
+struct StagedBatch<'a> {
+    sender: &'a PlayerSender,
+    bodies: Vec<Body>,
+    bytes: usize,
+}
+
+impl<'a> StagedBatch<'a> {
+    fn new(sender: &'a PlayerSender) -> Self {
+        let mut bodies = SEND_STAGE.try_with(Cell::take).unwrap_or_default();
+        bodies.clear();
+        Self {
+            sender,
+            bodies,
+            bytes: 0,
+        }
+    }
+    fn push(&mut self, body: Body, cost: usize) {
+        self.bytes = self.bytes.saturating_add(cost);
+        self.bodies.push(body);
+    }
+    fn commit_to_held(&mut self) {
+        if self.bodies.is_empty() {
+            debug_assert_eq!(self.bytes, 0);
+            return;
+        }
+        let bytes = std::mem::replace(&mut self.bytes, 0);
+        self.sender.hold_push_drain(&mut self.bodies, bytes);
+    }
+}
+
+impl Drop for StagedBatch<'_> {
+    fn drop(&mut self) {
+        let refund = std::mem::replace(&mut self.bytes, 0);
+        if !self.bodies.is_empty() || refund > 0 {
+            self.bodies.clear();
+            if refund > 0 {
+                self.sender.pending.fetch_sub(refund, Ordering::AcqRel);
+            }
+        }
+        let mut recycle = std::mem::take(&mut self.bodies);
+        if recycle.capacity() > io_pool::HELD_KEEP {
+            recycle = Vec::new();
+        }
+        let _ = SEND_STAGE.try_with(|cell| {
+            let existing = cell.take();
+            if recycle.capacity() >= existing.capacity() {
+                cell.set(recycle);
+            } else {
+                cell.set(existing);
+            }
+        });
+    }
+}
+
+#[doc = "Thread-affine guard that batches packets sent on this thread until the outermost guard drops.\n\n```compile_fail,E0277\nfn assert_send<T: Send>() {}\nassert_send::<sunrise_sim::lan::Holding>();\n```"]
+pub struct Holding {
+    entered: bool,
+    _thread: PhantomData<*const ()>,
+}
 impl Holding {
     pub fn start() -> Self {
-        Self(HOLDING.replace(true))
+        let entered = HOLD_REGISTRY
+            .try_with(|_| HOLD_DEPTH.try_with(|d| d.set(d.get() + 1)).is_ok())
+            .unwrap_or(false);
+        Self {
+            entered,
+            _thread: PhantomData,
+        }
     }
 }
 impl Drop for Holding {
     fn drop(&mut self) {
-        HOLDING.set(self.0);
+        if !self.entered {
+            return;
+        }
+        let release_now = HOLD_DEPTH
+            .try_with(|d| {
+                let next = d.get().saturating_sub(1);
+                d.set(next);
+                next == 0
+            })
+            .unwrap_or(false);
+        if release_now {
+            release_held();
+        }
     }
 }
 
@@ -328,9 +567,8 @@ pub struct PlayerSender {
     pub undrained: Arc<Undrained>,
     /// The bytes of the bodies sent and not framed yet.
     pub pending: Arc<AtomicUsize>,
-    /// Bytes a network client may leave queued before it is closed ([`io_pool::MAX_PENDING`]).
     cap: usize,
-    held: Arc<Mutex<Vec<Body>>>,
+    held: Arc<HeldSlot>,
     framing: sunrise_protocol::connection::Framing,
     to: To,
     /// The connection's bytes on the wire (after compression and encryption), counted by its
@@ -374,13 +612,13 @@ impl PlayerSender {
         };
         Box::new(move || {
             let pending = pending.upgrade().map(|p| p.load(Ordering::Acquire));
-            let window = pending.map(|p| io_pool::MAX_PENDING.saturating_sub(p));
+            let window = pending.map(|p| io_pool::PENDING_CAP.saturating_sub(p));
             let held = match held.upgrade() {
-                Some(held) => match held.try_lock() {
+                Some(held) => match held.inner.try_lock() {
                     Ok(h) => format!(
                         "items={} bytes={}",
-                        h.len(),
-                        h.iter().map(|body| body.len()).sum::<usize>()
+                        h.bodies.len(),
+                        h.bodies.iter().map(|body| body.len()).sum::<usize>()
                     ),
                     Err(_) => "busy/poisoned".into(),
                 },
@@ -395,7 +633,7 @@ impl PlayerSender {
             };
             format!(
                 "server window={window:?} capacity={} pending_charge={pending:?} (None=owner dropped) held={held} {outbox}",
-                io_pool::MAX_PENDING
+                io_pool::PENDING_CAP
             )
         })
     }
@@ -419,7 +657,7 @@ impl PlayerSender {
         Self {
             undrained: Arc::default(),
             pending,
-            cap: io_pool::MAX_PENDING,
+            cap: io_pool::PENDING_CAP,
             held: Arc::default(),
             framing: sunrise_protocol::connection::Framing::Network(None),
             to: To::Channel(tx),
@@ -458,7 +696,7 @@ impl PlayerSender {
             virtual_host: None,
             undrained: Arc::default(),
             pending,
-            cap: io_pool::MAX_PENDING,
+            cap: io_pool::PENDING_CAP,
             held: Arc::default(),
             framing: sunrise_protocol::connection::Framing::Memory,
             to: To::Pool(
@@ -509,7 +747,7 @@ impl PlayerSender {
         Self {
             undrained: Arc::default(),
             pending: Arc::default(),
-            cap: io_pool::MAX_PENDING,
+            cap: io_pool::PENDING_CAP,
             held: Arc::default(),
             framing: sunrise_protocol::connection::Framing::Network(None),
             to: To::Disabled,
@@ -545,22 +783,43 @@ impl PlayerSender {
             To::Disabled => false,
         }
     }
-    /// Close the connection now, dropping what is still queued for it.
     pub fn close(&self) {
         self.payload_transport.close();
         if let To::Pool(outbox, _) = &self.to {
-            outbox.send(Vec::new(), Some(io_pool::End::Close));
+            let mut empty = Vec::new();
+            outbox.push_drain(&mut empty, Some(io_pool::End::Close));
         }
     }
-    /// Retire the writer while keeping the epoch live so reservations still answer their captured limits.
     #[cfg(test)]
     pub(crate) fn retire_test_writer(&self) {
         if let To::Pool(outbox, _) = &self.to {
-            outbox.send(Vec::new(), Some(io_pool::End::Close));
+            let mut empty = Vec::new();
+            outbox.push_drain(&mut empty, Some(io_pool::End::Close));
         }
     }
-    fn held(&self) -> std::sync::MutexGuard<'_, Vec<Body>> {
-        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    fn held(&self) -> std::sync::MutexGuard<'_, Held> {
+        self.held
+            .inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+    pub fn held_is_empty(&self) -> bool {
+        self.held().bodies.is_empty()
+    }
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn test_held_bodies(&self) -> Vec<Body> {
+        self.held().bodies.clone()
+    }
+    fn flush_if_held(&self) -> bool {
+        if !matches!(self.to, To::Pool(..)) {
+            return false;
+        }
+        let mut held = self.held();
+        if held.bodies.is_empty() {
+            return false;
+        }
+        publish_held_locked(&mut held, &self.held.bytes, &self.to, &self.pending);
+        true
     }
     fn reserve(&self, cost: usize) -> bool {
         self.pending
@@ -569,17 +828,115 @@ impl PlayerSender {
             })
             .is_ok()
     }
-    /// Count a packet's bytes as queued. A network connection is refused (false) past its
-    /// cap, where the caller closes it. A memory connection counts the bytes but never
-    /// refuses: its reader is this process, and a join sends its whole first view in one
-    /// burst. `pending` may then exceed [`io_pool::MAX_PENDING`] until it drains, and
-    /// `prepare_payload` can answer `Backpressure` meanwhile.
-    fn reserve_queued(&self, cost: usize) -> bool {
+    pub(super) fn reserve_with_hold_flush(&self, cost: usize) -> bool {
+        if self.reserve(cost) {
+            return true;
+        }
+        if self.flush_if_held() {
+            return self.reserve(cost);
+        }
+        false
+    }
+    fn reserve_queued_with_hold_flush(&self, cost: usize) -> bool {
         if matches!(self.framing, sunrise_protocol::connection::Framing::Memory) {
             self.pending.fetch_add(cost, Ordering::AcqRel);
             return true;
         }
-        self.reserve(cost)
+        self.reserve_with_hold_flush(cost)
+    }
+    fn reserve_for_staged(&self, cost: usize, staged: &mut StagedBatch<'_>) -> bool {
+        if matches!(self.framing, sunrise_protocol::connection::Framing::Memory) {
+            self.pending.fetch_add(cost, Ordering::AcqRel);
+            return true;
+        }
+        if self.reserve(cost) {
+            return true;
+        }
+        if !matches!(self.to, To::Pool(..)) {
+            return false;
+        }
+        let had_staged = !staged.bodies.is_empty();
+        if had_staged {
+            staged.commit_to_held();
+        }
+        if self.flush_if_held() || had_staged {
+            return self.reserve(cost);
+        }
+        false
+    }
+    fn hold_push(&self, push: impl FnOnce(&mut Held)) -> bool {
+        let mut held = self.held();
+        if !held.registered {
+            let registered = HOLD_REGISTRY
+                .try_with(|r| {
+                    r.borrow_mut().entries.push(HeldFor {
+                        held: Arc::clone(&self.held),
+                        to: self.to.clone(),
+                        pending: Arc::clone(&self.pending),
+                    });
+                })
+                .is_ok();
+            if !registered {
+                return false;
+            }
+            held.registered = true;
+        }
+        push(&mut held);
+        if held.bytes > io_pool::HELD_FLUSH {
+            publish_held_locked(&mut held, &self.held.bytes, &self.to, &self.pending);
+        } else {
+            self.held.bytes.store(held.bytes, Ordering::Relaxed);
+        }
+        true
+    }
+    fn hold_push_drain(&self, bodies: &mut Vec<Body>, bytes: usize) {
+        if bodies.is_empty() {
+            return;
+        }
+        if self.hold_push(|held| {
+            held.bodies.append(bodies);
+            held.bytes = held.bytes.saturating_add(bytes);
+        }) {
+            return;
+        }
+        self.publish_unheld_drain(bodies, bytes);
+    }
+    fn publish_unheld_one(&self, body: Body, cost: usize) -> bool {
+        let mut held = self.held();
+        publish_held_locked(&mut held, &self.held.bytes, &self.to, &self.pending);
+        match &self.to {
+            To::Disabled => {
+                self.pending.fetch_sub(cost, Ordering::Relaxed);
+                false
+            }
+            To::Channel(tx) => {
+                if tx.send(Out::Packet(body.into_vec())).is_err() {
+                    self.pending.fetch_sub(cost, Ordering::Relaxed);
+                    return false;
+                }
+                true
+            }
+            To::Pool(outbox, _) => outbox.push_one(body, None),
+        }
+    }
+    fn publish_unheld_drain(&self, bodies: &mut Vec<Body>, bytes: usize) {
+        let mut held = self.held();
+        publish_held_locked(&mut held, &self.held.bytes, &self.to, &self.pending);
+        match &self.to {
+            To::Disabled => {
+                bodies.clear();
+                self.pending.fetch_sub(bytes, Ordering::Relaxed);
+            }
+            To::Channel(tx) => {
+                let out = unshared_drain(bodies);
+                if tx.send(out).is_err() {
+                    self.pending.fetch_sub(bytes, Ordering::Relaxed);
+                }
+            }
+            To::Pool(outbox, _) => {
+                outbox.push_drain(bodies, None);
+            }
+        }
     }
     /// Prepare a whole encoded packet without publishing it. The channel is diagnostic only;
     /// its wire identifier must already be included in `body`.
@@ -602,7 +959,7 @@ impl PlayerSender {
         // including geometric journal growth (records are at most 256 bytes). This is
         // retained-memory accounting, not a packet count or application-body cap.
         let cost = io_pool::charge(bytes.capacity()).saturating_add(512);
-        if !self.reserve(cost) {
+        if !self.reserve_with_hold_flush(cost) {
             return Err(PayloadSendError::Backpressure);
         }
         Ok(PreparedPayload {
@@ -651,7 +1008,7 @@ impl PlayerSender {
             .checked_add(close_cost)
             .ok_or(PayloadSendError::Backpressure)?;
         packets.push((close, close_cost));
-        if !self.reserve(total_cost) {
+        if !self.reserve_with_hold_flush(total_cost) {
             return Err(PayloadSendError::Backpressure);
         }
         Ok(PreparedBundle {
@@ -699,7 +1056,13 @@ impl PlayerSender {
             Ok(admitted) => return admitted,
             Err(body) => body,
         };
-        if !self.reserve_queued(cost) {
+        if holding_active() {
+            let held_bytes = self.held.bytes.load(Ordering::Relaxed);
+            if held_bytes > 0 && held_bytes.saturating_add(cost) > io_pool::HELD_FLUSH {
+                self.flush();
+            }
+        }
+        if !self.reserve_queued_with_hold_flush(cost) {
             if close_on_full {
                 self.close();
             }
@@ -708,26 +1071,20 @@ impl PlayerSender {
         self.publish_reserved(body)
     }
     fn publish_reserved(&self, body: Body) -> bool {
-        if HOLDING.get() {
-            self.held().push(body);
-            true
-        } else {
-            self.flush();
-            match &self.to {
-                To::Disabled => false,
-                To::Channel(tx) => {
-                    let cost = io_pool::body_charge(&body);
-                    if tx.send(Out::Packet(body.into_vec())).is_err() {
-                        self.pending.fetch_sub(cost, Ordering::Relaxed);
-                        return false;
-                    }
-                    true
-                }
-                To::Pool(outbox, _) => outbox.try_send(vec![body], None),
+        let cost = io_pool::body_charge(&body);
+        if holding_active() {
+            let mut slot = Some(body);
+            if self.hold_push(|held| {
+                held.bodies.push(slot.take().expect("single body"));
+                held.bytes = held.bytes.saturating_add(cost);
+            }) {
+                return true;
             }
+            let body = slot.expect("body kept on teardown");
+            return self.publish_unheld_one(body, cost);
         }
+        self.publish_unheld_one(body, cost)
     }
-    /// Packets queued for the network thread or held by the tick, and their bytes.
     pub fn queued(&self) -> (usize, usize) {
         if matches!(self.to, To::Disabled) {
             return (0, 0);
@@ -737,33 +1094,51 @@ impl PlayerSender {
             To::Channel(_) | To::Disabled => 0,
         };
         (
-            waiting + self.held().len(),
+            waiting + self.held().bodies.len(),
             self.pending.load(Ordering::Relaxed),
         )
     }
-    /// Several packets in order, as [`Self::send`] each: under one lock
-    /// while the tick holds them. Shared bodies stay shared up to the wire.
     pub fn send_many<B: Into<Body>>(&self, bodies: impl IntoIterator<Item = B>) {
         if matches!(self.to, To::Disabled) {
             return;
         }
-        if !HOLDING.get() || transaction_packets::active() {
+        if !holding_active() || transaction_packets::active() {
             bodies
                 .into_iter()
                 .for_each(|body| self.send_body(body.into()));
             return;
         }
-        let mut held = self.held();
+        let mut staged = StagedBatch::new(self);
         for body in bodies {
             let body = body.into();
-            if !self.reserve_queued(io_pool::charge(body.retained())) {
+            let cost = io_pool::charge(body.retained());
+            let unpublished = self
+                .held
+                .bytes
+                .load(Ordering::Relaxed)
+                .saturating_add(staged.bytes);
+            if unpublished > 0 && unpublished.saturating_add(cost) > io_pool::HELD_FLUSH {
+                staged.commit_to_held();
+                self.flush();
+            }
+            if !self.reserve_for_staged(cost, &mut staged) {
+                drop(staged);
                 self.close();
                 return;
             }
-            held.push(body);
+            staged.push(body, cost);
+            if self
+                .held
+                .bytes
+                .load(Ordering::Relaxed)
+                .saturating_add(staged.bytes)
+                > io_pool::HELD_FLUSH
+            {
+                staged.commit_to_held();
+            }
         }
+        staged.commit_to_held();
     }
-    /// Queue a bundle (including both delimiters) without interleaving output.
     pub(super) fn send_batch<B: Into<Body>>(&self, bodies: impl IntoIterator<Item = B>) {
         if matches!(self.to, To::Disabled) {
             return;
@@ -779,32 +1154,31 @@ impl PlayerSender {
         let Err(bodies) = transaction_packets::capture(self, bodies, cost) else {
             return;
         };
-        if !self.reserve_queued(cost) {
+        if holding_active() {
+            let held_bytes = self.held.bytes.load(Ordering::Relaxed);
+            if held_bytes > 0 && held_bytes.saturating_add(cost) > io_pool::HELD_FLUSH {
+                self.flush();
+            }
+        }
+        if !self.reserve_queued_with_hold_flush(cost) {
             self.close();
             return;
         }
         self.publish_reserved_many(bodies);
     }
 
-    fn publish_reserved_many(&self, bodies: Vec<Body>) {
+    fn publish_reserved_many(&self, mut bodies: Vec<Body>) {
         if bodies.is_empty() {
             return;
         }
-        if HOLDING.get() {
-            self.held().extend(bodies);
+        let bytes: usize = bodies.iter().map(io_pool::body_charge).sum();
+        if holding_active() {
+            self.hold_push_drain(&mut bodies, bytes);
         } else {
-            self.flush();
-            match &self.to {
-                To::Disabled => {}
-                To::Channel(tx) => drop(tx.send(unshared(bodies))),
-                To::Pool(outbox, _) => outbox.send(bodies, None),
-            }
+            self.publish_unheld_drain(&mut bodies, bytes);
         }
     }
 
-    /// Tracking output is cut only at complete bundles or individual non-bundled
-    /// packets. In particular, a late pairing is a single publication even when
-    /// the tick no longer holds output: reliable publishers cannot split it.
     pub(super) fn send_tracking_bodies(&self, bodies: &mut Vec<Body>) {
         if matches!(self.to, To::Disabled) {
             bodies.clear();
@@ -815,36 +1189,37 @@ impl PlayerSender {
         }
         let prepared = bodies.iter().any(Body::is_prepared);
         let cost = bodies.iter().map(io_pool::body_charge).sum();
-        if HOLDING.get() && !prepared {
-            let mut held = self.held();
-            if self.reserve_queued(cost) {
-                held.append(bodies);
-            } else {
-                drop(held);
+        if holding_active() && !prepared {
+            let held_bytes = self.held.bytes.load(Ordering::Relaxed);
+            if held_bytes > 0 && held_bytes.saturating_add(cost) > io_pool::HELD_FLUSH {
+                self.flush();
+            }
+            if !self.reserve_queued_with_hold_flush(cost) {
                 bodies.clear();
                 self.close();
+                return;
             }
+            self.hold_push_drain(bodies, cost);
             return;
         }
         self.flush();
-        let mut bodies = std::mem::take(bodies);
         let To::Pool(outbox, _) = &self.to else {
             if let To::Channel(tx) = &self.to {
-                drop(tx.send(unshared(bodies)));
+                drop(tx.send(unshared_drain(bodies)));
             }
+            bodies.clear();
             return;
         };
-        if !self.reserve_queued(cost) {
+        if !self.reserve_queued_with_hold_flush(cost) {
+            bodies.clear();
             self.close();
             return;
         }
-        // A pass can be deferred until tracking callbacks. Check the current epoch
-        // at publication, not only when the attachment bytes were prepared.
+        // Check the current epoch at publication, not only when attachment bytes were prepared.
         if prepared {
             if let Some(epoch) = self.payload_transport.epoch() {
                 bodies.retain(|body| body.pairing_epoch().is_none_or(|e| Arc::ptr_eq(e, &epoch)));
-                let published =
-                    epoch.with_active(|| outbox.send(std::mem::take(&mut bodies), None));
+                let published = epoch.with_active(|| outbox.push_drain(bodies, None));
                 if published.is_some() {
                     return;
                 }
@@ -852,21 +1227,12 @@ impl PlayerSender {
             // Expiring mod attachments never suppress vanilla pairing packets.
             bodies.retain(|body| !body.is_prepared());
         }
-        outbox.send(bodies, None);
+        outbox.push_drain(bodies, None);
     }
-    /// Hand the held packets to the network thread.
     pub fn flush(&self) {
-        let held = std::mem::take(&mut *self.held());
-        if !held.is_empty() {
-            match &self.to {
-                To::Disabled => {}
-                To::Channel(tx) => drop(tx.send(unshared(held))),
-                To::Pool(outbox, _) => outbox.send(held, None),
-            }
-        }
+        let mut held = self.held();
+        publish_held_locked(&mut held, &self.held.bytes, &self.to, &self.pending);
     }
-    /// Send a play disconnect with this reason after what was sent before,
-    /// then close.
     pub fn disconnect(&self, reason: sunrise_core::nbt::Tag) {
         self.payload_transport.close();
         self.flush();
@@ -876,19 +1242,18 @@ impl PlayerSender {
             To::Pool(outbox, _) => {
                 let body = play::Clientbound::Disconnect(cfg::Disconnect { reason }).encode();
                 let body = Body::from(body);
-                if !self.reserve_queued(io_pool::charge(body.retained())) {
+                if !self.reserve_queued_with_hold_flush(io_pool::charge(body.retained())) {
                     self.close();
                     return;
                 }
-                outbox.send(vec![body], Some(io_pool::End::Disconnect));
+                outbox.push_one(body, Some(io_pool::End::Disconnect));
             }
         }
     }
 }
 
-/// Held bodies as a test's channel gives them: each its own bytes.
-fn unshared(held: Vec<Body>) -> Out {
-    Out::Packets(held.into_iter().map(Body::into_vec).collect())
+fn unshared_drain(held: &mut Vec<Body>) -> Out {
+    Out::Packets(held.drain(..).map(Body::into_vec).collect())
 }
 
 fn frame_payload_error(id: &PayloadId, e: sunrise_protocol::Error) -> PayloadSendError {
@@ -1076,28 +1441,11 @@ impl Drop for PreparedPayload {
     }
 }
 
-/// Hand every player's held packets to their network threads, waking each
-/// thread once: a wake-up costs a system call, and on a busy machine often
-/// the rest of the core's time slice. Each player's packets keep their order,
-/// also with what is sent to it next.
 pub fn flush_all<'a>(senders: impl IntoIterator<Item = &'a PlayerSender>) {
-    let mut wake: Vec<&Arc<io_pool::Worker>> = Vec::new();
+    let mut wake: Vec<Arc<io_pool::Worker>> = Vec::new();
     for s in senders {
-        let held = std::mem::take(&mut *s.held());
-        if held.is_empty() {
-            continue;
-        }
-        match &s.to {
-            To::Disabled => {}
-            To::Channel(tx) => drop(tx.send(unshared(held))),
-            To::Pool(outbox, _) => {
-                if let Some(worker) = outbox.push(held, None)
-                    && !wake.iter().any(|w| Arc::ptr_eq(w, worker))
-                {
-                    wake.push(worker);
-                }
-            }
-        }
+        let mut held = s.held();
+        publish_held_locked_for_wake(&mut held, &s.held.bytes, &s.to, &s.pending, &mut wake);
     }
     wake.into_iter().for_each(|w| w.wake());
 }
@@ -2579,7 +2927,7 @@ fn play(
     let sender = PlayerSender {
         undrained: undrained.clone(),
         pending,
-        cap: io_pool::MAX_PENDING,
+        cap: io_pool::PENDING_CAP,
         held: Arc::default(),
         framing: c.writer.framing(),
         to: To::Pool(outbox.clone(), watch.clone()),
@@ -4622,7 +4970,7 @@ mod outgoing_budget_tests {
             virtual_host: None,
             undrained: Arc::default(),
             pending,
-            cap: io_pool::MAX_PENDING,
+            cap: io_pool::PENDING_CAP,
             held: Arc::default(),
             framing,
             to: To::Pool(
@@ -4654,7 +5002,7 @@ mod outgoing_budget_tests {
         assert_eq!(s.queued(), (0, 0));
         assert!(s.is_live());
 
-        s.cap = io_pool::MAX_PENDING;
+        s.cap = io_pool::PENDING_CAP;
         let transaction = transaction_packets::Scope::begin();
         assert!(s.try_send_play_ping(42));
         assert_eq!(s.queued().0, 0, "tentative packets cannot reach the outbox");
@@ -4681,11 +5029,11 @@ mod outgoing_budget_tests {
         let id = PayloadId("test:raw".into());
         let cost = io_pool::charge(0) + 512;
         let mut permits = Vec::new();
-        for _ in 0..io_pool::MAX_PENDING / cost {
+        for _ in 0..io_pool::PENDING_CAP / cost {
             permits.push(s.prepare_payload(Vec::new(), &id).unwrap());
         }
         assert_eq!(s.pending.load(Ordering::Relaxed), permits.len() * cost);
-        assert!(s.pending.load(Ordering::Relaxed) <= io_pool::MAX_PENDING);
+        assert!(s.pending.load(Ordering::Relaxed) <= io_pool::PENDING_CAP);
         assert!(matches!(
             s.prepare_payload(Vec::new(), &id),
             Err(PayloadSendError::Backpressure)
@@ -4701,9 +5049,9 @@ mod outgoing_budget_tests {
     fn prepared_reservations_refund_and_share_capacity() {
         let s = sender(Framing::Memory);
         let id = PayloadId("test:raw".into());
-        let body = Vec::with_capacity(io_pool::MAX_PENDING - 4096);
+        let body = Vec::with_capacity(io_pool::PENDING_CAP - 4096);
         let p = s.prepare_payload(body, &id).unwrap();
-        assert!(s.pending.load(Ordering::Relaxed) > io_pool::MAX_PENDING - 4096);
+        assert!(s.pending.load(Ordering::Relaxed) > io_pool::PENDING_CAP - 4096);
         assert!(matches!(
             s.prepare_payload(vec![0; 8192], &id),
             Err(PayloadSendError::Backpressure)
@@ -4812,11 +5160,463 @@ mod outgoing_budget_tests {
         ));
         assert_eq!(s.pending.load(Ordering::Relaxed), 0);
         let _hold = Holding::start();
-        for _ in 0..(io_pool::MAX_PENDING / io_pool::charge(0) + 10) {
+        for _ in 0..(io_pool::PENDING_CAP / io_pool::charge(0) + 10) {
             s.send(Vec::new());
         }
-        assert!(s.pending.load(Ordering::Relaxed) <= io_pool::MAX_PENDING);
-        assert!(s.held().len() < io_pool::MAX_PENDING / std::mem::size_of::<Vec<u8>>());
+        assert!(s.pending.load(Ordering::Relaxed) <= io_pool::PENDING_CAP);
+        assert!(s.held().bodies.len() < io_pool::PENDING_CAP / std::mem::size_of::<Vec<u8>>());
+    }
+}
+
+#[cfg(test)]
+mod hold_and_budget_tests {
+    use super::*;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use sunrise_protocol::connection::{Connection, Framing, Pipe};
+
+    struct QuietSession {
+        closed: Sender<()>,
+    }
+    impl io_pool::Session for QuietSession {
+        fn packet(&mut self, _: i32, _: Vec<u8>) -> io_pool::Verdict {
+            io_pool::Verdict::Go
+        }
+        fn tick(&mut self, _: Instant) -> Option<Vec<u8>> {
+            None
+        }
+        fn left(&mut self, _: String) {}
+        fn closed(&mut self) {
+            let _ = self.closed.send(());
+        }
+    }
+
+    fn served_sender(
+        server: Connection,
+        framing: Framing,
+        capped: bool,
+    ) -> (PlayerSender, std::sync::mpsc::Receiver<()>) {
+        let pending = Arc::default();
+        let outbox = io_pool::Outbox::new(Arc::clone(&pending), capped).unwrap();
+        let (closed_tx, closed_rx) = channel();
+        let (socket, reader, writer) = server.detach();
+        io_pool::adopt(
+            socket,
+            (reader, writer),
+            outbox.clone(),
+            Box::new(QuietSession { closed: closed_tx }),
+            Duration::from_secs(30),
+        );
+        let sender = PlayerSender {
+            payload_transport: Transport::empty(),
+            virtual_host: None,
+            undrained: Arc::default(),
+            pending,
+            cap: io_pool::PENDING_CAP,
+            held: Arc::default(),
+            framing,
+            to: To::Pool(
+                outbox,
+                Arc::new(KeepAliveWatch {
+                    start: Instant::now(),
+                    alive: Arc::new(AtomicI64::new(-1)),
+                }),
+            ),
+            wire: None,
+            datapack_offer: None,
+            known_data_maps: None,
+            config_sync_generation: 0,
+            announced: Arc::default(),
+            viewed_levels: Default::default(),
+            menu_extra_rev: 0,
+        };
+        (sender, closed_rx)
+    }
+
+    fn pooled_unadopted(framing: Framing, capped: bool) -> (PlayerSender, Arc<io_pool::Outbox>) {
+        let pending = Arc::default();
+        let outbox = io_pool::Outbox::new(Arc::clone(&pending), capped).unwrap();
+        let sender = PlayerSender {
+            payload_transport: Transport::empty(),
+            virtual_host: None,
+            undrained: Arc::default(),
+            pending,
+            cap: io_pool::PENDING_CAP,
+            held: Arc::default(),
+            framing,
+            to: To::Pool(
+                outbox.clone(),
+                Arc::new(KeepAliveWatch {
+                    start: Instant::now(),
+                    alive: Arc::new(AtomicI64::new(-1)),
+                }),
+            ),
+            wire: None,
+            datapack_offer: None,
+            known_data_maps: None,
+            config_sync_generation: 0,
+            announced: Arc::default(),
+            viewed_levels: Default::default(),
+            menu_extra_rev: 0,
+        };
+        (sender, outbox)
+    }
+
+    #[test]
+    fn nested_holds_release_once_at_outermost_drop() {
+        let (tx, rx) = channel();
+        let sender = PlayerSender::new(tx, Arc::default());
+        let outer = Holding::start();
+        sender.send(vec![1]);
+        {
+            let inner = Holding::start();
+            sender.send(vec![2]);
+            drop(inner);
+            assert!(rx.try_recv().is_err());
+        }
+        sender.send(vec![3]);
+        assert!(rx.try_recv().is_err());
+        drop(outer);
+        let Ok(Out::Packets(batch)) = rx.try_recv() else {
+            panic!("expected one batched release");
+        };
+        assert_eq!(batch, [vec![1], vec![2], vec![3]]);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn flush_then_refill_under_one_hold_keeps_single_registry_entry_and_order() {
+        let (tx, rx) = channel();
+        let sender = PlayerSender::new(tx, Arc::default());
+        let hold = Holding::start();
+        sender.send(vec![1]);
+        assert_eq!(HOLD_REGISTRY.with(|r| r.borrow().entries.len()), 1);
+        sender.flush();
+        let Ok(Out::Packets(first)) = rx.try_recv() else {
+            panic!("expected flushed batch");
+        };
+        assert_eq!(first, [vec![1]]);
+        sender.send(vec![2]);
+        assert_eq!(HOLD_REGISTRY.with(|r| r.borrow().entries.len()), 1);
+        drop(hold);
+        let Ok(Out::Packets(second)) = rx.try_recv() else {
+            panic!("expected released refill");
+        };
+        assert_eq!(second, [vec![2]]);
+        assert!(!sender.held().registered);
+    }
+
+    #[test]
+    fn standalone_sender_releases_at_outermost_drop() {
+        let (tx, rx) = channel();
+        let sender = PlayerSender::new(tx, Arc::default());
+        {
+            let _hold = Holding::start();
+            sender.send(vec![42]);
+            assert!(rx.try_recv().is_err());
+        }
+        let Ok(Out::Packets(batch)) = rx.try_recv() else {
+            panic!("expected automatic release");
+        };
+        assert_eq!(batch, [vec![42]]);
+    }
+
+    #[test]
+    fn send_many_panics_refund_staged_prefix_and_unwind_releases_earlier_held() {
+        let (tx, rx) = channel();
+        let sender = PlayerSender::new(tx, Arc::default());
+        let first_body = vec![1u8; 8];
+        let first_cost = io_pool::charge(first_body.capacity());
+        let panicked = catch_unwind(AssertUnwindSafe(|| {
+            let _hold = Holding::start();
+            sender.send(first_body);
+            let iter = (0..3u8).map(|i| {
+                if i == 2 {
+                    panic!("iterator panic");
+                }
+                vec![10 + i; 16]
+            });
+            sender.send_many(iter);
+        }));
+        assert!(panicked.is_err());
+        assert!(!holding_active());
+        // Earlier held body was released on unwind; the two staged bodies were refunded.
+        let Ok(Out::Packets(batch)) = rx.try_recv() else {
+            panic!("expected earlier held body");
+        };
+        assert_eq!(batch, [vec![1u8; 8]]);
+        assert!(rx.try_recv().is_err());
+        assert_eq!(sender.pending.load(Ordering::Relaxed), first_cost);
+
+        // Into<Body> panic mid-batch also refunds every un-published staged byte.
+        struct PanicInto(u8);
+        impl From<PanicInto> for Body {
+            fn from(value: PanicInto) -> Self {
+                if value.0 == 2 {
+                    panic!("into body panic");
+                }
+                Body::from(vec![value.0; 24])
+            }
+        }
+        let (tx2, rx2) = channel();
+        let sender2 = PlayerSender::new(tx2, Arc::default());
+        let panicked2 = catch_unwind(AssertUnwindSafe(|| {
+            let _hold = Holding::start();
+            sender2.send_many([PanicInto(0), PanicInto(1), PanicInto(2)]);
+        }));
+        assert!(panicked2.is_err());
+        assert_eq!(sender2.pending.load(Ordering::Relaxed), 0);
+        assert!(rx2.try_recv().is_err());
+    }
+
+    #[test]
+    fn send_many_reentrant_iterator_uses_independent_stage_storage() {
+        let (tx1, rx1) = channel();
+        let (tx2, rx2) = channel();
+        let s1 = PlayerSender::new(tx1, Arc::default());
+        let s2 = PlayerSender::new(tx2, Arc::default());
+        {
+            let _hold = Holding::start();
+            s1.send_many((0..3u8).map(|i| {
+                s2.send_many([vec![100 + i]]);
+                if i == 1 {
+                    s1.send_many([vec![99]]);
+                }
+                vec![i]
+            }));
+        }
+        let Ok(Out::Packets(b1)) = rx1.try_recv() else {
+            panic!("expected s1 batch");
+        };
+        let Ok(Out::Packets(b2)) = rx2.try_recv() else {
+            panic!("expected s2 batch");
+        };
+        assert_eq!(b1, [vec![99], vec![0], vec![1], vec![2]]);
+        assert_eq!(b2, [vec![100], vec![101], vec![102]]);
+    }
+
+    #[test]
+    fn send_many_mid_batch_reserve_failure_closes_and_refunds_all() {
+        // Channel sender: refunds staged prefix immediately on mid-batch refusal.
+        let (tx, rx) = channel();
+        let mut ch = PlayerSender::new(tx, Arc::default());
+        let item_cost = io_pool::charge(16);
+        ch.cap = 2 * item_cost;
+        {
+            let _hold = Holding::start();
+            ch.send_many([vec![1; 16], vec![2; 16], vec![3; 16]]);
+        }
+        assert_eq!(ch.pending.load(Ordering::Relaxed), 0);
+        assert!(rx.try_recv().is_err());
+
+        // Live served pooled sender: closes and refunds all pending bytes once worker drains.
+        let (a, b) = Pipe::pair();
+        let client = Connection::local(a);
+        let (mut pooled, closed_rx) =
+            served_sender(Connection::local(b), Framing::Network(None), true);
+        pooled.cap = 2 * item_cost;
+        {
+            let _hold = Holding::start();
+            pooled.send_many([vec![1; 16], vec![2; 16], vec![3; 16]]);
+        }
+        closed_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(pooled.pending.load(Ordering::Relaxed), 0);
+        assert!(!pooled.is_live());
+        drop(client);
+    }
+
+    #[test]
+    fn send_many_flushes_incrementally_at_hold_threshold() {
+        let (sender, outbox) = pooled_unadopted(Framing::Network(None), false);
+        let mut saw_mid_batch_flush = false;
+        let _hold = Holding::start();
+        sender.send_many((0..16u8).map(|i| {
+            if i == 8 && outbox.queued() > 0 {
+                saw_mid_batch_flush = true;
+            }
+            vec![i; 256 << 10]
+        }));
+        assert!(saw_mid_batch_flush, "worker should see bytes mid-batch");
+        assert!(sender.held().bytes <= io_pool::HELD_FLUSH);
+    }
+
+    #[test]
+    fn transaction_commit_under_hold_registers_bodies_for_release() {
+        let (tx, rx) = channel();
+        let sender = PlayerSender::new(tx, Arc::default());
+        let hold = Holding::start();
+        let scope = transaction_packets::Scope::begin();
+        sender.send(vec![10]);
+        sender.send_batch([vec![11], vec![12]]);
+        scope.finish().unwrap().publish();
+        assert!(rx.try_recv().is_err());
+        drop(hold);
+        let Ok(Out::Packets(batch)) = rx.try_recv() else {
+            panic!("expected committed batch at outermost release");
+        };
+        assert_eq!(batch, [vec![10], vec![11], vec![12]]);
+    }
+
+    #[test]
+    fn release_on_unwind_hands_held_bodies_over() {
+        let (tx, rx) = channel();
+        let sender = PlayerSender::new(tx, Arc::default());
+        let panicked = catch_unwind(AssertUnwindSafe(|| {
+            let _hold = Holding::start();
+            sender.send(vec![7]);
+            sender.send(vec![8]);
+            panic!("tick panic");
+        }));
+        assert!(panicked.is_err());
+        assert!(!holding_active());
+        let Ok(Out::Packets(batch)) = rx.try_recv() else {
+            panic!("expected release during unwind");
+        };
+        assert_eq!(batch, [vec![7], vec![8]]);
+    }
+
+    #[test]
+    fn second_hold_release_cycle_allocates_nothing() {
+        let (_, probe_check) = sunrise_threads::allocation_probe::measure(|| Box::new([0u8; 32]));
+        assert!(probe_check.calls > 0, "allocation probe must be active");
+        let (sender, outbox) = pooled_unadopted(Framing::Network(None), false);
+        let mut scratch = io_pool::ServeScratch::default();
+        let shared = Body::shared(vec![5u8; 32]);
+        // Warm held, staging, registry, and both outbox/worker swap buffers.
+        for _ in 0..2 {
+            {
+                let _hold = Holding::start();
+                sender.send_many([shared.clone(), shared.clone()]);
+            }
+            outbox.test_recycle_take(&mut scratch);
+        }
+        let ((), counts) = sunrise_threads::allocation_probe::measure(|| {
+            let _hold = Holding::start();
+            sender.send_many([shared.clone(), shared.clone()]);
+        });
+        assert_eq!(counts.calls, 0, "steady-state cycle allocated: {counts:?}");
+        assert_eq!(outbox.queued(), 2);
+        outbox.test_recycle_take(&mut scratch);
+        assert_eq!(sender.pending.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn high_water_hold_capacity_shrinks_after_release() {
+        let (tx, _rx) = channel();
+        let sender = PlayerSender::new(tx, Arc::default());
+        {
+            let _hold = Holding::start();
+            for _ in 0..io_pool::HELD_KEEP + 64 {
+                sender.send(Vec::new());
+            }
+        }
+        assert_eq!(sender.held().bodies.capacity(), 0);
+    }
+
+    #[test]
+    fn thread_exit_clears_registered_flag_and_releases_held_bodies() {
+        let (tx, rx) = channel();
+        let sender = PlayerSender::new(tx, Arc::default());
+        let worker_sender = sender.clone();
+        std::thread::spawn(move || {
+            let hold = Holding::start();
+            worker_sender.send(vec![1]);
+            std::mem::forget(hold);
+        })
+        .join()
+        .unwrap();
+        let Ok(Out::Packets(first)) = rx.try_recv() else {
+            panic!("thread teardown should release held bodies");
+        };
+        assert_eq!(first, [vec![1]]);
+        assert!(!sender.held().registered);
+        {
+            let _hold = Holding::start();
+            sender.send(vec![2]);
+        }
+        let Ok(Out::Packets(second)) = rx.try_recv() else {
+            panic!("sender must register again after teardown");
+        };
+        assert_eq!(second, [vec![2]]);
+    }
+
+    #[test]
+    fn reserve_near_cap_flushes_held_before_refusing() {
+        let (sender, outbox) = pooled_unadopted(Framing::Network(None), true);
+        let mut sender = sender;
+        let chunk = vec![1u8; 256 << 10];
+        let cost = io_pool::charge(chunk.capacity());
+        sender.cap = cost + 1024;
+        let _hold = Holding::start();
+        sender.send(chunk);
+        assert_eq!(outbox.queued(), 0);
+        // Second send exceeds cap; reserve_with_hold_flush flushes the held prefix first.
+        sender.send(vec![2u8; 256 << 10]);
+        assert!(sender.held().bodies.is_empty());
+        assert_eq!(outbox.queued(), 1);
+        assert!(!sender.is_live());
+    }
+
+    #[test]
+    fn tcp_backpressure_counterexample_draining_admits_and_stalled_closes_at_allowance() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut client = Connection::connect("127.0.0.1", port, Duration::from_secs(5)).unwrap();
+        let server = Connection::from_stream(listener.accept().unwrap().0).unwrap();
+        let (sender, _closed_rx) = served_sender(server, Framing::Network(None), true);
+
+        let chunk_len = 256 << 10;
+        let pre_chunks = (8 << 20) / chunk_len;
+        let hold_chunks = (io_pool::MAX_PENDING - (4 << 20)) / chunk_len;
+        let total_chunks = pre_chunks + hold_chunks;
+        let (started_tx, started_rx) = channel();
+        let reader = std::thread::spawn(move || {
+            for seq in 0..total_chunks {
+                let (id, payload) = client.recv().expect("client recv");
+                assert_eq!(id, (seq % 127) as i32);
+                assert_eq!(payload.len(), chunk_len - 1);
+                assert_eq!(payload[0], (seq & 0xff) as u8);
+                if seq + 1 == pre_chunks / 2 {
+                    let _ = started_tx.send(());
+                }
+            }
+            client
+        });
+        let make_chunk = |seq: usize| {
+            let mut v = vec![(seq & 0xff) as u8; chunk_len];
+            v[0] = (seq % 127) as u8;
+            v
+        };
+        for seq in 0..pre_chunks {
+            sender.send(make_chunk(seq));
+        }
+        started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        {
+            let _hold = Holding::start();
+            sender.send_many((pre_chunks..total_chunks).map(make_chunk));
+        }
+        let client = reader.join().unwrap();
+        assert!(sender.is_live());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while sender.pending.load(Ordering::Relaxed) != 0 {
+            assert!(Instant::now() < deadline, "pending did not drain to zero");
+            std::thread::yield_now();
+        }
+        drop(client);
+
+        // Non-reading capped sender closes only past MAX_PENDING + HELD_ALLOWANCE.
+        let (stalled, _outbox) = pooled_unadopted(Framing::Network(None), true);
+        let payload = vec![0u8; 1 << 20];
+        let step = io_pool::charge(payload.capacity());
+        let fits = io_pool::PENDING_CAP / step;
+        {
+            let _hold = Holding::start();
+            for _ in 0..fits {
+                stalled.send(vec![0u8; 1 << 20]);
+                assert!(stalled.is_live(), "must stay alive within PENDING_CAP");
+            }
+            stalled.send(vec![0u8; 1 << 20]);
+            assert!(!stalled.is_live(), "must close past PENDING_CAP");
+        }
     }
 }
 

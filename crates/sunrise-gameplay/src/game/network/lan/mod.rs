@@ -2028,9 +2028,7 @@ impl crate::game::ServerGame<'_> {
             .level_pass
             .first
             .then(|| host.hub.lan.login_profile_requests().collect::<Vec<_>>());
-        let holding = lan::Holding::start();
-        // Last tick's tracked entities: enough for place collision and joins
-        // before this tick moves anyone.
+        // Last tick's tracked entities: enough for place collision and joins before this tick moves anyone.
         let entities = std::mem::take(&mut host.states);
         let spawn = self.world_spawn_position();
         let mut solids = std::mem::take(&mut host.hub.move_solids);
@@ -2131,7 +2129,6 @@ impl crate::game::ServerGame<'_> {
         }
         host.states = entities;
         self.server.level_pass.packets_drained = true;
-        drop(holding);
         self.server.lan = Some(host);
         if let Some(handoffs) = handoffs {
             self.tick_lan_player_handshakes(lp, handoffs);
@@ -2387,8 +2384,6 @@ impl crate::game::ServerGame<'_> {
             }
             return;
         }
-        // What the tick sends a guest goes to its connection at the end.
-        let holding = lan::Holding::start();
         self.register_native_commands(lp);
         // The host's own commands' (and command blocks') players moving
         // to another level, and their broadcastToAdmins lines.
@@ -2733,13 +2728,7 @@ impl crate::game::ServerGame<'_> {
             self.lan_update_waypoints(lp);
             self.lan_sync_scoreboard();
         });
-        drop(holding);
         self.flush_attachment_sync(lp);
-        if let Some(host) = self.server.lan.as_ref() {
-            sunrise_level::spans::time("lan_handoff", || {
-                lan::flush_all(host.hub.guests.iter().map(|g| &g.sender));
-            });
-        }
         self.flush_native_sounds(lp);
         // `tick_server` resets the pass after all dimensions; outside a pass
         // the packet gate is per-tick.

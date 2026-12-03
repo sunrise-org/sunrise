@@ -142,7 +142,7 @@ pub(super) fn capture<T: Into<Run>>(
                 Run::Many(bodies) => std::mem::size_of::<Body>() * bodies.capacity(),
             };
         let cost = queued.saturating_add(journal_cost);
-        if sender.reserve(cost) {
+        if sender.reserve_with_hold_flush(cost) {
             packets.bodies.push(ReservedBody {
                 sender: sender.clone(),
                 body: Some(body),

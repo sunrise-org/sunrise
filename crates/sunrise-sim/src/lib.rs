@@ -2,6 +2,11 @@
 //! Zero desktop, GPU, window, audio, gamepad, clipboard or HTTP dependencies.
 #![forbid(unsafe_code)]
 
+#[cfg(all(test, not(feature = "tracker-send-bench")))]
+#[global_allocator]
+static TEST_ALLOCATOR: sunrise_threads::allocation_probe::Allocator =
+    sunrise_threads::allocation_probe::Allocator;
+
 #[cfg(test)]
 mod rule_replacements;
 #[cfg(any(test, feature = "test-support"))]
