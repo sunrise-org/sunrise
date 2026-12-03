@@ -577,7 +577,7 @@ fn zombified_piglin_step(m: &mut Mob, cx: &mut Cx) {
     // refreshes the persistent anger on every server AI step.
     if let Some(target) = m.ai.target {
         m.extra.flag2 = true;
-        m.extra.angry_at = Some(target);
+        super::tame::set_anger_target(m, cx.w, target);
         m.extra.anger = 400 + m.random.next_int_bound(381).unwrap_or(0);
     } else {
         m.extra.flag2 = false;

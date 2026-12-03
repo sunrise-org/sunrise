@@ -674,6 +674,8 @@ pub struct Extra {
     /// `NeutralMob.getPersistentAngerTarget`: the entity the mob is angry
     /// at, which the save keeps with it.
     pub angry_at: Option<Who>,
+    /// The UUID of the player `angry_at` names (`isAngryAt` compares UUIDs); None: any player.
+    pub angry_at_uuid: Option<[i32; 4]>,
     /// `IronGolem.isPlayerCreated` (`PlayerCreated`): built from blocks.
     pub player_created: bool,
     pub carried: Option<sunrise_world::registry::BlockStateId>,

@@ -337,6 +337,7 @@ sunrise-sim mobs::tame::tests::a_sitting_tame_mob_still_looks_for_a_mate lib dai
 sunrise-sim mobs::tame::tests::a_spectator_holding_a_bone_does_not_make_a_wolf_beg lib daily resources
 sunrise-sim mobs::tame::tests::cat_bed_check_matches_the_full_scan lib daily resources
 sunrise-sim mobs::tame::tests::sitting_down_keeps_a_wolfs_begging_tilt lib daily resources
+sunrise-sim mobs::tame::universal_anger_tests::an_anger_at_one_player_is_no_anger_at_another lib daily resources
 sunrise-sim mobs::tame::universal_anger_tests::universal_anger_targets_a_player_the_wolf_was_never_angered_by lib daily resources
 sunrise-sim mobs::trader::tests::a_trader_does_not_drink_in_the_end lib daily resources
 sunrise-sim mobs::trader::trade_start_tests::a_trader_stops_trading_when_hurt_or_out_of_reach lib daily resources
