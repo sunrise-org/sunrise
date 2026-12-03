@@ -49,6 +49,27 @@ pub(in crate::game) enum NaturalAdmission {
     Detached(DetachedNaturalCandidate),
 }
 
+/// The exact body restored by a cross-level transfer during natural-spawn admission, joined or off-level.
+pub(in crate::game) fn natural_spawn_mob_in<'a>(
+    lv: &'a sunrise_gameplay_common::game::CommonLevel,
+    id: u32,
+    join: JoinSeq,
+) -> Option<(&'a sunrise_sim::mobs::Mob, Option<mod_api::EntityTags<'a>>)> {
+    let mob = if join.is_joined() {
+        &lv.entities.mobs[lv.entities.mobs.locate(join)?]
+    } else {
+        lv.persist.off_level.get(&id)?.as_mob()?
+    };
+    let tags = match lv.persist.raw.get(&id).and_then(|tag| tag.get("Tags")) {
+        Some(sunrise_core::nbt::Tag::List(tags)) => tags.as_slice(),
+        _ => &[],
+    };
+    Some((
+        mob,
+        Some(mod_api::__private::game::borrow_entity_tags(tags)),
+    ))
+}
+
 pub(in crate::game) struct DetachedNaturalCandidate {
     mob: Box<Mob>,
     pub(in crate::game) membership: ExceptionalMembership,
@@ -1276,7 +1297,6 @@ impl NaturalLevel for GameLevel<'_, '_> {
             return true;
         };
         let obstructs = |bounds| spawn_selection::blocks_spawn_shape(&shape, query, bounds);
-        let entities = sunrise_gameplay_common::game::entity::entity_lists_of!(self.lp.common);
         !self
             .search
             .players
@@ -1289,16 +1309,10 @@ impl NaturalLevel for GameLevel<'_, '_> {
                 .any(|mob| obstructs(mob.bounds))
             && !self.mobs_near(self.lp, query).any(|(_, b, _)| obstructs(b))
             // The parent is a LivingEntity; its separate parts do not block building.
-            && !self.lp.common.lv.entities.dragon.as_ref().is_some_and(|dragon| obstructs(dragon.body_bounds()))
-            && !entities
-                .non_mob_building_blocker_boxes(
-                    entities
-                        .carts
-                        .iter()
-                        .map(sunrise_gameplay_common::game::minecarts::Minecart::bounds),
-                    &self.lp.common.lv.entities.crystals,
-                )
-                .any(obstructs)
+            && !sunrise_gameplay_common::game::native_datapack_values::obstruction_tail(
+                &self.lp.common.lv.entities,
+                obstructs,
+            )
     }
     #[inline]
     fn spawn_mobs(&self) -> bool {
@@ -2251,19 +2265,7 @@ impl<'a> crate::game::ServerGame<'a> {
                 .expect("primary was offered");
             let view = match &outcome {
                 NaturalAdmission::Placed { level, id, join } if *level == lp.common.lv.dim() => {
-                    let mob = if join.is_joined() {
-                        lp.common
-                            .lv
-                            .entities
-                            .mobs
-                            .locate(*join)
-                            .map(|i| &lp.common.lv.entities.mobs[i])
-                    } else {
-                        lp.common.lv.persist.off_level.get(id).and_then(
-                            sunrise_gameplay_common::game::entity_memory::OffLevel::as_mob,
-                        )
-                    };
-                    mob.map(|mob| (mob, Some(*id)))
+                    natural_spawn_mob_in(&lp.common.lv, *id, *join).map(|(mob, _)| (mob, Some(*id)))
                 }
                 NaturalAdmission::Placed { level, id, join } => self
                     .server

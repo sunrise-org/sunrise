@@ -148,6 +148,11 @@ impl RuntimeTable {
         self.entries.get(id).map_or(0, |entry| entry.generation)
     }
 
+    /// [`generation_of`](Self::generation_of) for a level named by its `Dim`.
+    pub fn generation_of_dim(&self, dim: Dim) -> u32 {
+        self.generation_of(dim.id())
+    }
+
     /// Whether a level below `id` (`id/...`) is in the table, open, waiting or with files to
     /// remove.
     pub(in crate::game::server_side) fn any_below(&self, id: &str) -> bool {

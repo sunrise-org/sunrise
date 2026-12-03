@@ -8,8 +8,8 @@
 use crate::game::ServerGame;
 use mod_api::__private::DetachedGeneratorBackend;
 use mod_api::{
-    ChunkSnapshot, DetachedChunkGenerator, DimensionKey, GenerationError, GenerationStage,
-    LevelRef, TerrainColumn,
+    ChunkSnapshot, DetachedChunkGenerator, GenerationError, GenerationStage, LevelRef,
+    TerrainColumn,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -31,15 +31,6 @@ fn max_pooled_workers() -> usize {
     std::thread::available_parallelism()
         .map(|n| n.get().saturating_sub(1).clamp(1, 255))
         .unwrap_or(1)
-}
-
-fn dim_of(key: DimensionKey) -> Dim {
-    match key {
-        DimensionKey::OVERWORLD => Dim::Overworld,
-        DimensionKey::NETHER => Dim::Nether,
-        DimensionKey::END => Dim::End,
-        other => Dim::Extra(other),
-    }
 }
 
 fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
@@ -280,7 +271,7 @@ impl ServerGame<'_> {
             return None;
         }
         let world = self.native_level_world(lp, level)?;
-        let dim = dim_of(level.dimension());
+        let dim = Dim::from_key(level.dimension());
         let terrain = if dim == lp.common.lv.dim() {
             lp.common.lv.end.locator()
         } else {

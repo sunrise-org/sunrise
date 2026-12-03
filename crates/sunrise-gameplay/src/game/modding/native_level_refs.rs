@@ -861,9 +861,9 @@ impl<'g> ServerGame<'g> {
         true
     }
     /// Register a push-invalidated validity flag pair `(pos_valid, session_valid)` for
-    /// `BlockCapabilityCache` at `at` when `at.level` is in place and loaded. Flipped to `false`
+    /// `BlockCapabilityCache` at `at` when `at.level` is open, in place and loaded. Flipped to `false`
     /// on block-state change, block-entity identity change, `invalidate_capabilities` commit,
-    /// chunk unload, level park, epoch reopen/retire, or level drop.
+    /// chunk unload, level close, epoch reopen/retire, or level drop.
     pub(in crate::game) fn level_register_capability_listener(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -873,22 +873,20 @@ impl<'g> ServerGame<'g> {
         std::sync::Arc<std::sync::atomic::AtomicBool>,
     )> {
         let [x, y, z] = at.pos;
-        if !self.level_in_place(lp, at.level)
-            || !lp.common.lv.world.loaded(x, z)
-            || !lp.common.lv.world.shape.contains_y(y)
+        let parts = self.handle_parts(lp, at.level).ok()?;
+        // A parked level answers no lookup yet, so a listener armed there would keep that miss once it returns.
+        if parts.dim != lp.common.lv.dim()
+            || !parts.common.world.loaded(x, z)
+            || !parts.common.world.shape.contains_y(y)
         {
             return None;
         }
         let pos = (x, y, z);
         let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-        lp.common
-            .lv
-            .world
-            .capability_generations
-            .register_listener(pos, &flag);
-        lp.common
-            .lv
-            .world
+        let parts = self.handle_parts_mut(lp, at.level).ok()?;
+        let world = &mut parts.common.world;
+        world.capability_generations.register_listener(pos, &flag);
+        world
             .block_entities
             .register_capability_listener(pos, &flag);
         Some((flag, self.common.native_lifecycle.session_retired_flag()))

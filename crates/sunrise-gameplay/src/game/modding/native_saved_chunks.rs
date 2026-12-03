@@ -7,7 +7,7 @@
 //! `ChunkSnapshot` without loading chunks into `World`, spawning entities, or firing hooks.
 use crate::game::ServerGame;
 use mod_api::__private::SavedChunkReaderBackend;
-use mod_api::{ChunkSnapshot, DimensionKey, LevelRef, SavedChunkError, SavedChunkReader};
+use mod_api::{ChunkSnapshot, LevelRef, SavedChunkError, SavedChunkReader};
 use std::ffi::OsStr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
@@ -21,15 +21,6 @@ use sunrise_level::biome::Biomes;
 use sunrise_level::chunk_streamer::chunk_pos_is_valid;
 use sunrise_sim::save::SaveDir;
 use sunrise_world::registry::BlockRegistry;
-
-fn dim_of(key: DimensionKey) -> Dim {
-    match key {
-        DimensionKey::OVERWORLD => Dim::Overworld,
-        DimensionKey::NETHER => Dim::Nether,
-        DimensionKey::END => Dim::End,
-        other => Dim::Extra(other),
-    }
-}
 
 fn region_overlaps_valid_chunks(rx: i32, rz: i32) -> bool {
     let x_near = if rx < 0 {
@@ -136,7 +127,7 @@ impl ServerGame<'_> {
             return None;
         }
         self.native_level_world(lp, level)?;
-        let dim = dim_of(level.dimension());
+        let dim = Dim::from_key(level.dimension());
         let save = self.level_save_dir(lp, dim)?;
         let states = api_values::block_state::current().ok()?;
         let biomes = world_biomes!(self).clone();

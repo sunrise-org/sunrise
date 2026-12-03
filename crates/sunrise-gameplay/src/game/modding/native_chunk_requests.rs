@@ -7,7 +7,7 @@
 //! `LevelRef::drain_chunk_requests`. Pending and undrained requests owned by a disabled mod or a
 //! closing level are dropped immediately and their tickets released.
 use crate::game::ServerGame;
-use mod_api::{ChunkLoadError, ChunkRequestRef, CompletedChunkRequest, DimensionKey, LevelRef};
+use mod_api::{ChunkLoadError, ChunkRequestRef, CompletedChunkRequest, LevelRef};
 use std::collections::VecDeque;
 use sunrise_core::fast_hash::FxHashMap;
 use sunrise_gameplay_common::game::Dim;
@@ -25,15 +25,6 @@ fn calling_mod() -> Option<&'static str> {
 fn mod_is_disabled(mod_id: &str) -> bool {
     mod_api::__private::mod_index(mod_id)
         .is_some_and(|index| !mod_api::__private::mod_index_on(index))
-}
-
-fn dim_of(key: DimensionKey) -> Dim {
-    match key {
-        DimensionKey::OVERWORLD => Dim::Overworld,
-        DimensionKey::NETHER => Dim::Nether,
-        DimensionKey::END => Dim::End,
-        other => Dim::Extra(other),
-    }
 }
 
 struct PendingChunkRequest {
@@ -103,7 +94,7 @@ impl ServerGame<'_> {
         level: LevelRef,
     ) -> Option<Dim> {
         self.native_level_world(lp, level)?;
-        Some(dim_of(level.dimension()))
+        Some(Dim::from_key(level.dimension()))
     }
 
     fn level_streaming_and_world<'a>(

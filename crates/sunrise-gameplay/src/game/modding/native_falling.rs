@@ -29,12 +29,7 @@ impl crate::game::ServerGame<'_> {
         if !pos.iter().chain(&velocity).all(|v| v.is_finite()) {
             return Ok(None);
         }
-        let dim = match level.dimension() {
-            mod_api::DimensionKey::OVERWORLD => Dim::Overworld,
-            mod_api::DimensionKey::NETHER => Dim::Nether,
-            mod_api::DimensionKey::END => Dim::End,
-            key => Dim::Extra(key),
-        };
+        let dim = Dim::from_key(level.dimension());
         let Some(level_id) = LevelId::loaded(lp, self, dim) else {
             return Err(mod_api::LevelWriteError::Stale);
         };

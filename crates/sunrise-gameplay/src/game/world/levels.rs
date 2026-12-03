@@ -9,7 +9,6 @@ use super::{
     entity_memory::{
         ExceptionalMembership, OffLevel, exceptional_location, mob_membership_subtype,
     },
-    minecarts,
     nether_portal::PortalLevelState,
     raids::RaidLevelState,
     sculk_server::{SculkLevelState, SculkState},
@@ -27,7 +26,6 @@ use std::{
 use sunrise_game_data::Result;
 use sunrise_gameplay_common::game::commands_common::{OtherEntity, Target};
 use sunrise_gameplay_common::game::end_state::EndLevelState;
-use sunrise_gameplay_common::game::entity::EntityLists;
 use sunrise_gameplay_common::game::residency_tick::ResidencyTickGameExt as _;
 use sunrise_gameplay_common::game::transactions::LevelKey;
 use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
@@ -118,46 +116,47 @@ impl EntityCountView<'_> {
     }
 }
 
-// Both Game and Parked own these typed families. Keep their instrumentation in one list.
-macro_rules! entity_count_view {
-    ($store:expr, $others:expr) => {
-        crate::game::levels::EntityCountView {
-            fixed: [
-                ("minecraft:item", $store.dropped.len()),
-                ("minecraft:experience_orb", $store.orbs.len()),
-                ("minecraft:minecart", $store.carts.len()),
-                ("minecraft:boat", $store.boats.len()),
-                ("minecraft:falling_block", $store.falling.len()),
-                ("minecraft:painting", $store.paintings.len()),
-                ("minecraft:item_frame", $store.item_frames.len()),
-                ("minecraft:armor_stand", $store.armor_stands.len()),
-                ("minecraft:trident", $store.tridents.len()),
-                ("minecraft:firework_rocket", $store.rockets.len()),
-                ("minecraft:tnt", $store.tnts.len()),
-                ("minecraft:end_crystal", $store.crystals.len()),
-                ("minecraft:leash_knot", $store.knots.len()),
-                (
-                    "minecraft:ominous_item_spawner",
-                    $store.ominous_spawners.len(),
-                ),
-                ("minecraft:cushion", $store.cushions.len()),
-                ("minecraft:area_effect_cloud", $store.breath_clouds.len()),
-                ("minecraft:lightning_bolt", $store.bolts.len()),
-                ("minecraft:evoker_fangs", $store.fangs.perf_count()),
-                // Multipart hitboxes are not independently admitted world entities.
-                (
-                    "minecraft:ender_dragon",
-                    usize::from($store.dragon.as_ref().is_some()),
-                ),
-            ],
-            mobs: &$store.mobs,
-            projectiles: &$store.projectiles,
-            general: &$store.general.rows,
-            others: $others,
-        }
-    };
+/// The counting view over a level's typed entity families and its other entities.
+pub(in crate::game) fn entity_counts<'a>(
+    lv: &'a CommonLevel,
+    server: &'a ServerLevel,
+) -> EntityCountView<'a> {
+    let store = &lv.entities;
+    EntityCountView {
+        fixed: [
+            ("minecraft:item", store.dropped.len()),
+            ("minecraft:experience_orb", store.orbs.len()),
+            ("minecraft:minecart", store.carts.len()),
+            ("minecraft:boat", store.boats.len()),
+            ("minecraft:falling_block", store.falling.len()),
+            ("minecraft:painting", store.paintings.len()),
+            ("minecraft:item_frame", store.item_frames.len()),
+            ("minecraft:armor_stand", store.armor_stands.len()),
+            ("minecraft:trident", store.tridents.len()),
+            ("minecraft:firework_rocket", store.rockets.len()),
+            ("minecraft:tnt", store.tnts.len()),
+            ("minecraft:end_crystal", store.crystals.len()),
+            ("minecraft:leash_knot", store.knots.len()),
+            (
+                "minecraft:ominous_item_spawner",
+                store.ominous_spawners.len(),
+            ),
+            ("minecraft:cushion", store.cushions.len()),
+            ("minecraft:area_effect_cloud", store.breath_clouds.len()),
+            ("minecraft:lightning_bolt", store.bolts.len()),
+            ("minecraft:evoker_fangs", store.fangs.perf_count()),
+            // Multipart hitboxes are not independently admitted world entities.
+            (
+                "minecraft:ender_dragon",
+                usize::from(store.dragon.as_ref().is_some()),
+            ),
+        ],
+        mobs: &store.mobs,
+        projectiles: &store.projectiles,
+        general: &store.general.rows,
+        others: &server.others.0,
+    }
 }
-pub(in crate::game) use entity_count_view;
 
 fn should_run_idle_maintenance(paused: bool) -> bool {
     !paused
@@ -288,19 +287,7 @@ impl Parked {
         id: u32,
         join: sunrise_sim::join_seq::JoinSeq,
     ) -> Option<(&Mob, Option<mod_api::EntityTags<'_>>)> {
-        let mob = if join.is_joined() {
-            &self.lv.entities.mobs[self.lv.entities.mobs.locate(join)?]
-        } else {
-            self.lv.persist.off_level.get(&id)?.as_mob()?
-        };
-        let tags = match self.lv.persist.raw.get(&id).and_then(|tag| tag.get("Tags")) {
-            Some(sunrise_core::nbt::Tag::List(tags)) => tags.as_slice(),
-            _ => &[],
-        };
-        Some((
-            mob,
-            Some(mod_api::__private::game::borrow_entity_tags(tags)),
-        ))
+        super::natural_spawning::natural_spawn_mob_in(&self.lv, id, join)
     }
 
     /// Whether `obstructs` returns `true` for any live `blocksBuilding` entity in this parked
@@ -309,45 +296,15 @@ impl Parked {
         &self,
         mut obstructs: impl FnMut(sunrise_core::geometry::Aabb) -> bool,
     ) -> bool {
-        if self
-            .lv
+        self.lv
             .entities
             .mobs
             .iter()
             .any(|m| !m.removed && obstructs(m.bounds()))
-            || self
-                .lv
-                .entities
-                .dragon
-                .as_ref()
-                .is_some_and(|dragon| obstructs(dragon.body_bounds()))
-        {
-            return true;
-        }
-        let entities = EntityLists {
-            mobs: &self.lv.entities.mobs,
-            dropped: &self.lv.entities.dropped,
-            boats: &self.lv.entities.boats,
-            carts: &self.lv.entities.carts,
-            armor_stands: &self.lv.entities.armor_stands,
-            tnts: &self.lv.entities.tnts,
-            falling: &self.lv.entities.falling,
-            orbs: &self.lv.entities.orbs,
-            projectiles: &self.lv.entities.projectiles,
-            rockets: &self.lv.entities.rockets,
-            tridents: &self.lv.entities.tridents,
-            general: &self.lv.entities.general.rows,
-        };
-        entities
-            .non_mob_building_blocker_boxes(
-                self.lv
-                    .entities
-                    .carts
-                    .iter()
-                    .map(minecarts::Minecart::bounds),
-                &self.lv.entities.crystals,
+            || sunrise_gameplay_common::game::native_datapack_values::obstruction_tail(
+                &self.lv.entities,
+                obstructs,
             )
-            .any(obstructs)
     }
 
     #[inline(always)]
@@ -419,12 +376,7 @@ impl crate::game::ServerGame<'_> {
                 | sunrise_sim::join_seq::residency::Kind::Hook
         ) {
             if *dimension != lp.common.lv.dim().key() {
-                let dim = match *dimension {
-                    DimensionKey::OVERWORLD => Dim::Overworld,
-                    DimensionKey::NETHER => Dim::Nether,
-                    DimensionKey::END => Dim::End,
-                    key => Dim::Extra(key),
-                };
+                let dim = Dim::from_key(*dimension);
                 if !self.server.levels.0.is_parked(dim) {
                     return SlotAccess::Missing;
                 }
@@ -434,12 +386,7 @@ impl crate::game::ServerGame<'_> {
         if *dimension == lp.common.lv.dim().key() {
             self.with_resident_owner_slot(lp, location, visit)
         } else {
-            let dim = match *dimension {
-                mod_api::DimensionKey::OVERWORLD => Dim::Overworld,
-                mod_api::DimensionKey::NETHER => Dim::Nether,
-                mod_api::DimensionKey::END => Dim::End,
-                key => Dim::Extra(key),
-            };
+            let dim = Dim::from_key(*dimension);
             self.server
                 .levels
                 .0
@@ -466,16 +413,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return false;
         };
-        match value {
-            Target::Mob(_) => (parked.lv.entities.mobs.locate(location.join))
-                .is_some_and(|i| parked.lv.entities.mobs[i].alive()),
-            Target::Stand(_) => (parked.lv.entities.armor_stands.locate(location.join))
-                .is_some_and(|i| parked.lv.entities.armor_stands[i].health > 0.0),
-            Target::Dragon(id) => {
-                (parked.lv.entities.dragon.as_ref()).is_some_and(|d| d.id == id && d.health > 0.0)
-            }
-            _ => false,
-        }
+        super::combat::living_alive_in(&parked.lv, value, location.join)
     }
 
     /// `ServerLevel.getEntity(UUID)`: search this level's admitted entities, not unloaded
@@ -560,12 +498,7 @@ impl crate::game::ServerGame<'_> {
             }
             _ => return None,
         };
-        Some(match found.owner.dimension {
-            DimensionKey::OVERWORLD => Dim::Overworld,
-            DimensionKey::NETHER => Dim::Nether,
-            DimensionKey::END => Dim::End,
-            key => Dim::Extra(key),
-        })
+        Some(Dim::from_key(found.owner.dimension))
     }
 
     /// A new epoch invalidates every old producer before rebinding retained levels.
@@ -619,15 +552,11 @@ impl crate::game::ServerGame<'_> {
     #[inline(always)]
     pub fn parked_membership_sources(&self, dim: Dim) -> Option<MembershipSources<'_>> {
         let parked = self.server.levels.0.parked(dim)?;
-        Some(MembershipSources {
-            entities: &parked.lv.entities,
-            others: &parked.server.others.0,
-            persist: &parked.lv.persist,
-            world: &parked.lv.world,
-            tickets: &parked.server.chunk_ticking.tickets,
-            transactions: &self.common.transactions,
-            native_lifecycle: &self.common.native_lifecycle,
-        })
+        Some(MembershipSources::of(
+            &parked.lv,
+            &parked.server,
+            &self.common,
+        ))
     }
 
     /// Resolve through the exact owner, never by trying dimension swaps.
@@ -656,12 +585,7 @@ impl crate::game::ServerGame<'_> {
                 source
             });
         }
-        let dim = match at.owner.dimension {
-            DimensionKey::OVERWORLD => Dim::Overworld,
-            DimensionKey::NETHER => Dim::Nether,
-            DimensionKey::END => Dim::End,
-            key => Dim::Extra(key),
-        };
+        let dim = Dim::from_key(at.owner.dimension);
         // The transactions stay with the game when a level is parked: its pending removals too.
         self.server
             .levels
@@ -1691,7 +1615,7 @@ impl Levels {
             (
                 dim,
                 &level.lv.world,
-                entity_count_view!(level.lv.entities, &level.server.others.0),
+                entity_counts(&level.lv, &level.server),
             )
         })
     }
@@ -2265,12 +2189,6 @@ impl crate::game::ServerGame<'_> {
 
     /// Exchange the level in place with `p`.
     fn swap_level(&mut self, lp: &mut crate::game::server_side::ServerTurn, p: &mut Parked) {
-        // Caches registered while this level was in place must re-check once it is parked.
-        lp.common
-            .lv
-            .world
-            .capability_generations
-            .invalidate_all_listeners();
         std::mem::swap(&mut lp.common.lv, &mut p.lv);
         self.share_spawn_conditions(lp);
         std::mem::swap(&mut lp.lv, &mut p.server);
@@ -3489,8 +3407,13 @@ impl crate::game::ServerGame<'_> {
         }
         self.server.levels.0.close_incarnation(dim);
         if dim == lp.common.lv.dim() {
-            lp.common.lv.world.water_tickets.clear();
+            let world = &mut lp.common.lv.world;
+            world.capability_generations.invalidate_all_listeners();
+            world.block_entities.invalidate_capability_listeners();
+            world.water_tickets.clear();
         } else if let Some(world) = self.server.levels.0.parked_world_mut_of(dim.id()) {
+            world.capability_generations.invalidate_all_listeners();
+            world.block_entities.invalidate_capability_listeners();
             world.water_tickets.clear();
         }
         self.common.creatures.custom_spawners.remove(&dim);
@@ -3863,6 +3786,9 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 use sunrise_gameplay_common::game::native_hooks::SharedGameExt1 as _;
 
 use sunrise_gameplay_common::game::piston_push::carrying::CarryingGameExt1 as _;
+
+#[path = "level_parts.rs"]
+pub mod level_parts;
 
 #[cfg(test)]
 #[path = "level_open_tests.rs"]

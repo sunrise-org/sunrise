@@ -161,7 +161,7 @@ impl CapabilityGenerations {
     pub fn invalidate_pos(&mut self, pos: (i32, i32, i32)) {
         self.listeners.invalidate_pos(pos);
     }
-    /// Invalidate all push listeners in this level (called when the level is parked).
+    /// Invalidate all push listeners in this level (level close and world reset).
     #[inline]
     pub fn invalidate_all_listeners(&mut self) {
         self.listeners.invalidate_all();

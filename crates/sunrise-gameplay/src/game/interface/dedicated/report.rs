@@ -196,7 +196,7 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &'a crate::game::server_side::ServerTurn,
     ) -> super::super::levels::EntityCountView<'a> {
-        super::super::levels::entity_count_view!(lp.common.lv.entities, &lp.lv.others.0)
+        crate::game::levels::entity_counts(&lp.common.lv, &lp.lv)
     }
 
     /// All typed entities in the active dimension, without allocating.

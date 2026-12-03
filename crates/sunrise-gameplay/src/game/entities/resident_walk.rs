@@ -1,12 +1,13 @@
 use super::entity_residency::{level_target, locate_dragon_part, visit_level_bodies};
 use super::player_membership::project_actor_membership;
 use crate::game::ServerGame;
+use crate::game::levels::ServerLevel;
 use mod_api::{__private::GeneralEntityTypeDeclaration, GeneralSavePolicy};
 use std::num::NonZeroU32;
 use sunrise_core::{fast_hash::FxHashSet, nbt::Tag};
 use sunrise_gameplay_common::{
     game::{
-        Dim, FallingBlock,
+        CommonGame, CommonLevel, Dim, FallingBlock,
         boats_common::Boat,
         commands_common::{OtherEntity, Target},
         dragon_common::{Breath, Crystal, Dragon},
@@ -59,6 +60,25 @@ pub struct MembershipSources<'game> {
     pub tickets: &'game ChunkTickets,
     pub transactions: &'game OpenTransactions,
     pub native_lifecycle: &'game NativeLifecycle,
+}
+
+impl<'game> MembershipSources<'game> {
+    /// The sources of the level made of `lv` and `server`, beside the game's transaction and lifecycle records.
+    pub fn of(
+        lv: &'game CommonLevel,
+        server: &'game ServerLevel,
+        common: &'game CommonGame<'_>,
+    ) -> Self {
+        Self {
+            entities: &lv.entities,
+            others: &server.others.0,
+            persist: &lv.persist,
+            world: &lv.world,
+            tickets: &server.chunk_ticking.tickets,
+            transactions: &common.transactions,
+            native_lifecycle: &common.native_lifecycle,
+        }
+    }
 }
 
 /// A value descriptor with source-derived qualifiers, effective routes and physical availability.
@@ -189,15 +209,7 @@ pub fn project_membership_sources<'scratch>(
     scratch.ordered.clear();
     scratch.seen.clear();
     let sources = if dim == lp.common.lv.dim() {
-        MembershipSources {
-            entities: &lp.common.lv.entities,
-            others: &lp.lv.others.0,
-            persist: &lp.common.lv.persist,
-            world: &lp.common.lv.world,
-            tickets: &lp.lv.chunk_ticking.tickets,
-            transactions: &game.common.transactions,
-            native_lifecycle: &game.common.native_lifecycle,
-        }
+        MembershipSources::of(&lp.common.lv, &lp.lv, &game.common)
     } else {
         game.parked_membership_sources(dim)
             .ok_or(WalkError::AbsentDimension(dim))?

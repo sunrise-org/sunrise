@@ -1103,6 +1103,25 @@ pub(in crate::game) mod fall_location_tests {
     }
 }
 
+/// `Entity.isAlive` for the mob, stand or dragon `target` resolved to `join` in `lv`; any other target is not alive here.
+pub(in crate::game) fn living_alive_in(
+    lv: &sunrise_gameplay_common::game::CommonLevel,
+    target: Target,
+    join: sunrise_sim::join_seq::JoinSeq,
+) -> bool {
+    match target {
+        Target::Mob(_) => {
+            (lv.entities.mobs.locate(join)).is_some_and(|i| lv.entities.mobs[i].alive())
+        }
+        Target::Stand(_) => (lv.entities.armor_stands.locate(join))
+            .is_some_and(|i| lv.entities.armor_stands[i].health > 0.0),
+        Target::Dragon(id) => {
+            (lv.entities.dragon.as_ref()).is_some_and(|d| d.id == id && d.health > 0.0)
+        }
+        _ => false,
+    }
+}
+
 impl crate::game::ServerGame<'_> {
     /// `LivingEntity.setLastHurtMob` on the player body currently taking its turn.
     pub(in crate::game) fn remember_player_target(
@@ -1178,27 +1197,9 @@ impl crate::game::ServerGame<'_> {
             };
         }
         match self.last_hurt_living_target(lp, id) {
-            Some((Target::Mob(_), join)) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .locate(join)
-                .is_some_and(|i| lp.common.lv.entities.mobs[i].alive()),
-            Some((Target::Stand(_), join)) => lp
-                .common
-                .lv
-                .entities
-                .armor_stands
-                .locate(join)
-                .is_some_and(|i| lp.common.lv.entities.armor_stands[i].health > 0.0),
-            Some((Target::Dragon(id), _)) => lp
-                .common
-                .lv
-                .entities
-                .dragon
-                .as_ref()
-                .is_some_and(|d| d.id == id && d.health > 0.0),
+            Some((target @ (Target::Mob(_) | Target::Stand(_) | Target::Dragon(_)), join)) => {
+                living_alive_in(&lp.common.lv, target, join)
+            }
             _ => self.parked_living_alive(lp, id),
         }
     }

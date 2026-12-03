@@ -1998,6 +1998,16 @@ pub enum Dim {
     Extra(mod_api::DimensionKey),
 }
 impl Dim {
+    /// The dimension named by `key`; every key past the three built-ins is an `Extra`, resident or not.
+    pub fn from_key(key: mod_api::DimensionKey) -> Self {
+        match key {
+            mod_api::DimensionKey::OVERWORLD => Self::Overworld,
+            mod_api::DimensionKey::NETHER => Self::Nether,
+            mod_api::DimensionKey::END => Self::End,
+            key => Self::Extra(key),
+        }
+    }
+
     /// The level the world has for `level`; None for a `Custom` level it lacks.
     pub fn from_level(level: LevelDimension) -> Option<Self> {
         Some(match level {
@@ -4488,12 +4498,7 @@ pub trait GameGameExt3<'__sg>: crate::game::SideGame<'__sg> {
         if dimension == lp.common.lv.dim().key() {
             return !self.target_removed(lp, &target);
         }
-        let dim = match dimension {
-            mod_api::DimensionKey::OVERWORLD => Dim::Overworld,
-            mod_api::DimensionKey::NETHER => Dim::Nether,
-            mod_api::DimensionKey::END => Dim::End,
-            key => Dim::Extra(key),
-        };
+        let dim = Dim::from_key(dimension);
         side_ops::world::SideOps::side_parked_target_visible(self.side_state(), dim, &target)
             .is_none_or(|visible| visible && !self.removal_pending_in(lp, dim, &target))
     }

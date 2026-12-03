@@ -1234,6 +1234,10 @@ impl BlockEntities {
         self.capability_listeners.invalidate_all();
         self.freed = false;
     }
+    /// Invalidates every capability listener in this level (level close and world reset).
+    pub fn invalidate_capability_listeners(&mut self) {
+        self.capability_listeners.invalidate_all();
+    }
     /// A loaded or generated chunk's block entities, in the order the chunk
     /// lists them; they tick in its block entity map's order
     /// (`registerAllBlockEntitiesAfterLevelLoad`). One replacing an entity

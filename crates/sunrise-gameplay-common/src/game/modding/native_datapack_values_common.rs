@@ -614,18 +614,44 @@ pub fn datapack_active_world_entities_unobstructed<'g, G: SideGame<'g>>(
     {
         return Ok(false);
     }
-    let entities = crate::game::entity::entity_lists_of!(lp.common);
-    Ok(!entities
+    Ok(!obstruction_tail(&lp.common.lv.entities, obstructs))
+}
+
+/// Whether `obstructs` hits the dragon body or any non-mob `blocksBuilding` entity, in that order; mobs are the caller's search.
+pub fn obstruction_tail(
+    entities: &crate::game::entity_store::EntityStore,
+    mut obstructs: impl FnMut(Aabb) -> bool,
+) -> bool {
+    if entities
+        .dragon
+        .as_ref()
+        .is_some_and(|dragon| obstructs(dragon.body_bounds()))
+    {
+        return true;
+    }
+    let lists = crate::game::entity::EntityLists {
+        mobs: &entities.mobs,
+        dropped: &entities.dropped,
+        boats: &entities.boats,
+        carts: &entities.carts,
+        armor_stands: &entities.armor_stands,
+        tnts: &entities.tnts,
+        falling: &entities.falling,
+        orbs: &entities.orbs,
+        projectiles: &entities.projectiles,
+        rockets: &entities.rockets,
+        tridents: &entities.tridents,
+        general: &entities.general.rows,
+    };
+    lists
         .non_mob_building_blocker_boxes(
-            lp.common
-                .lv
-                .entities
+            entities
                 .carts
                 .iter()
                 .map(crate::game::minecarts::Minecart::bounds),
-            &lp.common.lv.entities.crystals,
+            &entities.crystals,
         )
-        .any(obstructs))
+        .any(obstructs)
 }
 
 /// Read-only `FeatureWorld + PlacementContext` view over a live level (server active/parked or

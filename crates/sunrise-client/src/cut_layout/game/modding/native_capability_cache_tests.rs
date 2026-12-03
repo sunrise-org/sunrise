@@ -194,9 +194,9 @@ fn a_cache_asks_once_while_nothing_changes_and_again_when_invalidated() {
 
 #[test]
 #[ignore = "daily"]
-fn a_cache_lends_nothing_while_its_level_is_parked_and_asks_again_once_back() {
+fn a_cache_survives_a_level_switch_and_a_write_to_its_parked_level_invalidates_it() {
     with_cache_mod(
-        "cut_layout::game::native_capability_cache_tests::a_cache_lends_nothing_while_its_level_is_parked_and_asks_again_once_back",
+        "cut_layout::game::native_capability_cache_tests::a_cache_survives_a_level_switch_and_a_write_to_its_parked_level_invalidates_it",
         |game, level| {
             game.with_turn(|game, lp| {
                 let mut cache = cache(level);
@@ -209,21 +209,37 @@ fn a_cache_lends_nothing_while_its_level_is_parked_and_asks_again_once_back() {
                     }),
                     "the overworld is parked"
                 );
-                assert!(
-                    game.block_entity(lp, level, [POS.0, POS.1, POS.2])
-                        .is_some(),
-                    "a parked level's block entities still read"
-                );
                 assert_eq!(
                     ask(game, lp, &mut cache),
-                    (false, start),
-                    "parked: as a fresh lookup finds"
+                    (true, start),
+                    "parked: still a hit, no host call"
                 );
                 game.enter_level(lp, Dim::Overworld).unwrap();
                 assert_eq!(
                     ask(game, lp, &mut cache),
-                    (true, start + 1),
-                    "in place again: asked again"
+                    (true, start),
+                    "in place again: the same kept answer"
+                );
+                game.enter_level(lp, Dim::Nether).unwrap();
+                let granite = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:granite")
+                    .unwrap();
+                game.server
+                    .levels
+                    .0
+                    .parts_mut(lp, Dim::Overworld)
+                    .expect("the overworld is parked, not closed")
+                    .common
+                    .world
+                    .set(POS.0, POS.1, POS.2, granite)
+                    .unwrap();
+                assert_eq!(
+                    ask(game, lp, &mut cache),
+                    (false, start),
+                    "a write to the parked level asked again, and a parked level answers nothing"
                 );
             });
         },
@@ -367,6 +383,49 @@ fn a_cache_finds_nothing_once_its_level_closes() {
                 assert!(
                     !ask(game, lp, &mut cache).0,
                     "a closed level's handles are stale"
+                );
+            });
+        },
+    );
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_cache_hit_is_invalidated_when_its_level_is_closed_while_installed() {
+    with_cache_mod(
+        "cut_layout::game::native_capability_cache_tests::a_cache_hit_is_invalidated_when_its_level_is_closed_while_installed",
+        |game, level| {
+            game.with_turn(|game, lp| {
+                let mut cache = cache(level);
+                let start = ask(game, lp, &mut cache).1;
+                assert!(ask(game, lp, &mut cache).0, "armed: a hit");
+                game.close_loaded_levels_for_stop(lp);
+                assert_eq!(
+                    ask(game, lp, &mut cache),
+                    (false, start),
+                    "closed: the armed flags flipped, the lookup finds nothing"
+                );
+            });
+        },
+    );
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_cache_without_a_listener_finds_nothing_once_its_level_is_closed() {
+    with_cache_mod(
+        "cut_layout::game::native_capability_cache_tests::a_cache_without_a_listener_finds_nothing_once_its_level_is_closed",
+        |game, level| {
+            game.with_turn(|game, lp| {
+                // Its chunk is not loaded, so no listener is armed and every ask is a fresh lookup.
+                let mut cache = BlockCapabilityCache::new(&COUNTED, level, [40, 64, 40], None);
+                let start = ASKED.load(Ordering::Relaxed);
+                assert_eq!(ask(game, lp, &mut cache), (false, start));
+                game.close_loaded_levels_for_stop(lp);
+                assert_eq!(
+                    ask(game, lp, &mut cache),
+                    (false, start),
+                    "closed: still nothing, and no provider asked"
                 );
             });
         },
