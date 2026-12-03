@@ -1,6 +1,6 @@
 //! A server's levels (`MinecraftServer.levels`), kept in deterministic slots while resting and swapped into the active turn one at a time.
 
-use super::entity_residency::{define_resident_access, resident_owners};
+use super::entity_residency;
 #[cfg(any(test, feature = "state-digest"))]
 use super::resident_walk::MembershipSources;
 use super::{
@@ -35,12 +35,9 @@ use sunrise_gameplay_common::hoppers::HopperState;
 use sunrise_level::spans::time as span;
 use sunrise_level::world::World;
 use sunrise_level::{block_entity_ticks::BlockEntityLevelTicks, chunk_streamer::ChunkStreamer};
-use sunrise_sim::join_seq::{
-    Joined,
-    residency::{
-        Journal, Kind, Owner,
-        table::{EntityLookup, Location, SourceEntity},
-    },
+use sunrise_sim::join_seq::residency::{
+    Journal,
+    table::{EntityLookup, Location, SourceEntity},
 };
 use sunrise_sim::{
     random_tick_sections::RandomTickSections,
@@ -346,12 +343,38 @@ impl Parked {
             .any(obstructs)
     }
 
-    resident_owners!(
-        define_resident_access,
-        self,
-        (lv.entities),
-        server.lv.others.0
-    );
+    #[inline(always)]
+    pub(in crate::game::server_side) fn bind_resident_owners(
+        &mut self,
+        journal: &Journal,
+        dimension: DimensionKey,
+        track_saved_uuids: bool,
+    ) {
+        entity_residency::bind_resident_owners(
+            &mut self.lv,
+            &mut self.server,
+            journal,
+            dimension,
+            track_saved_uuids,
+        );
+    }
+
+    #[inline(always)]
+    pub(in crate::game::server_side) fn with_resident_owner_slot<R>(
+        &mut self,
+        at: Location,
+        visit: impl FnOnce(&mut sunrise_mod_runtime::attachments::AttachmentLifetime) -> R,
+    ) -> entity_residency::SlotAccess<R> {
+        entity_residency::with_resident_owner_slot(&mut self.lv, &mut self.server, at, visit)
+    }
+
+    #[inline(always)]
+    pub(in crate::game::server_side) fn locate_resident_owner(
+        &self,
+        at: Location,
+    ) -> Option<SourceEntity<(Target, bool)>> {
+        entity_residency::locate_resident_owner(&self.lv, &self.server, at)
+    }
 }
 
 impl crate::game::ServerGame<'_> {
@@ -415,7 +438,7 @@ impl crate::game::ServerGame<'_> {
                 .0
                 .parked_mut(dim)
                 .map_or(SlotAccess::Missing, |parked| {
-                    parked.with_resident_owner_slot(lp, location, visit)
+                    parked.with_resident_owner_slot(location, visit)
                 })
         }
     }
@@ -574,7 +597,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         for (dim, parked) in self.server.levels.0.parked_levels_mut() {
-            parked.bind_resident_owners(lp, &journal, dim.key(), true);
+            parked.bind_resident_owners(&journal, dim.key(), true);
             parked
                 .lv
                 .persist
@@ -637,7 +660,7 @@ impl crate::game::ServerGame<'_> {
             .levels
             .0
             .parked(dim)?
-            .locate_resident_owner(lp, at)
+            .locate_resident_owner(at)
             .map(|mut source| {
                 source.value.1 &= !self.removal_pending_in(lp, dim, &source.value.0);
                 source
@@ -3270,7 +3293,7 @@ impl crate::game::ServerGame<'_> {
                 .persist
                 .bind_exceptional_membership(&journal, dim.key());
         } else if let Some(parked) = self.server.levels.0.parked_mut(dim) {
-            parked.bind_resident_owners(lp, &journal, dim.key(), true);
+            parked.bind_resident_owners(&journal, dim.key(), true);
             parked
                 .lv
                 .persist
