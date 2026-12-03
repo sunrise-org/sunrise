@@ -2437,6 +2437,134 @@ fn a_held_guest_in_another_level_is_seen_from_their_own_row() {
     });
 }
 
+/// Zombies and two pigs on stone, 40 ticks in: (pigs, zombies in tick order).
+fn alert_scene(game: &mut ServerGame<'_>) -> ([u32; 2], Vec<u32>) {
+    assert!(game.as_console(|g| g.run_command("fill 2 99 2 14 99 14 minecraft:stone")));
+    let pigs = [11.5, 4.5].map(|z| id(summon(game, "minecraft:pig", 11.5, z, "{}")));
+    let zombies: Vec<u32> = (0..5)
+        .map(|k| {
+            let x = 5.5 + f64::from(k);
+            id(summon(game, "minecraft:zombie", x, 5.5, "{}"))
+        })
+        .collect();
+    // The melee goal checks every 20 ticks: the next full pass is its third check.
+    for _ in 0..40 {
+        alert_step(game);
+    }
+    let order = game
+        .entities
+        .mobs
+        .iter()
+        .map(|m| m.core.id)
+        .filter(|id| zombies.contains(id))
+        .collect();
+    (pigs, order)
+}
+
+/// One level tick after the game time's step, as the server's level tick (`tickTime`) takes it.
+fn alert_step(game: &mut ServerGame<'_>) {
+    game.world.game_time += 1;
+    game.tick_world(true).unwrap();
+}
+
+/// Each zombie's target and whether its melee goal runs.
+fn alert_reads(game: &ServerGame<'_>, ids: &[u32]) -> Vec<(Option<sunrise_sim::mobs::Who>, bool)> {
+    ids.iter()
+        .map(|&id| {
+            let m = game.entities.mobs.iter().find(|m| m.core.id == id).unwrap();
+            (m.ai.target, m.ai.goals.is_running("MeleeAttack"))
+        })
+        .collect()
+}
+
+/// Hurts each zombie by its pig (`lastHurtByMob`), then steps until the first one took its pig.
+fn alert_tick(game: &mut ServerGame<'_>, hurt: &[(u32, u32)]) {
+    use sunrise_sim::mobs::Who;
+    for &(zombie, pig) in hurt {
+        let m = game.entities.mobs.iter_mut().find(|m| m.core.id == zombie);
+        let m = m.unwrap();
+        m.ai.last_hurt_by = Some(Who::Mob(pig));
+        m.ai.last_hurt_by_time = m.age as i32;
+    }
+    let (first, pig) = hurt[0];
+    for _ in 0..2 {
+        alert_step(game);
+        if alert_reads(game, &[first])[0].0 == Some(Who::Mob(pig)) {
+            return;
+        }
+    }
+    panic!("the zombie that was hurt took no target");
+}
+
+/// An ally alerted before its tick holds the target in it; with a full pass it attacks at once.
+#[test]
+#[ignore = "daily"]
+fn an_ally_alerted_before_its_tick_attacks_in_it() {
+    use sunrise_sim::mobs::Who;
+    run_with_game_stack(|| {
+        mod_platform::testing::with_mods(Arc::from([]), || {
+            with_level(|game| {
+                let ([pig, probe_pig], order) = alert_scene(game);
+                let (&alerter, rest) = order.split_first().unwrap();
+                // The ally and the probe share the alerter's full passes and melee checks.
+                let parity = |z: &u32| z % 2 == alerter % 2;
+                let (like, unlike): (Vec<u32>, Vec<u32>) = rest.iter().copied().partition(parity);
+                let (same, probe, other) = (like[0], like[1], unlike[0]);
+                // The probe's melee starts at a check, so the ally's next check is 20 ticks later.
+                let m = game.entities.mobs.iter_mut().find(|m| m.core.id == probe);
+                m.unwrap().ai.target = Some(Who::Mob(probe_pig));
+                let started = (0..40).any(|_| {
+                    alert_step(game);
+                    alert_reads(game, &[probe])[0].1
+                });
+                assert!(started, "the probe's melee started");
+                for _ in 0..18 {
+                    alert_step(game);
+                }
+                alert_tick(game, &[(alerter, pig)]);
+                let target = Some(Who::Mob(pig));
+                assert_eq!(
+                    alert_reads(game, &[same, other]),
+                    [(target, true), (target, false)],
+                    "the ally with a full pass in the alert's tick, then the one with none"
+                );
+            });
+        });
+    });
+}
+
+/// `alertOthers` calls only allies with no target: one called in a tick is not called again in it.
+#[test]
+#[ignore = "daily"]
+fn an_ally_called_in_a_tick_is_not_called_again_in_it() {
+    use sunrise_sim::mobs::Who;
+    run_with_game_stack(|| {
+        mod_platform::testing::with_mods(Arc::from([]), || {
+            with_level(|game| {
+                let ([first_pig, second_pig], order) = alert_scene(game);
+                let first = order[0];
+                let at = order[1..].iter().position(|z| z % 2 == first % 2);
+                let second = 1 + at.expect("a zombie of the first one's parity after it");
+                let late = *order
+                    .get(second + 1)
+                    .expect("a zombie after the second one");
+                alert_tick(game, &[(first, first_pig), (order[second], second_pig)]);
+                let reads = alert_reads(game, &[first, order[second], late]);
+                let targets: Vec<_> = reads.iter().map(|read| read.0).collect();
+                assert_eq!(
+                    targets,
+                    [
+                        Some(Who::Mob(first_pig)),
+                        Some(Who::Mob(second_pig)),
+                        Some(Who::Mob(first_pig))
+                    ],
+                    "the first one, the second one, the ally after them"
+                );
+            });
+        });
+    });
+}
+
 #[test]
 #[ignore = "daily"]
 fn parked_guest_views_match_full_turns_across_level_tick() {

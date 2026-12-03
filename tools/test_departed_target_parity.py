@@ -29,10 +29,11 @@ cases change the mobs or how they came to target Steve, each with a departure ab
   stops. Alex stands beyond its follow range. Its position is compared too, every tick;
 - alerted_disconnect, alerted_transfer: Steve stands 40 blocks away, beyond the zombies' follow range (35, and at
   most 5 % more from `Zombie.finalizeSpawn`'s bonus), and Alex further.
-  Steve hurts the last zombie summoned, the last of them to tick (`damage ... by Steve`); its `HurtByTargetGoal`
-  alerts the others, which have all ticked already that tick (`alertOther` sets their target without starting a goal
-  on them), and lets go itself, Steve being out of its range. As Steve leaves, Alex is brought within range: the
-  alerted zombies' own `NearestAttackableTargetGoal` finds him;
+  Steve hurts the middle zombie (`damage ... by Steve`); its `HurtByTargetGoal` alerts the others at once
+  (`alertOther` sets their target without starting a goal on them): those before it have ticked already, those after
+  it tick holding Steve, and the ones of its parity have their full goal pass in that tick. It lets go itself, Steve
+  being out of its range. As Steve leaves, Alex is brought within range: the alerted zombies' own
+  `NearestAttackableTargetGoal` finds him;
 - leashed_transfer: transfer_near with four wolves on Alex's leads, which Steve, standing beyond Alex, hurts: they
   hold him by `HurtByTargetGoal`, unseen, until its 300 ticks of memory run out, while Alex, whom their tick reads
   for the leads, stands in sight. Alex is in creative mode, so no wolf can take him once it lets Steve go.
@@ -88,7 +89,7 @@ class Spec(NamedTuple):
     attributes: tuple = (STILL,)
     # Alex's game mode, if not the server's.
     alex_mode: str = None
-    # Steve hurts the last mob ('last') or every one ('all') before tick HURT_TICK + 1.
+    # Steve hurts the middle mob ('middle') or every one ('all') before tick HURT_TICK + 1.
     hurt: str = None
     leash: bool = False
     positions: bool = False
@@ -99,8 +100,9 @@ CASES = {
     **{departure: Spec(departure) for departure in DEPARTURES},
     'moving': Spec('transfer_near', spots=((0, 0),), steve=(0.5, 30.5), alex=(0.5, -40.5), attributes=(),
                    positions=True),
-    'alerted_disconnect': Spec('disconnect', steve=(0.5, 40.5), alex=(0.5, 48.5), arrive=(0.5, 8.5), hurt='last'),
-    'alerted_transfer': Spec('transfer_near', steve=(0.5, 40.5), alex=(0.5, 48.5), arrive=(0.5, 8.5), hurt='last'),
+    'alerted_disconnect': Spec('disconnect', steve=(0.5, 40.5), alex=(0.5, 48.5), arrive=(0.5, 8.5), hurt='middle'),
+    'alerted_transfer': Spec('transfer_near', steve=(0.5, 40.5), alex=(0.5, 48.5), arrive=(0.5, 8.5),
+                             hurt='middle'),
     # A lead keeps the wolf's home at the holder (radius 5) and target goals stay inside it: Steve 4 beyond Alex.
     'leashed_transfer': Spec('transfer_near', mob='wolf', spots=WOLVES, steve=(0.5, -7.5), alex=(0.5, -3.5),
                              hurt='all', leash=True, alex_mode='creative', after=340),
@@ -274,7 +276,7 @@ def respawn(label, console, client):
 
 
 def hurt(label, console, spec):
-    victims = spec.spots[-1:] if spec.hurt == 'last' else spec.spots
+    victims = [spec.spots[len(spec.spots) // 2]] if spec.hurt == 'middle' else spec.spots
     lines = console(*(f'damage @e[tag=z{k},limit=1] 1 minecraft:player_attack by Steve' for _, k in victims))
     if sum('Applied 1' in l for l in lines) != len(victims):
         raise AssertionError(f'{label}: Steve did not hurt the mobs: {lines[-3:]}')
@@ -375,12 +377,13 @@ def proof_problems(case, timeline):
     problems = []
     after = [targets for when, targets in timeline
              if when in ('departed', 'respawned') or (isinstance(when, int) and when > ACQUIRE_TICKS)]
-    held = range(count - 1) if spec.hurt == 'last' else range(count)
+    hurt = count // 2
+    held = [k for k in range(count) if k != hurt] if spec.hurt == 'middle' else range(count)
     if any(reads[ACQUIRE_TICKS][k] != 'Steve' for k in held):
         problems.append(f'not every mob targets Steve before he leaves: {reads[ACQUIRE_TICKS]}')
-    if spec.hurt == 'last':
+    if spec.hurt == 'middle':
         # The alerted hold Steve by `alertOther` alone; the hurt one let go, and one must take Alex.
-        if reads[ACQUIRE_TICKS][count - 1] != '-':
+        if reads[ACQUIRE_TICKS][hurt] != '-':
             problems.append(f'the mob Steve hurt still targets him: {reads[ACQUIRE_TICKS]}')
         if not any(targets[k] == 'Alex' for targets in after for k in held):
             problems.append('no alerted mob picks Alex up')
