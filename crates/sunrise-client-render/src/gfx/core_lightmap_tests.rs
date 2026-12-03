@@ -816,6 +816,22 @@ fn captures() -> Vec<(String, LightmapInfo, [u8; 16 * 16 * 4])> {
         .collect()
 }
 
+/// Made-up light texture inputs: only the sky's factor differs between two of them.
+fn light_state(sky_factor: f32) -> LightmapInfo {
+    LightmapInfo {
+        sky_factor,
+        block_factor: 1.4,
+        night_vision: 0.0,
+        darkness: 0.0,
+        boss_darkening: 0.0,
+        brightness: 0.5,
+        block_light_tint: [1.0, 0.9, 0.7],
+        sky_light_color: [1.0; 3],
+        ambient_color: [0.05; 3],
+        night_vision_color: [0.6; 3],
+    }
+}
+
 /// A world frame whose light texture inputs are `info`'s, as `Renderer::update_lightmap` reads them.
 fn lit_frame<'a>(hud: &'a crate::hud::HudBatch, info: &LightmapInfo) -> crate::gfx::Frame<'a> {
     let mut frame = crate::gfx::frame_tests::frame(hud);
@@ -929,6 +945,43 @@ fn the_default_light_texture_is_vanillas_captured_one() {
                 let differing = (0..got.len()).filter(|&i| got[i] != want[i]).count();
                 assert_eq!(differing, 0, "{name}: bytes that differ from vanilla's");
             }
+        },
+    );
+}
+
+/// A shader copy still in flight when a palette takes over is dropped, so F3's chart never shows it once the shader draws again.
+#[test]
+#[ignore = "daily"]
+fn a_copy_in_flight_across_a_palette_is_never_charted() {
+    in_renderer(
+        "a_copy_in_flight_across_a_palette_is_never_charted",
+        |renderer| {
+            set_default_shader(renderer);
+            renderer.set_lightmap_readback(true);
+            renderer.set_custom_lightmap(Arc::new(overworld()));
+            let hud = crate::hud::HudBatch::new([16, 16], GUI_SCALE);
+            let (day, night) = (light_state(1.0), light_state(0.0));
+            // The shader draws day; its copy is still mapping when the palette's frame comes.
+            renderer.gamma = day.brightness;
+            lightmap_frame(renderer, &lit_frame(&hud, &day), false);
+            renderer.set_lightmap_weather(weather(0).expect("the Overworld's weather"));
+            lightmap_frame(renderer, &lit_frame(&hud, &day), true);
+            assert_eq!(
+                renderer.lightmap_drawn,
+                Drawn::Uploaded,
+                "the palette's frame"
+            );
+            // The shader draws night: day's copy is not its texture.
+            renderer.gamma = night.brightness;
+            lightmap_frame(renderer, &lit_frame(&hud, &night), true);
+            assert_eq!(
+                renderer.lightmap_sample(),
+                None,
+                "no sample until night's copy"
+            );
+            lightmap_frame(renderer, &lit_frame(&hud, &night), true);
+            let drawn = light_texture(renderer);
+            assert_eq!(renderer.lightmap_sample(), Some(&drawn), "night's own copy");
         },
     );
 }

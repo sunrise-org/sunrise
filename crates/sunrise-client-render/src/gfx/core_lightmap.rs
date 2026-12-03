@@ -101,6 +101,8 @@ struct Readback {
     /// Each buffer's copy, numbered in frame order, so the newest one wins.
     serials: [u64; 2],
     next: u64,
+    /// Copies up to this serial are of a texture the shader no longer draws: dropped unread.
+    stale: u64,
 }
 
 impl Readback {
@@ -119,6 +121,7 @@ impl Readback {
             copied: None,
             serials: [0; 2],
             next: 0,
+            stale: 0,
         }
     }
 }
@@ -356,6 +359,13 @@ impl CoreLightmap {
         }))
     }
 
+    /// A frame the shader doesn't draw (a palette's): every copy made so far, mapped or not, is stale.
+    fn drop_copies(&mut self) {
+        if let Some(readback) = self.readback.as_mut() {
+            readback.stale = readback.next;
+        }
+    }
+
     /// The newest texture read back, into `pixels`; whether one was.
     fn collect(&self, pixels: &mut [u8; 16 * 16 * 4]) -> bool {
         let Some(readback) = &self.readback else {
@@ -367,6 +377,11 @@ impl CoreLightmap {
         for i in order {
             let (buffer, state) = &readback.buffers[i];
             if state.load(Ordering::Acquire) != MAPPED {
+                continue;
+            }
+            if readback.serials[i] <= readback.stale {
+                buffer.unmap();
+                state.store(IDLE, Ordering::Release);
                 continue;
             }
             if let Ok(range) = buffer.slice(..).get_mapped_range() {
@@ -625,6 +640,10 @@ impl super::Renderer {
                 self.lightmap_drawn = Drawn::Shader;
             }
             return;
+        }
+        // The shader's copies still on their way are of a texture this frame replaces.
+        if let Some(core) = self.core_lightmap.as_mut() {
+            core.drop_copies();
         }
         // A palette, or white without a shader, goes up as pixels: the chart reads them at once.
         if self.custom_lightmap.is_some() {
