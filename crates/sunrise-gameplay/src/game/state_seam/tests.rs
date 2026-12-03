@@ -1021,6 +1021,28 @@ fn mounted_vehicle_arrival(stale_source: bool) {
                 game.native_level_opened(lp, Dim::Overworld);
             }
             let at = sunrise_core::geometry::Vec3::new(1.5, 70.0, 1.5);
+            if !stale_source {
+                crate::game::native_entity_refs::tests::with_game(|other| {
+                    other.with_turn(|other, other_lp| {
+                        other.enter_level(other_lp, Dim::Nether).unwrap();
+                        assert!(LevelId::loaded(other_lp, game, Dim::Nether).is_none());
+                        game.arrive_vehicle(other_lp, departure, arrival, id, at, 0.0);
+                        assert!(other_lp.common.lv.entities.carts.is_empty());
+                    });
+                });
+                assert!(
+                    game.server
+                        .levels
+                        .0
+                        .parked(Dim::Overworld)
+                        .unwrap()
+                        .lv
+                        .entities
+                        .carts
+                        .iter()
+                        .any(|cart| cart.core.id == id)
+                );
+            }
             game.arrive_vehicle(lp, departure, arrival, id, at, 0.0);
             let arrived = lp
                 .common

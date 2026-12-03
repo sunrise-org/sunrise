@@ -1603,6 +1603,7 @@ impl ServerState {
             sculk: sculk_level,
             creaking: creaking_level,
             spawn_scratch,
+            owner_scope: None,
         });
         let pl = Box::new(ServerPlayer {
             craft_table: None,
@@ -2140,6 +2141,7 @@ impl<'a> ServerGame<'a> {
             lv,
             pl,
         };
+        game.server.levels.0.stamp_turn(&mut turn);
         game.reset_entity_residency(&mut turn);
         game.release_turn(turn);
         #[cfg(debug_assertions)]

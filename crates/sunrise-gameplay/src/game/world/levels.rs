@@ -211,6 +211,7 @@ pub struct ServerLevel {
     pub(in crate::game::server_side) creaking: CreakingLevelState,
     /// Natural spawning's candidate cache: each level keeps its own players' squares.
     pub(in crate::game::server_side) spawn_scratch: super::natural_spawning::SpawnScratch,
+    pub(in crate::game) owner_scope: Option<LevelRegistryScope>,
 }
 
 /// A level that is not in place: the two boxes `swap_level` exchanges, and the rest of its level.
@@ -770,7 +771,7 @@ pub struct LevelId {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct LevelRegistryScope(u64);
+pub(in crate::game) struct LevelRegistryScope(u64);
 
 impl Default for LevelRegistryScope {
     fn default() -> Self {
@@ -1227,11 +1228,24 @@ impl Levels {
     /// Takes the level the last turn released into hand.
     pub(in crate::game) fn take_last(&mut self) -> (Box<ServerLevel>, Box<CommonLevel>) {
         let dim = self.last.take().expect("no level at rest");
-        let level = self
+        let mut level = self
             .take_parked(dim)
             .expect("the level at rest is missing from its slot");
+        level.server.owner_scope = Some(self.scope);
         self.held = Some(dim);
         (level.server, level.lv)
+    }
+
+    /// Whether `lp` belongs to a turn issued by this server's level registry.
+    #[inline(always)]
+    pub(in crate::game) fn owns_turn(&self, lp: &ServerTurn) -> bool {
+        lp.lv.owner_scope == Some(self.scope)
+    }
+
+    /// Stamps a newly constructed turn with this server's level registry identity.
+    #[inline(always)]
+    pub(in crate::game) fn stamp_turn(&self, lp: &mut ServerTurn) {
+        lp.lv.owner_scope = Some(self.scope);
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -1629,6 +1643,7 @@ fn box_parked(
             sculk,
             creaking,
             spawn_scratch,
+            owner_scope: None,
         }),
         lv: Box::new(CommonLevel {
             world,
@@ -2104,6 +2119,7 @@ impl crate::game::ServerGame<'_> {
         lp.common.lv.world.carrier_data_existed_at_open = p.lv.world.carrier_data_existed_at_open;
         self.share_spawn_conditions(lp);
         std::mem::swap(&mut lp.lv, &mut p.server);
+        lp.lv.owner_scope = Some(self.server.levels.0.scope);
     }
 
     /// Swap the level in place without publishing the one just left.

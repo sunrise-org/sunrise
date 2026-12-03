@@ -19,6 +19,9 @@ impl LevelId {
         game: &ServerGame<'_>,
         dim: Dim,
     ) -> Option<Self> {
+        if !game.server.levels.0.owns_turn(lp) {
+            return None;
+        }
         game.server.levels.0.locate_open(
             dim,
             game.common.native_lifecycle.epoch(),
@@ -32,6 +35,9 @@ impl LevelId {
         lp: &crate::game::server_side::ServerTurn,
         game: &ServerGame<'_>,
     ) -> Option<LevelResidence> {
+        if !game.server.levels.0.owns_turn(lp) {
+            return None;
+        }
         game.server.levels.0.locate_exact(
             self,
             game.common.native_lifecycle.epoch(),
