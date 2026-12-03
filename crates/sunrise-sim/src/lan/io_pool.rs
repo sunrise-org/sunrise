@@ -2,7 +2,7 @@
 //! cores, each polling its players' sockets (epoll, kqueue or Windows' AFD,
 //! through mio), where every player used to have a reader and a writer thread
 //! of its own. The game thread only queues packet bodies in a player's
-//! [`Outbox`] (over the network, bounded by [`MAX_PENDING`] bytes); framing, compression,
+//! [`Outbox`] (over the network, bounded by [`PENDING_CAP`] bytes); framing, compression,
 //! encryption, the socket writes, reading and the keep-alives happen here. A
 //! connection stays on one thread, so its bytes keep their order. The
 //! integrated server's own player, over an in-memory pipe, is served the same
@@ -26,8 +26,11 @@ use sunrise_protocol::connection::{ConnReader, ConnWriter, Pipe, Socket};
 pub(super) const MAX_PENDING: usize = 96 << 20;
 const SWEEP: Duration = Duration::from_millis(100);
 const AHEAD: usize = 256 << 10;
+// Caps unsent per-sender held bytes before mid-hold publication.
 pub(super) const HELD_FLUSH: usize = 4 * AHEAD;
+// Extra pending headroom above MAX_PENDING so healthy clients absorb the hold window.
 pub(super) const HELD_ALLOWANCE: usize = HELD_FLUSH;
+// Effective slow-client admission cap enforced by reserve and outbox close checks.
 pub(super) const PENDING_CAP: usize = MAX_PENDING + HELD_ALLOWANCE;
 pub(super) const HELD_KEEP: usize = 4096;
 const LINGER: Duration = Duration::from_millis(50);
@@ -132,7 +135,7 @@ pub(super) struct Outbox {
     capture: Mutex<Option<super::packet_capture::SessionWriter>>,
     /// The bytes queued and not framed yet (`PlayerSender::pending`).
     pending: Arc<AtomicUsize>,
-    /// Whether [`MAX_PENDING`] applies. A client in this process (a memory connection) reads
+    /// Whether [`PENDING_CAP`] applies. A client in this process (a memory connection) reads
     /// what it is sent as it comes, and a join's first view can pass the limit in one burst.
     /// The reader is this process: if it stopped reading, that would be a bug of its own.
     capped: bool,
@@ -389,7 +392,7 @@ impl Outbox {
     pub(super) fn try_send(&self, mut bodies: Vec<Body>, end: Option<End>) -> bool {
         self.push_drain(&mut bodies, end)
     }
-    #[cfg(all(test, not(feature = "tracker-send-bench")))]
+    #[cfg(test)]
     pub(super) fn test_recycle_take(&self, scratch: &mut ServeScratch) {
         let guard = ScratchGuard(scratch);
         let _ = self.take(true, guard.0);

@@ -748,6 +748,7 @@ impl PlayerSender {
             })
             .is_ok()
     }
+    // Enforce self.cap (PENDING_CAP), flushing any held prefix once before retrying and refusing.
     pub(super) fn reserve_with_hold_flush(&self, cost: usize) -> bool {
         if self.reserve(cost) {
             return true;
@@ -5557,9 +5558,85 @@ mod hold_and_budget_tests {
     }
 
     #[test]
+    fn near_cap_admission_under_paused_framing_follows_pending_cap_and_flushes_held() {
+        let (sender, outbox) = pooled_unadopted(Framing::Network(None), true);
+        let mut scratch = io_pool::ServeScratch::default();
+        let hold = Holding::start();
+
+        let first = vec![1u8; 900 << 10];
+        let second = vec![2u8; 200 << 10];
+        let third = vec![3u8; 900 << 10];
+        let second_cost = io_pool::charge(second.capacity());
+        let third_cost = io_pool::charge(third.capacity());
+        assert!(second_cost + third_cost > io_pool::HELD_ALLOWANCE);
+
+        sender.send(first);
+        assert_eq!(outbox.queued(), 0);
+        assert_eq!(sender.held().bodies.len(), 1);
+
+        sender.send(second);
+        assert_eq!(outbox.queued(), 1);
+        assert_eq!(sender.held().bodies.len(), 1);
+
+        // Worker drains first while second stays held.
+        outbox.test_recycle_take(&mut scratch);
+        assert_eq!(outbox.queued(), 0);
+        assert_eq!(sender.pending.load(Ordering::Relaxed), second_cost);
+
+        // Third flushes second to the outbox while the framing gate keeps it unframed.
+        sender.send(third);
+        assert_eq!(outbox.queued(), 1);
+        assert_eq!(sender.held().bodies.len(), 1);
+        let charged = sender.pending.load(Ordering::Relaxed);
+        assert_eq!(charged, second_cost + third_cost);
+
+        // Admission inside PENDING_CAP succeeds without flushing the held body.
+        let exact_headroom = io_pool::PENDING_CAP - charged;
+        assert!(sender.reserve_with_hold_flush(exact_headroom));
+        assert_eq!(sender.pending.load(Ordering::Relaxed), io_pool::PENDING_CAP);
+        assert_eq!(outbox.queued(), 1);
+        assert_eq!(sender.held().bodies.len(), 1);
+        assert!(sender.is_live());
+        sender.pending.fetch_sub(exact_headroom, Ordering::Relaxed);
+
+        // Past PENDING_CAP flushes the held prefix once before failing while framing stays paused.
+        assert!(!sender.reserve_with_hold_flush(io_pool::MAX_PENDING));
+        assert!(sender.held().bodies.is_empty());
+        assert_eq!(outbox.queued(), 2);
+        assert_eq!(sender.pending.load(Ordering::Relaxed), charged);
+        assert!(sender.is_live());
+
+        // With nothing held, exceeding PENDING_CAP rejects immediately.
+        assert!(!sender.reserve_with_hold_flush(io_pool::MAX_PENDING));
+        assert_eq!(outbox.queued(), 2);
+        assert_eq!(sender.pending.load(Ordering::Relaxed), charged);
+
+        // Once the worker drains both queued bodies, the same reservation fits PENDING_CAP.
+        outbox.test_recycle_take(&mut scratch);
+        assert_eq!(sender.pending.load(Ordering::Relaxed), 0);
+        assert!(sender.reserve_with_hold_flush(io_pool::MAX_PENDING));
+        sender
+            .pending
+            .fetch_sub(io_pool::MAX_PENDING, Ordering::Relaxed);
+
+        // Sending a body past PENDING_CAP closes immediately.
+        let fill = io_pool::PENDING_CAP - io_pool::charge(16);
+        sender.pending.fetch_add(fill, Ordering::AcqRel);
+        sender.send(vec![4u8; 32]);
+        assert!(!sender.is_live());
+        sender.pending.fetch_sub(fill, Ordering::Relaxed);
+        drop(hold);
+        assert_eq!(sender.pending.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
     fn bounded_hold_draining_pipe_stays_alive_and_stalled_closes_at_pending_cap() {
         let (a, b) = Pipe::pair();
         let mut client = Connection::local(a);
+        client
+            .reader
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
         let (sender, _closed_rx) =
             served_sender(Connection::local(b), Framing::Network(None), true);
 
