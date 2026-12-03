@@ -2643,6 +2643,37 @@ fn end_gateway_exit_requires_spawnable_bounds() {
     );
 }
 
+/// #7423: a skull saves, and its dropped head carries, the profile as vanilla's `owner` holds it
+/// (`SkullBlockEntity.saveAdditional`, `collectImplicitComponents`), not as it was written: a
+/// profile the codec drops is gone, and the old property map is saved as the property list.
+#[test]
+fn a_skull_saves_and_drops_its_profile_as_vanilla_keeps_it() {
+    let parse = |s: &str| sunrise_core::nbt::parse_snbt(s).unwrap().0;
+    let saved_profile = |profile: &str| {
+        let written = parse(&format!(
+            r#"{{id:"minecraft:skull",x:1,y:64,z:2,profile:{profile}}}"#
+        ));
+        let (pos, skull) = decode_block_entity(&written).expect("skull");
+        let saved =
+            block_entity_encode::encode(pos, &skull, "minecraft:player_head", &Default::default());
+        let item = crate::block_entity_item::collected_components(&saved);
+        let profile = saved.get("profile").cloned();
+        assert_eq!(item.get(&"minecraft:profile".into()).cloned(), profile);
+        profile
+    };
+    // The issue's example: a bad name and no id.
+    assert_eq!(
+        saved_profile(r#"{name:"bad name!",properties:{textures:["abc"]}}"#),
+        None
+    );
+    assert_eq!(
+        saved_profile(r#"{name:"Steve",id:[I;1,2,3,4],properties:{textures:["abc"]}}"#),
+        Some(parse(
+            r#"{name:"Steve",id:[I;1,2,3,4],properties:[{name:"textures",value:"abc"}]}"#
+        ))
+    );
+}
+
 #[test]
 fn skull_block_entity_keeps_its_profile() {
     // A placed `player_head` as vanilla saves it: the owning player's

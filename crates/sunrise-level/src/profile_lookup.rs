@@ -465,14 +465,51 @@ impl<T> Field<T> {
 /// - `ResolvableProfile.create`: Dynamic when it has no properties and
 ///   exactly one of a name or an id, else Static.
 pub fn skull_profile_nbt(profile: &sunrise_core::nbt::Tag) -> Option<SkullProfile> {
+    let KeptProfile {
+        name,
+        id,
+        properties,
+    } = kept_profile(profile)?;
+    // `PropertyMap.get("textures")`'s first value.
+    let textures = properties
+        .iter()
+        .find(|p| p.name.0.iter().copied().eq("textures".encode_utf16()))
+        .map(|p| p.value.to_string_lossy());
+    // `createPartialProfile`.
+    let partial_id = id
+        .or_else(|| name.as_deref().map(sunrise_protocol::crypto::offline_uuid))
+        .unwrap_or(0);
+    let dynamic = match (name, id) {
+        (Some(name), None) if properties.is_empty() => Some(NameOrId::Name(name)),
+        (None, Some(id)) if properties.is_empty() => Some(NameOrId::Id(id)),
+        _ => None,
+    };
+    Some(SkullProfile {
+        textures,
+        dynamic,
+        id: partial_id,
+    })
+}
+
+/// What `ResolvableProfile.CODEC` keeps of a `profile` tag (see [`skull_profile_nbt`]): its
+/// name, id and properties, whichever side of the `mapEither` kept them.
+struct KeptProfile<'a> {
+    name: Option<String>,
+    id: Option<u128>,
+    properties: Vec<ProfilePropertyNbt<'a>>,
+}
+
+/// [`skull_profile_nbt`]'s decode: `None` when the codec keeps no profile.
+fn kept_profile(profile: &sunrise_core::nbt::Tag) -> Option<KeptProfile<'_>> {
     use sunrise_core::nbt::Tag;
     match profile {
+        // `createUnresolved`.
         Tag::String(s) => {
             let name = s.to_string_lossy();
-            return valid_player_name(&name).then(|| SkullProfile {
-                textures: None,
-                id: sunrise_protocol::crypto::offline_uuid(&name),
-                dynamic: Some(NameOrId::Name(name)),
+            return valid_player_name(&name).then(|| KeptProfile {
+                name: Some(name),
+                id: None,
+                properties: Vec::new(),
             });
         }
         Tag::Compound(_) => {}
@@ -515,26 +552,80 @@ pub fn skull_profile_nbt(profile: &sunrise_core::nbt::Tag) -> Option<SkullProfil
     // No partial value: the partial of `optionalFieldOf("properties", PropertyMap.EMPTY)`
     // is `EMPTY`.
     let properties = properties.map_or_else(Vec::new, |p| p.properties);
-    // `PropertyMap.get("textures")`'s first value.
-    let textures = properties
-        .iter()
-        .find(|p| p.name.0.iter().copied().eq("textures".encode_utf16()))
-        .map(|p| p.value.to_string_lossy());
-    let (name, id) = (name.value(), id.value());
-    // `createPartialProfile`.
-    let partial_id = id
-        .or_else(|| name.as_deref().map(sunrise_protocol::crypto::offline_uuid))
-        .unwrap_or(0);
-    let dynamic = match (name, id) {
-        (Some(name), None) if properties.is_empty() => Some(NameOrId::Name(name)),
-        (None, Some(id)) if properties.is_empty() => Some(NameOrId::Id(id)),
-        _ => None,
-    };
-    Some(SkullProfile {
-        textures,
-        dynamic,
-        id: partial_id,
+    Some(KeptProfile {
+        name: name.value(),
+        id: id.value(),
+        properties,
     })
+}
+
+/// A skull's `profile` NBT as vanilla keeps it: `SkullBlockEntity.loadAdditional` decodes it into
+/// `owner` ([`skull_profile_nbt`]'s rules), and everything after uses `owner`. `saveAdditional`
+/// stores it (`storeNullable("profile", ResolvableProfile.CODEC, owner)`), the chunk data sends
+/// that, and `collectImplicitComponents` gives a dropped or picked head that as its
+/// `minecraft:profile`. `None` when the codec keeps no profile, so none is saved, sent or given.
+///
+/// `ResolvableProfile.CODEC` encodes with `FULL_CODEC`: the kept name, id (`UUIDUtil.CODEC`'s four
+/// ints) and properties, as `ExtraCodecs.STORED_GAME_PROFILE` or `Partial.MAP_CODEC` writes them.
+/// Properties are always the `ExtraCodecs.PROPERTY` list (the old map form is not written back),
+/// left out when there are none (`optionalFieldOf("properties", PropertyMap.EMPTY)`). Then the
+/// `PlayerSkin.Patch` fields that decode: `texture`, `cape` and `elytra` as identifiers
+/// (`ClientAsset.ResourceTexture.CODEC`), `model` as `wide` or `slim` (`PlayerModelType.CODEC`).
+///
+/// Also `None` when the kept properties cannot be encoded: more than 16
+/// (`PROPERTY.sizeLimitedListOf(16)`), or a name, value or signature longer than
+/// `ExtraCodecs.PROPERTY` allows (64, 32767, 1024). The old map form decodes those, but their
+/// encode errors carry no partial value, so `TagValueOutput.store` writes no profile.
+pub fn skull_profile_reencoded(profile: &sunrise_core::nbt::Tag) -> Option<sunrise_core::nbt::Tag> {
+    use sunrise_core::nbt::{Compound, Tag};
+    let kept = kept_profile(profile)?;
+    let fits = |text: &sunrise_core::nbt::JavaString, max: usize| text.0.len() <= max;
+    let encodes = kept.properties.len() <= 16
+        && kept.properties.iter().all(|p| {
+            fits(p.name, 64)
+                && fits(p.value, 32767)
+                && p.signature.is_none_or(|signature| fits(signature, 1024))
+        });
+    if !encodes {
+        return None;
+    }
+    let mut out = Compound::new();
+    if let Some(id) = kept.id {
+        let words = [96, 64, 32, 0].map(|shift| (id >> shift) as u32 as i32);
+        out.insert("id".into(), Tag::IntArray(words.to_vec()));
+    }
+    if let Some(name) = &kept.name {
+        out.insert("name".into(), Tag::String(name.as_str().into()));
+    }
+    if !kept.properties.is_empty() {
+        let list = kept
+            .properties
+            .iter()
+            .map(|property| {
+                let mut entry = Compound::new();
+                entry.insert("name".into(), Tag::String(property.name.clone()));
+                entry.insert("value".into(), Tag::String(property.value.clone()));
+                if let Some(signature) = property.signature {
+                    entry.insert("signature".into(), Tag::String(signature.clone()));
+                }
+                Tag::Compound(entry)
+            })
+            .collect();
+        out.insert("properties".into(), Tag::List(list));
+    }
+    // `PlayerSkin.Patch.MAP_CODEC`'s strict optional fields: one that does not decode is left
+    // out (its partial value), and the rest are kept.
+    for key in ["texture", "cape", "elytra"] {
+        let texture = nbt_text(profile.get(key))
+            .and_then(|text| sunrise_game_data::identifier::parse_identifier(&text));
+        if let Some(texture) = texture {
+            out.insert(key.into(), Tag::String(texture.as_str().into()));
+        }
+    }
+    if let Some(model) = nbt_text(profile.get("model")).filter(|m| m == "wide" || m == "slim") {
+        out.insert("model".into(), Tag::String(model.as_str().into()));
+    }
+    Some(Tag::Compound(out))
 }
 
 /// `ResolvableProfile.skinPatch().body()` of a skull's `profile` NBT: the
@@ -718,6 +809,76 @@ pub fn sha1(data: &[u8]) -> [u8; 20] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #7423: a skull keeps its `profile` as `ResolvableProfile.CODEC` decodes it and writes that
+    /// back: a profile the codec drops is gone, the old property map becomes the property list,
+    /// a longer id keeps its first 4 ints, a bad field is left out, the skin patch's identifiers
+    /// are written in full, and what is written back reads as the same skin.
+    #[test]
+    fn a_skull_profile_is_written_back_as_the_codec_keeps_it() {
+        let snbt = |s: &str| sunrise_core::nbt::parse_snbt(s).unwrap().0;
+        let back = |s: &str| skull_profile_reencoded(&snbt(s));
+        // The issue's example: a bad name and no id keep nothing.
+        let dropped = r#"{name:"bad name!",properties:{textures:["abc"]}}"#;
+        assert_eq!(back(dropped), None);
+        assert_eq!(back("1"), None);
+        let cases = [
+            // A full profile, its properties in the old map form.
+            (
+                r#"{id:[I;1,2,3,4],name:"Steve",properties:{textures:["abc"]}}"#,
+                r#"{id:[I;1,2,3,4],name:"Steve",properties:[{name:"textures",value:"abc"}]}"#,
+            ),
+            // A bare name (`createUnresolved`).
+            (r#""Steve""#, r#"{name:"Steve"}"#),
+            // Errors kept with a valid name and an id: the id's first 4 ints, a property's bad
+            // signature left out.
+            (
+                r#"{id:[I;1,2,3,4,5],name:"Steve",properties:[{name:"textures",value:"abc",signature:1}]}"#,
+                r#"{id:[I;1,2,3,4],name:"Steve",properties:[{name:"textures",value:"abc"}]}"#,
+            ),
+            // No properties are not written; the skin patch keeps what decodes.
+            (
+                r#"{name:"Steve",properties:[],texture:"skins/x",cape:"Bad Id",model:"tall"}"#,
+                r#"{name:"Steve",texture:"minecraft:skins/x"}"#,
+            ),
+            (
+                r#"{id:[I;0,0,0,7],model:"slim",elytra:"mymod:wings"}"#,
+                r#"{id:[I;0,0,0,7],model:"slim",elytra:"mymod:wings"}"#,
+            ),
+        ];
+        for (written, kept) in cases {
+            assert_eq!(back(written), Some(snbt(kept)), "{written}");
+            assert_eq!(
+                skull_profile_nbt(&snbt(kept)),
+                skull_profile_nbt(&snbt(written)),
+                "{written} draws the same skin once written back"
+            );
+        }
+        // A loaded skull holds what is kept, or no profile.
+        let skull = |s: &str| crate::containers::Skull::new(Some(snbt(s)), None, None);
+        assert_eq!(skull(dropped).profile, None);
+        assert_eq!(skull(r#""Steve""#).profile, Some(snbt(r#"{name:"Steve"}"#)));
+        // The old map form decodes a value longer than a listed property's 32767 characters:
+        // the skull keeps and draws it, but it cannot be encoded, so no profile is written.
+        let long = format!(
+            r#"{{name:"Steve",properties:{{textures:["{}"]}}}}"#,
+            "a".repeat(32768)
+        );
+        assert!(skull_profile_nbt(&snbt(&long)).is_some());
+        assert_eq!(back(&long), None);
+        let skull = skull(&long);
+        assert!(skull.skin.is_some());
+        assert_eq!(skull.profile, None);
+        // More than 16 properties likewise.
+        let many = (0..17)
+            .map(|n| format!(r#"p{n}:["v"]"#))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert_eq!(
+            back(&format!(r#"{{name:"Steve",properties:{{{many}}}}}"#)),
+            None
+        );
+    }
 
     /// `MinecraftServicesDiscoveryService`: another environment's document
     /// names its own texture host; one that lists none names nothing.

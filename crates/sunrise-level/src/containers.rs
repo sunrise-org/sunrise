@@ -404,12 +404,19 @@ impl Campfire {
     }
 }
 impl Skull {
+    /// A skull loaded with `profile` as written. It draws what vanilla's `owner` holds, and keeps
+    /// `profile` as `ResolvableProfile.CODEC` writes that owner back
+    /// ([`crate::profile_lookup::skull_profile_reencoded`]), so its save, its chunk data and the
+    /// head it drops carry that, or no profile when none is written.
     pub fn new(
         profile: Option<sunrise_core::nbt::Tag>,
         note_block_sound: Option<String>,
         custom_name: Option<sunrise_core::nbt::Tag>,
     ) -> Self {
         let skin = profile.as_ref().and_then(SkullSkin::of);
+        let profile = profile
+            .as_ref()
+            .and_then(crate::profile_lookup::skull_profile_reencoded);
         Self {
             profile,
             note_block_sound,
