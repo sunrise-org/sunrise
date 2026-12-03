@@ -1,4 +1,4 @@
-//! A lightmap the device refuses at startup, settled before any game exists as `Minecraft.rollbackResourcePacks` does.
+//! A lightmap the device refuses at startup, settled before any game exists (`Minecraft.rollbackResourcePacks`).
 use super::loading_screen::{Handoff, Loading, Rollback};
 use super::native_entity_refs::tests::{fixture_root, test_window};
 use super::packs::cloud_pack_fixture::{INNER, write_pack_with};
