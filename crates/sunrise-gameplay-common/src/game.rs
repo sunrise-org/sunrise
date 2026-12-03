@@ -2051,6 +2051,15 @@ impl Dim {
             _ => Self::extra(id).unwrap_or(Self::Overworld),
         }
     }
+    /// The level `id` names whether or not the world has published it yet, unlike [`Self::from_id`].
+    pub fn named(id: &str) -> Self {
+        match id {
+            "minecraft:overworld" => Self::Overworld,
+            "minecraft:the_nether" => Self::Nether,
+            "minecraft:the_end" => Self::End,
+            _ => Self::Extra(mod_api::__private::dimension_key(id)),
+        }
+    }
     /// `Level.getSeaLevel` of the level: the sea level its noise settings give a mod's level, else
     /// the built-in level's.
     pub fn sea_level(self) -> i32 {

@@ -259,19 +259,28 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .map_or(&self.common.pack.data_changes, |root| root.data_changes())
             .clone();
-        if opening_world {
+        // An opening world's state is the server's only once its level is known to fit.
+        let world_root = opening.as_deref().map_or_else(
+            || self.server.world_root.clone(),
+            |world| world.save_root.clone(),
+        );
+        let vanilla_disabled = if opening_world {
             // `DataPackConfig` keeps `vanilla` in Disabled across opens.
-            self.server.cmds.0.vanilla_disabled =
-                datapack::vanilla_disabled(&self.server.world_root);
+            datapack::vanilla_disabled(&world_root)
+        } else {
+            self.server.cmds.0.vanilla_disabled
+        };
+        if opening_world && opening.is_none() {
+            self.server.cmds.0.vanilla_disabled = vanilla_disabled;
         }
         let additional =
             sunrise_gameplay_common::game::pack_discovery::data_packs(&self.common.mods);
         let stack = pack_stack(
-            &self.server.world_root,
+            &world_root,
             &resources,
             data,
             &changes,
-            self.server.cmds.0.vanilla_disabled,
+            vanilla_disabled,
             enabled_features,
             &additional,
         );
@@ -302,21 +311,21 @@ impl crate::game::ServerGame<'_> {
                 let mut pack = self.common.pack.clone();
                 pack.data_changes = changes;
                 pack.additional_data = additional.clone().into();
+                let game = &*self;
+                let turn = &*lp;
                 terrain = Some(
                     opening
                         .prepare_terrain(
-                            &self.common.res,
+                            &game.common.res,
                             &pack,
                             &options,
-                            &self.server.settings,
+                            &game.server.settings,
                             biomes.expect("opening stages the biome registry"),
+                            |dim| game.check_world_adoption(turn, dim),
                         )
                         .map_err(|error| ReloadStageError::DataSource(error.to_string()))?,
                 );
-                // The resolved dimension is known now; refuse before anything publishes.
-                let dim = sunrise_gameplay_common::game::Dim::from_id(&opening.level.dimension);
-                self.check_world_adoption(lp, dim)
-                    .map_err(|error| ReloadStageError::DataSource(error.to_string()))?;
+                self.commit_world_open(lp, opening, vanilla_disabled);
             }
             let wire = super::lan::sync::prepare_world_sync_data(
                 &resources,

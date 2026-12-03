@@ -8,3 +8,4 @@ sunrise-gameplay game::server_side::levels::level_open_tests::read_raids_for_loa
 sunrise-client cut_layout::game::server_side::runtime_levels_tests::an_unload_whose_save_fails_to_retire_still_closes_the_level lib daily resources
 sunrise-client cut_layout::game::server_side::runtime_levels_tests::a_delete_whose_save_fails_to_retire_still_removes_the_closed_level lib daily resources
 sunrise-gameplay game::server_side::levels::level_open_tests::a_world_whose_dimension_is_already_parked_is_refused_before_startup_changes_anything lib daily resources
+sunrise-gameplay game::server_side::levels::level_open_tests::a_world_whose_spawn_dimension_is_parked_is_refused_before_startup_publishes_anything lib daily resources

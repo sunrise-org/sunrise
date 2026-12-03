@@ -501,23 +501,31 @@ impl crate::game::ServerGame<'_> {
         self.server.startup_ticket_restore_pending = false;
         released
     }
+    /// The opening world becomes the server's: its root, its owner, and a start without progress.
+    pub(in crate::game) fn commit_world_open(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        opening: &world_loading::PreparedWorld,
+        vanilla_disabled: bool,
+    ) {
+        self.server.cmds.0.vanilla_disabled = vanilla_disabled;
+        self.server.server_loot.0 = Default::default();
+        self.server.world_root.clone_from(&opening.save_root);
+        self.server.world_adopted = false;
+        self.server.owner_migration = opening.owner_migration;
+        sunrise_level::crash::set_detail(
+            "World",
+            format!("{} ({})", opening.level.name, opening.save_root.display()),
+        );
+        self.common.score = Default::default();
+        reset_world_progress(&mut self.common.adv, &mut lp.common.pl.stats);
+        lp.common.pl.reset_advancements();
+    }
     pub fn finish_open_world(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         mut prepared: world_loading::PreparedWorld,
     ) -> Result<function_pack_stack::PackStack> {
-        self.check_world_adoption(lp, Dim::from_id(&prepared.level.dimension))?;
-        self.server.server_loot.0 = Default::default();
-        self.server.world_root.clone_from(&prepared.save_root);
-        self.server.world_adopted = false;
-        self.server.owner_migration = prepared.owner_migration;
-        sunrise_level::crash::set_detail(
-            "World",
-            format!("{} ({})", prepared.level.name, prepared.save_root.display()),
-        );
-        self.common.score = Default::default();
-        reset_world_progress(&mut self.common.adv, &mut lp.common.pl.stats);
-        lp.common.pl.reset_advancements();
         let features = prepared.level.enabled_features.clone();
         let (stack, terrain) = self
             .open_world_datapacks(lp, &features, Some(&mut prepared))

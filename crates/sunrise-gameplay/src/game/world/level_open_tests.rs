@@ -206,6 +206,62 @@ fn a_world_whose_dimension_is_already_parked_is_refused_before_startup_changes_a
 
 #[test]
 #[ignore = "daily"]
+fn a_world_whose_spawn_dimension_is_parked_is_refused_before_startup_publishes_anything() {
+    let dir = tempfile::tempdir().unwrap();
+    let sentinel = sunrise_core::LevelKey::parse("test:sentinel").unwrap();
+    with_game(|game| {
+        game.with_turn(|game, lp| {
+            game.enter_level(lp, Dim::End).unwrap();
+            game.enter_level(lp, Dim::Overworld).unwrap();
+            assert!(game.server.levels.0.parked_mut(Dim::End).is_some());
+            Dim::set_extra(["test:sentinel"].into_iter());
+            sunrise_world::level::set_sea_levels(vec![(sentinel, 77)]);
+            lp.common.pl.adv_unlocked.push("test:marker".into());
+            lp.common.pl.stats.loaded = true;
+            let (root, locked, before, levels) = (
+                game.server.world_root.clone(),
+                game.server.session.0.locked(),
+                lp.common.lv.instance_id(),
+                Dim::all(),
+            );
+            let request = crate::game::world_loading::WorldRequest {
+                owner: None,
+                chunk_reports: sunrise_sim::chunk_io::PROCESS_REPORTS.clone(),
+                stem_order: None,
+                save_root: dir.path().to_path_buf(),
+                folder: "refused".into(),
+                name: Some("refused".into()),
+                seed: Some(1),
+                creative: false,
+                create: None,
+                rule_registry: game.common.level.rule_registry.clone(),
+            };
+            let mut prepared = game.prepare_world_and_rules(request).unwrap();
+            prepared.level.dimension = "test:missing".into();
+            prepared.level.world_spawn_dimension = Some(Dim::End.id().into());
+
+            let result = game.finish_open_world(lp, prepared);
+
+            let published = (Dim::all(), sunrise_world::level::sea_level_of(sentinel));
+            Dim::set_extra(std::iter::empty());
+            sunrise_world::level::set_sea_levels(Vec::new());
+            let Err(error) = result else {
+                panic!("the parked dimension was adopted");
+            };
+            assert!(error.to_string().contains("already open"), "{error}");
+            assert_eq!(published, (levels, 77));
+            assert_eq!(game.server.world_root, root);
+            assert_eq!(lp.common.pl.adv_unlocked, ["test:marker"]);
+            assert!(lp.common.pl.stats.loaded);
+            assert_eq!(game.server.session.0.locked(), locked);
+            assert_eq!(lp.common.lv.instance_id(), before);
+            assert!(sunrise_sim::save::SessionLock::acquire(dir.path()).is_ok());
+        });
+    });
+}
+
+#[test]
+#[ignore = "daily"]
 fn replace_world_commits_fresh_identity_before_dropping_a_panicking_old_world() {
     struct PanicOnDrop;
     impl Drop for PanicOnDrop {

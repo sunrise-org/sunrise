@@ -347,6 +347,7 @@ impl PreparedWorld {
         options: &Options,
         settings: &SimSettings,
         biomes: &WorldBiomeRegistry,
+        adopt: impl FnOnce(Dim) -> Result<()>,
     ) -> Result<PreparedTerrain> {
         let save_root = &self.save_root;
         let level = &mut self.level;
@@ -358,28 +359,25 @@ impl PreparedWorld {
                 sunrise_level::random_source::create().next_long()
             })?;
         }
-        growth_features::install_live_features(res, pack, options, &overrides);
-        let (shapes, configured_levels) = level_shapes(
-            &mut overrides,
-            &options.resources,
+        let mut planned = overrides.clone();
+        let (shapes, configured) = level_shapes(
+            &mut planned,
             level,
             #[cfg(test)]
             self.stem_order,
         );
+        // PrepareSpawnTask: resolve against this world's stems without adding a stem.
+        let dim_id = start_dimension(&configured, level);
+        // Nothing is published before the open level can take the world.
+        adopt(Dim::named(dim_id))?;
+        growth_features::install_live_features(res, pack, options, &overrides);
+        overrides = planned;
+        publish_level_shapes(&overrides, &options.resources, &shapes);
+        let configured_levels: Vec<Dim> = configured.into_iter().map(Dim::from_id).collect();
         // The bounded registry-loader leaf slice: fail world preparation before streaming,
         // rather than letting the flat-generator fallback swallow a selected pack's codec error.
         overrides.validate_fill_layers(pack.assets.registry)?;
-        // PrepareSpawnTask: resolve the player's dimension against this world's stems,
-        // without changing the saved position or adding a stem for the player.
-        let dim = configured_levels
-            .iter()
-            .find(|dim| dim.id() == level.dimension)
-            .or_else(|| {
-                let spawn = level.world_spawn_dimension.as_deref()?;
-                configured_levels.iter().find(|dim| dim.id() == spawn)
-            })
-            .copied()
-            .unwrap_or(Dim::Overworld);
+        let dim = Dim::from_id(dim_id);
         level.dimension = dim.id().to_owned();
         let shape = shapes.get(dim.id());
         let streaming_step = startup::step("world.make_streaming");
@@ -531,12 +529,20 @@ pub fn worldgen_overrides_in_world(
     worldgen_overrides_of(&stack.data_packs(Vec::new()), &conditions)
 }
 
+/// Start dimension: saved, then world spawn, then Overworld; reads no published table.
+fn start_dimension(configured: &[&'static str], level: &Level) -> &'static str {
+    let configured_as = |id: &str| configured.iter().copied().find(|level| *level == id);
+    configured_as(&level.dimension)
+        .or_else(|| configured_as(level.world_spawn_dimension.as_deref()?))
+        .unwrap_or(Dim::Overworld.id())
+}
+
+/// The levels this world configures and their shapes; nothing is published.
 fn level_shapes(
     overrides: &mut sunrise_world::worldgen::overrides::WorldgenOverrides,
-    resources: &std::path::Path,
     level: &Level,
     #[cfg(test)] stem_order: Option<&[&str]>,
-) -> (sunrise_level::chunk::LevelShapes, Vec<Dim>) {
+) -> (sunrise_level::chunk::LevelShapes, Vec<&'static str>) {
     if let Some(generator) = &level.generator {
         generator.merge_dimensions(overrides);
     } else {
@@ -558,13 +564,22 @@ fn level_shapes(
     };
     #[cfg(not(test))]
     let (shapes, stems) = shapes_of(overrides, stems);
+    (shapes, stems)
+}
+
+/// Publishes the dimension types, extra levels and sea levels of the configured levels.
+fn publish_level_shapes(
+    overrides: &sunrise_world::worldgen::overrides::WorldgenOverrides,
+    resources: &std::path::Path,
+    shapes: &sunrise_level::chunk::LevelShapes,
+) {
+    set_level_types(overrides, shapes);
     Dim::set_extra(shapes.extra.iter().map(|level| level.id));
     set_level_sea_levels(
         overrides,
         sunrise_world::worldgen::overrides::mod_dimensions(),
         resources,
     );
-    (shapes, stems.into_iter().map(Dim::from_id).collect())
 }
 
 /// `FlatLevelSource.getSeaLevel` for a flat stem: -63, unless the mod that
@@ -711,7 +726,6 @@ fn shapes_of<'a>(
         }
     }
     shapes.extra = sunrise_level::chunk::ExtraLevels::new(extra);
-    set_level_types(overrides, &shapes);
     (shapes, configured)
 }
 
