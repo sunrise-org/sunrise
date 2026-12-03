@@ -6,8 +6,8 @@ use sunrise_items::{equipment::Equipment, items::ItemStack};
 pub use sunrise_sim::lan::PlayerKey;
 use sunrise_sim::lan::{
     ActorIdentity, BodyCell, BodyParts, BodyPartsRef, BodyRef, Bodyless, ENDER_SLOTS, GuestLink,
-    INVENTORY_SLOTS, ItemsMut, ItemsRef, PlayerBodies, PlayerParts, PlayerPartsRef, PlayerRecords,
-    PlayerSlab, SlabFull,
+    INVENTORY_SLOTS, ItemsMut, ItemsRef, PlayerBodies, PlayerParts, PlayerPartsRef, PlayerProgress,
+    PlayerRecords, PlayerSlab, ProgressParts, ProgressPartsRef, SlabFull,
 };
 
 /// A player's two boxes: in its slot between actions, in the turn while it acts.
@@ -47,6 +47,109 @@ impl PlayerRecord {
     pub fn both(&mut self) -> (PlayerParts<'_>, BodyParts<'_>) {
         turn_both(&mut self.common, &mut self.server)
     }
+
+    pub fn progress_parts(&mut self) -> ProgressParts<'_> {
+        turn_progress_parts(&mut self.common, &mut self.server)
+    }
+
+    pub fn progress_view(&self) -> ProgressPartsRef<'_> {
+        turn_progress_view(&self.common, &self.server)
+    }
+
+    pub fn all(&mut self) -> (PlayerParts<'_>, BodyParts<'_>, ProgressParts<'_>) {
+        turn_all(&mut self.common, &mut self.server)
+    }
+
+    pub fn all_view(&self) -> (PlayerPartsRef<'_>, BodyPartsRef<'_>, ProgressPartsRef<'_>) {
+        turn_all_view(&self.common, &self.server)
+    }
+}
+
+/// A player's progression out of its two boxes, wherever they are.
+pub fn turn_progress_parts<'a>(
+    common: &'a mut CommonPlayer,
+    server: &'a mut ServerPlayer,
+) -> ProgressParts<'a> {
+    ProgressParts {
+        experience: &mut common.experience,
+        score: &mut common.player_score,
+        effects: &mut common.potion_effects,
+        advancements: &mut common.adv_progress,
+        advancements_changed: &mut common.adv_changed,
+        recipes_unlocked: &mut common.adv_unlocked,
+        data: &mut server.data,
+    }
+}
+
+pub fn turn_progress_view<'a>(
+    common: &'a CommonPlayer,
+    server: &'a ServerPlayer,
+) -> ProgressPartsRef<'a> {
+    ProgressPartsRef {
+        experience: common.experience,
+        score: common.player_score,
+        effects: &common.potion_effects,
+        advancements: &common.adv_progress,
+        advancements_changed: &common.adv_changed,
+        recipes_unlocked: &common.adv_unlocked,
+        data: &server.data,
+    }
+}
+
+/// A player's item, body and progression state at once, from disjoint fields of its two boxes.
+pub fn turn_all<'a>(
+    common: &'a mut CommonPlayer,
+    server: &'a mut ServerPlayer,
+) -> (PlayerParts<'a>, BodyParts<'a>, ProgressParts<'a>) {
+    let items = PlayerParts {
+        items: ItemsMut {
+            inventory: &mut common.inventory,
+            armor: &mut common.armor,
+            offhand: &mut common.offhand,
+            equipment: &mut common.equipment,
+            carried: &mut common.carried,
+        },
+        selected: &mut common.selected,
+        craft2: &mut server.craft2,
+        craft2_result: &mut server.craft2_result,
+        inactive_inventory_carried: &mut server.inactive_inventory_carried,
+        ender: &mut server.ender_items,
+    };
+    let body = BodyParts {
+        body: BodyCell::new(
+            &mut common.player,
+            &mut server.bodyless,
+            &mut server.food_heard,
+        ),
+        yaw: &mut common.yaw,
+        pitch: &mut common.pitch,
+        vehicle: &mut common.riding,
+        known_movement: &mut server.known_movement,
+        presence: &mut server.presence,
+        carry: &mut server.carry,
+        death: &mut server.death,
+    };
+    let progress = ProgressParts {
+        experience: &mut common.experience,
+        score: &mut common.player_score,
+        effects: &mut common.potion_effects,
+        advancements: &mut common.adv_progress,
+        advancements_changed: &mut common.adv_changed,
+        recipes_unlocked: &mut common.adv_unlocked,
+        data: &mut server.data,
+    };
+    (items, body, progress)
+}
+
+pub fn turn_all_view<'a>(
+    common: &'a CommonPlayer,
+    server: &'a ServerPlayer,
+) -> (PlayerPartsRef<'a>, BodyPartsRef<'a>, ProgressPartsRef<'a>) {
+    (
+        turn_view(common, server),
+        turn_body_view(common, server),
+        turn_progress_view(common, server),
+    )
 }
 
 /// A player's body state out of its two boxes, wherever they are.
@@ -969,6 +1072,30 @@ impl PlayerBodies for Players {
     }
 }
 
+impl PlayerProgress for Players {
+    fn progress_parts(&mut self, key: PlayerKey) -> Option<ProgressParts<'_>> {
+        self.get_mut(key).map(PlayerRecord::progress_parts)
+    }
+
+    fn progress_view(&self, key: PlayerKey) -> Option<ProgressPartsRef<'_>> {
+        self.get(key).map(PlayerRecord::progress_view)
+    }
+
+    fn all(
+        &mut self,
+        key: PlayerKey,
+    ) -> Option<(PlayerParts<'_>, BodyParts<'_>, ProgressParts<'_>)> {
+        self.get_mut(key).map(PlayerRecord::all)
+    }
+
+    fn all_view(
+        &self,
+        key: PlayerKey,
+    ) -> Option<(PlayerPartsRef<'_>, BodyPartsRef<'_>, ProgressPartsRef<'_>)> {
+        self.get(key).map(PlayerRecord::all_view)
+    }
+}
+
 /// Every record, the acting one through the turn boxes.
 pub struct ServerPlayers<'a> {
     players: &'a mut Players,
@@ -1053,6 +1180,46 @@ impl PlayerBodies for ServerPlayers<'_> {
     }
 }
 
+impl PlayerProgress for ServerPlayers<'_> {
+    fn progress_parts(&mut self, key: PlayerKey) -> Option<ProgressParts<'_>> {
+        match &mut self.actor {
+            Some((actor, common, server)) if *actor == key => {
+                Some(turn_progress_parts(common, server))
+            }
+            _ => self.players.progress_parts(key),
+        }
+    }
+
+    fn progress_view(&self, key: PlayerKey) -> Option<ProgressPartsRef<'_>> {
+        match &self.actor {
+            Some((actor, common, server)) if *actor == key => {
+                Some(turn_progress_view(common, server))
+            }
+            _ => self.players.progress_view(key),
+        }
+    }
+
+    fn all(
+        &mut self,
+        key: PlayerKey,
+    ) -> Option<(PlayerParts<'_>, BodyParts<'_>, ProgressParts<'_>)> {
+        match &mut self.actor {
+            Some((actor, common, server)) if *actor == key => Some(turn_all(common, server)),
+            _ => self.players.all(key),
+        }
+    }
+
+    fn all_view(
+        &self,
+        key: PlayerKey,
+    ) -> Option<(PlayerPartsRef<'_>, BodyPartsRef<'_>, ProgressPartsRef<'_>)> {
+        match &self.actor {
+            Some((actor, common, server)) if *actor == key => Some(turn_all_view(common, server)),
+            _ => self.players.all_view(key),
+        }
+    }
+}
+
 /// Every record for reading, the acting one through the turn boxes; it lends no mutable parts.
 pub struct ServerPlayersRef<'a> {
     players: &'a Players,
@@ -1094,6 +1261,38 @@ impl PlayerBodies for ServerPlayersRef<'_> {
 
     fn both(&mut self, _key: PlayerKey) -> Option<(PlayerParts<'_>, BodyParts<'_>)> {
         None
+    }
+}
+
+impl PlayerProgress for ServerPlayersRef<'_> {
+    fn progress_parts(&mut self, _key: PlayerKey) -> Option<ProgressParts<'_>> {
+        None
+    }
+
+    fn progress_view(&self, key: PlayerKey) -> Option<ProgressPartsRef<'_>> {
+        match &self.actor {
+            Some((actor, common, server)) if *actor == key => {
+                Some(turn_progress_view(common, server))
+            }
+            _ => self.players.progress_view(key),
+        }
+    }
+
+    fn all(
+        &mut self,
+        _key: PlayerKey,
+    ) -> Option<(PlayerParts<'_>, BodyParts<'_>, ProgressParts<'_>)> {
+        None
+    }
+
+    fn all_view(
+        &self,
+        key: PlayerKey,
+    ) -> Option<(PlayerPartsRef<'_>, BodyPartsRef<'_>, ProgressPartsRef<'_>)> {
+        match &self.actor {
+            Some((actor, common, server)) if *actor == key => Some(turn_all_view(common, server)),
+            _ => self.players.all_view(key),
+        }
     }
 }
 

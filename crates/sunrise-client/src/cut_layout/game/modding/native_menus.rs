@@ -810,11 +810,12 @@ pub(crate) mod tests {
                 ] {
                     let mut reloaded = guest(conn);
                     let mut record = sunrise_gameplay::game::server_side::PlayerRecord::for_guest();
-                    let (parts, mut body) = record.both();
+                    let (parts, mut body, mut progress) = record.all();
                     assert!(sunrise_sim::lan::playerdata::load(
                         &mut reloaded,
                         parts,
                         &mut body,
+                        &mut progress,
                         world.path()
                     ));
                     assert_eq!(

@@ -34,7 +34,7 @@ use sunrise_protocol::{
         status,
     },
 };
-use sunrise_sim::lan::PlayerBodies;
+use sunrise_sim::lan::{PlayerBodies, PlayerProgress};
 use sunrise_world::registry::BlockStateId;
 #[path = "../../sunrise-core/src/prepared_test_root.rs"]
 mod prepared_test_root;
@@ -418,7 +418,8 @@ fn recipe_settings_packets_update_only_the_players_book_and_survive_save() {
         for flags in 0..4 {
             let open = flags & 1 != 0;
             let filtering = flags & 2 != 0;
-            let before = s.hub.guests[0].recipe_book.clone();
+            let key = s.hub.guests[0].player;
+            let before = s.slab.record(key).unwrap().data.recipe_book.clone();
             // Vanilla's wire payload: RecipeBookType VarInt, open, filtering.
             let packet = S::decode(
                 sunrise_protocol::ids::play::serverbound::RECIPE_BOOK_CHANGE_SETTINGS,
@@ -431,7 +432,7 @@ fn recipe_settings_packets_update_only_the_players_book_and_survive_save() {
                 .unwrap()
                 .push_back(InboxItem::Packet(packet, None));
             s.tick(&[]);
-            let settings = &s.hub.guests[0].recipe_book;
+            let settings = &s.slab.record(key).unwrap().data.recipe_book;
             for i in 0..4 {
                 assert_eq!(
                     settings.open[i],
@@ -452,13 +453,8 @@ fn recipe_settings_packets_update_only_the_players_book_and_survive_save() {
             }
             let mut saved = sunrise_client::save::Level::default();
             let guest = &s.hub.guests[0];
-            sunrise_client::lan::playerdata::store(
-                guest,
-                s.slab.record(guest.player).unwrap().view(),
-                s.slab.record(guest.player).unwrap().body_view(),
-                &mut saved,
-                None,
-            );
+            let (player, body, progress) = s.slab.all_view(guest.player).unwrap();
+            sunrise_client::lan::playerdata::store(guest, player, body, progress, &mut saved, None);
             let mut reopened = sunrise_client::save::Level::default();
             reopened.read_player(&saved.player_tag(&Default::default()));
             assert_eq!(reopened.recipe_book.open, settings.open);

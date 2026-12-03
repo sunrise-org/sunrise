@@ -1139,6 +1139,7 @@ mod tests {
             row: &guest,
             player: record.view(),
             body: record.body_view(),
+            progress: record.progress_view(),
         };
         assert_eq!(read.projected_position(), Vec3::new(11.0, 64.0, -12.0));
         assert_eq!(read.projected_rotation(), Some([170.0, 15.0]));

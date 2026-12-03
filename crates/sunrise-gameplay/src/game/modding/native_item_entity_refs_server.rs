@@ -778,7 +778,6 @@ mod tests {
                 let (dead, living) = (game.player(lp, 12).unwrap(), game.player(lp, 13).unwrap());
                 let held = |game: &crate::game::ServerGame<'_>, conn: u32| {
                     let host = game.server.lan.as_ref().unwrap();
-                    let guest = host.hub.guest(conn).unwrap();
                     let record = game.server.players.by_conn(host, conn).unwrap();
                     (
                         record
@@ -788,7 +787,7 @@ mod tests {
                             .flatten()
                             .map(|s| s.count)
                             .sum::<u32>(),
-                        guest.xp_total,
+                        record.common.experience.total,
                     )
                 };
                 game.spawn_item(

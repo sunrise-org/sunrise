@@ -308,13 +308,15 @@ fn an_inventory_part_that_places_nothing_refuses_the_2x2_grid_a_recipe() {
                 .update(0, |guest| {
                     guest.dimension = "minecraft:overworld".into();
                     guest.loaded = true;
-                    guest
-                        .recipe_book
-                        .add_recipes(&index, &["minecraft:oak_planks".to_owned()]);
                 });
             let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
-            game.server.players.get_mut(key).unwrap().common.inventory[0] =
-                stack("minecraft:oak_log", 3);
+            let record = game.server.players.get_mut(key).unwrap();
+            record
+                .server
+                .data
+                .recipe_book
+                .add_recipes(&index, &["minecraft:oak_planks".to_owned()]);
+            record.common.inventory[0] = stack("minecraft:oak_log", 3);
             game.lan_guest_packet(
                 lp,
                 12,

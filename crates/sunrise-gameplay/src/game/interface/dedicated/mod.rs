@@ -1680,13 +1680,18 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
+        use sunrise_sim::lan::PlayerProgress as _;
+        let players = &self.server.players;
         let idle: Vec<u32> = host
             .hub
             .guests
             .iter()
             .filter(|g| {
                 let idle_ticks = host.hub.ticks.saturating_sub(g.last_action_tick);
-                g.participates_online() && idles_out(idle_ticks, minutes, g.won_game)
+                let Some(progress) = players.progress_view(g.player) else {
+                    return false;
+                };
+                g.participates_online() && idles_out(idle_ticks, minutes, progress.data.won_game)
             })
             .map(|g| g.conn)
             .collect();
@@ -2286,7 +2291,12 @@ impl crate::game::ServerGame<'_> {
         // next tick is the first to count it down. A player's own
         // commands sync theirs the same way (`run_guest_command`).
         if let Some(h) = self.server.lan.as_mut() {
-            h.hub.sync_all_effects();
+            let players = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            h.hub.sync_all_effects(&players);
         }
     }
 

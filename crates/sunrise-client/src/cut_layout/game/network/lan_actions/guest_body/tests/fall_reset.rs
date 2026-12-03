@@ -74,7 +74,7 @@ pub(crate) fn fall(
     let guest = read(g);
     let done = CRITERIA.map(|name| {
         let i = g.adv.tree.find_id(&format!("fall:{name}")).unwrap();
-        guest.advancements.done(&g.adv.tree.list[i])
+        guest.progress.advancements.done(&g.adv.tree.list[i])
     });
     (
         guest.body.body.motion().unwrap().fall_distance,
@@ -257,7 +257,10 @@ pub(crate) fn lethal_landing(totem: bool) {
         } else {
             assert!(guest.body.death.dead);
             assert_eq!(guest.body.body.position()[1], 100.0);
-            assert_eq!(guest.last_death.as_ref().unwrap().1, [12, 100, 12]);
+            assert_eq!(
+                guest.progress.data.last_death.as_ref().unwrap().1,
+                [12, 100, 12]
+            );
             let drop = lp
                 .common
                 .lv

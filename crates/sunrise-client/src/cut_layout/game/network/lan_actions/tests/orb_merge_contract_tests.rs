@@ -211,7 +211,15 @@ fn a_resident_merge_of_three_times_two_and_five_saves_and_pays_eleven() {
                 assert_eq!((back[0].value, back[0].count), (11, 1));
                 game.guest_orbs(lp, 0);
                 assert!(lp.common.lv.entities.orbs.is_empty());
-                paid = game.server.lan.as_ref().unwrap().hub.guests[0].xp_total;
+                let host = game.server.lan.as_ref().unwrap();
+                paid = game
+                    .server
+                    .players
+                    .get(host.hub.guests[0].player)
+                    .unwrap()
+                    .common
+                    .experience
+                    .total;
             });
         });
     });
@@ -240,7 +248,15 @@ fn a_spawning_merge_of_three_times_two_and_five_saves_and_pays_eleven() {
                 assert_eq!((back[0].value, back[0].count), (11, 1));
                 game.guest_orbs(lp, 0);
                 assert!(lp.common.lv.entities.orbs.is_empty());
-                paid = game.server.lan.as_ref().unwrap().hub.guests[0].xp_total;
+                let host = game.server.lan.as_ref().unwrap();
+                paid = game
+                    .server
+                    .players
+                    .get(host.hub.guests[0].player)
+                    .unwrap()
+                    .common
+                    .experience
+                    .total;
             });
         });
     });

@@ -56,7 +56,7 @@ use sunrise_protocol::packets::play::{self, Clientbound as C};
 #[allow(unused_imports)]
 use sunrise_sim::{
     lan::{
-        BodyParts, Bodyless, GuestRead, PlayerParts, abilities::PlayerAbilities,
+        BodyParts, Bodyless, GuestRead, PlayerParts, ProgressParts, abilities::PlayerAbilities,
         data::component_nbt, guest::Guest,
     },
     motion::PlayerMotion,
@@ -516,7 +516,7 @@ impl PlayerRead<'_> {
     pub(in crate::game) fn last_death(&self) -> Option<&(String, [i32; 3])> {
         match self {
             Self::Acting { last_death, .. } => *last_death,
-            Self::Guest(guest) => guest.last_death.as_ref(),
+            Self::Guest(guest) => guest.progress.data.last_death.as_ref(),
         }
     }
 
@@ -890,7 +890,13 @@ impl ScopedPlayerState {
         })
     }
 
-    pub fn swap(&mut self, guest: &mut Guest, player: PlayerParts<'_>, mut body: BodyParts<'_>) {
+    pub fn swap(
+        &mut self,
+        guest: &mut Guest,
+        player: PlayerParts<'_>,
+        mut body: BodyParts<'_>,
+        progress: ProgressParts<'_>,
+    ) {
         body.body.swap_raw(&mut self.motion, &mut self.bodyless);
         std::mem::swap(&mut self.yaw, body.yaw);
         std::mem::swap(&mut self.pitch, body.pitch);
@@ -905,7 +911,7 @@ impl ScopedPlayerState {
         std::mem::swap(&mut self.offhand, player.items.offhand);
         std::mem::swap(&mut self.carried, player.items.carried);
         std::mem::swap(&mut self.equipment, player.items.equipment);
-        std::mem::swap(&mut self.effects, &mut guest.effects);
+        std::mem::swap(&mut self.effects, progress.effects);
     }
 }
 
@@ -1193,6 +1199,7 @@ pub mod tests {
             row: &guest,
             player: record.view(),
             body: record.body_view(),
+            progress: record.progress_view(),
         });
         assert_eq!(read.mode(), Some(0));
         assert_eq!(
@@ -1221,6 +1228,7 @@ pub mod tests {
             row: &guest,
             player: record.view(),
             body: record.body_view(),
+            progress: record.progress_view(),
         });
         assert_eq!(read.mode(), Some(1));
         assert_eq!(
@@ -1243,6 +1251,7 @@ pub mod tests {
             row: &guest,
             player: record.view(),
             body: record.body_view(),
+            progress: record.progress_view(),
         })
         .abilities()
         .unwrap();

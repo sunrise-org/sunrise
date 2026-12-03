@@ -6,7 +6,7 @@
 //! game thread inside the tick, only when the world is open to the network.
 use super::{
     ActorIdentity, BodyPartsRef, GuestRead, Lan, NetEvent, PlayerBodies, PlayerPartsRef,
-    PlayerRecords, PlayerSlab,
+    PlayerProgress, PlayerRecords, PlayerSlab, ProgressParts, ProgressPartsRef,
     bodies::{BodyPose, BodyResolution},
     chunk_watch::{ChunkWatchKind, ChunkWatchLog},
     chunks::ChunkEncoder,
@@ -1159,7 +1159,7 @@ impl Hub {
     pub fn guest_read<'a>(
         &'a self,
         conn: u32,
-        players: &'a impl PlayerBodies,
+        players: &'a impl PlayerProgress,
     ) -> Option<GuestRead<'a>> {
         GuestRead::of(self.guest(conn)?, players)
     }
@@ -1167,6 +1167,13 @@ impl Hub {
     /// The body of guest `i`, as its record holds it.
     fn body_of<'a>(&self, i: usize, players: &'a impl PlayerBodies) -> BodyPartsRef<'a> {
         players.body_view(self.guests[i].player).expect(NO_RECORD)
+    }
+
+    /// The progression of guest `i`, as its record holds it.
+    fn progress_of<'a>(&self, i: usize, players: &'a impl PlayerProgress) -> ProgressPartsRef<'a> {
+        players
+            .progress_view(self.guests[i].player)
+            .expect(NO_RECORD)
     }
 
     /// The network id of a name in a built-in or synchronized registry.
@@ -1718,7 +1725,7 @@ impl Hub {
         &mut self,
         conn: u32,
         ctx: &TickCtx,
-        players: &mut impl PlayerBodies,
+        players: &mut impl PlayerProgress,
     ) -> Option<usize> {
         let i = self.guests.connection_index(conn)?;
         if !self.guests[i].participates_online() {
@@ -1747,7 +1754,7 @@ impl Hub {
             reduced_debug_info: self.reduced_debug_info,
             show_death_screen: !self.immediate_respawn,
             limited_crafting: self.limited_crafting,
-            spawn: self.spawn_info(i, 0, ctx.sea_level),
+            spawn: self.spawn_info(i, 0, ctx.sea_level, &*players),
             // MinecraftServer.usesAuthentication, enforceSecureProfile.
             online_mode: self.lan.shared.config.online.is_some(),
             enforces_secure_chat: self.enforces_secure_chat(),
@@ -1783,10 +1790,15 @@ impl Hub {
     }
 
     /// The rest of PlayerList.placeNewPlayer, after the player's command tree.
-    pub fn finish_player_join(&mut self, i: usize, ctx: &TickCtx, players: &mut impl PlayerBodies) {
+    pub fn finish_player_join(
+        &mut self,
+        i: usize,
+        ctx: &TickCtx,
+        players: &mut impl PlayerProgress,
+    ) {
         let g = &self.guests[i];
         let (conn, name, uuid, mode, held) = (g.conn, g.name.clone(), g.uuid, g.game_mode, g.held);
-        self.send_initial_recipe_book(i);
+        self.send_initial_recipe_book(i, &*players);
         // PlayerList.placeNewPlayer broadcasts the join line before
         // players.add: the others read it, the newcomer doesn't (nor those
         // a native mod hides it from). A held player is not announced, and
@@ -1881,9 +1893,9 @@ impl Hub {
             g.level_entered = self.ticks;
             g.last_reported = (body.body.position(), [body.yaw, body.pitch]);
         });
-        self.send_active_effects(i);
+        self.send_active_effects(i, &*players);
         // ServerPlayer.sendPostEffects and initInventoryMenu.
-        self.send_post_effects(i);
+        self.send_post_effects(i, &*players);
         self.send_inventory(i, players);
     }
 
@@ -1899,7 +1911,7 @@ impl Hub {
         &mut self,
         i: usize,
         level: Option<LevelNow<'_>>,
-        players: &mut impl PlayerBodies,
+        players: &mut impl PlayerProgress,
     ) -> bool {
         let (mode, conn, uuid) = {
             let g = &self.guests[i];
@@ -1909,9 +1921,10 @@ impl Hub {
         // `send_active_effects` only adds, and the client would go on predicting with them.
         let gone: Vec<&'static str> = {
             let g = &self.guests[i];
+            let effects = self.progress_of(i, &*players).effects;
             g.sent_effects
                 .iter()
-                .filter(|s| !g.effects.list.iter().any(|e| e.id == s.id))
+                .filter(|s| !effects.list.iter().any(|e| e.id == s.id))
                 .map(|s| s.id)
                 .collect()
         };
@@ -1963,11 +1976,11 @@ impl Hub {
             slot: players.view(g.player).expect(NO_RECORD).selected as i32,
         }));
         self.resend_teleport(i, None, players);
-        self.send_active_effects(i);
+        self.send_active_effects(i, &*players);
         self.send_inventory(i, players);
         // The login sent the book of this server's file; the import may have brought another
         // (`ServerRecipeBook.sendInitialRecipeBook` replaces what the client has).
-        self.send_initial_recipe_book(i);
+        self.send_initial_recipe_book(i, &*players);
         let permission = self.guests[i].permission;
         let entries: Vec<_> = self
             .guests
@@ -2100,25 +2113,30 @@ impl Hub {
     }
 
     /// `ServerPlayer.sendPostEffects`: the player's `/posteffect` chains.
-    pub fn send_post_effects(&mut self, i: usize) {
+    pub fn send_post_effects(&mut self, i: usize, players: &impl PlayerProgress) {
+        let effects = self.progress_of(i, players).data.post_effects.clone();
         self.guests.update(i, |g| {
             g.post_effects_dirty = false;
-            let effects = g.post_effects.clone();
             g.send(&C::PostEffects(play::PostEffects { effects }));
         })
     }
 
-    /// ClientboundUpdateMobEffectPacket for one of the guest's effects.
-    fn send_effect(&mut self, i: usize, e: &EffectInstance, blend: bool) -> Option<SentEffect> {
+    /// ClientboundUpdateMobEffectPacket for one of the guest's effects, told at `tick_count`.
+    fn send_effect(
+        &mut self,
+        i: usize,
+        e: &EffectInstance,
+        blend: bool,
+        tick_count: i32,
+    ) -> Option<SentEffect> {
         self.send_entity_effect(i, self.guests[i].entity_id, e, blend)?;
         let flags = PlayerEffects::flags(e);
-        let g = &self.guests[i];
         Some(SentEffect {
             id: e.id,
             amplifier: e.amplifier,
             flags,
             duration: e.duration,
-            tick_count: g.effects.tick_count,
+            tick_count,
         })
     }
 
@@ -2147,11 +2165,13 @@ impl Hub {
 
     /// PlayerList.sendActivePlayerEffects: every effect, unblended, when the
     /// player is placed (or respawns).
-    pub fn send_active_effects(&mut self, i: usize) {
-        let effects = self.guests[i].effects.list.clone();
+    pub fn send_active_effects(&mut self, i: usize, players: &impl PlayerProgress) {
+        let held = self.progress_of(i, players).effects;
+        let tick_count = held.tick_count;
+        let effects = held.list.clone();
         let sent = effects
             .iter()
-            .filter_map(|e| self.send_effect(i, e, false))
+            .filter_map(|e| self.send_effect(i, e, false, tick_count))
             .collect();
         {
             let value = sent;
@@ -2166,22 +2186,26 @@ impl Hub {
     /// `sync_effects` for every player at once: what a command changed
     /// leaves with its feedback (ServerPlayer.onEffectAdded sends at once),
     /// not after the tick's countdown.
-    pub fn sync_all_effects(&mut self) {
+    pub fn sync_all_effects(&mut self, players: &impl PlayerProgress) {
         for i in 0..self.guests.len() {
             if self.guests[i].placed {
-                self.sync_effects(i);
+                self.sync_effects(i, players);
             }
         }
     }
-    fn sync_effects(&mut self, i: usize) {
+    fn sync_effects(&mut self, i: usize, players: &impl PlayerProgress) {
+        let Some(progress) = players.progress_view(self.guests[i].player) else {
+            return;
+        };
+        let effects = progress.effects;
         let g = &self.guests[i];
-        if g.effects.list.is_empty() && g.sent_effects.is_empty() {
+        if effects.list.is_empty() && g.sent_effects.is_empty() {
             return;
         }
-        let now = g.effects.tick_count;
-        let mut sent = Vec::with_capacity(g.effects.list.len());
+        let now = effects.tick_count;
+        let mut sent = Vec::with_capacity(effects.list.len());
         let mut changes = Vec::new();
-        for e in &g.effects.list {
+        for e in &effects.list {
             match g.sent_effects.iter().find(|s| s.id == e.id) {
                 None => changes.push((e.clone(), true)),
                 Some(s) => {
@@ -2207,7 +2231,7 @@ impl Hub {
         let removed: Vec<&'static str> = g
             .sent_effects
             .iter()
-            .filter(|s| g.effects.get(s.id).is_none())
+            .filter(|s| effects.get(s.id).is_none())
             .map(|s| s.id)
             .collect();
         for id in removed {
@@ -2224,7 +2248,7 @@ impl Hub {
             }));
         }
         for (e, added) in changes {
-            sent.extend(self.send_effect(i, &e, added));
+            sent.extend(self.send_effect(i, &e, added, now));
         }
         {
             let value = sent;
@@ -2915,13 +2939,18 @@ impl Hub {
     /// (`modified`) what the mods made of them. The game asks the mods when
     /// the effects change; until it has, the last answer goes out (nothing
     /// before the first), as vanilla's synched data keeps its last value.
-    pub fn player_effect_meta(&self, g: &Guest, modified: bool) -> Vec<(u8, i32, Value)> {
+    pub fn player_effect_meta(
+        &self,
+        _g: &Guest,
+        progress: ProgressPartsRef<'_>,
+        modified: bool,
+    ) -> Vec<(u8, i32, Value)> {
         if modified {
-            (g.modified_effect_particles.as_ref())
+            (progress.data.modified_effect_particles.as_ref())
                 .map(|m| m.meta.clone())
                 .unwrap_or_default()
         } else {
-            self.effect_meta(g.effects.list.iter().map(EffectInstance::shown))
+            self.effect_meta(progress.effects.list.iter().map(EffectInstance::shown))
         }
     }
 
@@ -3070,7 +3099,7 @@ impl Hub {
         entity_attachments: Option<
             &crate::fast_hash::FxHashMap<u32, sunrise_mod_runtime::attachments::Attachments>,
         >,
-        players: &impl PlayerBodies,
+        players: &impl PlayerProgress,
     ) {
         let prepare_span = crate::spans::guard("lan_track_prepare");
         let mut all: Vec<EntityState> = Vec::with_capacity(ctx.entities.len() + self.guests.len());
@@ -3088,6 +3117,7 @@ impl Hub {
                 let equipment = self.guest_equipment(i, players);
                 let g = &self.guests[i];
                 let body = self.body_of(i, players);
+                let progress = self.progress_of(i, players);
                 let motion = body.body.motion();
                 let mut state = self.player_state(
                     g.entity_id,
@@ -3096,7 +3126,7 @@ impl Hub {
                     (body.yaw, body.pitch, body.presence.head_yaw),
                     body.body.on_ground(),
                     (body.presence.sneaking, body.body.sprinting(), g.sleeping),
-                    guest_body(g, body),
+                    guest_body(g, body, progress),
                     body.presence.living_flags,
                     g.bed,
                     &g.info,
@@ -3105,7 +3135,7 @@ impl Hub {
                     motion
                         .map(|m| super::attributes::syncable(&m.attributes))
                         .unwrap_or_default(),
-                    self.player_effect_meta(g, modified_particles),
+                    self.player_effect_meta(g, progress, modified_particles),
                 );
                 state.velocity =
                     motion.map_or([0.0; 3], |m| [m.velocity.x, m.velocity.y, m.velocity.z]);
@@ -3288,7 +3318,7 @@ impl Hub {
     }
 
     /// ServerPlayer.doTick: health, food, experience and the inventory menu.
-    fn sync_player_state(&mut self, i: usize, players: &mut impl PlayerBodies) {
+    fn sync_player_state(&mut self, i: usize, players: &mut impl PlayerProgress) {
         // LivingEntity.startSleeping / stopSleeping: the pose and the bed go
         // to the player too (its client lies down in the bed from them).
         self.guests.update(i, |g| {
@@ -3323,7 +3353,8 @@ impl Hub {
         // go out on the next tick, after the first chunk batch (#5560). This
         // server's first batch waits for the player's chunks to be ready, so
         // they wait for it too: a slow load must not put them before it.
-        let mut body = players.body_parts(self.guests[i].player).expect(NO_RECORD);
+        let (_, mut body, progress) = players.all(self.guests[i].player).expect(NO_RECORD);
+        let progress = progress.as_ref();
         self.guests.update(i, |g| {
             let after_first_batch = g.unacknowledged > 0 || g.max_unacknowledged > 1;
             if let Some(m) = body
@@ -3364,7 +3395,7 @@ impl Hub {
                     }));
                 }
             }
-            g.sync_score();
+            g.sync_score(progress.score);
             // ServerEntity.sendDirtyEntityData: the shared flags go to the player
             // too, so the sprint a hit stops (Player.causeExtraKnockback) stops
             // on its client.
@@ -3372,7 +3403,7 @@ impl Hub {
             let shared = shared_flags(
                 view.presence.sneaking,
                 view.body.sprinting(),
-                &guest_body(g, view),
+                &guest_body(g, view, progress),
             );
             if shared != g.sent_shared {
                 g.sent_shared = shared;
@@ -3433,10 +3464,11 @@ impl Hub {
                 g.sent_health = Some(health);
             }
         });
-        let xp = {
-            let g = &self.guests[i];
-            (g.xp_progress, g.xp_level, g.xp_total)
-        };
+        let xp = (
+            progress.experience.progress,
+            progress.experience.level,
+            progress.experience.total,
+        );
         if self.guests[i].sent_xp != Some(xp) {
             self.guests.update(i, |g| {
                 g.send(&C::SetExperience(play::SetExperience {
@@ -3478,9 +3510,10 @@ impl Hub {
 
     /// `ServerRecipeBook.sendInitialRecipeBook`: each book's open and
     /// filtering flags, then every known recipe.
-    fn send_initial_recipe_book(&self, i: usize) {
+    fn send_initial_recipe_book(&self, i: usize, players: &impl PlayerProgress) {
         let g = &self.guests[i];
-        for packet in initial_recipe_book_packets(&self.sync, &g.recipe_book) {
+        let book = &self.progress_of(i, players).data.recipe_book;
+        for packet in initial_recipe_book_packets(&self.sync, book) {
             g.send(&packet);
         }
     }
@@ -3488,7 +3521,11 @@ impl Hub {
     /// `PlayerList.reloadResources` (`/reload`): every player's advancements
     /// reload against the new data, then everyone gets the tags, and each
     /// player the recipes and their recipe book again.
-    pub fn reload_resources(&mut self, sync: Arc<SyncData>, owners: &mut AdvancementOwners<'_>) {
+    pub fn reload_resources(
+        &mut self,
+        sync: Arc<SyncData>,
+        owners: &mut AdvancementOwners<'_, impl PlayerProgress>,
+    ) {
         self.lan.shared.set_sync(sync.clone());
         self.sync = sync.clone();
         let now = std::time::SystemTime::now()
@@ -3501,13 +3538,12 @@ impl Hub {
             // PlayerAdvancements.reload: isFirstPacket again, the progress
             // read against the new tree; a player whose advancements were
             // never loaded does that on their first tick.
-            if !self.guests[i].advancements_loaded {
-                continue;
-            }
-            self.guests.update(i, |g| g.advancements_visible.clear());
-            let Some(state) = owners.state(&mut self.guests, i) else {
+            let Some(state) = owners.state(&self.guests, i) else {
                 continue;
             };
+            if !state.disk_loaded {
+                continue;
+            }
             state.changed.clear();
             if self.mods_loaded {
                 sync.advancements.prune_progress(state.progress);
@@ -3532,6 +3568,7 @@ impl Hub {
                     self.guests[i].send(&raw(ids::RECIPE_BOOK_ADD, add));
                 }
             }
+            self.guests.update(i, |g| g.advancements_visible.clear());
         }
         if self.mods_loaded {
             self.native_reload_pending = true;
@@ -3541,7 +3578,10 @@ impl Hub {
     }
 
     /// Finish a reload only after its tick grants and their hooks have run.
-    pub fn finish_reload_resources(&mut self, owners: &mut AdvancementOwners<'_>) {
+    pub fn finish_reload_resources(
+        &mut self,
+        owners: &mut AdvancementOwners<'_, impl PlayerProgress>,
+    ) {
         self.native_reload_pending = false;
         let sync = self.sync.clone();
         // broadcastAll(ClientboundUpdateTagsPacket), then synced data maps for negotiated peers.
@@ -3558,7 +3598,7 @@ impl Hub {
             if self.guests[i].brand == "sunrise" {
                 super::recipes::send_content(&self.guests[i]);
             }
-            if let Some(state) = owners.state(&mut self.guests, i) {
+            if let Some(state) = owners.state(&self.guests, i) {
                 let packets = initial_recipe_book_packets(&sync, state.book);
                 for packet in packets {
                     self.guests[i].send(&packet);
@@ -3580,11 +3620,11 @@ impl Hub {
     pub fn advancement_task_progress<R>(
         &mut self,
         task: &TickGrants,
-        owners: &mut AdvancementOwners<'_>,
+        owners: &mut AdvancementOwners<'_, impl PlayerProgress>,
         read: impl FnOnce(&crate::advancements::Progress) -> R,
     ) -> Option<R> {
         let i = self.advancement_task_guest(task)?;
-        let state = owners.state(&mut self.guests, i)?;
+        let state = owners.state(&self.guests, i)?;
         Some(read(state.progress))
     }
 
@@ -3593,10 +3633,10 @@ impl Hub {
         &mut self,
         task: &TickGrants,
         grant: &super::advancements::CriterionGrant,
-        owners: &mut AdvancementOwners<'_>,
+        owners: &mut AdvancementOwners<'_, impl PlayerProgress>,
     ) -> Option<bool> {
         let i = self.advancement_task_guest(task)?;
-        let state = owners.state(&mut self.guests, i)?;
+        let state = owners.state(&self.guests, i)?;
         task.sync
             .advancements
             .grant_tick(state.progress, grant, task.now_millis)
@@ -3608,12 +3648,12 @@ impl Hub {
         task: &TickGrants,
         grant: &super::advancements::CriterionGrant,
         was_done: bool,
-        owners: &mut AdvancementOwners<'_>,
+        owners: &mut AdvancementOwners<'_, impl PlayerProgress>,
     ) {
         let Some(i) = self.advancement_task_guest(task) else {
             return;
         };
-        let Some(state) = owners.state(&mut self.guests, i) else {
+        let Some(state) = owners.state(&self.guests, i) else {
             return;
         };
         if let Some(add) = task.sync.advancements.reward_tick(
@@ -3632,7 +3672,7 @@ impl Hub {
         &mut self,
         task: &TickGrants,
         fresh: &[super::advancements::CriterionGrant],
-        owners: &mut AdvancementOwners<'_>,
+        owners: &mut AdvancementOwners<'_, impl PlayerProgress>,
     ) {
         if !task.first_tick {
             return;
@@ -3640,7 +3680,7 @@ impl Hub {
         let Some(i) = self.advancement_task_guest(task) else {
             return;
         };
-        let Some(state) = owners.state(&mut self.guests, i) else {
+        let Some(state) = owners.state(&self.guests, i) else {
             return;
         };
         let mut unlocked = std::mem::take(state.unlocked);
@@ -3665,22 +3705,25 @@ impl Hub {
 
     /// `ServerPlayer.tick`: publish this player's initial or dirty progress,
     /// separately from the connection's health and experience packets.
-    pub fn flush_progress(&mut self, conn: u32) {
+    pub fn flush_progress(&mut self, conn: u32, players: &mut impl PlayerProgress) {
         if let Some(i) = self.guests.connection_index(conn)
             && self.here(&self.guests[i])
         {
-            self.sync_progress(i);
+            self.sync_progress(i, players);
         }
     }
 
-    fn sync_progress(&mut self, i: usize) {
+    fn sync_progress(&mut self, i: usize, players: &mut impl PlayerProgress) {
+        let Some(mut progress) = players.progress_parts(self.guests[i].player) else {
+            return;
+        };
         let g = &self.guests[i];
         if g.advancements_sent {
-            self.flush_advancements(i, true);
+            self.flush_advancements(i, &mut progress, true);
             return;
         }
-        if g.advancements_loaded {
-            self.flush_advancements(i, true);
+        if progress.data.disk_loaded {
+            self.flush_advancements(i, &mut progress, true);
             self.guests.update(i, |g| g.advancements_sent = true);
             return;
         }
@@ -3696,7 +3739,7 @@ impl Hub {
                 name: g.name.clone(),
                 now_millis: now,
                 first_tick: true,
-                grants: sync.advancements.tick_candidates(&g.advancements),
+                grants: sync.advancements.tick_candidates(progress.advancements),
                 sync,
             });
         } else {
@@ -3704,36 +3747,38 @@ impl Hub {
                 let first = sync.advancements.first_tick(
                     &sync,
                     now,
-                    &mut g.advancements,
-                    &mut g.recipe_book,
+                    progress.advancements,
+                    &mut progress.data.recipe_book,
                 );
                 if let Some(add) = first.recipe_book_add {
                     g.send(&raw(ids::RECIPE_BOOK_ADD, add));
                 }
                 // The game's TICK trigger may already have awarded these in
                 // this turn. Publish each recipe only once.
-                g.recipes_unlocked.retain(|id| !first.recipes.contains(id));
+                progress
+                    .recipes_unlocked
+                    .retain(|id| !first.recipes.contains(id));
                 g.send(&raw(ids::UPDATE_ADVANCEMENTS, first.update_advancements));
-                g.advancements_visible = sync.advancements.visibility(&g.advancements);
-                g.advancements_changed.clear();
+                g.advancements_visible = sync.advancements.visibility(progress.advancements);
+                progress.advancements_changed.clear();
                 g.advancements_sent = true;
             });
         }
     }
 
-    fn flush_advancements(&mut self, i: usize, show: bool) {
+    fn flush_advancements(&mut self, i: usize, progress: &mut ProgressParts<'_>, show: bool) {
         let sync = self.sync.clone();
         self.guests.update(i, |g| {
-            let mut unlocked = std::mem::take(&mut g.recipes_unlocked);
+            let mut unlocked = std::mem::take(&mut *progress.recipes_unlocked);
             // A recipe given and taken before this flush must not reappear.
-            unlocked.retain(|id| g.recipe_book.knows(id));
+            unlocked.retain(|id| progress.data.recipe_book.knows(id));
             if let Some(add) = sync.advancements.recipes_added(&unlocked, &sync) {
                 g.send(&raw(ids::RECIPE_BOOK_ADD, add));
             }
-            let changed = std::mem::take(&mut g.advancements_changed);
+            let changed = std::mem::take(&mut *progress.advancements_changed);
             if let Some(update) = sync.advancements.update(
                 &sync,
-                &g.advancements,
+                progress.advancements,
                 &mut g.advancements_visible,
                 &changed,
                 show,
@@ -3968,7 +4013,7 @@ fn ticking_state(rate: f32, frozen: bool) -> C {
 }
 
 /// What the others see of a guest's body, from its server-side state.
-pub fn guest_body(g: &Guest, body: BodyPartsRef<'_>) -> BodyFlags {
+pub fn guest_body(g: &Guest, body: BodyPartsRef<'_>, progress: ProgressPartsRef<'_>) -> BodyFlags {
     let m = body.body.motion();
     BodyFlags {
         gliding: body.body.fall_flying(),
@@ -3978,8 +4023,8 @@ pub fn guest_body(g: &Guest, body: BodyPartsRef<'_>) -> BodyFlags {
         spin_attack: m.is_some_and(|m| m.auto_spin_attack_ticks > 0),
         on_fire: m.is_some_and(crate::motion::PlayerMotion::is_on_fire),
         // ServerPlayer.updateInvisibilityStatus: a spectator is always invisible.
-        invisible: g.effects.get("invisibility").is_some() || g.spectator(),
-        glowing: g.effects.get("glowing").is_some(),
+        invisible: progress.effects.get("invisibility").is_some() || g.spectator(),
+        glowing: progress.effects.get("glowing").is_some(),
     }
 }
 
@@ -4854,7 +4899,7 @@ pub(super) mod tests {
                     .collect(),
             ),
         );
-        let (mut hub, rx, _slab) = hub_with_sync(sync);
+        let (mut hub, rx, mut slab) = hub_with_sync(sync);
         hub.rule_registry = Arc::new(crate::gamerules::RuleRegistry::vanilla());
         hub.guests.update(0, |g| g.permission = 2);
         hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
@@ -4967,7 +5012,7 @@ pub(super) mod tests {
                 .any(|n| n.name == "gamerule")
         );
         let registry = hub.rule_registry.clone();
-        hub.reload_resources(hub.sync.clone(), &mut Default::default());
+        hub.reload_resources(hub.sync.clone(), &mut AdvancementOwners::at_rest(&mut slab));
         assert!(Arc::ptr_eq(&registry, &hub.rule_registry));
     }
 
@@ -5099,7 +5144,7 @@ pub(super) mod tests {
         hub.mods_loaded = true;
         hub.sync_player_state(0, &mut slab);
         assert!(hub.native_advancement_grants.is_empty());
-        hub.flush_progress(1);
+        hub.flush_progress(1, &mut slab);
         let task = hub.native_advancement_grants.pop().unwrap();
         assert!(task.grants.is_empty());
         let before: Vec<_> = rx.try_iter().collect();
@@ -5109,7 +5154,7 @@ pub(super) mod tests {
                     == Some(ids::UPDATE_ADVANCEMENTS),
             _ => false,
         }));
-        hub.finish_native_first_tick(&task, &[], &mut AdvancementOwners::default());
+        hub.finish_native_first_tick(&task, &[], &mut AdvancementOwners::at_rest(&mut slab));
         let found = rx.try_iter().any(|out| match out {
             crate::lan::Out::Packet(body) => {
                 let mut reader = sunrise_protocol::buf::Reader::new(&body);
@@ -5119,7 +5164,7 @@ pub(super) mod tests {
             _ => false,
         });
         assert!(found, "the first packet resets the client's empty tree");
-        hub.flush_progress(1);
+        hub.flush_progress(1, &mut slab);
         assert!(
             hub.native_advancement_grants.is_empty(),
             "an empty tree publishes its initial snapshot only once"
@@ -5474,25 +5519,37 @@ pub(super) mod tests {
             open: true,
             filtering: true,
         };
-        hub.guests.update(0, |g| {
-            let book =
-                crate::recipe_book::placement_sync::ResourceId::try_from("test:cooking".to_owned())
-                    .unwrap();
-            g.recipe_book.custom.set(&book, flags);
-        });
+        let key = hub.guests[0].player;
+        let book =
+            crate::recipe_book::placement_sync::ResourceId::try_from("test:cooking".to_owned())
+                .unwrap();
+        slab.record_mut(key)
+            .unwrap()
+            .data
+            .recipe_book
+            .custom
+            .set(&book, flags);
         open(&mut hub);
         let change = hub.begin_level_change(0, [100.5, 49.0, 0.5], 0.0, None, 0, &ctx, &mut slab);
         hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
         hub.finish_level_change(0, change, false, &ctx, &mut slab);
         assert!(hub.guests[0].menu.is_none());
-        assert_eq!(hub.guests[0].recipe_book.custom.get("test:cooking"), flags);
+        let book_of = |slab: &crate::lan::TestSlab| {
+            slab.record(key)
+                .unwrap()
+                .data
+                .recipe_book
+                .custom
+                .get("test:cooking")
+        };
+        assert_eq!(book_of(&slab), flags);
         open(&mut hub);
         hub.remove_player_for_respawn(0, &mut slab);
         hub.begin_respawn(0, [0.5, 64.0, 0.5], None, false, &ctx, &mut slab);
         hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
         hub.finish_respawn(0, &mut slab);
         assert!(hub.guests[0].menu.is_none());
-        assert_eq!(hub.guests[0].recipe_book.custom.get("test:cooking"), flags);
+        assert_eq!(book_of(&slab), flags);
     }
 
     /// `PlayerList.sendAllPlayerInfo`: a respawn sends the replacement's held slot, which the
@@ -5824,7 +5881,7 @@ pub(super) mod tests {
             [5]
         );
         assert!(!hub.guests[0].equipment_cache.is_stale(1, None));
-        hub.reload_resources(hub.sync.clone(), &mut Default::default());
+        hub.reload_resources(hub.sync.clone(), &mut AdvancementOwners::at_rest(&mut slab));
         assert!(
             hub.guests[0]
                 .equipment_cache
@@ -6207,6 +6264,9 @@ pub(super) mod tests {
             hub.guests.update(0, |g| g.load_timeout = value);
         }
         let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
+        let key = hub.guests[0].player;
+        let kept =
+            |slab: &crate::lan::TestSlab| slab.record(key).unwrap().data.selected_tab.clone();
         let open = |tab: &str| {
             S::SeenAdvancements(play::SeenAdvancements {
                 action: 0,
@@ -6216,10 +6276,7 @@ pub(super) mod tests {
         // The root the client opens is the tab the server keeps now.
         tick_packet(&mut hub, &mut world, open("minecraft:root"), &mut slab);
         assert_eq!(sent_tabs(&rx), vec![Some("minecraft:root".to_owned())]);
-        assert_eq!(
-            hub.guests[0].selected_tab.as_deref(),
-            Some("minecraft:root")
-        );
+        assert_eq!(kept(&slab).as_deref(), Some("minecraft:root"));
         // Opening it again changes nothing, so nothing is sent.
         tick_packet(&mut hub, &mut world, open("minecraft:root"), &mut slab);
         assert!(
@@ -6229,7 +6286,7 @@ pub(super) mod tests {
         // A tab that is not a root takes the selection away, and the client is told so.
         tick_packet(&mut hub, &mut world, open("minecraft:task"), &mut slab);
         assert_eq!(sent_tabs(&rx), vec![None]);
-        assert_eq!(hub.guests[0].selected_tab, None);
+        assert_eq!(kept(&slab), None);
         // The root again, then an id the server has no advancement for: vanilla's
         // `ServerAdvancementManager.get` is null, `setSelectedTab` is not called, and the
         // tab stays.
@@ -6237,10 +6294,7 @@ pub(super) mod tests {
         assert_eq!(sent_tabs(&rx), vec![Some("minecraft:root".to_owned())]);
         tick_packet(&mut hub, &mut world, open("minecraft:nowhere"), &mut slab);
         assert!(sent_tabs(&rx).is_empty(), "an unknown id changes nothing");
-        assert_eq!(
-            hub.guests[0].selected_tab.as_deref(),
-            Some("minecraft:root")
-        );
+        assert_eq!(kept(&slab).as_deref(), Some("minecraft:root"));
         // The closed screen keeps the tab the server has.
         tick_packet(
             &mut hub,
@@ -6252,10 +6306,7 @@ pub(super) mod tests {
             &mut slab,
         );
         assert!(sent_tabs(&rx).is_empty(), "a closed screen keeps the tab");
-        assert_eq!(
-            hub.guests[0].selected_tab.as_deref(),
-            Some("minecraft:root")
-        );
+        assert_eq!(kept(&slab).as_deref(), Some("minecraft:root"));
         let _ = std::fs::remove_dir_all(&data);
     }
 
@@ -6509,27 +6560,29 @@ pub(super) mod tests {
     /// its command (`console_command`) for the same packet.
     #[test]
     fn an_effect_synced_after_its_command_is_sent_once_at_its_full_duration() {
-        let (mut hub, rx, _slab) = hub_with_a_guest();
-        hub.guests.update(0, |g| {
-            g.effects.add(EffectInstance::new("speed", 30 * 20, 1));
-        });
+        let (mut hub, rx, mut slab) = hub_with_a_guest();
+        let key = hub.guests[0].player;
+        slab.record_mut(key)
+            .unwrap()
+            .effects
+            .add(EffectInstance::new("speed", 30 * 20, 1));
         // The console's command, then its sync.
-        hub.sync_all_effects();
+        hub.sync_all_effects(&slab);
         // The next tick: the guests' effects count down (`tick_guests`), then
         // the hub syncs them (`tick_level`).
-        hub.guests.update(0, |g| g.effects.tick());
-        hub.sync_all_effects();
-        hub.guests.update(0, |g| g.effects.tick());
-        hub.sync_all_effects();
+        slab.record_mut(key).unwrap().effects.tick();
+        hub.sync_all_effects(&slab);
+        slab.record_mut(key).unwrap().effects.tick();
+        hub.sync_all_effects(&slab);
         assert_eq!(sent_durations(&rx), vec![600]);
         // Without the sync after the command, the first sync comes after the
         // tick has counted it down: what #7115's transcript shows.
-        let (mut late, rx, _slab) = hub_with_a_guest();
-        late.guests.update(0, |g| {
-            g.effects.add(EffectInstance::new("speed", 30 * 20, 1));
-        });
-        late.guests.update(0, |g| g.effects.tick());
-        late.sync_all_effects();
+        let (mut late, rx, mut late_slab) = hub_with_a_guest();
+        let late_key = late.guests[0].player;
+        let late_effects = &mut late_slab.record_mut(late_key).unwrap().effects;
+        late_effects.add(EffectInstance::new("speed", 30 * 20, 1));
+        late_effects.tick();
+        late.sync_all_effects(&late_slab);
         assert_eq!(sent_durations(&rx), vec![599]);
     }
 
@@ -8214,7 +8267,7 @@ pub(super) mod tests {
             streaming: None,
             ticking: None,
         };
-        assert_eq!(hub.spawn_info(0, 0, 63).previous_game_type, Some(2));
+        assert_eq!(hub.spawn_info(0, 0, 63, &slab).previous_game_type, Some(2));
         hub.set_dimension("minecraft:the_nether");
         let change = hub.begin_level_change(0, [10.5, 64.0, 10.5], 0.0, None, 0, &ctx, &mut slab);
         hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));

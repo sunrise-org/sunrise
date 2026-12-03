@@ -31,9 +31,10 @@ impl villager_brain::TradingPlayers for crate::game::server_side::ServerAtRef<'_
         let host = self.g.server.lan.as_ref()?;
         let (conn, screen) = self.g.lan_trade_screen(villager)?;
         let guest = host.hub.guest(conn)?;
+        let read = self.g.command_guest_read(self.lp, conn)?;
         Some(villager_brain::TradingPlayer {
             uuid: Some(sunrise_sim::lan::playerdata::uuid_ints(guest.uuid)),
-            hero: guest.effects.amplifier("hero_of_the_village"),
+            hero: read.progress.effects.amplifier("hero_of_the_village"),
             paying: screen.slots[..2].iter().any(Option::is_some),
         })
     }
@@ -885,6 +886,7 @@ impl ServerGame<'_> {
 use sunrise_gameplay_common::game::tables::GameItems as _;
 
 use sunrise_gameplay_common::game::GameGameExt1 as _;
+use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 
 use sunrise_gameplay_common::game::entity_sections::EntitySectionsGameExt1 as _;
 

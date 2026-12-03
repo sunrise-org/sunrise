@@ -1066,15 +1066,25 @@ fn another_guests_services_work_during_a_turn() {
             tree.by_id.insert("turns:probe".into(), 0);
             tree.by_trigger.insert("turns:probe".into(), vec![(0, 0)]);
             game.adv.tree = Arc::new(tree);
-            game.server
+            let keys: Vec<_> = game
+                .server
                 .lan
-                .as_mut()
+                .as_ref()
                 .unwrap()
                 .hub
                 .guests
-                .update_all(|guest| {
-                    guest.advancements_loaded = true;
-                });
+                .iter()
+                .map(|guest| guest.player)
+                .collect();
+            for key in keys {
+                game.server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .server
+                    .data
+                    .disk_loaded = true;
+            }
             let stone = ItemStack::new("minecraft:stone", 4);
             let stone_stack = sunrise_gameplay_common::game::api_values::test_snapshot(&stone);
             let a = NativeServerGameExt1::player(game, lp, 12).unwrap();
@@ -1165,16 +1175,19 @@ fn another_guests_services_work_during_a_turn() {
             })
             .unwrap();
             let host = game.server.lan.as_ref().unwrap();
+            let a = host.hub.guest(12).unwrap();
             assert!(
-                host.hub
-                    .guest(12)
+                game.server
+                    .players
+                    .get(a.player)
                     .unwrap()
-                    .advancements
+                    .common
+                    .adv_progress
                     .has("turns:probe", "seen")
             );
             let b = host.hub.guest(13).unwrap();
-            assert!(b.advancements.has("turns:probe", "seen"));
             let record = game.server.players.get(b.player).unwrap();
+            assert!(record.common.adv_progress.has("turns:probe", "seen"));
             assert_eq!(record.server.ender_items[0], Some(stone));
             assert_eq!(
                 record.common.inventory[0],
@@ -2146,11 +2159,26 @@ fn tick_advancement_notice_precedes_recipe_reward() {
             );
             let reload =
                 std::env::var("SUNRISE_ADVANCEMENT_ORDER_CHILD").as_deref() == Ok("reload");
-            let host = game.server.lan.as_mut().unwrap();
-            host.hub.guests.update_all(|guest| {
-                guest.advancements_loaded = reload;
-            });
-            host.hub.mods_loaded = reload;
+            let keys: Vec<_> = game
+                .server
+                .lan
+                .as_ref()
+                .unwrap()
+                .hub
+                .guests
+                .iter()
+                .map(|guest| guest.player)
+                .collect();
+            for key in keys {
+                game.server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .server
+                    .data
+                    .disk_loaded = reload;
+            }
+            game.server.lan.as_mut().unwrap().hub.mods_loaded = reload;
             game.with_advancement_hub(lp, |hub, owners| {
                 hub.reload_resources(Arc::new(sync), owners)
             });
@@ -2161,9 +2189,12 @@ fn tick_advancement_notice_precedes_recipe_reward() {
             }
             let host = game.server.lan.as_ref().unwrap();
             assert!(
-                host.hub
-                    .guest(12)
+                game.server
+                    .players
+                    .get(host.hub.guest(12).unwrap().player)
                     .unwrap()
+                    .server
+                    .data
                     .recipe_book
                     .knows("testmod:reward")
             );

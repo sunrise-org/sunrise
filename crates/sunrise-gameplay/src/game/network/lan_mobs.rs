@@ -13,7 +13,7 @@ pub(in crate::game) use sunrise_gameplay::lan::mob_players::{
 use sunrise_gameplay_common::lan::mob_players::GuestViews;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::{
-    lan::{GuestRead, PlayerBodies},
+    lan::{GuestRead, PlayerBodies, PlayerProgress},
     mobs::{MobEvent, PlayerView, Who},
     projectiles::{Hit, Projectile},
 };
@@ -357,7 +357,7 @@ impl ServerGame<'_> {
                 .filter(|slot| slot.is_some())
                 .count() as f32
                 / 4.0,
-            invisible: g.effects.get("invisibility").is_some(),
+            invisible: play.common.potion_effects.get("invisibility").is_some(),
             spectator: g.spectator(),
             gold_armor: self.piglin_safe_armor(&play.common.armor, |_, tagged| tagged),
             hurt_by: combat.last_hurt_by.as_ref().and_then(|((id, _), at)| {
@@ -369,7 +369,13 @@ impl ServerGame<'_> {
             sprinting: body.body.sprinting(),
             riding: body.vehicle.is_some(),
             hero: false,
-            effects: g.effects.list.iter().map(|e| e.id).collect(),
+            effects: play
+                .common
+                .potion_effects
+                .list
+                .iter()
+                .map(|e| e.id)
+                .collect(),
             uuid: sunrise_sim::lan::playerdata::uuid_ints(uuid),
             allies: Default::default(),
             remote: true,
@@ -477,7 +483,7 @@ impl ServerGame<'_> {
     /// (`Entity.isIgnoringBlockTriggers`).
     pub(in crate::game) fn lan_block_trigger_boxes(
         &self,
-        players: &impl PlayerBodies,
+        players: &impl PlayerProgress,
     ) -> Vec<([f64; 3], [f64; 3])> {
         let Some(host) = self.server.lan.as_ref() else {
             return Vec::new();
@@ -498,7 +504,7 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn lan_hook_triggers(
         &self,
         out: &mut Vec<(Aabb, bool)>,
-        players: &impl PlayerBodies,
+        players: &impl PlayerProgress,
     ) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
@@ -518,7 +524,7 @@ impl ServerGame<'_> {
     /// blocks that also ask that (`BigDripleafBlock.canEntityTilt`).
     pub(in crate::game::server_side) fn lan_guest_feet(
         &self,
-        players: &impl PlayerBodies,
+        players: &impl PlayerProgress,
     ) -> Vec<([f64; 3], bool)> {
         let Some(host) = self.server.lan.as_ref() else {
             return Vec::new();
@@ -654,12 +660,6 @@ impl ServerGame<'_> {
             .filter(|g| g.loaded)
             .map(|g| {
                 let [x, y, z] = g.position();
-                // The acting guest's effects are on the game while their turn runs.
-                let effects = if lp.pl.lan_acting == Some(g.conn) {
-                    &lp.common.pl.potion_effects
-                } else {
-                    &g.effects
-                };
                 Present {
                     uuid: sunrise_sim::lan::playerdata::uuid_ints(g.uuid),
                     position: g.position(),
@@ -668,7 +668,7 @@ impl ServerGame<'_> {
                     creative: g.creative(),
                     spectator: g.spectator(),
                     alive: !g.body.death.dead,
-                    omen: omen_of(effects),
+                    omen: omen_of(g.progress.effects),
                 }
             })
             .collect()

@@ -137,7 +137,13 @@ impl SideOps for crate::game::server_side::ServerState {
         &self,
         conn: u32,
     ) -> Option<&sunrise_level::effects::PlayerEffects> {
-        Some(&self.lan.as_ref()?.hub.guest(conn)?.effects)
+        Some(
+            &self
+                .players
+                .by_conn(self.lan.as_ref()?, conn)?
+                .common
+                .potion_effects,
+        )
     }
     fn side_guest_used_hand(&self, conn: u32) -> Option<sunrise_sim::first_person_sim::Hand> {
         self.players.by_conn(self.lan.as_ref()?, conn)?.used_hand()

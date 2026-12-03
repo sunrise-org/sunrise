@@ -285,10 +285,12 @@ pub(crate) mod world_spawn_join_tests {
                 *body.yaw = 135.0;
                 *body.pitch = -20.0;
                 let record = game.server.players.get(guests[0].player).unwrap();
+                let (player, body, progress) = record.all_view();
                 sunrise_sim::lan::playerdata::save(
                     &guests[0],
-                    record.view(),
-                    record.body_view(),
+                    player,
+                    body,
+                    progress,
                     &game.server.world_root,
                     &Default::default(),
                 );

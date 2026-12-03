@@ -4,7 +4,11 @@ use super::{
 };
 use crate::game::{
     ServerGame,
-    server_side::nether_portal::{Plan, TransferredArrivalState},
+    lan_crafting::NO_RECORD,
+    server_side::{
+        nether_portal::{Plan, TransferredArrivalState},
+        players::ServerPlayersRef,
+    },
 };
 use std::hash::{DefaultHasher, Hash};
 use sunrise_core::{geometry::Vec3, nbt::Tag, random::LegacyRandom};
@@ -15,6 +19,7 @@ use sunrise_gameplay_common::game::{
 };
 use sunrise_items::items::Items;
 use sunrise_sim::join_seq::JoinSeq;
+use sunrise_sim::lan::PlayerProgress as _;
 
 fn ordered<K: Copy + Ord, V>(entries: impl Iterator<Item = (K, V)>) -> Vec<(K, V)> {
     let mut sorted: Vec<_> = entries.collect();
@@ -395,7 +400,9 @@ fn player_transit(
             guest.awaiting_teleport.map(|(id, at)| (id, vec_bits(at))),
         )
             .hash(h);
-        optional_tag(h, guest.saved.as_ref());
+        let players = ServerPlayersRef::new(&game.server.players, &lp.common.pl, &lp.pl);
+        let progress = players.progress_view(guest.player).expect(NO_RECORD);
+        optional_tag(h, progress.data.persistent.as_ref());
         hash_guest(game, lp, h, guest, items, None);
     }
     let open_turns = game.server.lan_guest_swaps.len();

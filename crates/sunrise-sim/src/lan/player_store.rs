@@ -3,13 +3,17 @@ use super::PlayerKey;
 #[cfg(any(test, feature = "test-support"))]
 use super::{
     BodyCarry, BodyCell, BodyParts, BodyPartsRef, Bodyless, DeathState, ENDER_SLOTS,
-    INVENTORY_SLOTS, ItemsMut, ItemsRef, PlayerBodies, PlayerParts, PlayerPartsRef, PlayerPresence,
-    PlayerRecords,
+    INVENTORY_SLOTS, ItemsMut, ItemsRef, PlayerBodies, PlayerData, PlayerParts, PlayerPartsRef,
+    PlayerPresence, PlayerProgress, PlayerRecords, ProgressParts, ProgressPartsRef,
 };
 #[cfg(any(test, feature = "test-support"))]
-use crate::items::ItemStack;
-#[cfg(any(test, feature = "test-support"))]
 use crate::motion::PlayerMotion;
+#[cfg(any(test, feature = "test-support"))]
+use crate::{
+    advancements::Progress, effects::PlayerEffects, entities::Experience, items::ItemStack,
+};
+#[cfg(any(test, feature = "test-support"))]
+use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 #[cfg(any(test, feature = "test-support"))]
 use sunrise_core::geometry::Vec3;
@@ -68,6 +72,13 @@ pub struct TestRecord {
     pub presence: PlayerPresence,
     pub carry: BodyCarry,
     pub death: DeathState,
+    pub experience: Experience,
+    pub score: i32,
+    pub effects: PlayerEffects,
+    pub advancements: Progress,
+    pub advancements_changed: BTreeSet<usize>,
+    pub recipes_unlocked: Vec<String>,
+    pub data: PlayerData,
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -94,6 +105,12 @@ impl std::fmt::Debug for TestRecord {
             .field("vehicle", &self.vehicle)
             .field("presence", &self.presence)
             .field("death", &self.death)
+            .field("experience", &self.experience)
+            .field("score", &self.score)
+            .field("effects", &self.effects)
+            .field("advancements_changed", &self.advancements_changed)
+            .field("recipes_unlocked", &self.recipes_unlocked)
+            .field("data", &self.data)
             .finish_non_exhaustive()
     }
 }
@@ -123,6 +140,13 @@ impl TestRecord {
             presence: PlayerPresence::default(),
             carry: BodyCarry::default(),
             death: DeathState::default(),
+            experience: Experience::default(),
+            score: 0,
+            effects: PlayerEffects::default(),
+            advancements: Progress::default(),
+            advancements_changed: BTreeSet::new(),
+            recipes_unlocked: Vec::new(),
+            data: PlayerData::default(),
         }
     }
 
@@ -214,6 +238,72 @@ impl TestRecord {
             },
         )
     }
+
+    pub fn progress_parts(&mut self) -> ProgressParts<'_> {
+        ProgressParts {
+            experience: &mut self.experience,
+            score: &mut self.score,
+            effects: &mut self.effects,
+            advancements: &mut self.advancements,
+            advancements_changed: &mut self.advancements_changed,
+            recipes_unlocked: &mut self.recipes_unlocked,
+            data: &mut self.data,
+        }
+    }
+
+    pub fn progress_view(&self) -> ProgressPartsRef<'_> {
+        ProgressPartsRef {
+            experience: self.experience,
+            score: self.score,
+            effects: &self.effects,
+            advancements: &self.advancements,
+            advancements_changed: &self.advancements_changed,
+            recipes_unlocked: &self.recipes_unlocked,
+            data: &self.data,
+        }
+    }
+
+    pub fn all(&mut self) -> (PlayerParts<'_>, BodyParts<'_>, ProgressParts<'_>) {
+        (
+            PlayerParts {
+                items: ItemsMut {
+                    inventory: &mut self.inventory,
+                    armor: &mut self.armor,
+                    offhand: &mut self.offhand,
+                    equipment: &mut self.equipment,
+                    carried: &mut self.carried,
+                },
+                selected: &mut self.selected,
+                craft2: &mut self.craft2,
+                craft2_result: &mut self.craft2_result,
+                inactive_inventory_carried: &mut self.inactive_inventory_carried,
+                ender: &mut self.ender,
+            },
+            BodyParts {
+                body: BodyCell::new(&mut self.body, &mut self.bodyless, &mut self.food_heard),
+                yaw: &mut self.yaw,
+                pitch: &mut self.pitch,
+                vehicle: &mut self.vehicle,
+                known_movement: &mut self.known_movement,
+                presence: &mut self.presence,
+                carry: &mut self.carry,
+                death: &mut self.death,
+            },
+            ProgressParts {
+                experience: &mut self.experience,
+                score: &mut self.score,
+                effects: &mut self.effects,
+                advancements: &mut self.advancements,
+                advancements_changed: &mut self.advancements_changed,
+                recipes_unlocked: &mut self.recipes_unlocked,
+                data: &mut self.data,
+            },
+        )
+    }
+
+    pub fn all_view(&self) -> (PlayerPartsRef<'_>, BodyPartsRef<'_>, ProgressPartsRef<'_>) {
+        (self.view(), self.body_view(), self.progress_view())
+    }
 }
 
 /// A slab for fixtures: real generational keys, each with a [`TestRecord`].
@@ -296,6 +386,31 @@ impl PlayerBodies for TestSlab {
 
     fn both(&mut self, key: PlayerKey) -> Option<(PlayerParts<'_>, BodyParts<'_>)> {
         self.record_mut(key).map(TestRecord::both)
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl PlayerProgress for TestSlab {
+    fn progress_parts(&mut self, key: PlayerKey) -> Option<ProgressParts<'_>> {
+        self.record_mut(key).map(TestRecord::progress_parts)
+    }
+
+    fn progress_view(&self, key: PlayerKey) -> Option<ProgressPartsRef<'_>> {
+        self.record(key).map(TestRecord::progress_view)
+    }
+
+    fn all(
+        &mut self,
+        key: PlayerKey,
+    ) -> Option<(PlayerParts<'_>, BodyParts<'_>, ProgressParts<'_>)> {
+        self.record_mut(key).map(TestRecord::all)
+    }
+
+    fn all_view(
+        &self,
+        key: PlayerKey,
+    ) -> Option<(PlayerPartsRef<'_>, BodyPartsRef<'_>, ProgressPartsRef<'_>)> {
+        self.record(key).map(TestRecord::all_view)
     }
 }
 

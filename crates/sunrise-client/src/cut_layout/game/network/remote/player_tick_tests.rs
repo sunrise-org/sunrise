@@ -96,10 +96,8 @@ fn guest_ticks_before_player_loaded_and_after_its_timeout() {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 open_to_lan(game, lp);
-                let mut g = guest(1);
+                let g = guest(1);
                 assert!(!g.loaded);
-                g.effects
-                    .add(sunrise_level::effects::EffectInstance::new("speed", 10, 0));
                 let mut motion = sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     sunrise_core::geometry::Vec3::ZERO,
@@ -117,6 +115,10 @@ fn guest_ticks_before_player_loaded_and_after_its_timeout() {
                     .common
                     .cooldowns
                     .add("minecraft:ender_pearl".into(), 3);
+                record
+                    .common
+                    .potion_effects
+                    .add(sunrise_level::effects::EffectInstance::new("speed", 10, 0));
                 let read = sunrise_sim::lan::GuestRead::of(
                     &game.server.lan.as_ref().unwrap().hub.guests[0],
                     &game.server.players,
@@ -152,7 +154,10 @@ fn guest_ticks_before_player_loaded_and_after_its_timeout() {
                     assert_eq!(g.load_timeout, timeout);
                     assert_eq!(read.client_loaded(), timeout == 0);
                     assert_eq!(read.body.body.position(), [0.0; 3]);
-                    assert_eq!(g.effects.get("speed").unwrap().duration, effect_ticks);
+                    assert_eq!(
+                        read.progress.effects.get("speed").unwrap().duration,
+                        effect_ticks
+                    );
                     assert_eq!(
                         (read.body.body.food(), read.body.body.saturation()),
                         (10, 4.0)

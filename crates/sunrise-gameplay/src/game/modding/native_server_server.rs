@@ -897,8 +897,8 @@ impl crate::game::ServerGame<'_> {
             .expect("a validated fake keeps its record");
         swap_kept(&mut play, slot);
         host.hub.guests.update(gi, |guest| {
-            let (parts, body) = slot.both();
-            state.swap(guest, parts, body);
+            let (parts, body, progress) = slot.all();
+            state.swap(guest, parts, body, progress);
         });
         let menus = host.menus.insert(conn, Default::default());
         // This body is created with the setup's equipment and never reaches a body tick.
@@ -927,7 +927,7 @@ impl crate::game::ServerGame<'_> {
             .get_mut(player)
             .expect("a validated fake keeps its record");
         let (held, other, position) = host.hub.guests.update(gi, |guest| {
-            let (parts, body) = slot.both();
+            let (parts, body, progress) = slot.all();
             let held = parts
                 .items
                 .inventory
@@ -944,7 +944,7 @@ impl crate::game::ServerGame<'_> {
                 .filter(|s| s.count > 0)
                 .collect();
             let position = body.body.view().position();
-            state.swap(guest, parts, body);
+            state.swap(guest, parts, body, progress);
             (held, other, position)
         });
         host.menus.remove(&conn);
@@ -2529,8 +2529,14 @@ use sunrise_gameplay_common::game::native_hooks::ModGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;
 
-/// What stays the fake's own while a scoped action runs on its temporary record: the ender chest, its presence, ride, death, carry and known movement.
+/// What stays the fake's own while a scoped action runs on its temporary record: the ender chest, its presence, ride, death, carry, known movement, experience, score, advancements and data.
 fn swap_kept(a: &mut PlayerRecord, b: &mut PlayerRecord) {
+    std::mem::swap(&mut a.common.experience, &mut b.common.experience);
+    std::mem::swap(&mut a.common.player_score, &mut b.common.player_score);
+    std::mem::swap(&mut a.common.adv_progress, &mut b.common.adv_progress);
+    std::mem::swap(&mut a.common.adv_changed, &mut b.common.adv_changed);
+    std::mem::swap(&mut a.common.adv_unlocked, &mut b.common.adv_unlocked);
+    std::mem::swap(&mut a.server.data, &mut b.server.data);
     std::mem::swap(&mut a.server.ender_items, &mut b.server.ender_items);
     std::mem::swap(&mut a.server.presence, &mut b.server.presence);
     std::mem::swap(&mut a.server.death, &mut b.server.death);
@@ -2566,8 +2572,13 @@ pub(in crate::game) mod fake_action_tests {
         fake.server.death.dead = true;
         fake.server.known_movement = sunrise_core::geometry::Vec3::new(1.0, 2.0, 3.0);
         fake.common.riding = Some(9);
+        fake.common.experience.level = 3;
+        fake.server.data.xp_seed = 5;
         let mut play = std::mem::take(&mut fake);
         super::swap_kept(&mut play, &mut fake);
+        assert_eq!(fake.common.experience.level, 3);
+        assert_eq!(fake.server.data.xp_seed, 5);
+        assert_eq!(play.common.experience.level, 0);
         assert_eq!(fake.server.presence.collision_exclusions.boxes().len(), 1);
         assert_eq!(fake.server.presence.vehicle_order, 7);
         assert!(fake.server.death.dead);

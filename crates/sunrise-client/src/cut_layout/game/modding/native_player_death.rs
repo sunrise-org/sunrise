@@ -15,6 +15,31 @@ pub(crate) mod tests {
 
     use sunrise_core::position::BlockPos;
 
+    type LastDeath = Option<(String, [i32; 3])>;
+
+    fn last_death<'a>(
+        game: &'a sunrise_gameplay::game::ServerGame<'_>,
+        index: usize,
+    ) -> &'a LastDeath {
+        let key = game.server.lan.as_ref().unwrap().hub.guests[index].player;
+        &game.server.players.get(key).unwrap().server.data.last_death
+    }
+
+    fn set_last_death(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        index: usize,
+        value: LastDeath,
+    ) {
+        let key = game.server.lan.as_ref().unwrap().hub.guests[index].player;
+        game.server
+            .players
+            .get_mut(key)
+            .unwrap()
+            .server
+            .data
+            .last_death = value;
+    }
+
     #[test]
     #[ignore = "daily"]
     fn a_players_last_death_location_reads_from_their_record() {
@@ -31,15 +56,7 @@ pub(crate) mod tests {
                 );
 
                 // A death records the level and block (`ServerPlayer.die`).
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.last_death = Some(("minecraft:overworld".into(), [4, 70, -9]));
-                    });
+                set_last_death(game, 0, Some(("minecraft:overworld".into(), [4, 70, -9])));
                 assert_eq!(
                     player.last_death_location(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: &*game,
@@ -54,8 +71,8 @@ pub(crate) mod tests {
                     Some(at([1, 2, 3]))
                 ));
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0].last_death,
-                    Some(("minecraft:overworld".into(), [1, 2, 3]))
+                    last_death(game, 0),
+                    &Some(("minecraft:overworld".into(), [1, 2, 3]))
                 );
                 assert_eq!(
                     player.last_death_location(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -85,16 +102,7 @@ pub(crate) mod tests {
                     ),
                     player.uuid(),
                 );
-                {
-                    let value = Some(("minecraft:overworld".into(), [1, 2, 3]));
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |g| g.last_death = value);
-                }
+                set_last_death(game, 0, Some(("minecraft:overworld".into(), [1, 2, 3])));
                 assert_eq!(
                     stale.last_death_location(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: &*game,
@@ -135,16 +143,7 @@ pub(crate) mod tests {
                 }
 
                 // Raw saved data crosses the Identifier boundary only here.
-                {
-                    let value = Some(("not a dimension key".into(), [1, 2, 3]));
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |g| g.last_death = value);
-                }
+                set_last_death(game, 0, Some(("not a dimension key".into(), [1, 2, 3])));
                 assert_eq!(
                     player.last_death_location(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: &*game,
@@ -161,16 +160,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let player = add_guest(game, lp);
-                {
-                    let value = Some(("minecraft:overworld".into(), [4, 70, -9]));
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |g| g.last_death = value);
-                }
+                set_last_death(game, 0, Some(("minecraft:overworld".into(), [4, 70, -9])));
                 // During the guest's turn the acting player resolves, and the record is the one swapped into the level.
                 let seen = game
                     .as_player(lp, 1, |game, lp| {
@@ -198,8 +188,8 @@ pub(crate) mod tests {
                     .unwrap();
                 assert_eq!(seen, (Some(at([4, 70, -9])), true, Some(at([1, 2, 3]))));
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0].last_death,
-                    Some(("minecraft:overworld".into(), [1, 2, 3]))
+                    last_death(game, 0),
+                    &Some(("minecraft:overworld".into(), [1, 2, 3]))
                 );
             });
         });
@@ -229,6 +219,7 @@ pub(crate) mod tests {
                     saved,
                     saved_record.view(),
                     saved_record.body_view(),
+                    saved_record.progress_view(),
                     &world,
                     &Default::default(),
                 );
@@ -237,16 +228,17 @@ pub(crate) mod tests {
                 let mut fresh = new_guest(2, 123);
                 let mut fresh_record =
                     sunrise_gameplay::game::server_side::PlayerRecord::for_guest();
-                assert_eq!(fresh.last_death, None);
-                let (fresh_parts, mut fresh_body) = fresh_record.both();
+                assert_eq!(fresh_record.server.data.last_death, None);
+                let (fresh_parts, mut fresh_body, mut fresh_progress) = fresh_record.all();
                 assert!(playerdata::load(
                     &mut fresh,
                     fresh_parts,
                     &mut fresh_body,
+                    &mut fresh_progress,
                     &world
                 ));
                 assert_eq!(
-                    fresh.last_death,
+                    fresh_record.server.data.last_death,
                     Some(("minecraft:overworld".into(), [4, 70, -9]))
                 );
 
@@ -262,6 +254,13 @@ pub(crate) mod tests {
                     },
                 )
                 .unwrap();
+                game.server
+                    .players
+                    .get_mut(fresh.player)
+                    .unwrap()
+                    .server
+                    .data
+                    .last_death = fresh_record.server.data.last_death.take();
                 game.server.lan.as_mut().unwrap().hub.guests.replace(
                     0,
                     fresh,
@@ -506,8 +505,8 @@ pub(crate) mod tests {
                         .dead
                 );
                 assert_eq!(
-                    guest.last_death,
-                    Some(("minecraft:the_nether".into(), [-2, 64, 7]))
+                    last_death(game, 0),
+                    &Some(("minecraft:the_nether".into(), [-2, 64, 7]))
                 );
                 // The Nether is not open here; the location still reads.
                 assert_eq!(

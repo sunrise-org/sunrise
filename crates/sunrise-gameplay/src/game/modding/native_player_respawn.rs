@@ -26,16 +26,22 @@ impl crate::game::ServerGame<'_> {
                     .online_player_read(lp, player)
                     .filter(|g| g.respawning)
                     .ok_or(RespawnRefusal::Stale)?;
-                (guest.conn, guest.body.body.health() > 0.0, guest.won_game)
+                (
+                    guest.conn,
+                    guest.body.body.health() > 0.0,
+                    guest.progress.data.won_game,
+                )
             }
             // The world's own player has no connection: it respawns through its own screen.
             Some(PlayerRead::Acting { .. }) => return Err(RespawnRefusal::NoConnection),
             Some(PlayerRead::Guest(guest)) if guest.is_fake() => {
                 return Err(RespawnRefusal::NoConnection);
             }
-            Some(PlayerRead::Guest(guest)) => {
-                (guest.conn, guest.body.body.health() > 0.0, guest.won_game)
-            }
+            Some(PlayerRead::Guest(guest)) => (
+                guest.conn,
+                guest.body.body.health() > 0.0,
+                guest.progress.data.won_game,
+            ),
         };
         // `handleClientCommand`: the credits button respawns even a living player.
         if has_health && !won_game {

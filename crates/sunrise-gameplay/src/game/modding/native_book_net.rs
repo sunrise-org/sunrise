@@ -32,12 +32,30 @@ fn registered() -> BTreeSet<ResourceId> {
         .collect()
 }
 impl ServerGame<'_> {
-    pub(in crate::game::server_side) fn sync_replaced_book_settings(&mut self, uuid: u128) {
+    pub(in crate::game::server_side) fn sync_replaced_book_settings(
+        &mut self,
+        lp: &crate::game::server_side::ServerTurn,
+        uuid: u128,
+    ) {
+        use sunrise_sim::lan::PlayerProgress as _;
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
         let Some(guest) = host.hub.guests.iter().find(|guest| guest.uuid == uuid) else {
             return;
+        };
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
+        let custom = if lp.pl.lan_acting == Some(guest.conn) {
+            &self.common.level.recipe_book.custom
+        } else {
+            let Some(progress) = players.progress_view(guest.player) else {
+                return;
+            };
+            &progress.data.recipe_book.custom
         };
         let Some(authority) = self
             .common
@@ -52,7 +70,7 @@ impl ServerGame<'_> {
             return;
         };
         authority.revision = revision;
-        if let Some(payload) = book_payload(&authority.snapshot(&guest.recipe_book.custom)) {
+        if let Some(payload) = book_payload(&authority.snapshot(custom)) {
             guest.send(&C::CustomPayload(payload));
         }
     }
@@ -138,14 +156,31 @@ impl ServerGame<'_> {
             }
             return;
         }
+        use sunrise_sim::lan::PlayerProgress as _;
+        let Some(key) = host.hub.guest(conn).map(|guest| guest.player) else {
+            return;
+        };
+        let acting = lp.pl.lan_acting == Some(conn);
+        let mut players = crate::game::server_side::players::ServerPlayers::new(
+            &mut self.server.players,
+            &mut lp.common.pl,
+            &mut lp.pl,
+        );
+        let custom = if acting {
+            &mut self.common.level.recipe_book.custom
+        } else {
+            let Some(progress) = players.progress_parts(key) else {
+                return;
+            };
+            &mut progress.data.recipe_book.custom
+        };
         let changed = host
             .hub
             .guests
             .update_connection(conn, |guest| {
-                let reply =
-                    connection.receive(data, &mut guest.recipe_book.custom, registered, || {
-                        EPOCH.fetch_add(1, Ordering::Relaxed)
-                    })?;
+                let reply = connection.receive(data, custom, registered, || {
+                    EPOCH.fetch_add(1, Ordering::Relaxed)
+                })?;
                 if let Some(payload) = book_payload(&reply.message) {
                     guest.send(&C::CustomPayload(payload));
                 }

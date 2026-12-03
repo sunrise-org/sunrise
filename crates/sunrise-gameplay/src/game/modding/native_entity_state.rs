@@ -475,7 +475,8 @@ impl crate::game::ServerGame<'_> {
         match self.native_entity_target(lp, entity)? {
             Target::Player => Some(lp.common.pl.potion_effects.get("invisibility").is_some()),
             Target::Guest(conn) => Some(
-                self.command_guest(conn)?
+                self.command_guest_read(lp, conn)?
+                    .progress
                     .effects
                     .get("invisibility")
                     .is_some(),

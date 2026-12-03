@@ -82,7 +82,11 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
     ) -> Option<&'a Progress> {
         match self.player_handle_read(lp, player) {
-            Some(PlayerRead::Guest(g)) => g.advancements_loaded.then_some(&g.row.advancements),
+            Some(PlayerRead::Guest(g)) => g
+                .progress
+                .data
+                .disk_loaded
+                .then_some(g.progress.advancements),
             Some(PlayerRead::Acting { .. }) => lp
                 .common
                 .pl
@@ -102,7 +106,7 @@ impl crate::game::ServerGame<'_> {
                 {
                     return None;
                 }
-                Some(&guest.row.advancements)
+                Some(guest.progress.advancements)
             }
         }
     }
@@ -364,7 +368,7 @@ impl crate::game::ServerGame<'_> {
         }
         let id = namespaced(recipe);
         Some(match self.native_player_resting(lp, player) {
-            Some(g) => g.recipe_book.recipes.contains(&id),
+            Some(g) => g.progress.data.recipe_book.recipes.contains(&id),
             None => self.common.level.recipe_book.recipes.contains(&id),
         })
     }
@@ -433,9 +437,9 @@ impl crate::game::ServerGame<'_> {
         &'a self,
         lp: &'a crate::game::server_side::ServerTurn,
         player: PlayerRef,
-    ) -> Option<&'a sunrise_sim::lan::guest::Guest> {
+    ) -> Option<sunrise_sim::lan::GuestRead<'a>> {
         match self.player_handle_read(lp, player)? {
-            PlayerRead::Guest(guest) => Some(guest.row),
+            PlayerRead::Guest(guest) => Some(guest),
             PlayerRead::Acting { .. } => None,
         }
     }
@@ -455,7 +459,7 @@ impl crate::game::ServerGame<'_> {
             .player_handle_read(lp, player)
             .ok_or(EntityReadError::Stale)?
         {
-            PlayerRead::Guest(guest) => &guest.row.recipe_book.recipes,
+            PlayerRead::Guest(guest) => &guest.progress.data.recipe_book.recipes,
             PlayerRead::Acting { .. } => &self.common.level.recipe_book.recipes,
         };
         Ok(book.iter().map(String::as_str).try_for_each(visit))

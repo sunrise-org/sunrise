@@ -684,7 +684,7 @@ impl crate::game::ServerGame<'_> {
         frame.keep_player(
             JournaledPlayer::Guest(guest.conn),
             view.ender,
-            guest.saved.as_ref(),
+            record.server.data.persistent.as_ref(),
             || kept_player(view),
         );
     }
@@ -720,6 +720,19 @@ impl crate::game::ServerGame<'_> {
                     .get_mut(key)
                     .expect("a parked guest's record is at rest")
             }
+        }
+    }
+
+    /// Where `owner`'s book and extra are held while a guest acts: the local player's sit in the turn's data (T1).
+    fn stored_data<'a>(
+        &'a mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
+        owner: JournaledPlayer,
+        index: usize,
+    ) -> &'a mut sunrise_sim::lan::PlayerData {
+        match owner {
+            JournaledPlayer::Local(_) => &mut lp.pl.data,
+            JournaledPlayer::Guest(_) => &mut self.stored_record(owner, index).server.data,
         }
     }
 
@@ -805,10 +818,15 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let guest = &self.server.lan.as_ref().expect("resolved guest").hub.guests[index];
+        let record = self
+            .server
+            .players
+            .get(guest.player)
+            .expect("a parked guest's record is at rest");
         frame
             .player_extra
             .entry(JournaledPlayer::Guest(guest.conn))
-            .or_insert_with(|| guest.saved.clone());
+            .or_insert_with(|| record.server.data.persistent.clone());
     }
 
     pub(in crate::game) fn journal_player_book(
@@ -2241,8 +2259,7 @@ impl crate::game::ServerGame<'_> {
             match self.player_storage_home(owner) {
                 Some(PlayerStorageHome::Game) => self.common.level.player_extra = kept,
                 Some(PlayerStorageHome::Guest(index)) => {
-                    let host = self.server.lan.as_mut().expect("resolved guest");
-                    host.hub.guests.update(index, |g| g.saved = kept);
+                    self.stored_data(lp, owner, index).persistent = kept;
                 }
                 None => {}
             }
@@ -2254,15 +2271,10 @@ impl crate::game::ServerGame<'_> {
                     self.common.level.recipe_book.custom.restore(key, kept);
                 }
                 Some(PlayerStorageHome::Guest(index)) => {
-                    self.server
-                        .lan
-                        .as_mut()
-                        .expect("resolved guest")
-                        .hub
-                        .guests
-                        .update(index, |g| {
-                            g.recipe_book.custom.restore(key, kept);
-                        });
+                    self.stored_data(lp, owner, index)
+                        .recipe_book
+                        .custom
+                        .restore(key, kept);
                 }
                 None => {}
             }
@@ -2374,12 +2386,11 @@ impl crate::game::ServerGame<'_> {
                 let key = book.as_str();
                 let flags = match self.player_storage_home(owner) {
                     Some(PlayerStorageHome::Game) => self.common.level.recipe_book.custom.get(key),
-                    Some(PlayerStorageHome::Guest(index)) => {
-                        self.server.lan.as_ref().expect("resolved guest").hub.guests[index]
-                            .recipe_book
-                            .custom
-                            .get(key)
-                    }
+                    Some(PlayerStorageHome::Guest(index)) => self
+                        .stored_data(lp, owner, index)
+                        .recipe_book
+                        .custom
+                        .get(key),
                     None => return,
                 };
                 if flags != before.unwrap_or_default() {

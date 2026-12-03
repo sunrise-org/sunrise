@@ -41,7 +41,7 @@ use sunrise_protocol::{
 };
 use sunrise_sim::{
     lan::{
-        self, NetConfig, PlayerBodies as _, PlayerRecords as _,
+        self, NetConfig, PlayerBodies as _, PlayerProgress as _,
         chunks::ChunkEncoder,
         configuration_tasks::{Configured, PreparedSpawn},
         data::{BIOME_REGISTRY, SyncData},
@@ -726,11 +726,8 @@ impl crate::game::ServerGame<'_> {
                 let encode_context = self.attachment_codec_context(lp);
                 let records =
                     ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-                let player = records
-                    .view(guest.player)
-                    .expect("a saved guest has a record");
-                let body = records
-                    .body_view(guest.player)
+                let (player, body, progress) = records
+                    .all_view(guest.player)
                     .expect("a saved guest has a record");
                 if self
                     .server
@@ -743,6 +740,7 @@ impl crate::game::ServerGame<'_> {
                         guest,
                         player,
                         body,
+                        progress,
                         &mut self.common.level,
                         &self.server.world_root,
                         self.common.res.items(),
@@ -753,6 +751,7 @@ impl crate::game::ServerGame<'_> {
                         guest,
                         player,
                         body,
+                        progress,
                         &self.server.world_root,
                         self.common.res.items(),
                         encode_context.as_ref(),
@@ -874,17 +873,19 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        let saved = guest
-            .saved
+        let mut records =
+            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+        let (_, body, progress) = records
+            .all(guest.player)
+            .expect("a leaving guest has a record");
+        let saved = progress
+            .data
+            .persistent
             .get_or_insert_with(|| sunrise_core::nbt::Tag::Compound(Default::default()));
         if let sunrise_core::nbt::Tag::Compound(p) = saved {
             p.insert("RootVehicle".into(), tag);
         }
-        ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl)
-            .body_parts(guest.player)
-            .expect("a leaving guest has a record")
-            .carry
-            .saved_vehicle = Some(attach);
+        body.carry.saved_vehicle = Some(attach);
     }
     /// `ServerPlayer.loadAndSpawnParentVehicle`: a guest whose file names the
     /// vehicle it rode rides it again, once the vehicle is in the world.
@@ -927,9 +928,14 @@ impl crate::game::ServerGame<'_> {
             let Some(host) = self.server.lan.as_ref() else {
                 return;
             };
-            let raw = host.hub.guests[i].saved.clone();
             let entity = host.hub.guests[i].entity_id as u32;
             let key = host.hub.guests[i].player;
+            let raw = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+                .progress_view(key)
+                .expect("a waiting guest has a record")
+                .data
+                .persistent
+                .clone();
             let Some(id) = self.restore_saved_vehicle(lp, uuid, raw.as_ref()) else {
                 continue;
             };
@@ -938,17 +944,15 @@ impl crate::game::ServerGame<'_> {
                 return;
             };
             host.hub.guests.update(i, |g| {
-                if let Some(sunrise_core::nbt::Tag::Compound(p)) = &mut g.saved {
-                    p.remove(&"RootVehicle".into());
-                }
                 // Pair the stationary restored entities before their passenger packet.
                 g.moved = true;
             });
             let mut records =
                 ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-            let body = records
-                .body_parts(key)
-                .expect("a waiting guest has a record");
+            let (_, body, progress) = records.all(key).expect("a waiting guest has a record");
+            if let Some(sunrise_core::nbt::Tag::Compound(p)) = &mut progress.data.persistent {
+                p.remove(&"RootVehicle".into());
+            }
             *body.vehicle = Some(id);
             body.presence.vehicle_order = order;
             body.carry.saved_vehicle = None;
@@ -1010,21 +1014,27 @@ impl crate::game::ServerGame<'_> {
             sunrise_sim::save::write_durable(&path, text.as_bytes())
                 .map_err(|e| format!("{} is not saved: {e}", path.display()))
         };
+        let Some(play) = self.server.players.get(guest.player) else {
+            return Err(format!("{} has no player record", guest.name));
+        };
         write(
             "advancements",
-            &guest
-                .advancements
+            &play
+                .common
+                .adv_progress
                 .to_json(&self.common.adv.tree, sunrise_world::DATA_VERSION),
         )?;
-        if let Some(play) = self.server.players.get(guest.player) {
-            write("stats", &play.common.stats.to_json())?;
-        }
+        write("stats", &play.common.stats.to_json())?;
         Ok(())
     }
     /// `PlayerAdvancements.load` and `ServerStatsCounter.parseLocal` of a
     /// network player who joined; every statistic goes out on the first
     /// request (`PlayerList.placeNewPlayer`'s `markAllDirty`).
-    pub(in crate::game::server_side) fn load_guest_records(&mut self, conn: u32) {
+    pub(in crate::game::server_side) fn load_guest_records(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
@@ -1048,15 +1058,19 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         if let Some(json) = saved {
-            let _ = host.hub.update_guest(conn, |g| {
-                let mut progress = sunrise_sim::advancements::Progress::from_json(&json);
-                // PlayerAdvancements.applyFrom: advancements this server lacks are dropped.
-                progress
-                    .criteria
-                    .retain(|id, _| tree.by_id.contains_key(id));
-                g.advancements = progress;
-                g.advancements_loaded = true;
-            });
+            let mut progress = sunrise_sim::advancements::Progress::from_json(&json);
+            // PlayerAdvancements.applyFrom: advancements this server lacks are dropped.
+            progress
+                .criteria
+                .retain(|id, _| tree.by_id.contains_key(id));
+            let key = Players::key_of(host, conn).expect("a joined guest has a record key");
+            let mut records =
+                ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+            let parts = records
+                .progress_parts(key)
+                .expect("a joined guest has a record");
+            *parts.advancements = progress;
+            parts.data.disk_loaded = true;
         }
         // PlayerList.getPlayerStats: locateStatsFile moves an old name-based file first.
         let mut stats = sunrise_gameplay_common::stats::Stats::read(
@@ -1110,14 +1124,15 @@ impl crate::game::ServerGame<'_> {
             let key = host.hub.guests[i].player;
             let records =
                 ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-            let player = records.view(key).expect("a stored guest has a record");
-            let body = records.body_view(key).expect("a stored guest has a record");
+            let (player, body, progress) =
+                records.all_view(key).expect("a stored guest has a record");
             host.hub.guests.update(i, |g| {
                 let held = live.map(|a| std::mem::replace(&mut g.attachments, a));
                 playerdata::store_with_context(
                     g,
                     player,
                     body,
+                    progress,
                     &mut self.common.level,
                     vehicle,
                     encode_context.as_ref(),
@@ -1492,18 +1507,27 @@ impl crate::game::ServerGame<'_> {
             if !hub.here(g) {
                 continue;
             }
-            if let Some(update) = self.modified_effect_particles(
-                lp,
-                hub,
-                g.entity_id as u32,
-                g.modified_effect_particles.as_ref(),
-                || g.effects.list.iter().map(EffectInstance::shown),
-                |i| active_effect(&g.effects.list[i]),
-            ) && let Some(host) = self.server.lan.as_mut()
-            {
-                host.hub
-                    .guests
-                    .update(i, |g| g.modified_effect_particles = update);
+            let key = g.player;
+            let update = {
+                let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+                let Some(progress) = players.progress_view(key) else {
+                    continue;
+                };
+                self.modified_effect_particles(
+                    lp,
+                    hub,
+                    g.entity_id as u32,
+                    progress.data.modified_effect_particles.as_ref(),
+                    || progress.effects.list.iter().map(EffectInstance::shown),
+                    |i| active_effect(&progress.effects.list[i]),
+                )
+            };
+            if let Some(update) = update {
+                ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl)
+                    .progress_parts(key)
+                    .expect("a listed guest has a record")
+                    .data
+                    .modified_effect_particles = update;
             }
         }
     }
@@ -3040,15 +3064,21 @@ impl crate::game::ServerGame<'_> {
         let owner = host.owner.as_mut();
         let mut records =
             ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-        let (player, mut body) = records.both(key).expect("a joining guest has a record");
+        let (player, mut body, mut progress) =
+            records.all(key).expect("a joining guest has a record");
         let Some((known, name, cooldown)) = host.hub.update_guest(conn, |g| {
             // PlayerList.loadPlayerData: the owner gets the world's player file,
             // everyone else their own.
             let known = match owner.filter(|o| o.uuid == g.uuid) {
-                Some(o) => {
-                    playerdata::load_owner(g, player, &mut body, &root, o.saved.take().as_deref())
-                }
-                None => playerdata::load(g, player, &mut body, &root),
+                Some(o) => playerdata::load_owner(
+                    g,
+                    player,
+                    &mut body,
+                    &mut progress,
+                    &root,
+                    o.saved.take().as_deref(),
+                ),
+                None => playerdata::load(g, player, &mut body, &mut progress, &root),
             };
             // `PrepareSpawnTask.start`: a saved level the world no longer has is the world
             // spawn's (the Overworld when that one is gone too); the saved position and
@@ -3058,16 +3088,17 @@ impl crate::game::ServerGame<'_> {
             }
             // PlayerEvent.LoadFromFile: the player's data is read and applied,
             // the player not yet placed.
-            g.apply_loaded_motion(&mut body, true);
+            g.apply_loaded_motion(&mut body, progress.as_ref(), true);
             let yaw = *body.yaw;
             if let Some(motion) = body.body.motion_mut()
-                && g.saved.is_some()
+                && progress.data.persistent.is_some()
             {
                 // Entity.load initializes body yaw from the saved view rotation.
                 motion.body_yaw = yaw;
             }
-            let cooldown = g
-                .saved
+            let cooldown = progress
+                .data
+                .persistent
                 .as_ref()
                 .and_then(|tag| sunrise_sim::save::number(tag.get("PortalCooldown")))
                 .unwrap_or(0) as i32;
@@ -3154,7 +3185,7 @@ impl crate::game::ServerGame<'_> {
             }) else {
                 return Err(());
             };
-            game.load_guest_records(conn);
+            game.load_guest_records(lp, conn);
             // Collect the recipient's recipe types and filter their command tree.
             game.prepare_recipe_join(lp, conn);
             // A level that will not open, its generator gone with a mod, is one the
@@ -5777,8 +5808,13 @@ pub(in crate::game) mod tests {
                 guest.placed = true;
                 let mut faint_speed = EffectInstance::new("speed", 600, 0);
                 faint_speed.ambient = true;
-                guest.effects.list =
-                    vec![faint_speed.clone(), EffectInstance::new("slowness", 600, 0)];
+                game.server
+                    .players
+                    .get_mut(key)
+                    .expect("a fresh record")
+                    .common
+                    .potion_effects
+                    .list = vec![faint_speed.clone(), EffectInstance::new("slowness", 600, 0)];
                 let server = &mut game.server;
                 server
                     .lan
@@ -5847,7 +5883,8 @@ pub(in crate::game) mod tests {
                         let listened = mod_api::__private::listened(
                             mod_api::HookId::EffectParticleModification,
                         );
-                        let player = hub.player_effect_meta(&hub.guests[0], listened);
+                        let progress = game.server.players.get(key).unwrap().progress_view();
+                        let player = hub.player_effect_meta(&hub.guests[0], progress, listened);
                         (effect_entries(&zombie.meta), effect_entries(&player))
                     };
                 let asked = || std::mem::take(&mut *ASKED.lock().unwrap());
@@ -5947,13 +5984,19 @@ pub(in crate::game) mod tests {
                     // answers still go out until the next pass, which asks about
                     // both effects. The weakness the mod shows is visible and not
                     // ambient, so the flag goes, where vanilla would have set it.
-                    let hub = &mut game.server.lan.as_mut().unwrap().hub;
                     let mut weakness = EffectInstance::new("weakness", 600, 0);
                     weakness.visible = false;
-                    hub.guests
-                        .update(0, |g| g.effects.list = vec![faint_speed, weakness]);
+                    game.server
+                        .players
+                        .get_mut(key)
+                        .unwrap()
+                        .common
+                        .potion_effects
+                        .list = vec![faint_speed, weakness];
+                    let hub = &game.server.lan.as_ref().unwrap().hub;
+                    let progress = game.server.players.get(key).unwrap().progress_view();
                     assert_eq!(
-                        effect_entries(&hub.player_effect_meta(&hub.guests[0], true)),
+                        effect_entries(&hub.player_effect_meta(&hub.guests[0], progress, true)),
                         guest_swirls
                     );
                     assert_eq!(
@@ -5975,8 +6018,14 @@ pub(in crate::game) mod tests {
                     );
 
                     // The guest's effects run out: nothing is kept or sent.
-                    let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                    hub.guests.update(0, |g| g.effects.list.clear());
+                    game.server
+                        .players
+                        .get_mut(key)
+                        .unwrap()
+                        .common
+                        .potion_effects
+                        .list
+                        .clear();
                     assert_eq!(sent(game, lp), (zombie_swirls, Vec::new()));
                     assert!(asked().is_empty());
                 });

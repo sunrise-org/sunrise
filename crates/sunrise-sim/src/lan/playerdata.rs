@@ -1,7 +1,8 @@
 //! Guests' saved state: `players/data/<uuid>.dat` in the vanilla player
 //! compound, through the same code that saves the host.
 use super::{
-    BodyParts, BodyPartsRef, ENDER_SLOTS, PlayerParts, PlayerPartsRef,
+    BodyParts, BodyPartsRef, ENDER_SLOTS, PlayerData, PlayerParts, PlayerPartsRef, ProgressParts,
+    ProgressPartsRef,
     guest::{Guest, SavedBody},
 };
 use crate::{
@@ -65,21 +66,21 @@ pub fn exists(world: &Path, uuid: u128) -> bool {
 pub const WARDEN_TRACKER_KEY: &str = "warden_spawn_tracker";
 
 /// Put a player's `warden_spawn_tracker` into the compound `store` writes from
-/// (`guest.saved`), so a save keeps it rather than the older one loaded with
+/// (`data.persistent`), so a save keeps it rather than the older one loaded with
 /// the file (the LAN owner's tracker lives in `Game`, `save_warden_tracker`).
 /// Other saved keys are left as they are; no tracker (not loaded yet) changes
 /// nothing.
-pub fn with_warden(guest: &mut Guest, tracker: Option<Tag>) -> &mut Guest {
+pub fn with_warden(data: &mut PlayerData, tracker: Option<Tag>) -> &mut PlayerData {
     let Some(tracker) = tracker else {
-        return guest;
+        return data;
     };
-    let saved = guest
-        .saved
+    let saved = data
+        .persistent
         .get_or_insert_with(|| Tag::Compound(Default::default()));
     if let Tag::Compound(map) = saved {
         map.insert(WARDEN_TRACKER_KEY.into(), tracker);
     }
-    guest
+    data
 }
 
 /// `PlayerDataStorage.load`: the player's file, else its `.dat_old` (what a
@@ -127,6 +128,7 @@ pub fn load(
     guest: &mut Guest,
     player: PlayerParts<'_>,
     body: &mut BodyParts<'_>,
+    progress: &mut ProgressParts<'_>,
     world: &Path,
 ) -> bool {
     let Some(tag) = read_saved(world, guest.uuid) else {
@@ -135,7 +137,7 @@ pub fn load(
     let mut level = Level::default();
     level.read_player(&tag);
     level.player_extra = Some(tag);
-    apply_loaded(guest, player, body, &level);
+    apply_loaded(guest, player, body, progress, &level);
     true
 }
 
@@ -151,18 +153,19 @@ pub fn load_owner(
     guest: &mut Guest,
     mut player: PlayerParts<'_>,
     body: &mut BodyParts<'_>,
+    progress: &mut ProgressParts<'_>,
     world: &Path,
     saved: Option<&Level>,
 ) -> bool {
     if let Some(level) = saved.filter(|l| l.singleplayer_file) {
-        apply_loaded(guest, player, body, level);
+        apply_loaded(guest, player, body, progress, level);
         return level.position.is_some();
     }
-    if load(guest, player.reborrow(), body, world) {
+    if load(guest, player.reborrow(), body, progress, world) {
         return true;
     }
     saved.is_some_and(|level| {
-        apply_loaded(guest, player, body, level);
+        apply_loaded(guest, player, body, progress, level);
         level.position.is_some()
     })
 }
@@ -174,6 +177,7 @@ pub fn save_owner(
     guest: &Guest,
     player: PlayerPartsRef<'_>,
     body: BodyPartsRef<'_>,
+    progress: ProgressPartsRef<'_>,
     level: &mut Level,
     world: &Path,
     items: &crate::items::Items,
@@ -182,6 +186,7 @@ pub fn save_owner(
         guest,
         player,
         body,
+        progress,
         level,
         world,
         items,
@@ -194,6 +199,7 @@ pub fn save_owner_with_context(
     guest: &Guest,
     player: PlayerPartsRef<'_>,
     body: BodyPartsRef<'_>,
+    progress: ProgressPartsRef<'_>,
     level: &mut Level,
     world: &Path,
     items: &crate::items::Items,
@@ -203,7 +209,7 @@ pub fn save_owner_with_context(
     // — the server's own profile on every save, never the stale `singleplayer_uuid` a
     // world arrived with (a Realms download, a server world). The player file written is
     // then the owner's own, not another player's the world happened to name.
-    store_with_context(guest, player, body, level, None, encode_context);
+    store_with_context(guest, player, body, progress, level, None, encode_context);
     level.player_uuid = Some(uuid_ints(guest.uuid));
     match level.write_player(world, items) {
         Ok(()) => true,
@@ -336,14 +342,15 @@ fn apply_loaded(
     guest: &mut Guest,
     player: PlayerParts<'_>,
     body: &mut BodyParts<'_>,
+    progress: &mut ProgressParts<'_>,
     level: &Level,
 ) {
-    apply_player_fields(guest, player, body, level);
+    apply_player_fields(guest, player, body, progress, level);
     if let Some(data) = saved_attachments(level) {
         guest.attachments.read_saved_over(data.clone());
     }
     if level.player_extra.is_some() {
-        draw_loaded_enchantment_seed(guest, body);
+        draw_loaded_enchantment_seed(guest, body, progress);
     }
 }
 
@@ -352,13 +359,17 @@ fn apply_loaded(
 /// player with no saved data (no `player_extra`, as `load_owner` applies a new world's level)
 /// is never read and keeps 0. Without a body yet, the draw comes from
 /// the stream the first body will own, which `BodyCarry::loaded_random` hands to it.
-fn draw_loaded_enchantment_seed(guest: &mut Guest, body: &mut BodyParts<'_>) {
+fn draw_loaded_enchantment_seed(
+    guest: &Guest,
+    body: &mut BodyParts<'_>,
+    progress: &mut ProgressParts<'_>,
+) {
     use sunrise_core::random::{EntityRandom, RandomSource as _};
-    if guest.xp_seed != 0 {
+    if progress.data.xp_seed != 0 {
         return;
     }
     if let Some(motion) = body.body.motion_mut() {
-        guest.xp_seed = motion.random.next_int();
+        progress.data.xp_seed = motion.random.next_int();
         return;
     }
     let [x, y, z] = body.body.view().position();
@@ -366,13 +377,19 @@ fn draw_loaded_enchantment_seed(guest: &mut Guest, body: &mut BodyParts<'_>) {
     let mut random = body.carry.loaded_random.take().unwrap_or_else(|| {
         EntityRandom::own(crate::mobs::entity_random(guest.entity_id as u32, at))
     });
-    guest.xp_seed = random.next_int();
+    progress.data.xp_seed = random.next_int();
     body.carry.loaded_random = Some(random);
 }
 
 /// Apply an imported player record, replacing the held player's attachment contents.
-pub fn apply(guest: &mut Guest, player: PlayerParts<'_>, body: &mut BodyParts<'_>, level: &Level) {
-    apply_player_fields(guest, player, body, level);
+pub fn apply(
+    guest: &mut Guest,
+    player: PlayerParts<'_>,
+    body: &mut BodyParts<'_>,
+    progress: &mut ProgressParts<'_>,
+    level: &Level,
+) {
+    apply_player_fields(guest, player, body, progress, level);
     let attachments = saved_attachments(level).map_or_else(Default::default, |data| {
         sunrise_mod_runtime::attachments::Attachments::from_nbt(data.clone())
     });
@@ -383,6 +400,7 @@ fn apply_player_fields(
     guest: &mut Guest,
     player: PlayerParts<'_>,
     body: &mut BodyParts<'_>,
+    progress: &mut ProgressParts<'_>,
     level: &Level,
 ) {
     body.body.stage();
@@ -400,12 +418,12 @@ fn apply_player_fields(
     body.body.set_health(level.health);
     body.carry.saved_absorption = Some(level.absorption);
     body.body.set_food(level.food, level.saturation);
-    guest.xp_level = level.xp_level;
-    guest.xp_progress = level.xp_progress;
-    guest.xp_total = level.xp_total;
-    guest.score = level.player_score;
-    guest.xp_seed = level.xp_seed;
-    guest.effects = crate::effects::PlayerEffects::from_saved(&level.active_effects);
+    progress.experience.level = level.xp_level;
+    progress.experience.progress = level.xp_progress;
+    progress.experience.total = level.xp_total;
+    *progress.score = level.player_score;
+    progress.data.xp_seed = level.xp_seed;
+    *progress.effects = crate::effects::PlayerEffects::from_saved(&level.active_effects);
     guest.game_mode = level.mode();
     guest.previous_game_mode = level.previous_game_mode;
     // `Player.readAdditionalSaveData`, then `ServerPlayerGameMode.setGameModeForPlayer`
@@ -427,10 +445,10 @@ fn apply_player_fields(
         .filter(|s| Some(s.map(|v| v.floor() as i32)) != level.world_spawn)
         .map(|s| [s[0] + 0.5, s[1], s[2] + 0.5]);
     guest.respawn_elsewhere = level.respawn_elsewhere.clone();
-    guest.saved = level.player_extra.clone();
-    guest.seen_credits = level.seen_credits;
-    guest.post_effects.clone_from(&level.post_effects);
-    guest.last_death = level.last_death.clone();
+    progress.data.persistent = level.player_extra.clone();
+    progress.data.seen_credits = level.seen_credits;
+    progress.data.post_effects.clone_from(&level.post_effects);
+    progress.data.last_death = level.last_death.clone();
     let extra = level.player_extra.as_ref();
     let short = |key: &str, default: i64| {
         extra
@@ -456,7 +474,7 @@ fn apply_player_fields(
         invulnerable_time: short("invulnerable_time", 0),
     });
     body.carry.saved_vehicle = level.root_vehicle;
-    guest.recipe_book = level.recipe_book.clone();
+    progress.data.recipe_book = level.recipe_book.clone();
     guest.dimension = level.dimension.clone();
     if level.ender_items.len() == ENDER_SLOTS {
         *player.ender = level.ender_items.clone();
@@ -493,6 +511,7 @@ pub fn player_tag_with_context(
     guest: &Guest,
     player: PlayerPartsRef<'_>,
     body: BodyPartsRef<'_>,
+    progress: ProgressPartsRef<'_>,
     items: &crate::items::Items,
     encode_context: CodecContext<'_>,
 ) -> Tag {
@@ -500,7 +519,15 @@ pub fn player_tag_with_context(
         player_uuid: Some(uuid_ints(guest.uuid)),
         ..Level::default()
     };
-    store_with_context(guest, player, body, &mut level, None, encode_context);
+    store_with_context(
+        guest,
+        player,
+        body,
+        progress,
+        &mut level,
+        None,
+        encode_context,
+    );
     level.player_tag(items)
 }
 
@@ -509,9 +536,10 @@ pub fn player_tag(
     guest: &Guest,
     player: PlayerPartsRef<'_>,
     body: BodyPartsRef<'_>,
+    progress: ProgressPartsRef<'_>,
     items: &crate::items::Items,
 ) -> Tag {
-    player_tag_with_context(guest, player, body, items, CodecContext::empty())
+    player_tag_with_context(guest, player, body, progress, items, CodecContext::empty())
 }
 
 /// Save a leaving guest, including its saved vehicle tree. Returns whether the file was replaced.
@@ -519,10 +547,19 @@ pub fn save(
     guest: &Guest,
     player: PlayerPartsRef<'_>,
     body: BodyPartsRef<'_>,
+    progress: ProgressPartsRef<'_>,
     world: &Path,
     items: &crate::items::Items,
 ) -> bool {
-    save_with_context(guest, player, body, world, items, CodecContext::empty())
+    save_with_context(
+        guest,
+        player,
+        body,
+        progress,
+        world,
+        items,
+        CodecContext::empty(),
+    )
 }
 
 /// [`save`] supplying the server's read-only attachment encode context.
@@ -530,12 +567,13 @@ pub fn save_with_context(
     guest: &Guest,
     player: PlayerPartsRef<'_>,
     body: BodyPartsRef<'_>,
+    progress: ProgressPartsRef<'_>,
     world: &Path,
     items: &crate::items::Items,
     encode_context: CodecContext<'_>,
 ) -> bool {
     let file = path(world, guest.uuid);
-    let tag = player_tag_with_context(guest, player, body, items, encode_context);
+    let tag = player_tag_with_context(guest, player, body, progress, items, encode_context);
     back_up_unreadable_player(&file);
     match write_dat(&file, tag) {
         Ok(()) => true,
@@ -552,10 +590,19 @@ pub fn save_now(
     guest: &Guest,
     player: PlayerPartsRef<'_>,
     body: BodyPartsRef<'_>,
+    progress: ProgressPartsRef<'_>,
     world: &Path,
     items: &crate::items::Items,
 ) -> Result<(), String> {
-    save_now_with_context(guest, player, body, world, items, CodecContext::empty())
+    save_now_with_context(
+        guest,
+        player,
+        body,
+        progress,
+        world,
+        items,
+        CodecContext::empty(),
+    )
 }
 
 /// [`save_now`] supplying the server's read-only attachment encode context.
@@ -563,12 +610,13 @@ pub fn save_now_with_context(
     guest: &Guest,
     player: PlayerPartsRef<'_>,
     body: BodyPartsRef<'_>,
+    progress: ProgressPartsRef<'_>,
     world: &Path,
     items: &crate::items::Items,
     encode_context: CodecContext<'_>,
 ) -> Result<(), String> {
     let file = path(world, guest.uuid);
-    let tag = player_tag_with_context(guest, player, body, items, encode_context);
+    let tag = player_tag_with_context(guest, player, body, progress, items, encode_context);
     back_up_unreadable_player(&file);
     crate::save::write_dat_durable(&file, tag)
         .map_err(|e| format!("{} is not saved: {e}", file.display()))
@@ -620,10 +668,19 @@ impl Autosaves {
         guest: &Guest,
         player: PlayerPartsRef<'_>,
         body: BodyPartsRef<'_>,
+        progress: ProgressPartsRef<'_>,
         world: &Path,
         items: &crate::items::Items,
     ) {
-        self.enqueue_with_context(guest, player, body, world, items, CodecContext::empty());
+        self.enqueue_with_context(
+            guest,
+            player,
+            body,
+            progress,
+            world,
+            items,
+            CodecContext::empty(),
+        );
     }
 
     pub fn enqueue_with_context(
@@ -631,12 +688,13 @@ impl Autosaves {
         guest: &Guest,
         player: PlayerPartsRef<'_>,
         body: BodyPartsRef<'_>,
+        progress: ProgressPartsRef<'_>,
         world: &Path,
         items: &crate::items::Items,
         encode_context: CodecContext<'_>,
     ) {
         let file = path(world, guest.uuid);
-        let tag = player_tag_with_context(guest, player, body, items, encode_context);
+        let tag = player_tag_with_context(guest, player, body, progress, items, encode_context);
         let snapshot = Snapshot {
             uuid: guest.uuid,
             name: guest.name.clone(),
@@ -767,13 +825,15 @@ pub fn store_with_context(
     guest: &Guest,
     player: PlayerPartsRef<'_>,
     body: BodyPartsRef<'_>,
+    progress: ProgressPartsRef<'_>,
     level: &mut Level,
     vehicle: Option<Tag>,
     encode_context: CodecContext<'_>,
 ) {
     let encoded_attachments = if attachment_compound(
-        guest
-            .saved
+        progress
+            .data
+            .persistent
             .as_ref()
             .and_then(|tag| tag.get(ATTACHMENTS_KEY)),
     )
@@ -807,12 +867,12 @@ pub fn store_with_context(
     });
     level.food = body.body.food();
     level.saturation = body.body.saturation();
-    level.xp_level = guest.xp_level;
-    level.xp_progress = guest.xp_progress;
-    level.xp_total = guest.xp_total;
-    level.player_score = guest.score;
-    level.xp_seed = guest.xp_seed;
-    level.active_effects = guest.effects.saved();
+    level.xp_level = progress.experience.level;
+    level.xp_progress = progress.experience.progress;
+    level.xp_total = progress.experience.total;
+    level.player_score = progress.score;
+    level.xp_seed = progress.data.xp_seed;
+    level.active_effects = progress.effects.saved();
     level.game_mode = guest.game_mode;
     // ServerPlayer.addAdditionalSaveData: previousPlayerGameType, when there
     // is one (storeNullable).
@@ -827,10 +887,10 @@ pub fn store_with_context(
     level.on_ground = body.body.on_ground();
     // LivingEntity.addAdditionalSaveData: FallFlying is isFallFlying().
     level.fall_flying = body.body.fall_flying();
-    level.seen_credits = guest.seen_credits;
-    level.post_effects.clone_from(&guest.post_effects);
-    level.last_death = guest.last_death.clone();
-    level.player_extra = guest.saved.clone();
+    level.seen_credits = progress.data.seen_credits;
+    level.post_effects.clone_from(&progress.data.post_effects);
+    level.last_death = progress.data.last_death.clone();
+    level.player_extra = progress.data.persistent.clone();
     let extra = level
         .player_extra
         .get_or_insert_with(|| Tag::Compound(Default::default()));
@@ -912,7 +972,7 @@ pub fn store_with_context(
             map.insert("attributes".into(), attributes);
         }
     }
-    level.recipe_book = guest.recipe_book.clone();
+    level.recipe_book = progress.data.recipe_book.clone();
     level.ender_items = player.ender.to_vec();
     level.inventory.clear();
     level.inventory_components.clear();
@@ -949,10 +1009,19 @@ pub fn store(
     guest: &Guest,
     player: PlayerPartsRef<'_>,
     body: BodyPartsRef<'_>,
+    progress: ProgressPartsRef<'_>,
     level: &mut Level,
     vehicle: Option<Tag>,
 ) {
-    store_with_context(guest, player, body, level, vehicle, CodecContext::empty());
+    store_with_context(
+        guest,
+        player,
+        body,
+        progress,
+        level,
+        vehicle,
+        CodecContext::empty(),
+    );
 }
 
 #[cfg(test)]
@@ -1020,6 +1089,7 @@ mod tests {
                 &self.guest,
                 self.record.view(),
                 self.record.body_view(),
+                self.record.progress_view(),
                 world,
                 &Default::default(),
             )
@@ -1030,6 +1100,7 @@ mod tests {
                 &self.guest,
                 self.record.view(),
                 self.record.body_view(),
+                self.record.progress_view(),
                 level,
                 world,
                 &Default::default(),
@@ -1041,6 +1112,7 @@ mod tests {
                 &self.guest,
                 self.record.view(),
                 self.record.body_view(),
+                self.record.progress_view(),
                 world,
                 &Default::default(),
             );
@@ -1051,29 +1123,37 @@ mod tests {
                 &self.guest,
                 self.record.view(),
                 self.record.body_view(),
+                self.record.progress_view(),
                 level,
                 vehicle,
             );
         }
 
         fn load_from(&mut self, world: &Path) -> bool {
-            let (player, mut body) = self.record.both();
-            load(&mut self.guest, player, &mut body, world)
+            let (player, mut body, mut progress) = self.record.all();
+            load(&mut self.guest, player, &mut body, &mut progress, world)
         }
 
         fn load_owner_from(&mut self, world: &Path, saved: Option<&Level>) -> bool {
-            let (player, mut body) = self.record.both();
-            load_owner(&mut self.guest, player, &mut body, world, saved)
+            let (player, mut body, mut progress) = self.record.all();
+            load_owner(
+                &mut self.guest,
+                player,
+                &mut body,
+                &mut progress,
+                world,
+                saved,
+            )
         }
 
         fn apply_level(&mut self, level: &Level) {
-            let (player, mut body) = self.record.both();
-            apply(&mut self.guest, player, &mut body, level);
+            let (player, mut body, mut progress) = self.record.all();
+            apply(&mut self.guest, player, &mut body, &mut progress, level);
         }
 
         fn apply_loaded_level(&mut self, level: &Level) {
-            let (player, mut body) = self.record.both();
-            apply_loaded(&mut self.guest, player, &mut body, level);
+            let (player, mut body, mut progress) = self.record.all();
+            apply_loaded(&mut self.guest, player, &mut body, &mut progress, level);
         }
     }
 
@@ -1151,7 +1231,11 @@ mod tests {
         ] {
             let mut g = loaded(saved);
             let mut stream = body_stream();
-            assert_eq!(g.xp_seed, stream.next_int(), "drawn as the data loads");
+            assert_eq!(
+                g.record.data.xp_seed,
+                stream.next_int(),
+                "drawn as the data loads"
+            );
             let mut handed = g
                 .record
                 .carry
@@ -1168,7 +1252,7 @@ mod tests {
             ("Pos", pos()),
             ("XpSeed", Tag::Int(-123_456_789)),
         ]));
-        assert_eq!(kept.xp_seed, -123_456_789);
+        assert_eq!(kept.record.data.xp_seed, -123_456_789);
         assert!(
             kept.record.carry.loaded_random.is_none(),
             "a saved seed draws nothing"
@@ -1180,8 +1264,8 @@ mod tests {
             crate::enchant::tests::sample_items(),
         );
         let sword = crate::items::ItemStack::new("minecraft:diamond_sword", 1);
-        let drawn = loaded(Tag::compound([("Pos", pos())])).xp_seed;
-        for seed in [kept.xp_seed, drawn] {
+        let drawn = loaded(Tag::compound([("Pos", pos())])).record.data.xp_seed;
+        for seed in [kept.record.data.xp_seed, drawn] {
             let offers = crate::stations::enchant_offers(&e, &items, seed, 0, Some(&sword));
             assert_eq!(offers.costs, vanilla_costs(seed), "seed {seed}");
         }
@@ -1190,7 +1274,10 @@ mod tests {
         let mut fresh = guest();
         fresh.apply_loaded_level(&Level::default());
         assert_eq!(
-            (fresh.xp_seed, fresh.record.carry.loaded_random.is_none()),
+            (
+                fresh.record.data.xp_seed,
+                fresh.record.carry.loaded_random.is_none()
+            ),
             (0, true)
         );
 
@@ -1201,7 +1288,7 @@ mod tests {
         imported.apply_level(&level);
         assert_eq!(
             (
-                imported.xp_seed,
+                imported.record.data.xp_seed,
                 imported.record.carry.loaded_random.is_none()
             ),
             (0, true)
@@ -1213,7 +1300,7 @@ mod tests {
     #[test]
     fn a_stored_warden_tracker_replaces_the_loaded_one() {
         let mut g = guest();
-        g.saved = Some(Tag::compound(vec![
+        g.record.data.persistent = Some(Tag::compound(vec![
             (
                 "warden_spawn_tracker",
                 Tag::compound(vec![
@@ -1229,14 +1316,14 @@ mod tests {
             warning_level: 3,
             cooldown_ticks: 200,
         };
-        with_warden(&mut g, Some(tracker.to_nbt()));
+        with_warden(&mut g.record.data, Some(tracker.to_nbt()));
         let (tag, _) = round_trip(&g);
         let mut back = guest();
         let mut level = Level::default();
         level.read_player(&tag);
         level.player_extra = Some(tag);
         back.apply_level(&level);
-        let saved = back.saved.as_ref().unwrap();
+        let saved = back.record.data.persistent.as_ref().unwrap();
         let read =
             crate::sculk::WardenSpawnTracker::from_nbt(saved.get("warden_spawn_tracker").unwrap());
         assert_eq!((read.warning_level, read.cooldown_ticks), (3, 200));
@@ -1573,7 +1660,7 @@ mod tests {
         let good = holding(uuid, "minecraft:diamond", 5);
         assert!(good.save_to(&dir));
         let mut deep = holding(uuid, "minecraft:gold_ingot", 7);
-        deep.saved = Some(Tag::compound([(
+        deep.record.data.persistent = Some(Tag::compound([(
             "deep",
             (0..600).fold(Tag::Int(0), |n, _| Tag::List(vec![n])),
         )]));
@@ -2037,7 +2124,7 @@ mod tests {
         // is an empty list, and a cleared list does not come back from an
         // older file's copy.
         let mut g = guest();
-        g.post_effects = vec!["minecraft:invert".into(), "pack:glow".into()];
+        g.record.data.post_effects = vec!["minecraft:invert".into(), "pack:glow".into()];
         let mut level = Level::default();
         g.store_in(&mut level, None);
         let tag = level.player_tag(&Default::default());
@@ -2046,9 +2133,9 @@ mod tests {
         read.player_extra = Some(tag);
         let mut back = guest();
         back.apply_level(&read);
-        assert_eq!(back.post_effects, g.post_effects);
+        assert_eq!(back.record.data.post_effects, g.record.data.post_effects);
         // The cleared list is written over the loaded file.
-        g.post_effects.clear();
+        g.record.data.post_effects.clear();
         g.store_in(&mut read, None);
         let tag = read.player_tag(&Default::default());
         assert!(matches!(

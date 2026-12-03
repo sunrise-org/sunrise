@@ -245,16 +245,18 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                     .common
                     .stats;
                 assert_eq!(stats.get("custom", "minecraft:mob_kills"), 1);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        assert!(guest.advancements.has("test:catalyst", "kill"));
-                        guest.advancements = Default::default();
-                    });
+                {
+                    let host = game.server.lan.as_ref().unwrap();
+                    let progress = &mut game
+                        .server
+                        .players
+                        .by_conn_mut(host, 12)
+                        .unwrap()
+                        .common
+                        .adv_progress;
+                    assert!(progress.has("test:catalyst", "kill"));
+                    *progress = Default::default();
+                }
                 let mut second = victim.clone();
                 second.core.id = 102;
                 game.server.last_hurt_by_player.insert(
@@ -274,7 +276,15 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                         .get("custom", "minecraft:mob_kills"),
                     2
                 );
-                assert!(host.hub.guests[0].advancements.has("test:catalyst", "kill"));
+                assert!(
+                    game.server
+                        .players
+                        .by_conn(host, 12)
+                        .unwrap()
+                        .common
+                        .adv_progress
+                        .has("test:catalyst", "kill")
+                );
                 {
                     let value = "minecraft:the_nether".into();
                     game.server

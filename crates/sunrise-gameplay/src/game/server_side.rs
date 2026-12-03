@@ -1402,6 +1402,7 @@ pub struct ServerPlayer {
     pub presence: sunrise_sim::lan::PlayerPresence,
     pub carry: sunrise_sim::lan::BodyCarry,
     pub death: sunrise_sim::lan::DeathState,
+    pub data: sunrise_sim::lan::PlayerData,
     pub lan_acting: Option<u32>,
     /// The abilities of the server player whose turn it is (`as_player`): their record's
     /// copy, which the turn reads and writes and the put-back at the end of `guest_turn` stores. None outside a turn.
@@ -1634,6 +1635,7 @@ impl ServerState {
             presence: Default::default(),
             carry: Default::default(),
             death: Default::default(),
+            data: Default::default(),
             lan_acting: None,
             acting_abilities: None,
             lan_acting_name: None,

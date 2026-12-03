@@ -1,7 +1,8 @@
 //! A subscribed guest's merchant result click is one savepoint. Each take has its own
 //! frozen menu plan, collect and apply; a later refusal aborts every earlier iteration.
-use super::lan_crafting::record_view;
+use super::lan_crafting::{NO_RECORD, record_view};
 use super::trading::MadeMaps;
+use crate::game::server_side::players::ServerPlayersRef;
 use sunrise_gameplay_common::game::lan_menu_data::{
     Effect, KeptMerchantGuest, KeptMerchantMob, KeptMerchantWindow,
 };
@@ -10,7 +11,7 @@ use sunrise_gameplay_common::game::transactions::{
     decision::{Identity, OwnerStamp},
 };
 use sunrise_items::items::ItemStack;
-use sunrise_sim::{advancements::Advancement, menu::Menu};
+use sunrise_sim::{advancements::Advancement, lan::PlayerProgress as _, menu::Menu};
 
 /// The live owner's generation covers its slots, offer list, selection, and packet snapshot.
 /// The action's player epoch separately covers the cursor and player-owned destinations.
@@ -64,10 +65,16 @@ impl crate::game::ServerGame<'_> {
             .players
             .get(g.player)
             .map(|play| play.common.stats.clone());
-        let progress = g.advancements.clone();
-        let changed = g.advancements_changed.clone();
-        let unlocked = g.recipes_unlocked.clone();
-        let book = g.recipe_book.clone();
+        let (progress, changed, unlocked, book) = {
+            let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+            let kept = players.progress_view(g.player).expect(NO_RECORD);
+            (
+                kept.advancements.clone(),
+                kept.advancements_changed.clone(),
+                kept.recipes_unlocked.clone(),
+                kept.data.recipe_book.clone(),
+            )
+        };
         self.journal_guest_click(lp, conn);
         let level = self
             .common

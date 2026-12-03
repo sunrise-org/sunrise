@@ -18,7 +18,7 @@ use sunrise_level::effects::PlayerEffects;
 use sunrise_protocol::packets::play::Clientbound as C;
 use sunrise_sim::{
     advancements::{self as adv, EntityView, Frame, ItemView, Progress, Tree},
-    lan::PlayerBodies as _,
+    lan::{PlayerBodies as _, PlayerProgress as _},
     motion::PlayerMotion,
 };
 
@@ -533,20 +533,22 @@ impl crate::game::ServerGame<'_> {
         else {
             return adv::PlayerFacts::default();
         };
-        let Some(body) = self.server.players.body_view(g.player) else {
+        let Some((_, body, progress)) = self.server.players.all_view(g.player) else {
             return adv::PlayerFacts::default();
         };
         let stats =
             (self.server.players.get(g.player).map(|p| &p.common.stats)).filter(|s| s.loaded);
         adv::PlayerFacts {
-            level: asked.level.then_some(g.xp_level),
+            level: asked.level.then_some(progress.experience.level),
             // The guest's food as last written back from its body.
             food: Some((body.body.food(), body.body.saturation())),
             stats: stats.filter(|_| asked.stats).map(|s| s.values.clone()),
             advancements: asked
                 .advancements
-                .then(|| (self.common.adv.tree.clone(), g.advancements.clone())),
-            recipes: asked.recipes.then(|| g.recipe_book.recipes.clone()),
+                .then(|| (self.common.adv.tree.clone(), progress.advancements.clone())),
+            recipes: asked
+                .recipes
+                .then(|| progress.data.recipe_book.recipes.clone()),
         }
     }
     /// [`Self::player_entity`] for `trigger`'s criteria: what the player
@@ -590,16 +592,13 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<EntityView> {
         let boxes = self.outer_boxes(depth)?;
         let body = self.outer_body(depth)?;
-        let host = self.server.lan.as_ref()?;
-        // Items come from the suspended player's boxes; progress and recipes from the row.
-        let own = host.hub.guest(self.outer_items_conn(depth)?)?;
         let (inventory, off_hand, armor, effects, progress, recipes) = (
             &boxes.common.inventory,
             boxes.common.offhand.as_ref(),
             &boxes.common.armor,
-            &own.effects,
-            &own.advancements,
-            &own.recipe_book.recipes,
+            &boxes.common.potion_effects,
+            &boxes.common.adv_progress,
+            &boxes.server.data.recipe_book.recipes,
         );
         // Vehicle and sight queries below use the installed level's entities.
         let here = boxes.server.parked_in == Some(lp.common.lv.dim());
@@ -1067,20 +1066,28 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         run: impl FnOnce(
             &mut sunrise_sim::lan::hub::Hub,
-            &mut sunrise_sim::lan::hub::advancements::AdvancementOwners<'_>,
+            &mut sunrise_sim::lan::hub::advancements::AdvancementOwners<
+                '_,
+                crate::game::server_side::players::Players,
+            >,
         ) -> R,
     ) -> Option<R> {
         use sunrise_sim::lan::hub::advancements::{AdvancementOwners, AdvancementState};
         let host = self.server.lan.as_mut()?;
-        let mut owners = AdvancementOwners::active(
-            &self.server.lan_guest_swaps,
-            AdvancementState {
-                progress: &mut lp.common.pl.adv_progress,
-                changed: &mut lp.common.pl.adv_changed,
-                unlocked: &mut lp.common.pl.adv_unlocked,
-                book: &mut self.common.level.recipe_book,
-            },
-        );
+        let mut owners = match self.server.lan_guest_swaps.last().copied() {
+            Some(actor) => AdvancementOwners::active(
+                actor,
+                AdvancementState {
+                    progress: &mut lp.common.pl.adv_progress,
+                    changed: &mut lp.common.pl.adv_changed,
+                    unlocked: &mut lp.common.pl.adv_unlocked,
+                    book: &mut self.common.level.recipe_book,
+                    disk_loaded: lp.pl.data.disk_loaded,
+                },
+                &mut self.server.players,
+            ),
+            None => AdvancementOwners::at_rest(&mut self.server.players),
+        };
         Some(run(&mut host.hub, &mut owners))
     }
 

@@ -90,12 +90,17 @@ pub(crate) mod tests {
                     .body_parts()
                     .carry
                     .loaded_body = Some(sunrise_sim::lan::guest::SavedBody::of(&body));
-                game.server.lan.as_mut().unwrap().hub.update_guest(12, |g| {
-                    g.saved = Some(sunrise_core::nbt::Tag::compound([(
-                        "PortalCooldown",
-                        sunrise_core::nbt::Tag::Int(7),
-                    )]));
-                });
+                let host = game.server.lan.as_ref().unwrap();
+                game.server
+                    .players
+                    .by_conn_mut(host, 12)
+                    .unwrap()
+                    .server
+                    .data
+                    .persistent = Some(sunrise_core::nbt::Tag::compound([(
+                    "PortalCooldown",
+                    sunrise_core::nbt::Tag::Int(7),
+                )]));
                 let tag = game
                     .as_player(lp, 12, |g, lp| g.player_nbt(lp))
                     .unwrap()
@@ -913,7 +918,10 @@ pub(crate) mod credits_respawn_tests {
         host.hub.guests.update(0, |g| {
             g.spawn = Some([0.5, 100.0, 0.5]);
             g.respawn_elsewhere = None;
-            g.saved = Some(sunrise_core::nbt::Tag::compound([(
+        });
+        let key = host.hub.guests[0].player;
+        game.server.players.get_mut(key).unwrap().server.data.persistent =
+            Some(sunrise_core::nbt::Tag::compound([(
                 "NeoForgeData",
                 sunrise_core::nbt::Tag::compound([
                     ("outside", sunrise_core::nbt::Tag::Int(1)),
@@ -926,7 +934,6 @@ pub(crate) mod credits_respawn_tests {
                     ),
                 ]),
             )]));
-        });
         let mut body = game.server.players.by_conn_mut(host, 2).unwrap().body_parts();
         body.body.set_health(13.0);
         body.body.set_food(9, 2.0);
@@ -939,12 +946,13 @@ pub(crate) mod credits_respawn_tests {
         game.remove_old_player_for_clone(lp, 2, false);
         let host = game.server.lan.as_mut().unwrap();
         host.hub.guests.update(0, |g| {
-            g.won_game = true;
             g.inbox.push_back(InboxItem::Packet(
                 S::ClientCommand(play::ClientCommand { action: 0 }),
                 None,
             ));
         });
+        let key = host.hub.guests[0].player;
+        game.server.players.get_mut(key).unwrap().server.data.won_game = true;
         game.tick_lan_packets(lp);
         let host = game.server.lan.as_mut().unwrap();
         host.hub.sync_guest_after_tick(2, &mut game.server.players);
@@ -958,12 +966,18 @@ pub(crate) mod credits_respawn_tests {
                 .any(|packet| matches!(packet, C::SetEntityData(data) if data.id == 2))
         );
         let guest = &host.hub.guests[0];
-        assert!(!guest.won_game, "the credits are over");
+        let record = game.server.players.get(guest.player).unwrap();
+        assert!(!record.server.data.won_game, "the credits are over");
         assert_eq!(guest.load_timeout, 60);
         assert!(guest.loading);
         assert!(!sunrise_sim::lan::GuestRead::of(guest, &game.server.players).unwrap().client_loaded());
         assert_eq!(
-            guest.saved.as_ref().and_then(|tag| tag.get("NeoForgeData")),
+            record
+                .server
+                .data
+                .persistent
+                .as_ref()
+                .and_then(|tag| tag.get("NeoForgeData")),
             Some(&sunrise_core::nbt::Tag::compound([(
                 "PlayerPersisted",
                 sunrise_core::nbt::Tag::compound([("inside", sunrise_core::nbt::Tag::Int(2))]),
@@ -1059,12 +1073,22 @@ pub(crate) mod credits_respawn_tests {
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.remove_old_player_for_clone(lp, 2, false);
-            game.server
+            let key = game
+                .server
                 .lan
-                .as_mut()
+                .as_ref()
                 .unwrap()
                 .hub
-                .update_guest(2, |guest| guest.won_game = true);
+                .guest(2)
+                .unwrap()
+                .player;
+            game.server
+                .players
+                .get_mut(key)
+                .unwrap()
+                .server
+                .data
+                .won_game = true;
             game.guest_respawn(lp, 2);
             assert_eq!(
                 game.server.lan.as_ref().unwrap().hub.guests[0].dimension,
@@ -1118,9 +1142,16 @@ pub(crate) mod credits_respawn_tests {
         game.with_turn(|game, lp| {
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.game_mode = SPECTATOR;
-                g.seen_credits = true;
                 g.dimension = "minecraft:the_end".into();
             });
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+            game.server
+                .players
+                .get_mut(key)
+                .unwrap()
+                .server
+                .data
+                .seen_credits = true;
             game.enter_level(lp, Dim::End).unwrap();
             lp.lv
                 .streaming

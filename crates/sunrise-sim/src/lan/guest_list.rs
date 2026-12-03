@@ -216,12 +216,6 @@ impl GuestList {
         Some(&mut self.rows.get_mut(index)?.inbox)
     }
 
-    /// Borrow saved data without exposing indexed identity fields.
-    pub fn saved_data_mut(&mut self, conn: u32) -> Option<&mut Option<sunrise_core::nbt::Tag>> {
-        let index = self.connection_index(conn)?;
-        Some(&mut self.rows[index].saved)
-    }
-
     /// Borrow a player's canonical attachments without exposing identity fields.
     pub fn attachments_mut(
         &mut self,
@@ -250,20 +244,6 @@ impl GuestList {
             .body_parts(self.rows[index].player)?
             .body
             .into_motion_mut()
-    }
-
-    /// Borrow only advancement state; indexed identity and kind stay inaccessible.
-    pub(super) fn advancement_state(
-        &mut self,
-        index: usize,
-    ) -> Option<super::hub::advancements::AdvancementState<'_>> {
-        let guest = self.rows.get_mut(index)?;
-        Some(super::hub::advancements::AdvancementState {
-            progress: &mut guest.advancements,
-            changed: &mut guest.advancements_changed,
-            unlocked: &mut guest.recipes_unlocked,
-            book: &mut guest.recipe_book,
-        })
     }
 
     /// Reorder rows without exposing a mutable slice.

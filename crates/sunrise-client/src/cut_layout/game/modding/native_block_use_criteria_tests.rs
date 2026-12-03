@@ -120,23 +120,42 @@ fn install(
         });
     }
     game.adv.tree = Arc::new(tree);
-    game.server
+    let keys: Vec<_> = game
+        .server
         .lan
-        .as_mut()
+        .as_ref()
         .unwrap()
         .hub
         .guests
-        .update_all(|g| g.advancements_loaded = true);
+        .iter()
+        .map(|guest| guest.player)
+        .collect();
+    for key in keys {
+        game.server
+            .players
+            .get_mut(key)
+            .unwrap()
+            .server
+            .data
+            .disk_loaded = true;
+    }
 }
 fn has(game: &sunrise_gameplay::game::ServerGame<'_>, id: &str) -> bool {
-    game.server
+    let key = game
+        .server
         .lan
         .as_ref()
         .unwrap()
         .hub
         .guest(12)
         .unwrap()
-        .advancements
+        .player;
+    game.server
+        .players
+        .get(key)
+        .unwrap()
+        .common
+        .adv_progress
         .has(&format!("test:{id}"), "seen")
 }
 
@@ -378,15 +397,14 @@ fn block_use_resolves_saved_event_block_without_requiring_the_location_neighbour
                     Some(Status::Full)
                 );
                 assert!(lp.common.lv.world.chunks.get(&unlit).unwrap().lit);
+                let key = g.server.lan.as_ref().unwrap().hub.guest(13).unwrap().player;
                 assert!(
                     g.server
-                        .lan
-                        .as_ref()
+                        .players
+                        .get(key)
                         .unwrap()
-                        .hub
-                        .guest(13)
-                        .unwrap()
-                        .advancements
+                        .common
+                        .adv_progress
                         .has("test:same_column_light", "seen")
                 );
                 assert!(!lp.lv.streaming.commanded().contains(&unlit));

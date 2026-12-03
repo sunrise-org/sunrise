@@ -413,37 +413,37 @@ mod tests {
                     body.body.set_position([7.0, 64.0, -9.0]);
                     body.death.dead = death;
                     body.body.set_health(if death { 0.0 } else { 13.0 });
+                    let record = game.server.players.get_mut(key).unwrap();
+                    record.common.experience.level = 7;
+                    record.common.potion_effects.list.push(
+                        sunrise_level::effects::EffectInstance::from_def(
+                            sunrise_game_data::potions::effect_by_index(
+                                mod_api::__private::effect_index(
+                                    mod_platform::__private::part_tests::effect_key(
+                                        "minecraft:speed",
+                                    ),
+                                )
+                                .unwrap(),
+                            )
+                            .unwrap(),
+                            200,
+                            1,
+                        ),
+                    );
+                    let mut neoforge_data = Compound::new();
+                    neoforge_data.insert("outside".into(), Tag::Int(1));
+                    neoforge_data.insert(
+                        "PlayerPersisted".into(),
+                        Tag::compound([("inside", Tag::Int(2))]),
+                    );
+                    record.server.data.persistent = Some(Tag::compound([(
+                        "NeoForgeData",
+                        Tag::Compound(neoforge_data),
+                    )]));
                     let host = game.server.lan.as_mut().unwrap();
                     host.hub.guests.update(0, |guest| {
                         guest.dimension = dimension.id().to_owned();
                         guest.spawn = Some([3.5, 64.0, 5.5]);
-                        guest.xp_level = 7;
-                        guest
-                            .effects
-                            .list
-                            .push(sunrise_level::effects::EffectInstance::from_def(
-                                sunrise_game_data::potions::effect_by_index(
-                                    mod_api::__private::effect_index(
-                                        mod_platform::__private::part_tests::effect_key(
-                                            "minecraft:speed",
-                                        ),
-                                    )
-                                    .unwrap(),
-                                )
-                                .unwrap(),
-                                200,
-                                1,
-                            ));
-                        let mut neoforge_data = Compound::new();
-                        neoforge_data.insert("outside".into(), Tag::Int(1));
-                        neoforge_data.insert(
-                            "PlayerPersisted".into(),
-                            Tag::compound([("inside", Tag::Int(2))]),
-                        );
-                        guest.saved = Some(Tag::compound([(
-                            "NeoForgeData",
-                            Tag::Compound(neoforge_data),
-                        )]));
                     });
                     let attachments = host.hub.guests.attachments_mut(12).unwrap();
                     let envelope = |value, copied| {
@@ -477,7 +477,13 @@ mod tests {
                     if death {
                         game.guest_respawn(lp, 12);
                     } else {
-                        host.hub.update_guest(12, |guest| guest.won_game = true);
+                        game.server
+                            .players
+                            .get_mut(key)
+                            .unwrap()
+                            .server
+                            .data
+                            .won_game = true;
                         game.guest_respawn(lp, 12);
                     }
                     let saved = Tag::Compound(
@@ -777,7 +783,12 @@ mod tests {
                             );
                         } else {
                             game.handle_server_portal(lp, 12);
-                            assert!(game.command_guest(12).unwrap().won_game);
+                            let won_key = sunrise_gameplay::game::server_side::Players::key_of(
+                                game.server.lan.as_ref().unwrap(),
+                                12,
+                            )
+                            .unwrap();
+                            assert!(game.server.players.get(won_key).unwrap().server.data.won_game);
                             assert_eq!(*closed.lock().unwrap(), 1, "menu closes at credits entry");
                             assert_eq!(*cloned.lock().unwrap(), 0);
                             let guest = game.command_guest(12).unwrap();
@@ -989,7 +1000,14 @@ mod tests {
                         VALUE.set(attachments, Holder::Level, 73).unwrap();
                         SAVED.set(attachments, Holder::Level, 31).unwrap();
                         RETAINED.set(attachments, Holder::Level, 17).unwrap();
-                        host.hub.update_guest(12, |guest| guest.won_game = true);
+                        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                        game.server
+                            .players
+                            .get_mut(key)
+                            .unwrap()
+                            .server
+                            .data
+                            .won_game = true;
                         game.guest_respawn(lp, 12);
 
                         let host: &mut dyn ServerHost =

@@ -101,7 +101,7 @@ impl Hub {
         begin: bool,
         held: &mut bool,
         spectator_source: &mut Option<String>,
-        players: &mut impl PlayerBodies,
+        players: &mut impl PlayerProgress,
     ) -> bool {
         let mut credits = Vec::new();
         // ServerGamePacketListenerImpl.tickPlayer ran between the last
@@ -170,10 +170,12 @@ impl Hub {
                 | S::PingRequest(_)
                 | S::UseItem(_) => false,
                 S::MovePlayerPos(p) => {
-                    !self.guests[i].won_game && self.moved_far(i, [p.x, p.y, p.z], players)
+                    !self.progress_of(i, &*players).data.won_game
+                        && self.moved_far(i, [p.x, p.y, p.z], players)
                 }
                 S::MovePlayerPosRot(p) => {
-                    !self.guests[i].won_game && self.moved_far(i, [p.x, p.y, p.z], players)
+                    !self.progress_of(i, &*players).data.won_game
+                        && self.moved_far(i, [p.x, p.y, p.z], players)
                 }
                 S::PlayerInput(_) => self.guests[i].client_loaded(self.body_of(i, players)),
                 _ => true,
@@ -351,8 +353,11 @@ impl Hub {
                         .recipe_of_display(p.recipe)
                         .map(str::to_owned);
                     if let Some(id) = seen {
-                        self.guests
-                            .update(i, |g| g.recipe_book.remove_highlight(&id));
+                        (players.progress_parts(self.guests[i].player))
+                            .expect(NO_RECORD)
+                            .data
+                            .recipe_book
+                            .remove_highlight(&id);
                     }
                 }
                 // ServerGamePacketListenerImpl.handleSeenAdvancements: the tab the
@@ -366,9 +371,12 @@ impl Hub {
                         && let Some(keep) = self.sync.advancements.selectable(&id)
                     {
                         let tab = keep.then_some(id);
+                        let data = (players.progress_parts(self.guests[i].player))
+                            .expect(NO_RECORD)
+                            .data;
                         self.guests.update(i, |g| {
-                            if g.selected_tab != tab {
-                                g.selected_tab = tab.clone();
+                            if data.selected_tab != tab {
+                                data.selected_tab = tab.clone();
                                 g.send(&C::SelectAdvancementsTab(play::SelectAdvancementsTab {
                                     tab,
                                 }));
@@ -380,8 +388,11 @@ impl Hub {
                 S::RecipeBookChangeSettings(p) => {
                     if let Some(book) = crate::recipe_book::BookType::ALL.get(p.book_type as usize)
                     {
-                        self.guests.update(i, |g| {
-                            let settings = &mut g.recipe_book;
+                        let data = (players.progress_parts(self.guests[i].player))
+                            .expect(NO_RECORD)
+                            .data;
+                        self.guests.update(i, |_g| {
+                            let settings = &mut data.recipe_book;
                             let changed = settings.open[book.index()] != p.open
                                 || settings.filtering[book.index()] != p.filtering;
                             settings.open[book.index()] = p.open;
@@ -586,7 +597,7 @@ impl Hub {
         flags: u8,
         ctx: &TickCtx,
         events: &mut Vec<HostEvent>,
-        players: &mut impl PlayerBodies,
+        players: &mut impl PlayerProgress,
     ) {
         let conn = self.guests[i].conn;
         // containsInvalidValues, on the packet's values (0 where it has none).
@@ -613,9 +624,10 @@ impl Hub {
         }
         let g = &self.guests[i];
         let body = self.body_of(i, players);
+        let won_game = self.progress_of(i, players).data.won_game;
         // handleMovePlayer checks packet validity (including repeated positions) even
         // during the credits, but does not apply any part of a valid move then.
-        if g.won_game || g.landing || !g.client_loaded(body) {
+        if won_game || g.landing || !g.client_loaded(body) {
             return;
         }
         let rot = rot.unwrap_or((body.yaw, body.pitch));
@@ -657,7 +669,7 @@ impl Hub {
         hearing: Hearing,
         ctx: &TickCtx,
         events: &mut Vec<HostEvent>,
-        players: &mut impl PlayerBodies,
+        players: &mut impl PlayerProgress,
     ) {
         let (frozen, (check, elytra_check)) = (self.ticking.1, self.movement_checks);
         let to = [
@@ -774,12 +786,13 @@ impl Hub {
         let floating = ctx.collision.is_some() && {
             let g = &self.guests[i];
             let body = self.body_of(i, players);
+            let progress = self.progress_of(i, players);
             to[1] - body.body.position()[1] >= -0.03125
                 && !stands
                 && !g.spectator()
                 && !self.config.allow_flight
                 && !g.creative()
-                && g.effects.get("levitation").is_none()
+                && progress.effects.get("levitation").is_none()
                 && !body.body.fall_flying()
                 && !body
                     .body

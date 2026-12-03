@@ -48,6 +48,7 @@ mod payload_bounds_tests;
 mod player_body;
 pub mod player_key;
 mod player_parts;
+mod player_progress;
 pub mod player_shown;
 pub mod player_store;
 pub mod playerdata;
@@ -73,6 +74,7 @@ pub use player_parts::{
     ENDER_SLOTS, GuestView, INVENTORY_SLOTS, ItemsMut, ItemsRef, PlayerParts, PlayerPartsRef,
     PlayerRecords,
 };
+pub use player_progress::{PlayerData, PlayerProgress, ProgressParts, ProgressPartsRef};
 #[cfg(test)]
 pub(crate) use player_store::ThreadSlab;
 pub use player_store::{ActorIdentity, GuestLink, PlayerSlab, PlayerStore, SlabFull};

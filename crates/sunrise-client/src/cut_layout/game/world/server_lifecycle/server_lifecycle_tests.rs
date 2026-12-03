@@ -937,11 +937,12 @@ fn integrated_shutdown_reopens_the_authoritative_owner_or_keeps_an_interrupted_s
                 host.hub
                     .update_guest(12, |guest| {
                         guest.dimension = "minecraft:the_nether".into();
-                        guest.xp_level = 11;
-                        guest.xp_total = 90;
                     })
                     .unwrap();
                 let key = host.hub.guest(12).unwrap().player;
+                let experience = &mut game.server.players.get_mut(key).unwrap().common.experience;
+                experience.level = 11;
+                experience.total = 90;
                 game.server
                     .players
                     .get_mut(key)
@@ -1082,7 +1083,14 @@ fn shutdown_notifies_only_for_replaced_player_files() {
                     });
                     host.hub.singleplayer_owner = Some(12);
                     for uuid in [12, 13] {
-                        host.hub.update_guest(uuid, |g| g.xp_level = 9).unwrap();
+                        let key = host.hub.guest(uuid).unwrap().player;
+                        game.server
+                            .players
+                            .get_mut(key)
+                            .unwrap()
+                            .common
+                            .experience
+                            .level = 9;
                     }
                     game.server.world_root = dir.to_owned();
                     lp.lv.save.0 = Arc::new(SaveDir::new(
@@ -1195,12 +1203,16 @@ fn full_saves_write_live_players_before_saving_levels() {
                             });
                             game.common.level.player_uuid = Some(playerdata::uuid_ints(12));
                         }
-                        host.hub
-                            .update_guest(12, |guest| guest.xp_level = 7)
-                            .unwrap();
-                        host.hub
-                            .update_guest(13, |guest| guest.xp_level = 9)
-                            .unwrap();
+                        for (uuid, level) in [(12, 7), (13, 9)] {
+                            let key = host.hub.guest(uuid).unwrap().player;
+                            game.server
+                                .players
+                                .get_mut(key)
+                                .unwrap()
+                                .common
+                                .experience
+                                .level = level;
+                        }
                         game.native_level_opened(lp, Dim::Overworld);
                         game.save_game_with(lp, false).unwrap();
                         assert_eq!(

@@ -196,7 +196,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             };
             play.server.presence.shoulders =
-                crate::game::shoulders::shoulder_variants(g.saved.as_ref());
+                crate::game::shoulders::shoulder_variants(play.server.data.persistent.as_ref());
             play.server.presence.stuck = match play.server.combat.0.record_mut() {
                 Some(combat) => {
                     if !paused {

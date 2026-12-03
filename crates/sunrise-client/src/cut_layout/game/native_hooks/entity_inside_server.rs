@@ -855,8 +855,12 @@ pub(crate) mod sweep_tests {
                     Some((true, false, true, true, false, true, false, 1)),
                     "set/destroy returns, live read, Peaceful speed effect, fire-immune is_on_fire, and creative fire clamp (1)"
                 );
-                let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-                assert_eq!(guest.effects.get("speed").unwrap().duration, 59);
+                let host = game.server.lan.as_ref().unwrap();
+                let record = game.server.players.by_conn(host, 1).unwrap();
+                assert_eq!(
+                    record.common.potion_effects.get("speed").unwrap().duration,
+                    59
+                );
             });
             });
         });

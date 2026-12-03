@@ -773,8 +773,9 @@ fn a_victim_advancement_matches_the_displaced_killers_facts() {
             .unwrap(),
         case => panic!("unexpected fresh case {case}"),
     }
-    let victim = game.server.lan.as_ref().unwrap().hub.guest(CONN).unwrap();
-    assert!(victim.advancements.has(ADVANCEMENT, "killed"));});
+    let host = game.server.lan.as_ref().unwrap();
+    let victim = game.server.players.by_conn(host, CONN).unwrap();
+    assert!(victim.common.adv_progress.has(ADVANCEMENT, "killed"));});
 }
 
 /// No kill score for the victim's own hit, or for damage with no killer.
@@ -876,13 +877,14 @@ fn a_wither_killing_a_player_without_mob_griefing_drops_the_rose() {
     let game = fixture.game_mut();
     // Experience to drop: `dropAllDeathLoot` drops it before the rose.
     game.with_turn(|game, lp| {
+        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
         game.server
-            .lan
-            .as_mut()
+            .players
+            .get_mut(key)
             .unwrap()
-            .hub
-            .guests
-            .update(0, |g| g.xp_level = 5);
+            .common
+            .experience
+            .level = 5;
         assert!(game.run_command(lp, "gamerule mob_griefing false"));
         assert!(game.run_command(
             lp,

@@ -86,7 +86,12 @@ impl ServerGame<'_> {
                     return Err("command harness: owner is already acting".into());
                 };
                 if let Some(host) = g.server.lan.as_mut() {
-                    host.hub.sync_all_effects();
+                    let players = crate::game::server_side::players::ServerPlayersRef::new(
+                        &g.server.players,
+                        &lp.common.pl,
+                        &lp.pl,
+                    );
+                    host.hub.sync_all_effects(&players);
                 }
                 g.run_level_teleports(lp);
                 result

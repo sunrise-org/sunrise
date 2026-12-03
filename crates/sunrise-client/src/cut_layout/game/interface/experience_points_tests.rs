@@ -27,8 +27,7 @@ fn the_death_screen_receives_the_signed_player_score() {
     game.with_here(|game, lp| {
         lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, Vec3::ZERO)));
         let (mut guest, received) = guest(7, 42, [0.0; 3]);
-        guest.score = -1;
-        guest.sync_score();
+        guest.sync_score(-1);
         let mut sent = packets(&received);
         assert_eq!(sent.len(), 1);
         game.handle_packet(lp, sent.pop().unwrap()).unwrap();

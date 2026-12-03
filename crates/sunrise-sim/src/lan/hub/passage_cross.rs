@@ -61,7 +61,7 @@ impl Hub {
         payload: CustomPayload,
         ctx: &TickCtx,
         events: &mut Vec<HostEvent>,
-        players: &mut impl PlayerBodies,
+        players: &mut impl PlayerProgress,
     ) -> bool {
         let conn = self.guests[i].conn;
         let cross = match passage_sync::decode_cross(&payload.data) {
@@ -238,9 +238,9 @@ impl Hub {
         rotation: Option<[f32; 2]>,
         keep_attributes: bool,
         ctx: &TickCtx,
-        players: &mut impl PlayerBodies,
+        players: &mut impl PlayerProgress,
     ) {
-        let info = self.spawn_info(i, 0, ctx.sea_level);
+        let info = self.spawn_info(i, 0, ctx.sea_level, &*players);
         self.close_container_for(i, players);
         let mut body = players.body_parts(self.guests[i].player).expect(NO_RECORD);
         self.guests.update(i, |g| {
@@ -280,13 +280,19 @@ impl Hub {
         });
         self.respawn_teleport(i, players);
         let spawn = self.default_spawn(ctx.spawn, ctx.spawn_angle, ctx.spawn_dimension);
+        let progress = self.progress_of(i, &*players);
+        let xp = (
+            progress.experience.progress,
+            progress.experience.level,
+            progress.experience.total,
+        );
+        let list = progress.data.post_effects.clone();
         self.guests.update(i, |g| {
             g.send(&spawn);
             g.send(&C::ChangeDifficulty(play::ChangeDifficulty {
                 difficulty: ctx.difficulty,
                 locked: ctx.difficulty_locked,
             }));
-            let xp = (g.xp_progress, g.xp_level, g.xp_total);
             g.send(&C::SetExperience(play::SetExperience {
                 progress: xp.0,
                 level: xp.1,
@@ -294,11 +300,10 @@ impl Hub {
             }));
             g.sent_xp = Some(xp);
             // ServerPlayer.sendPostEffects.
-            let list = g.post_effects.clone();
             g.post_effects_dirty = false;
             g.send(&C::PostEffects(play::PostEffects { effects: list }));
         });
-        self.send_active_effects(i);
+        self.send_active_effects(i, &*players);
         self.send_level_info(i, ctx, true, None);
         self.send_permission_level(i);
     }
@@ -392,9 +397,9 @@ impl Hub {
         pitch: Option<f32>,
         portal_cooldown: i32,
         ctx: &TickCtx,
-        players: &mut impl PlayerBodies,
+        players: &mut impl PlayerProgress,
     ) -> LevelChange {
-        let info = self.spawn_info(i, portal_cooldown, ctx.sea_level);
+        let info = self.spawn_info(i, portal_cooldown, ctx.sea_level, &*players);
         self.close_container_for(i, players);
         let view = self.before_travel(i);
         let g = &self.guests[i];
@@ -427,7 +432,7 @@ impl Hub {
         change: LevelChange,
         portal: bool,
         ctx: &TickCtx,
-        players: &mut impl PlayerBodies,
+        players: &mut impl PlayerProgress,
     ) {
         let LevelChange {
             keep_motion,
@@ -491,11 +496,11 @@ impl Hub {
         g.send(&C::SetHeldSlot(play::SetHeldSlot {
             slot: players.view(g.player).expect(NO_RECORD).selected as i32,
         }));
-        self.send_active_effects(i);
+        self.send_active_effects(i, &*players);
         let body = self.body_of(i, players);
+        let list = self.progress_of(i, &*players).data.post_effects.clone();
         self.guests.update(i, |g| {
             // ServerPlayer.sendPostEffects.
-            let list = g.post_effects.clone();
             g.post_effects_dirty = false;
             g.send(&C::PostEffects(play::PostEffects { effects: list }));
             // lastSentExp, lastSentHealth and lastSentFood; the client's new

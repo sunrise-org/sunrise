@@ -60,7 +60,7 @@ impl ServerGame<'_> {
         }) {
             return Some(SoundEntityState {
                 position: guest.position(),
-                silent: saved_silent(guest.saved.as_ref()),
+                silent: saved_silent(guest.progress.data.persistent.as_ref()),
                 removed: false,
             });
         }

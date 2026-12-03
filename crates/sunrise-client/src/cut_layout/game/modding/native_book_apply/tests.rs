@@ -37,6 +37,25 @@ fn guest_common_mut<'a>(
     &mut game.server.players.get_mut(key).unwrap().common
 }
 
+fn guest_data<'a>(
+    game: &'a sunrise_gameplay::game::ServerGame<'_>,
+) -> &'a sunrise_sim::lan::PlayerData {
+    &game
+        .server
+        .players
+        .get(guest_key(game))
+        .unwrap()
+        .server
+        .data
+}
+
+fn guest_data_mut<'a>(
+    game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
+) -> &'a mut sunrise_sim::lan::PlayerData {
+    let key = guest_key(game);
+    &mut game.server.players.get_mut(key).unwrap().server.data
+}
+
 /// A guest with a three-slot mod menu open on a block, and the catalogue & display its client would send.
 fn open_mod_menu(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -450,16 +469,7 @@ fn panicking_recipe_book_place_discards_answer_disables_only_that_callback_and_k
                     .unwrap();
                 assert_eq!(untouched.item.as_ref(), "minecraft:dirt");
                 assert_eq!(untouched.count, 1);
-                let saved = game
-                    .server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .guest(12)
-                    .unwrap()
-                    .recipe_book
-                    .write();
+                let saved = guest_data(game).recipe_book.write();
                 assert!(
                     saved
                         .get(mod_api::item::recipe_book::saved_fields::EXTENSION)
@@ -660,16 +670,7 @@ fn committed_book_settings_are_coalesced_before_a_listener_rewrites_them() {
                 .unwrap();
 
                 assert_eq!(*seen.lock().unwrap(), [COMMITTED, REWRITTEN]);
-                let saved = game
-                    .server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .guest(12)
-                    .unwrap()
-                    .recipe_book
-                    .write();
+                let saved = guest_data(game).recipe_book.write();
                 let flags = CustomBooks::read(Some(&saved)).get(book.as_str());
                 assert_eq!(flags, REWRITTEN);
                 let messages: Vec<_> = drain_clientbound(&rx)
@@ -921,12 +922,15 @@ fn a_listening_part_places_the_recipe_through_the_real_stage() {
                             .uuid;
                         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                             g.sender = sunrise_sim::lan::PlayerSender::new(tx, Default::default());
-                            g.recipe_book.recipes.insert("review:recipe".into());
                             let open = g.menu.as_mut().unwrap();
                             open.slots = Slots::Native;
                             open.pos = None;
                             g.native_menu = vec![None; open.size];
                         });
+                        guest_data_mut(game)
+                            .recipe_book
+                            .recipes
+                            .insert("review:recipe".into());
                         guest_common_mut(game).inventory[0] = Some(
                             sunrise_items::items::ItemStack::new("minecraft:shulker_box", 1),
                         );
@@ -1266,8 +1270,11 @@ fn mod_book_router_places_without_ack_and_ghosts_selected_variant() {
                         let (tx, rx) = std::sync::mpsc::channel();
                         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                             g.sender = sunrise_sim::lan::PlayerSender::new(tx, Default::default());
-                            g.recipe_book.recipes.insert("review:recipe".into());
                         });
+                        guest_data_mut(game)
+                            .recipe_book
+                            .recipes
+                            .insert("review:recipe".into());
                         guest_common_mut(game).inventory[9] = Some(
                             sunrise_items::items::ItemStack::new("minecraft:iron_ore", 2),
                         );

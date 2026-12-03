@@ -32,6 +32,51 @@ mod tests {
         }
     }
 
+    fn set_disk_loaded(game: &mut sunrise_gameplay::game::ServerGame<'_>, loaded: bool) {
+        let keys: Vec<_> = game
+            .server
+            .lan
+            .as_ref()
+            .unwrap()
+            .hub
+            .guests
+            .iter()
+            .map(|guest| guest.player)
+            .collect();
+        for key in keys {
+            game.server
+                .players
+                .get_mut(key)
+                .unwrap()
+                .server
+                .data
+                .disk_loaded = loaded;
+        }
+    }
+
+    fn set_disk_loaded_for(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        conn: u32,
+        loaded: bool,
+    ) {
+        let key = game
+            .server
+            .lan
+            .as_ref()
+            .unwrap()
+            .hub
+            .guest(conn)
+            .unwrap()
+            .player;
+        game.server
+            .players
+            .get_mut(key)
+            .unwrap()
+            .server
+            .data
+            .disk_loaded = loaded;
+    }
+
     #[test]
     #[ignore = "daily"]
     fn statistics_restore_updates_live_scores_and_next_request_without_awarding() {
@@ -399,9 +444,17 @@ mod tests {
                     8,
                 );
                 guest.placed = true;
-                guest.recipe_book.recipes.insert("minecraft:stick".into());
                 let host = game.server.lan.as_mut().unwrap();
                 host.hub.guests.push(guest, &mut game.server.players);
+                game.server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .server
+                    .data
+                    .recipe_book
+                    .recipes
+                    .insert("minecraft:stick".into());
                 game.server.players.get_mut(key).unwrap().common.stats.add(
                     "custom",
                     "minecraft:jump",
@@ -596,15 +649,7 @@ mod tests {
                     game.adv.tree = Arc::new(tree);
                     lp.common.pl.adv_loaded = true;
                     game.ui.registries.advancements = vec![adv_id.as_str().into()];
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update_all(|guest| {
-                            guest.advancements_loaded = true;
-                        });
+                    set_disk_loaded(game, true);
 
                     let player = game.player(lp, 12).unwrap();
                     let other = game.player(lp, 13).unwrap();
@@ -785,10 +830,7 @@ mod tests {
 
                     // A guest whose advancements the engine has not loaded yet answers None,
                     // and the other guest is unaffected.
-                    let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                    hub.guests
-                        .update_connection(12, |g| g.advancements_loaded = false)
-                        .unwrap();
+                    set_disk_loaded_for(game, 12, false);
                     assert_eq!(
                         player.advancement_progress(
                             &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -807,10 +849,7 @@ mod tests {
                             )
                             .is_some()
                     );
-                    let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                    hub.guests
-                        .update_connection(12, |g| g.advancements_loaded = true)
-                        .unwrap();
+                    set_disk_loaded_for(game, 12, true);
                     assert!(
                         player
                             .advancement_progress(
@@ -961,15 +1000,7 @@ mod tests {
                     game.adv.tree = Arc::new(tree);
                     lp.common.pl.adv_loaded = true;
                     game.ui.registries.advancements = vec![adv_id.as_str().into()];
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update_all(|guest| {
-                            guest.advancements_loaded = true;
-                        });
+                    set_disk_loaded(game, true);
 
                     let player = game.player(lp, 12).unwrap();
                     let other = game.player(lp, 13).unwrap();

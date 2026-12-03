@@ -174,12 +174,11 @@ mod machine_recipe_placement_tests {
             command(game, lp, "recipe give @s minecraft:charcoal");
             assert!(
                 game.server
-                    .lan
-                    .as_ref()
+                    .players
+                    .get(key)
                     .unwrap()
-                    .hub
-                    .guest(2)
-                    .unwrap()
+                    .server
+                    .data
                     .recipe_book
                     .knows("minecraft:charcoal")
             );
@@ -245,12 +244,11 @@ mod machine_recipe_placement_tests {
                 }
                 assert_eq!(
                     game.server
-                        .lan
-                        .as_ref()
+                        .players
+                        .get(key)
                         .unwrap()
-                        .hub
-                        .guest(2)
-                        .unwrap()
+                        .server
+                        .data
                         .recipe_book
                         .knows("minecraft:charcoal"),
                     known
@@ -827,6 +825,15 @@ mod empty_ingredient_placement_tests {
                             record.server.craft2[0] = Some(ItemStack::new("minecraft:dirt", 3));
                         }
                         let ids = ["empty_fixture:tag", "empty_fixture:custom"].map(str::to_owned);
+                        let mut book = game
+                            .server
+                            .players
+                            .get(key)
+                            .unwrap()
+                            .server
+                            .data
+                            .recipe_book
+                            .clone();
                         let index = &world_stations!(game).recipe_index;
                         for id in [
                             "empty_fixture:direct",
@@ -837,10 +844,8 @@ mod empty_ingredient_placement_tests {
                         ] {
                             assert!(index.first_display(id).is_none(), "{id}");
                         }
-                        assert_eq!(guest.recipe_book.add_recipes(index, &ids), (0, vec![]));
-                        guest
-                            .recipe_book
-                            .add_recipes(index, &["empty_fixture:b_neighbor".to_owned()]);
+                        assert_eq!(book.add_recipes(index, &ids), (0, vec![]));
+                        book.add_recipes(index, &["empty_fixture:b_neighbor".to_owned()]);
                         let sync = game.server.lan.as_ref().unwrap().hub.sync_data();
                         assert!(sync.advancements.recipes_added(&ids, sync).is_none());
                         let display = index.first_display("empty_fixture:b_neighbor").unwrap();
@@ -864,7 +869,7 @@ mod empty_ingredient_placement_tests {
                             assert_eq!(packet.entries[0].id, display);
                         }
                         for id in &ids {
-                            assert!(!guest.recipe_book.knows(id), "{id}");
+                            assert!(!book.knows(id), "{id}");
                             assert!(world_recipes!(game).placement(id).unwrap().impossible());
                             assert!(
                                 world_recipes!(game).by_type["minecraft:crafting"]
@@ -872,6 +877,13 @@ mod empty_ingredient_placement_tests {
                                     .any(|recipe| &recipe.id == id)
                             );
                         }
+                        game.server
+                            .players
+                            .get_mut(key)
+                            .unwrap()
+                            .server
+                            .data
+                            .recipe_book = book;
                         let server = &mut game.server;
                         server
                             .lan

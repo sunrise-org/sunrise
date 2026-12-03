@@ -2,7 +2,9 @@ use super::*;
 use crate::game::server_side::players::{ServerPlayersRef, turn_body_parts, turn_body_view};
 use crate::game::server_side::{Players, ServerPlayers, ServerTurn};
 use sunrise_sim::lan::guest::Guest;
-use sunrise_sim::lan::{GuestRead, HealthApply, PlayerBodies as _};
+use sunrise_sim::lan::{
+    GuestRead, HealthApply, PlayerBodies as _, PlayerData, PlayerProgress as _,
+};
 
 /// The record of the player the acting turn put aside: the actor's, or the console's.
 fn outer_of(players: &mut Players) -> &mut PlayerRecord {
@@ -11,100 +13,11 @@ fn outer_of(players: &mut Players) -> &mut PlayerRecord {
         .expect("a guest turn keeps its outer player's record")
 }
 
-/// Bring a value in from the hub row for a turn: the row takes the lender's, the outer box the guest box's stale one.
-fn rotate_in<T>(guest: &mut T, outer: &mut T, row: &mut T) {
-    std::mem::swap(row, outer);
-    std::mem::swap(outer, guest);
-}
-
-/// The reverse of `rotate_in`: the lender's value back to its box, the guest's to the row.
-fn rotate_out<T>(guest: &mut T, outer: &mut T, row: &mut T) {
-    std::mem::swap(outer, row);
-    std::mem::swap(row, guest);
-}
-
-/// Exchange a suspended guest's own values with what its hub row holds while that guest is
-/// the player in place: its boxes hold the lender's (the host's) and its row its own, or the
-/// reverse. Used when a nested turn puts the guest aside and when it comes back.
-fn swap_rested_fields(
-    boxes: &mut PlayerRecord,
-    level: &mut sunrise_gameplay_common::game::Level,
-    g: &mut Guest,
-) {
-    let c = &mut *boxes.common;
-    std::mem::swap(&mut c.adv_progress, &mut g.advancements);
-    std::mem::swap(&mut c.adv_changed, &mut g.advancements_changed);
-    std::mem::swap(&mut c.adv_unlocked, &mut g.recipes_unlocked);
-    std::mem::swap(&mut c.potion_effects, &mut g.effects);
-    swap_book(level, g);
-}
-
-/// The recipe book, saved NBT and last death the level holds, against the guest's.
-fn swap_book(level: &mut sunrise_gameplay_common::game::Level, g: &mut Guest) {
-    std::mem::swap(&mut level.recipe_book, &mut g.recipe_book);
-    std::mem::swap(&mut level.player_extra, &mut g.saved);
-    std::mem::swap(&mut level.last_death, &mut g.last_death);
-}
-
-#[derive(Clone, Copy)]
-enum Way {
-    In,
-    Out,
-}
-
-fn rotate<T>(way: Way, guest: &mut T, outer: &mut T, row: &mut T) {
-    match way {
-        Way::In => rotate_in(guest, outer, row),
-        Way::Out => rotate_out(guest, outer, row),
-    }
-}
-
-/// The guest's potion effects, against the outer player's and its row's.
-fn rotate_effects(way: Way, lp: &mut ServerTurn, outer: &mut PlayerRecord, g: &mut Guest) {
-    let (lc, c) = (&mut *lp.common.pl, &mut *outer.common);
-    rotate(
-        way,
-        &mut lc.potion_effects,
-        &mut c.potion_effects,
-        &mut g.effects,
-    );
-}
-
-/// The guest's advancement progress, changes and unlocked recipes, against the outer player's and its row's.
-fn rotate_progress(way: Way, lp: &mut ServerTurn, outer: &mut PlayerRecord, g: &mut Guest) {
-    let (lc, c) = (&mut *lp.common.pl, &mut *outer.common);
-    rotate(
-        way,
-        &mut lc.adv_progress,
-        &mut c.adv_progress,
-        &mut g.advancements,
-    );
-    rotate(
-        way,
-        &mut lc.adv_changed,
-        &mut c.adv_changed,
-        &mut g.advancements_changed,
-    );
-    rotate(
-        way,
-        &mut lc.adv_unlocked,
-        &mut c.adv_unlocked,
-        &mut g.recipes_unlocked,
-    );
-}
-
-/// The outer player's row-held state back from its roster row, when it is a guest.
-fn resume_outer_row(
-    host: &mut LanHost,
-    players: &mut Players,
-    level: &mut sunrise_gameplay_common::game::Level,
-    outer_conn: Option<u32>,
-) {
-    if let Some(ai) = outer_conn.and_then(|a| host.hub.guests.connection_index(a)) {
-        host.hub.guests.update(ai, |ga| {
-            swap_rested_fields(outer_of(players), level, ga);
-        });
-    }
+/// The recipe book, saved NBT and last death the level holds, against the acting player's data.
+fn swap_book(level: &mut sunrise_gameplay_common::game::Level, data: &mut PlayerData) {
+    std::mem::swap(&mut level.recipe_book, &mut data.recipe_book);
+    std::mem::swap(&mut level.player_extra, &mut data.persistent);
+    std::mem::swap(&mut level.last_death, &mut data.last_death);
 }
 
 /// The outer player's ender chest open again where it was, and its record no longer parked.
@@ -147,12 +60,10 @@ enum Setup {
     Lent,
     Extracted,
     Parked,
-    OuterRow,
     Projected,
     Loaned,
     Attached,
     Mounted,
-    Effected,
     OuterOut,
     Booked,
     OuterLoaned,
@@ -360,13 +271,6 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn outer_body(&self, depth: usize) -> Option<&PlayerMotion> {
         self.outer_boxes(depth)?.common.player.as_deref()
     }
-    /// The guest whose hub row holds the effects, advancements and recipes of the player suspended `depth` turns out.
-    pub(in crate::game) fn outer_items_conn(&self, depth: usize) -> Option<u32> {
-        match depth.checked_sub(1) {
-            None => self.server.lan_guest_swaps.last().copied(),
-            Some(out) => self.server.lan_guest_swaps.get(out).copied(),
-        }
-    }
     /// The connection of the turn at `depth`: the guest whose turn put the outer player aside.
     pub(in crate::game) fn borrower_at(&self, depth: usize) -> Option<u32> {
         self.server.lan_guest_swaps.get(depth).copied()
@@ -444,7 +348,7 @@ impl crate::game::ServerGame<'_> {
         if host.hub.guests.get(i).is_none_or(|g| g.conn != conn) {
             return Err(TurnRefused::Gone);
         }
-        // An active guest's row holds an outer player's effects, advancements and recipes, not theirs.
+        // A guest already in a turn has its record out of place and cannot start another.
         if self.server.lan_guest_swaps.contains(&conn) {
             return Err(TurnRefused::Nested);
         }
@@ -465,15 +369,21 @@ impl crate::game::ServerGame<'_> {
         let fresh = at_rest.is_some_and(|b| b.body.motion().is_none());
         let loaded_cooldown = (fresh && at_rest.is_some_and(|b| b.carry.loaded_body.is_some()))
             .then(|| {
-                host.hub.guests[i]
-                    .saved
-                    .as_ref()
+                self.server
+                    .players
+                    .progress_view(player_key)
+                    .and_then(|p| p.data.persistent.as_ref())
                     .and_then(|tag| sunrise_sim::save::number(tag.get("PortalCooldown")))
                     .unwrap_or(0) as i32
             });
         let carry_before = at_rest.filter(|_| fresh).map(|b| b.carry.clone());
-        if fresh && let Some(mut body) = self.server.players.body_parts(player_key) {
-            super::guest_body::initialize(self.common.motion, &host.hub.guests[i], &mut body);
+        if fresh && let Some((_, mut body, progress)) = self.server.players.all(player_key) {
+            super::guest_body::initialize(
+                self.common.motion,
+                &host.hub.guests[i],
+                &mut body,
+                progress.as_ref(),
+            );
         }
         // Refusal must leave canonical records and loan state untouched.
         if self
@@ -485,7 +395,18 @@ impl crate::game::ServerGame<'_> {
             return Err(TurnRefused::Gone);
         }
         let outer_conn = lp.pl.lan_acting;
+        debug_assert!(
+            outer_conn.is_none_or(|a| host.hub.guests.connection_index(a).is_some()),
+            "an acting guest is in the hub"
+        );
+        // An outer guest's book goes back to its own data while the inner turn runs.
+        if outer_conn.is_some() {
+            swap_book(&mut self.common.level, &mut lp.pl.data);
+        }
         let Ok(ticket) = self.server.players.enter(player_key, lp) else {
+            if outer_conn.is_some() {
+                swap_book(&mut self.common.level, &mut lp.pl.data);
+            }
             return Err(TurnRefused::Gone);
         };
         self.server.lan_guest_swaps.push(conn);
@@ -524,14 +445,6 @@ impl crate::game::ServerGame<'_> {
                 );
             }
             reach(&mut stage, Setup::Parked);
-            match outer_conn.and_then(|a| host.hub.guests.connection_index(a)) {
-                Some(ai) => host.hub.guests.update(ai, |ga| {
-                    let outer = outer_of(&mut self.server.players);
-                    swap_rested_fields(outer, &mut self.common.level, ga);
-                }),
-                None => debug_assert!(outer_conn.is_none(), "an acting guest is in the hub"),
-            }
-            reach(&mut stage, Setup::OuterRow);
             projection = Some((
                 self.common.level.player_impulse_grace.take(),
                 self.common.level.player_fall_particles.take(),
@@ -569,10 +482,6 @@ impl crate::game::ServerGame<'_> {
             } else {
                 lp.pl.combat.0.start();
             }
-            host.hub.guests.update(i, |g| {
-                rotate_effects(Way::In, lp, outer_of(&mut self.server.players), g)
-            });
-            reach(&mut stage, Setup::Effected);
             let g = &host.hub.guests[i];
             let (yaw, pitch) = (lp.common.pl.yaw, lp.common.pl.pitch);
             let abilities = g.abilities;
@@ -624,16 +533,6 @@ impl crate::game::ServerGame<'_> {
             self.set_mode_raw(lp, game_mode);
             self.common.sync_main_hand(&mut lp.common);
             lp.common.pl.previous_mode = guest_previous.map(crate::game::game_mode::mode_from_id);
-            let Some(host) = self.server.lan.as_mut() else {
-                unreachable!("LanHost dropped inside a guest turn; closes are deferred");
-            };
-            let g = &host.hub.guests[i];
-            lp.common.pl.experience = Experience {
-                level: g.xp_level,
-                progress: g.xp_progress,
-                total: g.xp_total,
-            };
-            lp.common.pl.player_score = g.score;
             // The host's held keys stay theirs: the guest holds only sneak, and a
             // screen the guest opens (`keys.clear()`) leaves the host walking.
             let sneaking = lp.pl.presence.sneaking;
@@ -688,14 +587,11 @@ impl crate::game::ServerGame<'_> {
             if simulated {
                 self.advancement_tree();
             }
+            swap_book(&mut self.common.level, &mut lp.pl.data);
+            reach(&mut stage, Setup::Booked);
             let Some(host) = self.server.lan.as_mut() else {
                 unreachable!("LanHost dropped inside a guest turn; closes are deferred");
             };
-            host.hub.guests.update(i, |g| {
-                rotate_progress(Way::In, lp, outer_of(&mut self.server.players), g);
-                swap_book(&mut self.common.level, g);
-            });
-            reach(&mut stage, Setup::Booked);
             let g = &host.hub.guests[i];
             outer_of(&mut self.server.players).common.hook.begin_loan();
             reach(&mut stage, Setup::OuterLoaned);
@@ -764,19 +660,14 @@ impl crate::game::ServerGame<'_> {
                     *body.carry = carry;
                 }
             }
-            host.hub.guests.update(i, |g| {
-                let outer = outer_of(&mut self.server.players);
-                if stage >= Setup::Booked {
-                    rotate_progress(Way::Out, lp, outer, g);
-                    swap_book(&mut self.common.level, g);
-                }
-                if stage >= Setup::Effected {
-                    rotate_effects(Way::Out, lp, outer, g);
-                }
-                if stage >= Setup::Attached {
+            if stage >= Setup::Booked {
+                swap_book(&mut self.common.level, &mut lp.pl.data);
+            }
+            if stage >= Setup::Attached {
+                host.hub.guests.update(i, |g| {
                     g.attachments = std::mem::take(&mut lp.common.pl.player_attachments);
-                }
-            });
+                });
+            }
             if stage >= Setup::Mounted {
                 let outer_mount = &mut outer_of(&mut self.server.players).server.sculk_mount;
                 self.server
@@ -786,14 +677,6 @@ impl crate::game::ServerGame<'_> {
             if let Some((grace, particles)) = projection {
                 self.common.level.player_impulse_grace = grace;
                 self.common.level.player_fall_particles = particles;
-            }
-            if stage >= Setup::OuterRow {
-                resume_outer_row(
-                    host,
-                    &mut self.server.players,
-                    &mut self.common.level,
-                    outer_conn,
-                );
             }
             if stage >= Setup::Parked {
                 reopen_outer_ender(
@@ -809,6 +692,9 @@ impl crate::game::ServerGame<'_> {
             let finished = self.server.lan_guest_swaps.pop();
             debug_assert_eq!(finished, Some(conn));
             self.server.players.exit(ticket, lp);
+            if outer_conn.is_some() {
+                swap_book(&mut self.common.level, &mut lp.pl.data);
+            }
             if stage >= Setup::Extracted {
                 host.hub.guests[i].residency.put_back();
             }
@@ -1029,7 +915,6 @@ impl crate::game::ServerGame<'_> {
         }
         let released_vehicle = baseline.vehicle.filter(|id| Some(*id) != guest_vehicle);
         let (stat_events, name, teleport) = host.hub.guests.update(i, |g| {
-            let outer = outer_of(&mut self.server.players);
             let mut teleport = None;
             g.attachments = std::mem::take(&mut lp.common.pl.player_attachments);
             let left_vehicle = baseline.vehicle.filter(|_| guest_vehicle.is_none());
@@ -1043,17 +928,11 @@ impl crate::game::ServerGame<'_> {
             if fell_asleep {
                 g.woke_from = None;
             }
-            rotate_progress(Way::Out, lp, outer, g);
-            swap_book(&mut self.common.level, g);
+            swap_book(&mut self.common.level, &mut lp.pl.data);
             self.common.level.player_impulse_grace = grace;
             self.common.level.player_fall_particles = particles;
             let stat_events = std::mem::take(&mut lp.common.pl.stats.events);
             let name = g.name.clone();
-            rotate_effects(Way::Out, lp, outer, g);
-            g.xp_level = lp.common.pl.experience.level;
-            g.xp_progress = lp.common.pl.experience.progress;
-            g.xp_total = lp.common.pl.experience.total;
-            g.score = lp.common.pl.player_score;
             // A teleport with a rotation (commands) turns the guest. `/rotate`
             // (ServerPlayer.forceSetRotation) sends the rotation alone, rider or not.
             let forced = std::mem::take(&mut self.server.rotation_forced);
@@ -1115,13 +994,7 @@ impl crate::game::ServerGame<'_> {
             }
             (stat_events, name, teleport)
         });
-        // The outer player comes back: its row-held state, then its boxes into the game's place.
-        resume_outer_row(
-            host,
-            &mut self.server.players,
-            &mut self.common.level,
-            outer_conn,
-        );
+        // The outer player's ender chest comes back, then its boxes into the game's place.
         reopen_outer_ender(
             &mut self.server.players,
             &mut lp.common.lv.world,
@@ -1131,6 +1004,9 @@ impl crate::game::ServerGame<'_> {
             lp.pl.digging.is_some() || lp.pl.delayed.is_some() || lp.pl.destroy_pos.is_some();
         // The outer player's boxes back in the game's place, the guest's in its slot.
         self.server.players.exit(ticket, lp);
+        if outer_conn.is_some() {
+            swap_book(&mut self.common.level, &mut lp.pl.data);
+        }
         let finished = self.server.lan_guest_swaps.pop();
         debug_assert_eq!(finished, Some(conn));
         debug_assert_eq!(
@@ -1537,15 +1413,13 @@ mod tests {
     use std::panic::{AssertUnwindSafe, catch_unwind};
     use sunrise_sim::lan::PlayerRecords as _;
 
-    const STAGES: [Setup; 12] = [
+    const STAGES: [Setup; 10] = [
         Setup::Extracted,
         Setup::Parked,
-        Setup::OuterRow,
         Setup::Projected,
         Setup::Loaned,
         Setup::Attached,
         Setup::Mounted,
-        Setup::Effected,
         Setup::OuterOut,
         Setup::Booked,
         Setup::OuterLoaned,
@@ -1725,19 +1599,12 @@ mod tests {
         with_guests(|game| {
             game.with_turn(|game, lp| {
                 let key = key_of(game);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .update_guest(13, |g| {
-                        g.saved = Some(sunrise_core::nbt::Tag::compound([(
-                            "PortalCooldown",
-                            sunrise_core::nbt::Tag::Int(123),
-                        )]));
-                    })
-                    .unwrap();
-                let carry = game.server.players.get_mut(key).unwrap().body_parts().carry;
+                let record = game.server.players.get_mut(key).unwrap();
+                record.server.data.persistent = Some(sunrise_core::nbt::Tag::compound([(
+                    "PortalCooldown",
+                    sunrise_core::nbt::Tag::Int(123),
+                )]));
+                let carry = record.body_parts().carry;
                 carry.loaded_body = Some(saved);
                 carry.loaded_random = Some(sunrise_core::random::EntityRandom::own(
                     sunrise_core::random::LegacyRandom::new(42),

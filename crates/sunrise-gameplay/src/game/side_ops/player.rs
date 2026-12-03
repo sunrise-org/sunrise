@@ -10,20 +10,19 @@ impl SideOps for crate::game::server_side::ServerState {
         lp: &'a crate::game::server_side::ServerTurn,
         conn: u32,
     ) -> Option<sunrise_sim::lan::GuestRead<'a>> {
-        use sunrise_sim::lan::{PlayerBodies as _, PlayerRecords as _};
+        use sunrise_sim::lan::PlayerProgress as _;
         let row = self.lan.as_ref()?.hub.guest(conn)?;
-        let (player, body) = if self.players.actor() == Some(row.player) {
-            (
-                crate::game::server_side::players::turn_view(&lp.common.pl, &lp.pl),
-                crate::game::server_side::players::turn_body_view(&lp.common.pl, &lp.pl),
-            )
+        let (player, body, progress) = if self.players.actor() == Some(row.player) {
+            crate::game::server_side::players::turn_all_view(&lp.common.pl, &lp.pl)
         } else {
-            (
-                self.players.view(row.player)?,
-                self.players.body_view(row.player)?,
-            )
+            self.players.all_view(row.player)?
         };
-        Some(sunrise_sim::lan::GuestRead { row, player, body })
+        Some(sunrise_sim::lan::GuestRead {
+            row,
+            player,
+            body,
+            progress,
+        })
     }
     fn side_command_guest_motion(&self, conn: u32) -> Option<&PlayerMotion> {
         use sunrise_sim::lan::PlayerBodies as _;

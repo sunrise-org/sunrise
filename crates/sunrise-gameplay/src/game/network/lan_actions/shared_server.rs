@@ -98,7 +98,7 @@ impl PlayerRecord {
 
 pub(in crate::game) fn building_player(
     g: &sunrise_sim::lan::guest::Guest,
-    players: &impl sunrise_sim::lan::PlayerBodies,
+    players: &impl sunrise_sim::lan::PlayerProgress,
 ) -> BuildingPlayer {
     let read = sunrise_sim::lan::GuestRead::of(g, players);
     BuildingPlayer {
@@ -126,7 +126,7 @@ thread_local! {
 /// live body takes precedence over this saved state until its turn returns.
 pub(in crate::game) fn building_players(
     host: &LanHost,
-    players: &impl sunrise_sim::lan::PlayerBodies,
+    players: &impl sunrise_sim::lan::PlayerProgress,
 ) -> HubBodies {
     let kept = BUILDING_CACHE.with(|c| {
         c.borrow()
@@ -151,7 +151,7 @@ pub(in crate::game) fn building_players(
 }
 
 /// Builds the hub's bodies once for the turns to come (`Some`), or drops them.
-pub fn building_cache(host: Option<&LanHost>, players: &impl sunrise_sim::lan::PlayerBodies) {
+pub fn building_cache(host: Option<&LanHost>, players: &impl sunrise_sim::lan::PlayerProgress) {
     let bodies = host.map(|host| {
         shared(
             host.hub
@@ -171,7 +171,7 @@ pub fn building_cache(host: Option<&LanHost>, players: &impl sunrise_sim::lan::P
 pub(in crate::game) fn refresh_building_player(
     host: &LanHost,
     _conn: u32,
-    players: &impl sunrise_sim::lan::PlayerBodies,
+    players: &impl sunrise_sim::lan::PlayerProgress,
 ) {
     BUILDING_CACHE.with(|c| {
         if let Some(list) = c.borrow().as_ref()

@@ -102,7 +102,23 @@ impl ServerGame<'_> {
             .and_then(|host| host.hub.guests.get(opening.gi))
             .ok_or(R::Unavailable)?;
         let recipe = display.recipe.as_str();
-        if !guest.recipe_book.knows(recipe) {
+        let knows = if lp.pl.lan_acting == Some(conn) {
+            self.common.level.recipe_book.knows(recipe)
+        } else {
+            use sunrise_sim::lan::PlayerProgress as _;
+            let players = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            players
+                .progress_view(guest.player)
+                .ok_or(R::Unavailable)?
+                .data
+                .recipe_book
+                .knows(recipe)
+        };
+        if !knows {
             return Err(R::Denied);
         }
         let name = guest.name.clone();

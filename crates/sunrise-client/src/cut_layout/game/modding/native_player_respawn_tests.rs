@@ -94,12 +94,22 @@ fn a_player_who_won_the_game_is_respawned_alive_as_the_button_does() {
                     g.spawn = Some([3.5, 64.0, 5.5]);
                 });
                 game.remove_old_player_for_clone(lp, 13, false);
-                game.server
+                let key = game
+                    .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
-                    .update_guest(13, |guest| guest.won_game = true);
+                    .guest(13)
+                    .unwrap()
+                    .player;
+                game.server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .server
+                    .data
+                    .won_game = true;
                 assert!(!is_dead(game, 13));
                 assert_eq!(b.respawn(&mut ServerAt { g: game, lp }), Ok(()));
                 assert_eq!(*heard.lock().unwrap(), [(13, "guest13".to_owned(), true)]);

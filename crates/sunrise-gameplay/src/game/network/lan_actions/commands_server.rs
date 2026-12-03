@@ -289,7 +289,12 @@ impl crate::game::ServerGame<'_> {
             lines.push(self.save_all_reply(lp));
         }
         if let Some(host) = self.server.lan.as_mut() {
-            host.hub.sync_all_effects();
+            host.hub
+                .sync_all_effects(&crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                ));
         }
         if !c.integrated {
             // A teleport into another level happens before its feedback is sent.

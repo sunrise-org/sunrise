@@ -22,13 +22,23 @@ impl mod_api::Hooks for Log {
     }
 }
 
-/// A loaded guest with 100 ticks of luck, UUID `conn + 122`; `seed_at` stands its record.
+/// A loaded guest, UUID `conn + 122`; `seed_at` stands its record.
 pub(crate) fn placed(conn: u32, game_mode: i32) -> sunrise_sim::lan::guest::Guest {
     let mut g = guest(conn);
     g.loaded = true;
     g.game_mode = game_mode;
-    g.effects.add(EffectInstance::new("luck", 100, 0));
     g
+}
+
+/// Gives the record of connection `conn` 100 ticks of luck.
+pub(crate) fn give_luck(game: &mut sunrise_gameplay::game::ServerGame<'_>, conn: u32) {
+    game.server
+        .players
+        .by_conn_mut(game.server.lan.as_ref().unwrap(), conn)
+        .unwrap()
+        .common
+        .potion_effects
+        .add(EffectInstance::new("luck", 100, 0));
 }
 
 /// Puts the record of connection `conn` at `x` in chunk row z = 0.
@@ -46,7 +56,17 @@ pub(crate) fn luck_left(game: &sunrise_gameplay::game::ServerGame<'_>) -> Vec<i3
     host.hub
         .guests
         .iter()
-        .map(|g| g.effects.get("luck").unwrap().duration)
+        .map(|g| {
+            game.server
+                .players
+                .get(g.player)
+                .unwrap()
+                .common
+                .potion_effects
+                .get("luck")
+                .unwrap()
+                .duration
+        })
         .collect()
 }
 
@@ -106,6 +126,7 @@ fn a_spectator_touching_an_unloaded_chunk_skips_its_tick_and_its_hooks() {
                     seed_at(game, conn, x);
                 }
                 for conn in 1..=4 {
+                    give_luck(game, conn);
                     game.server
                         .players
                         .by_conn_mut(game.server.lan.as_ref().unwrap(), conn)

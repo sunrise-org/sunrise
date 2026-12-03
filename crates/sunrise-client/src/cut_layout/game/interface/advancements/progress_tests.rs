@@ -173,16 +173,21 @@ fn progress_events_capture_each_players_full_mutation_state() {
                     false,
                     None,
                 );
-                game.server
+                let keys: Vec<_> = game
+                    .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
                     .guests
-                    .update_all(|guest| {
-                        guest.advancements_loaded = true;
-                        guest.advancements.grant(ID, "gamma", DATE);
-                    });
+                    .iter()
+                    .map(|guest| guest.player)
+                    .collect();
+                for key in keys {
+                    let record = game.server.players.get_mut(key).unwrap();
+                    record.server.data.disk_loaded = true;
+                    record.common.adv_progress.grant(ID, "gamma", DATE);
+                }
                 game.server.lan.as_mut().unwrap().hub.mods_loaded = true;
                 let reload =
                     |game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -250,7 +255,11 @@ fn progress_events_capture_each_players_full_mutation_state() {
                 drop(events);
                 for conn in [12, 13] {
                     let guest = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
-                    assert_eq!(guest.xp_total, if conn == 12 { 7 } else { 0 });
+                    let record = game.server.players.get(guest.player).unwrap();
+                    assert_eq!(
+                        record.common.experience.total,
+                        if conn == 12 { 7 } else { 0 }
+                    );
                     {
                         let item = "minecraft:stone";
                         assert_eq!(
@@ -273,12 +282,12 @@ fn progress_events_capture_each_players_full_mutation_state() {
                         continue;
                     }
                     assert!(
-                        guest.advancements.has(ID, "alpha"),
+                        record.common.adv_progress.has(ID, "alpha"),
                         "alpha survives leaving the turn"
                     );
-                    assert_eq!(guest.advancements.criteria[ID]["gamma"], DATE);
+                    assert_eq!(record.common.adv_progress.criteria[ID]["gamma"], DATE);
                     assert!(
-                        guest.recipe_book.knows("testmod:reward"),
+                        record.server.data.recipe_book.knows("testmod:reward"),
                         "reward belongs to the same live player"
                     );
                 }
@@ -311,7 +320,13 @@ fn progress_events_capture_each_players_full_mutation_state() {
                         .unwrap();
                     let guest = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
                     assert_eq!(
-                        guest.xp_total,
+                        game.server
+                            .players
+                            .get(guest.player)
+                            .unwrap()
+                            .common
+                            .experience
+                            .total,
                         if conn == 12 || case == "nested-reload" {
                             7
                         } else {
@@ -342,13 +357,22 @@ fn progress_events_capture_each_players_full_mutation_state() {
             } else if case == "acting" {
                 game.adv.tree = Arc::new(Tree::load(&scratch.join("data")));
                 // Another player has unrelated progress: the acting snapshot must not use it.
-                game.server
+                let other = game
+                    .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
-                    .update_guest(13, |guest| guest.advancements.grant(ID, "gamma", DATE))
-                    .unwrap();
+                    .guest(13)
+                    .unwrap()
+                    .player;
+                game.server
+                    .players
+                    .get_mut(other)
+                    .unwrap()
+                    .common
+                    .adv_progress
+                    .grant(ID, "gamma", DATE);
                 game.as_player(lp, 12, |game, lp| {
                     lp.common.pl.adv_progress.grant(ID, "alpha", DATE);
                     let index = game.adv.tree.by_id[ID];
@@ -410,14 +434,42 @@ fn progress_events_capture_each_players_full_mutation_state() {
                     sunrise_sim::lan::recipes::BookProjections::single_shapeless("testmod:reward"),
                 );
                 let reload = case == "reload";
-                let host = game.server.lan.as_mut().unwrap();
-                host.hub.guests.update_all(|guest| {
-                    guest.advancements_loaded = reload;
-                });
-                host.hub
-                    .update_guest(13, |guest| guest.advancements.grant(ID, "gamma", DATE))
-                    .unwrap();
-                host.hub.mods_loaded = reload;
+                let keys: Vec<_> = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .iter()
+                    .map(|guest| guest.player)
+                    .collect();
+                for key in keys {
+                    game.server
+                        .players
+                        .get_mut(key)
+                        .unwrap()
+                        .server
+                        .data
+                        .disk_loaded = reload;
+                }
+                let other = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(13)
+                    .unwrap()
+                    .player;
+                game.server
+                    .players
+                    .get_mut(other)
+                    .unwrap()
+                    .common
+                    .adv_progress
+                    .grant(ID, "gamma", DATE);
+                game.server.lan.as_mut().unwrap().hub.mods_loaded = reload;
                 game.with_advancement_hub(lp, |hub, owners| {
                     hub.reload_resources(Arc::new(sync), owners)
                 });
@@ -456,14 +508,22 @@ fn progress_events_capture_each_players_full_mutation_state() {
                     Some(DATE)
                 );
                 for conn in [12, 13] {
+                    let key = game
+                        .server
+                        .lan
+                        .as_ref()
+                        .unwrap()
+                        .hub
+                        .guest(conn)
+                        .unwrap()
+                        .player;
                     assert!(
                         game.server
-                            .lan
-                            .as_ref()
+                            .players
+                            .get(key)
                             .unwrap()
-                            .hub
-                            .guest(conn)
-                            .unwrap()
+                            .server
+                            .data
                             .recipe_book
                             .knows("testmod:reward")
                     );

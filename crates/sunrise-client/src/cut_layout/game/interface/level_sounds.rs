@@ -104,7 +104,6 @@ pub(crate) mod tests {
                 let at = [1.0, 64.0, 2.0];
                 let (mut target, rx_target) = guest(21, 21, at);
                 target.dimension = nether.id().into();
-                target.xp_level = 4;
                 let (mut nearby, rx_nearby) = guest(22, 22, at);
                 nearby.dimension = nether.id().into();
                 let (mut caller, rx_caller) = guest(23, 23, at);
@@ -119,6 +118,13 @@ pub(crate) mod tests {
                     },
                 )
                 .unwrap();
+                game.server
+                    .players
+                    .get_mut(target.player)
+                    .unwrap()
+                    .common
+                    .experience
+                    .level = 4;
                 nearby.player = sunrise_sim::lan::PlayerSlab::allocate(
                     &mut game.server.players,
                     sunrise_sim::lan::ActorIdentity {

@@ -406,8 +406,15 @@ fn prepare_end_exit(
         .hub
         .update_guest(CONN, |guest| {
             guest.dimension = Dim::End.id().to_owned();
-            guest.seen_credits = credits;
         });
+    let host = game.server.lan.as_ref().unwrap();
+    game.server
+        .players
+        .by_conn_mut(host, CONN)
+        .unwrap()
+        .server
+        .data
+        .seen_credits = credits;
     parts(game, |body| body.body.set_position([3.5, 64.0, 5.5]));
 }
 
@@ -1156,20 +1163,18 @@ fn credits_restore_live_food_and_reapply_speed_to_the_replacement() {
                 let food = &mut body.body.motion_mut().unwrap().health.food;
                 (food.exhaustion, food.timer) = (3.25, 19);
             });
+            let host = game.server.lan.as_ref().unwrap();
+            // The active effect can come from a save without an explicit attribute modifier.
             game.server
-                .lan
-                .as_mut()
+                .players
+                .by_conn_mut(host, CONN)
                 .unwrap()
-                .hub
-                .update_guest(CONN, |g| {
-                    // The active effect can come from a save without an explicit attribute modifier.
-                    g.effects.add(EffectInstance::new("speed", 200, 1));
-                })
-                .unwrap();
+                .common
+                .potion_effects
+                .add(EffectInstance::new("speed", 200, 1));
             game.handle_server_portal(lp, CONN);
             game.guest_respawn(lp, CONN);
             finish_trip(game, lp, Dim::Overworld);
-            let g = game.server.lan.as_ref().unwrap().hub.guest(CONN).unwrap();
             let host = game.server.lan.as_ref().unwrap();
             let record = game.server.players.by_conn(host, CONN).unwrap();
             let body = record.body_view().body.motion().unwrap();
@@ -1178,7 +1183,10 @@ fn credits_restore_live_food_and_reapply_speed_to_the_replacement() {
                 (food.food, food.saturation, food.exhaustion, food.timer),
                 (13, 2.5, 3.25, 19)
             );
-            assert_eq!(g.effects.get("speed").unwrap().amplifier, 1);
+            assert_eq!(
+                record.common.potion_effects.get("speed").unwrap().amplifier,
+                1
+            );
             let modifier = body
                 .attributes
                 .modifiers("minecraft:movement_speed")

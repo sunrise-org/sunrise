@@ -1,5 +1,5 @@
 use super::*;
-use sunrise_sim::lan::PlayerBodies as _;
+use sunrise_sim::lan::{PlayerBodies as _, PlayerProgress as _};
 
 /// `computeNextAutosaveInterval`'s arithmetic: `Math.max(100, (int)(rate * 300.0F))`.
 pub fn autosave_interval(rate: f32) -> i64 {
@@ -135,24 +135,27 @@ impl crate::game::ServerGame<'_> {
                         && Some(g.uuid) != owner
                         && !self.server.crash_save.excludes(g.conn)
                     {
+                        let records = crate::game::server_side::players::ServerPlayersRef::new(
+                            &self.server.players,
+                            &lp.common.pl,
+                            &lp.pl,
+                        );
+                        let progress = records
+                            .progress_view(g.player)
+                            .expect(crate::game::lan_crafting::NO_RECORD);
                         if std::env::var_os("SUNRISE_DEV_ADVANCEMENT_SELECTOR_AUDIT").is_some() {
                             eprintln!(
                                 "advancement selector model raw: {}",
                                 serde_json::json!({"conn":g.conn,"name":g.name,
                                     "uuid":sunrise_protocol::crypto::uuid_string(g.uuid),
                                     "game_time":game_time,
-                                    "progress":g.advancements.to_json(&self.common.adv.tree, sunrise_world::DATA_VERSION)})
+                                    "progress":progress.advancements.to_json(&self.common.adv.tree, sunrise_world::DATA_VERSION)})
                             );
                         }
                         let player = crate::game::server_side::lan_crafting::record_view(
                             &self.server.players,
                             lp,
                             g.player,
-                        );
-                        let records = crate::game::server_side::players::ServerPlayersRef::new(
-                            &self.server.players,
-                            &lp.common.pl,
-                            &lp.pl,
                         );
                         let body = records
                             .body_view(g.player)
@@ -161,6 +164,7 @@ impl crate::game::ServerGame<'_> {
                             g,
                             player,
                             body,
+                            progress,
                             &self.server.world_root,
                             self.common.res.items(),
                             encode_context.as_ref(),

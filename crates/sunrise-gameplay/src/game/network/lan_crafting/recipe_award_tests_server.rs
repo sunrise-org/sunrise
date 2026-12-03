@@ -22,7 +22,15 @@ fn a_guest_crafting_take_teaches_the_recipe_and_counts_what_it_asked_for() {
         let host = game.server.lan.as_mut().expect("a LAN host");
         let conn = host.hub.guests[0].conn;
         assert!(
-            !host.hub.guests[0].recipe_book.knows(PLANKS),
+            !game
+                .server
+                .players
+                .get(host.hub.guests[0].player)
+                .unwrap()
+                .server
+                .data
+                .recipe_book
+                .knows(PLANKS),
             "the book starts without planks"
         );
         let key = host.hub.guests[0].player;
@@ -42,19 +50,27 @@ fn a_guest_crafting_take_teaches_the_recipe_and_counts_what_it_asked_for() {
             }),
         );
         let host = game.server.lan.as_ref().expect("the host back");
-        let guest = &host.hub.guests[0];
+        let record = game.server.players.get(key).unwrap();
         assert_eq!(
-            game.server.players.get(key).unwrap().common.carried,
+            record.common.carried,
             Some(ItemStack::new(PLANKS, 4)),
             "the whole result"
         );
-        assert!(guest.recipe_book.knows(PLANKS), "the recipe is learned");
         assert!(
-            guest.recipe_book.to_be_displayed.contains(PLANKS),
+            record.server.data.recipe_book.knows(PLANKS),
+            "the recipe is learned"
+        );
+        assert!(
+            record
+                .server
+                .data
+                .recipe_book
+                .to_be_displayed
+                .contains(PLANKS),
             "the new recipe is highlighted"
         );
         assert!(
-            guest.recipes_unlocked.iter().any(|r| r == PLANKS),
+            record.common.adv_unlocked.iter().any(|r| r == PLANKS),
             "the client hears of it (the toast)"
         );
         let stats = &game

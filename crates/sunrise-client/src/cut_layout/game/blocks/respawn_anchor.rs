@@ -175,7 +175,13 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
                 ),
                 (77, 20.0, 0, [4.5, 100.0, 4.5])
             );
-            let tag = playerdata::player_tag(guest, record.view(), body, &Default::default());
+            let tag = playerdata::player_tag(
+                guest,
+                record.view(),
+                body,
+                record.progress_view(),
+                &Default::default(),
+            );
             let respawn = tag
                 .get("respawn")
                 .expect("actual serialized personal configuration")

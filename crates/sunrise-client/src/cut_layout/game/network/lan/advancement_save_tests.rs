@@ -2,6 +2,19 @@
 pub(in crate::game) mod connected_advancement_save_tests {
 
     use std::fs;
+
+    fn progress<'a>(
+        game: &'a sunrise_gameplay::game::ServerGame<'_>,
+    ) -> &'a sunrise_sim::advancements::Progress {
+        let host = game.server.lan.as_ref().unwrap();
+        &game
+            .server
+            .players
+            .get(host.hub.guests[0].player)
+            .unwrap()
+            .common
+            .adv_progress
+    }
     fn command(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
@@ -102,24 +115,12 @@ pub(in crate::game) mod connected_advancement_save_tests {
                     "actual loaded tree {id}"
                 );
             }
-            assert!(
-                !game.server.lan.as_ref().unwrap().hub.guests[0]
-                    .advancements
-                    .has("minecraft:story/root", "crafting_table")
-            );
-            assert!(
-                !game.server.lan.as_ref().unwrap().hub.guests[0]
-                    .advancements
-                    .has("minecraft:story/mine_stone", "get_stone")
-            );
+            assert!(!progress(game).has("minecraft:story/root", "crafting_table"));
+            assert!(!progress(game).has("minecraft:story/mine_stone", "get_stone"));
             command(game, lp, "advancement grant Bob only minecraft:story/root");
             let path = stats::player_json(&dir, "advancements", [0, 0, 0, 1]);
             let host = game.server.lan.as_ref().unwrap();
-            assert!(
-                host.hub.guests[0]
-                    .advancements
-                    .has("minecraft:story/root", "crafting_table")
-            );
+            assert!(progress(game).has("minecraft:story/root", "crafting_table"));
             // Seed a real prior record with the existing record writer. This is not
             // the connected save under test; its result must not substitute for it.
             game.save_guest_records(host, &host.hub.guests[0]);
@@ -148,16 +149,10 @@ pub(in crate::game) mod connected_advancement_save_tests {
                 assert_eq!(guest.uuid, 1);
                 assert!(guest.placed && !guest.released && !guest.is_fake());
                 assert_eq!(
-                    guest
-                        .advancements
-                        .has("minecraft:story/root", "crafting_table"),
+                    progress(game).has("minecraft:story/root", "crafting_table"),
                     root_expected
                 );
-                assert!(
-                    guest
-                        .advancements
-                        .has("minecraft:story/mine_stone", "get_stone")
-                );
+                assert!(progress(game).has("minecraft:story/mine_stone", "get_stone"));
                 let messages = command(game, lp, save);
                 assert!(
                     messages
@@ -189,6 +184,13 @@ pub(in crate::game) mod connected_advancement_save_tests {
 pub(in crate::game) mod connected_advancement_preservation_tests {
 
     use std::fs;
+
+    fn record<'a>(
+        game: &'a sunrise_gameplay::game::ServerGame<'_>,
+    ) -> &'a sunrise_gameplay::game::server_side::PlayerRecord {
+        let host = game.server.lan.as_ref().unwrap();
+        game.server.players.get(host.hub.guests[0].player).unwrap()
+    }
     fn command(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
@@ -268,7 +270,7 @@ pub(in crate::game) mod connected_advancement_preservation_tests {
             assert_eq!(host.hub.guests[0].uuid, 1);
 
             assert!(host.owner.is_none());
-            assert!(!host.hub.guests[0].advancements_loaded);
+            assert!(!record(game).server.data.disk_loaded);
             let reload = command(game, lp, "reload");
             assert!(
                 reload
@@ -292,13 +294,17 @@ pub(in crate::game) mod connected_advancement_preservation_tests {
                 ("advancement revoke Bob everything", "save-all flush", true),
             ] {
                 command(game, lp, action);
-                let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                let held = record(game);
                 assert!(
-                    !g.advancements_loaded,
+                    !held.server.data.disk_loaded,
                     "real new-player state stays unloaded"
                 );
                 assert_eq!(
-                    g.advancements.criteria.values().all(|m| m.is_empty()),
+                    held.common
+                        .adv_progress
+                        .criteria
+                        .values()
+                        .all(|m| m.is_empty()),
                     empty
                 );
                 let messages = command(game, lp, save);
@@ -318,16 +324,17 @@ pub(in crate::game) mod connected_advancement_preservation_tests {
                 } else {
                     assert_eq!(saved["minecraft:story/root"]["done"], true);
                 }
-                assert!(!game.server.lan.as_ref().unwrap().hub.guests[0].advancements_loaded);
+                assert!(!record(game).server.data.disk_loaded);
             }
             // A valid loaded-empty value is saved too, independently of missing play.
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
             game.server
-                .lan
-                .as_mut()
+                .players
+                .get_mut(key)
                 .unwrap()
-                .hub
-                .guests
-                .update(0, |g| g.advancements_loaded = true);
+                .server
+                .data
+                .disk_loaded = true;
             command(game, lp, "save-all");
             assert_eq!(read().as_object().unwrap().len(), 1);
             command(game, lp, "advancement grant Bob only minecraft:story/root");
@@ -398,8 +405,12 @@ pub(in crate::game) mod connected_advancement_preservation_tests {
                 serde_json::from_str(&fs::read_to_string(&stats_path).unwrap()).unwrap();
             assert_eq!(stat["stats"]["minecraft:used"]["minecraft:stick"], 2);
             assert_eq!(
-                host.hub.guests[0]
-                    .advancements
+                game.server
+                    .players
+                    .by_conn(&host, 1)
+                    .unwrap()
+                    .common
+                    .adv_progress
                     .to_json(&game.adv.tree, sunrise_world::DATA_VERSION),
                 read()
             );

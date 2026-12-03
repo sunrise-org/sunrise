@@ -207,7 +207,10 @@ impl crate::game::ServerGame<'_> {
             if open.mod_type.is_none_or(|kind| kind.id != menu.as_str()) {
                 return Err(Refusal::Unavailable);
             }
-            (guest.menu_generation, guest.recipe_book.recipes.clone())
+            (
+                guest.menu_generation,
+                guest.progress.data.recipe_book.recipes.clone(),
+            )
         };
         self.ensure_mod_book_displays(lp);
         let index = self

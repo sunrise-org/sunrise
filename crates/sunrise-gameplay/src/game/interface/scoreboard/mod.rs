@@ -283,7 +283,9 @@ impl crate::game::ServerGame<'_> {
             Target::DragonPart(_) => None,
             Target::Player => self.common.level.player_extra.as_ref(),
             // A server's player: the saved compound the guest's file is written from.
-            Target::Guest(conn) => self.command_guest(conn).and_then(|g| g.saved.as_ref()),
+            Target::Guest(conn) => self
+                .command_guest_read(lp, conn)
+                .and_then(|g| g.progress.data.persistent.as_ref()),
             Target::Spawner(id) => lp
                 .common
                 .lv
@@ -435,8 +437,8 @@ impl crate::game::ServerGame<'_> {
         use sunrise_command::args::AdvCondition;
         let progress = match target {
             Target::Player => &lp.common.pl.adv_progress,
-            Target::Guest(conn) => match self.command_guest(conn) {
-                Some(guest) => &guest.advancements,
+            Target::Guest(conn) => match self.command_guest_read(lp, conn) {
+                Some(guest) => guest.progress.advancements,
                 None => return false,
             },
             _ => return false,

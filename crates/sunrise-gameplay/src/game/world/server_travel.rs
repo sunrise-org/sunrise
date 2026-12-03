@@ -21,7 +21,7 @@ use sunrise_gameplay_common::game::end_state::GatewayJob;
 use sunrise_gameplay_common::game::entity_memory::OffLevel;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::join_seq::JoinSeq;
-use sunrise_sim::lan::PlayerBodies as _;
+use sunrise_sim::lan::{PlayerBodies as _, PlayerProgress as _};
 use sunrise_sim::nether_portal::PLAYER_DELAY;
 use sunrise_sim::{lan::hub::TickCtx, world_spawn::PlayerSpawnFinder};
 
@@ -534,13 +534,18 @@ impl crate::game::ServerGame<'_> {
         let Some(g) = self.server.lan.as_ref().map(|host| &host.hub.guests[gi]) else {
             return false;
         };
-        let [x, y, z] = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+        let records = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let [x, y, z] = records
             .body_view(g.player)
             .expect(NO_RECORD)
             .body
             .position();
         let at = Vec3::new(x, y, z);
-        let seen_credits = g.seen_credits;
+        let seen_credits = records
+            .progress_view(g.player)
+            .expect(NO_RECORD)
+            .data
+            .seen_credits;
         let actor = if name == "end_portal" {
             LevelId::loaded(lp, self, lp.common.lv.dim()).map(|level| ActorInLevel {
                 player: PlayerId::guest(g),
@@ -814,7 +819,11 @@ impl crate::game::ServerGame<'_> {
             g.creative(),
             g.sleeping,
             state.vehicle.is_some(),
-            g.seen_credits,
+            players
+                .progress_view(g.player)
+                .expect(NO_RECORD)
+                .data
+                .seen_credits,
         );
         // `LivingEntity.canUsePortal` (#943): alive, not a passenger — its vehicle
         // goes through and carries it (`carry_riders_through_portals`) — and
@@ -830,13 +839,17 @@ impl crate::game::ServerGame<'_> {
             // EndPortalBlock.entityInside: the first exit from the End shows the credits.
             if lp.common.lv.dim() == Dim::End && !seen_credits {
                 self.remove_old_player_for_clone(lp, conn, false);
-                let Some(host) = self.server.lan.as_mut() else {
+                let Some(host) = self.server.lan.as_ref() else {
                     return;
                 };
-                host.hub.update_guest(conn, |guest| {
-                    guest.seen_credits = true;
-                    guest.won_game = true;
-                });
+                let Some(key) = host.hub.guest(conn).map(|g| g.player) else {
+                    return;
+                };
+                let mut records =
+                    ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+                let progress = records.progress_parts(key).expect(NO_RECORD);
+                progress.data.seen_credits = true;
+                progress.data.won_game = true;
                 // ClientboundGameEventPacket.WIN_GAME.
                 host.hub.send_to(
                     conn,
@@ -971,9 +984,13 @@ impl crate::game::ServerGame<'_> {
             // credits.
             if plan.end
                 && lp.common.lv.dim() == Dim::End
-                && riders
-                    .iter()
-                    .any(|c| !host.hub.guest(*c).is_some_and(|g| g.seen_credits))
+                && riders.iter().any(|c| {
+                    !host
+                        .hub
+                        .guest(*c)
+                        .and_then(|g| players.progress_view(g.player))
+                        .is_some_and(|progress| progress.data.seen_credits)
+                })
             {
                 continue;
             }

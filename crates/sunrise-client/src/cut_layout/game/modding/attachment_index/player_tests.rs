@@ -49,6 +49,7 @@ fn saved_placement_respawn_removal_and_reconnect_publish_player_rows() {
                 &guests[0],
                 record.view(),
                 record.body_view(),
+                record.progress_view(),
                 &game.server.world_root,
                 &Default::default(),
             );

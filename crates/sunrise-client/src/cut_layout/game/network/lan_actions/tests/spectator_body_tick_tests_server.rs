@@ -1,3 +1,4 @@
+use crate::game::lan_actions::tick::spectator_body_tick_tests::give_luck;
 use crate::game::lan_actions::tick::spectator_body_tick_tests::luck_left;
 use crate::game::lan_actions::tick::spectator_body_tick_tests::pearl_left;
 use crate::game::lan_actions::tick::spectator_body_tick_tests::placed;
@@ -116,12 +117,22 @@ fn pre_teleport_to_unloaded_edge_keeps_the_resolved_body_tick() {
                     }
                     lp.common.lv.world.chunks.remove(&(1, 0));
                     assert!(!lp.common.lv.world.chunks.contains_key(&(1, 0)));
-                    let mut watcher = placed(1, SPECTATOR);
+                    let watcher = placed(1, SPECTATOR);
                     let mut motion = PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5));
                     motion.spectator = true;
                     motion.local_spectator = true;
                     motion.health.food.exhaustion = 5.0;
-                    watcher.saved = Some(sunrise_core::nbt::Tag::compound([(
+                    crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(
+                        game, watcher,
+                    );
+                    seed_at(game, 1, 8.5);
+                    give_luck(game, 1);
+                    let record = game
+                        .server
+                        .players
+                        .by_conn_mut(game.server.lan.as_ref().unwrap(), 1)
+                        .unwrap();
+                    record.server.data.persistent = Some(sunrise_core::nbt::Tag::compound([(
                         "ShoulderEntityLeft",
                         sunrise_core::nbt::Tag::compound([
                             (
@@ -131,15 +142,6 @@ fn pre_teleport_to_unloaded_edge_keeps_the_resolved_body_tick() {
                             ("Silent", sunrise_core::nbt::Tag::Byte(1)),
                         ]),
                     )]));
-                    crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(
-                        game, watcher,
-                    );
-                    seed_at(game, 1, 8.5);
-                    let record = game
-                        .server
-                        .players
-                        .by_conn_mut(game.server.lan.as_ref().unwrap(), 1)
-                        .unwrap();
                     record.body_parts().body.install(|_| Box::new(motion));
                     record
                         .common
@@ -170,8 +172,10 @@ fn pre_teleport_to_unloaded_edge_keeps_the_resolved_body_tick() {
                         1.0
                     );
                     assert!(
-                        watcher
-                            .saved
+                        record
+                            .server
+                            .data
+                            .persistent
                             .as_ref()
                             .unwrap()
                             .get("ShoulderEntityLeft")

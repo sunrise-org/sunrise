@@ -915,7 +915,14 @@ impl crate::game::ServerGame<'_> {
                     drop(turn_guard.take());
                     let sync_sample = sunrise_level::spans::SpanTotal::start_wall();
                     if let Some(host) = self.server.lan.as_mut() {
-                        host.hub.flush_progress(conn);
+                        host.hub.flush_progress(
+                            conn,
+                            &mut crate::game::server_side::players::ServerPlayers::new(
+                                &mut self.server.players,
+                                &mut lp.common.pl,
+                                &mut lp.pl,
+                            ),
+                        );
                         if !host.hub.native_advancement_grants.is_empty() {
                             self.run_native_advancement_grants(lp);
                         }
@@ -925,7 +932,14 @@ impl crate::game::ServerGame<'_> {
                         && host.hub.here(&host.hub.guests[gi])
                         && host.hub.guests[gi].post_effects_dirty
                     {
-                        host.hub.send_post_effects(gi);
+                        host.hub.send_post_effects(
+                            gi,
+                            &crate::game::server_side::players::ServerPlayersRef::new(
+                                &self.server.players,
+                                &lp.common.pl,
+                                &lp.pl,
+                            ),
+                        );
                     }
                     spans.sync.add_wall_sample(sync_sample);
                 }

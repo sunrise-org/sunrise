@@ -2,19 +2,28 @@
 use sunrise_core::geometry::Vec3;
 #[allow(unused_imports)]
 use sunrise_sim::{
-    lan::{BodyParts, guest::Guest, hub::CommittedMove},
+    lan::{BodyParts, ProgressPartsRef, guest::Guest, hub::CommittedMove},
     motion::{MotionResources, PlayerMotion},
 };
 
 /// Installs the first body; its Bodyless values stay pending until the next turn entry settles them.
-pub fn initialize(resources: &MotionResources, guest: &Guest, body: &mut BodyParts<'_>) {
+pub fn initialize(
+    resources: &MotionResources,
+    guest: &Guest,
+    body: &mut BodyParts<'_>,
+    progress: ProgressPartsRef<'_>,
+) {
     let [x, y, z] = body.body.view().position();
     let p = Vec3::new(x, y, z);
     let yaw = *body.yaw;
     let mut motion = PlayerMotion::new(resources, p);
     motion.body_yaw = body.carry.carried_body_yaw.take().unwrap_or_else(|| {
         // Entity.load initializes the joining player's body yaw from its saved view.
-        if guest.saved.is_some() { yaw } else { 0.0 }
+        if progress.data.persistent.is_some() {
+            yaw
+        } else {
+            0.0
+        }
     });
     let spectator = guest.spectator();
     motion.spectator = spectator;
@@ -34,7 +43,13 @@ pub fn initialize(resources: &MotionResources, guest: &Guest, body: &mut BodyPar
         saved.apply(&mut motion);
         motion.set_walking_speed_base(guest.abilities.walking_speed);
         // LivingEntity.readAdditionalSaveData: the saved attributes.
-        motion.apply_saved_attributes(guest.saved.as_ref().and_then(|t| t.get("attributes")));
+        motion.apply_saved_attributes(
+            progress
+                .data
+                .persistent
+                .as_ref()
+                .and_then(|t| t.get("attributes")),
+        );
     }
     // ServerPlayer.restoreFrom: a body that follows another takes its
     // attributes (a scale of 0.1 stays 0.1 after a respawn or a trip

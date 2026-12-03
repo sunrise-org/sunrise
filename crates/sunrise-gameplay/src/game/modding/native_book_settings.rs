@@ -69,7 +69,7 @@ impl ServerGame<'_> {
             return None;
         }
         let settings = match self.native_player_resting(lp, player) {
-            Some(guest) => &guest.recipe_book,
+            Some(guest) => &guest.progress.data.recipe_book,
             None => &self.common.level.recipe_book,
         };
         let flags = settings.custom.get(book.as_str());

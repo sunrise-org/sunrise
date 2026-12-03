@@ -1,7 +1,7 @@
 //! Hub operations on what guests perceive and do beyond the basics: sounds,
 //! level events, animations and block containers with their clicks.
 use super::{
-    GuestRead, GuestView, PlayerBodies, PlayerKey, PlayerRecords,
+    GuestRead, GuestView, PlayerBodies, PlayerKey, PlayerProgress, PlayerRecords,
     hub::Hub,
     menu::{self, BlockOpeners, Menu, NativeMenuEvent, Rules, Slots, View},
     player_parts::NO_RECORD,
@@ -1084,7 +1084,7 @@ impl Hub {
         p: &play::ContainerClick,
         world: &mut World,
         rules: &dyn Rules,
-        players: &mut impl PlayerBodies,
+        players: &mut impl PlayerProgress,
     ) -> Vec<ItemStack> {
         let Some(mut prepared) = self.prepare_click(conn, p, world, true, players) else {
             return Vec::new();
@@ -1104,7 +1104,7 @@ impl Hub {
         p: &play::ContainerClick,
         world: &World,
         check_validity: bool,
-        players: &mut impl PlayerBodies,
+        players: &mut impl PlayerProgress,
     ) -> Option<PreparedClick> {
         let i = self.guests.iter().position(|g| g.conn == conn)?;
         let in_menu = p.container != 0;

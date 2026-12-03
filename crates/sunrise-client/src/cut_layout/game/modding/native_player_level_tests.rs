@@ -612,7 +612,8 @@ fn an_inventory_reward_for_a_player_in_another_level_waits_for_their_own_tick() 
         let before = dropped(game, lp);
         let done = |game: &sunrise_gameplay::game::ServerGame<'_>, conn| {
             let guest = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
-            guest.advancements.has(ID, "d")
+            let record = game.server.players.get(guest.player).unwrap();
+            record.common.adv_progress.has(ID, "d")
         };
         for (conn, in_transaction) in [(13, false), (12, true)] {
             let player = game.player(lp, u128::from(conn)).unwrap();

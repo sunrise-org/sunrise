@@ -173,6 +173,7 @@ fn guest_attack_speed(
             .map_or(0.0, |info| f64::from(info.attack_speed));
     game.sanitize_attack_speed(
         guest
+            .progress
             .effects
             .modifiers()
             .into_iter()

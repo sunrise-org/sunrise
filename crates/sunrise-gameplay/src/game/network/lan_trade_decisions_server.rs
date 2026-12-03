@@ -6,13 +6,14 @@ use super::{
 };
 use crate::game::lan_trade_decisions::TakePlan;
 use crate::game::lan_trade_decisions::TakeReads;
+use crate::game::server_side::players::ServerPlayers;
 use std::cell::RefCell;
 use sunrise_gameplay_common::game::lan_menu_data::{
     Effect, Journal, KeptMerchantGuest, KeptMerchantMob, KeptMerchantWindow,
 };
 use sunrise_gameplay_common::game::transactions::decision::{Identity, Reply, Side};
 use sunrise_protocol::packets::play;
-use sunrise_sim::lan::PlayerRecords as _;
+use sunrise_sim::lan::{PlayerProgress as _, PlayerRecords as _};
 use sunrise_sim::{
     lan::conn::transaction_packets::Scope,
     menu::{Input, StackedOutcome},
@@ -493,13 +494,14 @@ pub(in crate::game) fn rollback_trade_journal(
             {
                 play.common.stats = stats;
             }
-            if let Some(gi) = host.hub.guests.iter().position(|g| g.conn == conn) {
-                host.hub.guests.update(gi, |g| {
-                    g.advancements = progress;
-                    g.advancements_changed = changed;
-                    g.recipes_unlocked = unlocked;
-                    g.recipe_book = book;
-                });
+            if let Some(key) = host.hub.guest(conn).map(|g| g.player) {
+                let mut players =
+                    ServerPlayers::new(&mut game.server.players, &mut lp.common.pl, &mut lp.pl);
+                let kept = players.progress_parts(key).expect(NO_RECORD);
+                *kept.advancements = progress;
+                *kept.advancements_changed = changed;
+                *kept.recipes_unlocked = unlocked;
+                kept.data.recipe_book = book;
             }
         }
     }

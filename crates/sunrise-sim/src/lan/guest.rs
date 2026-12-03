@@ -3,7 +3,7 @@
 //! operates on when it acts for them.
 use super::{
     BodyParts, BodyPartsRef, GuestRead, HealthApply, Joined, PlayerKey, PlayerParts,
-    PlayerPartsRef, PlayerSender, entity::Tracker,
+    PlayerPartsRef, PlayerSender, ProgressPartsRef, entity::Tracker,
 };
 use crate::item_sync::net_stack::network_stack_projecting;
 pub use crate::item_sync::net_stack::{
@@ -378,18 +378,6 @@ pub struct Guest {
     pub equipment_cache: super::equipment_cache::EquipmentCache,
     /// What a native mod's menu shows (`Slots::Native`), while one is open.
     pub native_menu: Vec<Option<ItemStack>>,
-    pub xp_level: i32,
-    pub xp_progress: f32,
-    pub xp_total: i32,
-    /// `Player.DATA_SCORE_ID`, independent of total experience.
-    pub score: i32,
-    /// `Player.enchantmentSeed` (the enchanting table's offers).
-    pub xp_seed: i32,
-    /// Active status effects (`LivingEntity.activeEffects`).
-    pub effects: crate::effects::PlayerEffects,
-    /// The swirls of `effects` as the native mods left them
-    /// (`effect_particle_modification`), while one listens.
-    pub modified_effect_particles: Option<crate::effects::ModifiedEffectParticles>,
     /// What the client was told of each effect: id, amplifier, flags, and
     /// the duration and `effects.tick_count` at the time, so a duration that
     /// only counted down is not sent again (`ServerPlayer.onEffectUpdated`).
@@ -423,8 +411,6 @@ pub struct Guest {
     /// The arrows and stingers (`DATA_ARROW_COUNT_ID`, `DATA_STINGER_COUNT_ID`)
     /// the player's client was last sent about itself.
     pub sent_stuck: (i32, i32),
-    /// Where the player last died (Player.lastDeathLocation), sent with the respawn.
-    pub last_death: Option<(String, [i32; 3])>,
     /// The last action sequence to acknowledge at the next tick (-1: none).
     pub ack_up_to: std::cell::Cell<i32>,
     /// Packets waiting for the player's next turn, and their bytes on the wire.
@@ -489,40 +475,19 @@ pub struct Guest {
     pub menu_generation: u64,
     /// An unfinished drag in the inventory menu.
     pub drag: Option<(u8, Vec<usize>)>,
-    /// The compound this player was loaded from, for fields Sunrise does not model.
-    pub saved: Option<sunrise_core::nbt::Tag>,
     /// Server-owned attachment data for this player.
     pub attachments: sunrise_mod_runtime::attachments::ResidentAttachments,
-    /// `ServerPlayer.seenCredits`: the end poem has been shown.
-    pub seen_credits: bool,
-    /// `ServerPlayer.wonGame`: the End poem is showing until PERFORM_RESPAWN.
-    pub won_game: bool,
-    /// `ServerPlayer.postEffects` and `postEffectsDirty`.
-    pub post_effects: Vec<String>,
+    /// `ServerPlayer.postEffectsDirty`.
     pub post_effects_dirty: bool,
-    /// `ServerPlayer.recipeBook`.
-    pub recipe_book: crate::recipe_book::Settings,
-    /// `PlayerAdvancements.lastSelectedTab`: the advancement tab the player
-    /// last opened, as its id, when the server kept it (a root with a display).
-    pub selected_tab: Option<String>,
-    /// `PlayerAdvancements`: the criteria obtained, whether they came from
-    /// the player's file, the advancements the client was last told it may
-    /// see (empty before the first packet), and those whose progress
-    /// changed since (`progressChanged`).
-    pub advancements: crate::advancements::Progress,
-    pub advancements_loaded: bool,
     /// Whether the first advancement snapshot reached this connection.
     pub advancements_sent: bool,
+    /// The advancements the client was last told it may see (empty before the first packet).
     pub advancements_visible: Vec<bool>,
-    pub advancements_changed: std::collections::BTreeSet<usize>,
     /// The world board last published to this connection, excluding its private overlay.
     pub scoreboard: super::scoreboard::View,
     /// Whether the joining sync (`PlayerList.updateEntireScoreboard`) went out.
     pub(super) scoreboard_synced: bool,
     pub(super) personal_sidebar: Option<Box<super::scoreboard::PersonalSidebar>>,
-    /// Recipes unlocked since the client was last told
-    /// (`ServerRecipeBook.addRecipes` sends them).
-    pub recipes_unlocked: Vec<String>,
 }
 
 /// The guest's body and hands for validation, borrowed from their current owner.
@@ -925,13 +890,6 @@ impl Guest {
             tracker: Tracker::default(),
             equipment_cache: Default::default(),
             native_menu: Vec::new(),
-            xp_level: 0,
-            xp_progress: 0.0,
-            xp_total: 0,
-            score: 0,
-            xp_seed: 0,
-            effects: Default::default(),
-            modified_effect_particles: None,
             sent_effects: Vec::new(),
             menu_sent: vec![None; 46],
             inventory_carried_sent: None,
@@ -947,7 +905,6 @@ impl Guest {
             sent_pose: Pose::Standing,
             sent_shoulders: [None; 2],
             sent_stuck: (0, 0),
-            last_death: None,
             ack_up_to: std::cell::Cell::new(-1),
             inbox: VecDeque::new(),
             joined_tick: 0,
@@ -973,23 +930,13 @@ impl Guest {
             next_window: 0,
             menu_generation: menu_generation(),
             drag: None,
-            saved: None,
             attachments: Default::default(),
-            seen_credits: false,
-            won_game: false,
-            post_effects: Vec::new(),
             post_effects_dirty: true,
-            recipe_book: Default::default(),
-            selected_tab: None,
-            advancements: Default::default(),
-            advancements_loaded: false,
             advancements_sent: false,
             advancements_visible: Vec::new(),
-            advancements_changed: Default::default(),
             scoreboard: Default::default(),
             scoreboard_synced: false,
             personal_sidebar: None,
-            recipes_unlocked: Vec::new(),
         }
     }
     /// `ServerPlayer.onUpdateAbilities`: the guest's abilities, speeds included.
@@ -1006,12 +953,12 @@ impl Guest {
         }
     }
     /// Send `Player.DATA_SCORE_ID` when its synced value changes, including before a death screen.
-    pub fn sync_score(&mut self) {
-        if self.score != self.sent_score {
-            self.sent_score = self.score;
+    pub fn sync_score(&mut self, score: i32) {
+        if score != self.sent_score {
+            self.sent_score = score;
             self.send(&play::Clientbound::SetEntityData(play::SetEntityData {
                 id: self.entity_id,
-                values: vec![(18, serializer::INT, Value::Int(self.score))],
+                values: vec![(18, serializer::INT, Value::Int(score))],
             }));
         }
     }
@@ -1141,7 +1088,12 @@ impl Guest {
     }
     /// Apply the decoded living and entity fields to the owned body. Import calls
     /// this after merging its selected parts, without constructing another body.
-    pub fn apply_loaded_motion(&mut self, body: &mut BodyParts<'_>, reload_attributes: bool) {
+    pub fn apply_loaded_motion(
+        &mut self,
+        body: &mut BodyParts<'_>,
+        progress: ProgressPartsRef<'_>,
+        reload_attributes: bool,
+    ) {
         let spectator = self.spectator();
         let BodyParts {
             body: cell,
@@ -1158,7 +1110,11 @@ impl Guest {
             if reload_attributes {
                 motion.set_walking_speed_base(self.abilities.walking_speed);
                 motion.apply_saved_attributes(
-                    self.saved.as_ref().and_then(|tag| tag.get("attributes")),
+                    progress
+                        .data
+                        .persistent
+                        .as_ref()
+                        .and_then(|tag| tag.get("attributes")),
                 );
             }
         }
@@ -1175,7 +1131,7 @@ impl Guest {
         motion.flying = self.abilities.flying;
         motion.flying_speed = self.abilities.flying_speed;
         motion.invulnerable = self.abilities.invulnerable || self.handover.is_some();
-        let mut status = self.effects.status();
+        let mut status = progress.effects.status();
         status.protection = std::mem::take(&mut motion.status.protection);
         motion.status = status;
     }

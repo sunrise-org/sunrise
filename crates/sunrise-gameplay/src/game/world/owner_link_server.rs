@@ -231,7 +231,13 @@ impl crate::game::ServerGame<'_> {
                 if out.is_ok()
                     && let Some(host) = self.server.lan.as_mut()
                 {
-                    host.hub.sync_all_effects();
+                    host.hub.sync_all_effects(
+                        &crate::game::server_side::players::ServerPlayersRef::new(
+                            &self.server.players,
+                            &lp.common.pl,
+                            &lp.pl,
+                        ),
+                    );
                 }
                 let _ = reply.send(out);
             }

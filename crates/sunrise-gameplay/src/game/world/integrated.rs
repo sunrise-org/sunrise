@@ -645,7 +645,13 @@ impl crate::game::ServerGame<'_> {
                 {
                     outcome = ran;
                     if let Some(host) = game.server.lan.as_mut() {
-                        host.hub.sync_all_effects();
+                        host.hub.sync_all_effects(
+                            &crate::game::server_side::players::ServerPlayersRef::new(
+                                &game.server.players,
+                                &lp.common.pl,
+                                &lp.pl,
+                            ),
+                        );
                     }
                     // A teleport into another level happens before its feedback is
                     // sent, and what the command earned is announced before it too.

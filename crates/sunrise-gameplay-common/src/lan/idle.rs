@@ -10,7 +10,7 @@
 //! as it is.
 
 use sunrise_level::fast_hash::FxHashMap;
-use sunrise_sim::lan::{GuestRead, PlayerBodies, hub::Hub, tracking};
+use sunrise_sim::lan::{GuestRead, PlayerProgress, hub::Hub, tracking};
 
 /// Per level, the idle entities the last pass noted (`Kept`).
 #[derive(Default)]
@@ -75,7 +75,7 @@ impl IdleStates {
         &mut self,
         hub: &Hub,
         percent: i32,
-        players: &impl PlayerBodies,
+        players: &impl PlayerProgress,
     ) -> Option<IdlePass<'_>> {
         // A client viewing the level from another tracks it from its areas, not from a place:
         // every entity is described in full, so its pairing always sends it as it is.

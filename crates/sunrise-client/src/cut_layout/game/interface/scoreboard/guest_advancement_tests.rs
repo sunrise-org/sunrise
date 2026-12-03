@@ -109,16 +109,12 @@ fn selector_reads_independent_host_and_guest_progress() {
             assert!(game.adv.tree.get(ROOT).is_some());
             assert!(
                 game.server
-                    .lan
-                    .as_mut()
+                    .players
+                    .get_mut(guest_key)
                     .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| guest.advancements.grant(
-                        ROOT,
-                        CRITERION,
-                        "2026-11-05 00:00:00 +0000"
-                    ))
+                    .common
+                    .adv_progress
+                    .grant(ROOT, CRITERION, "2026-11-05 00:00:00 +0000")
             );
             let select = |g: &mut sunrise_gameplay::game::ServerGame<'_>,
                           lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
@@ -151,12 +147,12 @@ fn selector_reads_independent_host_and_guest_progress() {
             );
             assert!(
                 game.server
-                    .lan
-                    .as_mut()
+                    .players
+                    .get_mut(guest_key)
                     .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| guest.advancements.revoke(ROOT, CRITERION))
+                    .common
+                    .adv_progress
+                    .revoke(ROOT, CRITERION)
             );
             assert_eq!(select(game, lp, "true"), vec![Target::Player]);
             assert_eq!(select(game, lp, "false"), vec![Target::Guest(2)]);

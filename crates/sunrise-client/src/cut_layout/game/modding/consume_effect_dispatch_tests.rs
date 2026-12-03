@@ -467,8 +467,15 @@ fn a_foreign_listener_is_quarantined_before_returning_to_the_outer_guest() {
                         }]
                     );
                     let other = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
-                    assert!(other.effects.get("speed").is_some());
-                    assert!(other.effects.get("water_breathing").is_none());
+                    let other_effects = &game
+                        .server
+                        .players
+                        .get(other.player)
+                        .unwrap()
+                        .common
+                        .potion_effects;
+                    assert!(other_effects.get("speed").is_some());
+                    assert!(other_effects.get("water_breathing").is_none());
                     assert_eq!(other.dimension, Dim::Nether.id());
                     assert_eq!(lp.common.lv.dim(), outer_dim);
                     game.server.chat_capture = None;

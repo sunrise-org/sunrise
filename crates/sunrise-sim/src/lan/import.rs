@@ -22,7 +22,8 @@
 //! What the record holds that no part names (the compound's keys Sunrise does not
 //! model) is taken when every part is.
 use super::{
-    BodyParts, BodyPartsRef, PlayerBodies, PlayerParts, PlayerPartsRef,
+    BodyParts, BodyPartsRef, PlayerParts, PlayerPartsRef, PlayerProgress, ProgressParts,
+    ProgressPartsRef,
     guest::{Guest, SavedBody},
     hub::Hub,
     player_parts::NO_RECORD,
@@ -375,7 +376,13 @@ struct Kept {
 }
 
 impl Kept {
-    fn of(g: &Guest, player: PlayerPartsRef<'_>, body: BodyPartsRef<'_>, parts: &[&str]) -> Self {
+    fn of(
+        g: &Guest,
+        player: PlayerPartsRef<'_>,
+        body: BodyPartsRef<'_>,
+        progress: ProgressPartsRef<'_>,
+        parts: &[&str],
+    ) -> Self {
         let has = |p: &str| parts.contains(&p);
         let all = parts.len() == PARTS.len();
         Kept {
@@ -390,10 +397,10 @@ impl Kept {
             equipment: (!has("inventory")).then(|| player.items.equipment.clone()),
             ender: (!has("ender_chest")).then(|| player.ender.to_vec()),
             experience: (!has("experience")).then_some((
-                g.xp_level,
-                g.xp_progress,
-                g.xp_total,
-                g.xp_seed,
+                progress.experience.level,
+                progress.experience.progress,
+                progress.experience.total,
+                progress.data.xp_seed,
             )),
             health: (!has("health")).then_some((
                 body.body.health(),
@@ -403,7 +410,7 @@ impl Kept {
                 body.body.food(),
                 body.body.saturation(),
             )),
-            effects: (!has("effects")).then(|| g.effects.clone()),
+            effects: (!has("effects")).then(|| progress.effects.clone()),
             game_mode: (!has("game_mode")).then_some(GameMode {
                 mode: g.game_mode,
                 previous: g.previous_game_mode,
@@ -419,7 +426,7 @@ impl Kept {
                 body.carry.saved_vehicle,
             )),
             spawn: (!has("spawn_point")).then(|| (g.spawn, g.respawn_elsewhere.clone())),
-            recipes: (!has("recipe_book")).then(|| g.recipe_book.clone()),
+            recipes: (!has("recipe_book")).then(|| progress.data.recipe_book.clone()),
             body: body
                 .body
                 .motion()
@@ -427,11 +434,11 @@ impl Kept {
                 .or(body.carry.loaded_body),
             other: (!all).then(|| {
                 (
-                    g.saved.clone(),
-                    g.last_death.clone(),
-                    g.score,
-                    g.seen_credits,
-                    g.post_effects.clone(),
+                    progress.data.persistent.clone(),
+                    progress.data.last_death.clone(),
+                    progress.score,
+                    progress.data.seen_credits,
+                    progress.data.post_effects.clone(),
                     sunrise_mod_runtime::attachments::Attachments::clone(&g.attachments),
                 )
             }),
@@ -445,6 +452,7 @@ impl Kept {
         g: &mut Guest,
         player: PlayerParts<'_>,
         body: &mut BodyParts<'_>,
+        progress: &mut ProgressParts<'_>,
         parts: &[&str],
     ) {
         let has = |p: &str| parts.contains(&p);
@@ -462,8 +470,13 @@ impl Kept {
         if let Some(ender) = self.ender {
             *player.ender = ender;
         }
-        if let Some((level, progress, total, seed)) = self.experience {
-            (g.xp_level, g.xp_progress, g.xp_total, g.xp_seed) = (level, progress, total, seed);
+        if let Some((level, xp_progress, total, seed)) = self.experience {
+            (
+                progress.experience.level,
+                progress.experience.progress,
+                progress.experience.total,
+                progress.data.xp_seed,
+            ) = (level, xp_progress, total, seed);
         }
         if let Some((health, absorption, food, saturation)) = self.health {
             body.body.set_health(health);
@@ -471,7 +484,7 @@ impl Kept {
             body.body.set_food(food, saturation);
         }
         if let Some(effects) = self.effects {
-            g.effects = effects;
+            *progress.effects = effects;
         }
         if let Some(mode) = self.game_mode {
             g.game_mode = mode.mode;
@@ -490,7 +503,7 @@ impl Kept {
             (g.spawn, g.respawn_elsewhere) = (spawn, elsewhere);
         }
         if let Some(recipes) = self.recipes {
-            g.recipe_book = recipes;
+            progress.data.recipe_book = recipes;
         }
         // The body mixes the two: its fall and motion go with the position, its air, fire,
         // freezing and food exhaustion and timer with the health. What a part does not take
@@ -514,11 +527,11 @@ impl Kept {
         }
         if let Some((saved, death, score, credits, post, attachments)) = self.other {
             (
-                g.saved,
-                g.last_death,
-                g.score,
-                g.seen_credits,
-                g.post_effects,
+                progress.data.persistent,
+                progress.data.last_death,
+                *progress.score,
+                progress.data.seen_credits,
+                progress.data.post_effects,
             ) = (saved, death, score, credits, post);
             g.attachments.replace_contents(attachments);
         }
@@ -543,7 +556,7 @@ pub fn import_player(
     uuid: u128,
     request: &Value,
     in_place: Option<super::hub::LevelNow<'_>>,
-    players: &mut impl PlayerBodies,
+    players: &mut impl PlayerProgress,
 ) -> Result<Imported, String> {
     if hub.transfers.as_ref().is_some_and(|t| t.stopping) {
         return Err(super::arrivals::STOPPING.into());
@@ -599,6 +612,7 @@ pub fn import_player(
         guest,
         players.view(guest.player).expect(NO_RECORD),
         players.body_view(guest.player).expect(NO_RECORD),
+        players.progress_view(guest.player).expect(NO_RECORD),
         &request.parts,
     );
     // `apply` fills the slots a record holds and leaves the others as they are, which is right
@@ -607,9 +621,9 @@ pub fn import_player(
     // record leaves empty being empty afterwards.
     let whole = request.parts.len() == PARTS.len();
     hub.guests.update(i, |g| {
-        let previous_effects =
-            (!whole && request.parts.contains(&"effects")).then(|| std::mem::take(&mut g.effects));
-        let (mut player, mut body) = players.both(g.player).expect(NO_RECORD);
+        let (mut player, mut body, mut progress) = players.all(g.player).expect(NO_RECORD);
+        let previous_effects = (!whole && request.parts.contains(&"effects"))
+            .then(|| std::mem::take(&mut *progress.effects));
         if request.parts.contains(&"inventory") {
             player
                 .items
@@ -623,8 +637,8 @@ pub fn import_player(
         if request.parts.contains(&"ender_chest") {
             player.ender.iter_mut().for_each(|slot| *slot = None);
         }
-        playerdata::apply(g, player.reborrow(), &mut body, &level);
-        kept.restore(g, player, &mut body, &request.parts);
+        playerdata::apply(g, player.reborrow(), &mut body, &mut progress, &level);
+        kept.restore(g, player, &mut body, &mut progress, &request.parts);
         // What the request says of where the player stands wins over the record.
         let a = &request.arrival;
         if let Some(p) = a.position {
@@ -649,14 +663,14 @@ pub fn import_player(
             for effect in previous.list {
                 motion.write_effect_modifiers(effect.registry_index, None);
             }
-            for effect in &g.effects.list {
+            for effect in &progress.effects.list {
                 motion.write_effect_modifiers(effect.registry_index, Some(effect.amplifier));
             }
         }
         if whole && let Some(motion) = body.body.motion_mut() {
             motion.attributes.reset_to_supplier();
         }
-        g.apply_loaded_motion(&mut body, whole);
+        g.apply_loaded_motion(&mut body, progress.as_ref(), whole);
     });
     // Everything the import changed reaches the client now, so that a proxy sees the
     // player as it will be; the player stays held until it is placed or dropped.

@@ -57,7 +57,12 @@ fn victory_rewards_players_in_hero_set_order() {
                 assert_eq!(*awards.lock().unwrap(), [13, 14]);
 
                 for guest in game.server.lan.as_ref().unwrap().hub.guests.iter() {
-                    let effect = guest.effects.get("hero_of_the_village").unwrap();
+                    let record = game.server.players.get(guest.player).unwrap();
+                    let effect = record
+                        .common
+                        .potion_effects
+                        .get("hero_of_the_village")
+                        .unwrap();
                     assert_eq!((effect.duration, effect.amplifier), (48_000, 1));
                     assert!(!effect.visible);
                 }

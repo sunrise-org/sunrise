@@ -24,7 +24,7 @@ use sunrise_level::{
     containers::{BlockEntity, ModMenuType},
 };
 use sunrise_sim::{
-    lan::{guest::Guest, guest_list::GuestList, menu::Slots},
+    lan::{PlayerProgress as _, guest::Guest, guest_list::GuestList, menu::Slots},
     menu::Menu,
 };
 
@@ -392,6 +392,11 @@ impl crate::game::ServerGame<'_> {
                 full_items[k] = stack;
             }
         }
+        let records = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         let mut lifted = Menu::new(sunrise_sim::menu::Kind::Mod(layout));
         let __at = sunrise_gameplay_common::game::SideGame::at_ref(self, lp);
         let mut env = self.menu_env(lp, &__at);
@@ -402,7 +407,13 @@ impl crate::game::ServerGame<'_> {
             env.player = Some(guest.uuid);
             env.player_entity_id = Some(guest.entity_id);
             env.limited_crafting = host.hub.limited_crafting;
-            env.known_recipes = Some(&guest.recipe_book);
+            env.known_recipes = if lp.pl.lan_acting == Some(guest.conn) {
+                Some(&self.common.level.recipe_book as &dyn sunrise_sim::menu::KnownRecipes)
+            } else {
+                records.progress_view(guest.player).map(|progress| {
+                    &progress.data.recipe_book as &dyn sunrise_sim::menu::KnownRecipes
+                })
+            };
         }
         lifted.load_container(&env, &full_items, None);
         context_from_menu(&lifted, menu.uuid, menu.pos())

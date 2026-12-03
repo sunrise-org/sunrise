@@ -29,8 +29,15 @@ fn put_guest_in_end_exit(
 ) {
     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
         g.dimension = Dim::End.id().into();
-        g.seen_credits = true;
     });
+    let host = game.server.lan.as_ref().unwrap();
+    game.server
+        .players
+        .by_conn_mut(host, 2)
+        .unwrap()
+        .server
+        .data
+        .seen_credits = true;
     game.enter_level(lp, Dim::End).unwrap();
     lp.lv
         .streaming
@@ -180,16 +187,25 @@ fn credits_respawn_is_not_subject_to_the_end_travel_veto() {
             );
             assert!(!game.on_server_trip(2));
 
+            let host = game.server.lan.as_ref().unwrap();
             game.server
-                .lan
-                .as_mut()
+                .players
+                .by_conn_mut(host, 2)
                 .unwrap()
-                .hub
-                .guests
-                .update(0, |g| g.seen_credits = false);
+                .server
+                .data
+                .seen_credits = false;
             game.handle_server_portal(lp, 2);
             let host = game.server.lan.as_mut().unwrap();
-            assert!(host.hub.guests[0].won_game);
+            assert!(
+                game.server
+                    .players
+                    .get(host.hub.guests[0].player)
+                    .unwrap()
+                    .server
+                    .data
+                    .won_game
+            );
             assert!(!host.hub.guests[0].placed);
             assert!(
                 received_packets(rx)
@@ -204,7 +220,16 @@ fn credits_respawn_is_not_subject_to_the_end_travel_veto() {
             game.tick_lan_packets(lp);
             let host = game.server.lan.as_ref().unwrap();
             let player = &host.hub.guests[0];
-            assert!(!player.won_game);
+            assert!(
+                !game
+                    .server
+                    .players
+                    .get(player.player)
+                    .unwrap()
+                    .server
+                    .data
+                    .won_game
+            );
             assert!(player.placed);
             assert_eq!(player.dimension, Dim::Nether.id());
             assert_eq!(guest_at(game), [4.5, 98.0, 4.5]);

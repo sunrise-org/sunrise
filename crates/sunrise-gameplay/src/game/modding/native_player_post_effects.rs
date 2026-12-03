@@ -73,18 +73,28 @@ impl ServerGame<'_> {
         edit: impl FnOnce(&mut Vec<String>) -> bool,
     ) -> Result<bool, PlayerWorldRefusal> {
         match self.post_effects_target(lp, player)? {
-            PostEffectsTarget::Guest(conn) => self
-                .server
-                .lan
-                .as_mut()
-                .and_then(|host| {
-                    host.hub.update_guest(conn, |guest| {
-                        let changed = edit(&mut guest.post_effects);
-                        guest.post_effects_dirty |= changed;
-                        changed
-                    })
-                })
-                .ok_or(PlayerWorldRefusal::Stale),
+            PostEffectsTarget::Guest(conn) => {
+                use sunrise_sim::lan::PlayerProgress as _;
+                let host = self.server.lan.as_mut().ok_or(PlayerWorldRefusal::Stale)?;
+                let key = host
+                    .hub
+                    .guest(conn)
+                    .ok_or(PlayerWorldRefusal::Stale)?
+                    .player;
+                let mut players = crate::game::server_side::players::ServerPlayers::new(
+                    &mut self.server.players,
+                    &mut lp.common.pl,
+                    &mut lp.pl,
+                );
+                let progress = players
+                    .progress_parts(key)
+                    .ok_or(PlayerWorldRefusal::Stale)?;
+                let changed = edit(&mut progress.data.post_effects);
+                host.hub
+                    .update_guest(conn, |guest| guest.post_effects_dirty |= changed)
+                    .ok_or(PlayerWorldRefusal::Stale)?;
+                Ok(changed)
+            }
             PostEffectsTarget::Local => Ok(edit(&mut self.server.cmds.0.post_effects)),
         }
     }
@@ -97,15 +107,27 @@ impl ServerGame<'_> {
     ) -> Result<Vec<Identifier>, PlayerWorldRefusal> {
         let list = match self.post_effects_target(lp, player)? {
             PostEffectsTarget::Guest(conn) => {
-                &self
+                use sunrise_sim::lan::PlayerProgress as _;
+                let key = self
                     .server
                     .lan
                     .as_ref()
                     .and_then(|host| host.hub.guest(conn))
                     .ok_or(PlayerWorldRefusal::Stale)?
+                    .player;
+                let players = crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
+                players
+                    .progress_view(key)
+                    .ok_or(PlayerWorldRefusal::Stale)?
+                    .data
                     .post_effects
+                    .clone()
             }
-            PostEffectsTarget::Local => &self.server.cmds.0.post_effects,
+            PostEffectsTarget::Local => self.server.cmds.0.post_effects.clone(),
         };
         Ok(list
             .iter()

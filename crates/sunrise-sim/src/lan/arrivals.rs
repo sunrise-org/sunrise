@@ -463,7 +463,7 @@ pub fn export_record(
     i: usize,
     freeze: bool,
     records: Records,
-    players: &mut impl super::PlayerBodies,
+    players: &mut impl super::PlayerProgress,
 ) -> Result<serde_json::Value, String> {
     use sunrise_core::nbt::{Limits, NamedTag, write_named};
     if let Some(h) = &hub.guests[i].handover {
@@ -471,15 +471,14 @@ pub fn export_record(
     }
     let id = freeze.then(new_handover_id).transpose()?;
     let g = &hub.guests[i];
-    let body = players
-        .body_view(g.player)
+    let (player, body, progress) = players
+        .all_view(g.player)
         .expect(super::player_parts::NO_RECORD);
     let tag = super::playerdata::player_tag_with_context(
         g,
-        players
-            .view(g.player)
-            .expect(super::player_parts::NO_RECORD),
+        player,
         body,
+        progress,
         &hub.encoder.items,
         hub.attachment_codec_context.as_ref(),
     );
@@ -1055,6 +1054,11 @@ mod hub_tests {
             self.slab.body_view(guest.player).unwrap()
         }
 
+        /// The experience level of `guest`.
+        fn xp_level_of(&self, guest: &Guest) -> i32 {
+            self.slab.record(guest.player).unwrap().experience.level
+        }
+
         /// Installs and settles a fresh body for the guest at `index`, as the loader builds one.
         fn build_body(
             &mut self,
@@ -1092,6 +1096,7 @@ mod hub_tests {
                 guest,
                 record.view(),
                 record.body_view(),
+                record.progress_view(),
                 &Default::default(),
             )
         }
@@ -1854,10 +1859,10 @@ mod hub_tests {
             body.body.set_health(14.0);
             body.body.set_food(12, 5.0);
         }
-        g.xp_level = 7;
         g.game_mode = 1;
         g.abilities.update_for_mode(g.game_mode);
         let record = hub.slab.record_mut(g.player).unwrap();
+        record.experience.level = 7;
         record.selected = 3;
         record.inventory[0] = Some(ItemStack {
             item: std::sync::Arc::from("minecraft:stone"),
@@ -2116,7 +2121,7 @@ mod hub_tests {
                     },
                 )));
         });
-        hub.keep_acknowledgements(i, &mut Vec::new());
+        hub.hub.keep_acknowledgements(i, &mut Vec::new(), &hub.slab);
         // Both were handled here, in the order they came; nothing is left for the inbox.
         assert!(hub.guests[i].inbox.is_empty());
         assert!(hub.guests[i].left_reason.is_empty(), "not kicked");
@@ -2569,11 +2574,15 @@ mod hub_tests {
         for add in [false, true] {
             let (_, mut hub, _seen, _mine) = held_in_a_second_hub();
             let (mut source, i) = exported_guest();
-            source.guests.update(i, |g| {
-                if add {
-                    g.effects.add(speed.clone());
-                }
-            });
+            if add {
+                let key = source.guests[i].player;
+                source
+                    .slab
+                    .record_mut(key)
+                    .unwrap()
+                    .effects
+                    .add(speed.clone());
+            }
             let record = source.export(i, true, Default::default()).unwrap();
             let body = hub.build_body(1, &motion);
             let scale = Tag::List(vec![Tag::compound([
@@ -2583,7 +2592,8 @@ mod hub_tests {
             body.apply_saved_attributes(Some(&scale));
             if !add {
                 body.write_effect_modifiers(Some(index), Some(0));
-                hub.guests.update(1, |g| g.effects.add(speed.clone()));
+                let key = hub.guests[1].player;
+                hub.slab.record_mut(key).unwrap().effects.add(speed.clone());
             }
             let done = crate::lan::import::import_player(
                 &mut hub.hub,
@@ -2600,6 +2610,7 @@ mod hub_tests {
                 &hub.guests[i],
                 record.view(),
                 record.body_view(),
+                record.progress_view(),
                 world.path(),
                 &crate::items::Items::default(),
             )
@@ -2677,6 +2688,7 @@ mod hub_tests {
             &hub.guests[i],
             record.view(),
             record.body_view(),
+            record.progress_view(),
             world.path(),
             &crate::items::Items::default(),
         )
@@ -2706,7 +2718,8 @@ mod hub_tests {
         assert_eq!(hub.position(1), [10.5, 70.0, -3.25]);
         let selected = hub.slab.record(g.player).unwrap().selected;
         let food = hub.body_of(g).body.food();
-        assert_eq!((g.xp_level, food, g.game_mode, selected), (7, 12, 1, 3));
+        let level = hub.xp_level_of(g);
+        assert_eq!((level, food, g.game_mode, selected), (7, 12, 1, 3));
         // The player already there is told it has come, as for a login.
         let told = ids(&seen);
         assert!(told.contains(&id::SYSTEM_CHAT), "{told:?}");
@@ -2732,7 +2745,7 @@ mod hub_tests {
         let before = (
             hub.position(1),
             hub.body_of(&hub.guests[1]).body.health(),
-            hub.guests[1].xp_level,
+            hub.xp_level_of(&hub.guests[1]),
             hub.guests[1].game_mode,
         );
         let request =
@@ -2742,7 +2755,8 @@ mod hub_tests {
         let g = &hub.guests[1];
         // Only the inventory came; the position, health, experience and mode are the held player's own.
         let health = hub.body_of(g).body.health();
-        assert_eq!((hub.position(1), health, g.xp_level, g.game_mode), before);
+        let level = hub.xp_level_of(g);
+        assert_eq!((hub.position(1), health, level, g.game_mode), before);
         let record = hub.slab.record(g.player).unwrap();
         assert!(
             record.inventory[0].is_some(),
@@ -2863,7 +2877,7 @@ mod hub_tests {
             hub.guests[1].dimension, "minecraft:the_nether",
             "the client's world did not change"
         );
-        assert_eq!(hub.guests[1].xp_level, 7);
+        assert_eq!(hub.xp_level_of(&hub.guests[1]), 7);
     }
 
     #[test]
@@ -2916,7 +2930,7 @@ mod hub_tests {
         assert!(g.held && !g.placed && g.imported && g.arrival_announce);
         assert_eq!(
             (
-                g.xp_level,
+                hub.xp_level_of(g),
                 hub.body_of(g).body.food(),
                 g.game_mode,
                 hub.position(1)
@@ -3289,13 +3303,12 @@ mod hub_tests {
             invulnerable: false,
             invulnerable_time: 0,
         });
-        source.guests.update(i, |g| {
-            let mut extra = Tag::Compound(Default::default());
-            if let Tag::Compound(map) = &mut extra {
-                map.insert("SunriseTest".into(), Tag::Int(7));
-            }
-            g.saved = Some(extra);
-        });
+        let mut extra = Tag::Compound(Default::default());
+        if let Tag::Compound(map) = &mut extra {
+            map.insert("SunriseTest".into(), Tag::Int(7));
+        }
+        let key = source.guests[i].player;
+        source.slab.record_mut(key).unwrap().data.persistent = Some(extra);
         source.export(i, true, Default::default()).unwrap()
     }
 

@@ -65,14 +65,12 @@ impl SceneTicks {
                         .iter()
                         .find(|g| g.placed && g.name == *name)
                         .ok_or_else(|| format!("scene-expect: {name} is not placed"))?;
-                    let played = game
+                    let record = game
                         .server
                         .players
                         .by_conn(host, guest.conn)
-                        .ok_or("scene-expect: no player state")?
-                        .common
-                        .stats
-                        .get("custom", "minecraft:play_time");
+                        .ok_or("scene-expect: no player state")?;
+                    let played = record.common.stats.get("custom", "minecraft:play_time");
                     let ticks = host.hub.ticks - guest.placed_at + 1;
                     let expected: u64 = count.parse()?;
                     if ticks != expected {
@@ -82,7 +80,7 @@ impl SceneTicks {
                     }
                     for (counter, value) in [
                         ("minecraft:play_time", played),
-                        ("effects_tick", guest.effects.tick_count),
+                        ("effects_tick", record.common.potion_effects.tick_count),
                     ] {
                         if u64::try_from(value) != Ok(expected) {
                             return Err(

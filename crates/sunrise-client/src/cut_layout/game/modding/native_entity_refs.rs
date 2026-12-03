@@ -2449,6 +2449,7 @@ pub(crate) mod tests {
                             g,
                             record.view(),
                             record.body_view(),
+                            record.progress_view(),
                             &root,
                             &Default::default(),
                         );

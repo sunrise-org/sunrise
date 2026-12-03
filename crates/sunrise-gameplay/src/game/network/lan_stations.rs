@@ -6,7 +6,7 @@
 //! the inventory when the menu closes (`AbstractContainerMenu.clearContainer`).
 use super::lan_crafting::{NO_RECORD, record_view};
 use crate::game::ServerGame;
-use crate::game::server_side::players::ServerPlayers;
+use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
 use mod_api::item::menu::AnvilCraftInputs;
 use sunrise_core::random::RandomSource;
 use sunrise_gameplay_common::game::{
@@ -19,7 +19,7 @@ use sunrise_gameplay_common::game::{
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
-use sunrise_sim::lan::PlayerRecords as _;
+use sunrise_sim::lan::{PlayerProgress as _, PlayerRecords as _};
 use sunrise_sim::menu::{GrindstoneTakeEdits, Kind, Menu, QuickCraftDrag};
 
 /// A guest's open lectern: `LecternMenu` over the block entity, made on the
@@ -90,8 +90,14 @@ impl ServerGame<'_> {
             if kind == Kind::Enchanting {
                 // EnchantmentMenu copies Player.getEnchantmentSeed(), made when the player's
                 // data loaded (or 0 for a new player), never drawn here (#6705).
-                if let Some(host) = game.server.lan.as_mut() {
-                    let _ = host.hub.update_guest(conn, |g| menu.data[3] = g.xp_seed);
+                let seed = game.server.lan.as_ref().and_then(|host| {
+                    let key = host.hub.guest(conn)?.player;
+                    let players =
+                        ServerPlayersRef::new(&game.server.players, &lp.common.pl, &lp.pl);
+                    players.progress_view(key).map(|p| p.data.xp_seed)
+                });
+                if let Some(seed) = seed {
+                    menu.data[3] = seed;
                 }
             }
             if kind == Kind::Beacon {
@@ -651,8 +657,13 @@ impl ServerGame<'_> {
             .as_ref()
             .map(|host| {
                 let guest = &host.hub.guests[gi];
+                let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
                 (
-                    guest.xp_seed,
+                    players
+                        .progress_view(guest.player)
+                        .expect(NO_RECORD)
+                        .data
+                        .xp_seed,
                     guest.uuid,
                     guest.entity_id,
                     guest.name.clone(),
@@ -760,8 +771,13 @@ impl ServerGame<'_> {
         let Some((seed, creative, conn, uuid, entity_id, name)) =
             self.server.lan.as_ref().map(|host| {
                 let g = &host.hub.guests[gi];
+                let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
                 (
-                    g.xp_seed,
+                    players
+                        .progress_view(g.player)
+                        .expect(NO_RECORD)
+                        .data
+                        .xp_seed,
                     g.creative(),
                     g.conn,
                     g.uuid,
@@ -794,10 +810,8 @@ impl ServerGame<'_> {
             game.enchantment_performed(lp, need);
             // Player.onEnchantmentPerformed draws the next seed from the player's own random
             // right after charging the levels, before the enchant reaches any listener.
-            if let Some(seed) = lp.common.pl.player.as_mut().map(|m| m.random.next_int())
-                && let Some(host) = game.server.lan.as_mut()
-            {
-                host.hub.guests.update(gi, |guest| guest.xp_seed = seed);
+            if let Some(seed) = lp.common.pl.player.as_mut().map(|m| m.random.next_int()) {
+                lp.pl.data.xp_seed = seed;
             }
             game.award_custom_stat(lp, "enchant_item", 1);
             if let Some(given) = &given {
@@ -1418,7 +1432,8 @@ mod enchant_turn_tests {
                         gs.menu.data[0] = 1;
                         let gi = game.guest_index(12).unwrap();
                         let seed = |game: &crate::game::ServerGame<'_>| {
-                            game.server.lan.as_ref().unwrap().hub.guests[gi].xp_seed
+                            let key = game.server.lan.as_ref().unwrap().hub.guests[gi].player;
+                            game.server.players.get(key).unwrap().server.data.xp_seed
                         };
                         let before = seed(game);
                         let offers = gs.menu.data.clone();
@@ -1507,8 +1522,11 @@ mod enchant_turn_tests {
                             gs.menu.slot(0).is_some_and(|item| item != &sword),
                             "enchanted"
                         );
-                        let guest = &game.server.lan.as_ref().unwrap().hub.guests[gi];
-                        assert_eq!(guest.xp_seed, expected, "the player's own next draw");
+                        assert_eq!(
+                            game.server.players.get(key).unwrap().server.data.xp_seed,
+                            expected,
+                            "the player's own next draw"
+                        );
                         let mut after = game
                             .server
                             .players

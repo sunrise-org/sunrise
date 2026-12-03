@@ -4800,6 +4800,7 @@ pub(crate) mod tests {
                 row: &g,
                 player: rec.view(),
                 body: rec.body_view(),
+                progress: rec.progress_view(),
             }
         ));
         // Broken: the menu closes, as `activeChest.stillValid` does.
@@ -4811,6 +4812,7 @@ pub(crate) mod tests {
                 row: &g,
                 player: rec.view(),
                 body: rec.body_view(),
+                progress: rec.progress_view(),
             }
         ));
         // Replaced at the same position: a new entity, so still invalid.
@@ -4824,6 +4826,7 @@ pub(crate) mod tests {
                 row: &g,
                 player: rec.view(),
                 body: rec.body_view(),
+                progress: rec.progress_view(),
             }
         ));
         // A blockless ender chest stays valid without a block entity.
@@ -4837,6 +4840,7 @@ pub(crate) mod tests {
                 row: &g,
                 player: rec.view(),
                 body: rec.body_view(),
+                progress: rec.progress_view(),
             }
         ));
     }

@@ -275,8 +275,8 @@ impl crate::game::ServerGame<'_> {
         );
         match result {
             Ok(done) => {
-                self.take_arrival_records(uuid, &done);
-                self.sync_replaced_book_settings(uuid);
+                self.take_arrival_records(lp, uuid, &done);
+                self.sync_replaced_book_settings(lp, uuid);
                 let handover = arrivals::handover_text(done.handover);
                 let placed = if done.place {
                     self.place_arrival(lp, uuid, done.handover)
@@ -301,28 +301,45 @@ impl crate::game::ServerGame<'_> {
 
     /// What an import brought that the game keeps itself: the advancements (`PlayerAdvancements
     /// .applyFrom` drops those this server lacks) and the statistics.
-    fn take_arrival_records(&mut self, uuid: u128, done: &sunrise_sim::lan::import::Imported) {
+    fn take_arrival_records(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        uuid: u128,
+        done: &sunrise_sim::lan::import::Imported,
+    ) {
+        use sunrise_sim::lan::PlayerProgress as _;
         let tree = self.advancement_tree();
-        let host = self.server.lan.as_mut().expect("server host is present");
-        let Some(index) = host.hub.guests.iter().position(|g| g.uuid == uuid) else {
+        let host = self.server.lan.as_ref().expect("server host is present");
+        let Some(key) = host
+            .hub
+            .guests
+            .iter()
+            .find(|g| g.uuid == uuid)
+            .map(|g| g.player)
+        else {
             return;
         };
-        host.hub.guests.update(index, |g| {
-            if let Some(saved) = &done.advancements {
-                let mut progress = sunrise_sim::advancements::Progress::from_json(saved);
-                progress
-                    .criteria
-                    .retain(|id, _| tree.by_id.contains_key(id));
-                g.advancements = progress;
-                g.advancements_loaded = true;
-            }
-            if let Some(stats) = &done.stats
-                && let Some(play) = self.server.players.get_mut(g.player)
-            {
-                play.common.stats = crate::game::stats::Stats::from_json(stats);
-                play.common.stats.mark_all_dirty();
-            }
-        });
+        let mut players = crate::game::server_side::players::ServerPlayers::new(
+            &mut self.server.players,
+            &mut lp.common.pl,
+            &mut lp.pl,
+        );
+        if let Some(saved) = &done.advancements
+            && let Some(parts) = players.progress_parts(key)
+        {
+            let mut progress = sunrise_sim::advancements::Progress::from_json(saved);
+            progress
+                .criteria
+                .retain(|id, _| tree.by_id.contains_key(id));
+            *parts.advancements = progress;
+            parts.data.disk_loaded = true;
+        }
+        if let Some(stats) = &done.stats
+            && let Some(play) = self.server.players.get_mut(key)
+        {
+            play.common.stats = crate::game::stats::Stats::from_json(stats);
+            play.common.stats.mark_all_dirty();
+        }
     }
 
     /// `player-confirm <uuid> <hand-over>`: places a held player whose record of that hand-over was
@@ -399,6 +416,7 @@ impl crate::game::ServerGame<'_> {
             &g,
             record.view(),
             record.body_view(),
+            record.progress_view(),
             &self.server.world_root,
             self.common.res.items(),
             encode_context.as_ref(),
@@ -515,7 +533,17 @@ impl crate::game::ServerGame<'_> {
         let advancements = if self.common.adv.tree.list.is_empty() {
             Value::Null
         } else {
-            host.hub.guests[i]
+            use sunrise_sim::lan::PlayerProgress as _;
+            let players = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            let Some(progress) = players.progress_view(host.hub.guests[i].player) else {
+                self.resume_menu_opens(lp, hold);
+                return json!({ "error": "that player has no record on this server" });
+            };
+            progress
                 .advancements
                 .to_json(&self.common.adv.tree, sunrise_world::DATA_VERSION)
         };

@@ -857,7 +857,17 @@ fn player_construction_precedes_disk_load_and_clone() {
                         notices.lock().unwrap().as_slice(),
                         &[Notice::Constructed, Notice::Loaded]
                     );
-                    assert_eq!(game.command_guest(12).unwrap().xp_level, 19);
+                    let key = game.command_guest(12).unwrap().player;
+                    assert_eq!(
+                        game.server
+                            .players
+                            .get(key)
+                            .unwrap()
+                            .common
+                            .experience
+                            .level,
+                        19
+                    );
                     assert_eq!(
                         saved_key.get(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -901,14 +911,9 @@ fn player_construction_precedes_disk_load_and_clone() {
                             guest.player
                         })
                         .unwrap();
-                    host.hub.update_guest(12, |guest| guest.won_game = !death);
-                    game.server
-                        .players
-                        .get_mut(key)
-                        .unwrap()
-                        .body_parts()
-                        .death
-                        .dead = death;
+                    let record = game.server.players.get_mut(key).unwrap();
+                    record.server.data.won_game = !death;
+                    record.body_parts().death.dead = death;
                     game.guest_respawn(lp, 12);
                     assert_eq!(
                         notices.lock().unwrap().as_slice(),

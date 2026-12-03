@@ -218,12 +218,13 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
         );
         guest.placed = true;
         guest.loaded = true;
-        guest.saved = Some(raw("guest", 88, true));
         let mut body = PlayerMotion::new(game.motion, Vec3::new(12.5, 200.0, 8.5));
         body.impulse.apply_grace_time(7);
         assert_eq!(body.impulse.reset_grace_time, 7);
         assert!(!body.spawn_extra_particles_on_fall);
-        let mut parts = game.server.players.get_mut(key).unwrap().body_parts();
+        let record = game.server.players.get_mut(key).unwrap();
+        record.server.data.persistent = Some(raw("guest", 88, true));
+        let mut parts = record.body_parts();
         parts.seed([12.5, 200.0, 8.5]);
         parts.body.install(|_| Box::new(body));
         let server = &mut game.server;
@@ -278,10 +279,12 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
             record.body_view().body.motion().unwrap().impulse.reset_grace_time,
             7
         );
+        let (player, body, progress) = record.all_view();
         playerdata::store(
             guest,
-            record.view(),
-            record.body_view(),
+            player,
+            body,
+            progress,
             &mut saved_guest,
             None,
         );

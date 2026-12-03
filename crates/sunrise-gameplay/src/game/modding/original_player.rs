@@ -211,6 +211,7 @@ impl crate::game::ServerGame<'_> {
             &mut sunrise_sim::lan::guest::Guest,
             &mut sunrise_sim::lan::PlayerParts<'_>,
             &mut sunrise_sim::lan::BodyParts<'_>,
+            &mut sunrise_sim::lan::ProgressParts<'_>,
         ),
         after_clone: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) -> bool {
@@ -261,11 +262,11 @@ impl crate::game::ServerGame<'_> {
         // NeoForge's clone keeps only the `PlayerPersisted` part of a mod's saved compound.
         self.keep_only_player_persisted(conn);
         if self
-            .install_guest_body(conn, |g, player, body| {
-                g.dimension = destination.id().to_owned();
-                restore_replacement(g, player, body);
-            })
+            .install_guest_body(conn, |g, _, _| g.dimension = destination.id().to_owned())
             .is_none()
+            || self
+                .restore_replacement_record(conn, restore_replacement)
+                .is_none()
         {
             return false;
         }
@@ -296,6 +297,24 @@ impl crate::game::ServerGame<'_> {
         .is_some()
     }
 
+    /// Run the replacement's restore over its row and its whole record (items, body, progression).
+    fn restore_replacement_record(
+        &mut self,
+        conn: u32,
+        restore: impl FnOnce(
+            &mut sunrise_sim::lan::guest::Guest,
+            &mut sunrise_sim::lan::PlayerParts<'_>,
+            &mut sunrise_sim::lan::BodyParts<'_>,
+            &mut sunrise_sim::lan::ProgressParts<'_>,
+        ),
+    ) -> Option<()> {
+        let host = self.server.lan.as_mut()?;
+        let key = host.hub.guest(conn)?.player;
+        let (mut player, mut body, mut progress) = self.server.players.get_mut(key)?.all();
+        host.hub
+            .update_guest(conn, |g| restore(g, &mut player, &mut body, &mut progress))
+    }
+
     /// `ServerPlayer.restoreFrom`: retain the old player's state before replacing any data.
     pub fn retain_original_player(
         &self,
@@ -315,11 +334,12 @@ impl crate::game::ServerGame<'_> {
             level: self.level(lp, &guest.dimension),
             health: guest.body.body.health(),
             experience: PlayerExperience::from(mod_api::__private::built::PlayerExperience {
-                level: guest.xp_level,
-                progress: guest.xp_progress,
-                total: guest.xp_total,
+                level: guest.progress.experience.level,
+                progress: guest.progress.experience.progress,
+                total: guest.progress.experience.total,
             }),
             effects: guest
+                .progress
                 .effects
                 .list
                 .iter()
@@ -330,7 +350,7 @@ impl crate::game::ServerGame<'_> {
             offhand: items.offhand.clone(),
             equipment: items.equipment.clone(),
             persistent_data: super::native_player_persistent_data::persistent_data_compound(
-                guest.saved.as_ref(),
+                guest.progress.data.persistent.as_ref(),
             )
             .cloned(),
             attachments: RetainedOriginalAttachments::new(

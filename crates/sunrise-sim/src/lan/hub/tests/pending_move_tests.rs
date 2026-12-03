@@ -297,11 +297,10 @@ fn with_no_listener_the_report_is_committed_in_place_and_nothing_is_held() {
 #[test]
 fn a_won_game_guests_move_survives_the_frozen_filter_once() {
     let mut hub = standing(false, vec![at(1.0), tick_end()]);
-    hub.guests.update(0, |g| {
-        g.won_game = true;
-        g.held = true;
-    });
-    hub.keep_acknowledgements(0, &mut Vec::new());
+    let key = hub.guests[0].player;
+    hub.slab.record_mut(key).unwrap().data.won_game = true;
+    hub.guests.update(0, |g| g.held = true);
+    hub.hub.keep_acknowledgements(0, &mut Vec::new(), &hub.slab);
     let kept: Vec<_> = hub.guests[0]
         .inbox
         .iter()

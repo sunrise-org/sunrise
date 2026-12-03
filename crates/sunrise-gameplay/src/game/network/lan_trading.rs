@@ -2,7 +2,7 @@
 //! merchant menu as the host's (`sunrise_client::menu`, `Kind::Merchant`),
 //! with vanilla's packets: OpenScreen (`minecraft:merchant`), MerchantOffers,
 //! the select trade packet, container clicks and the content sync after each.
-use super::lan_crafting::{NO_RECORD, record_view};
+use super::lan_crafting::{NO_RECORD, progress_record_view, record_view};
 use super::stacked_on_other::Pickup;
 use sunrise_gameplay_common::game::{
     lan_actions::guest_within_entity_range,
@@ -438,6 +438,7 @@ impl crate::game::ServerGame<'_> {
         let host = self.server.lan.as_ref()?;
         let g = host.hub.guest(conn)?;
         let (player_uuid, player_entity_id) = (g.uuid, g.entity_id);
+        let progress = progress_record_view(&self.server.players, lp, g.player);
         let at = sunrise_gameplay_common::game::SideGame::at_ref(self, lp);
         let env = Env {
             crafting_remainder: Some(&at),
@@ -455,7 +456,7 @@ impl crate::game::ServerGame<'_> {
             maps: None,
             limited_crafting: host.hub.limited_crafting,
             can_equip: None,
-            known_recipes: Some(&g.recipe_book),
+            known_recipes: Some(&progress.data.recipe_book),
             slot_rules: Some(&at),
             stacked: None,
         };

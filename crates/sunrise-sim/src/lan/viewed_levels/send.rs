@@ -4,7 +4,7 @@
 //! changes, the chunks no area covered for [`super::view::LINGER`] ticks forgotten, and `close`
 //! once nothing of it is left. Its entities go in the tracking pass (`entities`).
 use super::super::{
-    PlayerBodies,
+    PlayerProgress,
     hub::{Hub, TickCtx},
     weather,
 };
@@ -189,11 +189,11 @@ impl Hub {
     /// The level pass of a level nobody is in but some player's client views (a `Ticking` area
     /// ticked it, or a view pass): its changes go to the viewers, then its viewed-level sending.
     /// False, and nothing done, while nobody views it.
-    pub fn viewed_pass(&mut self, ctx: &mut TickCtx, players: &mut impl PlayerBodies) -> bool {
+    pub fn viewed_pass(&mut self, ctx: &mut TickCtx, players: &mut impl PlayerProgress) -> bool {
         if !self.viewed_broadcast_in(ctx.world, true) {
             return false;
         }
-        self.send_viewed(ctx);
+        self.send_viewed(ctx, &*players);
         self.track_entities(ctx, None, players);
         true
     }
@@ -233,7 +233,7 @@ impl Hub {
     }
 
     /// Each player's view of the level in place (`Guest::views_level`).
-    pub(in crate::lan) fn send_viewed(&mut self, ctx: &TickCtx) {
+    pub(in crate::lan) fn send_viewed(&mut self, ctx: &TickCtx, players: &impl PlayerProgress) {
         if !self.viewed.active() {
             return;
         }
@@ -243,7 +243,7 @@ impl Hub {
             if !self.guests[i].views_level(&dimension) {
                 continue;
             }
-            if self.open_view(i, ctx) && self.update_viewed(i) {
+            if self.open_view(i, ctx, players) && self.update_viewed(i) {
                 self.send_view_batch(i, ctx.world, ctx.streaming);
                 self.send_view_state(i, ctx.game_time, ctx.world, ctx.clock_rate);
             }
@@ -284,7 +284,7 @@ impl Hub {
     /// Opens the level in place on guest `i`'s client if it is not open yet: `open`, then its
     /// clock and weather. False when its client can view no more levels, or cannot name this one
     /// (`Viewed::name_new`).
-    fn open_view(&mut self, i: usize, ctx: &TickCtx) -> bool {
+    fn open_view(&mut self, i: usize, ctx: &TickCtx, players: &impl PlayerProgress) -> bool {
         let dimension = &self.config.dimension;
         let g = &self.guests[i];
         if g.viewed.views.contains_key(dimension) {
@@ -300,7 +300,7 @@ impl Hub {
         let Some(level) = self.guests.update(i, name) else {
             return false;
         };
-        let spawn = self.spawn_info(i, 0, ctx.sea_level);
+        let spawn = self.spawn_info(i, 0, ctx.sea_level, players);
         let mut runs = Runs::new(level);
         runs.push(
             &self

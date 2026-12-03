@@ -1268,17 +1268,20 @@ fn check_parked_guest_view(
         .unwrap()
         .retire();
 
-    game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-        g.effects.add(sunrise_level::effects::EffectInstance::new(
+    {
+        let effects = &mut guest_record(game, 0).common.potion_effects;
+        effects.add(sunrise_level::effects::EffectInstance::new(
             "invisibility",
             100,
             0,
         ));
-        g.effects.add(sunrise_level::effects::EffectInstance::new(
+        effects.add(sunrise_level::effects::EffectInstance::new(
             "hero_of_the_village",
             100,
             0,
         ));
+    }
+    game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
         g.bed = Some([4, 100, 70]);
         g.sleeping = true;
         g.sleep_timer = 26;
@@ -2060,20 +2063,14 @@ fn equip_parked_guests(game: &mut ServerGame<'_>, lp: &mut crate::game::server_s
         let selected = common.selected;
         common.inventory[selected] = Some(tool);
         common.offhand = Some(ItemStack::new("minecraft:shield", 1));
-    }
-    game.server
-        .lan
-        .as_mut()
-        .unwrap()
-        .hub
-        .guests
-        .update_all(|g| {
-            g.effects.add(sunrise_level::effects::EffectInstance::new(
+        common
+            .potion_effects
+            .add(sunrise_level::effects::EffectInstance::new(
                 "invisibility",
                 -1,
                 0,
             ));
-        });
+    }
     let seats: Vec<_> = game
         .server
         .lan
@@ -2658,7 +2655,7 @@ fn parked_guest_state(
                 &record.common.inventory,
                 &record.common.armor,
                 &record.common.offhand,
-                &g.effects.list
+                &record.common.potion_effects.list
             ),
             motion,
         )

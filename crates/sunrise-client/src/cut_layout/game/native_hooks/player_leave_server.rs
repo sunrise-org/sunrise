@@ -105,11 +105,12 @@ pub(crate) mod player_leave_tests {
                 let mut saved = guest(12);
                 saved.uuid = 12;
                 let mut record = sunrise_gameplay::game::server_side::PlayerRecord::for_guest();
-                let (parts, mut body) = record.both();
+                let (parts, mut body, mut progress) = record.all();
                 assert!(playerdata::load(
                     &mut saved,
                     parts,
                     &mut body,
+                    &mut progress,
                     &game.server.world_root
                 ));
                 let attachments = Tag::Compound(

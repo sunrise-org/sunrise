@@ -100,19 +100,25 @@ mod tests {
                         saved: None,
                     });
                 game.level.player_extra = tracker(2);
-                game.server
+                let owners: Vec<_> = game
+                    .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
                     .guests
-                    .update_all(|guest| {
-                        guest.saved = if guest.uuid == 12 {
-                            tracker(2)
-                        } else {
-                            tracker(4)
-                        };
-                    });
+                    .iter()
+                    .map(|guest| (guest.player, guest.uuid))
+                    .collect();
+                for (key, uuid) in owners {
+                    game.server
+                        .players
+                        .get_mut(key)
+                        .unwrap()
+                        .server
+                        .data
+                        .persistent = if uuid == 12 { tracker(2) } else { tracker(4) };
+                }
                 let (a, b) = (game.player(lp, 12).unwrap(), game.player(lp, 13).unwrap());
 
                 // Anyone else's write is refused and loads nothing, in or out of

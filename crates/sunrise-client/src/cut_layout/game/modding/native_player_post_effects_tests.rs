@@ -50,7 +50,7 @@ fn flush_dirty(game: &mut ServerGame<'_>, conn: u32) {
     if let Some(gi) = host.hub.guests.connection_index(conn)
         && host.hub.guests[gi].post_effects_dirty
     {
-        host.hub.send_post_effects(gi);
+        host.hub.send_post_effects(gi, &game.server.players);
     }
 }
 

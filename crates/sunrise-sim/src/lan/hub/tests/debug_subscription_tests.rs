@@ -79,7 +79,7 @@ fn a_cleared_request_survives_the_frozen_inbox() {
     hub.ops.insert(uuid, 4);
     hub.guests.update(0, |g| g.debug_subscriptions = vec![0]);
 
-    hub.keep_acknowledgements(0, &mut Vec::new());
+    hub.hub.keep_acknowledgements(0, &mut Vec::new(), &hub.slab);
     assert_eq!(
         hub.guests[0].debug_subscriptions,
         [0],

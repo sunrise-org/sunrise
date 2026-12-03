@@ -42,9 +42,9 @@ pub trait NativePlayerFoodGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         Some(match self.player_read_both(lp, player)? {
             super::native_server::PlayerRead::Guest(g) => {
                 PlayerExperience::from(mod_api::__private::built::PlayerExperience {
-                    level: g.xp_level,
-                    progress: g.xp_progress,
-                    total: g.xp_total,
+                    level: g.progress.experience.level,
+                    progress: g.progress.experience.progress,
+                    total: g.progress.experience.total,
                 })
             }
             super::native_server::PlayerRead::Acting { .. } => {

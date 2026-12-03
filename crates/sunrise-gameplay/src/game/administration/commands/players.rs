@@ -50,8 +50,10 @@ impl crate::game::ServerGame<'_> {
 
     /// A guest's experience level and game mode, for `level=` and `gamemode=`.
     pub(in crate::game) fn guest_level_and_mode(&self, conn: u32) -> Option<(i32, &'static str)> {
-        self.command_guest(conn)
-            .map(|g| (g.xp_level, mode_name(g.game_mode)))
+        use sunrise_sim::lan::PlayerProgress as _;
+        let g = self.command_guest(conn)?;
+        let progress = self.server.players.progress_view(g.player)?;
+        Some((progress.experience.level, mode_name(g.game_mode)))
     }
 }
 

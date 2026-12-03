@@ -279,13 +279,24 @@ fn clicked_multi_display_recipe_sends_exact_ghost_and_ordinary_placement_sends_n
     let (mut game, rx) = game(&mut resources);
     game.with_turn(|game, lp| {
         assert!(game.run_command(lp, "setblock 12 100 11 minecraft:crafting_table"));
-        game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-            g.game_mode = 0;
-            g.recipe_book.recipes.insert("minecraft:map_cloning".into());
-            g.recipe_book
-                .recipes
-                .insert("minecraft:crafting_table".into());
-        });
+        game.server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .update(0, |g| g.game_mode = 0);
+        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+        let book = &mut game
+            .server
+            .players
+            .get_mut(key)
+            .unwrap()
+            .server
+            .data
+            .recipe_book;
+        book.recipes.insert("minecraft:map_cloning".into());
+        book.recipes.insert("minecraft:crafting_table".into());
         game.lan_open_crafting(lp, 2, [12, 100, 11]);
         let window = game
             .server
@@ -466,13 +477,16 @@ fn a_recipe_click_listener_replacing_the_menu_stops_the_placement() {
                 game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                     g.sender = PlayerSender::new(tx, Arc::default());
                     g.game_mode = 0;
-                    g.recipe_book
-                        .recipes
-                        .insert("minecraft:crafting_table".into());
                 });
                 let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
-                game.server.players.get_mut(key).unwrap().common.inventory[0] =
-                    Some(ItemStack::new("minecraft:oak_planks", 4));
+                let record = game.server.players.get_mut(key).unwrap();
+                record
+                    .server
+                    .data
+                    .recipe_book
+                    .recipes
+                    .insert("minecraft:crafting_table".into());
+                record.common.inventory[0] = Some(ItemStack::new("minecraft:oak_planks", 4));
                 game.lan_open_crafting(lp, 12, [3, 64, 6]);
                 let window = game
                     .server

@@ -8,8 +8,15 @@ fn saved_data<'a>(
     game: &'a sunrise_gameplay::game::ServerGame<'_>,
     conn: u32,
 ) -> Option<&'a Compound> {
-    let hub = &game.server.lan.as_ref().unwrap().hub;
-    match hub.guest(conn)?.saved.as_ref()?.get("NeoForgeData")? {
+    let host = game.server.lan.as_ref().unwrap();
+    let record = game.server.players.by_conn(host, conn)?;
+    match record
+        .server
+        .data
+        .persistent
+        .as_ref()?
+        .get("NeoForgeData")?
+    {
         Tag::Compound(data) => Some(data),
         _ => None,
     }

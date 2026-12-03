@@ -197,13 +197,17 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<&'a mut Tag> {
         match t {
             Target::Player => Some(self.common.level.player_extra.get_or_insert_with(empty)),
-            Target::Guest(conn) => self
-                .server.lan
-                .as_mut()?
-                .hub
-                .guests
-                .saved_data_mut(conn)
-                .map(|saved| saved.get_or_insert_with(empty)),
+            Target::Guest(conn) => {
+                if lp.pl.lan_acting == Some(conn) {
+                    Some(self.common.level.player_extra.get_or_insert_with(empty))
+                } else {
+                    let key = self.server.lan.as_ref()?.hub.guest(conn)?.player;
+                    self.server
+                        .players
+                        .get_mut(key)
+                        .map(|r| r.server.data.persistent.get_or_insert_with(empty))
+                }
+            }
             Target::Mob(id)
             | Target::Item(id)
             | Target::Stand(id)

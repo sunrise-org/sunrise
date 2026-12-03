@@ -1530,7 +1530,16 @@ fn a_partial_mod_craft_keeps_crafting_bookkeeping_but_not_item_crafted() {
                         .get("crafted", PLANKS),
                     if success { 2 } else { 0 }
                 );
-                assert_eq!(host.hub.guests[0].advancements.has(ID, CRITERION), success);
+                assert_eq!(
+                    game.server
+                        .players
+                        .by_conn(host, 12)
+                        .unwrap()
+                        .common
+                        .adv_progress
+                        .has(ID, CRITERION),
+                    success
+                );
                 assert_eq!(CRAFTED.get(), 0);
                 if success {
                     let host = game.server.lan.as_mut().unwrap();

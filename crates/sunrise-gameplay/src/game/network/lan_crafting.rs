@@ -4,7 +4,9 @@
 //! guest's inventory, with vanilla's packets: OpenScreen, container clicks
 //! and their corrections, and the grid back into the inventory when the menu
 //! closes (`AbstractContainerMenu.clearContainer`).
-use crate::game::server_side::players::{Players, ServerPlayers, ServerPlayersRef, turn_view};
+use crate::game::server_side::players::{
+    Players, ServerPlayers, ServerPlayersRef, turn_progress_view, turn_view,
+};
 use sunrise_gameplay_common::game::lan_menu_data::{FurnaceMenuEffects, GuestMenuEffects};
 use sunrise_gameplay_common::game::{
     api_values::{project_stack, stack_read_metadata},
@@ -18,7 +20,8 @@ use sunrise_sim::lan::recipes;
 use sunrise_sim::{
     furnace::FurnaceCooking,
     lan::{
-        PlayerBodies as _, PlayerKey, PlayerParts, PlayerPartsRef, PlayerRecords,
+        PlayerBodies as _, PlayerKey, PlayerParts, PlayerPartsRef, PlayerProgress as _,
+        PlayerRecords, ProgressPartsRef,
         guest::Guest,
         menu::{LinkedSlots, ModCraft, Slots, linked_slot_count, write_links},
     },
@@ -134,8 +137,25 @@ pub(in crate::game) fn record_view<'a>(
     players.get(key).expect(NO_RECORD).view()
 }
 
+/// A guest's progression for reads: the turn's boxes while they act, their slot otherwise.
+pub(in crate::game) fn progress_record_view<'a>(
+    players: &'a Players,
+    lp: &'a crate::game::server_side::ServerTurn,
+    key: PlayerKey,
+) -> ProgressPartsRef<'a> {
+    if players.actor() == Some(key) {
+        return turn_progress_view(&lp.common.pl, &lp.pl);
+    }
+    players.get(key).expect(NO_RECORD).progress_view()
+}
+
 /// The guest's inventory, armor, off hand, selection and carried stack into `menu`.
-pub(in crate::game) fn load_player(menu: &mut Menu, g: &Guest, player: PlayerPartsRef<'_>) {
+pub(in crate::game) fn load_player(
+    menu: &mut Menu,
+    g: &Guest,
+    player: PlayerPartsRef<'_>,
+    levels: i32,
+) {
     for i in 0..36 {
         menu.set_player_item(i, player.items.inventory[i].clone());
     }
@@ -145,7 +165,7 @@ pub(in crate::game) fn load_player(menu: &mut Menu, g: &Guest, player: PlayerPar
     menu.set_player_item(OFFHAND, player.items.offhand.clone());
     menu.selected = player.selected;
     menu.creative = g.creative();
-    menu.levels = g.xp_level;
+    menu.levels = levels;
     menu.carried = player.items.carried.clone();
 }
 
@@ -220,7 +240,14 @@ impl<'g> crate::game::ServerGame<'g> {
             known_recipes: Some(if lp.pl.lan_acting == Some(guest.conn) {
                 &self.common.level.recipe_book
             } else {
-                &guest.recipe_book
+                &self
+                    .server
+                    .players
+                    .get(guest.player)
+                    .expect(NO_RECORD)
+                    .server
+                    .data
+                    .recipe_book
             }),
             ..self.menu_env(lp, at)
         }
@@ -368,7 +395,7 @@ impl<'g> crate::game::ServerGame<'g> {
     /// Load the player and slot context for the menu's live queries, without storing any edits.
     fn load_guest_menu<'a>(
         &'a self,
-        lp: &crate::game::server_side::ServerTurn,
+        lp: &'a crate::game::server_side::ServerTurn,
         menu: &mut Menu,
         host: &'a super::lan::LanHost,
         gi: usize,
@@ -385,16 +412,18 @@ impl<'g> crate::game::ServerGame<'g> {
                 .and_then(|opened| opened.pos)
                 .map(|(x, y, z)| [x, y, z]),
         );
+        let progress = progress_record_view(&self.server.players, lp, guest.player);
         load_player(
             menu,
             guest,
             record_view(&self.server.players, lp, guest.player),
+            progress.experience.level,
         );
         Env {
             player: Some(guest.uuid),
             player_entity_id: Some(guest.entity_id),
             limited_crafting: host.hub.limited_crafting,
-            known_recipes: Some(&guest.recipe_book),
+            known_recipes: Some(&progress.data.recipe_book),
             ..self.menu_env(lp, at)
         }
     }
@@ -1492,7 +1521,13 @@ impl<'g> crate::game::ServerGame<'g> {
                 }
             };
             // An unknown or impossible recipe is refused outright.
-            if !g.recipe_book.knows(&id) {
+            if !players
+                .progress_view(g.player)
+                .expect(NO_RECORD)
+                .data
+                .recipe_book
+                .knows(&id)
+            {
                 return None;
             }
             if matches!(intent, RecipePlacementIntent::Vanilla { .. })
@@ -1910,6 +1945,9 @@ impl<'g> crate::game::ServerGame<'g> {
                 &mut menu,
                 guest,
                 record_view(&self.server.players, lp, guest.player),
+                progress_record_view(&self.server.players, lp, guest.player)
+                    .experience
+                    .level,
             );
             menu.load_container(&env, &items, shown);
             menu
@@ -1920,7 +1958,10 @@ impl<'g> crate::game::ServerGame<'g> {
             let mut menu = Menu::new(Kind::Inventory);
             let guest = &host.hub.guests[gi];
             let player = record_view(&self.server.players, lp, guest.player);
-            load_player(&mut menu, guest, player);
+            let levels = progress_record_view(&self.server.players, lp, guest.player)
+                .experience
+                .level;
+            load_player(&mut menu, guest, player, levels);
             for (k, s) in player.craft2.iter().enumerate() {
                 menu.set_slot(&env, 1 + k, s.clone());
             }
@@ -1935,6 +1976,9 @@ impl<'g> crate::game::ServerGame<'g> {
                 &mut menu,
                 guest,
                 record_view(&self.server.players, lp, guest.player),
+                progress_record_view(&self.server.players, lp, guest.player)
+                    .experience
+                    .level,
             );
             menu
         };
@@ -1946,7 +1990,11 @@ impl<'g> crate::game::ServerGame<'g> {
             loop_context: &self.common.loop_context,
             limited_crafting: host.hub.limited_crafting,
             can_equip: None,
-            known_recipes: Some(&host.hub.guests[gi].recipe_book),
+            known_recipes: Some(
+                &progress_record_view(&self.server.players, lp, host.hub.guests[gi].player)
+                    .data
+                    .recipe_book,
+            ),
             ..self.menu_env(lp, &__at)
         };
         Some(menu.check_transfer(&env, id))
@@ -2732,9 +2780,14 @@ impl<'g> crate::game::ServerGame<'g> {
         }
         let overflow = self.with_lan_records(lp, |lan, players, items, _| {
             let key = lan.hub.guests[gi].player;
+            let levels = players
+                .progress_view(key)
+                .expect(NO_RECORD)
+                .experience
+                .level;
             let mut player = players.parts(key).expect(NO_RECORD);
             let mut menu = Menu::new(Kind::Inventory);
-            load_player(&mut menu, &lan.hub.guests[gi], player.view());
+            load_player(&mut menu, &lan.hub.guests[gi], player.view(), levels);
             place_back(&mut menu, items, inputs);
             store_player(&mut menu, &mut player);
             Some(std::mem::take(&mut menu.dropped))
@@ -2800,10 +2853,12 @@ impl<'g> crate::game::ServerGame<'g> {
             return;
         }
         let mut menu = Menu::new(Kind::Inventory);
+        let record = self.server.players.get(g.player).expect(NO_RECORD);
         load_player(
             &mut menu,
             g,
-            self.server.players.get(g.player).expect(NO_RECORD).view(),
+            record.view(),
+            record.progress_view().experience.level,
         );
         place_back(&mut menu, self.items(), grid);
         let dropped = std::mem::take(&mut menu.dropped);

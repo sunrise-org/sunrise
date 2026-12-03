@@ -188,7 +188,7 @@ impl<'a> HitLend<'a> {
     pub fn parked_guest(
         hub: Option<&'a crate::lan::hub::Hub>,
         conn: u32,
-        players: &'a impl crate::lan::PlayerBodies,
+        players: &'a impl crate::lan::PlayerProgress,
     ) -> Option<Self> {
         let row = hub?.guest(conn)?;
         Some(Self {
@@ -419,7 +419,7 @@ impl<'a> PlayerBody<'a> {
                 saved_absorption: &guest.body.carry.saved_absorption,
             },
             attributes: motion.map(|m| &m.attributes),
-            effects: Some(&g.effects),
+            effects: Some(guest.progress.effects),
             equipment: player_equipment(
                 player.items.inventory,
                 player.selected,

@@ -3,7 +3,7 @@ use crate::game::server_side::lan_crafting::NO_RECORD;
 use crate::game::server_side::levels::{LevelGone, Return};
 use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
 use crate::game::{commands::Target, server_travel::SpawnAction};
-use sunrise_sim::lan::{GuestRead, PlayerBodies as _};
+use sunrise_sim::lan::{GuestRead, PlayerBodies as _, PlayerProgress as _};
 
 impl crate::game::ServerGame<'_> {
     /// Where a guest stands and whether it sneaks, from its record.
@@ -35,11 +35,13 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
-        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let mut players =
+            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
         let Some((end_conquered, dead)) = host.hub.update_guest(conn, |guest| {
             let dead = players.body_view(guest.player).expect(NO_RECORD).death.dead;
+            let progress = players.progress_parts(guest.player).expect(NO_RECORD);
             (
-                std::mem::take(&mut guest.won_game),
+                std::mem::take(&mut progress.data.won_game),
                 dead && !guest.respawning,
             )
         }) else {
@@ -346,11 +348,7 @@ impl crate::game::ServerGame<'_> {
                 (
                     read.body.body.position(),
                     read.eye_height(),
-                    Experience {
-                        level: g.xp_level,
-                        progress: g.xp_progress,
-                        total: g.xp_total,
-                    },
+                    read.progress.experience,
                     g.game_mode == SPECTATOR,
                 )
             };
@@ -372,12 +370,12 @@ impl crate::game::ServerGame<'_> {
                 lp.common.pl.death_cause.take()
             } else {
                 self.guest_forget_digging(lp, conn);
-                self.server.lan.as_mut().and_then(|host| {
-                    host.hub.guests.update(gi, |g| g.last_death = last_death);
+                self.server.lan.as_ref().and_then(|host| {
                     self.server
                         .players
                         .by_conn_mut(host, conn)
                         .and_then(|play| {
+                            play.server.data.last_death = last_death;
                             play.common.hook.discard();
                             play.common.death_cause.take()
                         })
@@ -456,10 +454,14 @@ impl crate::game::ServerGame<'_> {
             } else {
                 literal("")
             };
+            let score = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+                .progress_view(player)
+                .expect(NO_RECORD)
+                .score;
             let Some(host) = self.server.lan.as_mut() else {
                 return;
             };
-            host.hub.guests.update(gi, |guest| guest.sync_score());
+            host.hub.guests.update(gi, |guest| guest.sync_score(score));
             host.hub.send_to(
                 conn,
                 &C::PlayerCombatKill(play::PlayerCombatKill { id, message }),
@@ -681,7 +683,7 @@ impl crate::game::ServerGame<'_> {
             conn,
             to.dim,
             was_death,
-            |g, player, body| {
+            |g, player, body, progress| {
                 let previous = body.body.take();
                 let food = (!was_death)
                     .then(|| previous.as_ref().map(|old| old.health.food))
@@ -715,11 +717,7 @@ impl crate::game::ServerGame<'_> {
                     body.death.death_canceled = false;
                     body.death.death_time = 0;
                     body.body.set_food(20, 5.0);
-                    let mut xp = Experience {
-                        level: g.xp_level,
-                        progress: g.xp_progress,
-                        total: g.xp_total,
-                    };
+                    let mut xp = *progress.experience;
                     let keep_inventory = keep_inventory_rule || g.game_mode == SPECTATOR;
                     if !keep_inventory {
                         player.items.inventory.fill(None);
@@ -728,23 +726,23 @@ impl crate::game::ServerGame<'_> {
                         *player.items.equipment = Default::default();
                         *player.selected = 0;
                         // ServerPlayer.restoreFrom copies Score with the inventory and XP.
-                        g.score = 0;
+                        *progress.score = 0;
                     }
                     xp.respawn(keep_inventory);
-                    g.effects = Default::default();
-                    (g.xp_level, g.xp_progress, g.xp_total) = (xp.level, xp.progress, xp.total);
+                    *progress.effects = Default::default();
+                    *progress.experience = xp;
                 }
                 if let Some(food) = food {
                     body.body.set_food(food.food, food.saturation);
                 }
-                g.apply_loaded_motion(body, false);
+                g.apply_loaded_motion(body, progress.as_ref(), false);
                 if let Some(motion) = body.body.motion_mut() {
                     if let Some(food) = food {
                         // Exhaustion and the heal timer ride along; food and saturation are already set.
                         motion.health.food = food;
                     }
                     if !was_death {
-                        for effect in &g.effects.list {
+                        for effect in &progress.effects.list {
                             motion.write_effect_modifiers(
                                 effect.registry_index,
                                 Some(effect.amplifier),

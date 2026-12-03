@@ -1406,7 +1406,13 @@ pub(in crate::game) mod pickup_xp_tests {
                 let left = lp.common.lv.entities.orbs.iter().any(|o| o.core.id == 40);
                 out = (
                     left,
-                    game.server.lan.as_ref().unwrap().hub.guests[0].xp_total,
+                    game.server
+                        .players
+                        .get(key)
+                        .unwrap()
+                        .common
+                        .experience
+                        .total,
                 );
             })
         });
@@ -1438,7 +1444,13 @@ pub(in crate::game) mod pickup_xp_tests {
                     let mut g = guest(1);
                     g.player = key;
                     g.loaded = true;
-                    g.xp_total = initial_xp;
+                    game.server
+                        .players
+                        .get_mut(key)
+                        .unwrap()
+                        .common
+                        .experience
+                        .total = initial_xp;
                     game.server
                         .players
                         .get_mut(key)
@@ -1462,7 +1474,14 @@ pub(in crate::game) mod pickup_xp_tests {
                     let saved = surviving.map(|o| orb_to_nbt(o, [0; 4]));
                     let state = surviving.map(|o| (o.value, o.count));
                     let host = game.server.lan.as_ref().unwrap();
-                    let xp = host.hub.guests[0].xp_total;
+                    let xp = game
+                        .server
+                        .players
+                        .get(key)
+                        .unwrap()
+                        .common
+                        .experience
+                        .total;
                     let delay = game
                         .server
                         .players
@@ -1716,7 +1735,16 @@ pub(in crate::game) mod pickup_xp_tests {
 
                     game.guest_orbs(lp, 0);
                     assert_eq!(calls.load(Ordering::Relaxed), 1);
-                    assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].xp_total, 7);
+                    assert_eq!(
+                        game.server
+                            .players
+                            .get(key)
+                            .unwrap()
+                            .common
+                            .experience
+                            .total,
+                        7
+                    );
                     assert_eq!(
                         game.server
                             .players
@@ -1730,7 +1758,16 @@ pub(in crate::game) mod pickup_xp_tests {
                     // Tick while delayed: takeXpDelay drops 2 -> 1 and pickup_xp does not fire.
                     game.guest_orbs(lp, 0);
                     assert_eq!(calls.load(Ordering::Relaxed), 1);
-                    assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].xp_total, 7);
+                    assert_eq!(
+                        game.server
+                            .players
+                            .get(key)
+                            .unwrap()
+                            .common
+                            .experience
+                            .total,
+                        7
+                    );
                     assert_eq!(
                         game.server
                             .players
@@ -1744,7 +1781,16 @@ pub(in crate::game) mod pickup_xp_tests {
                     // Next tick: takeXpDelay drops 1 -> 0, pickup_xp fires and takes the last orb.
                     game.guest_orbs(lp, 0);
                     assert_eq!(calls.load(Ordering::Relaxed), 2);
-                    assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].xp_total, 14);
+                    assert_eq!(
+                        game.server
+                            .players
+                            .get(key)
+                            .unwrap()
+                            .common
+                            .experience
+                            .total,
+                        14
+                    );
                     assert_eq!(
                         game.server
                             .players

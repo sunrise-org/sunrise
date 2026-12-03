@@ -11,7 +11,7 @@ impl Hub {
     pub fn tick(
         &mut self,
         ctx: &mut TickCtx,
-        slab: &mut (impl PlayerSlab + PlayerBodies),
+        slab: &mut (impl PlayerSlab + PlayerProgress),
     ) -> Vec<HostEvent> {
         let mut events = self.poll(ctx, slab);
         events.extend(self.drain_packets(ctx, slab));
@@ -21,7 +21,7 @@ impl Hub {
             self.sync_initial_health_data(slab);
             for i in 0..self.guests.len() {
                 if self.here(&self.guests[i]) {
-                    self.sync_progress(i);
+                    self.sync_progress(i, slab);
                 }
             }
             events.extend(self.tick_level(ctx, None, slab));
@@ -134,7 +134,13 @@ impl Hub {
     /// are taken first (`unpackAndApplyLastSeen`). Chat acknowledgements are handled
     /// here in arrival order: the client counts them as acknowledged, and its next
     /// message after the freeze would not validate otherwise.
-    pub(crate) fn keep_acknowledgements(&mut self, i: usize, events: &mut Vec<HostEvent>) {
+    pub(crate) fn keep_acknowledgements(
+        &mut self,
+        i: usize,
+        events: &mut Vec<HostEvent>,
+        players: &impl PlayerProgress,
+    ) {
+        let won_game = self.progress_of(i, players).data.won_game;
         // Only the entries before the next callback boundary are filtered; the rest stay
         // in the inbox untouched until the boundary's turn has finished in Game.
         let mut kept = Vec::new();
@@ -178,7 +184,7 @@ impl Hub {
                 | S::MovePlayerPosRot(_)
                 | S::MovePlayerRot(_)
                 | S::MovePlayerStatus(_)
-                    if self.guests[i].won_game =>
+                    if won_game =>
                 {
                     kept.push(InboxItem::Packet(packet, credit));
                     continue;
@@ -210,7 +216,7 @@ impl Hub {
         entity_attachments: Option<
             &crate::fast_hash::FxHashMap<u32, sunrise_mod_runtime::attachments::Attachments>,
         >,
-        players: &mut impl PlayerBodies,
+        players: &mut impl PlayerProgress,
     ) -> Vec<HostEvent> {
         self.tick_level_inner(ctx, entity_attachments, true, players)
     }
@@ -222,7 +228,7 @@ impl Hub {
         entity_attachments: Option<
             &crate::fast_hash::FxHashMap<u32, sunrise_mod_runtime::attachments::Attachments>,
         >,
-        players: &mut impl PlayerBodies,
+        players: &mut impl PlayerProgress,
     ) -> Vec<HostEvent> {
         self.tick_level_inner(ctx, entity_attachments, false, players)
     }
@@ -234,7 +240,7 @@ impl Hub {
             &crate::fast_hash::FxHashMap<u32, sunrise_mod_runtime::attachments::Attachments>,
         >,
         publish_players: bool,
-        players: &mut impl PlayerBodies,
+        players: &mut impl PlayerProgress,
     ) -> Vec<HostEvent> {
         if !self.guests.simulation_iter().any(|g| self.watches(g)) {
             // ServerTickRateManager broadcasts a change to the players there
@@ -278,7 +284,7 @@ impl Hub {
         }
         crate::spans::time("lan_sync_world", || self.sync_world(ctx));
         crate::spans::time("lan_chunks", || self.update_chunks(ctx, players));
-        crate::spans::time("lan_viewed_levels", || self.send_viewed(ctx));
+        crate::spans::time("lan_viewed_levels", || self.send_viewed(ctx, &*players));
         crate::spans::time("lan_block_changes", || {
             self.broadcast_light_changes(ctx.world);
             self.broadcast_block_changes(ctx.world);
@@ -311,22 +317,22 @@ impl Hub {
     }
 
     /// `ServerPlayer.doTick`'s health, food, experience and effects after a connection tick.
-    pub fn sync_guest_after_tick(&mut self, conn: u32, players: &mut impl PlayerBodies) {
+    pub fn sync_guest_after_tick(&mut self, conn: u32, players: &mut impl PlayerProgress) {
         if let Some(i) = self.guests.connection_index(conn)
             && self.here(&self.guests[i])
         {
             self.sync_player_state(i, players);
-            self.sync_effects(i);
+            self.sync_effects(i, &*players);
         }
     }
 
     /// `ServerPlayer.doTick`'s health, food, experience and effects for the level's players.
-    pub(super) fn sync_players(&mut self, players: &mut impl PlayerBodies) {
+    pub(super) fn sync_players(&mut self, players: &mut impl PlayerProgress) {
         crate::spans::time("lan_player_state", || {
             for i in 0..self.guests.len() {
                 if self.here(&self.guests[i]) {
                     self.sync_player_state(i, players);
-                    self.sync_effects(i);
+                    self.sync_effects(i, &*players);
                 }
             }
         });

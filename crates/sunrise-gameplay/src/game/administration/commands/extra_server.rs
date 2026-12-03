@@ -28,18 +28,28 @@ impl crate::game::ServerGame<'_> {
             _ => return false,
         };
         match conn {
-            Some(conn) => self
-                .server
-                .lan
-                .as_mut()
-                .and_then(|h| {
-                    h.hub.update_guest(conn, |g| {
-                        let changed = change(&mut g.post_effects);
-                        g.post_effects_dirty |= changed;
-                        changed
-                    })
-                })
-                .unwrap_or(false),
+            Some(conn) => {
+                use sunrise_sim::lan::PlayerProgress as _;
+                let Some(host) = self.server.lan.as_mut() else {
+                    return false;
+                };
+                let Some(key) = host.hub.guest(conn).map(|g| g.player) else {
+                    return false;
+                };
+                let mut players = crate::game::server_side::players::ServerPlayers::new(
+                    &mut self.server.players,
+                    &mut lp.common.pl,
+                    &mut lp.pl,
+                );
+                let Some(progress) = players.progress_parts(key) else {
+                    return false;
+                };
+                let changed = change(&mut progress.data.post_effects);
+                if changed {
+                    host.hub.update_guest(conn, |g| g.post_effects_dirty = true);
+                }
+                changed
+            }
             None => change(&mut self.server.cmds.0.post_effects),
         }
     }
@@ -380,10 +390,18 @@ impl crate::game::ServerGame<'_> {
             _ => return Vec::new(),
         };
         match conn {
-            Some(conn) => self
-                .command_guest(conn)
-                .map(|g| g.post_effects.clone())
-                .unwrap_or_default(),
+            Some(conn) => {
+                use sunrise_sim::lan::PlayerProgress as _;
+                let players = crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
+                self.command_guest(conn)
+                    .and_then(|g| players.progress_view(g.player))
+                    .map(|p| p.data.post_effects.clone())
+                    .unwrap_or_default()
+            }
             None => self.server.cmds.0.post_effects.clone(),
         }
     }

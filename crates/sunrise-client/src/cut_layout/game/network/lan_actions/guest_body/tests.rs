@@ -49,6 +49,15 @@ pub(crate) fn record() -> sunrise_gameplay::game::server_side::PlayerRecord {
     record
 }
 
+fn init(
+    resources: &MotionResources,
+    guest: &Guest,
+    record: &mut sunrise_gameplay::game::server_side::PlayerRecord,
+) {
+    let (_, mut body, progress) = record.all();
+    initialize(resources, guest, &mut body, progress.as_ref());
+}
+
 pub(crate) fn guest(entity_id: i32) -> Guest {
     let (sender, _) = mpsc::channel();
     Guest::new(
@@ -91,11 +100,21 @@ fn the_enchanting_seed_is_drawn_at_load_from_the_players_own_random() {
         level.singleplayer_file = true;
         let mut g = guest(entity_id);
         let mut record = record();
-        let (player, mut body) = record.both();
-        playerdata::load_owner(&mut g, player, &mut body, world.path(), Some(&level));
-        let seed_at_load = g.xp_seed;
-        initialize(&resources, &g, &mut body);
-        assert_eq!(g.xp_seed, seed_at_load, "the first body draws no seed");
+        let (player, mut body, mut progress) = record.all();
+        playerdata::load_owner(
+            &mut g,
+            player,
+            &mut body,
+            &mut progress,
+            world.path(),
+            Some(&level),
+        );
+        let seed_at_load = progress.data.xp_seed;
+        initialize(&resources, &g, &mut body, progress.as_ref());
+        assert_eq!(
+            progress.data.xp_seed, seed_at_load,
+            "the first body draws no seed"
+        );
         (g, record)
     };
     let stream = |entity_id: i32| {
@@ -109,11 +128,10 @@ fn the_enchanting_seed_is_drawn_at_load_from_the_players_own_random() {
         ])
     };
 
-    let (zero, mut zero_record) =
-        loaded(2, Tag::compound([("Pos", at()), ("XpSeed", Tag::Int(0))]));
+    let (_, mut zero_record) = loaded(2, Tag::compound([("Pos", at()), ("XpSeed", Tag::Int(0))]));
     let mut own = stream(2);
     assert_eq!(
-        zero.xp_seed,
+        zero_record.progress_view().data.xp_seed,
         own.next_int(),
         "drawn from the player's own stream"
     );
@@ -125,11 +143,11 @@ fn the_enchanting_seed_is_drawn_at_load_from_the_players_own_random() {
         "the body continues that stream"
     );
 
-    let (kept, mut kept_record) = loaded(
+    let (_, mut kept_record) = loaded(
         3,
         Tag::compound([("Pos", at()), ("XpSeed", Tag::Int(-123_456_789))]),
     );
-    assert_eq!(kept.xp_seed, -123_456_789);
+    assert_eq!(kept_record.progress_view().data.xp_seed, -123_456_789);
     let mut parts = kept_record.body_parts();
     let body = &mut parts.body.motion_mut().unwrap().random;
     assert_eq!(
@@ -139,8 +157,9 @@ fn the_enchanting_seed_is_drawn_at_load_from_the_players_own_random() {
     );
 
     let fresh = guest(5);
-    initialize(&resources, &fresh, &mut record().body_parts());
-    assert_eq!(fresh.xp_seed, 0);
+    let mut fresh_record = record();
+    init(&resources, &fresh, &mut fresh_record);
+    assert_eq!(fresh_record.progress_view().data.xp_seed, 0);
 }
 
 #[test]
@@ -164,8 +183,8 @@ fn co_located_guests_own_distinct_streams_and_restore_the_saved_body() {
         invulnerable_time: 7,
     };
     first_record.body_parts().carry.loaded_body = Some(saved);
-    initialize(&resources, &first, &mut first_record.body_parts());
-    initialize(&resources, &second, &mut second_record.body_parts());
+    init(&resources, &first, &mut first_record);
+    init(&resources, &second, &mut second_record);
     assert!(first_record.body_view().carry.loaded_body.is_none());
     let first_body = first_record.body_view().body.motion().unwrap();
     assert_eq!(SavedBody::of(first_body), saved);
@@ -228,8 +247,8 @@ fn accepted_hit_moves_through_teleport_restore_but_not_respawn() {
     for restore_all in [true, false] {
         let player = guest(2);
         let mut record = record();
-        let mut body = record.body_parts();
-        initialize(&resources, &player, &mut body);
+        let (_, mut body, progress) = record.all();
+        initialize(&resources, &player, &mut body, progress.as_ref());
         body.body.motion_mut().unwrap().health.accepted_hit = Some(hit.clone());
         let previous = body.take_body(restore_all).unwrap();
         if restore_all {
@@ -248,7 +267,7 @@ fn accepted_hit_moves_through_teleport_restore_but_not_respawn() {
                 "a new living identity inherits no accepted blow"
             );
         }
-        initialize(&resources, &player, &mut body);
+        initialize(&resources, &player, &mut body, progress.as_ref());
         assert!(
             body.carry.carried_hit.is_none(),
             "initialization consumes the pending owner once"
@@ -281,12 +300,12 @@ fn entity_tick_count_moves_through_teleport_bodies_but_respawn_starts_at_zero() 
 
     let guest = guest(2);
     let mut record = record();
-    let mut body = record.body_parts();
-    initialize(&resources, &guest, &mut body);
+    let (_, mut body, progress) = record.all();
+    initialize(&resources, &guest, &mut body, progress.as_ref());
     body.body.motion_mut().unwrap().health.tick_count = 123;
     body.take_body(true);
     assert_eq!(body.carry.carried_tick_count, Some(123));
-    initialize(&resources, &guest, &mut body);
+    initialize(&resources, &guest, &mut body, progress.as_ref());
     assert_eq!(body.body.motion().unwrap().health.tick_count, 123);
 
     body.take_body(true);
@@ -294,7 +313,7 @@ fn entity_tick_count_moves_through_teleport_bodies_but_respawn_starts_at_zero() 
     assert!(body.body.motion().is_none());
     body.take_body(false);
     assert_eq!(body.carry.carried_tick_count, None);
-    initialize(&resources, &guest, &mut body);
+    initialize(&resources, &guest, &mut body, progress.as_ref());
     assert_eq!(body.body.motion().unwrap().health.tick_count, 0);
 }
 

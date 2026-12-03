@@ -1,5 +1,8 @@
 //! A guest's body state beside its record: the body cell, what a body-less record holds, and the groups the rows no longer carry.
-use super::{GuestView, PlayerKey, PlayerParts, PlayerPartsRef, PlayerRecords, guest::Guest};
+use super::{
+    GuestView, PlayerKey, PlayerParts, PlayerPartsRef, PlayerProgress, PlayerRecords,
+    ProgressPartsRef, guest::Guest,
+};
 use crate::{
     motion::PlayerMotion,
     pose::{Dimensions, Pose},
@@ -457,12 +460,13 @@ pub trait PlayerBodies: PlayerRecords {
     fn both(&mut self, key: PlayerKey) -> Option<(PlayerParts<'_>, BodyParts<'_>)>;
 }
 
-/// A guest row, its record's items and its body: the read shape for reach, projection, hits and mod reads.
+/// A guest row, its record's items, body and progression: the read shape for reach, projection, hits and mod reads.
 #[derive(Clone, Copy)]
 pub struct GuestRead<'a> {
     pub row: &'a Guest,
     pub player: PlayerPartsRef<'a>,
     pub body: BodyPartsRef<'a>,
+    pub progress: ProgressPartsRef<'a>,
 }
 
 impl std::ops::Deref for GuestRead<'_> {
@@ -474,11 +478,13 @@ impl std::ops::Deref for GuestRead<'_> {
 }
 
 impl<'a> GuestRead<'a> {
-    pub fn of(row: &'a Guest, players: &'a impl PlayerBodies) -> Option<Self> {
+    pub fn of(row: &'a Guest, players: &'a impl PlayerProgress) -> Option<Self> {
+        let (player, body, progress) = players.all_view(row.player)?;
         Some(Self {
             row,
-            player: players.view(row.player)?,
-            body: players.body_view(row.player)?,
+            player,
+            body,
+            progress,
         })
     }
 

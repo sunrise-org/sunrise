@@ -102,12 +102,12 @@ pub(crate) mod anvil_tests {
                         .unwrap();
                     lp.common.lv.world.set(x, y, z, state).unwrap();
                     game.server
-                        .lan
-                        .as_mut()
+                        .players
+                        .by_conn_mut(game.server.lan.as_ref().unwrap(), CONN)
                         .unwrap()
-                        .hub
-                        .update_guest(CONN, |guest| guest.xp_level = 10)
-                        .unwrap();
+                        .common
+                        .experience
+                        .level = 10;
                     assert!(game.lan_open_station(
                         lp,
                         CONN,
@@ -152,7 +152,7 @@ pub(crate) mod anvil_tests {
                         (&*carried.item, carried.count, carried.damage),
                         ("minecraft:iron_sword", 1, 0)
                     );
-                    assert_eq!(guest.xp_level, 8);
+                    assert_eq!(record.common.experience.level, 8);
                     assert_eq!(
                         during_update.load(Ordering::Relaxed),
                         8,
